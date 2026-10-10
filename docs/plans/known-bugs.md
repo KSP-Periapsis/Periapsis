@@ -97,6 +97,10 @@ reference altitude/speed-vs-time trace before tuning anything.
 
 ### Lifting-surface lift scale — [open after 049, still measuring]
 
+*Plan 120 (2026-10-10):* body lift is built but ships off (`VesselAeroSampler.BodyLiftEnabled = false`). At either
+scale tried, the stock plane could not hold a 15° climb (plan 120 Outcome). Its scale relative to wings depends on
+this entry; turn it on once it is settled.
+
 ### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
 
 Finned `launch.craft` (4 × `basicFin`), headless, q = 18.0 kPa, AoA ≈ 31°: vessel lift **105 N**

@@ -60,17 +60,21 @@ public sealed class AeroMomentScaleTests
             var r = VesselAeroSampler.Sample(Quat.Identity, vel, 0.44, 1.0, parts, byName, physics);
             var arm = r.NetForce.SqrMagnitude > 0
                 ? Vec3.Cross(r.NetForce, r.NetTorque).Magnitude / r.NetForce.SqrMagnitude : 0;
-            _out.WriteLine($"{v,6:F0} {aoaDeg,5:F0} {r.DragForce.Magnitude,9:F0} {r.LiftForce.Magnitude,9:F0} {r.NetTorque.Magnitude,9:F0} {arm,7:F3}");
+            _out.WriteLine($"{v,6:F0} {aoaDeg,5:F0} {r.DragForce.Magnitude,9:F0} {r.LiftForce.Magnitude,9:F0} {r.NetTorque.Magnitude,9:F0} {arm,7:F3}  drag-only torque {r.DragTorque.Magnitude:F0}");
 
-            // The bound that matters: the moment is HUNDREDS of N.m, not thousands. Set at 1,500 -
-            // five times the measured 300 and still five times under the 6,923 N.m the craft can
-            // produce - so it fails only on a real change of scale, not on tuning drift.
+            // The drag moment is still HUNDREDS of N.m (measured 22-463), not thousands: bound 1,500, as before.
             Assert.True(
-                r.NetTorque.Magnitude < 1_500,
+                r.DragTorque.Magnitude < 1_500,
+                $"aero drag moment at {v:F0} m/s and {aoaDeg:F0} deg AoA came out {r.DragTorque.Magnitude:F0} N.m.");
+
+            // Plan 120 split this bound. With body lift on (at x 18), the pod and the engine lifted off the CoM: the
+            // net moment was 347-4,306 N.m against 22-463 without. Body lift ships off (VesselAeroSampler.
+            // BodyLiftEnabled), so today the net moment equals the drag moment again. The bound that matters is the
+            // craft's 6,923 N.m of control authority: a moment above it would make an ascent unflyable.
+            Assert.True(
+                r.NetTorque.Magnitude < 6_923,
                 $"aero pitch moment at {v:F0} m/s and {aoaDeg:F0} deg AoA came out " +
-                $"{r.NetTorque.Magnitude:F0} N.m. Measured on the real drag cubes it is about 300; a " +
-                "figure in the thousands would rival the craft's whole control authority and make an " +
-                "ascent unflyable.");
+                $"{r.NetTorque.Magnitude:F0} N.m, above the craft's 6,923 N.m of control authority.");
 
             // And the centre of pressure sits essentially on the centre of mass for this stack.
             Assert.True(

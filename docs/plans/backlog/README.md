@@ -11,7 +11,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, part two |
 | [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two |
 | [`hull-ground-contact`](hull-ground-contact.md) | Hull ground contact (belly landings) — done, plans 105, 106, 108 |
-| [`body-lift`](body-lift.md) | Body lift from drag cubes |
 | [`rotor-blade-lift`](rotor-blade-lift.md) | Rotor and propeller blades make lift |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |

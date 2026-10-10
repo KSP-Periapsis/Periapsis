@@ -20,7 +20,7 @@ public class DragCubeSamplerTests
     /// <c>DRAG_*</c> curves transcribed as small fixtures. Values are the real ones so the mach
     /// breakpoints exercised below (0.2, 0.85, 1.1, 5) mean what they mean in the corpus.
     /// </summary>
-    internal static PhysicsConfig Fixture()
+    internal static PhysicsConfig Fixture(bool withBodyLift = false)
     {
         static IReadOnlyList<Keyframe> C(params (double t, double v)[] pts) =>
             pts.Select(p => Keyframe.Explicit(p.t, p.v, 0, 0)).ToList();
@@ -35,6 +35,25 @@ public class DragCubeSamplerTests
                 drag: C((0, 0.01), (0.5, 0.24), (1, 2.4)),
                 dragMach: C((0, 0.35), (1.1, 0.75), (5, 0.2))),
         };
+
+        // The shipped BodyLift set (plan 120), transcribed key for key. Off by default so existing fixtures are unchanged.
+        if (withBodyLift)
+            lifting["BodyLift"] = new LiftingSurfaceCurveSet(
+                "BodyLift",
+                lift: new[]
+                {
+                    Keyframe.Explicit(0, 0, 0, 1.975376), Keyframe.Explicit(0.309017, 0.5877852, 1.565065, 1.565065),
+                    Keyframe.Explicit(0.5877852, 0.9510565, 0.735902, 0.735902), Keyframe.Explicit(0.7071068, 1, 0, 0),
+                    Keyframe.Explicit(0.8910065, 0.809017, -2.70827, -2.70827), Keyframe.Explicit(1, 0, -11.06124, 0),
+                },
+                liftMach: new[]
+                {
+                    Keyframe.Explicit(0.3, 0.167, 0, 0), Keyframe.Explicit(0.8, 0.167, 0, -0.3904104),
+                    Keyframe.Explicit(1, 0.125, -0.0005291355, -0.02625772), Keyframe.Explicit(5, 0.0625, 0, 0),
+                    Keyframe.Explicit(25, 0.05, 0, 0),
+                },
+                drag: new[] { Keyframe.Explicit(0, 0, 0, 0) },
+                dragMach: new[] { Keyframe.Explicit(0, 0, 0, 0) });
 
         return new PhysicsConfig(
             dragMultiplier: 8,

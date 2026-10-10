@@ -103,6 +103,87 @@ public static class VesselAeroSampler
     public const string DefaultDragCubeLabel = "Default";
 
     /// <summary>
+    /// Switch for body lift (plan 120). Wings, control surfaces and drag are unaffected by it.
+    /// <para><b>Off</b> (plan 120 outcome). Live, the stock plane could not hold a 15° climb with body lift on: at × 18
+    /// it oscillated, and at × 0.648 it pitched up past its 92 kN·m elevator authority at Mach 0.77 and departed. The
+    /// body-to-wing ratio cannot be set while the wing lift scale itself is open (known-bugs "Lifting-surface lift
+    /// scale", plan 049). Turn this on when that is settled.</para>
+    /// </summary>
+    public static readonly bool BodyLiftEnabled = false;
+
+    /// <summary>The <c>Physics.cfg</c> <c>LIFTING_SURFACE</c> curve set body lift reads.</summary>
+    public const string BodyLiftCurveSetName = "BodyLift";
+
+    /// <summary>
+    /// Body lift of one part (plan 120 <c>[H]</c>): three flat surfaces, one per cube axis, each with that axis's mean
+    /// face-pair area (after the same per-face occlusion the drag uses) and the axis as its normal. Each lifts as a
+    /// wing does (<see cref="LiftingSurfaceSampler"/> with the <c>BodyLift</c> curve set) times
+    /// <c>bodyLiftMultiplier</c> × <c>liftMultiplier</c> (18 × 0.036 = 0.648 in the corpus), perpendicular to the flow
+    /// in the plane of flow and normal, acting at the cube centre. The curve's drag is zero, so there is no induced
+    /// drag.
+    /// <para>The scale is <c>[H]</c>. The plain × 18 made a body surface lift ~5.9× a wing per m², and live the stock
+    /// plane could not hold a 15° climb (pitch swung 14–90°, airspeed 30–79 m/s). Plan 112 held it at 16.9–17.7°.
+    /// Reading <c>bodyLiftMultiplier</c> as a factor on the global <c>liftMultiplier</c> ("lift from non-lifting
+    /// parts", next to "lift from lifting/control surfaces") gives ~0.21× a wing per m².</para>
+    /// </summary>
+    /// <returns>Force (N) and torque (N·m) about the centre of mass, in the vessel frame.</returns>
+    public static (Vec3 Force, Vec3 Torque) SampleBodyLift(
+        CraftAssemblyPart part,
+        DragCube cube,
+        IReadOnlyList<double>? faceAreaReductions,
+        LiftingSurfaceCurveSet curveSet,
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        double speed,
+        double mach,
+        double density,
+        PhysicsConfig physics)
+    {
+        if (speed <= 0 || density <= 0)
+            return (Vec3.Zero, Vec3.Zero);
+
+        var partToVessel = orientation * part.LocalPose.Rotation;
+        var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
+        var vHat = velocityRelativeToAtmosphere.Normalized;
+        var force = Vec3.Zero;
+
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var area = 0.5 * (FaceArea(cube, faceAreaReductions, 2 * axis) + FaceArea(cube, faceAreaReductions, 2 * axis + 1));
+            if (area <= 0)
+                continue;
+
+            var normal = partToVessel.Rotate(bodyBasis.Rotate(axis switch
+            {
+                0 => Vec3.UnitX,
+                1 => Vec3.UnitY,
+                _ => Vec3.UnitZ,
+            }));
+            var sinAlpha = Vec3.Dot(vHat, normal);
+            if (System.Math.Abs(sinAlpha) < 1e-9)
+                continue;
+
+            // Same sign convention as SampleLiftingSurface: lift opposes the flow's component along the normal.
+            var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
+            var sample = LiftingSurfaceSampler.Sample(curveSet, angleOfAttack, speed, mach, density, area, physics);
+            force += LiftingSurfaceSampler.LiftDirection(velocityRelativeToAtmosphere, normal)
+                     * (sample.Lift * physics.BodyLiftMultiplier * physics.LiftMultiplier);
+        }
+
+        var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+        var lever = part.LocalPose.Position + partToVessel.Rotate(bodyBasis.Rotate(centre));
+        return (force, Vec3.Cross(lever, force));
+
+        static double FaceArea(DragCube c, IReadOnlyList<double>? reductions, int i)
+        {
+            var a = c.Faces[i].Area;
+            if (reductions is not null && i < reductions.Count)
+                a -= reductions[i];
+            return a > 0 ? a : 0;
+        }
+    }
+
+    /// <summary>
     /// Build the part-name-keyed join described in this type's remarks: every
     /// <see cref="PartDragCubes"/> in <paramref name="dragCubes"/>, keyed by the last <c>/</c>-separated
     /// segment of its <see cref="PartDragCubes.Url"/> (dots normalized to underscores, matching
@@ -266,7 +347,8 @@ public static class VesselAeroSampler
         PhysicsConfig physics,
         string dragCubeLabel = DefaultDragCubeLabel,
         IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
-        VesselDragOcclusion? dragOcclusion = null)
+        VesselDragOcclusion? dragOcclusion = null,
+        bool? bodyLift = null)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -291,9 +373,11 @@ public static class VesselAeroSampler
         foreach (var part in comRelativeParts)
         {
             bool hadDragCube = false;
+            DragCube? partCube;
             {
                 // Override cube first (plan 050); then label lookup (plan 048).
                 var cube = ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion);
+                partCube = cube;
                 if (cube is not null)
                 {
                     hadDragCube = true;
@@ -362,6 +446,26 @@ public static class VesselAeroSampler
                 netForce += liftForceVessel;
                 liftTorque += partLiftTorque;
                 netTorque += partLiftTorque;
+            }
+
+            // Body lift (plan 120 [H]): a part with a drag cube and no lifting-surface entry lifts when the flow
+            // meets its side. Wings, fins and control surfaces have an entry and lift already; compound parts
+            // (struts, fuel lines) are excluded.
+            if ((bodyLift ?? BodyLiftEnabled)
+                && partCube is not null
+                && (liftingSurfacesByPartName is null || !liftingSurfacesByPartName.ContainsKey(part.PartName))
+                && dragOcclusion?.NoBodyLift?.Contains(part.PartInstanceId) != true
+                && physics.LiftingSurfaceCurves.TryGetValue(BodyLiftCurveSetName, out var bodyCurves))
+            {
+                double[]? bodyReductions = null;
+                dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out bodyReductions);
+                var (bodyForce, bodyTorque) = SampleBodyLift(
+                    part, partCube, bodyReductions, bodyCurves, orientation, velocityRelativeToAtmosphere, speed,
+                    mach, density, physics);
+                liftForce += bodyForce;
+                netForce += bodyForce;
+                liftTorque += bodyTorque;
+                netTorque += bodyTorque;
             }
 
             // If neither drag cube nor lifting surface resolved, skip this part.

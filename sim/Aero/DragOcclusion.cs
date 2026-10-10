@@ -1,6 +1,7 @@
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.Sim.Aero;
 
@@ -29,13 +30,17 @@ namespace Periapsis.Sim.Aero;
 /// reads it per part: the surface's <c>ControlAreaFraction</c> of its area then flies at angle of attack plus
 /// the deflection. Parts without the key are neutral.
 /// </param>
+/// <param name="NoBodyLift">
+/// Part instance ids that make no body lift (plan 120): compound parts, struts and fuel lines. Null when none.
+/// </param>
 public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, double[]> FaceAreaReductions,
     IReadOnlyDictionary<string, string> CubeLabels,
     IReadOnlyCollection<string>? DisabledLiftingSurfaces = null,
     IReadOnlyDictionary<string, DragCube>? CubeOverrides = null,
     IReadOnlyDictionary<string, Vec3>? CentreOfPressureOffsets = null,
-    IReadOnlyDictionary<string, double>? ControlSurfaceDeflections = null);
+    IReadOnlyDictionary<string, double>? ControlSurfaceDeflections = null,
+    IReadOnlyCollection<string>? NoBodyLift = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -214,15 +219,21 @@ public static class DragOcclusion
 
         // Centre-of-pressure offsets (plan 070): where each part's drag acts, in its own axes.
         var centresOfPressure = new Dictionary<string, Vec3>(StringComparer.Ordinal);
+        var noBodyLift = new HashSet<string>(StringComparer.Ordinal);
         foreach (var part in parts)
         {
-            if (partDefinitionsByName.TryGetValue(part.PartName, out var def)
-                && ReadCentreOfPressureOffset(def) is { } offset)
+            if (!partDefinitionsByName.TryGetValue(part.PartName, out var def))
+                continue;
+            if (ReadCentreOfPressureOffset(def) is { } offset)
                 centresOfPressure[part.PartInstanceId] = offset;
+            // Struts and fuel lines stretch between two points; their cube box says nothing about the body (plan 120).
+            if (PartStagingEligibility.IsCompoundPart(def))
+                noBodyLift.Add(part.PartInstanceId);
         }
 
         return new VesselDragOcclusion(reductions, labels, disabled,
-            CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null);
+            CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null,
+            NoBodyLift: noBodyLift.Count > 0 ? noBodyLift : null);
 
         bool StackContactAlong(int i, string nodeKey)
         {
