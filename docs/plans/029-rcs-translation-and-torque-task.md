@@ -249,9 +249,9 @@ pass the combined firing state and thruster list to the smoke visualizer. The vi
 is a new MonoBehaviour that reads this data each frame and manages its pooled effects.
 
 **Acceptance:**
-- [ ] Smoke puffs appear at firing thruster positions in the live scene
-- [ ] Puffs are oriented along the thrust direction
-- [ ] Puffs fade out within ~0.5 seconds
+- [x] Smoke puffs appear at firing thruster positions in the live scene *(plan 150, harness `DescribeRcsPuffs`; exhaust drawn opposite the push)*
+- [x] Puffs are oriented along the thrust direction *(plan 150, harness `DescribeRcsPuffs`; exhaust drawn opposite the push)*
+- [x] Puffs fade out within ~0.5 seconds *(plan 150, harness `DescribeRcsPuffs`; exhaust drawn opposite the push)*
 - [ ] Translation commands show correct thruster group firing
 - [ ] Rotation commands show correct opposing pairs firing
 - [ ] No visible performance impact (pooled, no per-frame allocation)

@@ -1481,6 +1481,7 @@ namespace Periapsis.UnityIntegration
             var translateForward = 0.0;
             if (keyboard[InputBindings.Flight.TranslateForwardPositive].isPressed) translateForward += 1.0;
             if (keyboard[InputBindings.Flight.TranslateForwardNegative].isPressed) translateForward -= 1.0;
+            PeriapsisHarness.ApplyTranslateOverrides(ref translateRight, ref translateUp, ref translateForward);
 
             // Plan 039f: wheel brake. No change to how pitch/yaw/roll are gathered above — they are
             // the same poll as always; DemoFreePlaySession reinterprets Pitch/YawRate as throttle

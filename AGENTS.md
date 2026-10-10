@@ -109,6 +109,12 @@ Editor, run `unity/sync-plugins.ps1` (or `.sh`) first — it rebuilds both proje
 and copies the DLLs into `Plugins/`. Do this before telling the user to test in Unity, not after they
 report a missing-type error.
 
+**A Unity compile error can be silent over MCP** (plan 150). After `AssetDatabase.Refresh`, a script that fails to
+compile leaves the old `unity/Library/ScriptAssemblies/Assembly-CSharp.dll` in place, `Unity_ReadConsole` may show
+nothing, and play mode keeps running the old code (a new harness method is then "not found"). Check the DLL's
+timestamp against your edit, and grep `%LOCALAPPDATA%/Unity/Editor/Editor.log` for `error CS`. Refresh while
+stopped: a recompile that lands after you press Play throws you back out of play mode.
+
 ### Writing a flight test
 
 Three fixture facts, each of which has silently invalidated a test:

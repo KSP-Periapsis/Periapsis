@@ -258,6 +258,25 @@ namespace Periapsis.UnityIntegration
         /// Update the transform of a puff to position it at the thruster location,
         /// oriented along the thrust direction.
         /// </summary>
+        /// <summary>
+        /// Plan 150 harness readout: each live puff's thruster index, age, and its start and end in world space.
+        /// </summary>
+        public string DescribePuffs()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"active puffs {_activePuffs.Count}");
+            foreach (var p in _activePuffs)
+            {
+                if (p.LineRenderer == null) continue;
+                var t = p.LineRenderer.transform;
+                var a = t.TransformPoint(p.LineRenderer.GetPosition(0));
+                var b = t.TransformPoint(p.LineRenderer.GetPosition(1));
+                sb.AppendLine();
+                sb.Append($"  [{p.ThrusterIndex}] age {p.Age:F2} s duty {p.Duty:F2} start {a} end {b}");
+            }
+            return sb.ToString();
+        }
+
         private void UpdatePuffTransform(SmokePuff puff, Transform vesselRoot, Vector3 localPos, Vector3 localDir)
         {
             if (puff.LineRenderer == null) return;
@@ -272,9 +291,10 @@ namespace Periapsis.UnityIntegration
                 localDir = Vector3.up;
             }
 
-            // Line goes from thruster position to thruster position + direction * length
+            // Plan 150: the direction is where the nozzle PUSHES the craft (RcsThruster.Direction); the exhaust leaves
+            // the other way. Drawn along the push, every puff pointed back into the craft.
             var startPos = localPos;
-            var endPos = localPos + localDir * puffLength;
+            var endPos = localPos - localDir * puffLength;
 
             puff.LineRenderer.SetPosition(0, startPos);
             puff.LineRenderer.SetPosition(1, endPos);

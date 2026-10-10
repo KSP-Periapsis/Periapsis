@@ -3562,6 +3562,16 @@ namespace Periapsis.UnityIntegration
         /// overriding the keyboard until released with <see cref="ReleaseAttitudeInputs"/>. For the synchronous
         /// <see cref="AxisResponseReport"/> this is not needed.
         /// </summary>
+        /// <summary>
+        /// Plan 150: the RCS smoke puffs alive this frame (world start = nozzle, end = exhaust tip), and for each the
+        /// vessel-root-relative exhaust direction next to the thruster's push direction (they should be opposite).
+        /// </summary>
+        public static string DescribeRcsPuffs()
+        {
+            var viz = Object.FindFirstObjectByType<RcsThrusterVisualizer>();
+            return viz == null ? "no RcsThrusterVisualizer" : viz.DescribePuffs();
+        }
+
         public static string SetAttitudeInputs(double pitch, double yaw, double roll)
         {
             _attPitch = pitch;
@@ -3575,6 +3585,36 @@ namespace Periapsis.UnityIntegration
         {
             _attPitch = _attYaw = _attRoll = double.NaN;
             return "attitude inputs released";
+        }
+
+        private static double _trRight = double.NaN;
+        private static double _trUp = double.NaN;
+        private static double _trForward = double.NaN;
+
+        /// <summary>
+        /// Plan 150: hold RCS translate commands (-1..1) in the live loop, as the keyboard would, until
+        /// <see cref="ReleaseTranslateInputs"/>. Unlike <c>RcsRotationDrift</c> this lets frames render while firing.
+        /// </summary>
+        public static string SetTranslateInputs(double right, double up, double forward)
+        {
+            _trRight = right;
+            _trUp = up;
+            _trForward = forward;
+            return $"translate inputs held: right {right}, up {up}, forward {forward}";
+        }
+
+        /// <summary>Hand translation back to the keyboard.</summary>
+        public static string ReleaseTranslateInputs()
+        {
+            _trRight = _trUp = _trForward = double.NaN;
+            return "translate inputs released";
+        }
+
+        internal static void ApplyTranslateOverrides(ref double right, ref double up, ref double forward)
+        {
+            if (!double.IsNaN(_trRight)) right = _trRight;
+            if (!double.IsNaN(_trUp)) up = _trUp;
+            if (!double.IsNaN(_trForward)) forward = _trForward;
         }
 
         /// <summary>Called by the host after it reads yaw and roll from the keyboard; pitch rides on the pitch argument.</summary>

@@ -38,6 +38,8 @@ you need something it does not report, and consider adding it to the harness ins
 | `PeriapsisHarness.DropTest(h, v, lateral)` | Drop onto terrain `lateral` m off the pad, CoM `h` m up, `v` m/s down (plan 062) |
 | `PeriapsisHarness.DescribeImpact()` | Vessels, parts, dry mass, spheres along local up, and the last impact |
 | `PeriapsisHarness.DescribeRcsThrusters()` | Each RCS thruster: position, thrust, direction or `OMNI`, then "directional N of M" (plan 148) |
+| `PeriapsisHarness.SetTranslateInputs(right, up, forward)` / `ReleaseTranslateInputs()` | Hold RCS translation in the live loop so frames render while firing (plan 150) |
+| `PeriapsisHarness.DescribeRcsPuffs()` | Live RCS smoke puffs: thruster, age, duty, world start (nozzle) and end (exhaust tip) (plan 150) |
 | `PeriapsisHarness.Quicksave()` / `Quickload()` | The F5 / F9 paths, into the active game |
 
 Two properties worth knowing:
