@@ -173,7 +173,7 @@ public static class VesselAeroSampler
             var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
             var sample = LiftingSurfaceSampler.Sample(curveSet, angleOfAttack, speed, mach, density, area, physics);
             force += LiftingSurfaceSampler.LiftDirection(velocityRelativeToAtmosphere, normal)
-                     * (sample.Lift * physics.BodyLiftMultiplier * physics.LiftMultiplier);
+                     * (sample.Lift * physics.BodyLiftMultiplier); // Sample already applies liftMultiplier (plan 170)
         }
 
         var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);

@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Wing drag about 3x low at angle of attack — [measured 2026-10-11, plan 170]
+
+After plan 170 the lift matches the reconstruction reference (`OBS-2026-10-11`, `[P]`), but drag does not: `Aeris 4A`
+at 256 m/s, 7° total drag 106 kN against 329 kN; lone `deltaWing` 160 m/s, 7°: 1,111 N against 11,852 N. The lone-wing
+gap is exactly lift × sin(AoA) (10,741 N): in the reference the surface force acts along the wing's normal, not
+perpendicular to the flow, so it has a drag component. Changing the force direction is the next step; re-check
+`Mallard` (plan 126) and the plane climb after it.
+
+
 ### Harness `ClimbReport` cannot fly the stock plane since plan 154 — [measured 2026-10-10, plan 155]
 
 Not a game defect. Plan 155 measured the `Aeris 4A`: statically stable and controllable to ≥ 420 m/s with the gear
@@ -100,7 +109,7 @@ default distance or 2 cascades. The setting already turns shadows off.
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
 500 MB cap counts data bytes. Fix if it matters: pack chunks into one file per coarse tile.
 
-### Lifting-surface lift scale — [open after 049, still measuring]
+### Lifting-surface lift scale — [plan 170 corrected lift and surface drag, [P]; whole-craft live check and the normal-tilt drag open]
 
 *Plan 120 (2026-10-10):* body lift is built but ships off (`VesselAeroSampler.BodyLiftEnabled = false`). At either
 scale tried, the stock plane could not hold a 15° climb (plan 120 Outcome). Its scale relative to wings depends on
@@ -118,6 +127,19 @@ ceiling):* same craft and cases, wing lift **222 / 405 / 546 kN** at 100 / 160 /
 are **9.6× / 9.7× / 10.1×** too low, nearly constant across speed, so the speed shape already matches and the gap is
 one scale factor. Lift-off **92.7 m/s** at 9.5° pitch (ours 367 m/s). Lone `deltaWing` at 160 m/s, AoA 7°: 87.5 kN
 lift, 11.9 kN drag. Whole-vessel drag at 100 m/s, AoA 0: 31.1 kN. Full 12-case table (AoA 0–10°) in the record.
+
+*Plan 170 (2026-10-11), the correction, `[P]` (reconstruction-sourced reference).* The gap was two linked errors of
+plan 049, not one tuning constant. For the lone `deltaWing` (`deflectionLiftCoeff` 2.0, q 13,553 Pa, Cl x liftMach =
+0.2401 x 0.3762 = 0.0903): reference 87,479 N = Cl x q x 2 x 0.036 x 1000 (88,123 N, +0.7 %). Plan 049 used area =
+coefficient x 3.51 and dropped `liftMultiplier` (net factor 3.51 against 36, i.e. 10.3x low, as measured). Now lift
+carries `liftMultiplier` and the area per rating is 1000 (`LiftingSurfaceData.AreaPerLiftRating`). The same 1000 on
+`liftDragMultiplier` gives surface drag 1,111 N, which is exactly the reference's 11,852 N minus L tan 7° (10,741 N): the
+reference's lift acts along the wing normal, so a tilt of 7° adds drag; ours acts perpendicular to the flow and has no
+such term. That tilt (about 12 % of lift at 7°, more at higher AoA) is NOT modelled yet, so lone-wing drag is 1.1 kN
+against 11.9 kN. Why the earlier reasoning failed: it tested lift with and without `liftMultiplier` at a fixed area and
+judged by "looks like a flat plate", which cannot separate area from multiplier; only a reference with known q, AoA and
+curve values could. Still to do: live `Aeris 4A` whole-craft check (222 / 405 / 546 kN, lift-off under ~130 m/s),
+re-measure the plan 126 `Mallard` drag/lift data point, and the normal-tilt drag.
 ### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
 
 Finned `launch.craft` (4 × `basicFin`), headless, q = 18.0 kPa, AoA ≈ 31°: vessel lift **105 N**

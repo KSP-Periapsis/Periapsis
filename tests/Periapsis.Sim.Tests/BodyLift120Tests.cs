@@ -67,7 +67,7 @@ public class BodyLift120Tests
         var sinAlpha = Vec3.Dot(vPart.Normalized, normal);
         var aoa = -System.Math.Asin(sinAlpha);
         var lift = LiftingSurfaceSampler.Sample(physics.LiftingSurfaceCurves["BodyLift"], aoa, speed, mach, Rho, area, physics).Lift;
-        return LiftingSurfaceSampler.LiftDirection(vPart, normal) * (lift * physics.BodyLiftMultiplier * physics.LiftMultiplier);
+        return LiftingSurfaceSampler.LiftDirection(vPart, normal) * (lift * physics.BodyLiftMultiplier);
     }
 
     [Fact]

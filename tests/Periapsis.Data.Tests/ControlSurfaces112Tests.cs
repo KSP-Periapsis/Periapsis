@@ -105,7 +105,7 @@ public class ControlSurfaces112Tests
         Assert.Equal(20.0, brake.ActuatorSpeedDegreesPerSecond!.Value, 6);
         Assert.Equal("Flap", brake.ControlTransformName);
         Assert.Equal("SpeedBrake", brake.CurveSetName);
-        Assert.Equal(0.38 * LiftingSurfaceData.SquareMetresPerLiftRating, brake.Area, 6);
+        Assert.Equal(0.38 * LiftingSurfaceData.AreaPerLiftRating, brake.Area, 6);
         Assert.True(brake.IgnorePitch);
         Assert.True(brake.IgnoreYaw);
         Assert.False(brake.IgnoreRoll);

@@ -69,7 +69,7 @@ public readonly struct LiftSample
 ///   <item><description><b><c>bodyLiftMultiplier</c> is not used here, deliberately.</b> Its own
 ///   shipped comment (docs/09 §1.4.1) is "multiplier to lift from non-lifting/control-surface parts",
 ///   i.e. it scales the body lift that a <i>drag cube</i> produces, not a lifting surface. This
-///   sampler is the lifting-surface path, so it applies only <c>liftDragMultiplier</c> (to induced drag; plan 049 dropped <c>liftMultiplier</c> from lift, see <see cref="Sample"/>)
+///   sampler is the lifting-surface path, so it applies only <c>liftDragMultiplier</c> (to induced drag; plan 170 restored <c>liftMultiplier</c> on lift, see <see cref="Sample"/>)
 ///   only. Where body lift enters the drag-cube path is not resolved by the data available to this
 ///   block — <see cref="DragCubeSampler"/> produces pure drag (a force antiparallel to the airflow)
 ///   and no body-lift component. That is a documented simplification of this block, not a claim that
@@ -129,13 +129,10 @@ public static class LiftingSurfaceSampler
         var q = 0.5 * density * speed * speed;
         var sign = sinAoa < 0 ? -1.0 : 1.0;
 
-        // No liftMultiplier on lift (plan 049, [H]). Physics.cfg's comment says Cl is multiplied by
-        // "the global lift multiplier" (0.036), but with it a stock fin makes ~1 % of a flat plate's
-        // lift at the same q and AoA (105 N vs ~13 kN on the finned test rocket), and fins did
-        // nothing measurable in flight. A public description of the game's lift gives
-        // 0.5·ρ·V²·A·Cl with no multiplier, which lands at the flat-plate scale. Overturn with a
-        // stock-UI lift readout for one surface at a stated speed and AoA.
-        var lift = sign * cl * q * area;
+        // Plan 170 [P]: liftMultiplier IS applied to lift (plan 049 had dropped it). With it, and the wing "area" being
+        // deflectionLiftCoeff x LiftingSurfaceData.AreaPerLiftRating (1000), a lone deltaWing at 160 m/s, AoA 7 deg,
+        // 500 m makes 88.1 kN against the reference 87.5 kN (OBS-2026-10-11-wing-lift-reconstruction.md, [P] ceiling).
+        var lift = sign * cl * q * area * physics.LiftMultiplier;
         var inducedDrag = cd * q * area * physics.LiftDragMultiplier;
 
         return new LiftSample(lift, inducedDrag, cl, cd, q);

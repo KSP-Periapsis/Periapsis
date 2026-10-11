@@ -370,17 +370,18 @@ the surface's own curve drag (`drag` x `dragMach` x q x area, plus induced drag)
 with `False` the cube stays. The cube is still computed for occlusion, heating and the breakdown; a disabled surface
 keeps its cube.
 
-**Lift scale `[H]` (plan 049).** Lift = Cl × liftMach × q × area, **without** `liftMultiplier`.
-`Physics.cfg`'s comment says Cl is also multiplied by the global lift multiplier (0.036); with it,
-the finned test rocket's fins made 105 N at q = 18 kPa and AoA ≈ 31° (about 1 % of a flat plate)
-and had no measurable effect in flight. Without it they make flat-plate-scale lift and damp a pitch
-disturbance (plan 049 task doc, Block 3). A public description of the game's lift formula has no
-multiplier either. Overturn with a stock-UI lift readout for one surface at a stated speed and AoA.
-`liftDragMultiplier` (0.015) is still applied to induced drag; the same question is open for it.
-*Reference measured 2026-10-11, `[P]` ceiling (reconstruction-sourced):* `OBS-2026-10-11-wing-lift-reconstruction.md`
-gives `Aeris 4A` wing-surface lift 222 / 405 / 546 kN at 100 / 160 / 256 m/s, AoA 7°, 500 m, and lift-off at
-92.7 m/s; Periapsis's plan 168 values for the same cases are 9.6× / 9.7× / 10.1× smaller. The `[H]` above is not
-yet resolved by this; what scale produces the factor is still to be derived from the shipped data.
+**Lift scale `[P]` (plan 170; was `[H]`, plan 049).** Lift = Cl x liftMach x q x area x `liftMultiplier` (0.036), with
+area = `deflectionLiftCoeff` x 1000 (`LiftingSurfaceData.AreaPerLiftRating`); induced drag = Cd x dragMach x q x area x
+`liftDragMultiplier` (0.015) with the same area. Lone `deltaWing` (coefficient 2.0), 160 m/s, AoA 7°, 500 m air (q
+13,553 Pa, Mach 0.4538): Cl x liftMach = 0.2401 x 0.3762 = 0.0903, lift 0.0903 x 13,553 x 2,000 x 0.036 = 88.1 kN
+against the reference 87.5 kN (+0.7 %); surface drag 1,111 N. Ceiling `[P]`: the reference is the owner's decompiled
+reconstruction, `OBS-2026-10-11-wing-lift-reconstruction.md`; a shipped-game lift readout lifts it.
+**Correction.** Plan 049 dropped `liftMultiplier` and used 3.51 per rating (net 3.51 against 36, 10.3x low), arguing from
+a flat-plate sanity check and a public formula. That check could not tell a missing multiplier from a wrong area: only a
+reference with known q, AoA and curve values separates them. The reference's total drag (11,852 N) is the 1,111 N above
+plus 10,741 N = L tan 7°, i.e. lift acting along the wing normal rather than perpendicular to the flow; that tilt is
+not modelled yet (known-bugs "Lifting-surface lift scale"). Body lift (plan 120) is unchanged: `Sample` now carries
+`liftMultiplier`, so the body path no longer multiplies by it again.
 
 **Surface axes [P], fixed in plan 049.** The part-local axes for a lifting surface, measured from
 the stock corpus:

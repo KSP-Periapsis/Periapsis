@@ -30,7 +30,8 @@ public class ControlSurfaces112M2Tests
 
     public ControlSurfaces112M2Tests(ITestOutputHelper output) => _output = output;
 
-    private static LiftingSurfaceEntry Elevon(double area = 2.0, double range = 20, double fraction = 1.0, double speed = 40,
+    // Plan 170: lift now carries liftMultiplier (0.036 in the fixture), so 2.0 / 0.036 keeps the effective 2 m2 these tests were tuned for.
+    private static LiftingSurfaceEntry Elevon(double area = 2.0 / 0.036, double range = 20, double fraction = 1.0, double speed = 40,
         char axis = 'Z', int sign = 1) =>
         new("surface", area, "Default", axis, sign,
             ControlRangeDegrees: range, ControlAreaFraction: fraction, ActuatorSpeedDegreesPerSecond: speed,

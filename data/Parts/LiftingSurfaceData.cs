@@ -34,12 +34,12 @@ public sealed class LiftingSurfaceData
     /// Returns the joined data plus a corpus count of matched vs total parts with MODULE nodes.
     /// </summary>
     /// <summary>
-    /// Wing area per unit of <c>deflectionLiftCoeff</c> (plan 049, <c>[P]</c>). The coefficient is a
-    /// lift rating, not an area: the stock part files' own comments pair it with areas 3.3–3.5× larger
-    /// (<c>basicFin</c> 0.12 ↔ 0.42 m², <c>MainWing</c> 7.8 ↔ 27.41 m², <c>delta</c> 5.0 ↔ 16.5 m²),
-    /// and a public description of the game's behaviour gives 1.0 ↔ 3.51 m².
+    /// Lift "area" per unit of <c>deflectionLiftCoeff</c> (plan 170, <c>[P]</c>; was 3.51 m2 in plan 049). The coefficient
+    /// is a lift rating; with <c>liftMultiplier</c> (0.036) applied to lift, 1000 per rating reproduces the lone-wing
+    /// reference lift (88.1 kN against 87.5 kN) and induced drag (1,111 N, same scale on <c>liftDragMultiplier</c>):
+    /// OBS-2026-10-11-wing-lift-reconstruction.md, <c>[P]</c> ceiling. Not a geometric area.
     /// </summary>
-    public const double SquareMetresPerLiftRating = 3.51;
+    public const double AreaPerLiftRating = 1000.0;
 
     public static LiftingSurfaceData Build(IReadOnlyList<PartDefinition> parts)
     {
@@ -145,7 +145,7 @@ public sealed class LiftingSurfaceData
 
             entry = new LiftingSurfaceEntry(
                 PartName: part.JoinKey,
-                Area: area * SquareMetresPerLiftRating,
+                Area: area * AreaPerLiftRating,
                 CurveSetName: curve,
                 NormalAxis: axis,
                 NormalSign: sign,

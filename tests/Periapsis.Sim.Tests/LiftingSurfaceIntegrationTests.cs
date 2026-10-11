@@ -384,7 +384,7 @@ public class LiftingSurfaceIntegrationTests
         {
             Assert.Equal('Z', fin.NormalAxis);
             Assert.Null(fin.RequiredFreeNodeKey);
-            Assert.Equal(0.12 * LiftingSurfaceData.SquareMetresPerLiftRating, fin.Area, 9);
+            Assert.Equal(0.12 * LiftingSurfaceData.AreaPerLiftRating, fin.Area, 9);
         }
 
         foreach (var entry in data.Entries)
