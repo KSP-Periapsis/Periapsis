@@ -5956,7 +5956,17 @@ public sealed partial class DemoFreePlaySession
         // Plan 068: a vessel with wheels or legs is supported by its suspension while any element
         // can reach the ground, on terrain and on the pad deck alike.
         if (TryApplyGroundContact(phys, body, previousUniversalTime, out var contactLanded))
-            return contactLanded || IsCrashed;
+        {
+            // Plan 167: the contact solver casts its probes from where a point is, so a point that ended a step (or began
+            // one) below the terrain finds no ground above it and the craft flies on underground. A craft whose centre
+            // of mass is buried falls through to the rigid impact / pin below, which lands, crashes or puts it back.
+            if (!TryPrimaryPhys(out var buriedPhys, out var buriedBody) || !IsBuriedBelowTerrain(buriedPhys, buriedBody))
+                return contactLanded || IsCrashed;
+            if (IsCrashed)
+                return true;
+            phys = buriedPhys;
+            body = buriedBody;
+        }
 
         if (!TryContactRadius(phys, body, out var surface, out var contactIsPad))
             return false;
@@ -6061,6 +6071,24 @@ public sealed partial class DemoFreePlaySession
         }
 
         return true;
+    }
+
+    /// <summary>Plan 167: how far (m) the centre of mass may sit below the terrain before the craft counts as buried.</summary>
+    public const double BuriedBelowTerrainMetres = 2.0;
+
+    /// <summary>
+    /// Plan 167: true when the centre of mass is more than <see cref="BuriedBelowTerrainMetres"/> below the terrain
+    /// (the elevation surface only: a recorded roof or the pad deck is not tunnelling). The lowest part is at or below
+    /// the CoM, so no legitimate contact puts the CoM this far under the ground.
+    /// </summary>
+    private bool IsBuriedBelowTerrain(PhysicsState phys, BodyRecord body)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0)
+            return false;
+        var bodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+        var terrain = SurfaceQuery.ContactRadius(body, ElevationSampler, lat, lon);
+        return phys.Position.Magnitude < terrain - BuriedBelowTerrainMetres;
     }
 
     /// <summary>How far above its contact radius a landed craft may be before it counts as having lost its surface (m).</summary>

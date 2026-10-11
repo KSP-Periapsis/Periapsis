@@ -23,7 +23,8 @@ Not a game defect. Plan 155 measured the `Aeris 4A`: statically stable and contr
 up; with the gear down a nose-down trim moment from the gear's transonic cube drag (−34 kN·m at 300 m/s → −180 kN·m
 at 420 m/s) overpowers the elevators above ~Mach 1. `ClimbReport` holds nose attitude, so with plan 154's lower
 drag the plane leaves the runway near 300 m/s at ~15° AoA and loops. Needs a flight-path autopilot with
-dynamic-pressure gain scheduling and gear handling (plan 155 "Why `ClimbReport` still crashes"). Until then plane
+dynamic-pressure gain scheduling and gear handling (plan 155 "Why `ClimbReport` still crashes"). *Plan 166:* `FlightPathClimbReport` added, not yet tuned: the plane stays on the runway to 367 m/s at 5–7° AoA and
+q 40–67 kPa (lift-off speed is the open lift-scale question) and dives after lift-off. Until then plane
 acceptance runs must use `PlaceOnReentry`/`PlaceAtAngleOfAttack` + `AxisResponseReport`, not `ClimbReport`.
 
 ### Main chute full-open jolt — [measured 2026-10-10, observation]

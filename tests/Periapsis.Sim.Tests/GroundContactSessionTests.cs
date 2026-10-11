@@ -164,7 +164,7 @@ public class GroundContactSessionTests
         }
         """;
 
-    private static DemoFreePlaySession CreateLander(double heightAboveSurface = 0.5, double verticalSpeed = 0)
+    internal static DemoFreePlaySession CreateLander(double heightAboveSurface = 0.5, double verticalSpeed = 0)
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + LegPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
