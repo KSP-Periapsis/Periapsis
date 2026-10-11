@@ -17,14 +17,19 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Wing drag about 3x low at angle of attack — [measured 2026-10-11, plan 170]
+### Non-wing drag about 3.5x below the reference — [measured 2026-10-11, plan 171]
 
-After plan 170 the lift matches the reconstruction reference (`OBS-2026-10-11`, `[P]`), but drag does not: `Aeris 4A`
-at 256 m/s, 7° total drag 106 kN against 329 kN; lone `deltaWing` 160 m/s, 7°: 1,111 N against 11,852 N. The lone-wing
-gap is exactly lift × sin(AoA) (10,741 N): in the reference the surface force acts along the wing's normal, not
-perpendicular to the flow, so it has a drag component. Changing the force direction is the next step; re-check
-`Mallard` (plan 126) and the plane climb after it.
+With wing lift and wing drag matching `OBS-2026-10-11` (plans 170–171), the `Aeris 4A`'s remaining drag (our cube drag;
+the reference's "body" column) is 3.4–3.9x low at all four cases checked (table in plan 171). Two candidates: plan
+154's rule (wings drop their drag cube) is wrong, or the cube-drag scale is. A per-part breakdown of the reference's
+body drag (do the wings carry cube drag there?) decides it — asked of the reconstruction side.
 
+
+### Wing drag about 3x low at angle of attack — [fixed in plan 171, 2026-10-11; live check pending]
+
+Plan 170 left lone `deltaWing` drag at 1,111 N against 11,852 N (`OBS-2026-10-11`, `[P]`). Plan 171: the lifting term is
+applied along the surface normal (flow-lift L cos a, drag L sin a + curve drag), giving 87,476 / 11,852 N. Still to do:
+live `Aeris 4A` total drag at 256 m/s, 7° (reference 329 kN), take-off speed, and re-check `Mallard` (plan 126).
 
 ### Harness `ClimbReport` cannot fly the stock plane since plan 154 — [measured 2026-10-10, plan 155]
 
@@ -135,8 +140,7 @@ coefficient x 3.51 and dropped `liftMultiplier` (net factor 3.51 against 36, i.e
 carries `liftMultiplier` and the area per rating is 1000 (`LiftingSurfaceData.AreaPerLiftRating`). The same 1000 on
 `liftDragMultiplier` gives surface drag 1,111 N, which is exactly the reference's 11,852 N minus L tan 7° (10,741 N): the
 reference's lift acts along the wing normal, so a tilt of 7° adds drag; ours acts perpendicular to the flow and has no
-such term. That tilt (about 12 % of lift at 7°, more at higher AoA) is NOT modelled yet, so lone-wing drag is 1.1 kN
-against 11.9 kN. Why the earlier reasoning failed: it tested lift with and without `liftMultiplier` at a fixed area and
+such term. That tilt (about 12 % of lift at 7°) was not modelled by plan 170; plan 171 models it (lone-wing drag now 11.85 kN). Why the earlier reasoning failed: it tested lift with and without `liftMultiplier` at a fixed area and
 judged by "looks like a flat plate", which cannot separate area from multiplier; only a reference with known q, AoA and
 curve values could. Still to do: live `Aeris 4A` whole-craft check (222 / 405 / 546 kN, lift-off under ~130 m/s),
 re-measure the plan 126 `Mallard` drag/lift data point, and the normal-tilt drag.

@@ -379,9 +379,15 @@ reconstruction, `OBS-2026-10-11-wing-lift-reconstruction.md`; a shipped-game lif
 **Correction.** Plan 049 dropped `liftMultiplier` and used 3.51 per rating (net 3.51 against 36, 10.3x low), arguing from
 a flat-plate sanity check and a public formula. That check could not tell a missing multiplier from a wrong area: only a
 reference with known q, AoA and curve values separates them. The reference's total drag (11,852 N) is the 1,111 N above
-plus 10,741 N = L tan 7°, i.e. lift acting along the wing normal rather than perpendicular to the flow; that tilt is
-not modelled yet (known-bugs "Lifting-surface lift scale"). Body lift (plan 120) is unchanged: `Sample` now carries
+plus 10,741 N = L sin 7°, i.e. lift acting along the wing normal rather than perpendicular to the flow (plan 171, below). Body lift (plan 120) is unchanged: `Sample` now carries
 `liftMultiplier`, so the body path no longer multiplies by it again.
+
+**Normal force `[P]` (plan 171).** The lift term above is a force along the surface normal: seen from the flow, lift = L cos α
+and drag = |L| sin α + the curve drag. Lone `deltaWing`, 160 m/s, 7°: 87,476 N / 11,852 N against reference 87,479 / 11,852
+(`OBS-2026-10-11`, ceiling `[P]`). The alternative (flow-lift = L, drag = L tan α + curve drag) gives 88,133 / 11,932 and
+cannot be excluded at the table's resolution (differs under 1 % at 7°, about 1.5 % at 10°); the first is exact at the lone
+wing. Whole-craft wing drag/lift is 0.02 above the lone-wing ratio across the 12 cases (mounted incidence and vertical
+surfaces); the trend with AoA and speed matches. Body lift (plan 120) is not tilted.
 
 **Surface axes [P], fixed in plan 049.** The part-local axes for a lifting surface, measured from
 the stock corpus:

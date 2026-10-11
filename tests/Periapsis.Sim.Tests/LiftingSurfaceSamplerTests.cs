@@ -113,9 +113,10 @@ public class LiftingSurfaceSamplerTests
         var sample = LiftingSurfaceSampler.Sample(set, 10 * Deg, 250, 0.8, 1.2, 2.0, physics);
         var force = LiftingSurfaceSampler.Force(sample, v, normal);
 
-        // Along-flow component is the induced drag, opposing motion.
-        Assert.Equal(-sample.InducedDrag, Vec3.Dot(force, v.Normalized), 9);
-        // Cross-flow component is the lift.
-        Assert.Equal(sample.Lift, Vec3.Dot(force, normal.Normalized), 9);
+        // Plan 171: the lift term is a normal force. Along-flow = curve drag + |L| sin(alpha), opposing motion.
+        var sin = System.Math.Sin(10 * Deg);
+        Assert.Equal(-(sample.InducedDrag + sample.Lift * sin), Vec3.Dot(force, v.Normalized), 9);
+        // Cross-flow component is L cos(alpha).
+        Assert.Equal(sample.Lift * System.Math.Cos(10 * Deg), Vec3.Dot(force, normal.Normalized), 9);
     }
 }

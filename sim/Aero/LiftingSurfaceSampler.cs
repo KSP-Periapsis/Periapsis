@@ -6,8 +6,9 @@ namespace Periapsis.Sim.Aero;
 /// <summary>Result of one <see cref="LiftingSurfaceSampler"/> evaluation.</summary>
 public readonly struct LiftSample
 {
-    public LiftSample(double lift, double inducedDrag, double liftCoefficient, double dragCoefficient, double dynamicPressure)
+    public LiftSample(double lift, double inducedDrag, double liftCoefficient, double dragCoefficient, double dynamicPressure, double absSinAngleOfAttack = 0)
     {
+        AbsSinAngleOfAttack = absSinAngleOfAttack;
         Lift = lift;
         InducedDrag = inducedDrag;
         LiftCoefficient = liftCoefficient;
@@ -30,6 +31,9 @@ public readonly struct LiftSample
 
     /// <summary>The mach-corrected drag coefficient <c>Cd</c> before dynamic pressure and area.</summary>
     public double DragCoefficient { get; }
+
+    /// <summary>|sin α| of the evaluation; used by <see cref="LiftingSurfaceSampler.Force"/> to tilt the lift onto the surface normal.</summary>
+    public double AbsSinAngleOfAttack { get; }
 
     /// <summary>Dynamic pressure <c>½ρv²</c>, Pa.</summary>
     public double DynamicPressure { get; }
@@ -135,7 +139,7 @@ public static class LiftingSurfaceSampler
         var lift = sign * cl * q * area * physics.LiftMultiplier;
         var inducedDrag = cd * q * area * physics.LiftDragMultiplier;
 
-        return new LiftSample(lift, inducedDrag, cl, cd, q);
+        return new LiftSample(lift, inducedDrag, cl, cd, q, absSin);
     }
 
     /// <summary>
@@ -157,8 +161,14 @@ public static class LiftingSurfaceSampler
     }
 
     /// <summary>
-    /// Convenience: the full force vector of a surface — lift along
-    /// <see cref="LiftDirection(Vec3, Vec3)"/> plus induced drag antiparallel to the airflow.
+    /// Convenience: the full force vector of a surface. <b>Plan 171 <c>[P]</c>:</b> <see cref="LiftSample.Lift"/> is the
+    /// <i>normal force</i> (the reference applies the lifting term along the surface normal, not perpendicular to the flow;
+    /// OBS-2026-10-11-wing-lift-reconstruction.md, lone <c>deltaWing</c> 160 m/s, 7 deg: 87,479 N lift, 11,852 N drag =
+    /// 88,133 cos 7 deg and 88,133 sin 7 deg + 1,111 N curve drag, both within 0.1 %). So the force is
+    /// lift x cos(alpha) along <see cref="LiftDirection(Vec3, Vec3)"/>, plus a drag of |lift| x |sin(alpha)| and the curve
+    /// drag, both antiparallel to the airflow. (The alternative, flow-lift = L and drag = L tan alpha, fits the same table
+    /// within 0.7 % on lift and drag but misses the lift by 0.7 % where this form is exact; the two cannot be told apart
+    /// at the table's resolution.)
     /// </summary>
     public static Vec3 Force(
         LiftSample sample,
@@ -167,6 +177,9 @@ public static class LiftingSurfaceSampler
     {
         var v = velocityDirection.Normalized;
         var liftDir = LiftDirection(velocityDirection, surfaceNormal);
-        return liftDir * sample.Lift + v * -sample.InducedDrag;
+        var sin = System.Math.Min(sample.AbsSinAngleOfAttack, 1.0);
+        var cos = System.Math.Sqrt(1.0 - sin * sin);
+        var drag = sample.InducedDrag + System.Math.Abs(sample.Lift) * sin;
+        return liftDir * (sample.Lift * cos) + v * -drag;
     }
 }

@@ -102,8 +102,10 @@ public class ControlSurfaces112M2Tests
 
         var fixedPart = LiftingSurfaceSampler.Sample(curves, 4 * Deg, speed, 0.3, 1.2, area * 0.75, physics);
         var movingPart = LiftingSurfaceSampler.Sample(curves, 10 * Deg, speed, 0.3, 1.2, area * 0.25, physics);
-        var expectedLift = fixedPart.Lift + movingPart.Lift;
-        var expectedDrag = fixedPart.InducedDrag + movingPart.InducedDrag;
+        // Plan 171: lift is a normal force: flow-lift L cos(alpha), drag = curve drag + |L| sin(alpha).
+        var expectedLift = fixedPart.Lift * System.Math.Cos(4 * Deg) + movingPart.Lift * System.Math.Cos(10 * Deg);
+        var expectedDrag = fixedPart.InducedDrag + movingPart.InducedDrag
+            + fixedPart.Lift * System.Math.Sin(4 * Deg) + movingPart.Lift * System.Math.Sin(10 * Deg);
 
         var result = SampleSurface(entry, new Vec3(0, 0, -4), velocity, 6 * Deg);
         var liftAlong = Vec3.Dot(result.LiftForce, LiftingSurfaceSampler.LiftDirection(velocity, new Vec3(0, -1, 0)));
@@ -196,9 +198,9 @@ public class ControlSurfaces112M2Tests
         // Roll (about Z): x * F_y with F_y = -F: left (x = -3) +, right (x = +3) -. Opposite, and neither zero.
         Assert.Equal(1.0, left.Z);
         Assert.Equal(-1.0, right.Z);
-        // The elevons make no yaw torque: lift acts along Y, the arm has no X.
-        Assert.Equal(0.0, left.Y);
-        Assert.Equal(0.0, right.Y);
+        // Plan 171: the lift term is a normal force, so deflecting an elevon also changes its tilt drag along the flow; with
+        // the elevons at x = -/+3 that drag has a yaw arm, opposite for the two sides (before plan 171: no yaw, 0 / 0).
+        Assert.Equal(-left.Y, right.Y);
 
         // The rudder: side force along X at z = -4, torque (0,0,-4) x (F,0,0) = (0, -4F, 0): yaw only, sign -1.
         Assert.Equal(0.0, rudder.X);
@@ -243,7 +245,7 @@ public class ControlSurfaces112M2Tests
         // Rotating by 90 degrees about X swaps Y and Z (with a sign): the elevons' pitch stays on X, and their roll
         // (body Z) shows up on control Y.
         Assert.Equal(identity.Signs[0].X, rotated.Signs[0].X);
-        Assert.Equal(0.0, rotated.Signs[0].Z);
+        Assert.NotEqual(0.0, rotated.Signs[0].Z); // plan 171: tilt drag adds a yaw sign (body Y -> control Z); was 0
         Assert.NotEqual(0.0, rotated.Signs[0].Y);
     }
 

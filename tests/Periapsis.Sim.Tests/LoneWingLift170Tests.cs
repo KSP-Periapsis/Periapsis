@@ -34,9 +34,13 @@ public sealed class LoneWingLift170Tests
         var s = LiftingSurfaceSampler.Sample(set, 7 * System.Math.PI / 180.0, 160, 0.4538, 1.0588, entry.Area, physics);
         _out.WriteLine($"area {entry.Area} Cl {s.LiftCoefficient} Cd {s.DragCoefficient} q {s.DynamicPressure} lift {s.Lift} drag {s.InducedDrag}");
 
-        Assert.InRange(s.Lift, 87_479 * 0.9, 87_479 * 1.1);
-        // Reference drag 11,852 N = 1,111 N surface drag (this term) + ~10,741 N from the lift acting along the wing
-        // normal rather than perpendicular to the flow (L tan 7 deg), which this sampler does not model: known-bugs.
-        Assert.InRange(s.InducedDrag, 1_111 * 0.95, 1_111 * 1.05);
+        // Plan 171: the surface force is a normal force: flow-lift L cos a, drag L sin a + curve drag.
+        var v = new Periapsis.Sim.Math.Vec3(1, 0, 0);
+        var f = LiftingSurfaceSampler.Force(s, v, new Periapsis.Sim.Math.Vec3(0, 1, 0));
+        var lift = f.Y;
+        var drag = -f.X;
+        _out.WriteLine($"flow lift {lift} flow drag {drag}");
+        Assert.InRange(lift, 87_479 * 0.95, 87_479 * 1.05);
+        Assert.InRange(drag, 11_852 * 0.95, 11_852 * 1.05);
     }
 }
