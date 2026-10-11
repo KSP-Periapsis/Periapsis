@@ -106,6 +106,12 @@ default distance or 2 cascades. The setting already turns shadows off.
 scale tried, the stock plane could not hold a 15° climb (plan 120 Outcome). Its scale relative to wings depends on
 this entry; turn it on once it is settled.
 
+
+*Plan 168 data point (2026-10-11, after plans 146 and 154):* `Aeris 4A`, `PlaceAtAngleOfAttack(500, v, 7)`, one step,
+`DragBreakdown`: wing lift **23.1 kN at 100 m/s, 41.6 kN at 160 m/s, 54.1 kN at 256 m/s** — growing roughly with v, not
+v², because `liftMach` falls 1.0 → 0.5 (Mach 0.3) → 0.125 (Mach 1). On the runway the plane rolled to 367 m/s at
+5–7° AoA before leaving the ground. Implied lifting area ≈ 31 m² (Cl ≈ 0.24 at 7°). A reference lift-off speed
+for the `Aeris 4A` (or a stock-UI lift readout at a stated speed and AoA) is what settles the scale.
 ### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
 
 Finned `launch.craft` (4 × `basicFin`), headless, q = 18.0 kPa, AoA ≈ 31°: vessel lift **105 N**
