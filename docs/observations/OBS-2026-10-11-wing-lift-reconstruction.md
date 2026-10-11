@@ -54,8 +54,8 @@ tens of percent, or a lift-off speed far below 367 m/s.
    level roll, nose raised to ~10° from ~70–80 m/s; the logger records the first frame the vessel is not landed.
 
 **Isolation:** the reconstruction as it stood, plus the one editor file and the copied craft. The sweep was run
-twice; both runs agree to the last printed digit except rounding (density 1.0589 vs 1.0588; first run lacked 14
-parts' drag, a script defect fixed before the second — §4 is the second run).
+twice; lift agrees to rounding. The second run added drag for 14 parts that in fact contribute none (see the
+correction under §4.2); §4.2 gives the corrected values.
 
 ## 4. Results
 
@@ -78,18 +78,24 @@ Lift = wing-surface lift + body lift; drag = wing-surface drag + body drag. Forc
 
 | Case | v m/s | AoA ° | Lift | Drag | Wing-surface lift | Wing-surface drag | Body lift | Body drag | Mach | q Pa |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 100 | 0 | 29,175 | 31,054 | 29,208 | 1,475 | −33 | 29,579 | 0.2836 | 5,294.2 |
-| 2 | 100 | 3 | 114,799 | 44,128 | 112,701 | 9,177 | 2,098 | 34,951 | 0.2836 | 5,294.2 |
-| 3 | 100 | 7 | 233,697 | 75,388 | 222,206 | 33,338 | 11,491 | 42,049 | 0.2836 | 5,294.2 |
-| 4 | 100 | 10 | 324,678 | 108,868 | 301,844 | 61,576 | 22,834 | 47,293 | 0.2836 | 5,294.2 |
-| 5 | 160 | 0 | 53,111 | 68,936 | 53,195 | 3,604 | −85 | 65,332 | 0.4538 | 13,553.3 |
-| 6 | 160 | 3 | 210,629 | 95,184 | 205,260 | 17,891 | 5,370 | 77,294 | 0.4538 | 13,553.3 |
-| 7 | 160 | 7 | 434,116 | 155,708 | 404,699 | 62,606 | 29,417 | 93,102 | 0.4538 | 13,553.3 |
-| 8 | 160 | 10 | 608,196 | 219,527 | 549,741 | 114,747 | 58,455 | 104,779 | 0.4538 | 13,553.3 |
-| 9 | 256 | 0 | 71,612 | 172,132 | 71,828 | 10,893 | −216 | 161,240 | 0.7260 | 34,696.4 |
-| 10 | 256 | 3 | 290,903 | 223,659 | 277,157 | 31,888 | 13,746 | 191,771 | 0.7260 | 34,696.4 |
-| 11 | 256 | 7 | 621,762 | 329,068 | 546,454 | 96,939 | 75,308 | 232,129 | 0.7260 | 34,696.4 |
-| 12 | 256 | 10 | 891,945 | 433,979 | 742,301 | 172,032 | 149,644 | 261,947 | 0.7260 | 34,696.4 |
+| 1 | 100 | 0 | 29,175 | 19,217 | 29,208 | 1,475 | −33 | 17,741 | 0.2836 | 5,294.2 |
+| 2 | 100 | 3 | 114,799 | 32,290 | 112,701 | 9,177 | 2,098 | 23,113 | 0.2836 | 5,294.2 |
+| 3 | 100 | 7 | 233,697 | 63,550 | 222,206 | 33,338 | 11,491 | 30,211 | 0.2836 | 5,294.2 |
+| 4 | 100 | 10 | 324,678 | 97,031 | 301,844 | 61,576 | 22,834 | 35,455 | 0.2836 | 5,294.2 |
+| 5 | 160 | 0 | 53,111 | 42,821 | 53,195 | 3,604 | −85 | 39,217 | 0.4538 | 13,553.3 |
+| 6 | 160 | 3 | 210,629 | 69,069 | 205,260 | 17,891 | 5,370 | 51,178 | 0.4538 | 13,553.3 |
+| 7 | 160 | 7 | 434,116 | 129,593 | 404,699 | 62,606 | 29,417 | 66,986 | 0.4538 | 13,553.3 |
+| 8 | 160 | 10 | 608,196 | 193,411 | 549,741 | 114,747 | 58,455 | 78,664 | 0.4538 | 13,553.3 |
+| 9 | 256 | 0 | 71,612 | 108,154 | 71,828 | 10,893 | −216 | 97,262 | 0.7260 | 34,696.4 |
+| 10 | 256 | 3 | 290,903 | 159,681 | 277,157 | 31,888 | 13,746 | 127,793 | 0.7260 | 34,696.4 |
+| 11 | 256 | 7 | 621,762 | 265,090 | 546,454 | 96,939 | 75,308 | 168,151 | 0.7260 | 34,696.4 |
+| 12 | 256 | 10 | 891,945 | 370,001 | 742,301 | 172,032 | 149,644 | 197,969 | 0.7260 | 34,696.4 |
+
+**Correction (2026-10-11, same day).** An earlier version of this table, and the reply sent from it, gave drag and
+body drag 11.8 / 26.1 / 64.0 kN higher at 100 / 160 / 256 m/s. The check counted 14 parts that have no drag cubes
+(the 12 lifting parts and 2 `fuelLine`) with a fallback drag value; the follow-up breakdown (§4.5) found those
+parts contribute **no** body drag in the reconstruction. The first of the two runs, which skipped them, had it
+right (case 1 drag 19,210 N). Lift columns are unaffected.
 
 Weight is 189.9 kN (19,360 kg × 9.81 m/s²): at 100 m/s the vessel carries its weight between AoA 3° and 7°.
 
@@ -127,6 +133,48 @@ Lift-off: surface speed m/s 92.7078   altitude m 70.982   mass kg 19309.5584   p
 
 One hand-flown run; depends on when and how hard the nose was raised.
 
+### 4.5 Body force per part (follow-up, same day)
+
+Second menu run, same craft and air (density 1.0586 kg/m³ this run; the craft re-settled, so values differ from §4.2
+in the fourth significant figure). "Body" = all aerodynamic force outside the lifting-surface force. N.
+
+| Case | Body drag total | Body lift total | Body drag on the 12 lifting parts |
+|---|---|---|---|
+| 100 m/s, AoA 0 | 17,738 | −33 | 0 |
+| 256 m/s, AoA 0 | 97,242 | −216 | 0 |
+| 100 m/s, AoA 7 | 30,206 | 11,489 | 0 |
+| 256 m/s, AoA 7 | 168,116 | 75,295 | 0 |
+
+**The 12 lifting parts and the 2 `fuelLine` parts have no drag cubes and contribute no body drag or body lift**
+in any case; their only aerodynamic force is the lifting-surface force of §4.2 / §4.3.
+
+Top 10 parts by body drag (drag N / lift N):
+
+| # | 100 m/s, AoA 0 | 256 m/s, AoA 0 | 100 m/s, AoA 7 | 256 m/s, AoA 7 |
+|---|---|---|---|---|
+| 1 | `Mark1Cockpit` 3,047 / 0 | `Mark1Cockpit` 18,002 / 0 | `Mark1Cockpit` 4,439 / 1,124 | `Mark1Cockpit` 25,943 / 7,365 |
+| 2 | `turboFanEngine` 3,029 / 0 | `turboFanEngine` 16,379 / 0 | `turboFanEngine` 4,311 / 1,211 | `turboFanEngine` 23,705 / 7,939 |
+| 3 | `turboFanEngine` 3,028 / 0 | `turboFanEngine` 16,371 / 0 | `turboFanEngine` 4,310 / 1,208 | `turboFanEngine` 23,698 / 7,918 |
+| 4 | `toroidalAerospike` 2,427 / 0 | `toroidalAerospike` 13,118 / 0 | `fuelTank.long` 3,232 / 2,261 | `fuelTank.long` 18,203 / 14,815 |
+| 5 | `fuelTank.long` 812 / 0 | `fuelTank.long` 4,392 / 0 | `toroidalAerospike` 2,742 / 313 | `toroidalAerospike` 14,918 / 2,049 |
+| 6 | `MK1Fuselage` 668 / 0 | `MK1Fuselage` 3,611 / 0 | `MK1Fuselage` 1,897 / 1,159 | `MK1Fuselage` 10,628 / 7,597 |
+| 7 | `fuelTank` 415 / 0 | `RCSBlock.v2` 2,288 / −98 | `fuelTank` 1,647 / 1,149 | `fuelTank` 9,276 / 7,531 |
+| 8 | `fuelTank` 415 / 0 | `RCSBlock.v2` 2,288 / −98 | `fuelTank` 1,647 / 1,150 | `fuelTank` 9,276 / 7,539 |
+| 9 | `RCSBlock.v2` 402 / −15 | `fuelTank` 2,246 / 0 | `dockingPortLateral` 1,031 / 685 | `dockingPortLateral` 5,797 / 4,492 |
+| 10 | `RCSBlock.v2` 402 / −15 | `fuelTank` 2,243 / 0 | `advSasModule` 602 / 244 | `advSasModule` 3,417 / 1,596 |
+
+Body lift below 0.3 N in magnitude at AoA 0 is shown as 0.
+
+**Lone part**, nothing attached (unoccluded), flow along the long axis, 160 m/s, q 13,550.6 Pa, Mach 0.4537:
+
+| Part | AoA 0 drag | AoA 7 drag | AoA 7 body lift |
+|---|---|---|---|
+| `MK1Fuselage` | 12,367 | 15,028 | 2,450 |
+| `fuelTank` | 12,366 | 15,026 | 2,449 |
+
+Mounted in the craft, the same `MK1Fuselage` makes 668 N at 100 m/s, AoA 0 (q 5,293 Pa); alone at that q it would make
+about 4,830 N (scaled by q only), so neighbours shield it to roughly 14 %.
+
 ## 5. Conclusion
 
 - **Finding:** the reconstruction's `Aeris 4A` makes **222 / 405 / 546 kN** of wing-surface lift at 100 / 160 /
@@ -135,6 +183,8 @@ One hand-flown run; depends on when and how hard the nose was raised.
   speed. Periapsis's lift is about one order of magnitude low, uniformly; the speed dependence (falling with Mach)
   already matches.
 - A single `deltaWing` or `wingConnector` at 160 m/s, AoA 7°: 87.5 kN lift, 11.9 kN drag.
+- Lifting parts carry no body drag of their own (§4.5). A lone `MK1Fuselage` or `fuelTank` nose-on at 160 m/s:
+  12.37 kN drag at AoA 0, 15.03 kN at AoA 7 (2.45 kN body lift).
 - **Confidence for promotion:** `[P]` (ceiling, §0).
 - **Spec action:** `09` "Lift scale" cites this record as the reference it asked for; the `[H]` there is now
   measured against, not settled — which scale constant produces the factor is Periapsis's to determine from
@@ -144,5 +194,5 @@ One hand-flown run; depends on when and how hard the nose was raised.
 
 - A shipped-game reading to lift the cap: a stock-UI lift readout on one `deltaWing` at a stated speed and AoA, or
   the `Aeris 4A` lift-off speed with the same take-off technique.
-- The whole-vessel drag here (31 kN at 100 m/s, AoA 0) is a second reference for the known-bugs drag-scale entries
+- The whole-vessel drag here (19.2 kN at 100 m/s, AoA 0) is a second reference for the known-bugs drag-scale entries
   (plan 126 `Mallard`).

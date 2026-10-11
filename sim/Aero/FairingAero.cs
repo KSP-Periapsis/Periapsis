@@ -41,6 +41,12 @@ public sealed record FairingEnclosure(string FairingInstanceId, DragCube ShellCu
 /// </remarks>
 public static class FairingAero
 {
+    /// <summary>
+    /// Label of the synthetic shell cube. Its face coefficients are this type's own (taper, roughness; plan 131 <c>[H]</c>),
+    /// not stored data, so <see cref="DragCubeSampler"/> still shapes by them (plan 172 ignores stored coefficients of 1 or less).
+    /// </summary>
+    public const string ShellCubeLabel = "Shell";
+
     /// <summary>How far outside the profile a box corner may sit and still count as inside, m [H].</summary>
     public const double EnclosureMarginMetres = 0.1;
 
@@ -80,7 +86,7 @@ public static class FairingAero
 
         var height = SilhouetteCentroidHeight(shell);
         var span = shell.MaxHeight - shell.Profile[0].Height;
-        return new DragCube("Shell", faces, new Vec3d(0, height, 0),
+        return new DragCube(ShellCubeLabel, faces, new Vec3d(0, height, 0),
             new Vec3d(2 * shell.MaxRadius, span, 2 * shell.MaxRadius));
     }
 

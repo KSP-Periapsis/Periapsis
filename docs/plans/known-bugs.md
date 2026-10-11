@@ -17,12 +17,25 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Non-wing drag about 3.5x below the reference — [measured 2026-10-11, plan 171]
+### Intake and fairing drag unverified against the reference — [measured 2026-10-11, plan 172]
 
-With wing lift and wing drag matching `OBS-2026-10-11` (plans 170–171), the `Aeris 4A`'s remaining drag (our cube drag;
-the reference's "body" column) is 3.4–3.9x low at all four cases checked (table in plan 171). Two candidates: plan
-154's rule (wings drop their drag cube) is wrong, or the cube-drag scale is. A per-part breakdown of the reference's
-body drag (do the wings carry cube drag there?) decides it — asked of the reconstruction side.
+After plan 172 the `Aeris 4A`'s body drag is 1.4–1.5x the reference; parts in both lists are 8–12 % high and the two
+`shockConeIntake` parts make 2 × 2,924 N at 100 m/s nose-on against under 402 N each in the reference. Fairings
+(plan 131 shell cube) have not been compared with the reference at all, and plan 172 weakened a fairing CoP test.
+Reference measurements for both requested from the reconstruction side.
+
+
+### Body drag and body lift at the reference — [fixed in plan 172, 2026-10-11, `[P]`; live whole-craft check pending]
+
+The `Aeris 4A`'s non-wing drag was 1.8-2.4x below the reference (`OBS-2026-10-11b`, corrected table), and body lift was off.
+Plan 172, lone `MK1Fuselage`/`fuelTank`, 160 m/s, 500 m, nose-on: the one wrong term was the per-face Cd. A stored face
+coefficient of 1 or less now contributes Cd 1 (no `DRAG_CD` / `DRAG_CD_POWER` shaping): drag 12,367 / 12,366 N at AoA 0
+and 15,027 / 15,026 N at AoA 7 against 12,367 / 12,366 and 15,028 / 15,026 (was 11,567 / 10,739 and 12,914 / 12,067).
+Body lift is on, scaled by 3.36 (`VesselAeroSampler.BodyLiftFitScale`, a fit with no identified source term): 2,450 /
+2,448 N against 2,450 / 2,449. Still to do: the live `Aeris 4A` body drag and body lift at the four cases (do the
+mounted occlusion values match; the lone part is exact but the mounted `MK1Fuselage` reference is 668 N at 100 m/s),
+take-off speed, and whether the plane holds a climb with body lift on (plan 120 found it could not at the old scales).
+Descent rate of canopies (`DescentRateTests`) is unchanged: faces above 1 keep the extrapolated curve.
 
 
 ### Wing drag about 3x low at angle of attack — [fixed in plan 171, 2026-10-11; live check pending]
@@ -116,9 +129,8 @@ default distance or 2 cascades. The setting already turns shadows off.
 
 ### Lifting-surface lift scale — [plan 170 corrected lift and surface drag, [P]; whole-craft live check and the normal-tilt drag open]
 
-*Plan 120 (2026-10-10):* body lift is built but ships off (`VesselAeroSampler.BodyLiftEnabled = false`). At either
-scale tried, the stock plane could not hold a 15° climb (plan 120 Outcome). Its scale relative to wings depends on
-this entry; turn it on once it is settled.
+*Plan 120 (2026-10-10):* body lift was built off. *Plan 172 (2026-10-11):* it is on, scaled to the lone-part reference
+(see "Body drag and body lift at the reference"); the 15° climb with body lift on has not been re-checked live.
 
 
 *Plan 168 data point (2026-10-11, after plans 146 and 154):* `Aeris 4A`, `PlaceAtAngleOfAttack(500, v, 7)`, one step,
@@ -131,7 +143,7 @@ for the `Aeris 4A` (or a stock-UI lift readout at a stated speed and AoA) is wha
 ceiling):* same craft and cases, wing lift **222 / 405 / 546 kN** at 100 / 160 / 256 m/s, AoA 7°, 500 m: our values
 are **9.6× / 9.7× / 10.1×** too low, nearly constant across speed, so the speed shape already matches and the gap is
 one scale factor. Lift-off **92.7 m/s** at 9.5° pitch (ours 367 m/s). Lone `deltaWing` at 160 m/s, AoA 7°: 87.5 kN
-lift, 11.9 kN drag. Whole-vessel drag at 100 m/s, AoA 0: 31.1 kN. Full 12-case table (AoA 0–10°) in the record.
+lift, 11.9 kN drag. Whole-vessel drag at 100 m/s, AoA 0: 19.2 kN (corrected from 31.1, see the record). Full 12-case table (AoA 0–10°) in the record.
 
 *Plan 170 (2026-10-11), the correction, `[P]` (reconstruction-sourced reference).* The gap was two linked errors of
 plan 049, not one tuning constant. For the lone `deltaWing` (`deflectionLiftCoeff` 2.0, q 13,553 Pa, Cl x liftMach =

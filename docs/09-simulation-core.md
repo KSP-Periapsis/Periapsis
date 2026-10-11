@@ -321,6 +321,24 @@ Extrapolation is opt-in on `HermiteCurve.Evaluate(time, extrapolate: true)` and 
 `DRAG_CD` uses it. Every other curve keeps the clamp — nothing else has evidence for a change. The 048 ascent
 reference (Mach ~1, within 5%) is unaffected because its parts have no face Cd > 1.
 
+**Per-face Cd `[P]` (plan 172).** A stored face coefficient of 1 or less contributes a Cd of exactly 1: face drag =
+area x facing (`DRAG_TIP`/`SURFACE`/`TAIL`) with the mach and pseudo-Reynolds multipliers and the two global scalars, and
+neither the stored coefficient nor `DRAG_CD`/`DRAG_CD_POWER` scales it. Lone `MK1Fuselage`, 160 m/s, 500 m air (q 13,550.6 Pa,
+Mach 0.4537; tip 1.026, surface 0.02, tail 1, mach multiplier 0.5, pseudo-Reynolds 0.8603, x 8 x 0.1): nose-on drag area
+1.213 x (1.026 + 1) + 4 x 2.432 x 0.02 = 2.652 m2 gives 12,367 N, the reference value to 1 N, and 15,027 N at AoA 7 (reference
+15,028); `fuelTank` (end coefficients 0.91 against 0.97) gives 12,366 / 15,026 against 12,366 / 15,026, which the shaped Cd
+could not (10,739 / 12,067). Ceiling `[P]`: reconstruction-sourced, `OBS-2026-10-11b`. **Correction.** The earlier rule read
+the stored coefficient as the Cd to shape and raise to the power; that fit nothing the reference measures, and no data
+distinguished it from Cd 1 until two parts with different coefficients and equal reference drag were available. Coefficients
+above 1 (deployed canopies) keep the `DRAG_CD` extrapolation above; the synthetic fairing shell cube keeps shaping by its own
+coefficients.
+
+**Body lift `[P]` (plan 172; was `[H]`, plan 120).** On. Three surfaces per part (mean face-pair area per axis), lifting as a
+wing does from the `BodyLift` curve set times `bodyLiftMultiplier` x `liftMultiplier` x 3.36 (`BodyLiftFitScale`). The 3.36
+is a fit: with 0.648 the lone `MK1Fuselage` at AoA 7 made 729 N against 2,450 N (`fuelTank` 2,449 N), and no `Physics.cfg`
+term gives it. The kPa x 1000 form of plan 170 does not apply (that was the wing area, `deflectionLiftCoeff` x 1000). Body
+lift adds no drag (the cube drag alone matches the reference's total).
+
 #### 1.4.3 Lifting-surface curve sets **[C]**
 
 Under `LIFTING_SURFACE_CURVES`, four named sets appear:

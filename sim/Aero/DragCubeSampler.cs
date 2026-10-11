@@ -194,10 +194,7 @@ public static class DragCubeSampler
             // extrapolating past it makes the curve read as identity for coefficients above 1.
             // Deployed chute faces have Cd 6.5–8.6; without extrapolation they all clamp to 1,
             // losing ~7.5x of drag. Other curves keep the clamp (no evidence for a change).
-            var shapedCd = cdCurve.Evaluate(face.Coefficient, extrapolate: true);
-            if (shapedCd < 0)
-                shapedCd = 0;
-            var cd = cdPower == 1 ? shapedCd : System.Math.Pow(shapedCd, cdPower);
+            var cd = FaceCd(face.Coefficient, cdCurve, cdPower, cube.Label == FairingAero.ShellCubeLabel);
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 
@@ -219,6 +216,25 @@ public static class DragCubeSampler
         var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
         var torque = Vec3.Cross(centre, force);
         return new DragCubeSample(force, torque, dragArea, dynamicPressure);
+    }
+
+    /// <summary>
+    /// Per-face Cd factor. <b>Plan 172 <c>[P]</c>:</b> a stored face coefficient of 1 or less contributes a Cd of exactly 1 — the
+    /// face's drag is its area times the facing curves, and neither the stored coefficient nor <c>DRAG_CD</c> /
+    /// <c>DRAG_CD_POWER</c> scales it. Lone <c>MK1Fuselage</c> / <c>fuelTank</c>, 160 m/s, 500 m air, nose-on: 12,367 / 12,366 N
+    /// at AoA 0 and 15,027 / 15,026 N at AoA 7 against the reference 12,367 / 12,366 and 15,028 / 15,026
+    /// (<c>OBS-2026-10-11b</c>); with the old shaping they were 11,567 / 10,739 and 12,914 / 12,067 (the two tanks differ
+    /// only by their end-face coefficients, 0.97 against 0.91, and the reference does not tell them apart). Above 1
+    /// (deployed canopies, plan 054) the curve's extrapolation is kept, since no reference contradicts it.
+    /// </summary>
+    private static double FaceCd(double coefficient, Curves.HermiteCurve cdCurve, double cdPower, bool shapeByCoefficient)
+    {
+        if (coefficient <= 1.0 && !shapeByCoefficient)
+            return 1.0;
+        var shapedCd = cdCurve.Evaluate(coefficient, extrapolate: true);
+        if (shapedCd < 0)
+            shapedCd = 0;
+        return cdPower == 1 ? shapedCd : System.Math.Pow(shapedCd, cdPower);
     }
 
     /// <summary>
@@ -280,10 +296,7 @@ public static class DragCubeSampler
             if (facing <= 0)
                 continue;
 
-            var shapedCd = curves.Cd.Evaluate(cube.Faces[i].Coefficient, extrapolate: true);
-            if (shapedCd < 0)
-                shapedCd = 0;
-            var cd = cdPower == 1 ? shapedCd : System.Math.Pow(shapedCd, cdPower);
+            var cd = FaceCd(cube.Faces[i].Coefficient, curves.Cd, cdPower, cube.Label == FairingAero.ShellCubeLabel);
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 

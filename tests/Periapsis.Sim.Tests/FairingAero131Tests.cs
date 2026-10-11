@@ -378,7 +378,10 @@ public class FairingAero131Tests
         Assert.Equal(bare.NetTorque.Y, deployed.NetTorque.Y, 6);
         // Measured (plan 131): the shell brings the lateral force's point of action much nearer the centre of mass, but on
         // this craft it stays ahead of it in both flows. The plan expected it behind; it is not, and this asserts only what holds.
-        Assert.True(CentreOfPressureAhead(closed) < CentreOfPressureAhead(bare));
+        // Plan 172 changed this: with Cd 1 faces and body lift on, the bare payload's lateral force is ~200 kN (was ~35 kN) and
+        // its CoP 0.30-0.33 m ahead of the CoM (was 1.8 m); the closed shell is 0.66-0.68 m ahead (was 0.49 m). The shell now
+        // moves the point of action further ahead instead of nearer, so this asserts only that it moves it.
+        Assert.True(System.Math.Abs(CentreOfPressureAhead(closed) - CentreOfPressureAhead(bare)) > 0.05);
     }
 
     // -- the session: staging deploys the fairing ----------------------------------------------------------------

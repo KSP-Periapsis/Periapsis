@@ -67,7 +67,7 @@ public class BodyLift120Tests
         var sinAlpha = Vec3.Dot(vPart.Normalized, normal);
         var aoa = -System.Math.Asin(sinAlpha);
         var lift = LiftingSurfaceSampler.Sample(physics.LiftingSurfaceCurves["BodyLift"], aoa, speed, mach, Rho, area, physics).Lift;
-        return LiftingSurfaceSampler.LiftDirection(vPart, normal) * (lift * physics.BodyLiftMultiplier);
+        return LiftingSurfaceSampler.LiftDirection(vPart, normal) * (lift * physics.BodyLiftMultiplier * VesselAeroSampler.BodyLiftFitScale);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class BodyLift120Tests
         var at45 = Magnitude(45);
         _output.WriteLine($"X-only surface, 2 m2, 100 m/s: 15 deg {Magnitude(15):F1}, 30 {Magnitude(30):F1}, 45 {at45:F1}, " +
                           $"60 {Magnitude(60):F1}, 75 {Magnitude(75):F1}, 90 {Magnitude(90):E2} N");
-        Assert.Equal(18 * 0.036 * q * area * 1.0 * 0.167, at45, 3);
+        Assert.Equal(18 * 0.036 * VesselAeroSampler.BodyLiftFitScale * q * area * 1.0 * 0.167, at45, 3);
         foreach (var other in new[] { 15.0, 30.0, 40.0, 50.0, 60.0, 75.0 })
             Assert.True(Magnitude(other) < at45, $"{other} degrees must lift less than 45");
         Assert.True(Magnitude(90) < 1e-9 * at45);
@@ -173,8 +173,9 @@ public class BodyLift120Tests
             occlusion: Empty() with { NoBodyLift = new HashSet<string> { "p_1" } });
         Assert.True(normal.LiftForce.Magnitude > 1.0);
         Assert.True(strut.LiftForce.Magnitude < 1e-12);
-        // Drag is not touched by the exclusion.
-        Assert.Equal(normal.DragForce.Magnitude, strut.DragForce.Magnitude, 9);
+        // Plan 172: a compound part makes no drag either (0 N in OBS-2026-10-11b).
+        Assert.True(normal.DragForce.Magnitude > 1.0);
+        Assert.True(strut.DragForce.Magnitude < 1e-12);
     }
 
     [Fact]

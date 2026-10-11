@@ -109,13 +109,21 @@ public static class VesselAeroSampler
     /// body-to-wing ratio cannot be set while the wing lift scale itself is open (known-bugs "Lifting-surface lift
     /// scale", plan 049). Turn this on when that is settled.</para>
     /// </summary>
-    public static readonly bool BodyLiftEnabled = false;
+    public static readonly bool BodyLiftEnabled = true;
 
     /// <summary>
     /// Plan 154: surfaces with <c>useInternalDragModel</c> skip their drag cube. A switch so the harness can A/B the
     /// rule in flight; true in play.
     /// </summary>
     public static bool InternalDragModelEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Plan 172 <c>[P]</c>: empirical factor on body lift. With <c>bodyLiftMultiplier</c> x <c>liftMultiplier</c> (0.648) a lone
+    /// <c>MK1Fuselage</c>, 160 m/s, AoA 7, 500 m air made 729 N against the reference 2,450 N (<c>OBS-2026-10-11b</c>); the
+    /// ratio is 3.36 (<c>fuelTank</c> 2,449 N, the same). No Physics.cfg term was identified for it, so it is a fit to the one
+    /// lone-part data point, not a decoded constant. The whole-craft totals (11,489 / 75,295 N) are the check.
+    /// </summary>
+    public const double BodyLiftFitScale = 3.36;
 
     /// <summary>The <c>Physics.cfg</c> <c>LIFTING_SURFACE</c> curve set body lift reads.</summary>
     public const string BodyLiftCurveSetName = "BodyLift";
@@ -173,7 +181,7 @@ public static class VesselAeroSampler
             var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
             var sample = LiftingSurfaceSampler.Sample(curveSet, angleOfAttack, speed, mach, density, area, physics);
             force += LiftingSurfaceSampler.LiftDirection(velocityRelativeToAtmosphere, normal)
-                     * (sample.Lift * physics.BodyLiftMultiplier); // Sample already applies liftMultiplier (plan 170)
+                     * (sample.Lift * physics.BodyLiftMultiplier * BodyLiftFitScale); // Sample already applies liftMultiplier (plan 170)
         }
 
         var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
@@ -408,7 +416,10 @@ public static class VesselAeroSampler
             var bkCubeTorque = Vec3.Zero;
             var bkSurfaceTorque = Vec3.Zero;
             // Plan 154: internal drag model, only while the surface itself acts (not disabled, curve set known).
-            var internalDrag = InternalDragModelEnabled
+            // Plan 172: compound parts (fuel lines, struts) make no aerodynamic force at all: 0 N in the reference
+            // (OBS-2026-10-11b), where they had been 2 x 897 N on the plane.
+            var compoundPart = dragOcclusion?.NoBodyLift?.Contains(part.PartInstanceId) == true;
+            var internalDrag = compoundPart || InternalDragModelEnabled
                 && liftingSurfacesByPartName is not null
                 && liftingSurfacesByPartName.TryGetValue(part.PartName, out var internalSurf)
                 && internalSurf.UseInternalDragModel

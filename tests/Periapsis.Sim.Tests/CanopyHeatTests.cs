@@ -307,7 +307,7 @@ public class CanopyHeatTests
     [Fact]
     public void Session_ManualDeploy_AtReentrySpeed_OpensAtOnce_AndBurns()
     {
-        var s = FallingSession(20000, 1400, out var dir);
+        var s = FallingSession(20000, 2000, out var dir);
         if (s == null) return;
         try
         {
@@ -372,8 +372,8 @@ public class CanopyHeatTests
     [Fact]
     public void Session_OpenedFast_BurnsOnItsOwnHeating()
     {
-        // By hand at 20 km, falling at 1400 m/s: no seam, the canopy's own heating has to cut it.
-        var s = FallingSession(20000, 1400, out var dir);
+        // By hand at 20 km, falling at 2000 m/s (plan 172: was 1400; the pod's Cd-1 body drag now sheds speed before the canopy opens): no seam, the canopy's own heating has to cut it.
+        var s = FallingSession(20000, 2000, out var dir);
         if (s == null) return;
         try
         {

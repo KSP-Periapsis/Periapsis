@@ -128,7 +128,13 @@ public class DragCubeSamplerTests
     public void Drag_is_direction_dependent_across_the_face_pairs()
     {
         var physics = Fixture();
-        var cube = UnitCube();
+        // Plan 172: a stored coefficient of 1 or less no longer scales a face, so the pair differs by area here.
+        var cube = new DragCube("Default", new[]
+        {
+            new DragCubeFace(2.0, 0.90, 0.5), new DragCubeFace(1.0, 0.20, 0.5),
+            new DragCubeFace(1.0, 0.70, 0.5), new DragCubeFace(1.0, 0.40, 0.5),
+            new DragCubeFace(1.0, 0.60, 0.5), new DragCubeFace(1.0, 0.30, 0.5),
+        }, new Vec3d(0, 0, 0), new Vec3d(1, 1, 1));
 
         double AreaAlong(Vec3 dir) =>
             DragCubeSampler.Sample(cube, dir, 200, 0.6, 1.0, physics).DragArea;
@@ -137,7 +143,7 @@ public class DragCubeSamplerTests
         var minusX = AreaAlong(-Vec3.UnitX);
         var plusY = AreaAlong(Vec3.UnitY);
 
-        // Face 0 (Cd 0.90) faces into the wind travelling +X; face 1 (Cd 0.20) does travelling −X.
+        // Face 0 (area 2) faces into the wind travelling +X; face 1 (area 1) does travelling −X.
         Assert.True(plusX > minusX,
             $"Higher-coefficient face should dominate: +X {plusX} vs −X {minusX}.");
         Assert.NotEqual(plusX, plusY, 6);
