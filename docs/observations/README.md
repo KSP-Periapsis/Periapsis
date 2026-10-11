@@ -15,6 +15,7 @@ Do not put decompiled analysis here. Do not commit game binaries or redistribute
 | [OBS-2026-10-07](OBS-2026-10-07-ec-charge-order.md) | 2026-10-07 | Charging fills the soonest-dropped stage's batteries first | plan 076 Block B (design: reversed for charging) |
 | [OBS-2026-10-08](OBS-2026-10-08-radial-decoupler-hierarchy.md) | 2026-10-08 | Large radial decoupler: `anchor` and `base` are siblings (Reading B) — **⚠ reconstruction-sourced, [P] ceiling (§0)** | plan 079; `02` §8.9 |
 | [OBS-2026-10-10](OBS-2026-10-10-pressure-curve-reconstruction.md) | 2026-10-10 | The game's pressure function reproduces the stored pressure curve (5 of 5 bodies) — **⚠ reconstruction-sourced, [P] ceiling (§0)** | `16` §5.5; plan 146 |
+| [OBS-2026-10-11](OBS-2026-10-11-wing-lift-reconstruction.md) | 2026-10-11 | `Aeris 4A` wing lift/drag vs airspeed and AoA (12 cases), lone wing part, lift-off 92.7 m/s — **⚠ reconstruction-sourced, [P] ceiling (§0)** | `09` lift scale; plan 168 |
 
 When a record is complete, add a row here and link the file. Update the cited spec with the observation
 path and confidence label.

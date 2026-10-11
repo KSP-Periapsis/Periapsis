@@ -377,6 +377,10 @@ and had no measurable effect in flight. Without it they make flat-plate-scale li
 disturbance (plan 049 task doc, Block 3). A public description of the game's lift formula has no
 multiplier either. Overturn with a stock-UI lift readout for one surface at a stated speed and AoA.
 `liftDragMultiplier` (0.015) is still applied to induced drag; the same question is open for it.
+*Reference measured 2026-10-11, `[P]` ceiling (reconstruction-sourced):* `OBS-2026-10-11-wing-lift-reconstruction.md`
+gives `Aeris 4A` wing-surface lift 222 / 405 / 546 kN at 100 / 160 / 256 m/s, AoA 7°, 500 m, and lift-off at
+92.7 m/s; Periapsis's plan 168 values for the same cases are 9.6× / 9.7× / 10.1× smaller. The `[H]` above is not
+yet resolved by this; what scale produces the factor is still to be derived from the shipped data.
 
 **Surface axes [P], fixed in plan 049.** The part-local axes for a lifting surface, measured from
 the stock corpus:

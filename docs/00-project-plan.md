@@ -431,6 +431,10 @@ false`, `14` §3 and §8 item 2) has not been done.
       axis and required-free node honoured. Finned launch.craft in the Editor: 30° pitch
       disturbance back under 3° in 2.3 s; flameout 1831 m/s / 38.1 km. Open: lift-scale reference,
       body lift, stall angle, rotor blades.
+      Lift-scale reference (2026-10-11, owner-run in the decompiled reconstruction, `[P]` ceiling):
+      `OBS-2026-10-11-wing-lift-reconstruction.md` — `Aeris 4A` wing-surface lift 222 / 405 / 546 kN at
+      100 / 160 / 256 m/s, AoA 7°, 500 m (12-case table, AoA 0–10°); lone `deltaWing` 87.5 kN at 160 m/s, 7°;
+      lift-off 92.7 m/s at 9.5°. Periapsis (plan 168) is 9.6–10.1× lower over all three speeds; lift-off 367 m/s.
 - [x] Parachutes (plan 050): `data/Parts/ParachuteData.cs` (`ModuleParachute` keys; 5 of 5 stock
       chutes parsed), `sim/Craft/ParachuteState.cs` (Stowed → Armed → semi → full → Cut, rates from the
       module), `sim/Aero/DragCubeBlend.cs` (state → cube, linear blend across transitions) via

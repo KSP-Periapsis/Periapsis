@@ -112,6 +112,12 @@ this entry; turn it on once it is settled.
 v², because `liftMach` falls 1.0 → 0.5 (Mach 0.3) → 0.125 (Mach 1). On the runway the plane rolled to 367 m/s at
 5–7° AoA before leaving the ground. Implied lifting area ≈ 31 m² (Cl ≈ 0.24 at 7°). A reference lift-off speed
 for the `Aeris 4A` (or a stock-UI lift readout at a stated speed and AoA) is what settles the scale.
+
+*Reference (2026-10-11, `observations/OBS-2026-10-11-wing-lift-reconstruction.md`, reconstruction-sourced, `[P]`
+ceiling):* same craft and cases, wing lift **222 / 405 / 546 kN** at 100 / 160 / 256 m/s, AoA 7°, 500 m: our values
+are **9.6× / 9.7× / 10.1×** too low, nearly constant across speed, so the speed shape already matches and the gap is
+one scale factor. Lift-off **92.7 m/s** at 9.5° pitch (ours 367 m/s). Lone `deltaWing` at 160 m/s, AoA 7°: 87.5 kN
+lift, 11.9 kN drag. Whole-vessel drag at 100 m/s, AoA 0: 31.1 kN. Full 12-case table (AoA 0–10°) in the record.
 ### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
 
 Finned `launch.craft` (4 × `basicFin`), headless, q = 18.0 kPa, AoA ≈ 31°: vessel lift **105 N**
