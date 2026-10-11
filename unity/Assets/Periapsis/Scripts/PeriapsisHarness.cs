@@ -811,6 +811,19 @@ namespace Periapsis.UnityIntegration
             return index < 0 ? "failed (see the console)" : "ok, vessel index " + index;
         }
 
+        /// <summary>
+        /// Plan 165: seat available people in the current primary's empty seats (default fill, as a launch does). For a
+        /// vessel added by <see cref="SpawnVesselInOrbit"/>, which joins the world uncrewed. Returns who is aboard.
+        /// </summary>
+        public static string CrewPrimary()
+        {
+            var session = CurrentSession();
+            if (session == null) return "no session";
+            var seated = session.CrewPrimaryFromRoster();
+            var aboard = string.Join(", ", System.Linq.Enumerable.SelectMany(session.PrimaryCrew.Values, n => n));
+            return $"seated {seated}; aboard: {(aboard.Length == 0 ? "nobody" : aboard)}";
+        }
+
         /// <summary>Plan 071: take control of vessel <paramref name="vesselIndex"/> (any vessel, any body; plan 122). "ok" or why not.</summary>
         public static string SwitchTo(int vesselIndex)
         {

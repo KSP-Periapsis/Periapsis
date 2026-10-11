@@ -44,6 +44,22 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 165: seat available people in the current primary vessel's empty seats by the default fill, as a launch
+    /// does. For a vessel that joined the world without crew (an orbit spawn). Returns how many were seated, or 0 when
+    /// it already has crew or no seats.
+    /// </summary>
+    public int CrewPrimaryFromRoster()
+    {
+        if (PrimaryCrew.Count > 0)
+            return 0;
+        var before = World.Roster?.Members.Count(m => m.Status == CrewStatus.Assigned) ?? 0;
+        _launchManifest = null;
+        FillLaunchCrew();
+        var after = World.Roster?.Members.Count(m => m.Status == CrewStatus.Assigned) ?? 0;
+        return after - before;
+    }
+
+    /// <summary>
     /// Replace the roster for a fresh launch (the active game's persistent roster) and refill the craft's
     /// seats from it, optionally from an explicit <paramref name="manifest"/> (part id → names). Whoever the
     /// default fill had seated from the old roster is released first.

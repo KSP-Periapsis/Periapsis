@@ -426,8 +426,7 @@ public sealed class World
     /// <summary>
     /// Rails record for a vessel resting on its body at <paramref name="bodyFixed"/>: the inertial
     /// state of that body-fixed point at <paramref name="universalTime"/>, carried round by the
-    /// body's rotation. Null when the body has no gravity or is unknown, so the caller falls back
-    /// to Kepler propagation.
+    /// body's rotation. Null only when the body has no gravity or is unknown (plan 165).
     /// </summary>
     private RailsVessel? TryLandedRails(RailsVessel vessel, Vec3 bodyFixed, double universalTime)
     {
@@ -444,22 +443,32 @@ public sealed class World
             return null;
         var position = Frames.BodyFixedFrame.ToInertial(bodyFixed, rec.RotationAngleAt(universalTime));
         var velocity = Frames.BodyFixedFrame.SurfaceVelocity(position, rec.RotationPeriod);
-        // Plan 078: a point at rest on a body that does not turn has no angular momentum, so there is no
-        // orbit to elementise. Keep the vessel's record where it is (null) instead of throwing.
-        if (Vec3.Cross(position, velocity).Magnitude < 1e-9)
-            return null;
-        // Plan 161: a body turning so slowly that the surface state is a degenerate ellipse (e within 1e-10
-        // of 1) has no usable record either; leave the vessel's own, the body-fixed point carries the hold.
-        try
+        // Plan 165: a held vessel always gets a valid record, or AdvanceRailsCore would Kepler-propagate the stale
+        // one and the "held" craft would fly off at the body's orbital speed. When the true surface state has no
+        // angular momentum (a body that does not turn, plan 078) or is a degenerate ellipse (e within 1e-10 of 1:
+        // a slowly turning body, plan 161), add a small eastward floor velocity so the elements are valid. The
+        // record is bookkeeping only: the hold re-pins it at the body-fixed point every rails step.
+        var east = Vec3.Cross(Vec3.UnitZ, position);
+        if (east.SqrMagnitude < 1e-12)
+            east = Vec3.Cross(Vec3.UnitX, position);
+        east = east.Normalized;
+        for (var floor = 0.0; floor <= 1.0; floor = floor == 0.0 ? 0.05 : floor * 2)
         {
-            var el = TwoBody.ElementsFromState(rec.Mu, new StateVector(position, velocity),
-                epoch: universalTime, bodyRefId: vessel.DominantBodyId);
-            return new RailsVessel(vessel.DominantBodyId, el, universalTime, vessel.Name);
+            var v = floor == 0.0 ? velocity : velocity + east * floor;
+            if (Vec3.Cross(position, v).Magnitude < 1e-9)
+                continue;
+            try
+            {
+                var el = TwoBody.ElementsFromState(rec.Mu, new StateVector(position, v),
+                    epoch: universalTime, bodyRefId: vessel.DominantBodyId);
+                return new RailsVessel(vessel.DominantBodyId, el, universalTime, vessel.Name);
+            }
+            catch (ArgumentException)
+            {
+                // too degenerate: try a larger floor
+            }
         }
-        catch (ArgumentException)
-        {
-            return null;
-        }
+        return null;
     }
 
     /// <summary>
