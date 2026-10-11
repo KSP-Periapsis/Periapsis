@@ -175,6 +175,73 @@ Body lift below 0.3 N in magnitude at AoA 0 is shown as 0.
 Mounted in the craft, the same `MK1Fuselage` makes 668 N at 100 m/s, AoA 0 (q 5,293 Pa); alone at that q it would make
 about 4,830 N (scaled by q only), so neighbours shield it to roughly 14 %.
 
+### 4.6 Fairing (follow-up, same day)
+
+Stock `GDLV3` (27 parts; a closed `fairingSize2` shell over a payload), standing on the pad, engines off, same menu
+as §4.5 but listing every part and including lifting-surface force (it has none). Air at 500 m, density 1.0585–1.0587
+kg/m³. AoA is measured from the control part's axis, which stands 0.05° from vertical. Forces in N.
+
+**Totals, closed vs deployed** (deployed = shell jettisoned on the pad, same 27 parts, mass 75,874 → 75,325 kg):
+
+| Case | Closed drag | Closed lift | Deployed drag | Deployed lift |
+|---|---|---|---|---|
+| 100 m/s, AoA 0 | 61,352 | −1 | 66,396 | −1 |
+| 160 m/s, AoA 0 | 136,353 | −3 | 147,689 | −2 |
+| 256 m/s, AoA 0 | 344,662 | −6 | 374,585 | −6 |
+| 100 m/s, AoA 7 | 113,192 | 32,946 | 114,081 | 28,822 |
+| 160 m/s, AoA 7 | 251,908 | 84,341 | 253,982 | 73,785 |
+| 256 m/s, AoA 7 | 640,433 | 215,914 | 646,598 | 188,889 |
+
+**Closed: 11 parts are shielded** and carry 0 N in every case: the payload (`probeCoreOcto.v2`, `fuelTank.long`,
+`batteryBankMini`, `dockingPort3`, `Decoupler.1`, 2 × `adapterSmallMiniShort`) and the 4 `strutConnector`.
+
+**Fairing part's own force** (drag / lift):
+
+| Case | Closed | Deployed |
+|---|---|---|
+| 100 m/s, AoA 0 | 11,764 / 0 | 9,401 / 0 |
+| 160 m/s, AoA 0 | 26,327 / 0 | 21,114 / 0 |
+| 256 m/s, AoA 0 | 68,487 / 0 | 55,712 / 0 |
+| 100 m/s, AoA 7 | 19,302 / 6,476 | 9,898 / −79 |
+| 160 m/s, AoA 7 | 43,131 / 16,578 | 22,222 / −203 |
+| 256 m/s, AoA 7 | 111,501 / 42,439 | 58,534 / −519 |
+
+**Payload parts once exposed** (drag / lift):
+
+| Part | 100, AoA 0 | 160, AoA 0 | 256, AoA 0 | 100, AoA 7 | 160, AoA 7 | 256, AoA 7 |
+|---|---|---|---|---|---|---|
+| `fuelTank.long` | 2,701 / 0 | 6,044 / 0 | 15,719 / 0 | 5,106 / 2,115 | 11,406 / 5,414 | 29,446 / 13,859 |
+| `adapterSmallMiniShort` | 1,963 / 0 | 4,418 / 0 | 11,757 / 0 | 2,038 / −59 | 4,585 / −150 | 12,182 / −384 |
+| `adapterSmallMiniShort` | 1,760 / 0 | 3,882 / 0 | 9,510 / 0 | 1,836 / 83 | 4,054 / 213 | 9,952 / 545 |
+| `dockingPort3` | 718 / 0 | 1,615 / 0 | 4,287 / 0 | 807 / 37 | 1,813 / 95 | 4,794 / 244 |
+| `probeCoreOcto.v2` | 237 / 0 | 524 / 0 | 1,283 / 0 | 370 / 125 | 820 / 319 | 2,041 / 818 |
+| `batteryBankMini` | 22 / 0 | 49 / 0 | 120 / 0 | 89 / 62 | 197 / 158 | 499 / 405 |
+| `Decoupler.1` | 14 / 0 | 31 / 0 | 69 / 0 | 57 / 70 | 124 / 179 | 285 / 457 |
+| `strutConnector` ×4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **payload sum** | 7,414 | 16,563 | 42,745 | 10,303 | 22,999 | 59,199 |
+
+(`strutConnector` has no drag cubes and contributes nothing either way, as the lifting parts in §4.5.)
+
+**Other parts, closed, 160 m/s** (drag; lift at AoA 7 in brackets): `engineLargeSkipper.v2` 24,907 (7,315 at AoA 7);
+`solidBooster1-1` ×4 11,985–11,999 (7,732–8,937); `Rockomax64.BW` 8,977 (22,410); `pointyNoseConeB` ×4
+6,365–6,367 (600–655); `radialDecoupler` ×4 611–620 (242–267); `asasmodule1-2` 257 (1,162). These change by less than
+0.1 % when the fairing is deployed, except `asasmodule1-2` (257 → 256).
+
+**Lone fairing**, `fairingSize2` base with a closed shell and nothing inside or attached (shell profile taken from
+`GDLV3` and closed to a point; in the editor 0.726 t, 6.8 m tall, 2.6 m wide), standing on the pad:
+
+| Case | Drag | Lift |
+|---|---|---|
+| 100 m/s, AoA 0 | 21,793 | 0 |
+| 160 m/s, AoA 0 | 48,570 | 0 |
+| 256 m/s, AoA 0 | 124,220 | 0 |
+| 100 m/s, AoA 7 | 22,201 | −269 |
+| 160 m/s, AoA 7 | 49,479 | −689 |
+| 256 m/s, AoA 7 | 126,547 | −1,764 |
+
+Its open bottom face is exposed here; on `GDLV3` it is attached. **Anomaly, unexplained:** the flight scene reported
+the lone fairing's vessel mass as 4,551 kg against the editor's 726 kg; forces do not depend on mass.
+
 ## 5. Conclusion
 
 - **Finding:** the reconstruction's `Aeris 4A` makes **222 / 405 / 546 kN** of wing-surface lift at 100 / 160 /
@@ -185,6 +252,9 @@ about 4,830 N (scaled by q only), so neighbours shield it to roughly 14 %.
 - A single `deltaWing` or `wingConnector` at 160 m/s, AoA 7°: 87.5 kN lift, 11.9 kN drag.
 - Lifting parts carry no body drag of their own (§4.5). A lone `MK1Fuselage` or `fuelTank` nose-on at 160 m/s:
   12.37 kN drag at AoA 0, 15.03 kN at AoA 7 (2.45 kN body lift).
+- Fairing (§4.6): closed, the payload is fully shielded (0 N); deploying the shell raises `GDLV3` drag 8.2–8.7 %
+  at AoA 0 and drops lift at AoA 7 by 12.5 %. The closed fairing part carries 19 % of the vehicle's drag at AoA 0
+  and nearly all of its own lift; open, its lift goes to about zero.
 - **Confidence for promotion:** `[P]` (ceiling, §0).
 - **Spec action:** `09` "Lift scale" cites this record as the reference it asked for; the `[H]` there is now
   measured against, not settled — which scale constant produces the factor is Periapsis's to determine from
