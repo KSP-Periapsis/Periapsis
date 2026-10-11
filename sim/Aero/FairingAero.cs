@@ -42,8 +42,10 @@ public sealed record FairingEnclosure(string FairingInstanceId, DragCube ShellCu
 public static class FairingAero
 {
     /// <summary>
-    /// Label of the synthetic shell cube. Its face coefficients are this type's own (taper, roughness; plan 131 <c>[H]</c>),
-    /// not stored data, so <see cref="DragCubeSampler"/> still shapes by them (plan 172 ignores stored coefficients of 1 or less).
+    /// Label of the synthetic shell cube. <b>Plan 173 <c>[P]</c>:</b> the sampler treats it like any stored cube, so faces with a
+    /// coefficient of 1 or less fly at Cd 1 (plan 172) and the taper coefficient no longer reduces drag. With the taper credit the
+    /// stock <c>GDLV3</c> fairing made 4,887 N at 160 m/s nose-on against the reference 26,327 N; without it 26,551 N
+    /// (<c>OBS-2026-10-11</c> section 4.6).
     /// </summary>
     public const string ShellCubeLabel = "Shell";
 

@@ -165,15 +165,17 @@ public class FairingAero131Tests
     public void The_top_coefficient_follows_the_taper(double top, double max, double expected) =>
         Assert.Equal(expected, FairingAero.TopCoefficient(top, max), 9);
 
+    // Plan 173 [P]: the closed shell drags more than the bare base plate (reference GDLV3 fairing part, 100 m/s nose-on:
+    // 11,764 N closed against 9,401 N deployed; OBS-2026-10-11 section 4.6). Plan 131's taper credit said the opposite.
     [Fact]
-    public void A_pointed_shell_flies_less_axial_drag_than_the_base_plate_it_replaces()
+    public void A_closed_shell_flies_more_axial_drag_than_the_base_plate_it_replaces()
     {
         var parts = Stack();
         var open = Aero(parts, Occlusion(parts));
         var closed = Aero(parts, FairingAero.Apply(Occlusion(parts), None));
         _out.WriteLine($"axial drag: base plate {open.DragForce.Magnitude:F1} N, closed shell {closed.DragForce.Magnitude:F1} N");
         Assert.True(open.DragForce.Magnitude > 0);
-        Assert.True(closed.DragForce.Magnitude < open.DragForce.Magnitude);
+        Assert.True(closed.DragForce.Magnitude > open.DragForce.Magnitude);
     }
 
     // -- shielding and deploy --------------------------------------------------------------------------

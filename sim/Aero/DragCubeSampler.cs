@@ -194,7 +194,7 @@ public static class DragCubeSampler
             // extrapolating past it makes the curve read as identity for coefficients above 1.
             // Deployed chute faces have Cd 6.5–8.6; without extrapolation they all clamp to 1,
             // losing ~7.5x of drag. Other curves keep the clamp (no evidence for a change).
-            var cd = FaceCd(face.Coefficient, cdCurve, cdPower, cube.Label == FairingAero.ShellCubeLabel);
+            var cd = FaceCd(face.Coefficient, cdCurve, cdPower);
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 
@@ -227,9 +227,9 @@ public static class DragCubeSampler
     /// only by their end-face coefficients, 0.97 against 0.91, and the reference does not tell them apart). Above 1
     /// (deployed canopies, plan 054) the curve's extrapolation is kept, since no reference contradicts it.
     /// </summary>
-    private static double FaceCd(double coefficient, Curves.HermiteCurve cdCurve, double cdPower, bool shapeByCoefficient)
+    private static double FaceCd(double coefficient, Curves.HermiteCurve cdCurve, double cdPower)
     {
-        if (coefficient <= 1.0 && !shapeByCoefficient)
+        if (coefficient <= 1.0)
             return 1.0;
         var shapedCd = cdCurve.Evaluate(coefficient, extrapolate: true);
         if (shapedCd < 0)
@@ -296,7 +296,7 @@ public static class DragCubeSampler
             if (facing <= 0)
                 continue;
 
-            var cd = FaceCd(cube.Faces[i].Coefficient, curves.Cd, cdPower, cube.Label == FairingAero.ShellCubeLabel);
+            var cd = FaceCd(cube.Faces[i].Coefficient, curves.Cd, cdPower);
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 

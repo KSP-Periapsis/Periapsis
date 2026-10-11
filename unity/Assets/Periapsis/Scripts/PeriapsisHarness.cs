@@ -2017,6 +2017,48 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 173: the reference's six cases (100 / 160 / 256 m/s at AoA 0 and 7, 500 m) in one call. Each case places the
+        /// primary with <see cref="PlaceAtAngleOfAttack"/>, takes one step and lists drag (cube + induced) / lift (surface +
+        /// body) per part, plus totals. Parts whose name contains <paramref name="match"/> only, when given. Turns drag
+        /// breakdown capture on.
+        /// </summary>
+        public static string AeroCaseSweep(string match = null)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var s = host.Session;
+            s.CaptureDragBreakdown = true;
+            var names = new System.Collections.Generic.Dictionary<string, string>();
+            var entry = s.World.Vessels[0];
+            if (entry.AssemblyParts != null)
+                foreach (var p in entry.AssemblyParts)
+                    names[p.PartInstanceId] = p.PartName;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            foreach (var (v, aoa) in new[] { (100.0, 0.0), (160.0, 0.0), (256.0, 0.0), (100.0, 7.0), (160.0, 7.0), (256.0, 7.0) })
+            {
+                PlaceAtAngleOfAttack(500, v, aoa);
+                s.Step(0.02);
+                double drag = 0, lift = 0;
+                var rows = new StringBuilder();
+                foreach (var p in s.LastDragBreakdown)
+                {
+                    var d = p.CubeDragNewtons + p.InducedDragNewtons;
+                    var l = p.LiftNewtons + p.BodyLiftNewtons;
+                    drag += d;
+                    lift += l;
+                    names.TryGetValue(p.PartInstanceId, out var name);
+                    name ??= p.PartInstanceId;
+                    if (!string.IsNullOrEmpty(match) && name.IndexOf(match, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    rows.AppendLine(string.Format(ci, "    {0,-28} {1,9:F0} / {2,8:F0}", name, d, l));
+                }
+                sb.AppendLine(string.Format(ci, "{0} m/s AoA {1}: drag {2:F0} N, lift {3:F0} N ({4} parts)", v, aoa, drag, lift, s.LastDragBreakdown.Count));
+                sb.Append(rows);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 155: place the primary like <c>PlaceOnReentry(altitude, speed, 0, "prograde")</c>, then pitch it nose-up
         /// by <paramref name="aoaDegrees"/> (negative = nose down). The turn is about the control frame's pitch axis
         /// (nose x top, world frame), so it does not depend on the control frame's handedness; it is verified by

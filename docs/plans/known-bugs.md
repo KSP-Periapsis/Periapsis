@@ -17,13 +17,19 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Intake and fairing drag unverified against the reference — [measured 2026-10-11, plan 172]
+### Intake drag unverified against the reference — [measured 2026-10-11, plan 172]
 
 After plan 172 the `Aeris 4A`'s body drag is 1.4–1.5x the reference; parts in both lists are 8–12 % high and the two
-`shockConeIntake` parts make 2 × 2,924 N at 100 m/s nose-on against under 402 N each in the reference. Fairings
-(plan 131 shell cube) have not been compared with the reference at all, and plan 172 weakened a fairing CoP test.
-Reference measurements for both requested from the reconstruction side.
+`shockConeIntake` parts make 2 × 2,924 N at 100 m/s nose-on against under 402 N each in the reference. Reference
+measurement requested from the reconstruction side. (The fairing half was fixed in plan 173.)
 
+### Body lift distributed differently from the reference on a rocket — [measured 2026-10-11, plan 173]
+
+`GDLV3` closed, 160 m/s, AoA 7: total lift 104.0 kN against the reference 84.3 kN (`OBS-2026-10-11` section 4.6). Per part:
+`solidBooster1-1` 12.5 kN each against 7.7–8.9, `pointyNoseConeB` 1.45 against 0.60–0.65, `asasmodule1-2` 1.65 against
+1.16, `Rockomax64.BW` 24.7 against 22.4; the fairing (17.6 against 16.6) and engine are close. The single fitted body-lift
+scale (plan 172, x3.36 from the `Aeris 4A`) does not carry over part by part. Drag is within 1–5 % closed. `asasmodule1-2`
+drag is also 2x high (504 against 257 N at 160 m/s).
 
 ### Body drag and body lift at the reference — [fixed in plan 172, 2026-10-11, `[P]`; live whole-craft check pending]
 
