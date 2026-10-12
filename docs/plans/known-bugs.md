@@ -118,22 +118,6 @@ The user reports lift peaking and falling off between 15° and 20° in the refer
 the stall is earlier in the game, some step between AoA and the curve differs from this reading.
 Needs a measurement, not a curve edit.
 
-### Normal maps show no visible surface detail — [open, reported 2026-09-27 after plan 055]
-
-Radiator panels (and presumably every bumped part) look flat. The data side checks out: the radiator
-material (old-format index 3) names `radPanel_N_NRM.dds`; that texture passes the per-pixel unit-normal
-test (65/65 bump textures, docs/02 §7.2); `MaterialBuilder` repacks it to (A, G, B, 1) and enables
-`_NORMALMAP`; part meshes now get `RecalculateTangents`. The live material was never inspected. Next step:
-in a running scene, read a bumped renderer's material (keywords, `_BumpMap` bound, `_BumpScale`) and
-the mesh's tangent count, and read back the repacked texture. The suspects, in order: (1) the repack
-(Blit/ReadPixels orientation or the channel swap), (2) tangents, (3) Standard material setup, e.g. a
-missing keyword refresh on runtime materials. Swap in a known test normal map to separate (1) from (2–3).
-
-*Plan 101 (2026-10-09):* measured on the decoupler: `_NORMALMAP` on, `_BumpMap` the repacked 2048×1024 RGBA32 with
-mips, tangents 1116/1116, repacked values centred on 128 with real detail (sd 6.2 / 3.5). Collision hulls were being
-drawn over every part with the same material (plan 101 removed them), which flattens any surface. Recheck the radiator
-panels by eye before investigating further.
-
 ### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
 
 User reference from the original: Mk1 pod + one Mk16 lands at **5.2 m/s**. Before plan 054 we
