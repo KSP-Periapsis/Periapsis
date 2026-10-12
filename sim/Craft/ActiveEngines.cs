@@ -104,7 +104,8 @@ public static class ActiveEngines
                 jetTerms.Add(new JetEngineTerm(
                     thrustN,
                     stockSpec.UseVelCurve ? stockSpec.VelCurve : null,
-                    stockSpec.UseAtmCurve ? stockSpec.AtmCurve : null));
+                    stockSpec.UseAtmCurve ? stockSpec.AtmCurve : null,
+                    stockSpec.FlowMultCap));
 
                 if (thrustN > bestMixThrust)
                 {

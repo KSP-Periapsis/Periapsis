@@ -28,6 +28,10 @@ public readonly record struct PropellantEntry(string Name, double Ratio, bool Ig
 /// absent). Key names and values are <c>[C]</c> (18 / 7 of 60 engine modules); what the rates mean is <c>[H]</c>,
 /// see the spool rules in docs/09.
 /// </para>
+/// <para>
+/// Plan 191 adds <see cref="FlowMultCap"/> (<c>flowMultCap</c>, null when absent = no cap; 4 engine modules carry it).
+/// The key is <c>[C]</c>; its use as a soft cap on the jet multiplier is <c>[P]</c> (see <c>JetThrust</c>).
+/// </para>
 /// </summary>
 public sealed record StockEngineSpec(
     double MaxThrustKiloNewtons,
@@ -42,7 +46,8 @@ public sealed record StockEngineSpec(
     bool UseAtmCurve = false,
     string? EngineId = null,
     double? AccelerationRate = null,
-    double? DecelerationRate = null)
+    double? DecelerationRate = null,
+    double? FlowMultCap = null)
 {
     /// <summary>Max thrust in newtons.</summary>
     public double MaxThrustNewtons => MaxThrustKiloNewtons * 1000.0;

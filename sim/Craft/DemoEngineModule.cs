@@ -253,7 +253,8 @@ public static class DemoEngineModule
                 ReadBool(child, "useAtmCurve"),
                 FirstOrNull(child, "engineID")?.Trim(),
                 TryGetDouble(child, "engineAccelerationSpeed", out var accel) ? accel : null,
-                TryGetDouble(child, "engineDecelerationSpeed", out var decel) ? decel : null));
+                TryGetDouble(child, "engineDecelerationSpeed", out var decel) ? decel : null,
+                TryGetDouble(child, "flowMultCap", out var flowCap) ? flowCap : null));
             if (firstOnly)
                 break;
         }

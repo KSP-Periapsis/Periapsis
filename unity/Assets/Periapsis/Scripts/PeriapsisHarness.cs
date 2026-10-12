@@ -2094,7 +2094,24 @@ namespace Periapsis.UnityIntegration
         /// not separable per vector, so "surface" = <c>SurfaceForce</c>, which includes body lift) and cube force.
         /// <c>DragBreakdown</c>'s lift columns are magnitudes, so canted surfaces (winglets) overstate there.
         /// </summary>
-        public static string AeroNetCases()
+        public static string AeroNetCases() => AeroNetAt("100,160,256", "0,3,7,10");
+
+        /// <summary>
+        /// Plan 191: <see cref="AeroNetCases"/> at chosen speeds (m/s) and angles of attack (deg), comma-separated, at
+        /// 500 m: signed lift and drag, split into surface and cube parts, plus Mach. For comparing with reference
+        /// tables such as <c>OBS-2026-10-12</c> section 1.
+        /// </summary>
+        private static double[] ParseCsv(string csv)
+        {
+            var parts = (csv ?? "").Split(',');
+            var list = new List<double>();
+            foreach (var p in parts)
+                if (double.TryParse(p.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d))
+                    list.Add(d);
+            return list.ToArray();
+        }
+
+        public static string AeroNetAt(string speedsCsv, string aoasCsv = "0")
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             if (host?.Session == null) return "no session";
@@ -2102,8 +2119,8 @@ namespace Periapsis.UnityIntegration
             s.CaptureDragBreakdown = true;
             var ci = System.Globalization.CultureInfo.InvariantCulture;
             var sb = new StringBuilder("case: lift / drag (N); surface lift / drag; cube lift / drag\n");
-            foreach (var v in new[] { 100.0, 160.0, 256.0 })
-            foreach (var aoa in new[] { 0.0, 3.0, 7.0, 10.0 })
+            foreach (var v in ParseCsv(speedsCsv))
+            foreach (var aoa in ParseCsv(aoasCsv))
             {
                 PlaceAtAngleOfAttack(500, v, aoa);
                 s.Step(0.02);
@@ -2457,7 +2474,8 @@ namespace Periapsis.UnityIntegration
             sb.AppendLine(
                 $"air: density {air.Density:F4} kg/m3 (rho/rho0 {air.DensityRatio:F3}), airspeed {air.Airspeed:F1} m/s, Mach {air.Mach:F2}");
             sb.AppendLine(jet.IsJet
-                ? $"jet scale {jet.Scale:F3} = velCurve {jet.VelFactor:F3} x atmCurve {jet.AtmFactor:F3} " +
+                ? $"jet scale {jet.Scale:F3} = velCurve {jet.VelFactor:F3} x atmCurve {jet.AtmFactor:F3}" +
+                  (jet.UncappedScale - jet.Scale > 1e-6 ? $" (flow cap binds: product {jet.UncappedScale:F3} -> {jet.Scale:F3})" : "") + " " +
                   $"(Mach {jet.Mach:F2}, rho/rho0 {jet.DensityRatio:F3}); applied thrust {session.AppliedThrustNewtons / 1000.0:F1} kN"
                 : "no jet engines active");
 
@@ -4097,7 +4115,8 @@ namespace Periapsis.UnityIntegration
                 sb.AppendLine(
                     $"{e.PartName} [{e.PartInstanceId}] mode {e.ModeEngineId ?? "-"} auto-switch {auto} " +
                     $"activated={Yes(e.Activated)} target {e.Target:F3} output {e.Output:F3}{(e.Spooled ? " spooled" : "")} " +
-                    $"thrust {e.ThrustNewtons / 1000.0:F1} kN jet scale {e.JetScale:F3}");
+                    $"thrust {e.ThrustNewtons / 1000.0:F1} kN jet scale {e.JetScale:F3}" +
+                    (e.JetScaleUncapped - e.JetScale > 1e-6 ? $" (capped from {e.JetScaleUncapped:F3})" : ""));
             }
             if (rows.Count == 0)
                 sb.AppendLine("no engines aboard");

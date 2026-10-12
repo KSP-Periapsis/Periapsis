@@ -29,18 +29,28 @@ Entries are marked with how much confidence to place in them:
   and `solidBooster1-1` 11 % low at AoA 7 (§4.9); the ratio differs by shape, so the area-only model misses a term.
 - Still unchecked: the mounted `MK1Fuselage` (668 N at 100 m/s in the reference).
 
-### Jet thrust ~2.2x at Mach 1 near sea level — [measured 2026-10-12, plan 175; no reference]
+### Body (cube) drag about 2× the reference above Mach 1 — [measured 2026-10-12, plan 191]
 
-`Aeris 4A`, 2 × `turboFanEngine`, at 0.6 km: each 284 kN = 129.7 kN × jet scale 2.19 (velCurve 2.40 at Mach 1.00 ×
-atmCurve 0.92); 1,149 kN total at Mach 2.55, 1.8 km. The curves are read as `[H]` (`sim/Resources/JetThrust.cs`: Mach on
-the velCurve axis, plain product). A stock plane at Mach 2.5 at 1.8 km looks wrong; check the velCurve axis and
-the product against a reference top speed before changing anything.
+`Aeris 4A`, 500 m, AoA 0, gear up (`AeroNetAt` against `OBS-2026-10-12` §1, which uses the shipped cubes; `[P]`). Wing-
+surface drag agrees to 5–6 % from Mach 0.9 to 2.5. Cube drag, ours / reference body drag (reference total minus wing
+drag), N:
 
-*Plan 177:* thrust cannot be judged alone. At 256 m/s, 500 m, the plane has 441 kN of thrust and 72 kN of drag
-(reference drag 108 kN, `OBS-2026-10-11` §4.2). With the same thrust model the reference plane would accelerate hard
-too, unless its drag rises steeply above Mach 0.73, where no reference reading exists. **Observation needed:** the
-reference's whole-vessel drag and the per-engine thrust of the `Aeris 4A` at 500 m, AoA 0, at Mach 0.9 / 1.1 / 1.5 /
-2.0 / 2.5. That separates "thrust too high" from "transonic drag too low".
+| Mach | 0.47 | 0.9 | 1.1 | 1.5 | 2.0 | 2.5 |
+|---|---|---|---|---|---|---|
+| Cube drag | 16,499 / 14,308 | 55,800 / 42,745 | 87,065 / 42,301 | 132,211 / 65,330 | 173,693 / 79,261 | 264,192 / 117,503 |
+
+The ratio jumps from 1.3 to 2.1 across Mach 1, so the Mach-indexed cube terms (`DRAG_TIP`/`SURFACE`/`TAIL`,
+`DRAG_CD_POWER`, `DRAG_MULTIPLIER` in `DragCubeSampler`) are the first suspects, not the cube areas. Per-part
+supersonic readings from the reference would localise it.
+
+### Plane top speed is set by intake air, unmeasured — [measured 2026-10-12, plan 191]
+
+With the flow cap (plan 191) jet thrust matches the reference to 0.2 %. The reference's own forces still leave
++23 kN excess at 1,400 m/s at 500 m with intake supply ignored (`OBS-2026-10-12` §1). In flight our plane reaches
+Mach 3.3 by 3.5 km at full throttle (`FlightPathClimbReport(150, 12, 8, 30)`) and tumbles at q ≈ 450 kPa. In the shipped
+game the intake air supply presumably limits it; our intake gathering constant (`K = 120`, `docs/09`) was fitted to a
+standing start only. Needs a flight reading: the `Aeris 4A`'s level top speed at 500 m and 5 km, and intake air
+supply against demand at that speed.
 
 ### Main chute full-open jolt — [measured 2026-10-10, observation]
 

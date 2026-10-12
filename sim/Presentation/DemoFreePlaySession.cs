@@ -7484,7 +7484,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public readonly record struct EngineReadout(
         string PartInstanceId, string PartName, string? ModeEngineId, bool? AutoSwitch, bool Activated,
-        double Target, double Output, bool Spooled, double ThrustNewtons, double JetScale);
+        double Target, double Output, bool Spooled, double ThrustNewtons, double JetScale, double JetScaleUncapped = 1.0);
 
     /// <summary>Every engine part of the primary vessel with its mode, spool and thrust (plan 092 harness readout).</summary>
     public IReadOnlyList<EngineReadout> EngineReadouts()
@@ -7518,13 +7518,13 @@ public sealed partial class DemoFreePlaySession
             var spooled = EngineOutputFraction(part.PartInstanceId);
             var output = spooled ?? target;
             var isJet = (spec.UseVelCurve && spec.VelCurve is not null) || (spec.UseAtmCurve && spec.AtmCurve is not null);
-            var scale = isJet
-                ? JetThrust.EngineScale(new JetEngineTerm(1.0,
-                    spec.UseVelCurve ? spec.VelCurve : null, spec.UseAtmCurve ? spec.AtmCurve : null), conditions)
-                : 1.0;
+            var jetTerm = new JetEngineTerm(1.0,
+                spec.UseVelCurve ? spec.VelCurve : null, spec.UseAtmCurve ? spec.AtmCurve : null, spec.FlowMultCap);
+            var scale = isJet ? JetThrust.EngineScale(jetTerm, conditions) : 1.0;
+            var uncapped = isJet ? JetThrust.UncappedScale(jetTerm, conditions) : 1.0;
             rows.Add(new EngineReadout(
                 part.PartInstanceId, part.PartName, multi ? spec.EngineId : null, auto, activated,
-                target, output, spooled.HasValue, spec.MaxThrustNewtons * output * scale, scale));
+                target, output, spooled.HasValue, spec.MaxThrustNewtons * output * scale, scale, uncapped));
         }
         return rows;
     }
@@ -7754,7 +7754,7 @@ public sealed partial class DemoFreePlaySession
             double? scale = null;
             if ((primary.UseVelCurve && primary.VelCurve is not null) || (primary.UseAtmCurve && primary.AtmCurve is not null))
                 scale = JetThrust.EngineScale(new JetEngineTerm(1.0,
-                    primary.UseVelCurve ? primary.VelCurve : null, primary.UseAtmCurve ? primary.AtmCurve : null), conditions);
+                    primary.UseVelCurve ? primary.VelCurve : null, primary.UseAtmCurve ? primary.AtmCurve : null, primary.FlowMultCap), conditions);
 
             var running = ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId);
             var want = EngineModes.WantSecondary(
@@ -7828,7 +7828,8 @@ public sealed partial class DemoFreePlaySession
         }
 
         var (vel, atm, scaleAll) = JetThrust.Breakdown(terms, conditions);
-        LastJet = new JetReadout(true, _lastAir.Mach, _lastAir.DensityRatio, vel, atm, scaleAll);
+        LastJet = new JetReadout(true, _lastAir.Mach, _lastAir.DensityRatio, vel, atm, scaleAll,
+            JetThrust.UncappedScale(terms, conditions));
         LastJetAirDemandUnitsPerSecond = demand;
     }
 
