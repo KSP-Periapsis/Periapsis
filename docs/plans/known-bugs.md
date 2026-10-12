@@ -17,43 +17,17 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Body lift per shape off after the plan 174 refit — [measured 2026-10-12, plan 174]
+### Whole-craft aero residuals after plans 170–174 — [measured 2026-10-12, plan 175]
 
-One `BodyLiftFitScale` (2.47) fits the lone tanks within 1.1 % but leaves `pointyNoseConeB` lift 18 % low and
-`solidBooster1-1` 11 % low at AoA 7 (its AoA 7 drag is also 8 % low), against `OBS-2026-10-11` section 4.9's shipped-cube
-rows. The ratio reference/ours differs by shape (0.73 tanks, 0.82 booster, 0.89 nose cone before the refit), so body
-lift likely depends on something the area-only model leaves out. Whole-craft body lift has no unflattened reference.
-Also unchecked since plan 174: `Aeris 4A` take-off speed and ascent drag (whole-craft drag dropped about 2x).
-
-### Body drag and body lift at the reference — [fixed in plan 172, 2026-10-11, `[P]`; live whole-craft check pending]
-
-*⚠ 2026-10-12, `OBS-2026-10-11` §4.8:* the reference this entry was fitted to is itself a reconstruction defect for these
-parts. The reconstruction regenerates its `PartDatabase.cfg` and flies **flat** face coefficients (every face = the
-cube's `dragModifier`, usually 1) on 411 of 471 parts, including `MK1Fuselage`, `fuelTank`, the `Aeris 4A` body parts and
-the `GDLV3` parts; areas match the shipped file, depths do not. The shipped game's own file has non-flat values for the
-same parts, so "a stored coefficient of 1 or less contributes Cd 1" reproduces the reconstruction's defect, not the
-shipped game `[P]`. The 60 parts whose cubes are identical in both files (e.g. `shockConeIntake`, `asasmodule1-2`) are
-still a valid reference, and the stored-value shaping matched those within 8 %.
-§4.9 runs the lone parts with the reference cube substituted: `MK1Fuselage` 11,567 N and `fuelTank` 10,739 N at
-160 m/s nose-on (12,881 / 12,067 N at AoA 7) — the values this entry records as *before* plan 172. `pointyNoseConeB`
-6,191 N, `solidBooster1-1` 9,583 N.
-
-The `Aeris 4A`'s non-wing drag was 1.8-2.4x below the reference (`OBS-2026-10-11b`, corrected table), and body lift was off.
-Plan 172, lone `MK1Fuselage`/`fuelTank`, 160 m/s, 500 m, nose-on: the one wrong term was the per-face Cd. A stored face
-coefficient of 1 or less now contributes Cd 1 (no `DRAG_CD` / `DRAG_CD_POWER` shaping): drag 12,367 / 12,366 N at AoA 0
-and 15,027 / 15,026 N at AoA 7 against 12,367 / 12,366 and 15,028 / 15,026 (was 11,567 / 10,739 and 12,914 / 12,067).
-Body lift is on, scaled by 3.36 (`VesselAeroSampler.BodyLiftFitScale`, a fit with no identified source term): 2,450 /
-2,448 N against 2,450 / 2,449. Still to do: the live `Aeris 4A` body drag and body lift at the four cases (do the
-mounted occlusion values match; the lone part is exact but the mounted `MK1Fuselage` reference is 668 N at 100 m/s),
-take-off speed, and whether the plane holds a climb with body lift on (plan 120 found it could not at the old scales).
-Descent rate of canopies (`DescentRateTests`) is unchanged: faces above 1 keep the extrapolated curve.
-
-
-### Wing drag about 3x low at angle of attack — [fixed in plan 171, 2026-10-11; live check pending]
-
-Plan 170 left lone `deltaWing` drag at 1,111 N against 11,852 N (`OBS-2026-10-11`, `[P]`). Plan 171: the lifting term is
-applied along the surface normal (flow-lift L cos a, drag L sin a + curve drag), giving 87,476 / 11,852 N. Still to do:
-live `Aeris 4A` total drag at 256 m/s, 7° (reference 329 kN), take-off speed, and re-check `Mallard` (plan 126).
+Lift scale, wing drag and lift-off speed are fixed (plan 175 table). What remains, `Aeris 4A` at 500 m against
+`OBS-2026-10-11` §4.2 (`AeroNetCases`, stability assist off):
+- **AoA 0 lift ~30 % low** at every speed (20.5 / 36.7 / 48.7 kN against 29.2 / 53.1 / 71.6), while AoA 3–10 is within
+  3–11 %. Points at wing incidence or the mounted-surface AoA, not the lift scale.
+- **Drag:** +54 % at 100 m/s AoA 0 (29.7 against 19.2 kN), −15 to −21 % at 256 m/s. The reference's body drag is the
+  flat-coefficient defect for most parts (§4.8), so drag gaps are `[P]` at best.
+- **Body lift per shape:** one `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 %
+  and `solidBooster1-1` 11 % low at AoA 7 (§4.9); the ratio differs by shape, so the area-only model misses a term.
+- Still unchecked: the mounted `MK1Fuselage` (668 N at 100 m/s in the reference).
 
 ### Harness `ClimbReport` cannot fly the stock plane since plan 154 — [measured 2026-10-10, plan 155]
 
@@ -65,30 +39,29 @@ dynamic-pressure gain scheduling and gear handling (plan 155 "Why `ClimbReport` 
 q 40–67 kPa (lift-off speed is the open lift-scale question) and dives after lift-off. Until then plane
 acceptance runs must use `PlaceOnReentry`/`PlaceAtAngleOfAttack` + `AxisResponseReport`, not `ClimbReport`.
 
+*Plan 175 (2026-10-12):* `FlightPathClimbReport(240, 12, 8, 30)` now lifts off at 80 m/s and climbs, but accelerates to
+844 m/s (Mach 2.55) by 1.8 km (see "Jet thrust ~2.2x"), tumbles at q ≈ 350 kPa (AoA 135° at 58 s) and crashes from
+2.8 km. The old "pitches up into a stall near 10 km" report (plan 091) is not reproducible until a climb gets there.
+
+### Jet thrust ~2.2x at Mach 1 near sea level — [measured 2026-10-12, plan 175; no reference]
+
+`Aeris 4A`, 2 × `turboFanEngine`, at 0.6 km: each 284 kN = 129.7 kN × jet scale 2.19 (velCurve 2.40 at Mach 1.00 ×
+atmCurve 0.92); 1,149 kN total at Mach 2.55, 1.8 km. The curves are read as `[H]` (`sim/Resources/JetThrust.cs`: Mach on
+the velCurve axis, plain product). A stock plane at Mach 2.5 at 1.8 km looks wrong; check the velCurve axis and
+the product against a reference top speed before changing anything.
+
+### Ground loop near 130 m/s with no pitch input — [measured 2026-10-12, plan 175]
+
+`Aeris 4A`, `TakeoffReport(50, 1, 60, 0.5)` (+0.5 is nose *down*): the nose gear unloads (3/3 → 2/3 contacts) at
+~123 m/s, heading swings 90° → 360° → back over 30 s, and the plane keeps circling on the runway. A player who doesn't
+rotate sees it. Suspect the lift at AoA 0 unloading the steering gear; not diagnosed.
+
 ### Main chute full-open jolt — [measured 2026-10-10, observation]
 
 `Kerbal X` capsule (`mk1-3pod` + `parachuteLarge`), `DeorbitAndLandReport(30000)`: the canopy goes Deploying at
 1.4 km and 140 m/s and reaches 6 m/s about 8 s later; the run's peak is **29.7 g**. The cube blend is linear in the
 deploy fraction (`deploymentSpeed` 0.12 /s), so most of the DEPLOYED area arrives in the first second. No reference
 reading; check the original's full-open deceleration before changing anything.
-
-### Planes lift off only at ~200 m/s and pitch up into a stall near 10 km — [measured 2026-10-09, plan 091 review]
-
-Stock `Aeris 4A`, full throttle, `ClimbReport` (SAS on, pitch held 15-25°): lift-off at ~200 m/s, a very fast take-off
-for a light plane, and above ~10 km it pitched up past the hold to 75° and stalled into a nose-high descent. Thrust and
-air were ample at the time (270 kN, air supply ~18× demand). Both point at lift magnitude and the centre of lift (see
-"Lifting-surface lift scale" below, plan 049), not the engines.
-
-*Plan 112 (2026-10-10):* control surfaces had no lift and never deflected. With both fixed, the `Aeris 4A` rotates at
-~60 m/s, lifts off at ~143 m/s (before: no rotation, ~343 m/s) and holds a 15° climb to 8.4 km (fuel ran out there).
-What remains is the lift-off speed, i.e. lift magnitude (see "Lifting-surface lift scale" below).
-
-*Plan 126 (2026-10-10), a drag data point:* stock `Mallard`, placed level at 3 km and 120 m/s with stability assist
-off and every surface neutral, reads **136 kN of drag against 50 kN of lift** (drag/v² 9.7; an effective drag area of
-~22 m² at q ≈ 6.3 kPa). Lift-to-drag of ~0.4 for a plane in level flight means drag is too high as well as lift too
-low, at least for this craft. Coasting with no thrust, it slows 150 → 94 m/s in 10 s. Both scales belong to the 049
-question; the measurement is here so a fix can be checked against it. *Plan 127:* the per-part breakdown (`DragBreakdown`) found no defect. The main wings' leading and
-trailing edges and the skin of their broad faces, plus deployed gear, are what the shipped cubes give.
 
 ### Re-entry: an unshielded stack turns broadside and burns — [re-measured 2026-10-10, plan 135; likely physical]
 
@@ -137,56 +110,6 @@ default distance or 2 cascades. The setting already turns shadows off.
 
 8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
 500 MB cap counts data bytes. Fix if it matters: pack chunks into one file per coarse tile.
-
-### Lifting-surface lift scale — [plan 170 corrected lift and surface drag, [P]; whole-craft live check and the normal-tilt drag open]
-
-*Plan 120 (2026-10-10):* body lift was built off. *Plan 172 (2026-10-11):* it is on, scaled to the lone-part reference
-(see "Body drag and body lift at the reference"); the 15° climb with body lift on has not been re-checked live.
-
-
-*Plan 168 data point (2026-10-11, after plans 146 and 154):* `Aeris 4A`, `PlaceAtAngleOfAttack(500, v, 7)`, one step,
-`DragBreakdown`: wing lift **23.1 kN at 100 m/s, 41.6 kN at 160 m/s, 54.1 kN at 256 m/s** — growing roughly with v, not
-v², because `liftMach` falls 1.0 → 0.5 (Mach 0.3) → 0.125 (Mach 1). On the runway the plane rolled to 367 m/s at
-5–7° AoA before leaving the ground. Implied lifting area ≈ 31 m² (Cl ≈ 0.24 at 7°). A reference lift-off speed
-for the `Aeris 4A` (or a stock-UI lift readout at a stated speed and AoA) is what settles the scale.
-
-*Reference (2026-10-11, `observations/OBS-2026-10-11-wing-lift-reconstruction.md`, reconstruction-sourced, `[P]`
-ceiling):* same craft and cases, wing lift **222 / 405 / 546 kN** at 100 / 160 / 256 m/s, AoA 7°, 500 m: our values
-are **9.6× / 9.7× / 10.1×** too low, nearly constant across speed, so the speed shape already matches and the gap is
-one scale factor. Lift-off **92.7 m/s** at 9.5° pitch (ours 367 m/s). Lone `deltaWing` at 160 m/s, AoA 7°: 87.5 kN
-lift, 11.9 kN drag. Whole-vessel drag at 100 m/s, AoA 0: 19.2 kN (corrected from 31.1, see the record). Full 12-case table (AoA 0–10°) in the record.
-
-*Plan 170 (2026-10-11), the correction, `[P]` (reconstruction-sourced reference).* The gap was two linked errors of
-plan 049, not one tuning constant. For the lone `deltaWing` (`deflectionLiftCoeff` 2.0, q 13,553 Pa, Cl x liftMach =
-0.2401 x 0.3762 = 0.0903): reference 87,479 N = Cl x q x 2 x 0.036 x 1000 (88,123 N, +0.7 %). Plan 049 used area =
-coefficient x 3.51 and dropped `liftMultiplier` (net factor 3.51 against 36, i.e. 10.3x low, as measured). Now lift
-carries `liftMultiplier` and the area per rating is 1000 (`LiftingSurfaceData.AreaPerLiftRating`). The same 1000 on
-`liftDragMultiplier` gives surface drag 1,111 N, which is exactly the reference's 11,852 N minus L tan 7° (10,741 N): the
-reference's lift acts along the wing normal, so a tilt of 7° adds drag; ours acts perpendicular to the flow and has no
-such term. That tilt (about 12 % of lift at 7°) was not modelled by plan 170; plan 171 models it (lone-wing drag now 11.85 kN). Why the earlier reasoning failed: it tested lift with and without `liftMultiplier` at a fixed area and
-judged by "looks like a flat plate", which cannot separate area from multiplier; only a reference with known q, AoA and
-curve values could. Still to do: live `Aeris 4A` whole-craft check (222 / 405 / 546 kN, lift-off under ~130 m/s),
-re-measure the plan 126 `Mallard` drag/lift data point, and the normal-tilt drag.
-### Lifting-surface lift magnitude looked one to two orders too small — [measured; changed in 049 as [H]]
-
-Finned `launch.craft` (4 × `basicFin`), headless, q = 18.0 kPa, AoA ≈ 31°: vessel lift **105 N**
-against 34.4 kN drag. A flat plate of 0.12 m² at that angle would make roughly 2 kN per fin. Fin
-stability in flight comes entirely from the fins' drag cubes (lift on vs off: AoA 1.0° vs 0.9° at
-16 s).
-
-The code follows `Physics.cfg`'s own description (Cl × liftMach × q × wing area × `liftMultiplier`
-= 0.036), and the result does not depend on kPa/kN units. Two readings of the data are unsettled:
-- **Area.** `deflectionLiftCoeff` is used as area, but the part files' comments pair it with an
-  area 3.3–3.5× larger (0.12 ↔ 0.42 m², 7.8 ↔ 27.41 m², 5.0 ↔ 16.5 m²; docs/09 records both
-  without reconciling them).
-- **Scale.** Even ×3.5 leaves a fin at a few hundred newtons. `bodyLiftMultiplier = 18` against
-  `liftMultiplier = 0.036` (×500) suggests the two are applied to differently scaled inputs.
-
-**Changed in 049 (user-supplied public description of the game's lift, plus the part-file area
-comments):** area = 3.51 × `deflectionLiftCoeff` (`[P]`) and no `liftMultiplier` on lift (`[H]`).
-The fins now make flat-plate-scale lift and damp a pitch disturbance clearly faster than their drag
-alone (task doc, Block 3). **Still open:** confirm the scale against a stock-UI lift readout for
-one surface at a stated speed and AoA; `liftDragMultiplier` on induced drag is the same question.
 
 ### Lift stall angle — [observation, 049]
 

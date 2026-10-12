@@ -2073,6 +2073,71 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 175: the reference's 12 whole-vessel cases (100 / 160 / 256 m/s at AoA 0, 3, 7, 10, 500 m) as SIGNED net
+        /// forces, the way <c>OBS-2026-10-11</c> §4.2 tabulates them: drag along the flow, lift along the control frame's
+        /// top axis made perpendicular to the flow. Split into lifting-surface lift/drag (surface force minus body lift is
+        /// not separable per vector, so "surface" = <c>SurfaceForce</c>, which includes body lift) and cube force.
+        /// <c>DragBreakdown</c>'s lift columns are magnitudes, so canted surfaces (winglets) overstate there.
+        /// </summary>
+        public static string AeroNetCases()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var s = host.Session;
+            s.CaptureDragBreakdown = true;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder("case: lift / drag (N); surface lift / drag; cube lift / drag\n");
+            foreach (var v in new[] { 100.0, 160.0, 256.0 })
+            foreach (var aoa in new[] { 0.0, 3.0, 7.0, 10.0 })
+            {
+                PlaceAtAngleOfAttack(500, v, aoa);
+                s.Step(0.02);
+                if (!s.TryPrimaryPhys(out var phys, out var body)) return "no primary physics";
+                var air = (phys.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod)).Normalized;
+                var c = s.ControlAttitude;
+                var orient = (c * s.ControlFrame.Inverse).Normalized;
+                var top = c.Rotate(Sim.Math.Vec3.UnitY);
+                var up = (top - air * Sim.Math.Vec3.Dot(top, air)).Normalized;
+                var surf = Sim.Math.Vec3.Zero;
+                var cube = Sim.Math.Vec3.Zero;
+                foreach (var p in s.LastDragBreakdown)
+                {
+                    surf += p.SurfaceForce;
+                    cube += p.CubeForce;
+                }
+                surf = orient.Rotate(surf);
+                cube = orient.Rotate(cube);
+                double L(Sim.Math.Vec3 f) => Sim.Math.Vec3.Dot(f, up);
+                double D(Sim.Math.Vec3 f) => -Sim.Math.Vec3.Dot(f, air);
+                sb.AppendLine(string.Format(ci, "{0} m/s AoA {1}: {2:F0} / {3:F0}; surface {4:F0} / {5:F0}; cube {6:F0} / {7:F0}",
+                    v, aoa, L(surf + cube), D(surf + cube), L(surf), D(surf), L(cube), D(cube)));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 175: each lifting part's surface force (lifting surface + body lift) from the last step, in control axes
+        /// (x right, y top, z nose), N, plus its PartName. A vertical fin at zero sideslip should read ~0; a horizontal
+        /// surface pushes along y. Needs <see cref="SetDragBreakdown"/> on and a step taken since.
+        /// </summary>
+        public static string SurfaceForceAxes(double minNewtons = 100)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var s = host.Session;
+            var toControl = s.ControlFrame.Inverse;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder("part: surface force in control axes x(right) y(top) z(nose), N\n");
+            foreach (var p in s.LastDragBreakdown)
+            {
+                var f = toControl.Rotate(p.SurfaceForce);
+                if (f.Magnitude < minNewtons) continue;
+                sb.AppendLine(string.Format(ci, "  {0,-28} {1,9:F0} {2,9:F0} {3,9:F0}  ({4})", p.PartName, f.X, f.Y, f.Z, p.PartInstanceId));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 155: place the primary like <c>PlaceOnReentry(altitude, speed, 0, "prograde")</c>, then pitch it nose-up
         /// by <paramref name="aoaDegrees"/> (negative = nose down). The turn is about the control frame's pitch axis
         /// (nose x top, world frame), so it does not depend on the control frame's handedness; it is verified by
