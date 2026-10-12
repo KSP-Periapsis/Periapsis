@@ -113,11 +113,6 @@ Sun shadows (plan 113) cost 0.4–2.8 ms per frame in Editor play, in two on/off
 noisy. The plan's aim was ~1 ms. Measure in a player build (pad, runway, map view). If it is over, try a shorter
 default distance or 2 cascades. The setting already turns shadows off.
 
-### Quadtree terrain disk cache uses ~2× its byte cap on NTFS — [measured 2026-09-28, plan 058]
-
-8,330 chunk files: 36.6 MB of data, 69 MB allocated (4,392-byte files take two 4 KiB clusters). The
-500 MB cap counts data bytes. Fix if it matters: pack chunks into one file per coarse tile.
-
 ### Lift stall angle — [observation, 049]
 
 The user reports lift peaking and falling off between 15° and 20° in the reference game. The shipped

@@ -79,13 +79,43 @@ public class TerrainChunkCacheTests : IDisposable
         old.Store(oldKey, SampleGrid(oldKey));
         File.SetLastWriteTimeUtc(Directory.GetFiles(Path.Combine(_root, "old")).Single(), DateTime.UtcNow.AddDays(-3));
 
-        var fresh = new TerrainChunkCache(Path.Combine(_root, "new"), capBytes: TerrainChunkCache.FileBytes * 3 / 2);
+        var fresh = new TerrainChunkCache(Path.Combine(_root, "new"), capBytes: 8192L * 3 / 2); // 1.5 allocated chunks (plan 178)
         var freshKey = new TerrainQuadtreeKey(0, 1, 1, 0);
         fresh.Store(freshKey, SampleGrid(freshKey));
         fresh.Trim();
 
         Assert.False(old.Contains(oldKey));
         Assert.True(fresh.Contains(freshKey));
+    }
+
+    [Fact]
+    public void ApproxBytes_CountsAllocatedSizePerFile()
+    {
+        const int allocatedPerChunk = 8192; // FileBytes (4,392) rounds up to two 4 KiB units
+        var cache = new TerrainChunkCache(Path.Combine(_root, "alloc"));
+        for (int x = 0; x < 3; x++)
+        {
+            var key = new TerrainQuadtreeKey(0, 2, x, 0);
+            cache.Store(key, SampleGrid(key));
+        }
+
+        Assert.Equal(3 * allocatedPerChunk, cache.ApproxBytes);
+    }
+
+    [Fact]
+    public void Cap_IsEnforcedInAllocatedUnits()
+    {
+        const int allocatedPerChunk = 8192;
+        var dir = Path.Combine(_root, "cap");
+        var cache = new TerrainChunkCache(dir, capBytes: 10L * allocatedPerChunk);
+        for (int x = 0; x < 20; x++)
+        {
+            var key = new TerrainQuadtreeKey(0, 5, x, 0);
+            cache.Store(key, SampleGrid(key));
+        }
+        cache.Trim();
+
+        Assert.True(Directory.GetFiles(dir, "*.chunk").Length <= 10);
     }
 
     [Fact]

@@ -31,17 +31,24 @@ public sealed class TerrainChunkCache
     private const int HeaderBytes = 4 + 2 + 2 + 4 * 4; // magic, version, count, face/level/x/y
     public const int FileBytes = HeaderBytes + TerrainChunk.GridVertexCount * 4 + 8; // + FNV-1a 64
 
+    /// <summary>Allocation unit each chunk file is charged against the cap (4 KiB: the NTFS default
+    /// cluster size, common elsewhere). A 4,392-byte file takes two units on disk (plan 178).</summary>
+    public const int AllocationUnitBytes = 4096;
+
     private readonly string _directory;
     private readonly long _capBytes;
     private long _approxBytes;
     private int _storesSinceTrim;
 
     public string Directory => _directory;
+    /// <summary>Estimated disk space the cache occupies: each file counted at its size rounded up
+    /// to <see cref="AllocationUnitBytes"/>, not its length (plan 178).</summary>
     public long ApproxBytes => Interlocked.Read(ref _approxBytes);
 
     /// <param name="directory">Directory for this inputs hash (created if missing).</param>
     /// <param name="capBytes">Size cap for <paramref name="directory"/>'s parent — the whole cache,
-    /// all hashes — enforced oldest-first.</param>
+    /// all hashes — enforced oldest-first. Counts allocated size (each file rounded up to
+    /// <see cref="AllocationUnitBytes"/>), not bytes written (plan 178).</param>
     public TerrainChunkCache(string directory, long capBytes = 500L * 1024 * 1024)
     {
         if (string.IsNullOrEmpty(directory))
@@ -106,7 +113,7 @@ public sealed class TerrainChunkCache
                 File.Delete(path);
             File.Move(temp, path);
             if (!existed)
-                Interlocked.Add(ref _approxBytes, bytes.Length);
+                Interlocked.Add(ref _approxBytes, Allocated(bytes.Length));
         }
         catch (IOException) { TryDelete(temp); return; }
         catch (UnauthorizedAccessException) { TryDelete(temp); return; }
@@ -215,7 +222,7 @@ public sealed class TerrainChunkCache
         catch (IOException) { return; }
         catch (UnauthorizedAccessException) { return; }
 
-        long total = files.Sum(f => f.Length);
+        long total = files.Sum(f => Allocated(f.Length));
         if (total > _capBytes)
         {
             long target = _capBytes / 10 * 9;
@@ -223,7 +230,7 @@ public sealed class TerrainChunkCache
             {
                 if (total <= target)
                     break;
-                long len = f.Length;
+                long len = Allocated(f.Length);
                 if (TryDelete(f.FullName))
                     total -= len;
             }
@@ -234,6 +241,9 @@ public sealed class TerrainChunkCache
 
     private string PathFor(TerrainQuadtreeKey key) =>
         System.IO.Path.Combine(_directory, $"{key.Face}_{key.Level}_{key.X}_{key.Y}.chunk");
+
+    private static long Allocated(long length) =>
+        (length + AllocationUnitBytes - 1) / AllocationUnitBytes * AllocationUnitBytes;
 
     private static bool TryDelete(string path)
     {
