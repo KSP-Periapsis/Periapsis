@@ -102,3 +102,5 @@ evaluation whose terms cancel towards zero at the curve's end, `[H]` as the caus
   that this record matches the file as run.
 - For Periapsis: the game's own evaluation is single-precision, Periapsis evaluates in `double`. The difference
   is about 3e-7 of the local keyframe value and is not a concern.
+- 2026-10-12: the in-flight pressure readout in the reconstruction follows the stored curve on a climb and a fall
+  (≤ 0.55 %, sign set by the direction of travel): `OBS-2026-10-12-single-chute-descent-reconstruction.md` §4.

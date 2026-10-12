@@ -52,32 +52,26 @@ game the intake air supply presumably limits it; our intake gathering constant (
 standing start only. Needs a flight reading: the `Aeris 4A`'s level top speed at 500 m and 5 km, and intake air
 supply against demand at that speed.
 
-### Main chute full-open jolt — [measured 2026-10-10, observation]
+### Main chute full-open jolt — [measured 2026-10-12, plan 200; references in hand]
 
-`Kerbal X` capsule (`mk1-3pod` + `parachuteLarge`), `DeorbitAndLandReport(30000)`: the canopy goes Deploying at
-1.4 km and 140 m/s and reaches 6 m/s about 8 s later; the run's peak is **29.7 g**. The cube blend is linear in the
-deploy fraction (`deploymentSpeed` 0.12 /s), so most of the DEPLOYED area arrives in the first second. No reference
-reading; check the original's full-open deceleration before changing anything.
+Ours: `Kerbal X` capsule (`parachuteLarge`) peaks at **29.7 g** (plan 175 era). Pod + `parachuteSingle` full opening
+from 152 m/s: 152 → 109 → 52 → 27 → 17 → 12.7 m/s in 1 s steps, near terminal in ~5 s. References:
+- `parachuteSingle` (`[P]`, reconstruction): full deploy at 140 m/s, 140 → 117 → 87 → 62 → 43 → 21 → 12 → 7.5 → 5.8 m/s
+  over ~9 s, **peak 6.9 g** 3.4 s in.
+- `parachuteLarge` + Mk1-3 pod, **shipped game**: full deploy 863 m / 130 m/s, **peak ~11.25 g**, ~4 s to stop falling.
 
-### Re-entry: an unshielded stack turns broadside and burns — [re-measured 2026-10-10, plan 135; likely physical]
+From the 1 Hz single-chute trace the reference's drag area grows roughly as the cube of the opening fraction (≈3, 7,
+11, 18, 53, 119, 253, 450 m² over 8 s), where ours blends area linearly in the fraction. **Needed:** the 10 Hz trace
+of that opening (time, altitude, speed, density), to fit the curve instead of guessing it.
 
-Plan 070: Pod + FL-T400 + LV-T30, engine first, at 3200 m/s and −10° (also 2600 m/s, −5°). It held engine-first
-for 15–40 s, then turned broadside with stability assist on, and the pod, engine and tank all overheated. 070 expected
-the pod to survive.
+### Re-entry attitude drifts off retrograde under stability assist — [measured 2026-10-12, plan 200]
 
-*Plan 135 re-measure, after plans 130 and 132.* Harness test craft: pod, FL-T400, LV-T30, plus 2 legs and 2 OX-4L
-panels. `PlaceOnReentry(70000, 3200, −10, "retrograde")`, then `ReentryRun`:
-- **Full tank.** Off retrograde: 3° at 10 s, 12° at 20 s, 89° at 30 s; the spin reaches 5.8 rad/s. Everything
-  overheats; crashed at 85 s.
-- **Empty tank.** Off retrograde: 3° at 10 s, 10° at 20 s, 31° at 30 s. The tank overheats at 36.8 s; the bare pod
-  then flies straight (0–1°) and overheats at 69 s, having no heat shield.
-- **`DragBreakdown` at 15 s (full tank).** 70 % of the drag (CdA 1.55 of 2.24 m²) is on the leading engine face; the
-  trailing pod (0.03 m²) is in the wake. With the centre of mass mid-tank, the drag acts ahead of it: a dart flown
-  backwards, unstable. Emptying the tank moves the centre of mass toward the engine and slows the turn, as expected.
-
-Reading: the turn is the expected aerodynamics of this stack, and a shieldless pod at 3.2 km/s burning is expected too.
-070's "the pod survives" expectation is the questionable part. Kept open only to check against a reference flight of
-the same stack.
+Pod + FL-T400 + LV-T30 (+ 2 legs, 2 panels, the harness test craft), engine first, from the reference start
+(`OBS-2026-10-12-unshielded-reentry-reconstruction`: 70 km, 3,008 m/s surface, −10.65°), `ReentryRun`: the path matches
+(bottom 49.2 km at ~70 s, out at ~150 s, nothing overheats). But the nose leaves retrograde steadily: 1° at 10 s,
+10° at 70 s, 25° at 190 s, about the path's own turn. The reference holds within 0.6° from 5 s on. Our assist seems
+to hold an inertial attitude while the reference's follows the flow (or its aero restores it). Peak deceleration
+0.2 g against the reference's 0.03 g; our craft carries legs and panels the reference's does not.
 
 ### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
 
@@ -100,6 +94,18 @@ original 5.2 m/s.
 *Plan 107 (2026-10-10):* re-measured in flight with `PeriapsisHarness.ChuteDescentReport`: **6.70 m/s at 10 m**,
 6.72 m/s at 100 m. The flight-vs-test gap above is gone (6.70 against 6.52, the rest is density and pod/chute
 occlusion). What remains is the gap to 5.2 m/s.
+
+*Plan 200 (2026-10-12), two reference flights:*
+- `parachuteSingle` + Mk1 pod (`OBS-2026-10-12-single-chute-descent-reconstruction`, `[P]`): steady **5.58 m/s** at
+  ρ 1.085 (5.26 m/s at 1.22). Ours, same two parts (940 kg): **6.70 m/s**, chute drag/q ≈ 317 m² in flight. The
+  reference's lone deployed cube gives 336 m² (flow along Y), but its craft needs ≈ 546 m² to fall at 5.58 m/s:
+  **a 1.6× in-flight term the lone evaluation does not show.**
+- `parachuteLarge` + Mk1-3 pod, **shipped game** (`OBS-2026-10-12-main-chute-opening`): lands at **4.8 m/s**; ours ~6.
+- Refuted: "the canopy flies its cube's X face" (plan 200). It matches the single chute's 546 m² (X faces 72.79 × 7.57 =
+  551), but on `parachuteLarge`, `parachuteRadial` and `parachuteDrogue` the Y faces carry the most drag, and the turn
+  cut `parachuteLarge` to ~27 % (debris-booster test failed). A shortfall of the same size on chutes of different
+  shapes points at a term every chute shares in flight (low-speed `DRAG_PSEUDOREYNOLDS` / `DRAG_MULTIPLIER`, or
+  a per-chute multiplier), not the face order.
 
 **Residual:** a drag gap of ~1.57x (6.52² / 5.2²). Open until a landing reading from the shipped game (reference request item 3a: `mk1pod` + one `parachuteSingle`, steady
 descent near sea level). Candidates left:
@@ -129,12 +135,6 @@ Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054
 
 The asteroid/comet shapes change most outside the chutes (TypeI: 17x). No reference exists for
 them; that is expected from the reading, not verified.
-
-### Stored pressure curve not confirmed against the reference — [observation pending, plan 146]
-
-`StockAtmosphere` samples the install's pressure-against-altitude curve (`docs/16` §5.5; plan 146 fixed the old
-scale-height profile and re-tuned plan 070's heating). Still open: confirm in the reference install that the original
-reads this curve (`Q-16-pressure-model`, three readings, P1).
 
 ### Terrain elevation scale is short by roughly 2× — [blocked]
 
