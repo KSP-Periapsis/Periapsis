@@ -313,7 +313,7 @@ temperature curve read from `CelestialBody`'s `AnimationCurve`, `16` §3), but n
 outTangent=1)`. Deployed chute faces have coefficients 6.5–8.6 (26 of 787 install cubes have a
 face Cd > 1). Clamping past the last key reads all of them as Cd 1, losing ~7.5× of drag and
 producing a ~20 m/s landing instead of the reference 5.2 m/s. With extrapolation the measured
-descent is 6.52 m/s (`DescentRateTests`); the remaining ~1.57× drag gap is open (`known-bugs.md`). Extending linearly along the last
+descent is 6.52 m/s (`DescentRateTests`). Plan 204 closes the remaining ~1.6× on `parachuteSingle` with a per-part `[P]` fit, 1.65 on its `DEPLOYED` cube areas (`DragCubeBlend.DeployedDragScale`, no mechanism: the lone cube matches the reconstruction, its in-flight descent needs more); `parachuteLarge` lands at the shipped 4.8 m/s unscaled. Extending linearly along the last
 key's out-tangent (slope 1) makes the curve read as identity past Cd 1: a face with coefficient
 6.5 evaluates to 6.5. The clamp is **refuted** by the 5.2 m/s reference descent rate.
 Extrapolation is opt-in on `HermiteCurve.Evaluate(time, extrapolate: true)` and applies past the

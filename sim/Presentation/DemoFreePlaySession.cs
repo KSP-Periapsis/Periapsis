@@ -9003,7 +9003,7 @@ public sealed partial class DemoFreePlaySession
                 (waiting ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
             (next ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[part.PartInstanceId] = state;
 
-            if (Aero.DragCubeBlend.ForParachuteState(state, cubes) is { } cube)
+            if (Aero.DragCubeBlend.ForParachuteState(state, cubes, Aero.DragCubeBlend.DeployedDragScale(part.PartName)) is { } cube)
                 (overrides ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
         }
 

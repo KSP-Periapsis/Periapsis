@@ -154,10 +154,41 @@ public static class DragCubeBlend
     /// </summary>
     public static double FullOpeningExponent { get; set; } = 1.0;
 
-    public static DragCube? ForParachuteState(ParachuteState state, PartDragCubes cubes)
+    /// <summary>
+    /// In-flight drag factor on a chute's <c>DEPLOYED</c> cube (plan 204), <c>[P]</c>, a fit with no mechanism. The Mk1 pod +
+    /// <c>parachuteSingle</c> descends at 5.58 m/s at ρ 1.085 in the reconstruction (5.26 m/s at sea level), which needs drag/q
+    /// ≈ 546 m², while its lone deployed cube gives 336 m² there and here alike
+    /// (<c>OBS-2026-10-12-single-chute-descent-reconstruction</c>, <c>OBS-2026-10-12-reference-readings-reconstruction</c> §3).
+    /// It is the only stock canopy whose side faces exceed its axial faces. <c>parachuteLarge</c> already lands at the
+    /// shipped game's 4.8 m/s unscaled, so the factor is per part, not shared. Every other chute is 1.
+    /// </summary>
+    public static double DeployedDragScale(string? partName) =>
+        string.Equals(partName, SingleChutePartName, System.StringComparison.Ordinal) ? SingleChuteDeployedDragScale : 1.0;
+
+    /// <summary>Part name the plan 204 fit applies to (a byte-matched data literal).</summary>
+    public const string SingleChutePartName = "parachuteSingle";
+
+    /// <summary>Plan 204 fit: (6.70 / 5.26)² ≈ 1.62 on the whole craft, the canopy carrying nearly all of it.</summary>
+    public const double SingleChuteDeployedDragScale = 1.65;
+
+    /// <summary><paramref name="cube"/> with every face area multiplied by <paramref name="scale"/>.</summary>
+    public static DragCube ScaleArea(DragCube cube, double scale)
+    {
+        Guard.ThrowIfNull(cube);
+        if (scale == 1.0)
+            return cube;
+        var faces = new DragCubeFace[6];
+        for (var i = 0; i < 6; i++)
+            faces[i] = new DragCubeFace(cube.Faces[i].Area * scale, cube.Faces[i].Coefficient, cube.Faces[i].Length);
+        return new DragCube(cube.Label, faces, cube.Centre, cube.Extent);
+    }
+
+    public static DragCube? ForParachuteState(ParachuteState state, PartDragCubes cubes, double deployedDragScale = 1.0)
     {
         Guard.ThrowIfNull(cubes);
-        DragCube? Get(string label) => cubes.ByLabel.TryGetValue(label, out var c) ? c : null;
+        DragCube? Get(string label) => cubes.ByLabel.TryGetValue(label, out var c)
+            ? label == DeployedLabel ? ScaleArea(c, deployedDragScale) : c
+            : null;
 
         switch (state.Phase)
         {

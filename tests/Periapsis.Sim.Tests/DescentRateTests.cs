@@ -18,7 +18,7 @@ namespace Periapsis.Sim.Tests;
 /// Plan 054 Block 1: measure the terminal descent velocity of a pod + parachute at sea level.
 /// The reference from the original game is 5.2 m/s for a Mk1 pod + Mk16 (parachuteSingle).
 /// Before plan 054 the DRAG_CD curve clamped past its last key, giving ~20 m/s. With
-/// extrapolation it is 6.52 m/s; the remaining gap is open (known-bugs.md).
+/// extrapolation it was 6.52 m/s; plan 204's deployed-drag fit brings it to 5.08 m/s.
 /// </summary>
 public class DescentRateTests
 {
@@ -52,7 +52,7 @@ public class DescentRateTests
         }
         """;
 
-    private const double PinnedTerminal = 6.517;
+    private const double PinnedTerminal = 5.076;
 
     [Fact]
     public void Deployed_chute_descent_rate_is_close_to_reference()
@@ -86,7 +86,7 @@ public class DescentRateTests
 
         // Get the DEPLOYED drag cube for the chute.
         Assert.True(dragCubes.TryGetValue("parachuteSingle", out var chuteCubes));
-        var deployedCube = chuteCubes!.ByLabel[DragCubeBlend.DeployedLabel];
+        var deployedCube = DragCubeBlend.ScaleArea(chuteCubes!.ByLabel[DragCubeBlend.DeployedLabel], DragCubeBlend.DeployedDragScale(DragCubeBlend.SingleChutePartName));
 
         // Set up cube overrides so the chute flies DEPLOYED.
         var cubeOverrides = new Dictionary<string, DragCube>(StringComparer.Ordinal)
@@ -200,8 +200,8 @@ public class DescentRateTests
         _out.WriteLine(string.Format(ci, "drag at terminal: axial Z {0:F1} N, side X {1:F1} N, side Y {2:F1} N",
             DragAt(descentDir), DragAt(new Vec3(1, 0, 0)), DragAt(new Vec3(0, 1, 0))));
 
-        // Pin the measured value (plan 054): 6.52 m/s against the 5.2 m/s reference. The 25.3 % gap is
-        // the open residual in known-bugs.md. Before plan 054 (DRAG_CD clamp) this was ~20 m/s.
+        // Pin the measured value: 5.08 m/s with the plan 204 deployed-drag fit (1.65 on parachuteSingle), against
+        // the 5.2 m/s reference. 6.52 m/s before that fit (plan 054); ~20 m/s before plan 054 (DRAG_CD clamp).
         Assert.InRange(velocity, PinnedTerminal * 0.99, PinnedTerminal * 1.01);
     }
 }

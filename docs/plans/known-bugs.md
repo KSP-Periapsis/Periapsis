@@ -55,14 +55,13 @@ supply against demand at that speed.
 ### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
 
 Live (`ChuteDescentReport` now reports peak deceleration above 20 m; felt g ≈ deceleration + 1). Linear blend (current):
-- `Kerbal 1` pod + `parachuteSingle`: full deploy at ~1,000 m / 152 m/s, peak **7.25 g** deceleration 1 s in, ~5 s to
-  settle. Reference (`[P]`, reconstruction, 10 Hz): 140 m/s, peak **6.9 g** felt 3.4 s in at 87 m/s, ~8 s to settle.
+- `Kerbal 1` pod + `parachuteSingle`: full deploy at ~1,000 m / 152 m/s, peak **8.87 g** deceleration ~1 s in (7.25 g
+  before plan 204's 1.65 deployed-drag fit), ~5 s to settle. Reference (`[P]`, reconstruction, 10 Hz): 140 m/s, peak **6.9 g** felt 3.4 s in at 87 m/s, ~8 s to settle.
 - `Kerbal X` Mk1-3 pod + `parachuteLarge` (shield dropped): peak **6.15 g** deceleration (~7.2 felt) at 85 m/s, ~3 s to
   settle. Shipped game: **~11.25 g** felt (needle, one run), ~4 s.
 
 Sweep of the deploy-weight exponent (`SetChuteOpeningExponent`, `DragCubeBlend.FullOpeningExponent`, default 1):
-- Exponent 3: single peaks 4.38 g at 4.0 s / 89.5 m/s, matching the reference's timing; its lower peak is the area gap
-  (`parachuteSingle` entry). The large chute drops to 3.31 g, away from 11.25.
+- Exponent 3 (before plan 204's fit): single peaks 4.38 g at 4.0 s / 89.5 m/s, matching the reference's timing. The large chute drops to 3.31 g, away from 11.25.
 - Exponent 4.5: single peaks 4.77 g at 5.3 s, later than the reference.
 
 The single's trace wants a late-rising area; the large's shipped reading wants a harsher one. No single curve fits
@@ -87,48 +86,6 @@ turns ~0.14°/s. An inertial hold cannot do that, and neither can aero at that p
 stack is unstable anyway). So either its assist steers onto the flow (a retrograde-hold mode, not a plain hold) or our
 moment is wrong. **Needed from the researcher:** (a) which SAS mode was engaged; (b) the same pass with SAS **off**,
 angle off retrograde at 1 Hz (does the stack weathervane engine-first, or tumble like ours?).
-
-### `parachuteSingle` landing speed too high — [open; narrowed by plan 201 to this one chute]
-
-Mk1 pod + one `parachuteSingle` (940 kg) lands at **6.70 m/s** in flight (`ChuteDescentReport`, plan 107). References:
-**5.58 m/s** at ρ 1.085 (`OBS-2026-10-12-single-chute-descent-reconstruction`, `[P]`, reconstruction; 5.26 m/s scaled
-to 1.22) and a recalled 5.2 m/s from the shipped game. The craft needs drag/q ≈ 546 m²; ours flies 317 m² in flight and
-the lone `DEPLOYED` cube with the flow along Y gives 336 m², which the reconstruction's own lone evaluation matches.
-
-What it is not (plan 201): the drag pipeline at descent speeds. At ρ·v ≈ 6–7 and Mach ≈ 0.02 `DRAG_PSEUDOREYNOLDS` is
-exactly 1 (flat from 1 to 100), `DRAG_MULTIPLIER` is 0.5 (flat to Mach 0.85), `DRAG_TIP`/`DRAG_TAIL` are 1, `DRAG_CD_POWER`
-is 1.0002: nothing low-speed-specific. And the **large chute is right**: Kerbal X capsule (Mk1-3 pod + `parachuteLarge`,
-heat shield dropped) lands at **4.86 m/s** live against the shipped game's 4.8 (`OBS-2026-10-12-main-chute-opening`).
-The shortfall is not shared by every chute.
-
-What is particular to `parachuteSingle`: its `DEPLOYED` cube is the only stock canopy whose side faces (X 72.79 m²,
-Z 73.50 m², Cd ≈ 7.5) are larger than its axial faces (Y 52.78 m², Cd 8.568 / 6.533). `parachuteLarge` (Y 115),
-`parachuteRadial` (Y 32.2) and `parachuteDrogue` (Y 12.2) all have Y largest. Plan 200 turned every canopy 90° and broke
-`parachuteLarge`; turning only this cube (flow along X) gives drag/q 456 m², ≈ 5.75 m/s at sea level, still ~9 % fast,
-so it is not a fit either. **Needed:** a shipped-game landing reading for `mk1pod.v2` + `parachuteSingle` (reference
-request item 3a) before any rule is chosen; the only shipped chute reading we have agrees with us.
-
-**Every cube with a face Cd > 1** (26 of 787). Drag area in m², max / min over the six axis flows,
-Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054:
-
-| Cube | Before | After |
-|---|---|---|
-| `parachuteSingle` DEPLOYED | 60.8 / 44.6 | 456.1 / 336.6 |
-| `parachuteSingle` SEMIDEPLOYED | 0.57 / 0.44 | 0.57 / 0.52 |
-| `parachuteLarge` DEPLOYED | 93.7 / 44.8 | 2063.9 / 606.4 |
-| `parachuteRadial` DEPLOYED | 26.3 / 12.7 | 1342.1 / 399.1 |
-| `parachuteDrogue` DEPLOYED | 10.0 / 5.2 | 30.8 / 9.9 |
-| `radialDrogue` DEPLOYED | 6.56 / 3.16 | 46.3 / 13.8 |
-| `radialDrogue` SEMIDEPLOYED | 0.82 / 0.55 | 1.30 / 0.65 |
-| `GearLarge` Deployed | 3.96 / 1.55 | 6.92 / 1.77 |
-| `GearMedium` Deployed | 2.50 / 1.18 | 4.33 / 1.34 |
-| `GearSmall` Deployed | 1.04 / 0.52 | 1.82 / 0.58 |
-| `SmallGearBay` Deployed | 0.51 / 0.19 | 0.90 / 0.22 |
-| `kv1Pod`–`kv3Pod` Default | 2.19 / 2.02 | 2.28 / 2.11 |
-| Asteroid/comet TypeD → TypeI (12 cubes) | 3.76 → 48.4 | 5.06 → 836 |
-
-The asteroid/comet shapes change most outside the chutes (TypeI: 17x). No reference exists for
-them; that is expected from the reading, not verified.
 
 ### Terrain elevation scale is short by roughly 2× — [blocked]
 
