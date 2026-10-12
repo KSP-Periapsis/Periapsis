@@ -31,6 +31,11 @@ first for layout, build, and test commands; this file is rules and workflow, not
   text — prose, identifiers, UI strings, file names. Substitutes: `docs/06-terminology.md`. Exception:
   strings a loader must byte-match (shader names, `.mbm` magic bytes, asset paths) are quoted data
   literals, not prose.
+- **Windows, macOS and Linux are all supported (ADR-015).** Platform-specific code (`#if UNITY_STANDALONE_*`,
+  P/Invoke, `.ps1`) needs a working counterpart for each platform, never a silent gap. Paths go through
+  `Path.Combine`; scripts come in `.ps1` + `.sh` pairs. Compile-check a platform branch against **netstandard2.1**,
+  not net8.0: the Editor never compiles another platform's branch, and net8.0 has APIs Unity lacks (plan 188:
+  `ProcessStartInfo.ArgumentList`).
 - No hardcoded install path in tooling — always a runtime argument/setting.
 - **The install is always present at runtime. Do not write no-install fallbacks.** Periapsis ships
   no game content, so it cannot run without the player's install; a configured install path is a

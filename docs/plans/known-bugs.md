@@ -193,8 +193,22 @@ reverse-engineered** — it is known to be short.
 
 | Location | Issue |
 |---|---|
-| `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
 | `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
+
+### Windows-only code paths (ADR-015) — [audit, plan 188; none fixed]
+
+Found by grepping `unity/Assets/Periapsis`, `sim/`, `data/`, `tools/` for P/Invoke, `UNITY_STANDALONE_WIN`, registry,
+`%LOCALAPPDATA%`, hardcoded `\`/drive paths and `.ps1`. Code that already has all three branches (`UnityCachePathProvider`,
+`ContentRootService.cs:141`) is not listed. `sim/`, `data/` and `tools/` have no Windows-only code.
+
+| Location | Issue |
+|---|---|
+| `docs/analysis-tools/census.ps1`, `mudump.ps1`, `muskel.ps1`, `muvocab.ps1` | PowerShell only, no `.sh` counterpart (PowerShell 7 runs on macOS/Linux, but ADR-015 asks for a pair). |
+| `README.md:43`, `docs/TESTING.md:122-123` | Document only the `powershell -File unity/sync-plugins.ps1` invocation; the `.sh` twin exists but TESTING.md does not name it. |
+| `unity/…/GameSaveService.cs:13,26,35` | Docs and name `%LOCALAPPDATA%/Periapsis/Saves/`; code uses `SpecialFolder.LocalApplicationData`, which resolves to `~/.local/share` on Linux and macOS (Unity), so saves land somewhere the docs do not say. Not checked live there. |
+| `unity/…/ContentRootService.cs:158-162` | The `#else` fallback of `UnityCachePathProvider` uses `LocalApplicationData`; harmless, but the cache dir differs from the save dir convention on macOS/Linux (`~/Library/Caches`, `XDG_CACHE_HOME` vs `~/.local/share` for saves). |
+| `unity/…/BootArguments.cs:10`, `docs/TESTING.md:73` | Documented as `Periapsis.exe -craft ...`; macOS/Linux executables have no `.exe` (doc wording only). |
+| `unity/…/DemoFreePlayHost.cs:1653` | Flight log in `persistentDataPath`; the path differs per OS, and TESTING.md names no per-OS location. |
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 

@@ -225,6 +225,28 @@ who has read the decompilation of a subsystem does not author that subsystem.
 
 ---
 
+## ADR-015 — Windows, macOS and Linux are first-class targets
+
+**Status:** accepted (2026-10-12, owner decision)
+
+**Context.** Players own the reference install on all three desktop platforms, and the engine ships no game
+content, so each of them can run it. Until now nothing said so. The install-path Browse button worked only on
+Windows and its doc called that a "documented gap".
+
+**Decision.** Game code, tooling and docs must work on Windows, macOS and Linux. Platform-specific code is
+allowed only behind a working implementation for each platform, never a silent gap or a "not implemented" stub.
+
+**Consequences.**
+- P/Invoke and Windows-only APIs need a counterpart on the other two platforms (or a portable replacement).
+- Paths go through `Path.Combine` and `Path.DirectorySeparatorChar`; no hardcoded `\`, drive letters or
+  `%LOCALAPPDATA%`-shaped assumptions.
+- Scripts come in `.ps1` + `.sh` pairs, as `unity/sync-plugins` already does.
+- Live checks on macOS and Linux are the owner's; a change that touches those branches states what was only
+  compile-checked.
+- Existing Windows-only code is listed in `docs/plans/known-bugs.md` ("Windows-only code paths (ADR-015)").
+
+---
+
 ## Open
 
 | # | Question | Blocking |
