@@ -239,18 +239,6 @@ stands on ground that reads lower and smoother than it should
 Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
 reverse-engineered** — it is known to be short.
 
-### Stability assist drifts under load — [reported], knowingly accepted
-
-`docs/plans/027-ascent-controllability.md:262-265`: between ut 76 and 81.5 with **zero stick input**,
-pitch fell 88.4° → 74.1° and omega X grew to −0.194 rad/s while using only 226–1,748 N·m of the
-available 6,923. Called *"a real defect"* in the doc.
-
-**Block 3b was declined on 2026-09-04** (`:298-302`): the player judged the 14° walk already fixed by
-the aero-frame correction, so shortening `AttitudeHoldTimeConstantSeconds` was dropped. It stays
-**1.0 s** (`sim/Physics/FlightControls.cs:252`). Drift under load is recorded as acceptable; stick
-authority is unchanged. Re-open only if the drift becomes player-visible again — note the plan's
-header still says "Status: DONE".
-
 ### Smaller code-level wrongness — [reported]
 
 | Location | Issue |
@@ -258,11 +246,6 @@ header still says "Status: DONE".
 | `sim/Craft/EditorAssemblyDraftCraftWriter.cs` | `missionFlag` and `vesselType` are stubs (`size` is real since 051). |
 | `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
 | `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
-
-### Plan acceptance boxes left unchecked — [reported]
-
-`docs/plans/029-rcs-translation-and-torque.md` still has one live-only box unticked: the translation flight-feel check
-(needs a person flying).
 
 ### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
 
