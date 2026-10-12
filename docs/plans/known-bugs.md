@@ -29,12 +29,6 @@ Entries are marked with how much confidence to place in them:
   and `solidBooster1-1` 11 % low at AoA 7 (§4.9); the ratio differs by shape, so the area-only model misses a term.
 - Still unchecked: the mounted `MK1Fuselage` (668 N at 100 m/s in the reference).
 
-### `FlightPathClimbReport` summary misreads the standing start — [measured 2026-10-12, plan 186]
-
-Not a game defect. On a runway start the summary says "lift-off at t=0.1s, 2.3 m/s" and "max |AoA| airborne
-89.9 deg", while the rows show the plane on the ground until ~11 s. The first steps count as airborne, and the AoA
-of a standing craft is meaningless (gamma −90°). Gate both on the craft having been landed and then not landed.
-
 ### Jet thrust ~2.2x at Mach 1 near sea level — [measured 2026-10-12, plan 175; no reference]
 
 `Aeris 4A`, 2 × `turboFanEngine`, at 0.6 km: each 284 kN = 129.7 kN × jet scale 2.19 (velCurve 2.40 at Mach 1.00 ×

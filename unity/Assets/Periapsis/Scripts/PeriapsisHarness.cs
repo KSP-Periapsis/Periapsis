@@ -2606,7 +2606,8 @@ namespace Periapsis.UnityIntegration
             var maxAbsAoa = 0.0;
             var liftoffTime = double.NaN;
             var liftoffSpeed = double.NaN;
-            var wasLanded = session.IsLanded;
+            var everLanded = session.IsLanded;
+            var airborne = !everLanded;
             var gearRaised = false;
             var stopped = "";
             var pitchRate = 0.0;
@@ -2628,6 +2629,19 @@ namespace Periapsis.UnityIntegration
 
                 var airspeed = session.LastAir.Airspeed;
                 finalSpeed = airspeed;
+                // Plan 187: lift-off is the first not-landed step above 10 m/s after having been landed; a run that
+                // never starts landed counts as airborne throughout.
+                if (session.IsLanded)
+                    everLanded = true;
+                if (!airborne && everLanded && !session.IsLanded && airspeed > 10.0)
+                {
+                    airborne = true;
+                    if (double.IsNaN(liftoffTime))
+                    {
+                        liftoffTime = i * dt;
+                        liftoffSpeed = airspeed;
+                    }
+                }
                 throttle = double.IsNaN(maxAirspeed)
                     ? 1.0
                     : System.Math.Max(0.0, System.Math.Min(1.0, (maxAirspeed * 1.1 - airspeed) / (maxAirspeed * 0.1)));
@@ -2651,17 +2665,11 @@ namespace Periapsis.UnityIntegration
                         var nose = c.Rotate(Sim.Math.Vec3.UnitZ);
                         var top = c.Rotate(Sim.Math.Vec3.UnitY);
                         aoa = System.Math.Atan2(-Sim.Math.Vec3.Dot(v, top), Sim.Math.Vec3.Dot(v, nose)) * 180.0 / System.Math.PI;
-                        if (!session.IsLanded)
+                        if (!session.IsLanded && airborne)
                             maxAbsAoa = System.Math.Max(maxAbsAoa, System.Math.Abs(aoa));
                     }
                 }
 
-                if (wasLanded && !session.IsLanded && double.IsNaN(liftoffTime))
-                {
-                    liftoffTime = i * dt;
-                    liftoffSpeed = airspeed;
-                }
-                wasLanded = session.IsLanded;
                 finalAoa = aoa;
 
                 if (i % every == 0 || i == steps)

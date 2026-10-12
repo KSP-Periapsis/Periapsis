@@ -1,0 +1,1 @@
+- [x] gate lift-off and max AoA; air starts unchanged
