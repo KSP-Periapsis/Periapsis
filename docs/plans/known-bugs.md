@@ -21,10 +21,12 @@ Entries are marked with how much confidence to place in them:
 
 Lift scale, wing drag and lift-off speed are fixed (plan 175 table). What remains, `Aeris 4A` at 500 m against
 `OBS-2026-10-11` §4.2 (`AeroNetCases`, stability assist off):
-- **AoA 0 lift ~30 % low** at every speed (20.5 / 36.7 / 48.7 kN against 29.2 / 53.1 / 71.6), while AoA 3–10 is within
-  3–11 %. Points at wing incidence or the mounted-surface AoA, not the lift scale.
-- **Drag:** +54 % at 100 m/s AoA 0 (29.7 against 19.2 kN), −15 to −21 % at 256 m/s. The reference's body drag is the
-  flat-coefficient defect for most parts (§4.8), so drag gaps are `[P]` at best.
+- **AoA 0 lift:** fixed by plan 176. It was the stability assist deflecting the rudder and winglets through the even
+  drag term. Re-measured: 32.6 / 57.8 / 73.7 kN against 29.2 / 53.1 / 71.6 (+3 to +12 %).
+- **Drag (plan 177 re-measure):** AoA 0 is now **−31 to −34 %** (13.2 / 28.4 / 72.2 against 19.2 / 42.8 / 108.2 kN). AoA
+  7 is −15 / −18 / −24 % at 100 / 160 / 256 m/s. The gap is the cube (body) drag: 11.5 / 24.4 / 59.8 against
+  17.7 / 39.2 / 97.3 kN. The reference's body drag is the flat-coefficient defect for most parts (§4.8), so drag gaps
+  are `[P]` at best.
 - **Body lift per shape:** one `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 %
   and `solidBooster1-1` 11 % low at AoA 7 (§4.9); the ratio differs by shape, so the area-only model misses a term.
 - Still unchecked: the mounted `MK1Fuselage` (668 N at 100 m/s in the reference).
@@ -43,12 +45,23 @@ acceptance runs must use `PlaceOnReentry`/`PlaceAtAngleOfAttack` + `AxisResponse
 844 m/s (Mach 2.55) by 1.8 km (see "Jet thrust ~2.2x"), tumbles at q ≈ 350 kPa (AoA 135° at 58 s) and crashes from
 2.8 km. The old "pitches up into a stall near 10 km" report (plan 091) is not reproducible until a climb gets there.
 
+*Plan 177 (2026-10-12, after plan 176):* `FlightPathClimbReport(240, 12, 8, 30)` lifts off at ~90 m/s, holds 12° and
+AoA ≤ 8°, and raises the gear at 30 m radar. It then runs away: 2 × `turboFanEngine` give 1,185 kN at Mach 2.8, and the
+plane reaches **Mach 3.63 at 2.66 km** (q 620 kPa). It tumbles at 57 s and crashes at 74 s. The autopilot itself now
+flies; the runaway is the thrust/drag entry below.
+
 ### Jet thrust ~2.2x at Mach 1 near sea level — [measured 2026-10-12, plan 175; no reference]
 
 `Aeris 4A`, 2 × `turboFanEngine`, at 0.6 km: each 284 kN = 129.7 kN × jet scale 2.19 (velCurve 2.40 at Mach 1.00 ×
 atmCurve 0.92); 1,149 kN total at Mach 2.55, 1.8 km. The curves are read as `[H]` (`sim/Resources/JetThrust.cs`: Mach on
 the velCurve axis, plain product). A stock plane at Mach 2.5 at 1.8 km looks wrong; check the velCurve axis and
 the product against a reference top speed before changing anything.
+
+*Plan 177:* thrust cannot be judged alone. At 256 m/s, 500 m, the plane has 441 kN of thrust and 72 kN of drag
+(reference drag 108 kN, `OBS-2026-10-11` §4.2). With the same thrust model the reference plane would accelerate hard
+too, unless its drag rises steeply above Mach 0.73, where no reference reading exists. **Observation needed:** the
+reference's whole-vessel drag and the per-engine thrust of the `Aeris 4A` at 500 m, AoA 0, at Mach 0.9 / 1.1 / 1.5 /
+2.0 / 2.5. That separates "thrust too high" from "transonic drag too low".
 
 ### Main chute full-open jolt — [measured 2026-10-10, observation]
 
