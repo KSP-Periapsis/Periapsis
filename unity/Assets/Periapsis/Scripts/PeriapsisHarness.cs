@@ -2016,6 +2016,20 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>Plan 174: the drag cubes each named part flies, with source and faces (comma-separated part names).</summary>
+        public static string DescribeDragCubes(string partNames)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var sb = new StringBuilder();
+            foreach (var name in partNames.Split(','))
+            {
+                var text = host.Session.DescribeDragCubes(name.Trim());
+                sb.Append(string.IsNullOrEmpty(text) ? name.Trim() + ": no cubes\n" : text);
+            }
+            return sb.ToString();
+        }
+
         /// <summary>
         /// Plan 173: the reference's six cases (100 / 160 / 256 m/s at AoA 0 and 7, 500 m) in one call. Each case places the
         /// primary with <see cref="PlaceAtAngleOfAttack"/>, takes one step and lists drag (cube + induced) / lift (surface +

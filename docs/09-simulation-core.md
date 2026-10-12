@@ -333,10 +333,22 @@ distinguished it from Cd 1 until two parts with different coefficients and equal
 above 1 (deployed canopies) keep the `DRAG_CD` extrapolation above; the synthetic fairing shell cube keeps shaping by its own
 coefficients.
 
-**Body lift `[P]` (plan 172; was `[H]`, plan 120).** On. Three surfaces per part (mean face-pair area per axis), lifting as a
-wing does from the `BodyLift` curve set times `bodyLiftMultiplier` x `liftMultiplier` x 3.36 (`BodyLiftFitScale`). The 3.36
-is a fit: with 0.648 the lone `MK1Fuselage` at AoA 7 made 729 N against 2,450 N (`fuelTank` 2,449 N), and no `Physics.cfg`
-term gives it. The kPa x 1000 form of plan 170 does not apply (that was the wing area, `deflectionLiftCoeff` x 1000). Body
+**Correction (plan 174): the Cd-1 rule is withdrawn.** The readings plan 172 fitted came from a reconstruction whose cubes
+were flattened to 1.0 for 402 of 471 parts (`OBS-2026-10-11` section 4.8); with every face at 1.0, "Cd exactly 1" and the
+shaped rule are indistinguishable, so the fit described the defect. Every face is shaped again: Cd = `DRAG_CD`(coefficient)
+raised to `DRAG_CD_POWER`, `[P]` against the section 4.9 "reference" rows (shipped cubes). Lone parts, 160 m/s, 500 m air,
+nose-on, AoA 0: `MK1Fuselage` 11,567 N, `fuelTank` 10,739, `pointyNoseConeB` 6,191, `solidBooster1-1` 9,583, all reproduced
+exactly (also 100 and 256 m/s). At AoA 7 the tanks and nose cone are within 0.7 % of the reference (`MK1Fuselage` 12,914
+against 12,881), `solidBooster1-1` 8 % low (15,262 against 16,600 at 160 m/s). The sentences above describe plan 172's
+withdrawn rule and are kept as history. The fairing shell cube again shapes by its own coefficients (plan 174).
+
+**Body lift `[P]` (plan 172; was `[H]`, plan 120; rescaled plan 174).** On. Three surfaces per part (mean face-pair area per
+axis, no dependence on face coefficients), lifting as a wing does from the `BodyLift` curve set times `bodyLiftMultiplier` x
+`liftMultiplier` x 2.47 (`BodyLiftFitScale`). The 2.47 is a fit to the lone `MK1Fuselage` and `fuelTank` reference lift at AoA 7
+(section 4.9: 1,785 / 1,816 N at 160 m/s; ours 1,801 / 1,800, and within 1.1 % at 100 and 256 m/s); `pointyNoseConeB` is 18 %
+low (803 against 976 N) and `solidBooster1-1` 11 % low (8,155 against 9,152 N). **Correction:** plan 172 fitted 3.36 to 2,450 N,
+a flattened-cube reading (section 4.8), and it is withdrawn. With 0.648 the lone `MK1Fuselage` made 729 N, and no `Physics.cfg`
+term gives the scale. The kPa x 1000 form of plan 170 does not apply (that was the wing area, `deflectionLiftCoeff` x 1000). Body
 lift adds no drag (the cube drag alone matches the reference's total).
 
 #### 1.4.3 Lifting-surface curve sets **[C]**

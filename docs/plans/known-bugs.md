@@ -17,21 +17,26 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Intake drag unverified against the reference — [measured 2026-10-11, plan 172]
+### Body lift per shape off after the plan 174 refit — [measured 2026-10-12, plan 174]
 
-After plan 172 the `Aeris 4A`'s body drag is 1.4–1.5x the reference; parts in both lists are 8–12 % high and the two
-`shockConeIntake` parts make 2 × 2,924 N at 100 m/s nose-on against under 402 N each in the reference. Reference
-measurement requested from the reconstruction side. (The fairing half was fixed in plan 173.)
-
-### Body lift distributed differently from the reference on a rocket — [measured 2026-10-11, plan 173]
-
-`GDLV3` closed, 160 m/s, AoA 7: total lift 104.0 kN against the reference 84.3 kN (`OBS-2026-10-11` section 4.6). Per part:
-`solidBooster1-1` 12.5 kN each against 7.7–8.9, `pointyNoseConeB` 1.45 against 0.60–0.65, `asasmodule1-2` 1.65 against
-1.16, `Rockomax64.BW` 24.7 against 22.4; the fairing (17.6 against 16.6) and engine are close. The single fitted body-lift
-scale (plan 172, x3.36 from the `Aeris 4A`) does not carry over part by part. Drag is within 1–5 % closed. `asasmodule1-2`
-drag is also 2x high (504 against 257 N at 160 m/s).
+One `BodyLiftFitScale` (2.47) fits the lone tanks within 1.1 % but leaves `pointyNoseConeB` lift 18 % low and
+`solidBooster1-1` 11 % low at AoA 7 (its AoA 7 drag is also 8 % low), against `OBS-2026-10-11` section 4.9's shipped-cube
+rows. The ratio reference/ours differs by shape (0.73 tanks, 0.82 booster, 0.89 nose cone before the refit), so body
+lift likely depends on something the area-only model leaves out. Whole-craft body lift has no unflattened reference.
+Also unchecked since plan 174: `Aeris 4A` take-off speed and ascent drag (whole-craft drag dropped about 2x).
 
 ### Body drag and body lift at the reference — [fixed in plan 172, 2026-10-11, `[P]`; live whole-craft check pending]
+
+*⚠ 2026-10-12, `OBS-2026-10-11` §4.8:* the reference this entry was fitted to is itself a reconstruction defect for these
+parts. The reconstruction regenerates its `PartDatabase.cfg` and flies **flat** face coefficients (every face = the
+cube's `dragModifier`, usually 1) on 411 of 471 parts, including `MK1Fuselage`, `fuelTank`, the `Aeris 4A` body parts and
+the `GDLV3` parts; areas match the shipped file, depths do not. The shipped game's own file has non-flat values for the
+same parts, so "a stored coefficient of 1 or less contributes Cd 1" reproduces the reconstruction's defect, not the
+shipped game `[P]`. The 60 parts whose cubes are identical in both files (e.g. `shockConeIntake`, `asasmodule1-2`) are
+still a valid reference, and the stored-value shaping matched those within 8 %.
+§4.9 runs the lone parts with the reference cube substituted: `MK1Fuselage` 11,567 N and `fuelTank` 10,739 N at
+160 m/s nose-on (12,881 / 12,067 N at AoA 7) — the values this entry records as *before* plan 172. `pointyNoseConeB`
+6,191 N, `solidBooster1-1` 9,583 N.
 
 The `Aeris 4A`'s non-wing drag was 1.8-2.4x below the reference (`OBS-2026-10-11b`, corrected table), and body lift was off.
 Plan 172, lone `MK1Fuselage`/`fuelTank`, 160 m/s, 500 m, nose-on: the one wrong term was the per-face Cd. A stored face

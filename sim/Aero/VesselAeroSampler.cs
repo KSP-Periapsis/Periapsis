@@ -118,12 +118,17 @@ public static class VesselAeroSampler
     public static bool InternalDragModelEnabled { get; set; } = true;
 
     /// <summary>
-    /// Plan 172 <c>[P]</c>: empirical factor on body lift. With <c>bodyLiftMultiplier</c> x <c>liftMultiplier</c> (0.648) a lone
-    /// <c>MK1Fuselage</c>, 160 m/s, AoA 7, 500 m air made 729 N against the reference 2,450 N (<c>OBS-2026-10-11b</c>); the
-    /// ratio is 3.36 (<c>fuelTank</c> 2,449 N, the same). No Physics.cfg term was identified for it, so it is a fit to the one
-    /// lone-part data point, not a decoded constant. The whole-craft totals (11,489 / 75,295 N) are the check.
+    /// Plan 174 <c>[P]</c>: empirical factor on body lift, fitted to the lone <c>MK1Fuselage</c> and <c>fuelTank</c> reference rows of
+    /// <c>OBS-2026-10-11</c> section 4.9 (160 m/s, AoA 7, 500 m air: 1,785 / 1,816 N). Body lift depends on face areas only, not on
+    /// face coefficients. With <c>bodyLiftMultiplier</c> x <c>liftMultiplier</c> (0.648) alone the part made 729 N, so the scale is 2.47:
+    /// it gives 1,801 / 1,800 N (+0.9 % / -0.9 %), and at 100 / 256 m/s 703 / 4,610 N (MK1Fuselage) and 703 / 4,608 N (fuelTank)
+    /// against 697 / 4,570 and 709 / 4,649. The fit is poor on other shapes: <c>pointyNoseConeB</c> 803 N against 976 (-18 %) and
+    /// <c>solidBooster1-1</c> 8,155 N against 9,152 (-11 %) at 160 m/s. No Physics.cfg term was identified, so it is a fit, not a
+    /// decoded constant.
+    /// <para><b>Correction (plan 174).</b> Plan 172 fitted 3.36 to a lone <c>MK1Fuselage</c> reading of 2,450 N taken from a
+    /// reconstruction with flattened cube coefficients (section 4.8); the shipped cube's lift is 1,785 N. 3.36 is withdrawn.</para>
     /// </summary>
-    public const double BodyLiftFitScale = 3.36;
+    public const double BodyLiftFitScale = 2.47;
 
     /// <summary>The <c>Physics.cfg</c> <c>LIFTING_SURFACE</c> curve set body lift reads.</summary>
     public const string BodyLiftCurveSetName = "BodyLift";

@@ -72,4 +72,27 @@ public sealed partial class DemoFreePlaySession
         }
         return sb.ToString();
     }
+
+    /// <summary>
+    /// Harness line (plan 174): the drag cubes a part name flies, with their source (<c>PartDatabase</c> url or
+    /// <c>part://</c> for a cube inline in the part's own config) and each face as area / coefficient / depth, in the order
+    /// +X -X +Y -Y +Z -Z. Empty when the name has none.
+    /// </summary>
+    public string DescribeDragCubes(string partName)
+    {
+        if (_dragCubesByPartName is null || !_dragCubesByPartName.TryGetValue(partName, out var set))
+            return string.Empty;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new System.Text.StringBuilder();
+        sb.Append(partName).Append(" <- ").Append(set.Url).AppendLine();
+        foreach (var cube in set.Cubes)
+        {
+            sb.Append("  '").Append(cube.Label).Append("':");
+            foreach (var f in cube.Faces)
+                sb.Append(' ').Append(f.Area.ToString("F4", ci)).Append('/').Append(f.Coefficient.ToString("F4", ci))
+                    .Append('/').Append(f.Length.ToString("F4", ci));
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
 }

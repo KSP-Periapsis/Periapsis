@@ -48,3 +48,7 @@ before and after. `FairingAero131Tests` now asserts the closed shell drags more 
 **Not done.** Lone-fairing case not run (needs a hand-built craft). Lift at AoA is high on the rest of the rocket
 (known-bugs, "Body lift distributed differently"). The plan 172 CoP assertion was not restored: the reference gives
 forces, not centres.
+
+**Correction (2026-10-12, plan 174).** The reference cubes behind this comparison were flattened to coefficient 1.0 by the
+reconstruction (`OBS-2026-10-11` section 4.8), so they are not the shipped game. Plan 174 restores coefficient shaping for
+every cube, including the shell; the fix above is withdrawn and the GDLV3 table here is not a reference.

@@ -134,9 +134,9 @@ public class DragCubeBlendTests
         Assert.True(side < axialMinus, "the canopy must present more area along the stack axis than edge-on");
 
         // Without the override the label choice picks PACKED: faces have Cd < 1, so extrapolation
-        // does not affect them. 17.03 N in the same probe, 0.60 m² -- until plan 172, which sets the Cd of stored
-        // coefficients of 1 or less to 1 (the packed area is then 0.906 m², the 1.51x the face coefficients used to remove).
-        const double probePacked = 0.9064 ;
+        // does not affect them. 17.03 N in the same probe, 0.60 m². Plan 172 briefly made it 0.906 m² (Cd 1 for
+        // coefficients of 1 or less); plan 174 withdrew that rule (the 0.906 fitted flattened cubes), so it is 0.6012 m² again.
+        const double probePacked = 0.6012;
         Assert.InRange(packed, probePacked * 0.99, probePacked * 1.01);
     }
 

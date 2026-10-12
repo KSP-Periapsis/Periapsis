@@ -26,6 +26,9 @@
 3. §4.1–4.3 are the forces the reconstruction would apply to the vessel at a set airspeed and attitude, evaluated
    for the vessel as it sat (no motion, one evaluation per case). §4.4 is a hand-flown take-off.
 
+**⚠ Read §4.8 before using any body-drag or body-lift value:** for 411 of 471 parts the reconstruction flies flat
+drag-cube coefficients that the shipped game does not.
+
 **Confidence ceiling: `[P]`.** Anything promoted from this record is `[P]` at most, until a shipped-game reading
 (stock-UI lift readout or a lift-off speed) agrees.
 
@@ -242,6 +245,151 @@ kg/m³. AoA is measured from the control part's axis, which stands 0.05° from v
 Its open bottom face is exposed here; on `GDLV3` it is attached. **Anomaly, unexplained:** the flight scene reported
 the lone fairing's vessel mass as 4,551 kg against the editor's 726 kg; forces do not depend on mass.
 
+### 4.7 Intake drag, rocket body lift, drag-cube faces (follow-up, same day)
+
+Fourth menu run (part detail): for each named part, its own force at the six cases of §4.6, split into body force and
+lifting-surface force, and the part's drag-cube face values as the reconstruction holds them: face area (m²), drag
+coefficient, depth (m) per face, then the weighted area and the area left after occlusion by neighbours. Faces are
+part-local ±X, ±Y, ±Z; +Y is the part's "up". N unless stated. **Lifting-surface force was 0 for every part below**,
+so all lift here is body lift.
+
+**Intake, `shockConeIntake` on `Aeris 4A`** (both intakes agree to 0.4 N; one shown):
+
+| Case | Mounted drag | Mounted lift | Lone drag | Lone lift |
+|---|---|---|---|---|
+| 100 / 0 | 299.7 | 0 | 2,862.9 | 0 |
+| 100 / 7 | 424.4 | 187.2 | 2,968.8 | 185.6 |
+| 160 / 0 | 627.0 | 0 | 6,282.1 | 0 |
+| 160 / 7 | 895.1 | 479.3 | 6,508.8 | 475.3 |
+| 256 / 0 | 1,297.9 | 0 | 15,150.3 | 0 |
+| 256 / 7 | 1,905.5 | 1,227.1 | 15,656.1 | 1,216.7 |
+
+Faces (one cube, weight 1): area ±X 0.7486, ±Y 1.213, ±Z 0.7486; drag +X/−X 0.6888, +Y 0.3, −Y 1.0, +Z 0.6903,
+−Z 0.6872; depth ±X/±Z 0.7222, +Y 1.1832, −Y 0.1007. **Mounted, the −Y face's area after occlusion is 0** (lone:
+1.213); every other face is unchanged. **Intakes closed** (on the craft, both toggled, state confirmed in the
+readout; and on the lone part): **every value identical** to open, to 0.5 N.
+
+**Rocket body lift, `GDLV3`, fairing closed** — lift (N); the ratio lift / q (m²) is the same at all three speeds:
+
+| Part | 100 / 7 | 160 / 7 | 256 / 7 | lift / q, all three |
+|---|---|---|---|---|
+| `fairingSize2` | 6,484.5 | 16,600.3 | 42,496.6 | 1.2251 |
+| `Rockomax64.BW` | 8,781.5 | 22,480.7 | 57,550.5 | 1.6591 |
+| `engineLargeSkipper.v2` | 2,858.4 | 7,317.5 | 18,732.9 | 0.5400 |
+| `solidBooster1-1` (2 of 4) | 3,500.7 | 8,961.9 | 22,942.4 | 0.6614 |
+| `solidBooster1-1` (other 2) | 3,033.5 | 7,765.9 | 19,880.6 | 0.5731 |
+| `pointyNoseConeB` (2 of 4) | 256.5 | 656.5 | 1,680.7 | 0.0485 |
+| `pointyNoseConeB` (other 2) | 235.0 | 601.5 | 1,539.8 | 0.0444 |
+| `asasmodule1-2` | 454.7 | 1,164.1 | 2,980.0 | 0.0859 |
+
+(lift/q from the 160 m/s value; 100 and 256 m/s agree to ≤ 0.1 %.) At AoA 0 every one of these is below 60 N
+(boosters ±9 / ±23 / ±58, nose cones ±1 / ±3 / ±7, others 0). The two booster/nose-cone pairs are the pairs in and
+across the AoA plane. Body-lift multiplier 1 on every part listed.
+
+**Drag** (AoA 0; 100 / 160 / 256 m/s): `fairingSize2` 11,760 / 26,319 / 68,463; `Rockomax64.BW` 4,064 / 8,994 /
+22,333; `engineLargeSkipper.v2` 11,289 / 24,908 / 61,013; `solidBooster1-1` 5,413–5,425 / 11,969–11,997 /
+29,607–29,678; `pointyNoseConeB` 2,831–2,832 / 6,363–6,366 / 16,841–16,850; `asasmodule1-2` 118 / 256 / 587.
+AoA 7: `asasmodule1-2` 462 / 1,008 / 2,386.
+
+**Faces as mounted on `GDLV3`** (area m²; drag coefficient 1.0 on every face unless given; "occl." = area after
+occlusion):
+
+| Part | ±X | ±Y | ±Z | occl. +Y | occl. −Y | depth ±X / ±Y / ±Z m |
+|---|---|---|---|---|---|---|
+| `fairingSize2` (closed) | 15.0437 | 5.0971 | 15.0437 | 3.8841 | 0.4538 | 2.7625 / 6.8513 / 2.7625 |
+| `asasmodule1-2` | 1.2451 | 4.6433 | 1.2451 | 0 | 0 | 1.3447 / +0.5737 −0.5463 / 1.3447 |
+| `Rockomax64.BW` | 19.96 | 4.934 | 18.69 | 0.2907 | 0.078 | 2.7 / 7.748 / 2.974 |
+| `engineLargeSkipper.v2` | 6.053 | 4.856 | 6.062 | 0 | 4.856 | 2.703 / 2.629 / 2.7 |
+| `solidBooster1-1` | 9.669 | 1.432 | 10.07 | 0.219 | 1.432 | 1.5 / 8.076 / 1.5 |
+| `pointyNoseConeB` | 1.307 | 1.213 | 1.303 | 1.213 | 0 | 1.45 / 1.839 / 1.45 |
+
+±X and ±Z are unoccluded on all of these. `asasmodule1-2` drag coefficients: ±X 0.7807, +Y 0.9184, −Y 0.959,
+±Z 0.7746. Where a face's occluded area is 0, its drag coefficient after occlusion also reads 0 (`asasmodule1-2` ±Y,
+engine +Y, nose cone −Y). Multi-cube parts: `Rockomax64.BW` has two cubes (`1` weight 1, `0` weight 0: ±X 18.69, ±Y
+4.853, ±Z 18.69, depth ±Z 2.7); `engineLargeSkipper.v2` has five (`0` weight 1 as tabled; `1`, `2`, `Clean`,
+`Fairing` weight 0 — `Clean` ±X 3.405, ±Y 4.853, ±Z 3.495; `Fairing` identical to `0`; `1` ±X 5.957, ±Y 2.51,
+±Z 5.967; `2` ±X 4.883, +Y 1.958, −Y 1.957, ±Z 4.893).
+
+**Lone `asasmodule1-2`** (nothing attached): drag 18,465 / 41,045 / 103,993 at AoA 0, 100 / 160 / 256 m/s; lift at
+AoA 7 −211 / −540 / −1,383; faces as above, nothing occluded.
+
+### 4.8 Which drag-cube coefficients the reconstruction flies (follow-up, 2026-10-12)
+
+The reconstruction keeps its own `PartDatabase.cfg` beside its game data; it was **rewritten by the reconstruction
+during these runs** (2026-10-11 21:41), and differs from the reference install's file. Compared cube by cube (a file
+comparison; no game run needed), over the **471 part entries present in both** (34 only in the reference file, 3 only
+in the reconstruction's):
+
+| Group | Parts | Observable property |
+|---|---|---|
+| Identical to the reference file | **60** | 52 of them have a `DRAG_CUBE` block written in the part's own `.cfg`; the other 8 (`EnginePlate1p5/2/3/4`, `ServiceModule18`, `ServiceModule25`, `Size1to0ServiceModule`, `nuclearEngine`) do not |
+| Every face coefficient flat at 1.0 | **402** | none has a `DRAG_CUBE` block in its `.cfg`, except `fuelLine` and `strutConnector` (whose cubes are flat too) |
+| One flat value per cube, other than 1 | **9** | `GearLarge`, `GearMedium`, `GearSmall`, `SmallGearBay` (`Deployed` 2, `Retracted` 0.5), `parachuteSingle`, `radialDrogue`, `parachuteLarge`, `parachuteRadial`, `parachuteDrogue` (packed 1, semi-deployed 1.25, deployed 12 for `parachuteSingle`) |
+
+So **411 of 471 parts fly flat coefficients in the reconstruction**. In every flat cube the six values are one number,
+and that number is the cube's `dragModifier` from the part's `.cfg` (1 where none is given; e.g. `parachuteMk1.cfg`
+gives 1.25 and 12 for its semi-deployed and deployed cubes). In the same cubes the **face areas equal the reference
+file's** (359 of 402 to 0.1 %; the rest differ in cube count or area) and the **depths differ** (e.g.
+`pointyNoseConeB` ±X 1.45 against 0.7222, +Y 1.839 against 1.616, −Y 1.839 against 0.2236). The 60 identical parts keep
+the reference coefficients (`shockConeIntake` +Y 0.3, `asasmodule1-2` 0.78–0.96, as in §4.7).
+
+As-loaded face coefficients (drag / depth m per face; reconstruction against reference file):
+
+| Part | Face | Reconstruction | Reference file |
+|---|---|---|---|
+| `pointyNoseConeB` | +X / −X | 1 / 1.45, 1 / 1.45 | 0.7217 / 0.7222, 0.7198 / 0.7222 |
+| | +Y / −Y | 1 / 1.839, 1 / 1.839 | 0.4498 / 1.616, 0.914 / 0.2236 |
+| | +Z / −Z | 1 / 1.45, 1 / 1.45 | 0.6612 / 1.223, 0.7592 / 0.7222 |
+| `fuelTank` | ±X, ±Z | 1 / 1.45 | 0.7695 / 0.7222 |
+| | ±Y | 1 / 2.149 | 0.9103 / 0.177 |
+| `MK1Fuselage` | ±X | 1 / 1.45 | 0.7714 / 0.7222 |
+| | ±Y | 1 / 2.138 | 0.9716 / 0.1341 |
+| | ±Z | 1 / 1.45 | 0.7688 / 0.7222 |
+| `solidBooster1-1` | ±X | 1 / 1.5 | 0.7725–0.7726 / 0.7471 |
+| | +Y / −Y | 1 / 8.076, 1 / 8.076 | 0.8568 / 7.126, 0.6525 / 1.235 |
+| | ±Z | 1 / 1.5 | 0.794 / 0.7294, 0.7936 / 0.7294 |
+
+Areas are equal in every row. The reference install's file is the shipped game's own output on the owner's machine
+(dated 2026-08-05), so **the shipped game generated non-flat coefficients for these parts and the reconstruction
+generates flat ones** `[P]`: the flattening is a reconstruction defect, not shipped behaviour.
+
+**Consequence for §4.2–4.7.** Every body drag and body lift value in this record for a part in the flat group is the
+reconstruction's force law applied to *flat* coefficients and different depths, not to the shipped cube. That
+includes the `Aeris 4A` cockpit, engines, tanks and fuselage (§4.2 body columns, §4.5), the lone `MK1Fuselage` /
+`fuelTank` (§4.5), and on `GDLV3` the boosters, nose cones, tank, engine, radial decouplers and the exposed payload
+except `Decoupler.1` (§4.6, §4.7). On the `Aeris 4A` every body-drag part is in the flat group except the two
+`shockConeIntake` (the gear bays are `other`). The fairing's cube is built at run time (it reads with an empty name in
+§4.7), so the database entry does not decide it; its face coefficients read 1.0 as well. **Not affected:** lifting-surface forces (§4.2–4.4 wing columns, which use no cube), the take-off
+only insofar as body drag is small at lift-off, and parts in the identical group (`shockConeIntake`, `asasmodule1-2`,
+`probeCoreCube`, `Decoupler.1`, …). These body values remain correct as statements about the reconstruction and are
+**not a reference for the shipped game** for flat-group parts.
+
+### 4.9 Lone parts with the loaded cube and with the reference cube (follow-up, 2026-10-12)
+
+Menu run in the reconstruction: each lone part (nothing attached, flow along part +Y, 500 m air) evaluated twice — with
+its cube as the reconstruction loaded it, then with the face values (area, coefficient, depth) replaced by the
+reference install's `PartDatabase.cfg` entry, then restored. Drag N (lift N at AoA 7 in brackets).
+
+| Part | Cube | 100 / 0 | 160 / 0 | 256 / 0 | 100 / 7 | 160 / 7 | 256 / 7 |
+|---|---|---|---|---|---|---|---|
+| `pointyNoseConeB` | loaded (flat) | 5,362 | 11,946 | 30,509 | 5,984 (425) | 13,333 (1,087) | 34,060 (2,784) |
+| | reference | **2,833** | **6,191** | **14,730** | 3,073 (381) | 6,711 (976) | 15,942 (2,497) |
+| `fuelTank` | loaded (flat) | 5,552 | 12,366 | 31,538 | 6,745 (956) | 15,026 (2,448) | 38,349 (6,268) |
+| | reference | 4,841 | 10,739 | 27,033 | 5,450 (709) | 12,067 (1,816) | 30,181 (4,649) |
+| `MK1Fuselage` | loaded (flat) | 5,552 | 12,366 | 31,539 | 6,746 (957) | 15,027 (2,450) | 38,353 (6,271) |
+| | reference | 5,201 | 11,567 | 29,364 | 5,804 (697) | 12,881 (1,785) | 32,473 (4,570) |
+| `solidBooster1-1` | loaded (flat) | 7,738 | 17,210 | 43,628 | 12,791 (4,523) | 28,476 (11,578) | 72,475 (29,639) |
+| | reference | 4,363 | 9,583 | 23,417 | 7,559 (3,575) | 16,600 (9,152) | 40,474 (23,429) |
+| `shockConeIntake` | loaded = reference | 2,863 | 6,282 | 15,151 | 2,969 (186) | 6,509 (475) | 15,656 (1,217) |
+| `asasmodule1-2` | loaded = reference | 18,465 | 41,045 | 103,996 | 18,676 (−211) | 41,499 (−540) | 105,038 (−1,383) |
+
+q 5,292.9 / 13,549.9 / 34,687.7 Pa, Mach 0.2836 / 0.4537 / 0.7259; temperature offset 25.50 K. The two
+identical-group parts give the same values both ways (to ≤ 8 N, the reference file's rounder depths), so the
+substitution itself changes nothing else. **For flat-group parts the reference cube gives 6 % (`MK1Fuselage`), 13 % (`fuelTank`),
+44 % (`solidBooster1-1`) and 48 % (`pointyNoseConeB`) less drag nose-on, and 10–27 % less body lift at AoA 7.** The rows marked *reference* are the
+best available estimate of the shipped game's lone-part forces `[P]`; the *loaded* rows (and §4.5's lone values,
+which equal them) are the reconstruction defect of §4.8.
+
 ## 5. Conclusion
 
 - **Finding:** the reconstruction's `Aeris 4A` makes **222 / 405 / 546 kN** of wing-surface lift at 100 / 160 /
@@ -255,6 +403,10 @@ the lone fairing's vessel mass as 4,551 kg against the editor's 726 kg; forces d
 - Fairing (§4.6): closed, the payload is fully shielded (0 N); deploying the shell raises `GDLV3` drag 8.2–8.7 %
   at AoA 0 and drops lift at AoA 7 by 12.5 %. The closed fairing part carries 19 % of the vehicle's drag at AoA 0
   and nearly all of its own lift; open, its lift goes to about zero.
+- Intake and rocket parts (§4.7): a mounted `shockConeIntake` makes 300 N at 100 m/s nose-on against 2,863 N alone;
+  the only face that differs is its rear (−Y) face, fully occluded when mounted. The intake toggle changes nothing.
+  Body lift on every rocket part measured is exactly proportional to q over Mach 0.28–0.73 (lift / q constant to
+  ≤ 0.1 %), with a per-part constant.
 - **Confidence for promotion:** `[P]` (ceiling, §0).
 - **Spec action:** `09` "Lift scale" cites this record as the reference it asked for; the `[H]` there is now
   measured against, not settled — which scale constant produces the factor is Periapsis's to determine from

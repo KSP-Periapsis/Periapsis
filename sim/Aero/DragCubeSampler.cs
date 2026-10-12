@@ -219,18 +219,17 @@ public static class DragCubeSampler
     }
 
     /// <summary>
-    /// Per-face Cd factor. <b>Plan 172 <c>[P]</c>:</b> a stored face coefficient of 1 or less contributes a Cd of exactly 1 — the
-    /// face's drag is its area times the facing curves, and neither the stored coefficient nor <c>DRAG_CD</c> /
-    /// <c>DRAG_CD_POWER</c> scales it. Lone <c>MK1Fuselage</c> / <c>fuelTank</c>, 160 m/s, 500 m air, nose-on: 12,367 / 12,366 N
-    /// at AoA 0 and 15,027 / 15,026 N at AoA 7 against the reference 12,367 / 12,366 and 15,028 / 15,026
-    /// (<c>OBS-2026-10-11b</c>); with the old shaping they were 11,567 / 10,739 and 12,914 / 12,067 (the two tanks differ
-    /// only by their end-face coefficients, 0.97 against 0.91, and the reference does not tell them apart). Above 1
-    /// (deployed canopies, plan 054) the curve's extrapolation is kept, since no reference contradicts it.
+    /// Per-face Cd factor <c>[P]</c>: every face's Cd is the <c>DRAG_CD</c> curve evaluated at the stored coefficient, raised to
+    /// <c>DRAG_CD_POWER</c>. Lone parts, 160 m/s, 500 m air, nose-on, reference lone-part drag (<c>OBS-2026-10-11</c> section 4.9,
+    /// "reference" rows, computed from the shipped cube): <c>MK1Fuselage</c> 11,567 N, <c>fuelTank</c> 10,739 N,
+    /// <c>pointyNoseConeB</c> 6,191 N, <c>solidBooster1-1</c> 9,583 N. Above 1 (deployed canopies, plan 054) the curve's
+    /// extrapolation is kept.
+    /// <para><b>Correction (plan 174).</b> Plan 172 made a stored coefficient of 1 or less fly at Cd exactly 1. That rule fitted
+    /// readings from a reconstruction whose cubes had been flattened to 1.0 for 402 of 471 parts (section 4.8): with every
+    /// face at 1.0 the shaping is moot, so the "Cd 1" fit described the defect, not the shipped game. The rule is withdrawn.</para>
     /// </summary>
     private static double FaceCd(double coefficient, Curves.HermiteCurve cdCurve, double cdPower)
     {
-        if (coefficient <= 1.0)
-            return 1.0;
         var shapedCd = cdCurve.Evaluate(coefficient, extrapolate: true);
         if (shapedCd < 0)
             shapedCd = 0;
