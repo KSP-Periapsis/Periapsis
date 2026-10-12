@@ -176,13 +176,6 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
-### Facility prewarm covers only the default tier — [verified]
-
-Plan 037's prewarm (`LoadingSceneManager.RunFacilityPrewarmPhase`) builds templates for **tier-3** facilities and
-every connector piece only. A hub entered with `facilityTier` other than 3, or a session that never ran the
-LoadingScene (an in-Editor direct launch into a scene), builds those nodes through the cold path, which parses
-`sharedassets9` on demand. Measure with `PeriapsisHarness.DescribeSiteBuild()` (warm/cold counts).
-
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A
