@@ -17,12 +17,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Whole-craft aero residuals after plans 170–174 — [measured 2026-10-12, plan 175]
+### Whole-craft aero residuals — [measured 2026-10-12, plans 175, 177]
 
-Lift scale, wing drag and lift-off speed are fixed (plan 175 table). What remains, `Aeris 4A` at 500 m against
+`Aeris 4A` at 500 m against
 `OBS-2026-10-11` §4.2 (`AeroNetCases`, stability assist off):
-- **AoA 0 lift:** fixed by plan 176. It was the stability assist deflecting the rudder and winglets through the even
-  drag term. Re-measured: 32.6 / 57.8 / 73.7 kN against 29.2 / 53.1 / 71.6 (+3 to +12 %).
 - **Drag (plan 177 re-measure):** AoA 0 is now **−31 to −34 %** (13.2 / 28.4 / 72.2 against 19.2 / 42.8 / 108.2 kN). AoA
   7 is −15 / −18 / −24 % at 100 / 160 / 256 m/s. The gap is the cube (body) drag: 11.5 / 24.4 / 59.8 against
   17.7 / 39.2 / 97.3 kN. The reference's body drag is the flat-coefficient defect for most parts (§4.8), so drag gaps
@@ -222,39 +220,11 @@ aerial plan). If every channel reads ~identically at both, the mask content itse
 asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
 tonight ("not a big deal right now"); deferred.
 
-### Atmospheric density profile is too fat at altitude — [fixed in plan 146; only the reference-install reading is pending]
+### Stored pressure curve not confirmed against the reference — [observation pending, plan 146]
 
-**Update 2026-10-10 (plan 146).** The "blocked on `Q-16-pressure-model`" paragraph below is superseded: the
-install stores a pressure-against-altitude curve (`docs/16` §5.5), and `StockAtmosphere` now samples it, so the
-profile is no longer the 10,134 m scale-height placeholder. The stored curve is ~4x thinner than the placeholder at
-20 km and ~15x thinner at 34 km. Still to do: (1) confirm in the reference install that the original reads this
-curve (`Q-16-pressure-model`, three readings, now P1); (2) **re-tune plan 070's `ConvectiveScale`** with the same
-harness runs, as the paragraph below says; (3) re-check plan 027's ascent numbers. The text below is kept as the
-record of the symptom.
-
-**Update 2026-10-10 (plan 146 live re-check).** (2) and (3) done: shield-first re-entry 62.5 % (was 65 %), ascent to
-orbit `Kerbal X` peak 29 % (was 64 %); `ConvectiveScale` stays 150 (plan 146 "Live re-check"). Only (1) is open.
-
-**Plan 070 consequence:** re-entry heating starts at the top of the atmosphere. A capsule placed at 70 km
-and 2300 m/s decelerates 0.5 g in its first 10 s, where the real profile would give almost nothing, and
-the convective scale was tuned against this profile (070 Outcome). When the profile is fixed, 070's
-`ConvectiveScale` must be re-tuned with the same harness runs.
-
-`sim/Aero/StockAtmosphere.cs:65` — `TopDensityFraction = 1.0 / 1000.0`. The code comment is candid
-that this is *"a design choice, not a decoded stock value"*. Scale height is derived from it as
-`H = atmosphereDepth / ln(1/TopDensityFraction)` = **10,134 m** for a 70 km atmosphere.
-
-`docs/plans/027-ascent-controllability.md:268-296` measured the consequence: *"at 300+ m/s the craft
-fights drag comparable to its own weight, which is why it reached only 367 m/s by 17 km."* Implied Cd
-from the real drag cubes is 0.66–0.74 — sensible — so the fault is the density it multiplies, not the
-cube data.
-
-*(Superseded — was:)* Blocked on `Q-16-pressure-model`, which needs the hydrostatic relation integrated against
-the install's real temperature curve. That needs `docs/observations/QUEUE.md` **run**, which needs a
-human at the reference install. No plan currently owns this — it is orphaned between 027 (closed)
-and the observation queue (unrun). Also flagged at `docs/plans/019-atmosphere-and-drag.md:342` and
-`docs/16-atmosphere-data.md` §6.1. *(The hydrostatic integral was in fact tested against the stored curve and
-does not reproduce it for 4 of 5 bodies, `docs/16` §5.5 — the curve is read, not computed.)*
+`StockAtmosphere` samples the install's pressure-against-altitude curve (`docs/16` §5.5; plan 146 fixed the old
+scale-height profile and re-tuned plan 070's heating). Still open: confirm in the reference install that the original
+reads this curve (`Q-16-pressure-model`, three readings, P1).
 
 ### Terrain elevation scale is short by roughly 2× — [blocked]
 
@@ -289,12 +259,10 @@ header still says "Status: DONE".
 | `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
 | `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
 
-### Plan acceptance boxes left unchecked — [reported; narrowed by plans 109, 142, 150]
+### Plan acceptance boxes left unchecked — [reported]
 
 `docs/plans/029-rcs-translation-and-torque.md` still has one live-only box unticked: the translation flight-feel check
-(needs a person flying). Plan 150 closed the smoke-puff boxes. Plan 142 closed the residual-translation and rotation-drift
-boxes.
-Plan 028 and `docs/14` §8 item 0 were closed by plan 109.
+(needs a person flying).
 
 ### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
 
