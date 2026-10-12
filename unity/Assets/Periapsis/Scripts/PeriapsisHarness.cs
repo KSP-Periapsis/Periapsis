@@ -1002,6 +1002,13 @@ namespace Periapsis.UnityIntegration
             return $"placed at {altitudeMetres / 1000:F1} km, {speedMetresPerSecond:F0} m/s, {flightPathAngleDegrees:F1} deg, attitude {mode}";
         }
 
+        /// <summary>Plan 203: set the chute full-opening blend exponent (1 = linear) for a sweep.</summary>
+        public static string SetChuteOpeningExponent(double exponent)
+        {
+            Sim.Aero.DragCubeBlend.FullOpeningExponent = exponent;
+            return "chute opening exponent " + exponent.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         /// <summary>Plan 154: switch the internal drag model rule (surfaces skip their drag cube) for an A/B flight.</summary>
         public static string SetInternalDragModel(bool on)
         {
@@ -2299,6 +2306,9 @@ namespace Periapsis.UnityIntegration
             var passed100 = false;
             var passed10 = false;
             var lastSpeed = 0.0;
+            // Plan 203: peak deceleration (from surface speed, step to step) and where it happened, for the opening jolt.
+            var peakG = 0.0;
+            var peakAt = "";
             for (var i = 0; i <= steps; i++)
             {
                 if (i > 0)
@@ -2307,6 +2317,15 @@ namespace Periapsis.UnityIntegration
                     session.Step(dt);
                 }
                 if (!(session.BuildFlightHudSnapshot() is { } hud)) return sb.Append("no hud").ToString();
+                if (i > 0 && hud.RadarAltitudeMetres > 20) // above the touchdown, so contact does not count
+                {
+                    var g = (lastSpeed - hud.SurfaceSpeedMetresPerSecond) / dt / 9.81;
+                    if (g > peakG)
+                    {
+                        peakG = g;
+                        peakAt = string.Format(ci, "t={0:F2} alt {1:F0} m speed {2:F1} m/s", i * dt, hud.RadarAltitudeMetres, hud.SurfaceSpeedMetresPerSecond);
+                    }
+                }
                 var alt = hud.RadarAltitudeMetres;
                 if (!passed100 && alt < 100) { passed100 = true; sb.AppendLine(string.Format(ci, "  at 100 m: {0:F2} m/s", hud.SurfaceSpeedMetresPerSecond)); }
                 if (!passed10 && alt < 10) { passed10 = true; sb.AppendLine(string.Format(ci, "  at 10 m: {0:F2} m/s", hud.SurfaceSpeedMetresPerSecond)); }
@@ -2314,6 +2333,7 @@ namespace Periapsis.UnityIntegration
                     sb.AppendLine(string.Format(ci, "t={0,6:F1} alt {1,8:F1} m  speed {2,7:F2} m/s  landed={3}", i * dt, alt, hud.SurfaceSpeedMetresPerSecond, Yes(session.IsLanded)));
                 if (session.IsLanded || session.IsCrashed)
                 {
+                    sb.AppendLine(string.Format(ci, "peak deceleration {0:F2} g at {1}", peakG, peakAt));
                     sb.AppendLine(string.Format(ci, "landed declared t={0:F1} (after the contact dwell, so the speed then is ~0: {1:F2} m/s; read the 10 m line for touchdown speed), crashed={2}", i * dt, lastSpeed, Yes(session.IsCrashed)));
                     break;
                 }

@@ -148,6 +148,12 @@ public static class DragCubeBlend
     /// transition (<c>[H]</c>: the data gives the end states, not the path). Null when the part
     /// lacks a needed label, so the caller falls back to the ordinary label choice.
     /// </summary>
+    /// <summary>
+    /// Exponent on the opening fraction for the semi-deployed → deployed blend (plan 203). 1 is the plain linear blend.
+    /// Settable so the harness can sweep it against the reference opening traces.
+    /// </summary>
+    public static double FullOpeningExponent { get; set; } = 1.0;
+
     public static DragCube? ForParachuteState(ParachuteState state, PartDragCubes cubes)
     {
         Guard.ThrowIfNull(cubes);
@@ -163,7 +169,7 @@ public static class DragCubeBlend
                 return Get(SemiDeployedLabel);
             case ParachutePhase.Deploying:
                 return Get(SemiDeployedLabel) is { } from && Get(DeployedLabel) is { } to
-                    ? Blend(from, to, state.DeployFraction)
+                    ? Blend(from, to, System.Math.Pow(System.Math.Clamp(state.DeployFraction, 0.0, 1.0), FullOpeningExponent))
                     : null;
             case ParachutePhase.Deployed:
                 return Get(DeployedLabel);

@@ -52,17 +52,22 @@ game the intake air supply presumably limits it; our intake gathering constant (
 standing start only. Needs a flight reading: the `Aeris 4A`'s level top speed at 500 m and 5 km, and intake air
 supply against demand at that speed.
 
-### Main chute full-open jolt — [measured 2026-10-12, plan 200; references in hand]
+### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
 
-Ours: `Kerbal X` capsule (`parachuteLarge`) peaks at **29.7 g** (plan 175 era). Pod + `parachuteSingle` full opening
-from 152 m/s: 152 → 109 → 52 → 27 → 17 → 12.7 m/s in 1 s steps, near terminal in ~5 s. References:
-- `parachuteSingle` (`[P]`, reconstruction): full deploy at 140 m/s, 140 → 117 → 87 → 62 → 43 → 21 → 12 → 7.5 → 5.8 m/s
-  over ~9 s, **peak 6.9 g** 3.4 s in.
-- `parachuteLarge` + Mk1-3 pod, **shipped game**: full deploy 863 m / 130 m/s, **peak ~11.25 g**, ~4 s to stop falling.
+Live (`ChuteDescentReport` now reports peak deceleration above 20 m; felt g ≈ deceleration + 1). Linear blend (current):
+- `Kerbal 1` pod + `parachuteSingle`: full deploy at ~1,000 m / 152 m/s, peak **7.25 g** deceleration 1 s in, ~5 s to
+  settle. Reference (`[P]`, reconstruction, 10 Hz): 140 m/s, peak **6.9 g** felt 3.4 s in at 87 m/s, ~8 s to settle.
+- `Kerbal X` Mk1-3 pod + `parachuteLarge` (shield dropped): peak **6.15 g** deceleration (~7.2 felt) at 85 m/s, ~3 s to
+  settle. Shipped game: **~11.25 g** felt (needle, one run), ~4 s.
 
-From the 1 Hz single-chute trace the reference's drag area grows roughly as the cube of the opening fraction (≈3, 7,
-11, 18, 53, 119, 253, 450 m² over 8 s), where ours blends area linearly in the fraction. **Needed:** the 10 Hz trace
-of that opening (time, altitude, speed, density), to fit the curve instead of guessing it.
+Sweep of the deploy-weight exponent (`SetChuteOpeningExponent`, `DragCubeBlend.FullOpeningExponent`, default 1):
+- Exponent 3: single peaks 4.38 g at 4.0 s / 89.5 m/s, matching the reference's timing; its lower peak is the area gap
+  (`parachuteSingle` entry). The large chute drops to 3.31 g, away from 11.25.
+- Exponent 4.5: single peaks 4.77 g at 5.3 s, later than the reference.
+
+The single's trace wants a late-rising area; the large's shipped reading wants a harsher one. No single curve fits
+both, so the blend stays linear. **Needed:** a logged (≥ 10 Hz) shipped-game opening of `parachuteLarge` on the Mk1-3
+pod. The needle reading may be off, or `parachuteLarge` may open differently.
 
 ### Re-entry attitude drifts off retrograde under stability assist — [open; plan 202 measured, reference mode unclear]
 
