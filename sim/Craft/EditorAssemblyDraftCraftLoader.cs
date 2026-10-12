@@ -780,6 +780,17 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Generic open/close animation (plan 193): animTime 0..1, the nearer end is the launch choice.
+                if (string.Equals(moduleName, AnimateGenericDeploy.ModuleName, StringComparison.Ordinal)
+                    && AnimateGenericDeploy.ReadAnimTime(part) is double animTime)
+                {
+                    settings = settings with
+                    {
+                        Deploy = animTime >= 0.5 ? PartLaunchSettings.DeployChoice.Extended : PartLaunchSettings.DeployChoice.Retracted,
+                    };
+                    hasAny = true;
+                }
+
                 // Wheel deploy state: ModuleWheelDeployment
                 if (string.Equals(moduleName, CraftDeployStates.WheelDeploymentModule, StringComparison.Ordinal))
                 {

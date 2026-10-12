@@ -31,6 +31,9 @@ public static class DeployAnimationData
         "ModuleDeployableRadiator",
     };
 
+    /// <summary>Module name for generic open/close animations (bays, shields, ports; plan 193).</summary>
+    public const string AnimateGenericModule = "ModuleAnimateGeneric";
+
     /// <summary>Module name for wheel deployment.</summary>
     public const string WheelDeploymentModule = "ModuleWheelDeployment";
 
@@ -108,6 +111,22 @@ public static class DeployAnimationData
                     PivotName: node.GetValues("pivotName") is { Count: > 0 } pv && !string.IsNullOrWhiteSpace(pv[0])
                         ? pv[0].Trim()
                         : null);
+                return true;
+            }
+
+            // Generic animation (plan 193): animationName → clip, clip time = sim fraction (animTime), no sun tracking.
+            if (string.Equals(moduleName, AnimateGenericModule, StringComparison.Ordinal))
+            {
+                var clipVals = node.GetValues("animationName");
+                if (clipVals.Count == 0 || string.IsNullOrWhiteSpace(clipVals[0]))
+                    continue;
+                spec = new DeployAnimationSpec(
+                    clipVals[0].Trim(),
+                    AnchorTransformName: null,
+                    DeployedPosition: 1.0,
+                    IsWheelDeployment: false,
+                    TracksSun: false,
+                    TrackingSpeed: 0);
                 return true;
             }
 

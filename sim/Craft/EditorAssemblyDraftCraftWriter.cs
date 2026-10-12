@@ -391,6 +391,18 @@ public static class EditorAssemblyDraftCraftWriter
                     nodes.Add(module);
                     elements.Add(module);
                 }
+                else if (AnimateGenericDeploy.HasModule(def))
+                {
+                    // Generic open/close animation (plan 193): the saved position, 1 open and 0 closed.
+                    var module = new ConfigNode("MODULE", new ConfigElement[]
+                    {
+                        new ConfigPair("name", AnimateGenericDeploy.ModuleName),
+                        new ConfigPair(AnimateGenericDeploy.AnimTimeKey,
+                            deployChoice == PartLaunchSettings.DeployChoice.Extended ? "1" : "0"),
+                    });
+                    nodes.Add(module);
+                    elements.Add(module);
+                }
             }
 
             // --- Engine thrust limit MODULE block ---

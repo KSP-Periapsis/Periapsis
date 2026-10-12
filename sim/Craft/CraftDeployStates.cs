@@ -45,9 +45,27 @@ public static class CraftDeployStates
     public static IReadOnlyDictionary<string, DeployState> ForLaunch(
         CraftDocument craft,
         IReadOnlyList<CraftAssemblyPart> parts,
-        IReadOnlyDictionary<string, PartDefinition> catalogue)
+        IReadOnlyDictionary<string, PartDefinition> catalogue,
+        IReadOnlyDictionary<string, PartDragCubes>? dragCubes = null)
     {
         var result = new Dictionary<string, DeployState>(ReadAllDeployStates(craft), StringComparer.Ordinal);
+
+        // Generic open/close animations (plan 193): the craft's saved animTime, else closed (the part state default).
+        // Needs the part's cubes to tell a toggleable part from a fixed one, so it is skipped without them.
+        foreach (var craftPart in craft.Parts)
+        {
+            if (result.ContainsKey(craftPart.PartValue)
+                || AnimateGenericDeploy.ReadAnimTime(craftPart) is not double animTime)
+                continue;
+            var name = craftPart.GetPartName();
+            if (!catalogue.TryGetValue(name, out var animDef) || !AnimateGenericDeploy.HasModule(animDef))
+                continue;
+            PartDragCubes? cubes = null;
+            dragCubes?.TryGetValue(name, out cubes);
+            result[craftPart.PartValue] = AnimateGenericDeploy.StateForAnimTime(
+                animTime, AnimateGenericDeploy.IsToggleable(animDef, cubes));
+        }
+
         foreach (var p in parts)
         {
             if (result.ContainsKey(p.PartInstanceId) || p.PartName is null

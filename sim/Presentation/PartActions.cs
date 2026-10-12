@@ -76,6 +76,12 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Retract a deployable radiator.</summary>
     public const string ActionRetractRadiator = "RetractRadiator";
 
+    /// <summary>
+    /// Open or close a part with a generic animation: a cargo or service bay, shield or heat shield (plan 193). The
+    /// action reverses the part's present direction, so the label is neutral.
+    /// </summary>
+    public const string ActionToggleAnimation = "ToggleAnimation";
+
     /// <summary>Toggle all landing legs on the vessel.</summary>
     public const string ActionToggleGear = "ToggleGear";
 
@@ -246,6 +252,19 @@ public sealed partial class DemoFreePlaySession
                 ActionDeployLeg, ActionRetractLeg, canRetract: true,
                 retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? "carrying load" : null);
 
+        // Generic open/close animation (plan 193): one neutral toggle. A one-shot part (the inflatable heat shield)
+        // can be started once and never reversed.
+        if (IsAnimateGenericToggleName(partName))
+        {
+            var animOpen = DeployStateOf(entry, partInstanceId).Phase is DeployPhase.Extended or DeployPhase.Extending;
+            var spent = animOpen && IsAnimateGenericOneShotName(partName);
+            actions.Add(new PartAction(
+                ActionToggleAnimation,
+                "Toggle",
+                isControlled && !spent,
+                !isControlled ? "not controlled" : spent ? "already played" : null));
+        }
+
         // Lights (plan 121): one toggle per light part. Switching on needs charge; an empty pool turns lights off.
         if (IsLightPart(partName))
         {
@@ -380,6 +399,15 @@ public sealed partial class DemoFreePlaySession
             return "not a landing leg";
         if (actionId == ActionRetractLeg && GearCarriesLoad(vesselIndex, partInstanceId))
             return "carrying load";
+        if (string.Equals(actionId, ActionToggleAnimation, StringComparison.Ordinal))
+        {
+            if (!IsAnimateGenericToggleName(partName))
+                return "nothing to open or close";
+            var animOpen = DeployStateOf(entry, partInstanceId).Phase is DeployPhase.Extended or DeployPhase.Extending;
+            if (animOpen && IsAnimateGenericOneShotName(partName))
+                return "already played";
+            return SetDeployState(vesselIndex, partInstanceId, extending: !animOpen);
+        }
         if (actionId == ActionDeployAntenna || actionId == ActionRetractAntenna)
         {
             if (!IsAntennaName(partName))
@@ -936,6 +964,27 @@ public sealed partial class DemoFreePlaySession
         _partCatalogueByName is not null
         && _partCatalogueByName.TryGetValue(partName, out var def)
         && PartStagingEligibility.IsDeployableAntenna(def);
+
+    /// <summary>True when the part carries a <c>ModuleAnimateGeneric</c> block (plan 193).</summary>
+    private bool IsAnimateGenericName(string partName) =>
+        _partCatalogueByName is not null
+        && _partCatalogueByName.TryGetValue(partName, out var def)
+        && AnimateGenericDeploy.HasModule(def);
+
+    /// <summary>True when the part opens and closes by a toggle: the rule of <see cref="AnimateGenericDeploy.IsToggleable"/>.</summary>
+    private bool IsAnimateGenericToggleName(string partName)
+    {
+        if (_partCatalogueByName is null || !_partCatalogueByName.TryGetValue(partName, out var def))
+            return false;
+        PartDragCubes? cubes = null;
+        _dragCubesByPartName?.TryGetValue(partName, out cubes);
+        return AnimateGenericDeploy.IsToggleable(def, cubes);
+    }
+
+    private bool IsAnimateGenericOneShotName(string partName) =>
+        _partCatalogueByName is not null
+        && _partCatalogueByName.TryGetValue(partName, out var def)
+        && AnimateGenericDeploy.IsOneShot(def);
 
     private bool IsRadiatorName(string partName) =>
         _partCatalogueByName is not null

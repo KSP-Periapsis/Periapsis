@@ -14,3 +14,4 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`rotor-blade-lift`](rotor-blade-lift.md) | Rotor and propeller blades make lift |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
+| [`cargo-bay-shielding`](cargo-bay-shielding.md) | Parts inside a closed cargo bay are shielded |

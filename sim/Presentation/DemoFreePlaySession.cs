@@ -2555,7 +2555,7 @@ public sealed partial class DemoFreePlaySession
         TryAddCraftFromFile(
             world, body, spawnPosition, spawnOnPad, altitudeAboveSurface,
             externalCraftPath, externalPartCatalogue, externalResourceDensities,
-            ref thruster, ref aftClearance, ref craftSource, localization);
+            ref thruster, ref aftClearance, ref craftSource, localization, dragCubesByPartName);
 
         // Probe fallback when no craft files available (skipped for Space Center entry).
         if (!suppressProbeFallback && world.Vessels.Count == 0)
@@ -2724,7 +2724,7 @@ public sealed partial class DemoFreePlaySession
                 World, body, spawnPosition, spawnOnPad: true,
                 altitudeAboveSurface: 0,
                 absoluteCraftPath, catalogue, resourceDensities,
-                ref thruster, ref aft, ref source, _localization))
+                ref thruster, ref aft, ref source, _localization, _dragCubesByPartName))
             return false;
 
         _thruster = thruster;
@@ -2798,7 +2798,8 @@ public sealed partial class DemoFreePlaySession
         ref SimpleThruster thruster,
         ref double aftClearance,
         ref string? craftSource,
-        Data.Localization.LocalizationDictionary? localization = null)
+        Data.Localization.LocalizationDictionary? localization = null,
+        IReadOnlyDictionary<string, Data.Parts.PartDragCubes>? dragCubesByPartName = null)
     {
         if (string.IsNullOrEmpty(externalCraftPath) || !File.Exists(externalCraftPath))
             return false;
@@ -2853,7 +2854,7 @@ public sealed partial class DemoFreePlaySession
             : spawn.Inventory;
         world.AddVessel(spawn.Vessel, craftInventory, partNames, sit: null, assemblyParts: assemblyParts);
         // Gear and legs launch as the craft saved them, else legs retracted and gear extended.
-        var savedDeploy = CraftDeployStates.ForLaunch(craft, assemblyParts, externalPartCatalogue.ByName);
+        var savedDeploy = CraftDeployStates.ForLaunch(craft, assemblyParts, externalPartCatalogue.ByName, dragCubesByPartName);
         if (savedDeploy.Count > 0)
             world.SetDeployStates(world.Vessels.Count - 1, savedDeploy);
         // Engine thrust limits from the craft file (plan 075 Block C)
@@ -3734,7 +3735,7 @@ public sealed partial class DemoFreePlaySession
 
         World.AddVessel(primary.Vessel, primary.Inventory, partNames, sit: null,
             assemblyParts: assembly.Parts, attitude: att0);
-        var savedDeploy = CraftDeployStates.ForLaunch(craft, assembly.Parts, catalogue.ByName);
+        var savedDeploy = CraftDeployStates.ForLaunch(craft, assembly.Parts, catalogue.ByName, _dragCubesByPartName);
         if (savedDeploy.Count > 0)
             World.SetDeployStates(PrimaryVesselIndex, savedDeploy);
         // Engine thrust limits from the craft file (plan 075 Block C)
@@ -9012,9 +9013,16 @@ public sealed partial class DemoFreePlaySession
                         state = Craft.CraftDeployStates.LaunchDefault(_wheelsByPartName![part.PartName]);
                     else
                         state = new Craft.DeployState(Craft.DeployPhase.Retracted, 0.0);
-                    if (state.Phase is Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting)
+                    // Plan 193: a part with a generic open/close animation flies B..A by its animation position.
+                    // Only those parts: A/B are common labels on parts that never animate.
+                    var animate = IsAnimateGenericName(part.PartName);
+                    if (state.Phase is Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting
+                        && !(animate && !IsAnimateGenericToggleName(part.PartName)))
                         settled = false;
-                    if (Aero.DragCubeBlend.ForDeployFraction(cubes, state.FractionTowardExtended) is { } cube)
+                    var resolved = animate
+                        ? Aero.DragCubeBlend.ForAnimateGenericFraction(cubes, state.FractionTowardExtended)
+                        : Aero.DragCubeBlend.ForDeployFraction(cubes, state.FractionTowardExtended);
+                    if (resolved is { } cube)
                         (deploy ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
                 }
                 _deployCubeCache[vesselIndex] = (assemblyParts, states, deploy, settled);
@@ -9029,6 +9037,19 @@ public sealed partial class DemoFreePlaySession
         foreach (var (id, cube) in chuteOverrides)
             merged[id] = cube;
         return merged;
+    }
+
+    /// <summary>
+    /// The drag cube a deployable part of vessel <paramref name="vesselIndex"/> flies with right now (plan 111/193), or
+    /// null when its state does not select one (no override: the ordinary label choice applies).
+    /// </summary>
+    public Data.Parts.DragCube? DeployDragCubeOf(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count
+            || World.Vessels[vesselIndex].AssemblyParts is not { } parts)
+            return null;
+        var overrides = DeployCubeOverrides(vesselIndex, parts, null);
+        return overrides is not null && overrides.TryGetValue(partInstanceId, out var cube) ? cube : null;
     }
 
     // ── Plan 072c: deploy state stepping ──
@@ -9049,6 +9070,9 @@ public sealed partial class DemoFreePlaySession
         // [H] Transition time for deployables: 5 seconds for panels, 2 seconds for legs.
         const double PanelTransitionTime = 5.0;
         const double LegTransitionTime = 2.0;
+        // [H] Plan 193: a bay, shield or heat shield takes 3 seconds for its full travel. The saved craft files carry
+        // an animSpeed per instance but no part config gives a speed, so there is no data to read it from.
+        const double AnimateGenericTransitionTime = 3.0;
 
         var changed = false;
         var newStates = new Dictionary<string, Craft.DeployState>(entry.DeployStates, StringComparer.Ordinal);
@@ -9061,11 +9085,18 @@ public sealed partial class DemoFreePlaySession
 
             // Determine transition time based on part type
             var transitionTime = PanelTransitionTime;
+            var frozen = false;
             foreach (var part in assemblyParts)
             {
                 if (!string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
                     continue;
-                if (part.PartName is not null && _wheelsByPartName is not null
+                if (part.PartName is not null && IsAnimateGenericName(part.PartName))
+                {
+                    // A part with no toggle keeps the saved fraction it launched with (plan 193 M3).
+                    frozen = !IsAnimateGenericToggleName(part.PartName);
+                    transitionTime = AnimateGenericTransitionTime;
+                }
+                else if (part.PartName is not null && _wheelsByPartName is not null
                     && _wheelsByPartName.TryGetValue(part.PartName, out var spec)
                     && (spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable))
                 {
@@ -9073,6 +9104,9 @@ public sealed partial class DemoFreePlaySession
                 }
                 break;
             }
+
+            if (frozen)
+                continue;
 
             var newState = Craft.DeployState.Step(currentState, deltaTime, transitionTime);
             if (newState.Phase != currentState.Phase || System.Math.Abs(newState.Progress - currentState.Progress) > 1e-12)

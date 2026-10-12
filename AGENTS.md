@@ -103,7 +103,10 @@ powershell -File unity/sync-plugins.ps1
 ```
 
 Full command list in `README.md`. Always run `dotnet test` after touching `sim/`/`data/` before
-declaring anything done. For manual testing in the Unity Editor (MCP probes, the flight harness,
+declaring anything done.
+**`dotnet test Periapsis.sln` must print two `Passed!` lines (Data and Sim).** A test project that fails to compile
+prints no result line at all, and the other line then reads as "all green". Plan 193 nearly merged a Data test file
+that did not compile; the delegate reported "no failures" from the Sim line alone. Count the lines. For manual testing in the Unity Editor (MCP probes, the flight harness,
 console pitfalls), see `docs/TESTING.md`.
 
 Unity-side (`unity/Assets/**/*.cs`) has no equivalent automated check — `dotnet build` doesn't cover

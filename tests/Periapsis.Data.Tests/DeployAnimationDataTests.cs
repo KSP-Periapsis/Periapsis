@@ -304,6 +304,40 @@ PART {
     }
 
     [Fact]
+    public void Spec_read_for_animate_generic_maps_fraction_straight_to_clip_time()
+    {
+        var part = MakePart(@"
+PART {
+    name = testBay
+    MODULE {
+        name = ModuleAnimateGeneric
+        animationName = Open
+        closedPosition = 1
+    }
+}");
+        Assert.True(DeployAnimationData.TryParse(part, out var spec));
+        Assert.Equal("Open", spec!.Value.ClipName);
+        Assert.Equal(1.0, spec.Value.DeployedPosition);
+        Assert.False(spec.Value.TracksSun);
+        Assert.False(spec.Value.IsWheelDeployment);
+        Assert.Null(spec.Value.AnchorTransformName);
+    }
+
+    [Fact]
+    public void Spec_absent_for_animate_generic_without_animationName()
+    {
+        var part = MakePart(@"PART
+{
+	name = p
+	MODULE
+	{
+		name = ModuleAnimateGeneric
+	}
+}");
+        Assert.False(DeployAnimationData.TryParse(part, out _));
+    }
+
+    [Fact]
     public void BuildByPartName_returns_correct_count()
     {
         var parts = new List<PartDefinition>

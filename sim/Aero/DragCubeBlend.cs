@@ -98,6 +98,23 @@ public static class DragCubeBlend
     }
 
     /// <summary>
+    /// The cube a generic-animation part (bay, shield, heat shield, ...) flies at animation position
+    /// <paramref name="animationFraction"/> (plan 193 M3): cube <c>B</c> at position 0, cube <c>A</c> at position 1 (the closed
+    /// pose for a module with <c>closedPosition = 1</c>, the open one otherwise), a linear blend between
+    /// (<c>[H]</c> path, <c>[P]</c> end mapping from the M1 census). Clamped to [0, 1]. Null when the part lacks either
+    /// label. Kept apart from <see cref="ForDeployFraction"/> because <c>A</c>/<c>B</c> are common labels on parts that
+    /// have no animation: the caller applies this only to parts with a <c>ModuleAnimateGeneric</c> block.
+    /// </summary>
+    public static DragCube? ForAnimateGenericFraction(PartDragCubes cubes, double animationFraction)
+    {
+        Guard.ThrowIfNull(cubes);
+        if (!cubes.ByLabel.TryGetValue(AnimateGenericDeploy.TimeZeroCubeLabel, out var closed)
+            || !cubes.ByLabel.TryGetValue(AnimateGenericDeploy.TimeOneCubeLabel, out var open))
+            return null;
+        return Blend(closed, open, System.Math.Clamp(animationFraction, 0.0, 1.0));
+    }
+
+    /// <summary>
     /// Control-surface cube labels (plan 125; byte-matched data literals from <c>PartDatabase.cfg</c>): all 15 control
     /// surfaces and the airbrake ship these three.
     /// </summary>
