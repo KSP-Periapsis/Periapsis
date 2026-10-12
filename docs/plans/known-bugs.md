@@ -64,14 +64,24 @@ From the 1 Hz single-chute trace the reference's drag area grows roughly as the 
 11, 18, 53, 119, 253, 450 m² over 8 s), where ours blends area linearly in the fraction. **Needed:** the 10 Hz trace
 of that opening (time, altitude, speed, density), to fit the curve instead of guessing it.
 
-### Re-entry attitude drifts off retrograde under stability assist — [measured 2026-10-12, plan 200]
+### Re-entry attitude drifts off retrograde under stability assist — [open; plan 202 measured, reference mode unclear]
 
-Pod + FL-T400 + LV-T30 (+ 2 legs, 2 panels, the harness test craft), engine first, from the reference start
-(`OBS-2026-10-12-unshielded-reentry-reconstruction`: 70 km, 3,008 m/s surface, −10.65°), `ReentryRun`: the path matches
-(bottom 49.2 km at ~70 s, out at ~150 s, nothing overheats). But the nose leaves retrograde steadily: 1° at 10 s,
-10° at 70 s, 25° at 190 s, about the path's own turn. The reference holds within 0.6° from 5 s on. Our assist seems
-to hold an inertial attitude while the reference's follows the flow (or its aero restores it). Peak deceleration
-0.2 g against the reference's 0.03 g; our craft carries legs and panels the reference's does not.
+Reference (`OBS-2026-10-12-unshielded-reentry-reconstruction`, `[P]`): Mk1 pod + FL-T400 + LV-T30, engine-first from 70 km,
+3,008 m/s surface, −10.65°, "plain stability assist": within 0.6° of retrograde from 5 s on, while the path turns ~21°.
+
+Ours, the same three parts with no legs or panels (plan 202, `PlaceOnReentry(70000, 3008, -10.65)`, `ReentryRun`):
+- **Assist on:** 1° at 10 s, 10° at 70 s, 20° at 150 s, spin 0.000 rad/s throughout. The assist holds a fixed inertial
+  attitude, and the drift is exactly the path's own turn.
+- **Assist off:** tumbles; 9° at 20 s, 81° at 30 s, spin up to 0.27 rad/s. Engine-first is aerodynamically unstable
+  for us: at 55 km, AoA 13° off engine-first, the moment is −303 N·m away from it (engine cube −428, tank +82, pod +73).
+  At hypersonic Mach only the windward faces carry drag (`DRAG_TIP` 4, `DRAG_TAIL` 0.15, `DRAG_SURFACE` ≈ 0.003), and the
+  leading engine sits ahead of the CoM.
+
+Why it can't be closed yet: the reference tracked retrograde within 0.6° from 5 s at q ≈ 0.1 kPa, when the path
+turns ~0.14°/s. An inertial hold cannot do that, and neither can aero at that pressure (and if our aero is right, the
+stack is unstable anyway). So either its assist steers onto the flow (a retrograde-hold mode, not a plain hold) or our
+moment is wrong. **Needed from the researcher:** (a) which SAS mode was engaged; (b) the same pass with SAS **off**,
+angle off retrograde at 1 Hz (does the stack weathervane engine-first, or tumble like ours?).
 
 ### `parachuteSingle` landing speed too high — [open; narrowed by plan 201 to this one chute]
 
