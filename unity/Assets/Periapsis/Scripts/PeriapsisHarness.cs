@@ -2031,6 +2031,18 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Plan 194: one line per cargo or service bay of the primary - closed or open, its animation fraction, its closed
+        /// position and the ids of the parts inside it (shielded while it is closed). Empty text when the vessel has no bay.
+        /// </summary>
+        public static string DescribeCargoBays()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var text = host.Session.DescribeCargoBays();
+            return text.Length == 0 ? "no cargo bays" : text;
+        }
+
         /// <summary>Plan 174: the drag cubes each named part flies, with source and faces (comma-separated part names).</summary>
         public static string DescribeDragCubes(string partNames)
         {

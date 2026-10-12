@@ -45,6 +45,11 @@ namespace Periapsis.Sim.Aero;
 /// Fairing instance id → the drag cube of its closed shell (plan 131). Read by the sampler before <c>CubeOverrides</c>.
 /// Null when no fairing is closed. Set per step by <see cref="FairingAero.Apply"/>.
 /// </param>
+/// <param name="Bays">
+/// Cargo and service bays of the vessel with the parts inside each (plan 194), from <see cref="CargoBayAero.FindEnclosures"/>. Null
+/// when the vessel has none. Static per part list; <see cref="CargoBayAero.Apply"/> adds the parts of the closed ones to
+/// <c>ShieldedParts</c> each step.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -60,7 +65,8 @@ public sealed record VesselDragOcclusion(
     VesselAeroBreakdown? BreakdownSink = null,
     IReadOnlyList<FairingEnclosure>? Fairings = null,
     IReadOnlyCollection<string>? ShieldedParts = null,
-    IReadOnlyDictionary<string, DragCube>? ShellCubes = null);
+    IReadOnlyDictionary<string, DragCube>? ShellCubes = null,
+    IReadOnlyList<BayEnclosure>? Bays = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -260,11 +266,14 @@ public static class DragOcclusion
         // Payload fairings (plan 131): the parts inside each shell and the shell's own cube. The state (closed or
         // deployed) is applied per step by FairingAero.Apply; Compute returns it closed-agnostic.
         var fairings = FairingAero.FindEnclosures(parts, cubes);
+        // Cargo and service bays (plan 194): the parts inside each bay; open or closed is applied per step.
+        var bays = CargoBayAero.FindEnclosures(parts, cubes, partDefinitionsByName, dragCubesByPartName);
 
         return new VesselDragOcclusion(reductions, labels, disabled,
             CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null,
             NoBodyLift: noBodyLift.Count > 0 ? noBodyLift : null,
-            Fairings: fairings.Count > 0 ? fairings : null);
+            Fairings: fairings.Count > 0 ? fairings : null,
+            Bays: bays.Count > 0 ? bays : null);
 
         bool StackContactAlong(int i, string nodeKey)
         {

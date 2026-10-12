@@ -4738,7 +4738,7 @@ public sealed partial class DemoFreePlaySession
             // Payload fairings (plan 131): a fairing is deployed once it is in the activated set; the closed ones shield
             // what is inside and fly their shell. Applied to the cached record, before the per-step cube overrides.
             var fairingOcclusion = _dragOcclusion is not null
-                ? Aero.FairingAero.Apply(_dragOcclusion, entry.ActivatedPartIds)
+                ? ApplyEnclosures(_dragOcclusion, entry)
                 : null;
             var stepOcclusion = fairingOcclusion is not null && stepCubeOverrides is not null
                 ? fairingOcclusion with { CubeOverrides = stepCubeOverrides }
