@@ -17,31 +17,26 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Whole-craft aero residuals — [measured 2026-10-12, plans 175, 177]
+### Whole-craft aero residuals — [measured 2026-10-12, plans 175, 177, 206]
 
-`Aeris 4A` at 500 m against
-`OBS-2026-10-11` §4.2 (`AeroNetCases`, stability assist off):
-- **Drag (plan 177 re-measure):** AoA 0 is now **−31 to −34 %** (13.2 / 28.4 / 72.2 against 19.2 / 42.8 / 108.2 kN). AoA
-  7 is −15 / −18 / −24 % at 100 / 160 / 256 m/s. The gap is the cube (body) drag: 11.5 / 24.4 / 59.8 against
-  17.7 / 39.2 / 97.3 kN. The reference's body drag is the flat-coefficient defect for most parts (§4.8), so drag gaps
-  are `[P]` at best.
+- **Subsonic drag:** `Aeris 4A`, 500 m, AoA 0, gear up, after plan 206's occlusion rule: 8.8 / 18.7 / 45.9 kN at
+  100 / 160 / 256 m/s, against 19.2 / 42.8 / 108.2 kN in `OBS-2026-10-11` §4.2. That reference was taken while the
+  reconstruction's cubes were flattened (§4.8), so it is not a fair target. **Needed:** whole-craft drag at 100 / 160 /
+  256 m/s, AoA 0 and 7, with the shipped cubes restored (as round 3 did above Mach 1).
 - **Body lift per shape:** one `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 %
-  and `solidBooster1-1` 11 % low at AoA 7 (§4.9); the ratio differs by shape, so the area-only model misses a term.
-- Still unchecked: the mounted `MK1Fuselage` (668 N at 100 m/s in the reference).
+  and `solidBooster1-1` 11 % low at AoA 7 (§4.9, 976 / 9,152 N); the ratio differs by shape, so the area-only model
+  misses a term.
 
-### Body (cube) drag about 2× the reference above Mach 1 — [measured 2026-10-12, plan 191]
+### Supersonic body drag: `RCSBlock` ~1.4× the reference — [measured 2026-10-12, plan 206]
 
-`Aeris 4A`, 500 m, AoA 0, gear up (`AeroNetAt` against `OBS-2026-10-12` §1, which uses the shipped cubes; `[P]`). Wing-
-surface drag agrees to 5–6 % from Mach 0.9 to 2.5. Cube drag, ours / reference body drag (reference total minus wing
-drag), N:
-
-| Mach | 0.47 | 0.9 | 1.1 | 1.5 | 2.0 | 2.5 |
-|---|---|---|---|---|---|---|
-| Cube drag | 16,499 / 14,308 | 55,800 / 42,745 | 87,065 / 42,301 | 132,211 / 65,330 | 173,693 / 79,261 | 264,192 / 117,503 |
-
-The ratio jumps from 1.3 to 2.1 across Mach 1, so the Mach-indexed cube terms (`DRAG_TIP`/`SURFACE`/`TAIL`,
-`DRAG_CD_POWER`, `DRAG_MULTIPLIER` in `DragCubeSampler`) are the first suspects, not the cube areas. Per-part
-supersonic readings from the reference would localise it.
+`Aeris 4A`, 500 m, AoA 0, gear up, against `OBS-2026-10-12-round3-reconstruction` item 3 (`[P]`). After plan 206 every
+other body part is within ~10 % of the reference (Mach 1.1: `advSasModule` 648 / 604 N, `MK1Fuselage` 558 / 576,
+`turboFanEngine` 1,498 / 1,447, gear bays 34 / 33). Cube totals, ours / reference: 54.0 / 42.3, 80.2 / 65.3,
+103.8 / 79.3, 156.0 / 117.5 kN at Mach 1.1 / 1.5 / 2.0 / 2.5. Almost all of the rest is the four RCS blocks:
+9,866 / 9,253 N against 6,863 / 6,787 N at Mach 1.1, and 31,430 / 29,147 against 21,329 / 20,839 at Mach 2.5.
+Our craft loads the part `RCSBlock` (one `Default` cube); the reference's breakdown names `RCSBlock.v2`, whose
+cubes are labelled `0`–`4`. **Needed:** does the reference replace `RCSBlock` with `RCSBlock.v2` when it loads this
+craft, and which cube (or weighted blend of `0`–`4`) does each block fly with?
 
 ### Plane top speed is set by intake air, unmeasured — [measured 2026-10-12, plan 191]
 

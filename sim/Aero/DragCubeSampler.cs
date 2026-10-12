@@ -168,15 +168,7 @@ public static class DragCubeSampler
         for (var i = 0; i < 6; i++)
         {
             var face = cube.Faces[i];
-            var area = face.Area;
-
-            // Apply occlusion reduction (plan 048): subtract the covered area, clamp at zero.
-            if (faceAreaReductions is not null && i < faceAreaReductions.Count)
-            {
-                area -= faceAreaReductions[i];
-                if (area < 0)
-                    area = 0;
-            }
+            var (area, coefficient) = OccludedFace(face, faceAreaReductions, i);
 
             if (area <= 0)
                 continue; // Single-sided surfaces (flags) store an exact 0 on one member of a pair.
@@ -194,7 +186,7 @@ public static class DragCubeSampler
             // extrapolating past it makes the curve read as identity for coefficients above 1.
             // Deployed chute faces have Cd 6.5–8.6; without extrapolation they all clamp to 1,
             // losing ~7.5x of drag. Other curves keep the clamp (no evidence for a change).
-            var cd = FaceCd(face.Coefficient, cdCurve, cdPower);
+            var cd = FaceCd(coefficient, cdCurve, cdPower);
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 
@@ -216,6 +208,24 @@ public static class DragCubeSampler
         var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
         var torque = Vec3.Cross(centre, force);
         return new DragCubeSample(force, torque, dragArea, dynamicPressure);
+    }
+
+    /// <summary>
+    /// A face after occlusion (plan 048 area, plan 206 coefficient) <c>[P]</c>: the covered area leaves at coefficient 1, so
+    /// <c>A'·c' = A·c − covered</c> with <c>A' = A − covered</c>, clamped at zero. Reference, mounted <c>MK1Fuselage</c> −Y face
+    /// (<c>OBS-2026-10-12-round3-reconstruction</c> 5a): 1.213 m² at 0.9716 with 1.095 m² covered reads 0.118 m² at 0.7081, which
+    /// this gives to four digits; its fully covered +Y face reads area 0, coefficient 0. Without a reduction the face is as stored.
+    /// </summary>
+    private static (double Area, double Coefficient) OccludedFace(DragCubeFace face, IReadOnlyList<double>? reductions, int index)
+    {
+        if (reductions is null || index >= reductions.Count || reductions[index] <= 0)
+            return (face.Area, face.Coefficient);
+        var covered = System.Math.Min(reductions[index], face.Area);
+        var area = face.Area - covered;
+        if (area <= 0)
+            return (0, 0);
+        var coefficient = (face.Area * face.Coefficient - covered) / area;
+        return (area, coefficient > 0 ? coefficient : 0);
     }
 
     /// <summary>
@@ -274,14 +284,7 @@ public static class DragCubeSampler
         var projected = 0.0;
         for (var i = 0; i < 6; i++)
         {
-            var area = cube.Faces[i].Area;
-            if (faceAreaReductions is not null && i < faceAreaReductions.Count)
-            {
-                area -= faceAreaReductions[i];
-                if (area < 0)
-                    area = 0;
-            }
-
+            var (area, coefficient) = OccludedFace(cube.Faces[i], faceAreaReductions, i);
             if (area <= 0)
                 continue;
 
@@ -295,7 +298,7 @@ public static class DragCubeSampler
             if (facing <= 0)
                 continue;
 
-            var cd = FaceCd(cube.Faces[i].Coefficient, curves.Cd, cdPower);
+            var cd = FaceCd(coefficient, curves.Cd, cdPower);
             if (double.IsNaN(cd) || double.IsInfinity(cd))
                 continue;
 

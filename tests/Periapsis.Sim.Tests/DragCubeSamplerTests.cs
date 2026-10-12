@@ -204,4 +204,30 @@ public class DragCubeSamplerTests
         Assert.True(thick.Force.Magnitude > thin.Force.Magnitude);
         Assert.Equal(thin.DragArea, thick.DragArea, 9); // geometry factor is density-independent
     }
+
+    [Fact]
+    public void Partial_occlusion_lowers_the_face_coefficient_as_well_as_its_area()
+    {
+        // Plan 206, reference mounted MK1Fuselage -Y face (OBS-2026-10-12-round3-reconstruction 5a): 1.213 m2 at 0.9716
+        // with 1.095 m2 covered reads 0.118 m2 at 0.7081. The covered area leaves at coefficient 1.
+        static DragCube OneFace(double area, double coefficient) => new DragCube("Default", new[]
+        {
+            new DragCubeFace(0, 0, 0), new DragCubeFace(0, 0, 0),
+            new DragCubeFace(0, 0, 0), new DragCubeFace(area, coefficient, 0.5),
+            new DragCubeFace(0, 0, 0), new DragCubeFace(0, 0, 0),
+        }, new Vec3d(0, 0, 0), new Vec3d(1, 1, 1));
+
+        var physics = Fixture();
+        var flow = new Vec3(0, -1, 0); // face index 3 (-Y) is windward
+        var occluded = DragCubeSampler.Sample(OneFace(1.213, 0.9716), flow, 100, 0.3, 1.2, physics,
+            new[] { 0.0, 0, 0, 1.095, 0, 0 });
+        var expected = DragCubeSampler.Sample(OneFace(0.118, (1.213 * 0.9716 - 1.095) / 0.118), flow, 100, 0.3, 1.2, physics);
+        Assert.Equal(0.7081, (1.213 * 0.9716 - 1.095) / 0.118, 4);
+        Assert.Equal(expected.DragArea, occluded.DragArea, 12);
+
+        // Fully covered: nothing left.
+        var covered = DragCubeSampler.Sample(OneFace(1.213, 0.9716), flow, 100, 0.3, 1.2, physics,
+            new[] { 0.0, 0, 0, 1.213, 0, 0 });
+        Assert.Equal(0, covered.DragArea);
+    }
 }
