@@ -29,24 +29,11 @@ Entries are marked with how much confidence to place in them:
   and `solidBooster1-1` 11 % low at AoA 7 (§4.9); the ratio differs by shape, so the area-only model misses a term.
 - Still unchecked: the mounted `MK1Fuselage` (668 N at 100 m/s in the reference).
 
-### Harness `ClimbReport` cannot fly the stock plane since plan 154 — [measured 2026-10-10, plan 155]
+### `FlightPathClimbReport` summary misreads the standing start — [measured 2026-10-12, plan 186]
 
-Not a game defect. Plan 155 measured the `Aeris 4A`: statically stable and controllable to ≥ 420 m/s with the gear
-up; with the gear down a nose-down trim moment from the gear's transonic cube drag (−34 kN·m at 300 m/s → −180 kN·m
-at 420 m/s) overpowers the elevators above ~Mach 1. `ClimbReport` holds nose attitude, so with plan 154's lower
-drag the plane leaves the runway near 300 m/s at ~15° AoA and loops. Needs a flight-path autopilot with
-dynamic-pressure gain scheduling and gear handling (plan 155 "Why `ClimbReport` still crashes"). *Plan 166:* `FlightPathClimbReport` added, not yet tuned: the plane stays on the runway to 367 m/s at 5–7° AoA and
-q 40–67 kPa (lift-off speed is the open lift-scale question) and dives after lift-off. Until then plane
-acceptance runs must use `PlaceOnReentry`/`PlaceAtAngleOfAttack` + `AxisResponseReport`, not `ClimbReport`.
-
-*Plan 175 (2026-10-12):* `FlightPathClimbReport(240, 12, 8, 30)` now lifts off at 80 m/s and climbs, but accelerates to
-844 m/s (Mach 2.55) by 1.8 km (see "Jet thrust ~2.2x"), tumbles at q ≈ 350 kPa (AoA 135° at 58 s) and crashes from
-2.8 km. The old "pitches up into a stall near 10 km" report (plan 091) is not reproducible until a climb gets there.
-
-*Plan 177 (2026-10-12, after plan 176):* `FlightPathClimbReport(240, 12, 8, 30)` lifts off at ~90 m/s, holds 12° and
-AoA ≤ 8°, and raises the gear at 30 m radar. It then runs away: 2 × `turboFanEngine` give 1,185 kN at Mach 2.8, and the
-plane reaches **Mach 3.63 at 2.66 km** (q 620 kPa). It tumbles at 57 s and crashes at 74 s. The autopilot itself now
-flies; the runaway is the thrust/drag entry below.
+Not a game defect. On a runway start the summary says "lift-off at t=0.1s, 2.3 m/s" and "max |AoA| airborne
+89.9 deg", while the rows show the plane on the ground until ~11 s. The first steps count as airborne, and the AoA
+of a standing craft is meaningless (gamma −90°). Gate both on the craft having been landed and then not landed.
 
 ### Jet thrust ~2.2x at Mach 1 near sea level — [measured 2026-10-12, plan 175; no reference]
 

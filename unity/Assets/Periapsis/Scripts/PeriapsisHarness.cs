@@ -2576,9 +2576,11 @@ namespace Periapsis.UnityIntegration
         /// dynamic pressure at 100 m/s at sea level, scale clamped to 0.05..1) so authority does not grow with the square
         /// of airspeed. The measured pitch rate is the navball pitch change per step, low-passed. The gear is toggled once
         /// when radar height passes <paramref name="raiseGearAt"/>. A row every 2 s; stops on a crash. Summary: lift-off
-        /// time and speed, max altitude, max |AoA|, final speed.
+        /// time and speed, max altitude, max |AoA|, final speed and AoA. Plan 186: with <paramref name="maxAirspeed"/> set
+        /// (m/s), throttle is proportional on the airspeed error, full below the target and 0 at 10 % above it; NaN (the
+        /// default) keeps full throttle. Each row shows the throttle.
         /// </summary>
-        public static string FlightPathClimbReport(double seconds, double pathDegrees, double maxAoaDegrees = 8, double raiseGearAt = 20)
+        public static string FlightPathClimbReport(double seconds, double pathDegrees, double maxAoaDegrees = 8, double raiseGearAt = 20, double maxAirspeed = double.NaN)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             var session = host != null ? host.Session : null;
@@ -2614,6 +2616,8 @@ namespace Periapsis.UnityIntegration
             var aoa = 0.0;
             var q = 0.0;
             var finalSpeed = double.NaN;
+            var finalAoa = double.NaN;
+            var throttle = 1.0;
             for (var i = 0; i <= steps; i++)
             {
                 if (!(session.BuildFlightHudSnapshot() is { } hud))
@@ -2624,6 +2628,9 @@ namespace Periapsis.UnityIntegration
 
                 var airspeed = session.LastAir.Airspeed;
                 finalSpeed = airspeed;
+                throttle = double.IsNaN(maxAirspeed)
+                    ? 1.0
+                    : System.Math.Max(0.0, System.Math.Min(1.0, (maxAirspeed * 1.1 - airspeed) / (maxAirspeed * 0.1)));
                 q = 0.5 * session.LastAir.Density * airspeed * airspeed;
                 maxAltitude = System.Math.Max(maxAltitude, hud.SeaLevelAltitudeMetres);
                 var rawRate = (hud.PitchDegrees - lastPitch) / dt;
@@ -2655,13 +2662,14 @@ namespace Periapsis.UnityIntegration
                     liftoffSpeed = airspeed;
                 }
                 wasLanded = session.IsLanded;
+                finalAoa = aoa;
 
                 if (i % every == 0 || i == steps)
                 {
                     sb.AppendLine(
                         $"t={i * dt:F1}s alt {hud.SeaLevelAltitudeMetres:F0} m radar {hud.RadarAltitudeMetres:F0} m " +
                         $"airspeed {airspeed:F1} m/s Mach {session.LastAir.Mach:F2} gamma {gamma:F1} pitch {hud.PitchDegrees:F1} " +
-                        $"AoA {aoa:F1} q {q / 1000.0:F1} kPa pitch input {pitchInput:F3} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN " +
+                        $"AoA {aoa:F1} q {q / 1000.0:F1} kPa thr {throttle:F2} pitch input {pitchInput:F3} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN " +
                         $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)}");
                 }
 
@@ -2693,7 +2701,7 @@ namespace Periapsis.UnityIntegration
                     var scale = System.Math.Max(0.05, System.Math.Min(1.0, qRef / System.Math.Max(q, 1.0)));
                     pitchInput = System.Math.Max(-1.0, System.Math.Min(1.0, -innerGain * (targetRate - pitchRate) * scale));
                 }
-                session.SetControls(WithRates(session.CurrentControls, 1.0, pitchInput, 0.0, 0.0));
+                session.SetControls(WithRates(session.CurrentControls, throttle, pitchInput, 0.0, 0.0));
                 session.Step(dt);
             }
 
@@ -2704,7 +2712,7 @@ namespace Periapsis.UnityIntegration
             sb.AppendLine(double.IsNaN(liftoffTime)
                 ? "never lifted off"
                 : $"lift-off at t={liftoffTime:F1}s, {liftoffSpeed:F1} m/s");
-            sb.AppendLine($"max altitude {maxAltitude:F0} m, max |AoA| airborne {maxAbsAoa:F1} deg, final speed {finalSpeed:F1} m/s");
+            sb.AppendLine($"max altitude {maxAltitude:F0} m, max |AoA| airborne {maxAbsAoa:F1} deg, final speed {finalSpeed:F1} m/s, final AoA {finalAoa:F1} deg");
 
             var result = sb.ToString();
             Debug.Log("[Periapsis.Harness] FlightPathClimbReport\n" + result);
