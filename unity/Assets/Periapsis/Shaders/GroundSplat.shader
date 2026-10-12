@@ -136,8 +136,9 @@ Shader "Periapsis/GroundSplat"
                     distance(_WorldSpaceCameraPos, i.worldPos) / max(_FarGrassBlendDistance, 1e-3));
                 half4 grass = lerp(nearGrass, farGrass, farWeight);
 
-                fixed3 albedo = lerp(grass.rgb * _GrassColor.rgb, tarmac.rgb * _TarmacColor.rgb, split)
-                                * _Color.rgb;
+                // Plan 182: _Color is the terrain tint (stock ground materials carry ~(0.64, 0.73, 0.17)); it
+                // tints the grass only. Multiplied over the tarmac too, it turned the asphalt olive.
+                fixed3 albedo = lerp(grass.rgb * _GrassColor.rgb * _Color.rgb, tarmac.rgb * _TarmacColor.rgb, split);
 
                 float3 norm = normalize(i.worldNormal);
                 float3 lightDir = normalize(_WorldSpaceLightPos0.xyz);
@@ -228,8 +229,9 @@ Shader "Periapsis/GroundSplat"
                 half farWeight = saturate(
                     distance(_WorldSpaceCameraPos, i.worldPos) / max(_FarGrassBlendDistance, 1e-3));
                 half4 grass = lerp(nearGrass, farGrass, farWeight);
-                fixed3 albedo = lerp(grass.rgb * _GrassColor.rgb, tarmac.rgb * _TarmacColor.rgb, split)
-                                * _Color.rgb;
+                // Plan 182: _Color is the terrain tint (stock ground materials carry ~(0.64, 0.73, 0.17)); it
+                // tints the grass only. Multiplied over the tarmac too, it turned the asphalt olive.
+                fixed3 albedo = lerp(grass.rgb * _GrassColor.rgb * _Color.rgb, tarmac.rgb * _TarmacColor.rgb, split);
 
                 float3 norm = normalize(i.worldNormal);
 #ifndef USING_DIRECTIONAL_LIGHT

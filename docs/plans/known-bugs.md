@@ -205,21 +205,6 @@ Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054
 The asteroid/comet shapes change most outside the chutes (TypeI: 17x). No reference exists for
 them; that is expected from the reading, not verified.
 
-### Launchpad ground size/user tweak reads asphalt as grass — [reported], cosmetic, diagnose with the
-per-vertex mask probe
-
-`036f` maps the launchpad ground's splat blend onto `Periapsis/GroundSplat`. Site size is now correct
-("Size is perfect now. Grass looks fine") but the concrete/asphalt (runway + launchpad) also renders
-as grass — the split mask says "grass" where it should say "tarmac". Flipping `_MaskChannel` on the
-material default (R→G) produced **zero visual change**, which rules out a simple channel/polarity swap:
-the two-blend split is stuck on grass regardless of which mask channel drives it.
-
-Viable next diagnosis: sample the *raw* decompressed `_BlendMaskTexture` RGBA exactly at pad-region vs
-grass-region UV1 coordinates (the GPU-decompress→ReadPixels probe path that produced the coherent
-aerial plan). If every channel reads ~identically at both, the mask content itself does not encode
-asphalt at the tarmac band and the fix moves off the shader onto mask authoring. Not a priority
-tonight ("not a big deal right now"); deferred.
-
 ### Stored pressure curve not confirmed against the reference — [observation pending, plan 146]
 
 `StockAtmosphere` samples the install's pressure-against-altitude curve (`docs/16` §5.5; plan 146 fixed the old
