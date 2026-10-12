@@ -59,3 +59,11 @@ Times from the 70 km crossing.
   physics difference, check that Periapsis's starting placement gives the same path: here 3,200 m/s is the
   *orbital* speed (3,008 m/s surface-relative at 70 km), the path bottoms out at 49.2 km, and q stays below 1.2 kPa.
   A deeper path would need a lower periapsis.
+
+## 4. Note added 2026-10-12: which SAS mode
+
+The owner was asked which SAS mode was on. The log answers it: the flight-path angle went from −10.65° at entry to
+about +10° at exit, a swing of about 20° of the retrograde direction, yet the angle off retrograde stayed within 0.6°
+and the hand-set 11.4° was pulled to 0.6° within 5 s. Plain stability assist holds a fixed attitude and would have
+drifted by roughly the same 20°; this is **retrograde hold** (SAS steering onto the marker). So "holds engine-first"
+above is SAS doing the steering, not the stack being stable by itself — the SAS-off run (round 3 item 2b) answers that.

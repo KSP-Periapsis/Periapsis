@@ -21,6 +21,7 @@ Do not put decompiled analysis here. Do not commit game binaries or redistribute
 | [OBS-2026-10-12 chute](OBS-2026-10-12-main-chute-opening.md) | 2026-10-12 | Main chute opening, Mk1-3 pod + Mk16-XL, shipped game: full deploy 863 m / 130 m/s, peak ≈ 11.25 g, ≈ 4 s to settle, lands 4.8 m/s (visual) | Periapsis known-bugs chute jolt |
 | [OBS-2026-10-12 single chute](OBS-2026-10-12-single-chute-descent-reconstruction.md) | 2026-10-12 | Mk1 pod + Mk16, logged: lands at 5.6 m/s; full opening from 140 m/s peaks 6.9 g, ~9 s to settle — **⚠ reconstruction-sourced, [P] ceiling (§0)** | `09` Q5a; known-bugs chute landing speed |
 | [OBS-2026-10-12 re-entry](OBS-2026-10-12-unshielded-reentry-reconstruction.md) | 2026-10-12 | Pod + FL-T400 + LV-T30 engine-first, 3.2 km/s orbital at 70 km, −10.65°: holds within 0.6° of retrograde, peaks at 40 % of temperature limit, skips out (lowest 49.2 km, q ≤ 1.2 kPa) — **⚠ reconstruction-sourced, [P] ceiling (§0)** | known-bugs re-entry |
+| [OBS-2026-10-12 round 3](OBS-2026-10-12-round3-reconstruction.md) | 2026-10-12 | `Aeris 4A` per-part drag at Mach 1.1–2.5 (RCS blocks 65–72 % of body drag); terrain grid 5° + two meridians at 0.5° (polar 30.0 m anomaly) — **⚠ reconstruction-sourced, [P] ceiling (§0)** | Periapsis round 3 |
 
 When a record is complete, add a row here and link the file. Update the cited spec with the observation
 path and confidence label.
