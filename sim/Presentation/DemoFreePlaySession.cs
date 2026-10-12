@@ -411,6 +411,12 @@ public sealed partial class DemoFreePlaySession
         (_controlSurfaces.LastCommand, _controlSurfaces.LastAuthority);
 
     /// <summary>
+    /// The per-surface authority record (signs and responses in the control frame) the last step gave the surfaces; null
+    /// without airflow (plan 176 readout).
+    /// </summary>
+    public Aero.ControlSurfaceAuthority? ControlSurfaceMeasurement => _controlSurfaces.LastMeasured;
+
+    /// <summary>
     /// Plan 048 Decision 2 load report: how many part entries fell back to their first drag-cube
     /// label, of how many. Null when none did or no drag cubes are loaded. The host logs it.
     /// </summary>

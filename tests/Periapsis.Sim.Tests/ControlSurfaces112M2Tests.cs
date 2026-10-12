@@ -31,7 +31,7 @@ public class ControlSurfaces112M2Tests
     public ControlSurfaces112M2Tests(ITestOutputHelper output) => _output = output;
 
     // Plan 170: lift now carries liftMultiplier (0.036 in the fixture), so 2.0 / 0.036 keeps the effective 2 m2 these tests were tuned for.
-    private static LiftingSurfaceEntry Elevon(double area = 2.0 / 0.036, double range = 20, double fraction = 1.0, double speed = 40,
+    internal static LiftingSurfaceEntry Elevon(double area = 2.0 / 0.036, double range = 20, double fraction = 1.0, double speed = 40,
         char axis = 'Z', int sign = 1) =>
         new("surface", area, "Default", axis, sign,
             ControlRangeDegrees: range, ControlAreaFraction: fraction, ActuatorSpeedDegreesPerSecond: speed,
@@ -40,7 +40,7 @@ public class ControlSurfaces112M2Tests
     private static void Near(double expected, double actual, double tolerance) =>
         Assert.True(System.Math.Abs(expected - actual) <= tolerance, $"expected {expected:E5} +/- {tolerance:E2}, got {actual:E5}");
 
-    private static CraftAssemblyPart Part(string id, string name, Vec3 position, double? mass = null) =>
+    internal static CraftAssemblyPart Part(string id, string name, Vec3 position, double? mass = null) =>
         new(id, name, new Pose(position, Quat.Identity), mass);
 
     // -----------------------------------------------------------------------------------------------------
@@ -48,7 +48,7 @@ public class ControlSurfaces112M2Tests
     // -----------------------------------------------------------------------------------------------------
 
     /// <summary>Velocity (vessel frame) of a vessel moving forward (+Z) with +Y component: positive sampler AoA against n = -Y.</summary>
-    private static Vec3 PositiveAoaVelocity(double speed, double aoaDegrees) =>
+    internal static Vec3 PositiveAoaVelocity(double speed, double aoaDegrees) =>
         speed * new Vec3(0, System.Math.Sin(aoaDegrees * Deg), System.Math.Cos(aoaDegrees * Deg));
 
     private static VesselAeroResult SampleSurface(
@@ -156,7 +156,7 @@ public class ControlSurfaces112M2Tests
     // Measured authority: which axes, which sign
     // -----------------------------------------------------------------------------------------------------
 
-    private static (IReadOnlyList<CraftAssemblyPart> Parts, IReadOnlyDictionary<string, LiftingSurfaceEntry> Entries) Tail()
+    internal static (IReadOnlyList<CraftAssemblyPart> Parts, IReadOnlyDictionary<string, LiftingSurfaceEntry> Entries) Tail()
     {
         // Two elevons behind the centre of mass, left and right, and a rudder on the centreline at CoM height.
         var parts = new List<CraftAssemblyPart>
@@ -199,7 +199,7 @@ public class ControlSurfaces112M2Tests
         Assert.Equal(1.0, left.Z);
         Assert.Equal(-1.0, right.Z);
         // Plan 171: the lift term is a normal force, so deflecting an elevon also changes its tilt drag along the flow; with
-        // the elevons at x = -/+3 that drag has a yaw arm, opposite for the two sides (before plan 171: no yaw, 0 / 0).
+        // the elevons at x = -/+3 that drag has a yaw arm, opposite for the two sides (before plan 171: no yaw, 0 / 0). Plan 176: that drag is even in the deflection and now cancels: 0 / 0 again.
         Assert.Equal(-left.Y, right.Y);
 
         // The rudder: side force along X at z = -4, torque (0,0,-4) x (F,0,0) = (0, -4F, 0): yaw only, sign -1.
@@ -245,7 +245,7 @@ public class ControlSurfaces112M2Tests
         // Rotating by 90 degrees about X swaps Y and Z (with a sign): the elevons' pitch stays on X, and their roll
         // (body Z) shows up on control Y.
         Assert.Equal(identity.Signs[0].X, rotated.Signs[0].X);
-        Assert.NotEqual(0.0, rotated.Signs[0].Z); // plan 171: tilt drag adds a yaw sign (body Y -> control Z); was 0
+        Assert.Equal(0.0, rotated.Signs[0].Z); // plan 176: the even tilt drag no longer adds a yaw sign (plan 171 had added one); back to 0
         Assert.NotEqual(0.0, rotated.Signs[0].Y);
     }
 

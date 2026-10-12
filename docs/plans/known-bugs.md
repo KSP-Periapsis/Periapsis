@@ -50,12 +50,6 @@ atmCurve 0.92); 1,149 kN total at Mach 2.55, 1.8 km. The curves are read as `[H]
 the velCurve axis, plain product). A stock plane at Mach 2.5 at 1.8 km looks wrong; check the velCurve axis and
 the product against a reference top speed before changing anything.
 
-### Ground loop near 130 m/s with no pitch input — [measured 2026-10-12, plan 175]
-
-`Aeris 4A`, `TakeoffReport(50, 1, 60, 0.5)` (+0.5 is nose *down*): the nose gear unloads (3/3 → 2/3 contacts) at
-~123 m/s, heading swings 90° → 360° → back over 30 s, and the plane keeps circling on the runway. A player who doesn't
-rotate sees it. Suspect the lift at AoA 0 unloading the steering gear; not diagnosed.
-
 ### Main chute full-open jolt — [measured 2026-10-10, observation]
 
 `Kerbal X` capsule (`mk1-3pod` + `parachuteLarge`), `DeorbitAndLandReport(30000)`: the canopy goes Deploying at

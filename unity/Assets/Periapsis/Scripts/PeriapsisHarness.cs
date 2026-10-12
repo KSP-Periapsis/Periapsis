@@ -4279,6 +4279,116 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
+        /// <summary>
+        /// Plan 176: one line per control surface (part instance id, response to a full positive deflection in control
+        /// axes pitch/yaw/roll in N·m, the signs it takes part with as e.g. <c>P- Y0 R+</c>, current deflection in
+        /// degrees), then the last command. "no surfaces / no airflow" when the session holds no measurement.
+        /// </summary>
+        public static string DescribeControlSurfaces()
+        {
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var m = session.ControlSurfaceMeasurement;
+            if (m == null || m.Surfaces.Count == 0)
+                return "no surfaces / no airflow";
+
+            string Sg(double s) => s > 0 ? "+" : s < 0 ? "-" : "0";
+            var sb = new StringBuilder();
+            for (var i = 0; i < m.Surfaces.Count; i++)
+            {
+                var s = m.Surfaces[i];
+                var r = m.Responses[i];
+                var sign = m.Signs[i];
+                var deg = session.ControlSurfaceDeflectionsRadians.TryGetValue(s.PartInstanceId, out var d)
+                    ? d * 180.0 / System.Math.PI
+                    : 0.0;
+                sb.AppendLine(string.Format(ci,
+                    "{0} response (P,Y,R) ({1:F1}, {2:F1}, {3:F1}) N.m signs P{4} Y{5} R{6} deflection {7:F2} deg",
+                    s.PartInstanceId, r.X, r.Y, r.Z, Sg(sign.X), Sg(sign.Y), Sg(sign.Z), deg));
+            }
+            var cmd = session.ControlSurfaceReadout.Command;
+            sb.AppendLine(string.Format(ci, "last command (P,Y,R) ({0:F3}, {1:F3}, {2:F3})", cmd.X, cmd.Y, cmd.Z));
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] DescribeControlSurfaces\n" + result);
+            return result;
+        }
+
+        /// <summary>
+        /// Plan 176: <see cref="TakeoffReport"/>'s stepping (dt 0.02 s, a row every 0.5 s; pitch input applies once ground
+        /// speed exceeds <paramref name="pitchAfterSpeed"/>) with, on each row: ground speed, each contact's short id (last
+        /// 4 characters of the part id) and load in kN, the body angular velocity in the control frame (pitch, yaw, roll;
+        /// rad/s, as <see cref="AxisResponseReport"/> computes it), and the ground sideslip in degrees (signed angle from the
+        /// nose's ground-plane heading to the ground-velocity direction about radial up; NaN below 0.1 m/s).
+        /// </summary>
+        public static string GroundRollReport(double seconds, double throttle, double pitchAfterSpeed, double pitchInput)
+        {
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            if (!TryGround(out var session, out _))
+                return "no session / no primary physics";
+
+            const double dt = 0.02;
+            var sb = new StringBuilder();
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var every = System.Math.Max(1, (int)System.Math.Round(0.5 / dt));
+            var pitchOn = false;
+            for (var i = 0; i <= steps; i++)
+            {
+                if (!TryGround(out _, out var g))
+                    return sb.Append("lost the primary vessel").ToString();
+                if (g.GroundSpeed > pitchAfterSpeed)
+                    pitchOn = true;
+
+                if (i % every == 0 || i == steps)
+                {
+                    var omegaControl = session.ControlFrame.Inverse.Rotate(session.AngularVelocity);
+
+                    var sideslip = double.NaN;
+                    if (session.TryPrimaryPhys(out var phys, out var body))
+                    {
+                        var theta = body.RotationAngleAt(session.UniversalTime);
+                        var rel = phys.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+                        var velBf = Sim.Math.Quat.FromAxisAngle(Sim.Math.Vec3.UnitZ, -theta).Rotate(rel);
+                        var velT = velBf - g.RadialUp * Sim.Math.Vec3.Dot(velBf, g.RadialUp);
+                        if (velT.Magnitude > 0.1)
+                        {
+                            var vDir = velT.Normalized;
+                            sideslip = System.Math.Atan2(
+                                Sim.Math.Vec3.Dot(Sim.Math.Vec3.Cross(g.ForwardBodyFixed, vDir), g.RadialUp),
+                                Sim.Math.Vec3.Dot(g.ForwardBodyFixed, vDir)) * 180.0 / System.Math.PI;
+                        }
+                    }
+
+                    var contacts = new StringBuilder();
+                    foreach (var c in session.ContactReadouts)
+                    {
+                        var id = c.PartId ?? "";
+                        if (contacts.Length > 0)
+                            contacts.Append(' ');
+                        contacts.Append(string.Format(ci, "{0}:{1:F1}kN",
+                            id.Length > 4 ? id.Substring(id.Length - 4) : id, c.LoadNewtons / 1000.0));
+                    }
+
+                    sb.AppendLine(string.Format(ci,
+                        "t={0:F1}s ground {1:F1} m/s contacts [{2}] omega(P,Y,R) ({3:F3}, {4:F3}, {5:F3}) rad/s sideslip {6:F2} deg crashed={7}",
+                        i * dt, g.GroundSpeed, contacts.ToString(), omegaControl.X, omegaControl.Y, omegaControl.Z,
+                        sideslip, Yes(session.IsCrashed)));
+                }
+
+                if (i == steps)
+                    break;
+                session.SetControls(WithRates(session.CurrentControls, throttle, pitchOn ? pitchInput : 0.0, 0.0, 0.0));
+                session.Step(dt);
+            }
+
+            session.SetControls(WithRates(session.CurrentControls, session.CurrentControls.Throttle, 0.0, 0.0, 0.0));
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] GroundRollReport\n" + result);
+            return result;
+        }
+
         private static double _attPitch = double.NaN;
         private static double _attYaw = double.NaN;
         private static double _attRoll = double.NaN;

@@ -43,6 +43,8 @@ you need something it does not report, and consider adding it to the harness ins
 | `PeriapsisHarness.PoweredLandingReport(maxSeconds, touchdownSpeed, dt)` | Powered landing from orbit on an airless body: surface-retrograde deorbit burn, suicide burn, gear once under 2 km, auto-stage; reports touchdown speeds, tilt, parts lost, propellant left (plan 158) |
 | `PeriapsisHarness.DescribeBodyBelow()` | Body id/name, radius, surface gravity, atmosphere yes/no, for picking a landing test body (plan 158) |
 | `PeriapsisHarness.FlightPathClimbReport(seconds, pathDeg, maxAoaDeg=8, raiseGearAt=20)` | Cascaded climb autopilot for the low-drag planes: flight-path error to pitch rate to pitch input scaled by q_ref/q, AoA limit, gear up; rows every 2 s, lift-off speed, max AoA (plan 166) |
+| `PeriapsisHarness.DescribeControlSurfaces()` | One line per control surface: part id, response (pitch, yaw, roll, N·m), signs (`P- Y0 R+`), deflection in degrees; then the last command; "no surfaces / no airflow" without a measurement (plan 176) |
+| `PeriapsisHarness.GroundRollReport(seconds, throttle, pitchAfterSpeed, pitchInput)` | `TakeoffReport` stepping, rows every 0.5 s: ground speed, per-contact short id and load (kN), control-frame angular velocity (rad/s), ground sideslip (deg) (plan 176) |
 | `PeriapsisHarness.Quicksave()` / `Quickload()` | The F5 / F9 paths, into the active game |
 
 Two properties worth knowing:

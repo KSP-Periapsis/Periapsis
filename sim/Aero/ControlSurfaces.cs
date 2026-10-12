@@ -31,6 +31,12 @@ public sealed class ControlSurfaceState
     /// </summary>
     public Vec3 LastAuthority { get; internal set; }
 
+    /// <summary>
+    /// The authority record (surfaces, signs, per-surface responses) given to the last <see cref="ControlSurfaces.Advance"/>;
+    /// null when there was none (no airflow, or nothing has advanced yet). A readout for the harness (plan 176).
+    /// </summary>
+    public ControlSurfaceAuthority? LastMeasured { get; internal set; }
+
     /// <summary>Deflection of one surface in radians; zero for an unknown id.</summary>
     public double DeflectionOf(string partInstanceId) =>
         _deflections.TryGetValue(partInstanceId, out var d) ? d : 0.0;
@@ -79,6 +85,7 @@ public sealed class ControlSurfaceState
         _blends.Clear();
         LastCommand = Vec3.Zero;
         LastAuthority = Vec3.Zero;
+        LastMeasured = null;
     }
 }
 
@@ -122,8 +129,8 @@ public sealed record ControlSurfaceAuthority(
 /// <remarks>
 /// <para>
 /// <b>Signs come from measured torque response, not geometry.</b> A surface's response is the torque change about the
-/// centre of mass of a full positive deflection (<see cref="VesselAeroSampler.SampleLiftingSurface"/> at the range, minus
-/// the same at neutral) at the current flight condition, expressed in the control frame. It takes part in an axis when
+/// centre of mass of a full positive deflection (half of <see cref="VesselAeroSampler.SampleLiftingSurface"/> at +range
+/// minus the same at -range, so the even deflection drag cancels; plan 176) at the current flight condition, expressed in the control frame. It takes part in an axis when
 /// that axis holds at least <see cref="ParticipationShare"/> of the response's L1 norm (the three axes' absolute values
 /// summed), with the sign of the response. An elevon on a wing therefore takes part in pitch and roll; a rudder in yaw
 /// only; a canard in pitch.
@@ -135,7 +142,7 @@ public sealed record ControlSurfaceAuthority(
 /// (plan 024's rule for the gimbal: no double counting).
 /// </para>
 /// <para>
-/// The response is measured from neutral and changes with the flight condition: it scales with dynamic pressure, and
+/// The response is the odd part of the torque in the deflection and changes with the flight condition: it scales with dynamic pressure, and
 /// beyond the stall angle of attack the lift curve falls, so a surface's sign on an axis can flip there. That is what a
 /// stalled surface does; it is left as it falls out of the sampler.
 /// </para>
@@ -184,8 +191,15 @@ public static class ControlSurfaces
     }
 
     /// <summary>
-    /// The torque change about the centre of mass (vessel frame, N·m) when <paramref name="surface"/> goes from neutral to
-    /// full positive deflection at the given flow. Zero when the part has no curve set or the air does not move.
+    /// The torque change about the centre of mass (vessel frame, N·m) of a full positive deflection of
+    /// <paramref name="surface"/> at the given flow: half of the torque at +range minus the torque at -range. Zero when
+    /// the part has no curve set or the air does not move.
+    /// <para>
+    /// Antisymmetric on purpose (plan 176). The deflection drag (the cube blend and the induced-drag change) is even in the
+    /// deflection: it adds drag whichever way the surface moves. Measured against neutral it acts at the surface's height
+    /// and arm and could decide a surface's axes (a fin above the centre of mass joined pitch through it). The odd part,
+    /// the lift change, is what steers; the even part cancels in the difference.
+    /// </para>
     /// </summary>
     /// <param name="parts">CoM-relative vessel-frame parts, as <see cref="VesselAeroSampler.Sample"/> takes them.</param>
     /// <param name="velocityVessel">Velocity relative to the air, in the same frame as the parts.</param>
@@ -205,11 +219,11 @@ public static class ControlSurfaces
             return Vec3.Zero;
 
         var part = parts[surface.PartIndex];
-        var neutral = VesselAeroSampler.SampleLiftingSurface(
-            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, 0.0);
-        var full = VesselAeroSampler.SampleLiftingSurface(
+        var plus = VesselAeroSampler.SampleLiftingSurface(
             part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, surface.RangeRadians);
-        return full.Torque - neutral.Torque;
+        var minus = VesselAeroSampler.SampleLiftingSurface(
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, -surface.RangeRadians);
+        return 0.5 * (plus.Torque - minus.Torque);
     }
 
     /// <summary>
@@ -304,5 +318,6 @@ public static class ControlSurfaces
         }
         state.LastCommand = command;
         state.LastAuthority = authority?.Authority ?? Vec3.Zero;
+        state.LastMeasured = authority;
     }
 }
