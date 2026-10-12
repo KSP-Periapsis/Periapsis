@@ -5464,6 +5464,18 @@ namespace Periapsis.UnityIntegration
             return true;
         }
 
+        /// <summary>Plan 205: set the stability assist hold mode by name (Current, Prograde, Retrograde, ...).</summary>
+        public static string SetStabilityHoldMode(string mode)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return "no session";
+            if (!System.Enum.TryParse<Sim.Physics.StabilityHoldMode>(mode, true, out var m))
+                return "unknown mode " + mode;
+            host.Session.StabilityHoldMode = m;
+            return "hold mode " + m;
+        }
+
         /// <summary>Turn stability assist on or off. Returns false if no session exists.</summary>
         public static bool SetStabilityAssist(bool enabled)
         {

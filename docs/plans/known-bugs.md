@@ -68,25 +68,6 @@ The single's trace wants a late-rising area; the large's shipped reading wants a
 both, so the blend stays linear. **Needed:** a logged (≥ 10 Hz) shipped-game opening of `parachuteLarge` on the Mk1-3
 pod. The needle reading may be off, or `parachuteLarge` may open differently.
 
-### Re-entry attitude drifts off retrograde under stability assist — [open; plan 202 measured, reference mode unclear]
-
-Reference (`OBS-2026-10-12-unshielded-reentry-reconstruction`, `[P]`): Mk1 pod + FL-T400 + LV-T30, engine-first from 70 km,
-3,008 m/s surface, −10.65°, "plain stability assist": within 0.6° of retrograde from 5 s on, while the path turns ~21°.
-
-Ours, the same three parts with no legs or panels (plan 202, `PlaceOnReentry(70000, 3008, -10.65)`, `ReentryRun`):
-- **Assist on:** 1° at 10 s, 10° at 70 s, 20° at 150 s, spin 0.000 rad/s throughout. The assist holds a fixed inertial
-  attitude, and the drift is exactly the path's own turn.
-- **Assist off:** tumbles; 9° at 20 s, 81° at 30 s, spin up to 0.27 rad/s. Engine-first is aerodynamically unstable
-  for us: at 55 km, AoA 13° off engine-first, the moment is −303 N·m away from it (engine cube −428, tank +82, pod +73).
-  At hypersonic Mach only the windward faces carry drag (`DRAG_TIP` 4, `DRAG_TAIL` 0.15, `DRAG_SURFACE` ≈ 0.003), and the
-  leading engine sits ahead of the CoM.
-
-Why it can't be closed yet: the reference tracked retrograde within 0.6° from 5 s at q ≈ 0.1 kPa, when the path
-turns ~0.14°/s. An inertial hold cannot do that, and neither can aero at that pressure (and if our aero is right, the
-stack is unstable anyway). So either its assist steers onto the flow (a retrograde-hold mode, not a plain hold) or our
-moment is wrong. **Needed from the researcher:** (a) which SAS mode was engaged; (b) the same pass with SAS **off**,
-angle off retrograde at 1 Hz (does the stack weathervane engine-first, or tumble like ours?).
-
 ### Terrain elevation scale is short by roughly 2× — [blocked]
 
 `elevation = texel/255 × A + B` gives the home body a 3,500 m peak against a publicly known
