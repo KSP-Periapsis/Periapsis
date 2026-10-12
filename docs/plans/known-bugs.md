@@ -146,6 +146,14 @@ scale/exaggeration values are placeholders — `docs/00-project-plan.md` §4.1 s
 stands on ground that reads lower and smoother than it should
 (`docs/plans/007-surface-character-and-gravity.md:266`).
 
+*Plan 192 (2026-10-12):* the reference's seven altitudes (`OBS-2026-10-12` item 6) against our raw map bytes
+(`TerrainScaleMeasureTests`): sea floor byte 21.5 → −846.7 m; near sea level 70.3 → 3.5 m; summits 205.8 → 6,583 m and
+209.8 → 6,438 m; the two highest summits sit on saturated bytes (255) at 6,768 / 6,603 m. No linear map fits: the low
+pair gives 17.4 m/byte, the summits need ~47 m/byte, and the higher byte reads lower. The summits were refined to
+local maxima, so they include procedural detail the map does not hold. **Needed:** unrefined altitudes on a regular
+grid (e.g. every 5° of lat/lon, or a meridian at 0.5° steps), with the map-only height if the reference can
+separate it.
+
 Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
 reverse-engineered** — it is known to be short.
 
