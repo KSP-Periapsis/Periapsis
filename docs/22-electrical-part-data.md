@@ -58,7 +58,15 @@ command parts alike carry charge this way. There is no separate battery-capacity
 30 parts. A nested `RESOURCE { name = ElectricCharge; rate }` appears on **14 of 30**, with `minimumCrew` 0 on
 exactly 14 of 30 (uncrewed command parts). Rates: 0.05 ×4, 0.025 ×3, 0.03 ×2, 0.04 ×2, 0.020, 0.08, 0.02777778.
 Crewed command parts (`minimumCrew = 1`, 16 of 30) carry no draw. Hibernation keys appear on 14 of 30
-(`hasHibernation`) and 8 of 30 (`hibernationMultiplier`); not modelled.
+(`hasHibernation`) and 8 of 30 (`hibernationMultiplier`); modelled by plan 197 (below).
+
+**Hibernation (plan 197).** Census of all of `GameData` (35 parts with `ModuleCommand`): `hasHibernation = True` on 17,
+absent on 18, never `False`; every crewed part lacks it. `hibernationMultiplier` is on 9 of the 17 (0.001 x2, 0.00125,
+0.002 x2, 0.004, 0.2, 0.25 x2) `[C]`. A hibernating part draws its normal `RESOURCE` rate times the multiplier; with no
+key the multiplier is 0.001 `[H]` (the low end of the values the data gives). A hibernating part gives no control
+authority. The craft's `ModuleCommand` block carries `hibernation` and `hibernateOnWarp` (stock craft: `hibernation`
+True in 1 of 65 blocks, `hibernateOnWarp` never) `[C]`. That hibernate in warp means "asleep while time is warped" and
+wakes at 1x is `[H]`: nothing in the data says how the original wakes.
 
 ### 3.2 Reaction wheels — `ModuleReactionWheel` nested `RESOURCE` `[C]`
 

@@ -322,4 +322,38 @@ public static class CraftDeployStates
 
     /// <summary>The module whose <c>IsActivated</c> a craft saves for a fuel cell (plan 195).</summary>
     public const string ConverterModuleName = "ModuleResourceConverter";
+
+    /// <summary>Whether a module block's key reads <c>True</c> (plan 197).</summary>
+    internal static bool IsTrue(Periapsis.Data.Config.ConfigNode node, string key)
+    {
+        var v = node.GetValues(key);
+        return v.Count > 0 && string.Equals(v[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Read which command parts a craft saved hibernating, and which hibernate in warp (plan 197): the
+    /// <c>ModuleCommand</c> keys <c>hibernation</c> and <c>hibernateOnWarp</c>, by part instance id, sparse. Stock
+    /// craft: hibernation True in 1 of 65 blocks, hibernateOnWarp never (M1 census) [C].
+    /// </summary>
+    public static (IReadOnlyDictionary<string, bool> Asleep, IReadOnlyDictionary<string, bool> OnWarp) ReadHibernationStates(CraftDocument craft)
+    {
+        var asleep = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var onWarp = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var part in craft.Parts)
+        {
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || names[0].Trim() != "ModuleCommand")
+                    continue;
+                if (IsTrue(node, "hibernation"))
+                    asleep[part.PartValue] = true;
+                if (IsTrue(node, "hibernateOnWarp"))
+                    onWarp[part.PartValue] = true;
+            }
+        }
+        return (asleep, onWarp);
+    }
 }

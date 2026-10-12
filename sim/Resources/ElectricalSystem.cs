@@ -456,6 +456,10 @@ public static class ElectricalSystem
     /// Plan 195: EC per second made by running resource converters (fuel cells), from
     /// <see cref="ResourceConverterSystem.Step"/>. Added to the constant generation.
     /// </param>
+    /// <param name="hibernationSavingRate">
+    /// Plan 197: EC per second that hibernating command parts do not draw (their rate times one minus their
+    /// multiplier). Taken off the constant draw, never below zero.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -474,7 +478,8 @@ public static class ElectricalSystem
         double driveDemandFraction = 0.0,
         bool drawSuspended = false,
         double lightDrawRate = 0.0,
-        double converterGenerationRate = 0.0)
+        double converterGenerationRate = 0.0,
+        double hibernationSavingRate = 0.0)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -553,7 +558,10 @@ public static class ElectricalSystem
         }
 
         // d. Compute constant draw (command modules).
-        var constantDraw = drawSuspended ? 0.0 : snapshot.ConstantDrawRate + System.Math.Max(0.0, lightDrawRate);
+        var constantDraw = drawSuspended
+            ? 0.0
+            : System.Math.Max(0.0, snapshot.ConstantDrawRate - System.Math.Max(0.0, hibernationSavingRate))
+              + System.Math.Max(0.0, lightDrawRate);
 
         // e. Variable draw: reaction wheels in proportion to use.
         var demand = drawSuspended ? 0.0 : System.Math.Clamp(wheelDemandFraction, 0.0, 1.0);

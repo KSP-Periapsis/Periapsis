@@ -216,6 +216,22 @@ public sealed class World
         _vessels[index] = entry with { ConverterStates = converters };
     }
 
+    /// <summary>Set which command parts are hibernating (plan 197): part instance id to true, sparse. Null clears them.</summary>
+    public void SetHibernationStates(int index, IReadOnlyDictionary<string, bool>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { HibernationStates = states };
+    }
+
+    /// <summary>Set which command parts hibernate by themselves while time is warped (plan 197): part id to true, sparse.</summary>
+    public void SetHibernateOnWarp(int index, IReadOnlyDictionary<string, bool>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { HibernateOnWarp = states };
+    }
+
     /// <summary>Set the saved sun-tracking angles (radians) of a vessel's tracking panels (plan 121). Null clears them.</summary>
     public void SetPanelAngles(int index, IReadOnlyDictionary<string, double>? angles)
     {
@@ -587,6 +603,8 @@ public sealed class World
                 EngineAutoSwitch: snap.EngineAutoSwitch,
                 LightStates: snap.LightStates,
                 ConverterStates: snap.ConverterStates,
+                HibernationStates: snap.HibernationStates,
+                HibernateOnWarp: snap.HibernateOnWarp,
                 PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames));
             if (!any || snap.Orbit.Epoch > maxEph)
@@ -746,6 +764,8 @@ public sealed class World
         var bEngineAutoSwitch = RenameKeys(b.EngineAutoSwitch, renamed);
         var bLightStates = RenameKeys(b.LightStates, renamed);
         var bConverterStates = RenameKeys(b.ConverterStates, renamed);
+        var bHibernationStates = RenameKeys(b.HibernationStates, renamed);
+        var bHibernateOnWarp = RenameKeys(b.HibernateOnWarp, renamed);
         var bPanelAngles = RenameKeys(b.PanelAngles, renamed);
         var merged = MergeInventories(a.Inventory, bInventory);
 
@@ -789,6 +809,8 @@ public sealed class World
             EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, bEngineAutoSwitch), asmParts),
             LightStates: KeepForParts(MergeById(a.LightStates, bLightStates), asmParts),
             ConverterStates: KeepForParts(MergeById(a.ConverterStates, bConverterStates), asmParts),
+            HibernationStates: KeepForParts(MergeById(a.HibernationStates, bHibernationStates), asmParts),
+            HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
             DockedNames: KeepForParts(dockedNames, asmParts));
@@ -1607,6 +1629,8 @@ public sealed class World
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
             LightStates: KeepForParts(parent.LightStates, primaryParts),
             ConverterStates: KeepForParts(parent.ConverterStates, primaryParts),
+            HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
+            HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts));
@@ -1643,6 +1667,8 @@ public sealed class World
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
                 LightStates: KeepForParts(parent.LightStates, compParts),
                 ConverterStates: KeepForParts(parent.ConverterStates, compParts),
+                HibernationStates: KeepForParts(parent.HibernationStates, compParts),
+                HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: DockedNamesFor(compParts)));
             debrisCount++;
@@ -2151,6 +2177,8 @@ public sealed class World
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
             LightStates: KeepForParts(parent.LightStates, primaryParts),
             ConverterStates: KeepForParts(parent.ConverterStates, primaryParts),
+            HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
+            HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: KeepForParts(parent.DockedNames, primaryParts));
@@ -2175,6 +2203,8 @@ public sealed class World
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
                 LightStates: KeepForParts(parent.LightStates, compParts),
                 ConverterStates: KeepForParts(parent.ConverterStates, compParts),
+                HibernationStates: KeepForParts(parent.HibernationStates, compParts),
+                HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts)));
             debrisCount++;
@@ -2328,6 +2358,10 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_LIGHT_STATES", FormatPartBools(entry.LightStates)));
         if (entry.ConverterStates is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_CONVERTER_STATES", FormatPartBools(entry.ConverterStates)));
+        if (entry.HibernationStates is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_HIBERNATION_STATES", FormatPartBools(entry.HibernationStates)));
+        if (entry.HibernateOnWarp is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_HIBERNATE_ON_WARP", FormatPartBools(entry.HibernateOnWarp)));
         if (entry.PanelAngles is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_PANEL_ANGLES", FormatPartDoubles(entry.PanelAngles)));
 
@@ -2729,7 +2763,9 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, string>? DockedNames = null,
     IReadOnlyDictionary<string, bool>? LightStates = null,
     IReadOnlyDictionary<string, double>? PanelAngles = null,
-    IReadOnlyDictionary<string, bool>? ConverterStates = null);
+    IReadOnlyDictionary<string, bool>? ConverterStates = null,
+    IReadOnlyDictionary<string, bool>? HibernationStates = null,
+    IReadOnlyDictionary<string, bool>? HibernateOnWarp = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

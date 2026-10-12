@@ -134,7 +134,9 @@ public static class FlightSave
             DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_DOCKED_NAMES")),
             ExtractPartBools(vessel, "PERIAPSIS_LIGHT_STATES"),
             ExtractPartDoubles(vessel, "PERIAPSIS_PANEL_ANGLES"),
-            ExtractPartBools(vessel, "PERIAPSIS_CONVERTER_STATES"));
+            ExtractPartBools(vessel, "PERIAPSIS_CONVERTER_STATES"),
+            ExtractPartBools(vessel, "PERIAPSIS_HIBERNATION_STATES"),
+            ExtractPartBools(vessel, "PERIAPSIS_HIBERNATE_ON_WARP"));
         return true;
     }
 

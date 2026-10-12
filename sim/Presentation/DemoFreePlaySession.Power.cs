@@ -26,6 +26,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The HUD text when control is lost for want of power (plan 121).</summary>
     public const string NoPowerNoControlMessage = "No power — no control";
 
+    /// <summary>Plan 197: control lost because every command part aboard is hibernating, not for want of charge.</summary>
+    public const string HibernatingNoControlMessage = "Hibernating — no control";
+
     /// <summary>The HUD text when a staging request is refused for want of power (plan 121).</summary>
     public const string NoPowerStagingRefusedMessage = "No power — no control: staging refused";
 
@@ -40,7 +43,27 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// Why the primary vessel cannot be steered right now, or null when it can (plan 121). The HUD shows it.
     /// </summary>
-    public string? ControlLostReason => _controlLost ? NoPowerNoControlMessage : null;
+    public string? ControlLostReason => _controlLost ? ControlLossMessage() : null;
+
+    /// <summary>
+    /// Plan 197: why control is lost. "Hibernating" when the primary has command parts and every one of them is
+    /// hibernating; otherwise "No power".
+    /// </summary>
+    private string ControlLossMessage()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return NoPowerNoControlMessage;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        PrimaryHasCommandPart(entry); // refreshes _commandParts for this part list
+        if (_commandParts is { Count: > 0 } commandParts)
+        {
+            foreach (var part in commandParts)
+                if (!IsHibernating(entry, part))
+                    return NoPowerNoControlMessage;
+            return HibernatingNoControlMessage;
+        }
+        return NoPowerNoControlMessage;
+    }
 
     /// <summary>
     /// The newest control message (loss of control, refused staging) and a serial that grows with each one, so a
@@ -89,29 +112,33 @@ public sealed partial class DemoFreePlaySession
     }
 
     private IReadOnlyList<CraftAssemblyPart>? _commandPartsChecked;
-    private bool _commandPartsResult;
+    private List<CraftAssemblyPart> _commandParts = new();
 
+    /// <summary>Whether the primary has a command part that is not hibernating (plan 197: a sleeping one gives no control).</summary>
     private bool PrimaryHasCommandPart(WorldVessel entry)
     {
         var parts = entry.AssemblyParts;
         if (parts is null || _partCatalogueByName is null)
             return false;
-        if (ReferenceEquals(parts, _commandPartsChecked))
-            return _commandPartsResult;
-        var found = false;
-        foreach (var part in parts)
+        if (!ReferenceEquals(parts, _commandPartsChecked))
         {
-            if (part.PartName is { } name
-                && _partCatalogueByName.TryGetValue(name, out var def)
-                && CommandModuleData.HasCommandModule(def))
+            var found = new List<CraftAssemblyPart>();
+            foreach (var part in parts)
             {
-                found = true;
-                break;
+                if (part.PartName is { } name
+                    && _partCatalogueByName.TryGetValue(name, out var def)
+                    && CommandModuleData.HasCommandModule(def))
+                    found.Add(part);
             }
+            _commandPartsChecked = parts;
+            _commandParts = found;
         }
-        _commandPartsChecked = parts;
-        _commandPartsResult = found;
-        return found;
+        foreach (var part in _commandParts)
+        {
+            if (!IsHibernating(entry, part))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -138,7 +165,7 @@ public sealed partial class DemoFreePlaySession
         if (!_controlLost)
         {
             _controlLost = true;
-            PostControlMessage(NoPowerNoControlMessage);
+            PostControlMessage(ControlLossMessage());
         }
 
         if (_controls.StageRequested)

@@ -8,7 +8,7 @@ namespace Periapsis.Data.Parts;
 /// <summary>
 /// EC draw data read from <c>ModuleCommand</c> nested <c>RESOURCE { name = ElectricCharge }</c>
 /// (docs/22 §3.1). Only uncrewed command parts (<c>minimumCrew = 0</c>) draw EC; crewed parts
-/// carry no draw. Hibernation keys are recorded but not modelled here (plan 076 Block F).
+/// carry no draw. Hibernation (plan 197) is read by <see cref="ReadHibernation"/>.
 /// </summary>
 public static class CommandModuleData
 {
@@ -53,6 +53,47 @@ public static class CommandModuleData
                 return true;
         }
         return false;
+    }
+
+    /// <summary>The part key that says a command part can hibernate (plan 197).</summary>
+    public const string KeyHasHibernation = "hasHibernation";
+
+    /// <summary>The part key for the fraction of the normal draw that a hibernating part keeps (plan 197).</summary>
+    public const string KeyHibernationMultiplier = "hibernationMultiplier";
+
+    /// <summary>
+    /// The fraction of its normal draw a hibernating part keeps when its data gives no multiplier (plan 197). [H]:
+    /// the low end of the values the data does give; no key in the data names it.
+    /// </summary>
+    public const double DefaultHibernationMultiplier = 0.001;
+
+    /// <summary>
+    /// Whether <paramref name="part"/> can hibernate, and the draw fraction it keeps while it does (plan 197):
+    /// <c>hasHibernation = True</c> on its <c>ModuleCommand</c>, with <c>hibernationMultiplier</c> or
+    /// <see cref="DefaultHibernationMultiplier"/>. Null when the part cannot (17 of the 35 command parts can).
+    /// </summary>
+    public static HibernationSpec? ReadHibernation(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        foreach (var node in part.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, ModuleNodeName, StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0], ModuleName, StringComparison.Ordinal))
+                continue;
+            var has = node.GetValues(KeyHasHibernation);
+            if (has.Count == 0 || !string.Equals(has[0].Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var multiplier = DefaultHibernationMultiplier;
+            var mult = node.GetValues(KeyHibernationMultiplier);
+            if (mult.Count > 0
+                && double.TryParse(mult[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var m)
+                && m >= 0)
+                multiplier = m;
+            return new HibernationSpec(multiplier);
+        }
+        return null;
     }
 
     internal static bool TryReadPart(
@@ -118,3 +159,6 @@ public static class CommandModuleData
 public readonly record struct CommandModuleEntry(
     /// <summary>EC consumed per second (EC/sec).</summary>
     double EcRatePerSecond);
+
+/// <summary>A command part's hibernation (plan 197): the fraction of its normal draw it keeps while asleep.</summary>
+public readonly record struct HibernationSpec(double DrawMultiplier);

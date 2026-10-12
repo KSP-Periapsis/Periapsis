@@ -288,6 +288,23 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Probe hibernation (plan 197): Hibernate / Wake, and Hibernate in warp on / off. Waking stays possible asleep.
+        if (IsHibernationPart(partName))
+        {
+            var asleep = IsHibernationOn(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(
+                ActionToggleHibernation,
+                asleep ? "Wake" : "Hibernate",
+                isControlled,
+                isControlled ? null : "not controlled"));
+            var onWarp = IsHibernateOnWarp(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(
+                ActionToggleHibernateOnWarp,
+                onWarp ? "Hibernate in warp: on" : "Hibernate in warp: off",
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
+
         return actions;
     }
 
@@ -363,6 +380,12 @@ public sealed partial class DemoFreePlaySession
         // Fuel cell start / stop (plan 195)
         if (string.Equals(actionId, ActionToggleConverter, StringComparison.Ordinal))
             return SetConverter(vesselIndex, partInstanceId, !IsConverterOn(vesselIndex, partInstanceId));
+
+        // Probe hibernation (plan 197)
+        if (string.Equals(actionId, ActionToggleHibernation, StringComparison.Ordinal))
+            return SetHibernation(vesselIndex, partInstanceId, !IsHibernationOn(vesselIndex, partInstanceId));
+        if (string.Equals(actionId, ActionToggleHibernateOnWarp, StringComparison.Ordinal))
+            return SetHibernateOnWarp(vesselIndex, partInstanceId, !IsHibernateOnWarp(vesselIndex, partInstanceId));
 
         // GoEva: the crew member must be in this part.
         if (actionId.StartsWith(ActionGoEvaPrefix, StringComparison.Ordinal))

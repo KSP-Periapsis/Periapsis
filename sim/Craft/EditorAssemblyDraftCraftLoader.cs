@@ -831,6 +831,18 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Probe hibernation: ModuleCommand hibernation / hibernateOnWarp (plan 197)
+                if (string.Equals(moduleName, CommandModuleData.ModuleName, StringComparison.Ordinal))
+                {
+                    var asleep = CraftDeployStates.IsTrue(node, "hibernation");
+                    var onWarp = CraftDeployStates.IsTrue(node, "hibernateOnWarp");
+                    if (asleep || onWarp)
+                    {
+                        settings = settings with { HibernationOn = asleep, HibernateOnWarp = onWarp };
+                        hasAny = true;
+                    }
+                }
+
                 // Engine thrust limit: ModuleEngines, ModuleEnginesFX
                 if (moduleName is "ModuleEngines" or "ModuleEnginesFX")
                 {

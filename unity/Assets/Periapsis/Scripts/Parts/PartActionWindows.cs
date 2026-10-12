@@ -317,6 +317,9 @@ namespace Periapsis.UnityIntegration
             var converter = session.GetConverterStatus(vi, pid);
             if (converter.HasValue)
                 m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Converter", ConverterText(converter.Value)));
+            var hibernation = session.GetHibernationStatus(vi, pid);
+            if (hibernation.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Hibernation", HibernationText(hibernation.Value)));
             var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
             PartAction? deployAction = null;
             foreach (var action in session.GetAvailableActions(vi, pid))
@@ -389,6 +392,13 @@ namespace Periapsis.UnityIntegration
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             if (!c.On) return "Converter: off";
             return string.Format(inv, "Converter: on, output {0:0}%, {1:0.00} EC/s", c.Fraction * 100.0, c.EcPerSecond);
+        }
+
+        private static string HibernationText(Periapsis.Sim.Presentation.HibernationStatus h)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var state = h.Hibernating ? (h.Asleep ? "asleep" : "asleep (warp)") : "awake";
+            return string.Format(inv, "Hibernation: {0}, {1:0.#####} EC/s{2}", state, h.EcPerSecond, h.OnWarp ? ", in warp: on" : "");
         }
 
         private static string TempText(PartInfoSnapshot info) =>

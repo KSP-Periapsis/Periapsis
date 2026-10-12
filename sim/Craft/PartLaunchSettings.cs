@@ -30,11 +30,19 @@ public readonly record struct PartLaunchSettings
     /// </summary>
     public bool ConverterOn { get; init; }
 
+    /// <summary>A command part starts hibernating (plan 197): the craft's <c>hibernation = True</c>.</summary>
+    public bool HibernationOn { get; init; }
+
+    /// <summary>A command part hibernates by itself while time is warped (plan 197): the craft's <c>hibernateOnWarp = True</c>.</summary>
+    public bool HibernateOnWarp { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
                            && (ResourceFills is null || ResourceFills.Count == 0)
                            && ThrustLimit is null
-                           && !ConverterOn;
+                           && !ConverterOn
+                           && !HibernationOn
+                           && !HibernateOnWarp;
 
     /// <summary>Deploy choice for launch settings.</summary>
     public enum DeployChoice
@@ -66,10 +74,15 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the converter's launch state changed (plan 195).</summary>
     public PartLaunchSettings WithConverterOn(bool on) => this with { ConverterOn = on };
 
+    /// <summary>Return settings with the hibernation launch state changed (plan 197).</summary>
+    public PartLaunchSettings WithHibernation(bool asleep, bool onWarp) =>
+        this with { HibernationOn = asleep, HibernateOnWarp = onWarp };
+
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
-        if (Deploy != other.Deploy || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn)
+        if (Deploy != other.Deploy || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
+            || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp)
             return false;
         var a = ResourceFills;
         var b = other.ResourceFills;
@@ -86,7 +99,7 @@ public readonly record struct PartLaunchSettings
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn);
+        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

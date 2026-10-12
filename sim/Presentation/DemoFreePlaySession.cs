@@ -2877,6 +2877,12 @@ public sealed partial class DemoFreePlaySession
         var craftConverters = CraftDeployStates.ReadConverterStates(craft);
         if (craftConverters.Count > 0)
             world.SetConverterStates(world.Vessels.Count - 1, craftConverters);
+        // Probe cores that the craft saved hibernating (plan 197)
+        var (craftAsleep, craftOnWarp) = CraftDeployStates.ReadHibernationStates(craft);
+        if (craftAsleep.Count > 0)
+            world.SetHibernationStates(world.Vessels.Count - 1, craftAsleep);
+        if (craftOnWarp.Count > 0)
+            world.SetHibernateOnWarp(world.Vessels.Count - 1, craftOnWarp);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -3762,6 +3768,12 @@ public sealed partial class DemoFreePlaySession
         var craftConverters = CraftDeployStates.ReadConverterStates(craft);
         if (craftConverters.Count > 0)
             World.SetConverterStates(PrimaryVesselIndex, craftConverters);
+        // Probe cores that the craft saved hibernating (plan 197)
+        var (craftAsleep, craftOnWarp) = CraftDeployStates.ReadHibernationStates(craft);
+        if (craftAsleep.Count > 0)
+            World.SetHibernationStates(PrimaryVesselIndex, craftAsleep);
+        if (craftOnWarp.Count > 0)
+            World.SetHibernateOnWarp(PrimaryVesselIndex, craftOnWarp);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -8027,6 +8039,7 @@ public sealed partial class DemoFreePlaySession
             driveDemandFraction: DriveDemandFraction(),
             drawSuspended: IsClampHeld,
             lightDrawRate: LightDrawRate(entry),
+            hibernationSavingRate: HibernationSavingRate(entry),
             converterGenerationRate: converters.EcRate);
 
         _panelTracking = tracking;
@@ -8110,6 +8123,7 @@ public sealed partial class DemoFreePlaySession
             World, vesselPosition, sunBodyId, entry.DeployStates,
             drawSuspended: IsClampHeld,
             lightDrawRate: LightDrawRate(entry),
+            hibernationSavingRate: HibernationSavingRate(entry),
             converterGenerationRate: converters.EcRate);
 
         _panelTracking = tracking;
@@ -8310,6 +8324,7 @@ public sealed partial class DemoFreePlaySession
                 distanceScaleOverride: distScale,
                 drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld,
                 lightDrawRate: LightDrawRate(entry),
+                hibernationSavingRate: HibernationSavingRate(entry),
                 converterGenerationRate: converters.EcRate);
 
             currentInventory = result.Inventory;

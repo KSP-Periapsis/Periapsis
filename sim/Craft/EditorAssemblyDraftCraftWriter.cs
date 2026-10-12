@@ -434,6 +434,20 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Probe hibernation (plan 197): only a part that can hibernate, and only when a flag is on ---
+            if (settings is { } hib && (hib.HibernationOn || hib.HibernateOnWarp)
+                && CommandModuleData.ReadHibernation(def) is not null)
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", CommandModuleData.ModuleName),
+                    new ConfigPair("hibernation", hib.HibernationOn ? "True" : "False"),
+                    new ConfigPair("hibernateOnWarp", hib.HibernateOnWarp ? "True" : "False"),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Instance RESOURCE nodes ---
             if (settings?.ResourceFills is not null)
             {
