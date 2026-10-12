@@ -51,8 +51,20 @@ public sealed class GraphicsSettings
     /// <summary>Mirrors <c>QualitySettings.vSyncCount</c>: 1 = sync every vblank.</summary>
     public const int DefaultVSyncCount = 1;
 
-    /// <summary>Realtime sun shadows on by default.</summary>
-    public const bool DefaultShadows = true;
+    /// <summary><see cref="ShadowQuality"/> level: no realtime sun shadows.</summary>
+    public const int ShadowQualityOff = 0;
+
+    /// <summary><see cref="ShadowQuality"/> level: hard shadows, 2 cascades, medium resolution. The default.</summary>
+    public const int ShadowQualityLow = 1;
+
+    /// <summary><see cref="ShadowQuality"/> level: soft shadows, 2 cascades, high resolution.</summary>
+    public const int ShadowQualityMedium = 2;
+
+    /// <summary><see cref="ShadowQuality"/> level: soft shadows, 4 cascades, very high resolution.</summary>
+    public const int ShadowQualityHigh = 3;
+
+    /// <summary>The cheap level a new game, or a settings file without the key, gets.</summary>
+    public const int DefaultShadowQuality = ShadowQualityLow;
 
     /// <summary>Shadow draw distance in metres (near the focused craft one world unit is one metre).</summary>
     public const double DefaultShadowDistanceMetres = 600.0;
@@ -82,8 +94,21 @@ public sealed class GraphicsSettings
     /// <summary>0 = off, 1 = every vblank, 2 = every second vblank.</summary>
     public int VSyncCount { get; init; } = DefaultVSyncCount;
 
-    /// <summary>Whether the sun casts realtime shadows.</summary>
-    public bool Shadows { get; init; } = DefaultShadows;
+    private int _shadowQuality = DefaultShadowQuality;
+
+    /// <summary>
+    /// One of <see cref="ShadowQualityOff"/>, <see cref="ShadowQualityLow"/>, <see cref="ShadowQualityMedium"/>
+    /// or <see cref="ShadowQualityHigh"/>. An out-of-range value is clamped into that range. What each level means
+    /// (light type, cascades, resolution) lives in <c>GraphicsSettingsApplier</c>.
+    /// </summary>
+    public int ShadowQuality
+    {
+        get => _shadowQuality;
+        init => _shadowQuality = Math.Min(ShadowQualityHigh, Math.Max(ShadowQualityOff, value));
+    }
+
+    /// <summary>Whether the sun casts realtime shadows: any level above <see cref="ShadowQualityOff"/>.</summary>
+    public bool Shadows => ShadowQuality != ShadowQualityOff;
 
     private double _shadowDistanceMetres = DefaultShadowDistanceMetres;
 
@@ -120,7 +145,7 @@ public sealed class GraphicsSettings
         FullscreenMode = FullscreenMode,
         QualityLevel = QualityLevel,
         VSyncCount = VSyncCount,
-        Shadows = Shadows,
+        ShadowQuality = ShadowQuality,
         ShadowDistanceMetres = ShadowDistanceMetres,
     };
 }

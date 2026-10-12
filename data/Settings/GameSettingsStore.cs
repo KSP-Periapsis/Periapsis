@@ -167,9 +167,20 @@ public static class GameSettingsStore
             FullscreenMode = dto.FullscreenMode,
             QualityLevel = dto.QualityLevel,
             VSyncCount = dto.VSyncCount,
-            Shadows = dto.Shadows,
+            ShadowQuality = ResolveShadowQuality(dto),
             ShadowDistanceMetres = dto.ShadowDistanceMetres,
         };
+    }
+
+    /// <summary>
+    /// A file with a <c>ShadowQuality</c> key uses it. Without one, the legacy <c>Shadows = false</c> maps to Off and
+    /// anything else (true, or no key at all) maps to the default level.
+    /// </summary>
+    private static int ResolveShadowQuality(GraphicsDto dto)
+    {
+        if (dto.ShadowQuality.HasValue)
+            return dto.ShadowQuality.Value;
+        return dto.Shadows == false ? GraphicsSettings.ShadowQualityOff : GraphicsSettings.DefaultShadowQuality;
     }
 
     private static GraphicsDto? ToDto(GraphicsSettings? model)
@@ -184,7 +195,7 @@ public static class GameSettingsStore
             FullscreenMode = model.FullscreenMode,
             QualityLevel = model.QualityLevel,
             VSyncCount = model.VSyncCount,
-            Shadows = model.Shadows,
+            ShadowQuality = model.ShadowQuality,
             ShadowDistanceMetres = model.ShadowDistanceMetres,
         };
     }
@@ -284,7 +295,11 @@ public static class GameSettingsStore
         public int FullscreenMode { get; set; } = GraphicsSettings.DefaultFullscreenMode;
         public int QualityLevel { get; set; } = GraphicsSettings.DefaultQualityLevel;
         public int VSyncCount { get; set; } = GraphicsSettings.DefaultVSyncCount;
-        public bool Shadows { get; set; } = GraphicsSettings.DefaultShadows;
+        /// <summary>Null when the file has no key (older files); see <see cref="ResolveShadowQuality"/>.</summary>
+        public int? ShadowQuality { get; set; }
+
+        /// <summary>Legacy on/off key, read for migration only and never written (null is ignored on save).</summary>
+        public bool? Shadows { get; set; }
         public double ShadowDistanceMetres { get; set; } = GraphicsSettings.DefaultShadowDistanceMetres;
     }
 

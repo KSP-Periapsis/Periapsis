@@ -364,6 +364,10 @@ only insofar as body drag is small at lift-off, and parts in the identical group
 `probeCoreCube`, `Decoupler.1`, …). These body values remain correct as statements about the reconstruction and are
 **not a reference for the shipped game** for flat-group parts.
 
+**Restored 2026-10-12:** the reconstruction's `PartDatabase.cfg` has since been replaced by the reference install's
+file (old one kept as `PartDatabase.reconstruction-flat-2026-10-11.cfg.bak`); runs from `OBS-2026-10-12` on use the
+shipped cubes. Values in this record were taken before that.
+
 ### 4.9 Lone parts with the loaded cube and with the reference cube (follow-up, 2026-10-12)
 
 Menu run in the reconstruction: each lone part (nothing attached, flow along part +Y, 500 m air) evaluated twice — with

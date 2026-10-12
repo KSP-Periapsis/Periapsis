@@ -36,6 +36,10 @@ first for layout, build, and test commands; this file is rules and workflow, not
   `Path.Combine`; scripts come in `.ps1` + `.sh` pairs. Compile-check a platform branch against **netstandard2.1**,
   not net8.0: the Editor never compiles another platform's branch, and net8.0 has APIs Unity lacks (plan 188:
   `ProcessStartInfo.ArgumentList`).
+- **Every shader that code finds by name must be in `m_AlwaysIncludedShaders`** (`unity/ProjectSettings/GraphicsSettings.asset`).
+  The Editor finds any shader; a built player only has shaders a build scene uses or that list names, so
+  `Shader.Find` returns null there and `new Material(null)` throws (plan 189: players crashed on load).
+  `AlwaysIncludedShadersTests` enforces it; add new shaders to the list in the same change.
 - No hardcoded install path in tooling — always a runtime argument/setting.
 - **The install is always present at runtime. Do not write no-install fallbacks.** Periapsis ships
   no game content, so it cannot run without the player's install; a configured install path is a

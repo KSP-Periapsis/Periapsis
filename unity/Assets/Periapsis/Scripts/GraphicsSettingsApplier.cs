@@ -98,22 +98,59 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Apply the realtime shadow settings. Runs after the quality level is set, because
-        /// <c>SetQualityLevel</c> overwrites the shadow fields with that level's own values.
+        /// The directional light the scene's sun uses. <c>BodyRenderer.Awake</c> registers it, so a shadow-quality
+        /// change at run time (the settings pane, the benchmark) reaches the live light. Unity's null check
+        /// covers a destroyed light after a scene change.
+        /// </summary>
+        public static Light SunLight { get; set; }
+
+        /// <summary>
+        /// Apply the realtime shadow settings for <see cref="GraphicsSettings.ShadowQuality"/>: cascades, resolution,
+        /// distance and projection, plus the sun light's shadow type when one is registered. Runs after the quality
+        /// level is set, because <c>SetQualityLevel</c> overwrites the shadow fields with that level's own values.
         /// </summary>
         /// <remarks>
-        /// The sun light itself reads <see cref="GraphicsSettings.Shadows"/> in
-        /// <c>BodyRenderer.Awake</c>; this sets the project-wide side (distance, cascades, projection).
+        /// Off, Low, Medium and High are: none; hard, 2 cascades, Medium resolution; soft, 2 cascades, High
+        /// resolution; soft, 4 cascades, VeryHigh resolution.
         /// </remarks>
         public static void ApplyShadows(GraphicsSettings graphics)
         {
             if (graphics == null)
                 return;
 
-            QualitySettings.shadows = graphics.Shadows ? ShadowQuality.All : ShadowQuality.Disable;
+            int level = graphics.ShadowQuality;
+            QualitySettings.shadows = level == GraphicsSettings.ShadowQualityOff ? ShadowQuality.Disable : ShadowQuality.All;
             QualitySettings.shadowDistance = (float)GraphicsSettings.ClampShadowDistance(graphics.ShadowDistanceMetres);
-            QualitySettings.shadowCascades = 4;
             QualitySettings.shadowProjection = ShadowProjection.StableFit;
+            switch (level)
+            {
+                case GraphicsSettings.ShadowQualityHigh:
+                    QualitySettings.shadowCascades = 4;
+                    QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+                    break;
+                case GraphicsSettings.ShadowQualityMedium:
+                    QualitySettings.shadowCascades = 2;
+                    QualitySettings.shadowResolution = ShadowResolution.High;
+                    break;
+                case GraphicsSettings.ShadowQualityLow:
+                    QualitySettings.shadowCascades = 2;
+                    QualitySettings.shadowResolution = ShadowResolution.Medium;
+                    break;
+            }
+
+            if (SunLight != null)
+                SunLight.shadows = SunShadowType(level);
+        }
+
+        /// <summary>The sun light's shadow type for a <see cref="GraphicsSettings.ShadowQuality"/> level.</summary>
+        public static LightShadows SunShadowType(int level)
+        {
+            switch (level)
+            {
+                case GraphicsSettings.ShadowQualityOff: return LightShadows.None;
+                case GraphicsSettings.ShadowQualityLow: return LightShadows.Hard;
+                default: return LightShadows.Soft;
+            }
         }
 
         /// <summary>

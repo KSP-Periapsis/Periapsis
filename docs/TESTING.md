@@ -74,6 +74,16 @@ Read `restingOnPad`, not `spawnedOnPad` — the latter is true for runway launch
 `BootArguments` reads the *process* command line, so **in the Editor it does nothing** — it sees the
 Editor's own arguments. Inside the Editor, call `Launch` instead.
 
+**Shadow benchmark (plan 189).** Add `-shadow-benchmark <seconds>` to a `-craft` launch, optionally with
+`-shadow-benchmark-rounds <n>` (default 3) and `-shadow-benchmark-view map`. Example:
+`Periapsis.exe -craft "Aeris 4A" -site pad -shadow-benchmark 6 -screen-fullscreen 0 -logFile bench.log`.
+It turns vsync and the frame cap off and settles for 15 s. Then it cycles Off, Low, Medium and High, interleaved, for n rounds. Each level is applied
+through `GraphicsSettingsApplier.ApplyShadows`, left 2 s, then sampled for the given seconds of unscaled frame time.
+Per round and level it logs `[Periapsis.ShadowBench] level=<name> round=<r> frames=<n> mean_ms=<x> median_ms=<m>
+p95_ms=<y>`. At the end it logs one `SUMMARY level=<name> ... median_of_round_medians_ms=<v>` per level, then the
+player quits. Player only. Run nothing else meanwhile (a test suite in parallel doubled frame times). Build the
+player with `BuildPipeline.BuildPlayer` to the gitignored `unity/Build/Win/`.
+
 ---
 
 ## 3. Running code in the Editor over MCP

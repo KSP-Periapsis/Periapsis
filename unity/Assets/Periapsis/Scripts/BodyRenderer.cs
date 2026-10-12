@@ -485,17 +485,16 @@ namespace Periapsis.UnityIntegration
                 // meshes self-shadow as crawling cascade acne on 7 km facets. Craft, facilities,
                 // terrain chunks and the pad ground do (plan 113). Lighting stays Lambert in BodyLOD.
                 var graphics = GraphicsSettingsApplier.LoadOrDefaults();
-                bool shadowsOn = graphics == null || graphics.Shadows;
+                // Registered first so ApplyShadows sets the light's type for the chosen level, now and on
+                // every later change of the setting.
+                GraphicsSettingsApplier.SunLight = _sunLight;
                 // The start menu applies this on launch, but a scene entered directly (Editor play)
                 // never passes through it; QualitySettings would keep the level's own 150 m distance.
                 GraphicsSettingsApplier.ApplyShadows(graphics);
-                _sunLight.shadows = shadowsOn ? LightShadows.Soft : LightShadows.None;
-                if (shadowsOn)
-                {
-                    _sunLight.shadowStrength = sunShadowStrength;
-                    _sunLight.shadowBias = sunShadowBias;
-                    _sunLight.shadowNormalBias = sunShadowNormalBias;
-                }
+                // Set whatever the level, so a later switch from Off to a shadowing level has them.
+                _sunLight.shadowStrength = sunShadowStrength;
+                _sunLight.shadowBias = sunShadowBias;
+                _sunLight.shadowNormalBias = sunShadowNormalBias;
             }
             _camera = GetComponent<SolarSystemCamera>();
         }

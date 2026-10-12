@@ -52,7 +52,10 @@ namespace Periapsis.UnityIntegration
             Debug.Log($"[Periapsis.Boot] {CraftArgument} '{craft}' {SiteArgument} '{site}'");
 
             if (PeriapsisHarness.Launch(craft, site))
+            {
+                ShadowBenchmark.TryStartFromCommandLine();
                 return true;
+            }
 
             // The harness has already logged why. Fall through to the normal boot flow rather than
             // leaving the player staring at a scene that never loads.
@@ -61,7 +64,10 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>The value following <paramref name="name"/>, or null when absent or last.</summary>
-        private static string ReadValue(string name)
+        private static string ReadValue(string name) => ReadArgument(name);
+
+        /// <summary>The value following <paramref name="name"/> on the process command line, or null.</summary>
+        public static string ReadArgument(string name)
         {
             var args = System.Environment.GetCommandLineArgs();
             for (var i = 0; i < args.Length - 1; i++)
