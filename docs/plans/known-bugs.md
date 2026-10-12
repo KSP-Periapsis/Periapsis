@@ -69,30 +69,6 @@ Reading: the turn is the expected aerodynamics of this stack, and a shieldless p
 070's "the pod survives" expectation is the questionable part. Kept open only to check against a reference flight of
 the same stack.
 
-### RCS nozzle geometry approximations — [verified in code, plan 144; narrowed by 145, 148, 151]
-
-- *Plan 152:* the `Super-Heavy Lander`'s ~0.13 rad/s turn during a 5 s lateral translate (assist off) is the real
-  coupled torque of its port layout about the CoM (`TranslationForce` sums r × F; nothing balances it, as with
-  unbalanced RCS in the reference game). With stability assist on, the same translate keeps the nose within 1.25 deg.
-  Not a defect; a torque-balancing translation law would be a feature.
-- *Plan 148:* push axis is local -Y of each nozzle node (31/31 decidable nozzles on 6 parts push away from their
-  side). One part is still undecided [H]: `vernierEngine` (single nozzle along its own axis, test ill-posed). *Plan 151:* nozzle arms now drop the model root's own position like the drawn model; with that, `linearRcs` fits -Y
-  too, the vernier's arm is 0.23 m (was 2.58) and its axis is still undecided. Table in plan 148 "Found on the way".
-  *Plan 157:* `mk1-3pod` is settled for -Y. Its 8 nozzles sit in corner pairs whose members are perpendicular (at
-  (+0.9, +0.75) and (+0.75, +0.9): pushes −Y and −X), so each corner pushes inward on both axes and exhausts outward;
-  the pair-centroid test was ill-posed for perpendicular pairs. Live, pod alone in orbit: translate up/right →
-  +0.276 m/s in the commanded direction in 3 s (0.058 rad/s coupled turn: the ring sits 0.18 m behind the CoM);
-  forward → 0.0007 m/s — every nozzle lies in the ring plane, so the model gives this pod no fore/aft RCS.
-- The force sign (along the nozzle model's forward axis) is self-consistent with the stock ring layouts but not
-  checked against a reference.
-
-### Lift stall angle — [observation, 049]
-
-The user reports lift peaking and falling off between 15° and 20° in the reference game. The shipped
-`Default` lift curve peaks at sin α = 0.5 (30°, Cl 0.90), and the sampler evaluates it directly. If
-the stall is earlier in the game, some step between AoA and the curve differs from this reading.
-Needs a measurement, not a curve edit.
-
 ### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
 
 User reference from the original: Mk1 pod + one Mk16 lands at **5.2 m/s**. Before plan 054 we
@@ -115,32 +91,12 @@ original 5.2 m/s.
 6.72 m/s at 100 m. The flight-vs-test gap above is gone (6.70 against 6.52, the rest is density and pod/chute
 occlusion). What remains is the gap to 5.2 m/s.
 
-**Residual:** a drag gap of ~1.57x (6.52² / 5.2²). Ranked candidates:
-1. **Face/axis mapping (`docs/09` Q5a) — lead.** Sampled exactly as flight samples it (body-frame
-   parts, identity orientation), the pod + deployed Mk16 at terminal speed gives **8,771 N along the
-   stack axis and 11,874 N / 11,868 N sideways**. A canopy should present its largest area to axial
-   flow, so this is backwards. If the axial reading took the sideways value, drag would rise ~1.35x
-   and the descent would land near 5.6 m/s. Not patched: it touches every part's drag, including
-   the 048 ascent reference.
-   *Plan 117 (2026-10-10): the axis half of this lead is refuted by the cube itself.* `PartDatabase.cfg`,
-   `parachuteSingle` `DEPLOYED`:
-   - Face pairs (area m², coefficient, depth): 72.79/7.57/4.94 ×2, then 52.78/8.568/4.172 and 52.78/6.533/14.99,
-     then 73.5/7.51/4.55 ×2. Box size (8.26, 17.83, 8.21).
-   - The middle pair fills 52.78 / (8.26 × 8.21) = **0.78** of its face of the box, which is a disk (π/4 = 0.785):
-     that is the canopy seen along its axis. So the middle pair is Y, the stack axis, and the X, X, Y, Y, Z, Z
-     order holds.
-   - The outer pairs fill 0.49–0.50 of 17.83 × 8.2 m: the canopy plus its lines, seen side-on.
-   - So the cube **itself** gives more area × coefficient sideways (72.79 × 7.57 = 551) than along the axis
-     (52.78 × 8.568 = 452, or × 6.533 = 345). The sideways > axial reading above follows the data; it is not a
-     mapping error.
+**Residual:** a drag gap of ~1.57x (6.52² / 5.2²). Open until a landing reading from the shipped game (reference request item 3a: `mk1pod` + one `parachuteSingle`, steady
+descent near sea level). Candidates left:
 
-   What remains of the lead is `docs/09` Q5a, the sign within the Y pair. The two Y faces differ in coefficient
-   (8.568 at depth 4.17 against 6.533 at depth 14.99), so which one meets the rising flow under a falling pod is a
-   factor of 1.31 in canopy drag: about 6.52 → 5.7 m/s if the 8.568 face is the right one. That stays an observation
-   question (Q5a's own test).
-2. Low-Mach `DRAG_MULTIPLIER` 0.5.
-3. Leeward face handling.
-4. The altitude of the reference reading.
+1. Low-Mach `DRAG_MULTIPLIER` 0.5.
+2. Leeward face handling.
+3. The altitude of the reference reading.
 
 **Every cube with a face Cd > 1** (26 of 787). Drag area in m², max / min over the six axis flows,
 Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054:
