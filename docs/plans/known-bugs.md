@@ -73,46 +73,25 @@ Pod + FL-T400 + LV-T30 (+ 2 legs, 2 panels, the harness test craft), engine firs
 to hold an inertial attitude while the reference's follows the flow (or its aero restores it). Peak deceleration
 0.2 g against the reference's 0.03 g; our craft carries legs and panels the reference's does not.
 
-### Chute landing speed too high — [open; plan 054 narrowed it from ~20 to 6.52 m/s]
+### `parachuteSingle` landing speed too high — [open; narrowed by plan 201 to this one chute]
 
-User reference from the original: Mk1 pod + one Mk16 lands at **5.2 m/s**. Before plan 054 we
-landed at ~20 m/s. Plan 054 made `DRAG_CD` extrapolate past its last key (tangent 1, so identity for
-Cd > 1) instead of clamping; below the first key it still clamps. `DescentRateTests` now measures
-**6.52 m/s at sea level, 25.3 % above the reference** (pinned within 1 %). The plan closes this item
-only within 10 %, so it stays open.
+Mk1 pod + one `parachuteSingle` (940 kg) lands at **6.70 m/s** in flight (`ChuteDescentReport`, plan 107). References:
+**5.58 m/s** at ρ 1.085 (`OBS-2026-10-12-single-chute-descent-reconstruction`, `[P]`, reconstruction; 5.26 m/s scaled
+to 1.22) and a recalled 5.2 m/s from the shipped game. The craft needs drag/q ≈ 546 m²; ours flies 317 m² in flight and
+the lone `DEPLOYED` cube with the flow along Y gives 336 m², which the reconstruction's own lone evaluation matches.
 
-**In flight (user, 2026-09-27):** pod + one Mk16 lands at **7.2 m/s surface speed**, against 6.52 m/s
-in `DescentRateTests` and 5.2 m/s in the original. Readings at KSC, ~100 m above ground/sea level, in
-a stable descent with no swinging, so attitude and altitude are ruled out. The flight atmosphere
-gives 1.2129 kg/m³ at 100 m (1.2250 at 0 m), only 1 % below the test's fixed value, worth ~0.5 %
-in speed, so density is ruled out too. The test-to-flight gap (a further ~1.22x drag) is therefore in
-the flight drag path itself. Lead: the test passes **empty occlusion maps**, while flight occludes
-the stacked pod and chute against each other. Also check that the chute's cube is fully `DEPLOYED`
-(not mid-blend) at the reading. Rebuild the instrument on the real flight step, then chase the
-original 5.2 m/s.
+What it is not (plan 201): the drag pipeline at descent speeds. At ρ·v ≈ 6–7 and Mach ≈ 0.02 `DRAG_PSEUDOREYNOLDS` is
+exactly 1 (flat from 1 to 100), `DRAG_MULTIPLIER` is 0.5 (flat to Mach 0.85), `DRAG_TIP`/`DRAG_TAIL` are 1, `DRAG_CD_POWER`
+is 1.0002: nothing low-speed-specific. And the **large chute is right**: Kerbal X capsule (Mk1-3 pod + `parachuteLarge`,
+heat shield dropped) lands at **4.86 m/s** live against the shipped game's 4.8 (`OBS-2026-10-12-main-chute-opening`).
+The shortfall is not shared by every chute.
 
-*Plan 107 (2026-10-10):* re-measured in flight with `PeriapsisHarness.ChuteDescentReport`: **6.70 m/s at 10 m**,
-6.72 m/s at 100 m. The flight-vs-test gap above is gone (6.70 against 6.52, the rest is density and pod/chute
-occlusion). What remains is the gap to 5.2 m/s.
-
-*Plan 200 (2026-10-12), two reference flights:*
-- `parachuteSingle` + Mk1 pod (`OBS-2026-10-12-single-chute-descent-reconstruction`, `[P]`): steady **5.58 m/s** at
-  ρ 1.085 (5.26 m/s at 1.22). Ours, same two parts (940 kg): **6.70 m/s**, chute drag/q ≈ 317 m² in flight. The
-  reference's lone deployed cube gives 336 m² (flow along Y), but its craft needs ≈ 546 m² to fall at 5.58 m/s:
-  **a 1.6× in-flight term the lone evaluation does not show.**
-- `parachuteLarge` + Mk1-3 pod, **shipped game** (`OBS-2026-10-12-main-chute-opening`): lands at **4.8 m/s**; ours ~6.
-- Refuted: "the canopy flies its cube's X face" (plan 200). It matches the single chute's 546 m² (X faces 72.79 × 7.57 =
-  551), but on `parachuteLarge`, `parachuteRadial` and `parachuteDrogue` the Y faces carry the most drag, and the turn
-  cut `parachuteLarge` to ~27 % (debris-booster test failed). A shortfall of the same size on chutes of different
-  shapes points at a term every chute shares in flight (low-speed `DRAG_PSEUDOREYNOLDS` / `DRAG_MULTIPLIER`, or
-  a per-chute multiplier), not the face order.
-
-**Residual:** a drag gap of ~1.57x (6.52² / 5.2²). Open until a landing reading from the shipped game (reference request item 3a: `mk1pod` + one `parachuteSingle`, steady
-descent near sea level). Candidates left:
-
-1. Low-Mach `DRAG_MULTIPLIER` 0.5.
-2. Leeward face handling.
-3. The altitude of the reference reading.
+What is particular to `parachuteSingle`: its `DEPLOYED` cube is the only stock canopy whose side faces (X 72.79 m²,
+Z 73.50 m², Cd ≈ 7.5) are larger than its axial faces (Y 52.78 m², Cd 8.568 / 6.533). `parachuteLarge` (Y 115),
+`parachuteRadial` (Y 32.2) and `parachuteDrogue` (Y 12.2) all have Y largest. Plan 200 turned every canopy 90° and broke
+`parachuteLarge`; turning only this cube (flow along X) gives drag/q 456 m², ≈ 5.75 m/s at sea level, still ~9 % fast,
+so it is not a fit either. **Needed:** a shipped-game landing reading for `mk1pod.v2` + `parachuteSingle` (reference
+request item 3a) before any rule is chosen; the only shipped chute reading we have agrees with us.
 
 **Every cube with a face Cd > 1** (26 of 787). Drag area in m², max / min over the six axis flows,
 Mach 0.02, sea level, identity part pose. Before is the clamp, after is plan 054:
