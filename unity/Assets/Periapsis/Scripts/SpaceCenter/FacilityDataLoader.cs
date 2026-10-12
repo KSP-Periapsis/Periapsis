@@ -86,7 +86,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Pre-built structure templates (LoadingScene's Facilities phase), keyed by the tier
         /// prefab's pathId (fileId is always 0 for these — the same guard ExtractTierPrefab uses).
-        /// A template is taken once by the hub attach; a node whose prefab was not prewarmed
+        /// Templates are never consumed: each site build instantiates copies (plan 183). A node whose prefab was not prewarmed
         /// falls back to <see cref="ExtractTierPrefab"/> unchanged, so a non-default facilityTier
         /// or a direct jump into flight keeps today's progressive build.
         /// </summary>
@@ -180,6 +180,9 @@ namespace Periapsis.UnityIntegration
             return _structureTemplates.ContainsKey(prefabPathId);
         }
 
+        /// <summary>Number of pre-built structure templates currently in the store (plan 183 diagnostics).</summary>
+        public static int StructureTemplateCount => _structureTemplates.Count;
+
         /// <summary>Store a pre-built inert structure template (called by the LoadingScene's Facilities phase).</summary>
         public static void StoreStructureTemplate(long prefabPathId, StructureTemplate template)
         {
@@ -188,15 +191,36 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Take (and remove) the pre-built template for the given prefab pathId — consumed once by
-        /// the hub attach, which reparents it under the site root. Returns null when the prefab was
-        /// not prewarmed; the caller then falls back to <see cref="ExtractTierPrefab"/>.
+        /// Instantiate a copy of the pre-built template for the given prefab pathId (plan 183). The
+        /// stored original stays in the store, inactive, under the DontDestroyOnLoad holder, and is
+        /// never parented into a scene, so every site build (each launch and hub return) can use it.
+        /// The returned template carries the same metadata; its <see cref="StructureTemplate.Root"/> is
+        /// a fresh, INACTIVE, unparented scene-root clone that the caller parents and activates
+        /// (inactive so no Awake runs before placement). Returns null when the prefab was not
+        /// prewarmed or its original was destroyed; the caller then falls back to
+        /// <see cref="ExtractTierPrefab"/>.
         /// </summary>
-        public static StructureTemplate TakeStructureTemplate(long prefabPathId)
+        public static StructureTemplate InstantiateStructureTemplate(long prefabPathId)
         {
             if (!_structureTemplates.TryGetValue(prefabPathId, out var template)) return null;
-            _structureTemplates.Remove(prefabPathId);
-            return template;
+            if (template.Root == null) return null;
+
+            // Instantiate with no parent: the clone lands in the active scene's root and keeps the
+            // original's inactive state (activeSelf is copied), so nothing runs until the caller
+            // activates it.
+            var clone = UnityEngine.Object.Instantiate(template.Root);
+            clone.SetActive(false);
+            return new StructureTemplate
+            {
+                Root = clone,
+                Tint = template.Tint,
+                PieceName = template.PieceName,
+                HasOwnPlacement = template.HasOwnPlacement,
+                PlacementPosition = template.PlacementPosition,
+                PlacementRotation = template.PlacementRotation,
+                PlacementScale = template.PlacementScale,
+                RootNode = template.RootNode,
+            };
         }
 
         /// <summary>

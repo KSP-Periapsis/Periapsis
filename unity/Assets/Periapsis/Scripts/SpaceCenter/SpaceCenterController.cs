@@ -335,6 +335,28 @@ namespace Periapsis.UnityIntegration
         [Range(1, 3)]
         private int facilityTier = 3;
 
+        /// <summary>Result of one <see cref="BuildStructuresCoroutine"/> run (plan 183): how many roster nodes came from a prewarmed template (warm) versus the cold extract path, and the wall-clock cost.</summary>
+        public readonly struct SiteBuildResult
+        {
+            public readonly int WarmNodes;
+            public readonly int ColdNodes;
+            public readonly double Milliseconds;
+            public readonly int Frames;
+            public readonly int ObjectsBuilt;
+
+            public SiteBuildResult(int warmNodes, int coldNodes, double milliseconds, int frames, int objectsBuilt)
+            {
+                WarmNodes = warmNodes;
+                ColdNodes = coldNodes;
+                Milliseconds = milliseconds;
+                Frames = frames;
+                ObjectsBuilt = objectsBuilt;
+            }
+        }
+
+        /// <summary>The last finished site build this session, or null if none has finished yet. Survives scene loads.</summary>
+        public static SiteBuildResult? LastSiteBuild { get; private set; }
+
         /// <summary>Per-frame time budget for progressive structure building (docs/plans/036d block 9/10).</summary>
         private const float StructureBuildMillisecondsPerFrame = 8f;
 
@@ -349,6 +371,10 @@ namespace Periapsis.UnityIntegration
         private IEnumerator BuildStructuresCoroutine(Periapsis.Sim.Bodies.BodyRecord body, double radiusMetres)
         {
             Debug.Log("[Periapsis] SC: BuildStructures starting (progressive).");
+            var buildClock = System.Diagnostics.Stopwatch.StartNew();
+            var startFrame = Time.frameCount;
+            var warmNodes = 0;
+            var coldNodes = 0;
 
             if (!FacilityDataLoader.IsLoaded)
             {
@@ -364,7 +390,7 @@ namespace Periapsis.UnityIntegration
 
             // Build the surface the player is actually landing ON first, and — unlike everything
             // else below — WITHOUT the per-frame time budget: on a cold entry (no prewarm; see
-            // FacilityDataLoader._structureTemplates' own remarks on being consumed once) a launch
+            // FacilityDataLoader._structureTemplates' remarks on templates) a launch
             // straight from the VAB/SPH used to build all 19 roster nodes at 8 ms/frame in
             // catalogue order, so the runway itself could take several seconds to appear — the
             // player's own vessel sat there with no supporting geometry the whole time. One node,
@@ -383,8 +409,13 @@ namespace Periapsis.UnityIntegration
 
             if (priorityNode != null)
             {
-                if (!TryBuildFromTemplate(priorityNode, ref built, ref connectorsBuilt, ref occlusionNodeCount))
+                if (TryBuildFromTemplate(priorityNode, ref built, ref connectorsBuilt, ref occlusionNodeCount))
                 {
+                    warmNodes++;
+                }
+                else
+                {
+                    coldNodes++;
                     // Same split as the main loop below, for the same reason: `yield return`
                     // cannot sit inside a try/catch, so only the synchronous halves are guarded.
                     PendingFacility priorityPending = null;
@@ -453,7 +484,11 @@ namespace Periapsis.UnityIntegration
                 // On a miss (no prewarm — e.g. F5 straight into flight — or a tier other than the
                 // default), fall through to the unchanged progressive extract+build below.
                 if (TryBuildFromTemplate(node, ref built, ref connectorsBuilt, ref occlusionNodeCount))
+                {
+                    warmNodes++;
                     continue;
+                }
+                coldNodes++;
 
                 // Split so no `yield return` sits inside a try: the preheat iterator guards its
                 // own synchronous sections, and only the synchronous build is caught here.
@@ -488,9 +523,13 @@ namespace Periapsis.UnityIntegration
             if (_host != null && _host.Session != null)
                 _host.Session.FacilityCollisionReady = true;
 
+            buildClock.Stop();
+            LastSiteBuild = new SiteBuildResult(warmNodes, coldNodes, buildClock.Elapsed.TotalMilliseconds,
+                Time.frameCount - startFrame, built);
             Debug.Log($"[Periapsis] SC: BuildStructures done — {built} objects built ({connectorsBuilt} paved "
                       + $"connector pieces among them) across {catalogue.Nodes.Count} roster nodes. "
-                      + $"{occlusionNodeCount} occlusion nodes found, showOcclusionGeometry={showOcclusionGeometry}.");
+                      + $"{occlusionNodeCount} occlusion nodes found, showOcclusionGeometry={showOcclusionGeometry}. "
+                      + $"warm {warmNodes}, cold {coldNodes}, {buildClock.Elapsed.TotalMilliseconds:F0} ms, {Time.frameCount - startFrame} frames.");
         }
 
         /// <summary>
@@ -751,9 +790,10 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Fast path for a prewarmed roster node: reparent and configure the inert template(s)
         /// built during the LoadingScene's Facilities phase instead of extracting them from
-        /// sharedassets9 here. Returns true when every unit of the node had a prewarmed template
-        /// (the facility's chosen tier prefab, or every connector piece). On a miss nothing is
-        /// consumed and the caller falls back to the unchanged progressive
+        /// sharedassets9 here. Each template is instantiated (the stored original is never
+        /// attached), so the build repeats on every scene load. Returns true when every unit of
+        /// the node had a prewarmed template (the facility's chosen tier prefab, or every
+        /// connector piece). On a miss nothing is instantiated and the caller falls back to the unchanged progressive
         /// <see cref="PrepareFacility"/> + <see cref="BuildFacilityNode"/> path. Produces the same
         /// scene result as BuildFacilityNode: same GO names, transforms, tints, marker wiring and
         /// occlusion handling — so a mixed warm/cold site is indistinguishable.
@@ -766,13 +806,13 @@ namespace Periapsis.UnityIntegration
                 if (node.ConnectorRefs == null) return false;
 
                 // Peek every piece first so a partial miss falls back whole-node without having
-                // consumed any template.
+                // instantiated any template.
                 foreach (var pieceRef in node.ConnectorRefs)
                     if (!FacilityDataLoader.HasStructureTemplate(pieceRef.PathId)) return false;
 
                 foreach (var pieceRef in node.ConnectorRefs)
                 {
-                    var templ = FacilityDataLoader.TakeStructureTemplate(pieceRef.PathId);
+                    var templ = FacilityDataLoader.InstantiateStructureTemplate(pieceRef.PathId);
                     if (templ == null) continue;
                     AttachConnectorPiece(node.Name, templ, ref built, ref connectorsBuilt);
                 }
@@ -782,7 +822,7 @@ namespace Periapsis.UnityIntegration
             var tierRef = ChosenTierRef(node);
             if (!FacilityDataLoader.HasStructureTemplate(tierRef.PathId)) return false;
 
-            var facility = FacilityDataLoader.TakeStructureTemplate(tierRef.PathId);
+            var facility = FacilityDataLoader.InstantiateStructureTemplate(tierRef.PathId);
             if (facility == null) return false;
             AttachFacilityTemplate(node, facility, ref built, ref occlusionNodeCount);
             return true;

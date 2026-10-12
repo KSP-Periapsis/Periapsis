@@ -232,17 +232,6 @@ reverse-engineered** — it is known to be short.
 | `unity/…/FolderPicker.cs:84` | Install-path browse silently fails on non-Windows platforms. |
 | `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
 
-### Space-centre buildings appear slowly — [reported 2026-09-26], suspected cache miss
-
-In the 051 Editor test the hub's buildings streamed in slowly again. The facility prewarm (037) should
-have them as templates. Check first:
-- whether the hub ran with `facilityTier` = 3 (the only prewarmed tier);
-- whether the session skipped the LoadingScene;
-- whether `TakeStructureTemplate` misses (entry above, "Facility prewarm covers only the default tier").
-
-051 also removed the per-node facility log, so look at the prewarm phase's own warnings rather than
-expecting that log.
-
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
@@ -256,20 +245,12 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
-### Facility prewarm covers only the default tier; templates are single-use — [verified]
+### Facility prewarm covers only the default tier — [verified]
 
-Plan 037's fold-in prewarms **tier-3** facilities plus all connector pieces during the LoadingScene
-(`LoadingSceneManager.RunFacilityPrewarmPhase` → `FacilityDataLoader._structureTemplates` →
-`SpaceCenterController.TryBuildFromTemplate`). Consequences:
-
-- A hub entered with `facilityTier` ≠ 3, or a session that never ran the LoadingScene (e.g. an
-  in-Editor direct launch into a scene), builds the site through the unchanged progressive cold
-  path — those entries still parse sharedassets9 on demand. Bounded, and the intended fallback —
-  but it is also the path every development session that skips the loader will exercise.
-- `TakeStructureTemplate` consumes a template when the hub attaches it and the site builds once per
-  session, so templates are single-use by design. A template whose node fell back to cold is never
-  consumed and stays (GameObject trees included) in the static store for the session; there is no
-  release hook if the hub is never entered. Minor memory, no functional effect.
+Plan 037's prewarm (`LoadingSceneManager.RunFacilityPrewarmPhase`) builds templates for **tier-3** facilities and
+every connector piece only. A hub entered with `facilityTier` other than 3, or a session that never ran the
+LoadingScene (an in-Editor direct launch into a scene), builds those nodes through the cold path, which parses
+`sharedassets9` on demand. Measure with `PeriapsisHarness.DescribeSiteBuild()` (warm/cold counts).
 
 ---
 

@@ -1289,6 +1289,21 @@ namespace Periapsis.UnityIntegration
             return host != null && host.Session != null ? host.Session.DescribeSiteSurfaces() : "no session";
         }
 
+        /// <summary>
+        /// Plan 183: the last space-centre site build (warm = built from a prewarmed template, cold =
+        /// extracted on demand), its wall-clock ms and frame count, and how many templates the store
+        /// holds now.
+        /// </summary>
+        public static string DescribeSiteBuild()
+        {
+            var templates = FacilityDataLoader.StructureTemplateCount;
+            var b = SpaceCenterController.LastSiteBuild;
+            if (b == null) return $"no site build finished this session; templates stored {templates}";
+            var r = b.Value;
+            return $"site build: warm {r.WarmNodes}, cold {r.ColdNodes}, {r.Milliseconds:F0} ms, {r.Frames} frames, "
+                   + $"{r.ObjectsBuilt} objects; templates stored {templates}";
+        }
+
         public static string DriveRunwayReport() =>
             _runwayDrive != null ? _runwayDrive.Report() : "no runway drive this session";
 

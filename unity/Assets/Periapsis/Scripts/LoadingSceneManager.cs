@@ -681,7 +681,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Pre-build every structure unit the hub site will attach at Space Center entry — the
         /// tier-3 facilities and all connector pieces — as INERT (inactive) GameObject templates
-        /// under a DontDestroyOnLoad holder. Hub entry then reparents these via
+        /// under a DontDestroyOnLoad holder. Hub entry then attaches instantiated copies of these via
         /// SpaceCenterController.TryBuildFromTemplate instead of extracting them from
         /// sharedassets9.assets progressively. This is the prewarm half of 036d's progressive-build
         /// design ("if the hub is entered without a prewarm … the site builds progressively"), and
