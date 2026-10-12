@@ -75,7 +75,8 @@ Read `restingOnPad`, not `spawnedOnPad` — the latter is true for runway launch
 
 ### Built players
 
-`Periapsis.exe -craft <path> [-site pad|runway]` skips the menu and the assembly building.
+`<player> -craft <path> [-site pad|runway]` skips the menu and the assembly building. `<player>` is
+`Periapsis.exe` (Windows), `Periapsis.app/Contents/MacOS/Periapsis` (macOS) or `./Periapsis.x86_64` (Linux).
 `BootArguments` reads the *process* command line, so **in the Editor it does nothing** — it sees the
 Editor's own arguments. Inside the Editor, call `Launch` instead.
 
@@ -135,7 +136,8 @@ domain reload — see §4.
 After changing `sim/` or `data/`:
 
 ```powershell
-powershell -File unity/sync-plugins.ps1
+powershell -File unity/sync-plugins.ps1     # Windows
+./unity/sync-plugins.sh                     # macOS / Linux (or Git Bash)
 ```
 
 then reimport `Assets/Periapsis/Plugins` in the Editor. **Skipping the sync is the classic mistake**

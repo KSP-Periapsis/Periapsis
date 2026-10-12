@@ -7,7 +7,9 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Command-line entry into a specific flight (plan 043):
-    /// <code>Periapsis.exe -craft &lt;path&gt; [-site pad|runway]</code>
+    /// <code>&lt;player&gt; -craft &lt;path&gt; [-site pad|runway]</code>
+    /// where the player executable is <c>Periapsis.exe</c> (Windows), <c>Periapsis.app/Contents/MacOS/Periapsis</c>
+    /// (macOS) or <c>./Periapsis.x86_64</c> (Linux).
     /// Skips the start menu and the assembly building and goes straight to the craft, standing on
     /// the pad or lying on the runway. <c>-site</c> defaults to <c>pad</c>.
     ///

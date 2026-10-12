@@ -63,7 +63,7 @@ first for layout, build, and test commands; this file is rules and workflow, not
   sibling of this repo, no `../` paths at all. If a plan, task doc or older note points outside the repo,
   do the work in `docs/` and say in the report that the plan pointed elsewhere; keeping any other copy in
   step is not this repo's job. The only exceptions are the game's own save folder that the running game
-  writes to (`AppData/Local/Periapsis/Saves/<game>/`) and the reference install path the game is
+  writes to (`Saves/<game>/` under the per-OS saves root in `README.md`, `%LOCALAPPDATA%\Periapsis` on Windows) and the reference install path the game is
   configured with, used through the game and the harness: name which game's saves a harness run
   overwrote.
 - `docs/00-project-plan.md` — the standing plan. **Update it when you finish something** — check the

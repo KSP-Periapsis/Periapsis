@@ -138,15 +138,16 @@ namespace Periapsis.UnityIntegration
 
         public string GetCacheRootPath()
         {
-#if UNITY_STANDALONE_WIN
+            // Plan 198: the Editor runs on its host OS whatever the build target is, so its own define decides first.
+#if UNITY_EDITOR_WIN || (!UNITY_EDITOR && UNITY_STANDALONE_WIN)
             var baseDir = System.Environment.GetFolderPath(
                 System.Environment.SpecialFolder.LocalApplicationData);
             return System.IO.Path.Combine(baseDir, ProductName, "Cache");
-#elif UNITY_STANDALONE_OSX
+#elif UNITY_EDITOR_OSX || (!UNITY_EDITOR && UNITY_STANDALONE_OSX)
             var baseDir = System.IO.Path.Combine(System.Environment.GetFolderPath(
                 System.Environment.SpecialFolder.Personal), "Library", "Caches");
             return System.IO.Path.Combine(baseDir, ProductName);
-#elif UNITY_STANDALONE_LINUX
+#elif UNITY_EDITOR_LINUX || (!UNITY_EDITOR && UNITY_STANDALONE_LINUX)
             var xdgCacheHome = System.Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
             var baseDir = string.IsNullOrEmpty(xdgCacheHome)
                 ? System.IO.Path.Combine(System.Environment.GetFolderPath(
@@ -154,10 +155,15 @@ namespace Periapsis.UnityIntegration
                 : xdgCacheHome;
             return System.IO.Path.Combine(baseDir, ProductName);
 #else
-            // Fallback for other platforms: use LocalApplicationData as a reasonable default
-            var baseDir = System.Environment.GetFolderPath(
-                System.Environment.SpecialFolder.LocalApplicationData);
-            return System.IO.Path.Combine(baseDir, ProductName, "Cache");
+            // Only reached on a platform with no UNITY_STANDALONE_* define (e.g. a mobile or console build).
+            // Follow the Linux rule (XDG_CACHE_HOME, else ~/.cache), the same table as the README's cache rows,
+            // so the cache lands where a user of an XDG-style system expects it and apart from the saves.
+            var xdgCacheHome = System.Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+            var baseDir = string.IsNullOrEmpty(xdgCacheHome)
+                ? System.IO.Path.Combine(System.Environment.GetFolderPath(
+                    System.Environment.SpecialFolder.Personal), ".cache")
+                : xdgCacheHome;
+            return System.IO.Path.Combine(baseDir, ProductName);
 #endif
         }
     }

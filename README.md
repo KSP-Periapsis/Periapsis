@@ -40,8 +40,8 @@ yet.
 precompiled `netstandard2.1` assemblies.
 
 ```bash
-powershell -File unity/sync-plugins.ps1     # Windows
-./unity/sync-plugins.sh                     # Linux / macOS
+powershell -File unity/sync-plugins.ps1     # Windows (PowerShell)
+./unity/sync-plugins.sh                     # Linux / macOS (also works in Git Bash on Windows)
 ```
 
 Re-run this after any change under `sim/` or `data/`, or the Editor will keep compiling against a stale
@@ -92,6 +92,16 @@ repository:
 
 Everything in there is derived and safe to delete — a `README.txt` in the folder says so too. Deleting
 it costs one slow start. Expect it to reach a couple of gigabytes once fully warm.
+
+Saves and the flight log are user data, not cache; do not delete them:
+
+| Platform | Saves (`GameSaveService.SavesRoot`) | Flight log (`flight-log.csv`, Unity `persistentDataPath`) |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\Periapsis\Saves` | `%USERPROFILE%\AppData\LocalLow\<company>\<product>` |
+| macOS | `~/Library/Application Support/Periapsis/Saves` | `~/Library/Application Support/<company>/<product>` |
+| Linux | `$XDG_DATA_HOME/Periapsis/Saves`, else `~/.local/share/Periapsis/Saves` | `~/.config/unity3d/<company>/<product>` |
+
+`<company>/<product>` are the Unity project's company and product names (`unity/ProjectSettings/ProjectSettings.asset`).
 
 ## Headless tools
 

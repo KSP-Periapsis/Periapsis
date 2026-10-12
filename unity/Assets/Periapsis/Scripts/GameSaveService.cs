@@ -10,7 +10,7 @@ namespace Periapsis.UnityIntegration
 {
     /// <summary>
     /// Thin Unity-side wrapper over <see cref="GameFolder"/>. Provides the saves root path
-    /// (Unity's <c>%LOCALAPPDATA%/Periapsis/Saves/</c>) and a convenience method for saving
+    /// (per OS, see <see cref="SavesRoot"/>) and a convenience method for saving
     /// the current flight state to a named save point within a game.
     /// <para>
     /// Callers that need to enumerate games, list save points, or manage craft files should
@@ -19,21 +19,37 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public static class GameSaveService
     {
-        private const string SavesDirectoryName = "Saves";
-
         /// <summary>
-        /// Root directory for saves:
-        /// <c>%LOCALAPPDATA%/Periapsis/Saves/</c> (e.g. <c>C:\Users\...\AppData\Local\Periapsis\Saves\</c>).
-        /// Matches the cache root convention from <c>UnityCachePathProvider</c> — same product
-        /// folder, no company segment. Created on demand by save operations.
+        /// Root directory for saves, by OS (ADR-015; the rules live in <see cref="SavesLocation"/>):
+        /// Windows <c>%LOCALAPPDATA%\Periapsis\Saves</c>; macOS <c>~/Library/Application Support/Periapsis/Saves</c>;
+        /// Linux <c>$XDG_DATA_HOME/Periapsis/Saves</c>, else <c>~/.local/share/Periapsis/Saves</c>.
+        /// Same product folder as <c>UnityCachePathProvider</c>, no company segment. Created on demand by save operations.
         /// </summary>
         public static string SavesRoot
         {
             get
             {
-                var baseDir = Environment.GetFolderPath(
-                    Environment.SpecialFolder.LocalApplicationData);
-                return Path.Combine(baseDir, "Periapsis", SavesDirectoryName);
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+                var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+                // The Editor runs on its host OS whatever the build target is, so its own define comes first.
+#if UNITY_EDITOR_WIN
+                const SavesPlatform platform = SavesPlatform.Windows;
+#elif UNITY_EDITOR_OSX
+                const SavesPlatform platform = SavesPlatform.MacOS;
+#elif UNITY_EDITOR_LINUX
+                const SavesPlatform platform = SavesPlatform.Linux;
+#elif UNITY_STANDALONE_WIN
+                const SavesPlatform platform = SavesPlatform.Windows;
+#elif UNITY_STANDALONE_OSX
+                const SavesPlatform platform = SavesPlatform.MacOS;
+#elif UNITY_STANDALONE_LINUX
+                const SavesPlatform platform = SavesPlatform.Linux;
+#else
+                // Unknown platform: follow the Linux convention (XDG), the most portable of the three.
+                const SavesPlatform platform = SavesPlatform.Linux;
+#endif
+                return SavesLocation.Resolve(platform, home, localAppData, xdgDataHome);
             }
         }
 
