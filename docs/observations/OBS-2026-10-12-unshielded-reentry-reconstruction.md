@@ -67,3 +67,36 @@ about +10° at exit, a swing of about 20° of the retrograde direction, yet the 
 and the hand-set 11.4° was pulled to 0.6° within 5 s. Plain stability assist holds a fixed attitude and would have
 drifted by roughly the same 20°; this is **retrograde hold** (SAS steering onto the marker). So "holds engine-first"
 above is SAS doing the steering, not the stack being stable by itself — the SAS-off run (round 3 item 2b) answers that.
+
+## 5. Run 2: same start, SAS off (round 3 item 2b, 2026-10-12)
+
+Log `Logs/FlightRecorder-20261012-210447.csv` (2,291 rows, 0.10–0.12 s spacing, no warp). Same craft and orbit;
+pointed engine-first with retrograde hold, SAS switched off above 70 km, no input after. 70 km crossing: 3,007.9 m/s
+surface, −10.65°. Exit above 70 km after 148 s. Angle off retrograde: **0° = engine-first, 180° = nose-first**; the
+angle is unsigned, so a swing through nose-first reads as a rise to ~180° and a fall again.
+
+| t s | Alt km | Angle ° | q kPa | | t s | Alt km | Angle ° | q kPa |
+|---|---|---|---|---|---|---|---|---|
+| 0 | 70.0 | 0.6 | 0.00 | | 64 | 49.5 | 174.5 | 1.11 |
+| 10 | 64.8 | 0.7 | 0.06 | | 74 | 49.2 | 101.6 | 1.18 |
+| 20 | 60.3 | 2.9 | 0.16 | | 84 | 49.6 | 86.4 (min) | 1.10 |
+| 25 | 58.3 | 8.3 | 0.25 | | 95 | 50.9 | 101.3 | 0.88 |
+| 30 | 56.5 | 27.1 | 0.34 | | 108 | 53.7 | 177.0 | 0.55 |
+| 35 | 54.9 | 70.4 | 0.45 | | 116 | 56.0 | 101.0 | 0.37 |
+| 38 | 54.1 | 110.2 | 0.52 | | 126 | 59.6 | 59.5 (min) | 0.19 |
+| 42 | 53.0 | 174.2 | 0.62 | | 135 | 63.4 | 87.0 | 0.08 |
+| 48 | 51.7 | 99.6 | 0.78 | | 148 | 70.0 | 147.4 | 0.00 |
+| 53 | 50.8 | **61.0** (min) | 0.90 | | | | | |
+
+(1 Hz values for the whole pass are in the log.)
+
+- **Engine-first is not stable without SAS.** The stack starts to turn at q ≈ 0.1 kPa (angle 1° at 13 s), passes
+  broadside (90°) at 36 s and reaches nose-first (174°) at 42 s.
+- **It then oscillates about nose-first without settling**: swinging through 180° to minima of 61° (53 s), 86° (84 s,
+  near peak q) and 59.5° (126 s), i.e. an amplitude of about 95–120° either side of nose-first, with nose-first
+  passages at 42, 64 and 108 s. Little damping over the pass; the owner saw the same ("turned nose first, kept
+  wobbling back and forth").
+- **Heating**: hottest part `mk1pod.v2` at 70.8 % of its limit (t ≈ 67 s, 49.3 km) — higher than with SAS (39.7 %),
+  as the pod faces the flow for part of the time; nothing reached 90 %, nothing was lost.
+- So with SAS off this stack **turns broadside within about 35 s and then pendulums about nose-first** at these low
+  dynamic pressures. `[P]`
