@@ -401,6 +401,9 @@ public sealed partial class DemoFreePlaySession
                        && Vec3.Dot(velBf, up) <= 0.5;
         LastEvaClearanceMetres = grounded ? height : null;
 
+        // Plan 196: the chute's phase moves on (armed -> semi -> full, cut on the ground) before the step flies it.
+        var chuteState = StepEvaChute(entry, phys, body, velBf.Magnitude, deltaTime);
+
         Vec3 position, velocity;
         Quat attitude;
         if (onGround)
@@ -432,7 +435,8 @@ public sealed partial class DemoFreePlaySession
             if (_atmospheresByBodyId is { } atmospheres && atmospheres.TryGetValue(body.Id, out var atm))
                 density = atm.SampleAltitude(atm.Altitude(phys.Position.Magnitude)).Density;
             var air = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
-            var f = EvaMotion.StepFree(phys.Position, phys.Velocity, EffectiveAttitude, propellant, body.Mu, input, deltaTime, density, air);
+            var canopy = EvaCanopyForce(chuteState, EffectiveAttitude, body, phys.Position.Magnitude, density);
+            var f = EvaMotion.StepFree(phys.Position, phys.Velocity, EffectiveAttitude, propellant, body.Mu, input, deltaTime, density, air, canopy);
             position = f.Position;
             velocity = f.Velocity;
             attitude = f.Attitude;

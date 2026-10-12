@@ -967,6 +967,13 @@ namespace Periapsis.UnityIntegration
                     FlightMessage.Show("Cannot plant a flag: " + failed);
             }
 
+            if (keyboard[InputBindings.Crew.EvaChute].wasPressedThisFrame)
+            {
+                var failed = Session.ToggleEvaChute();
+                if (failed != null)
+                    FlightMessage.Show("Chute: " + failed);
+            }
+
             var forward = KeyAxis(keyboard, InputBindings.Flight.PitchNoseDown, InputBindings.Flight.PitchNoseUp);
             var sideways = KeyAxis(keyboard, InputBindings.Flight.YawPositive, InputBindings.Flight.YawNegative);
             Periapsis.Sim.Physics.EvaInput input;

@@ -49,6 +49,7 @@ you need something it does not report, and consider adding it to the harness ins
 | `PeriapsisHarness.FlightPathClimbReport(seconds, pathDeg, maxAoaDeg=8, raiseGearAt=20, maxAirspeed=NaN)` | Cascaded climb autopilot for the low-drag planes: flight-path error to pitch rate to pitch input scaled by q_ref/q, AoA limit, gear up; rows every 2 s, lift-off speed, max AoA (plan 166); `maxAirspeed` (m/s) throttles back proportionally to hold that speed, rows show `thr`, summary adds final AoA (plan 186) |
 | `PeriapsisHarness.DescribeControlSurfaces()` | One line per control surface: part id, response (pitch, yaw, roll, N·m), signs (`P- Y0 R+`), deflection in degrees; then the last command; "no surfaces / no airflow" without a measurement (plan 176) |
 | `PeriapsisHarness.GroundRollReport(seconds, throttle, pitchAfterSpeed, pitchInput)` | `TakeoffReport` stepping, rows every 0.5 s: ground speed, per-contact short id and load (kN), control-frame angular velocity (rad/s), ground sideslip (deg) (plan 176) |
+| `PeriapsisHarness.DescribeEvaChute()` / `DeployEvaChute()` / `CutEvaChute()` | The controlled person's chute (plan 196): phase and progress, pressure against the 0.04 atm opening threshold, radar altitude against the 1,000 m full-open height, vertical speed against the air; deploy and cut are the C key. To drop one: `Eva`, then `PlaceAboveVessel(<their index>, h, 0)`, `DeployEvaChute`, and poll `DescribeEvaChute` to touchdown |
 | `PeriapsisHarness.Quicksave()` / `Quickload()` | The F5 / F9 paths, into the active game |
 
 Two properties worth knowing:

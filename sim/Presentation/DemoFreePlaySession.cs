@@ -669,8 +669,10 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.ParachuteEntry>? parachuteDataByPartName = null,
         string? rcsResolutionFailure = null,
         HashSet<string>? launchClampPartNames = null,
-        IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null)
+        IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null,
+        Data.Parts.EvaChuteSpec? evaChuteSpec = null)
     {
+        _evaChuteSpec = evaChuteSpec;
         World = world;
         BodiesSource = bodiesSource;
         CraftSource = craftSource;
@@ -2400,6 +2402,7 @@ public sealed partial class DemoFreePlaySession
         HashSet<string>? decouplerPartNames = null;
         HashSet<string>? launchClampPartNames = null;
         IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null;
+        Data.Parts.EvaChuteSpec? evaChuteSpec = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2410,6 +2413,8 @@ public sealed partial class DemoFreePlaySession
                 .Build(catalogue.Parts).Entries.ToDictionary(e => e.PartName, StringComparer.Ordinal);
             reactionWheelsByPartName = Data.Parts.ReactionWheelData.BuildByPartName(catalogue.Parts);
             ablatorsByPartName = Data.Parts.AblatorData.BuildByPartName(catalogue.Parts);
+            if (Data.Parts.EvaChuteSpec.TryRead(catalogue.Parts, out var evaChute))
+                evaChuteSpec = evaChute;
             rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
 
             // Block 6 (plan 029): resolve RCS thruster directions from .mu models.
@@ -2642,7 +2647,8 @@ public sealed partial class DemoFreePlaySession
             parachuteDataByPartName: parachuteDataByPartName,
             rcsResolutionFailure: rcsResolutionFailure,
             launchClampPartNames: launchClampPartNames,
-            ablatorsByPartName: ablatorsByPartName);
+            ablatorsByPartName: ablatorsByPartName,
+            evaChuteSpec: evaChuteSpec);
 
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
@@ -8914,6 +8920,10 @@ public sealed partial class DemoFreePlaySession
         bool? isLanded = null)
     {
         if (_parachuteDataByPartName is not { Count: > 0 } || _dragCubesByPartName is null)
+            return null;
+        // Plan 196: a person outside keeps their chute phase in the same record, stepped by StepEva. This loop sees no
+        // chute part there and would write its empty result back over it.
+        if (World.Vessels.Count > vesselIndex && World.Vessels[vesselIndex].Kind == VesselKind.Eva)
             return null;
 
         Dictionary<string, Data.Parts.DragCube>? overrides = null;

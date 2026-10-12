@@ -345,6 +345,8 @@ namespace Periapsis.UnityIntegration
             public static Key Board => GetKey("crew.board");
             public static Key PlantFlag => GetKey("crew.plant_flag");
             public static Key TakeControl => GetKey("crew.take_control");
+            /// <summary>Plan 196: open a stowed chute, cut an open one (a person outside).</summary>
+            public static Key EvaChute => GetKey("crew.eva_chute");
         }
 
         public static class Camera

@@ -21,7 +21,8 @@ public class InputActionCatalogTests
         // (crew.go_outside, crew.board, crew.plant_flag, crew.take_control).
         // 76 -> 77: plan 072c added flight.gear.
         // 77 -> 71: the debug surface mode (plan 007) was removed with its six eva.* actions.
-        Assert.Equal(71, InputActionCatalog.All.Count);
+        // 71 -> 72: plan 196 added crew.eva_chute.
+        Assert.Equal(72, InputActionCatalog.All.Count);
     }
 
     [Fact]

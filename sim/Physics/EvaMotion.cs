@@ -137,8 +137,14 @@ public static class EvaMotion
     /// rotation by the rotation inputs, and a point drag against <paramref name="airVelocity"/> with
     /// <paramref name="density"/>. Semi-implicit Euler in substeps of at most <see cref="MaxSubstepSeconds"/>.
     /// </summary>
+    /// <param name="canopyForce">
+    /// Plan 196: the force (N, inertial frame) of an open canopy, given the velocity relative to the air. Called once per substep.
+    /// A canopy's drag grows with the square of the speed, so an explicit step can overshoot at the moment it opens: the
+    /// velocity change it makes in one substep is limited to the relative speed, so the canopy can stop the person but never
+    /// push them back through the air.
+    /// </param>
     public static FreeStep StepFree(Vec3 position, Vec3 velocity, Quat attitude, double propellantUnits, double mu,
-        EvaInput input, double deltaTime, double density = 0, Vec3 airVelocity = default)
+        EvaInput input, double deltaTime, double density = 0, Vec3 airVelocity = default, Func<Vec3, Vec3>? canopyForce = null)
     {
         var used = 0.0;
         if (deltaTime <= 0)
@@ -165,7 +171,22 @@ public static class EvaMotion
                 var vRel = velocity - airVelocity;
                 acceleration += vRel * (-0.5 * density * vRel.Magnitude * DragAreaSquareMetres / mass);
             }
-            velocity += acceleration * h;
+            // The canopy is evaluated at the velocity this substep starts with, like every other force, so a steady descent is a fixed point of the
+            // step (evaluating it after gravity had been added biased the settled speed low by about g*h, 7% at 2 m/s).
+            var canopyDv = Vec3.Zero;
+            if (canopyForce is not null)
+            {
+                var vRel = velocity - airVelocity;
+                var speed = vRel.Magnitude;
+                if (speed > 0)
+                {
+                    canopyDv = canopyForce(vRel) * (h / mass);
+                    var dvMagnitude = canopyDv.Magnitude;
+                    if (dvMagnitude > speed)
+                        canopyDv *= speed / dvMagnitude;
+                }
+            }
+            velocity += acceleration * h + canopyDv;
             position += velocity * h;
 
             var spin = new Vec3(System.Math.Clamp(input.Pitch, -1, 1), System.Math.Clamp(input.Turn, -1, 1), System.Math.Clamp(input.Roll, -1, 1));

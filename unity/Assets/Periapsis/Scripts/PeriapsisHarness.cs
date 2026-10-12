@@ -854,6 +854,30 @@ namespace Periapsis.UnityIntegration
                    $"propellant {propellant:F4} units; mass {phys.Mass:F1} kg; gravity vs local up {gravityVsUp:F2} deg; vessels {session.VesselCount}";
         }
 
+        /// <summary>
+        /// Plan 196: the controlled person's chute: phase and progress, ambient pressure (and the pressure it opens at),
+        /// radar altitude (and the height it opens fully at), vertical speed against the air, on the ground or not.
+        /// </summary>
+        public static string DescribeEvaChute()
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.DescribeEvaChute();
+        }
+
+        /// <summary>Plan 196: open the controlled person's chute by hand (the C key). "ok" or why not.</summary>
+        public static string DeployEvaChute()
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.DeployEvaChute() ?? "ok";
+        }
+
+        /// <summary>Plan 196: cut the controlled person's open chute. "ok" or why not.</summary>
+        public static string CutEvaChute()
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.CutEvaChute() ?? "ok";
+        }
+
         // ── Plan 070: re-entry heating ───────────────────────────────────────────────────────
 
         /// <summary>
