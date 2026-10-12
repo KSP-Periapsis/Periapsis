@@ -43,7 +43,8 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, bool>? engineAutoSwitch = null,
         IReadOnlyDictionary<string, string>? dockedNames = null,
         IReadOnlyDictionary<string, bool>? lightStates = null,
-        IReadOnlyDictionary<string, double>? panelAngles = null)
+        IReadOnlyDictionary<string, double>? panelAngles = null,
+        IReadOnlyDictionary<string, bool>? converterStates = null)
     {
         Name = name;
         Sit = sit;
@@ -72,6 +73,7 @@ public sealed class FlightVesselSnapshot
         DockedNames = dockedNames;
         LightStates = lightStates;
         PanelAngles = panelAngles;
+        ConverterStates = converterStates;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -146,6 +148,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Lights that are on, by part instance id (sparse), or null (plan 121).</summary>
     public IReadOnlyDictionary<string, bool>? LightStates { get; }
+
+    /// <summary>Resource converters (fuel cells) that are running, by part instance id (sparse), or null (plan 195).</summary>
+    public IReadOnlyDictionary<string, bool>? ConverterStates { get; }
 
     /// <summary>Saved sun-tracking angles in radians by tracking-panel part id, or null (plan 121).</summary>
     public IReadOnlyDictionary<string, double>? PanelAngles { get; }

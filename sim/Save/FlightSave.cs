@@ -133,7 +133,8 @@ public static class FlightSave
             ExtractPartBools(vessel, "PERIAPSIS_ENGINE_AUTO_SWITCH"),
             DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_DOCKED_NAMES")),
             ExtractPartBools(vessel, "PERIAPSIS_LIGHT_STATES"),
-            ExtractPartDoubles(vessel, "PERIAPSIS_PANEL_ANGLES"));
+            ExtractPartDoubles(vessel, "PERIAPSIS_PANEL_ANGLES"),
+            ExtractPartBools(vessel, "PERIAPSIS_CONVERTER_STATES"));
         return true;
     }
 

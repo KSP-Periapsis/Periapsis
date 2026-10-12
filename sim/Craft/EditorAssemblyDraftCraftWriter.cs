@@ -422,6 +422,18 @@ public static class EditorAssemblyDraftCraftWriter
                 }
             }
 
+            // --- Fuel cell launch state (plan 195): only a running one is written, off being the default ---
+            if (settings?.ConverterOn == true && ResourceConverterData.ReadPart(def).Count > 0)
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", CraftDeployStates.ConverterModuleName),
+                    new ConfigPair("IsActivated", "True"),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Instance RESOURCE nodes ---
             if (settings?.ResourceFills is not null)
             {

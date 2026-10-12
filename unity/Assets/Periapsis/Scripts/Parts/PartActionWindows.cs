@@ -314,6 +314,9 @@ namespace Periapsis.UnityIntegration
             var exposure = session.GetSolarPanelExposure(vi, pid);
             if (exposure.HasValue)
                 m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Sun", SunText(exposure.Value)));
+            var converter = session.GetConverterStatus(vi, pid);
+            if (converter.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Converter", ConverterText(converter.Value)));
             var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
             PartAction? deployAction = null;
             foreach (var action in session.GetAvailableActions(vi, pid))
@@ -379,6 +382,13 @@ namespace Periapsis.UnityIntegration
                 return "Sun: eclipsed by " + Tools.TransferTool.GetBodyRoleName(e.OccluderBodyId.Value);
             if (e.FacingAway) return "Sun: 0% (facing away)";
             return "Sun: " + (e.Fraction * 100.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+        }
+
+        private static string ConverterText(Periapsis.Sim.Presentation.ConverterStatus c)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (!c.On) return "Converter: off";
+            return string.Format(inv, "Converter: on, output {0:0}%, {1:0.00} EC/s", c.Fraction * 100.0, c.EcPerSecond);
         }
 
         private static string TempText(PartInfoSnapshot info) =>

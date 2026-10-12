@@ -6593,6 +6593,68 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 195: every resource converter (fuel cell) on the primary vessel: on/off, the output fraction of the last
+        /// electrical step, EC/s, and the pool and the propellant tanks it draws from.
+        /// </summary>
+        public static string DescribeConverters()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var vi = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var entry = session.World.Vessels[vi];
+            var sb = new System.Text.StringBuilder();
+            var count = 0;
+            if (entry.AssemblyParts != null)
+            {
+                foreach (var part in entry.AssemblyParts)
+                {
+                    var status = session.GetConverterStatus(vi, part.PartInstanceId);
+                    if (!status.HasValue) continue;
+                    count++;
+                    sb.AppendFormat(inv, "{0} [{1}]: on={2} f={3:F4} ec={4:F4}/s (full {5:F4}/s)\n",
+                        part.PartName, part.PartInstanceId, status.Value.On, status.Value.Fraction,
+                        status.Value.EcPerSecond, status.Value.EcPerSecondAtFull);
+                }
+            }
+            sb.AppendFormat(inv, "{0} converter(s); pool {1:F3}/{2:F3} gen={3:F4}/s draw={4:F4}/s\n",
+                count, session.EcState.Ec, session.EcState.MaxEc, session.LastEcGenerationRate, session.LastEcDrawRate);
+            if (entry.Inventory != null)
+            {
+                foreach (var tank in entry.Inventory.Tanks)
+                {
+                    var n = tank.Definition.Name;
+                    if (n == "LiquidFuel" || n == "Oxidizer")
+                        sb.AppendFormat(inv, "  {0}: {1:F4}/{2:F4}\n", n, tank.Amount, tank.MaxAmount);
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 195: switch every resource converter on the primary on or off (the Start / Stop action on each).</summary>
+        public static string SetConverters(bool on)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var vi = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var entry = session.World.Vessels[vi];
+            var switched = 0;
+            if (entry.AssemblyParts != null)
+            {
+                foreach (var part in entry.AssemblyParts)
+                {
+                    if (!session.GetConverterStatus(vi, part.PartInstanceId).HasValue) continue;
+                    if (session.SetConverter(vi, part.PartInstanceId, on) == null) switched++;
+                }
+            }
+            return switched + " converter(s) " + (on ? "on" : "off");
+        }
+
+        /// <summary>
         /// Plan 121: whether the primary can be steered, why not, the throttle the step holds, the pool and draw, and which
         /// lights are on.
         /// </summary>

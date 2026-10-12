@@ -277,6 +277,17 @@ public sealed partial class DemoFreePlaySession
                 !isControlled ? "not controlled" : noPower ? "no power" : null));
         }
 
+        // Fuel cells (plan 195): Start / Stop. Always allowed; with no fuel or a full battery it runs at fraction 0.
+        if (IsConverterPart(partName))
+        {
+            var converterOn = IsConverterOn(vesselIndex, partInstanceId);
+            actions.Add(new PartAction(
+                ActionToggleConverter,
+                converterOn ? "Stop" : "Start",
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
+
         return actions;
     }
 
@@ -348,6 +359,10 @@ public sealed partial class DemoFreePlaySession
         // Light on/off (plan 121)
         if (string.Equals(actionId, ActionToggleLight, StringComparison.Ordinal))
             return SetLight(vesselIndex, partInstanceId, !IsLightOn(vesselIndex, partInstanceId));
+
+        // Fuel cell start / stop (plan 195)
+        if (string.Equals(actionId, ActionToggleConverter, StringComparison.Ordinal))
+            return SetConverter(vesselIndex, partInstanceId, !IsConverterOn(vesselIndex, partInstanceId));
 
         // GoEva: the crew member must be in this part.
         if (actionId.StartsWith(ActionGoEvaPrefix, StringComparison.Ordinal))

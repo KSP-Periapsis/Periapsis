@@ -820,6 +820,17 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Fuel cell launch state: ModuleResourceConverter IsActivated (plan 195)
+                if (string.Equals(moduleName, CraftDeployStates.ConverterModuleName, StringComparison.Ordinal))
+                {
+                    var active = node.GetValues("IsActivated");
+                    if (active.Count > 0 && string.Equals(active[0].Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings = settings with { ConverterOn = true };
+                        hasAny = true;
+                    }
+                }
+
                 // Engine thrust limit: ModuleEngines, ModuleEnginesFX
                 if (moduleName is "ModuleEngines" or "ModuleEnginesFX")
                 {

@@ -2867,6 +2867,10 @@ public sealed partial class DemoFreePlaySession
             world.SetEngineModes(world.Vessels.Count - 1, craftEngineModes);
         if (craftAutoSwitch.Count > 0)
             world.SetEngineAutoSwitch(world.Vessels.Count - 1, craftAutoSwitch);
+        // Fuel cells that the craft saved running (plan 195; stock craft save them off)
+        var craftConverters = CraftDeployStates.ReadConverterStates(craft);
+        if (craftConverters.Count > 0)
+            world.SetConverterStates(world.Vessels.Count - 1, craftConverters);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -3748,6 +3752,10 @@ public sealed partial class DemoFreePlaySession
             World.SetEngineModes(PrimaryVesselIndex, craftEngineModes);
         if (craftAutoSwitch.Count > 0)
             World.SetEngineAutoSwitch(PrimaryVesselIndex, craftAutoSwitch);
+        // Fuel cells that the craft saved running (plan 195; stock craft save them off)
+        var craftConverters = CraftDeployStates.ReadConverterStates(craft);
+        if (craftConverters.Count > 0)
+            World.SetConverterStates(PrimaryVesselIndex, craftConverters);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -8001,6 +8009,10 @@ public sealed partial class DemoFreePlaySession
         // Step panel tracking.
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
 
+        // Resource converters (fuel cells, plan 195): burn their inputs, hand the charge to the pool.
+        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true);
+        inv = converters.Inventory;
+
         // Step the pool.
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
@@ -8008,7 +8020,8 @@ public sealed partial class DemoFreePlaySession
             engineThrustFractions: EngineThrustFractions(entry),
             driveDemandFraction: DriveDemandFraction(),
             drawSuspended: IsClampHeld,
-            lightDrawRate: LightDrawRate(entry));
+            lightDrawRate: LightDrawRate(entry),
+            converterGenerationRate: converters.EcRate);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -8083,11 +8096,15 @@ public sealed partial class DemoFreePlaySession
         // Step panel tracking (assume on target during warp).
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
 
+        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true);
+        inv = converters.Inventory;
+
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
             World, vesselPosition, sunBodyId, entry.DeployStates,
             drawSuspended: IsClampHeld,
-            lightDrawRate: LightDrawRate(entry));
+            lightDrawRate: LightDrawRate(entry),
+            converterGenerationRate: converters.EcRate);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -8275,6 +8292,10 @@ public sealed partial class DemoFreePlaySession
             var shadow = ElectricalSystem.IsInShadowAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
             var distScale = ElectricalSystem.SunDistanceScaleAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
 
+            // Plan 195: running fuel cells burn per sub-step, so a long jump stops when the fuel or the room does.
+            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false);
+            currentInventory = converters.Inventory;
+
             var result = ElectricalSystem.StepPool(
                 snapshot, currentInventory, sunDir, tracking, subDt,
                 World, vesselPos, sunBodyId, entry.DeployStates,
@@ -8282,7 +8303,8 @@ public sealed partial class DemoFreePlaySession
                 shadowFactorOverride: shadow ? 0.0 : 1.0,
                 distanceScaleOverride: distScale,
                 drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld,
-                lightDrawRate: LightDrawRate(entry));
+                lightDrawRate: LightDrawRate(entry),
+                converterGenerationRate: converters.EcRate);
 
             currentInventory = result.Inventory;
             lastDepleted = result.Depleted;

@@ -294,4 +294,32 @@ public static class CraftDeployStates
         modes = m;
         autoSwitch = a;
     }
+
+    /// <summary>
+    /// Read which resource converters (fuel cells) a craft saved running (plan 195): the parts whose
+    /// <c>ModuleResourceConverter</c> block says <c>IsActivated = True</c>, by part instance id (PartValue), sparse like
+    /// thrust limits. Stock craft save every one off (6 of 6 blocks in 3 craft, M1 census) [C].
+    /// </summary>
+    public static IReadOnlyDictionary<string, bool> ReadConverterStates(CraftDocument craft)
+    {
+        var result = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var part in craft.Parts)
+        {
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || names[0].Trim() != ConverterModuleName)
+                    continue;
+                var active = node.GetValues("IsActivated");
+                if (active.Count > 0 && string.Equals(active[0].Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                    result[part.PartValue] = true;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>The module whose <c>IsActivated</c> a craft saves for a fuel cell (plan 195).</summary>
+    public const string ConverterModuleName = "ModuleResourceConverter";
 }

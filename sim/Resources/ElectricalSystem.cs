@@ -452,6 +452,10 @@ public static class ElectricalSystem
     /// Plan 121: EC per second drawn by the lights that are switched on (<c>ModuleLight</c> <c>resourceAmount</c>
     /// summed over the on lights). Constant draw like a command module, so it is zero while clamp-held.
     /// </param>
+    /// <param name="converterGenerationRate">
+    /// Plan 195: EC per second made by running resource converters (fuel cells), from
+    /// <see cref="ResourceConverterSystem.Step"/>. Added to the constant generation.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -469,7 +473,8 @@ public static class ElectricalSystem
         IReadOnlyDictionary<string, double>? engineThrustFractions = null,
         double driveDemandFraction = 0.0,
         bool drawSuspended = false,
-        double lightDrawRate = 0.0)
+        double lightDrawRate = 0.0,
+        double converterGenerationRate = 0.0)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -499,6 +504,10 @@ public static class ElectricalSystem
 
         // b. Compute constant generation (RTGs from snapshot).
         var constantGen = snapshot.ConstantGenerationRate;
+
+        // b1. Resource converters (plan 195): EC per second the fuel cells make this step, already limited by their
+        // fuel and the pool's room by ResourceConverterSystem.
+        constantGen += System.Math.Max(0.0, converterGenerationRate);
 
         // b2. Engine alternators: rate × the engine's thrust fraction (0..1), linear in thrust % — measured
         // by the owner in the original (2026-10-07). Engines absent from the map are not burning: 0.

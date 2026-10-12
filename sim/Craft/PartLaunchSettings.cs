@@ -24,10 +24,17 @@ public readonly record struct PartLaunchSettings
     /// </summary>
     public double? ThrustLimit { get; init; }
 
+    /// <summary>
+    /// A resource converter (fuel cell) starts running (plan 195): the craft's <c>IsActivated = True</c>. False is the
+    /// default and what stock craft save.
+    /// </summary>
+    public bool ConverterOn { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
                            && (ResourceFills is null || ResourceFills.Count == 0)
-                           && ThrustLimit is null;
+                           && ThrustLimit is null
+                           && !ConverterOn;
 
     /// <summary>Deploy choice for launch settings.</summary>
     public enum DeployChoice
@@ -56,10 +63,13 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the thrust limit changed (0–1, null = 100%).</summary>
     public PartLaunchSettings WithThrustLimit(double? limit) => this with { ThrustLimit = limit };
 
+    /// <summary>Return settings with the converter's launch state changed (plan 195).</summary>
+    public PartLaunchSettings WithConverterOn(bool on) => this with { ConverterOn = on };
+
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
-        if (Deploy != other.Deploy || ThrustLimit != other.ThrustLimit)
+        if (Deploy != other.Deploy || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn)
             return false;
         var a = ResourceFills;
         var b = other.ResourceFills;
@@ -76,7 +86,7 @@ public readonly record struct PartLaunchSettings
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var hash = HashCode.Combine(Deploy, ThrustLimit);
+        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent
