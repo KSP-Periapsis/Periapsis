@@ -37,7 +37,10 @@ In `docs/plans/NNN-<slug>.md`:
 In `docs/plans/NNN-<slug>-task.md`, tick boxes that are actually done. Do not tick unverified items.
 
 In `docs/plans/known-bugs.md`, make sure anything found but deferred on this branch has an entry. Delete
-the entries this branch fixed, and name each on the plan's `**Fixes:**` line (the plan doc is the record).
+what this branch fixed, and name each on the plan's `**Fixes:**` line (the plan doc is the record). That includes
+a bullet, sentence or row inside an entry that stays open: delete it, never annotate it "fixed by plan NNN"
+(`AGENTS.md`, known-bugs rule). Then `grep -n -i "fixed\|closed\|resolved" docs/plans/known-bugs.md` and delete any
+solved text it finds.
 
 Keep these edits short. Do not restructure the docs.
 

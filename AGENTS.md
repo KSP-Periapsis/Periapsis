@@ -64,8 +64,14 @@ first for layout, build, and test commands; this file is rules and workflow, not
 - `docs/plans/known-bugs.md` — running list of deferred bugs and performance issues collected
   during implementation. Check before investigating a symptom that may already be diagnosed;
   add to it when deferring a known issue rather than fixing it in the current branch.
-  It holds open entries only: a plan that fixes one deletes it and names it on the plan's `**Fixes:**`
-  line. When a symptom looks familiar, search `docs/plans/` — the fixing plan's Problem/Outcome has it.
+  **It holds open problems only. Delete what is solved; never mark it solved.** This applies at every
+  level: a whole entry, one bullet, one sentence or one table row inside an entry that is otherwise
+  still open. Do not write "fixed by plan NNN", "closed", "resolved" or "~~struck~~" into the list.
+  Delete the text and name what you removed on the fixing plan's `**Fixes:**` line. The evidence (numbers, before/after)
+  goes in that plan's Outcome, not here. When you edit the file for any reason, also delete any solved
+  leftovers you notice. (2026-10-12: plan 177 rewrote a fixed bullet as "fixed by plan 176" instead of
+  deleting it, because the rule was read as applying only to whole entries.)
+  When a symptom looks familiar, search `docs/plans/` — the fixing plan's Problem/Outcome has it.
 - `docs/plans/backlog/` — features and design gaps as plan stubs (goal + diagnosis so far), indexed in its
   `README.md`. A stub picked up gets the next plan number and a full plan. A known-bugs entry that turns out
   to be a missing feature moves here.
