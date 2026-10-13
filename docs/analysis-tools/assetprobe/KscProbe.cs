@@ -18,7 +18,7 @@ using System.Text;
 
 static class KscProbe
 {
-    class Maps
+    internal class Maps
     {
         public byte[] B = Array.Empty<byte>();
         public ParsedFile PF = null!;
@@ -29,7 +29,7 @@ static class KscProbe
         public Dictionary<long, long> OwnerGoOfComponent = new();
     }
 
-    static Maps? Load(string f)
+    internal static Maps? Load(string f)
     {
         var b = File.ReadAllBytes(f);
         var pf = SerializedFileParser.Parse(b);
