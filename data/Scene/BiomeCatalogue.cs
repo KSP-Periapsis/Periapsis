@@ -36,7 +36,11 @@ public sealed class BiomeCatalogue
     /// <summary>Maps read from the file, bound or not (15 in the corpus).</summary>
     public int MapCount { get; private set; }
 
-    public static BiomeCatalogue Build(SerializedFile sf)
+    /// <summary>
+    /// Build the catalogue. <paramref name="onMapBound"/>, when given, is called once per bound map (body name, map) as
+    /// the binding is made, on the calling thread, so a loading screen can show the maps as they are read.
+    /// </summary>
+    public static BiomeCatalogue Build(SerializedFile sf, Action<string, BiomeMapData>? onMapBound = null)
     {
         Guard.ThrowIfNull(sf);
         var maps = BiomeMapAsset.ReadAll(sf);
@@ -66,6 +70,7 @@ public sealed class BiomeCatalogue
                 if (id >= 0)
                     catalogue._byBodyId[id] = binding;
                 bound.Add(pathId);
+                onMapBound?.Invoke(name, map);
                 break;
             }
         }

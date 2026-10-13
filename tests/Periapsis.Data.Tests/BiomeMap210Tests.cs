@@ -72,6 +72,27 @@ public class BiomeMap210Tests
     }
 
     [Fact]
+    public void Corpus_build_calls_back_once_per_bound_map()
+    {
+        var sf = LoadSharedAssets9();
+        if (sf == null) { _out.WriteLine("no install"); return; }
+
+        var seen = new List<(string Body, BiomeMapData Map)>();
+        var catalogue = BiomeCatalogue.Build(sf, (body, map) => seen.Add((body, map)));
+        _out.WriteLine($"callbacks {seen.Count} of 15");
+
+        Assert.Equal(15, seen.Count);
+        Assert.Equal(catalogue.Bindings.Count, seen.Count);
+        Assert.Equal(15, seen.Select(s => s.Body).Distinct().Count());
+        Assert.All(seen, s => Assert.NotEmpty(s.Map.Attributes));
+        for (int i = 0; i < seen.Count; i++)
+        {
+            Assert.Equal(catalogue.Bindings[i].BodyName, seen[i].Body);
+            Assert.Same(catalogue.Bindings[i].Map, seen[i].Map);
+        }
+    }
+
+    [Fact]
     public void Corpus_home_body_poles_and_duplicate_colour()
     {
         var sf = LoadSharedAssets9();

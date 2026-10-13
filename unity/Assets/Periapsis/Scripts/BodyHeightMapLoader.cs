@@ -16,7 +16,8 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public static class BodyHeightMapLoader
     {
-        private static IReadOnlyList<HeightBinding> _bindings;
+        private static readonly object _catalogGate = new object();
+        private static volatile IReadOnlyList<HeightBinding> _bindings;
         private static IReadOnlyList<LaunchSiteDecalBinding> _decals;
         private static readonly Dictionary<string, LoadedHeightMap> _cache = new();
         private static BodyElevationSampler _elevationSampler;
@@ -26,45 +27,61 @@ namespace Periapsis.UnityIntegration
         /// Initialise the binding list from a reference install root. Safe to call multiple times;
         /// subsequent calls are no-ops once bindings are loaded.
         /// </summary>
-        public static void EnsureCatalog(string installRoot)
+        public static void EnsureCatalog(string installRoot, System.Action<string, BiomeMapData> onBiomeMapBound = null)
         {
             if (_bindings != null) return;
             if (string.IsNullOrEmpty(installRoot)) return;
 
-            var assetsPath = Path.Combine(installRoot, "KSP_x64_Data", "sharedassets9.assets");
-            if (!File.Exists(assetsPath))
+            // Plan 211: the loading scene runs this on a background thread while the flight scene's host may call it
+            // too, so one caller builds and the other waits, then finds the cache warm. No Unity API other than
+            // Debug.Log is used inside the lock. _bindings is published last (and is volatile), so a reader that
+            // sees it non-null sees the decals and biomes as well.
+            lock (_catalogGate)
             {
-                Debug.LogWarning($"[Periapsis] sharedassets9.assets not found at: {assetsPath}");
-                return;
-            }
+                if (_bindings != null) return;
 
-            try
-            {
-                var data = File.ReadAllBytes(assetsPath);
-                var sf = SerializedFile.Parse(data);
-                var bindings = BodyHeightMapCatalog.ReadAll(sf);
-                _bindings = bindings;
-                _decals = LaunchSiteDecalCatalog.ReadAll(sf);
+                var assetsPath = Path.Combine(installRoot, "KSP_x64_Data", "sharedassets9.assets");
+                if (!File.Exists(assetsPath))
+                {
+                    Debug.LogWarning($"[Periapsis] sharedassets9.assets not found at: {assetsPath}");
+                    return;
+                }
 
-                // Plan 210: the per-body biome maps live in the same file, so they are built here, once, beside the
-                // elevation bindings, from the already-parsed container. The catalogue keeps each map as the packed
-                // RGB bytes read from the file (about 200 MB across 15 maps), never expanded per texel.
-                var biomeClock = System.Diagnostics.Stopwatch.StartNew();
-                var managedBefore = System.GC.GetTotalMemory(false);
-                _biomes = BiomeCatalogue.Build(sf);
-                biomeClock.Stop();
-                Debug.Log($"[Periapsis] Biome maps: {_biomes.Bindings.Count} of 15 bound to bodies in {biomeClock.ElapsedMilliseconds} ms, " +
-                          $"managed memory +{(System.GC.GetTotalMemory(false) - managedBefore) / (1024 * 1024)} MB");
+                try
+                {
+                    var data = File.ReadAllBytes(assetsPath);
+                    var sf = SerializedFile.Parse(data);
+                    var bindings = BodyHeightMapCatalog.ReadAll(sf);
+                    _decals = LaunchSiteDecalCatalog.ReadAll(sf);
 
-                // docs/14 §7.14.5: 11 of 11 corpus instances should resolve. Report the count
-                // against that denominator rather than assume it silently (CLAUDE.md working
-                // agreements — numbers need a denominator).
-                Debug.Log($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
-                Debug.Log($"[Periapsis] Launch-site decal bindings: {_decals.Count} resolved");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogWarning($"[Periapsis] Failed to build elevation map catalog: {ex.Message}");
+                    // Plan 210: the per-body biome maps live in the same file, so they are built here, once, beside the
+                    // elevation bindings, from the already-parsed container. The catalogue keeps each map as the packed
+                    // RGB bytes read from the file (about 200 MB across 15 maps), never expanded per texel.
+                    try
+                    {
+                        var biomeClock = System.Diagnostics.Stopwatch.StartNew();
+                        var managedBefore = System.GC.GetTotalMemory(false);
+                        _biomes = BiomeCatalogue.Build(sf, onBiomeMapBound);
+                        biomeClock.Stop();
+                        Debug.Log($"[Periapsis] Biome maps: {_biomes.Bindings.Count} of 15 bound to bodies in {biomeClock.ElapsedMilliseconds} ms, " +
+                                  $"managed memory +{(System.GC.GetTotalMemory(false) - managedBefore) / (1024 * 1024)} MB");
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogWarning($"[Periapsis] Failed to build biome catalogue: {ex.Message}");
+                    }
+
+                    // docs/14 §7.14.5: 11 of 11 corpus instances should resolve. Report the count
+                    // against that denominator rather than assume it silently (CLAUDE.md working
+                    // agreements — numbers need a denominator).
+                    Debug.Log($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
+                    Debug.Log($"[Periapsis] Launch-site decal bindings: {_decals.Count} resolved");
+                    _bindings = bindings;
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Periapsis] Failed to build elevation map catalog: {ex.Message}");
+                }
             }
         }
 
@@ -157,10 +174,13 @@ namespace Periapsis.UnityIntegration
                     Object.Destroy(loaded.Texture);
             }
             _cache.Clear();
-            _bindings = null;
-            _decals = null;
-            _elevationSampler = null;
-            _biomes = null;
+            lock (_catalogGate)
+            {
+                _bindings = null;
+                _decals = null;
+                _elevationSampler = null;
+                _biomes = null;
+            }
         }
 
         private static Texture2D CreateHeightTexture(SceneMapAssetData map)

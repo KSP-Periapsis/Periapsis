@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -114,6 +114,8 @@ namespace Periapsis.UnityIntegration
 
             UpdatePhaseProgress(0f, "Preparing…");
 
+            StartBiomeTicker(installRoot);
+
             // Ensure the catalogue is built exactly once (EnsureCatalog is a no-op if already loaded).
             var contentService = ContentRootService.Instance;
             if (contentService?.Roots?.InstallRoot != null)
@@ -135,6 +137,102 @@ namespace Periapsis.UnityIntegration
             // Launch index build phase, which chains to decode
             StartCoroutine(RunIndexPhase(fingerprint, textureNames, registry));
         }
+
+        #region Biome ticker (plan 211)
+
+        /// <summary>Name of the ticker's text GameObject, for reading it live from Unity_RunCommand.</summary>
+        public const string BiomeTickerObjectName = "BiomeTickerText";
+
+        private TextMeshProUGUI _biomeTickerText;
+
+        // Latest line any thread has set; the coroutine shows it on the main thread. Intermediate values written
+        // faster than a frame are skipped on screen but still land in the history.
+        private volatile string _biomeTickerLatest = "";
+
+        private static readonly List<string> _biomeTickerHistory = new List<string>();
+        private static readonly object _biomeTickerHistoryGate = new object();
+
+        /// <summary>
+        /// Every line set on the ticker (shown or not), oldest first, kept after the scene is left (capped at
+        /// 2000). A snapshot copy; safe from any thread.
+        /// </summary>
+        public static string[] BiomeTickerHistory
+        {
+            get { lock (_biomeTickerHistoryGate) return _biomeTickerHistory.ToArray(); }
+        }
+
+        /// <summary>The line the ticker currently shows ("" when idle), or null before it exists. Main thread.</summary>
+        public string BiomeTickerCurrentText => _biomeTickerText != null ? _biomeTickerText.text : null;
+
+        /// <summary>Set the ticker line from any thread. Touches no Unity API.</summary>
+        private void SetTicker(string line)
+        {
+            _biomeTickerLatest = line;
+            lock (_biomeTickerHistoryGate)
+            {
+                if (_biomeTickerHistory.Count < 2000)
+                    _biomeTickerHistory.Add(line);
+            }
+        }
+
+        /// <summary>
+        /// Builds the biome catalogue on a background task, setting the ticker to each biome as its map binds.
+        /// The task touches no Unity API (Debug.Log aside); the display coroutine runs on the main thread.
+        /// </summary>
+        private void StartBiomeTicker(string installRoot)
+        {
+            lock (_biomeTickerHistoryGate) _biomeTickerHistory.Clear();
+            if (_biomeTickerText == null || string.IsNullOrEmpty(installRoot))
+                return;
+
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    Periapsis.Data.Localization.LocalizationDictionary dictionary = null;
+                    try
+                    {
+                        var path = System.IO.Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg");
+                        if (System.IO.File.Exists(path))
+                            dictionary = Periapsis.Data.Localization.LocalizationDictionary.Load(System.IO.File.ReadAllText(path));
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Debug.LogWarning($"[Loading] Biome ticker: localization not loaded: {ex.Message}");
+                    }
+
+                    BodyHeightMapLoader.EnsureCatalog(installRoot, (bodyName, map) =>
+                    {
+                        foreach (var attribute in map.Attributes)
+                        {
+                            var display = dictionary?.Lookup("en-us", attribute.DisplayKey);
+                            var text = string.IsNullOrWhiteSpace(display) ? attribute.Name : display;
+                            SetTicker($"Charting biomes: {bodyName} — {text}");
+                        }
+                    });
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[Loading] Biome ticker background build failed: {ex.Message}");
+                }
+            });
+
+            StartCoroutine(RunBiomeTicker());
+        }
+
+        /// <summary>Shows the latest line each frame. Never waits on anything; ends with the scene.</summary>
+        private IEnumerator RunBiomeTicker()
+        {
+            while (true)
+            {
+                var latest = _biomeTickerLatest;
+                if (latest != _biomeTickerText.text)
+                    _biomeTickerText.text = latest;
+                yield return null;
+            }
+        }
+
+        #endregion
 
         /// <summary>
         /// Creates and initializes a PartRegistry for the session.
@@ -556,6 +654,7 @@ namespace Periapsis.UnityIntegration
                     {
                         try
                         {
+                            SetTicker($"Loading part: {partName}");
                             PartLoader.WarmPartCaches(partName, registry.GameDataPath, cacheManager);
                         }
                         catch (System.Exception ex)
@@ -633,6 +732,7 @@ namespace Periapsis.UnityIntegration
 
                 try
                 {
+                    SetTicker($"Loading part: {partName}");
                     // Try to get prewarmed model to skip re-parsing
                     var prewarmedModel = PartLoader.TakePrewarmedModel(partName);
                     var instance = PartLoader.LoadPart(partName, registry.GameDataPath, prewarmedModel);
@@ -954,6 +1054,7 @@ namespace Periapsis.UnityIntegration
 
                 try
                 {
+                    SetTicker($"Rendering preview: {partName}");
                     // Render the preview at the shared size
                     var texture = PartPreviewRenderer.RenderPreview(partName, PartPreviewRenderer.PreviewSize);
                     if (texture != null)
@@ -1018,7 +1119,7 @@ namespace Periapsis.UnityIntegration
             containerRect.anchorMin = new Vector2(0.5f, 0.45f);
             containerRect.anchorMax = new Vector2(0.5f, 0.45f);
             containerRect.anchoredPosition = Vector2.zero;
-            containerRect.sizeDelta = new Vector2(900, 225);
+            containerRect.sizeDelta = new Vector2(900, 225 + UiTheme.ButtonHeight * 0.6f + UiTheme.Pad2);
             var containerLayout = containerGo.AddComponent<VerticalLayoutGroup>();
             containerLayout.padding = new RectOffset((int)(UiTheme.Pad3 * 2), (int)(UiTheme.Pad3 * 2), (int)UiTheme.Pad3, (int)UiTheme.Pad2);
             containerLayout.spacing = (int)UiTheme.Pad2;
@@ -1062,6 +1163,20 @@ namespace Periapsis.UnityIntegration
             _statusText.alignment = TextAlignmentOptions.Center;
             _statusText.color = UiTheme.Text;
             _statusText.raycastTarget = false;
+
+            // Plan 211: the biome ticker, a muted sub-line under the status. Read its text live from the
+            // GameObject named "BiomeTickerText".
+            var tickerGo = new GameObject(BiomeTickerObjectName);
+            tickerGo.transform.SetParent(containerGo.transform, false);
+            var tickerRect = tickerGo.AddComponent<UnityEngine.RectTransform>();
+            tickerRect.sizeDelta = new Vector2(0, UiTheme.ButtonHeight * 0.6f);
+            _biomeTickerText = tickerGo.AddComponent<TextMeshProUGUI>();
+            _biomeTickerText.text = "";
+            _biomeTickerText.font = TMP_Settings.defaultFontAsset;
+            _biomeTickerText.fontSize = UiTheme.FontSmall;
+            _biomeTickerText.alignment = TextAlignmentOptions.Center;
+            _biomeTickerText.color = UiTheme.TextDim;
+            _biomeTickerText.raycastTarget = false;
 
             var percentGo = new GameObject("PercentText");
             percentGo.transform.SetParent(containerGo.transform, false);
