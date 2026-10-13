@@ -1877,6 +1877,22 @@ namespace Periapsis.UnityIntegration
 
         private static (double LatDeg, double LonDeg, double SlopeDeg, double DownhillDeg) _lastSlope;
 
+        /// <summary>Plan 221: start the next launch worlds at <paramref name="ut"/> (null: back to UT 0).</summary>
+        public static string SetLaunchStartUt(double? ut)
+        {
+            DemoFreePlayHost.LaunchStartUtOverride = ut;
+            return ut.HasValue ? $"launch worlds start at UT {ut.Value:F0}" : "launch worlds start at UT 0";
+        }
+
+        /// <summary>Plan 221: which code path declared the last crash, and when.</summary>
+        public static string DescribeCrash()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var s = host != null ? host.Session : null;
+            if (s == null) return "no session";
+            return $"crashed={s.IsCrashed} source={s.LastCrashSource ?? "(none)"} at UT {s.LastCrashUniversalTime:F2}; contact decision: {s.LastContactDecision}";
+        }
+
         /// <summary>
         /// Plan 217: move the active vessel <paramref name="rightMetres"/> to its right and <paramref name="forwardMetres"/>
         /// ahead along the ground, keeping its heading, and set it down there with <see cref="PlaceOnSurface"/> (lowest wheel
@@ -1916,7 +1932,7 @@ namespace Periapsis.UnityIntegration
             sb.Append(hasContact ? $"contact={contact:F3} m " : "contact=? ");
             sb.Append(hasDrawn ? $"drawn={drawn:F3} m " : "drawn=? ");
             if (hasContact && hasDrawn) sb.Append($"gap={contact - drawn:F3} m ");
-            sb.Append($"siteInfluence={influence:F3} comAboveContact={g.HeightAboveContact:F3} m tilt={g.TiltDeg:F1}");
+            sb.Append($"siteInfluence={influence:F3} comAboveContact={g.HeightAboveContact:F3} m tilt={g.TiltDeg:F1} groundSpeed={g.GroundSpeed:F2} m/s UT={session.UniversalTime:F2}");
             foreach (var f in sampler.SiteFlattens)
                 sb.Append($" [site drop {f.RenderDropMetres:F2} m, inner {f.InnerRadiusMetres:F0} m]");
             return sb.ToString();

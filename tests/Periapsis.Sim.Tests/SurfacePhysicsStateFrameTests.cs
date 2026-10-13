@@ -93,4 +93,23 @@ public class SurfacePhysicsStateFrameTests
         Assert.Equal(bodyFixed.Y, recovered.Y, precision: 6);
         Assert.Equal(bodyFixed.Z, recovered.Z, precision: 6);
     }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(10_000.0)]
+    [InlineData(22_740.0)]
+    [InlineData(40_000.0)]
+    public void Velocity_is_the_ground_speed_at_the_inertial_position_at_any_start_time(double ut)
+    {
+        // Plan 221: the velocity was computed from the body-fixed point, i.e. rotated by -theta against Position.
+        var s = CraftSpawn.SurfacePhysicsState(RotatingBody, ut, mass: 1000);
+        var expected = BodyFixedFrame.SurfaceVelocity(s.Position, RotatingBody.RotationPeriod);
+        Assert.Equal(expected.X, s.Velocity.X, 6);
+        Assert.Equal(expected.Y, s.Velocity.Y, 6);
+        Assert.Equal(0.0, s.Velocity.Z, 6);
+        // And relative to the rotating ground it is at rest.
+        var theta = RotatingBody.RotationAngleAt(ut);
+        var relative = BodyFixedFrame.FromInertial(s.Velocity - expected, theta);
+        Assert.Equal(0.0, relative.Magnitude, 6);
+    }
 }

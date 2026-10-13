@@ -1117,9 +1117,26 @@ public sealed partial class DemoFreePlaySession
             // Plan 071a: a total loss loses everyone aboard, whichever path destroyed the craft.
             if (value && !_isCrashed && World.Vessels.Count > PrimaryVesselIndex)
                 RecordCrewLoss(World.LoseAllCrew(PrimaryVesselIndex));
+            if (value && !_isCrashed)
+            {
+                // Plan 221: which code path declared the crash, for the harness (method names of the two callers).
+                var trace = new System.Diagnostics.StackTrace(1, false);
+                var names = new System.Collections.Generic.List<string>();
+                for (var i = 0; i < trace.FrameCount && names.Count < 3; i++)
+                    if (trace.GetFrame(i)?.GetMethod() is { } m)
+                        names.Add(m.Name);
+                LastCrashSource = string.Join(" <- ", names);
+                LastCrashUniversalTime = World.UniversalTime;
+            }
             _isCrashed = value;
         }
     }
+
+    /// <summary>Plan 221 diagnostic: the methods that last set <see cref="IsCrashed"/> (innermost first), or null.</summary>
+    public string? LastCrashSource { get; private set; }
+
+    /// <summary>Plan 221 diagnostic: world UT when <see cref="LastCrashSource"/> was recorded.</summary>
+    public double LastCrashUniversalTime { get; private set; }
 
     private bool _isCrashed;
 

@@ -198,6 +198,12 @@ namespace Periapsis.UnityIntegration
         public BodyCatalogue? StockBodies { get; private set; }
 
         /// <summary>
+        /// Plan 221 (harness only): when set, a non-resume launch world starts at this UT instead of 0, to debug spawns at
+        /// a later time. Null in normal play.
+        /// </summary>
+        public static double? LaunchStartUtOverride;
+
+        /// <summary>
         /// Plan 219: the UT a fresh world starts at, with the sun <see cref="DemoFreePlaySession.NewGameSunElevationDegrees"/>
         /// above the pad's horizon in the morning. Falls back to 0 (and logs) when it cannot be computed.
         /// </summary>
@@ -461,10 +467,14 @@ namespace Periapsis.UnityIntegration
                 // Plan 062 and 097: part titles and the craft's vessel name are localization keys in stock
                 // content; the dictionary must be there for the first spawn, so it goes in here.
                 localization: LoadPartLocalization(contentService.Roots.InstallRoot),
-                // Plan 219: a fresh space-centre world (no vessel) starts at the daylight UT rather than the UT 0
-                // night. Launches still start at UT 0: a world created at a later UT crashes a runway spawn on its
-                // first step (known-bugs, "Launch worlds cannot start at a later time"). A resume sets its own clock.
-                startUniversalTime: isSpaceCenter && !isResume ? NewGameStartUniversalTime(stockConfigText, bodyId) : 0);
+                // Plan 219/221: nothing carries the clock between scene loads, so every fresh (non-resume) world, hub or
+                // launch, starts at the daylight UT rather than the UT 0 night. Launches could not until plan 221 fixed
+                // the spawn velocity at a later UT. The harness override wins for launches; a resume sets its own clock.
+                startUniversalTime: isResume
+                    ? 0
+                    : (!isSpaceCenter && LaunchStartUtOverride is double launchUt
+                        ? launchUt
+                        : NewGameStartUniversalTime(stockConfigText, bodyId)));
 
             // Carry the cheat flag onto the session. Set here rather than passed to Create so the
             // F8 toggle and this field write the same one property, and so a session rebuilt by the

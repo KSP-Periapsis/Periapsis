@@ -359,15 +359,18 @@ public static class CraftSpawn
             bodyFixed = new Vec3(R + padClearanceMetres, 0, 0);
         }
 
-        // Velocity wants the body-fixed point (it IS omega x r-in-that-frame); Position stored on
-        // PhysicsState must be inertial — see the CORRECTION above for why these are not the same
-        // vector once universalTime is nonzero.
+        // Position stored on PhysicsState must be inertial — see the CORRECTION above for why it is not the
+        // body-fixed vector once universalTime is nonzero.
         var inertialPosition = BodyFixedFrame.ToInertial(bodyFixed, body.RotationAngleAt(universalTime));
 
+        // CORRECTION (plan 221): this used to pass the BODY-FIXED point to SurfaceVelocity. SurfaceVelocity is
+        // omega x r for an INERTIAL r, so the old velocity was the right vector rotated by -theta: correct only
+        // while theta is ~0 (UT 0), a full 2*surface-speed (~330 m/s at theta = pi) wrong against the position at a
+        // later start. The first contact step then read that as 330 m/s of relative ground speed and kicked the craft.
         return new PhysicsState(
             body.Id,
             inertialPosition,
-            BodyFixedFrame.SurfaceVelocity(bodyFixed, body.RotationPeriod),
+            BodyFixedFrame.SurfaceVelocity(inertialPosition, body.RotationPeriod),
             universalTime,
             mass);
     }

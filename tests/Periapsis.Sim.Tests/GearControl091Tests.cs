@@ -156,6 +156,69 @@ public class GearControl091Tests
             physicsConfig: DragCubeSamplerTests.Fixture());
     }
 
+    // Plan 221: a spinning body with a sun, for spawns at a non-zero start time.
+    private const string SpinningBodiesText = """
+        BODY
+        {
+            id = 1
+            mu = 1.1723328e18
+            radius = 261600000
+            soi = 1e15
+            parent = 0
+        }
+        BODY
+        {
+            id = 2
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 1
+            sma = 13599840256
+            ecc = 0.01
+            inc = 0.5
+            lpe = 10
+            lan = 20
+            mna = 3.14
+            epoch = 0
+            rotPeriod = 21600
+            rotPhase = 1.0
+        }
+        """;
+
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(11701.0, false)]
+    [InlineData(0.0, true)]
+    [InlineData(11701.0, true)]
+    public void A_pad_spawn_stands_whatever_the_start_time(double startUt, bool withSite)
+    {
+        Periapsis.Data.Scene.BodyElevationSampler? sampler = null;
+        var bodiesText = SpinningBodiesText;
+        if (withSite)
+        {
+            // A flat 67 m plateau under the pad, with the space-centre site flatten (render drop 1 m) as the host registers it.
+            bodiesText = SpinningBodiesText.Replace("id = 2", "id = 5");
+            var binding = new Periapsis.Data.Scene.HeightBinding(
+                new Periapsis.Data.Scene.SceneMapAssetData("kerbin_height_new", "kerbin_height_new", 2, 2, 1, new byte[] { 80, 80, 80, 80 }),
+                a: 5000.0, b: -1500.0);
+            sampler = Periapsis.Data.Scene.BodyElevationSampler.BuildFromBindings(new[] { binding });
+            sampler.AddSiteFlatten(DemoFreePlaySession.CreateSpaceCentreSiteFlatten(5, 600000));
+        }
+        var catalogue = PartCatalogue.FromText(PartsTemplate);
+        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-221-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "plane.craft");
+        File.WriteAllText(path, PlaneCraft());
+        var s = DemoFreePlaySession.Create(
+            bodyId: withSite ? 5 : 2, bodiesConfigText: bodiesText, spawnOnPad: true, externalCraftPath: path,
+            externalPartCatalogue: catalogue, externalResourceDensities: densities,
+            physicsConfig: DragCubeSamplerTests.Fixture(), startUniversalTime: startUt, elevationSampler: sampler);
+        for (var i = 0; i < 60; i++) s.Step(0.05);
+        Assert.False(s.IsCrashed,
+            $"crashed at UT {startUt} site={withSite}: {s.LastCrashSource}; impact {s.LastImpact?.Speed:F1} m/s; {s.LastContactDecision}");
+    }
+
     private static DemoFreePlaySession Runway(string partsText)
     {
         var pad = Create(partsText, null, null).PadBodyFixedPosition;

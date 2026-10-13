@@ -85,6 +85,13 @@ namespace Periapsis.UnityIntegration
                 { LastSkipReason = "facility not ready"; return; }
             }
 
+            // Plan 221: the site's colliders are posed by the frame the presentation last drew. Before the first frame of
+            // this session they stand at their default pose, which agrees with the body-fixed frame only at rotation
+            // angle 0 (UT 0). Measured: a world started at UT 11701 got roof and ground hits at bogus places on the
+            // first step and every launch crashed (58 m/s). Measure only against a frame drawn for this session's clock.
+            if (_host.LastFrame == null || System.Math.Abs(_host.LastFrame.UniversalTime - session.UniversalTime) > 2.0)
+                { LastSkipReason = "site not posed for this clock yet"; return; }
+
             if (!_loggedReady)
             {
                 Debug.Log("[Periapsis] Probe: FacilityCollisionReady=true, starting.");
@@ -103,7 +110,12 @@ namespace Periapsis.UnityIntegration
                 { LastSkipReason = "no primary physics"; return; }
 
             var theta = body.RotationAngleAt(session.UniversalTime);
-            if (!TryBeginColliderFrame(session, theta))
+            // Plan 221: the site's colliders are posed for the last RENDERED frame, so the Unity <-> body-fixed mapping
+            // must use that frame's rotation angle, not the session's (one Step later). They differ by one frame of
+            // rotation: ~175 m/s x dt at the equator. The first frame after a scene load is long (~0.5 s), which put the
+            // facility surfaces ~90 m from where the sim thought they were and wrecked launches that start after UT 0.
+            var frameTheta = _host.LastFrame != null ? body.RotationAngleAt(_host.LastFrame.UniversalTime) : theta;
+            if (!TryBeginColliderFrame(session, frameTheta))
                 { LastSkipReason = "no collider frame"; return; }
 
             // Plan 099: sphere offsets are rotated in the body-fixed frame (as QueryContactSurfaces does) and mapped

@@ -61,6 +61,36 @@ public sealed class LandedHold096Tests
             session.Step(step);
     }
 
+    // -- plan 221: a stock craft on the pad in a world that starts after UT 0 ------------------------
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(5400.0)]
+    [InlineData(10900.0)]
+    [InlineData(11701.0)]
+    [InlineData(12500.0)]
+    public void Corpus_stock_craft_stands_on_the_pad_whatever_the_start_time(double startUt)
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) { _out.WriteLine("no install"); return; }
+        var craftPath = Path.Combine(root, "Ships", "VAB", "Kerbal 1.craft");
+        var partDatabase = Path.Combine(root, "PartDatabase.cfg");
+        if (!File.Exists(craftPath) || !File.Exists(partDatabase)) { _out.WriteLine("no craft or PartDatabase"); return; }
+        var gameData = Path.Combine(root, "GameData");
+        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var densities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: SpinningBodyText,
+            spawnOnPad: true, elevationSampler: null, externalCraftPath: craftPath, externalPartCatalogue: catalogue,
+            externalResourceDensities: densities, physicsConfig: DemoFreePlayRotationTests.MinimalPhysics(),
+            dragCubes: DragCubeSet.ParseFile(partDatabase), startUniversalTime: startUt);
+        session.Step(StepSeconds);
+        Assert.True(session.AngularVelocity.Magnitude < 0.1,
+            $"UT {startUt}: spun at {session.AngularVelocity.Magnitude:F3} rad/s after the first step");
+        Run(session, 2.0);
+        Assert.False(session.IsCrashed, $"crashed at UT {startUt}: {session.LastContactDecision}");
+    }
+
     // -- stock Kerbal X: held on its clamps, then released --------------------------------------
 
     [Fact]

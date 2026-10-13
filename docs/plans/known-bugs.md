@@ -17,17 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Launch worlds cannot start at a later time — [verified 2026-10-13, plan 219]
-
-`DemoFreePlaySession.Create(startUniversalTime: T)` with T > 0 crashes a runway spawn on its first step. Live: Bug-E buggy,
-T = 11701 s, impact 48.6 m/s at the first step, five debris vessels; the same launch at T = 0 rests (tilt 0.1 deg).
-Headless: a geared plane on a strip of a spinning test body is marked crashed on step 0 with `LastContactDecision`
-"legacy hold: out of probe range", impact speed 0, while 2.000 m above the contact radius. One cause is fixed (plan 219:
-`SeedAttitude` compared the body-fixed strip direction with the inertial position), more remains. Until it is found,
-only the empty space-centre world starts in daylight; launches start at UT 0 (night at the pad). Note: the headless
-strip fixture in `GearControl091Tests` (body without rotation) climbs at ~145 m/s once given a rotating body even at
-T = 0, so it is not a usable repro as is.
-
 ### Space centre: research building flickers — [reported, owner 2026-10-13]
 
 The research and development building flickers in the space-centre view. Not diagnosed. Candidates: z-fighting between
