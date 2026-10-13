@@ -270,6 +270,28 @@ names. **Nothing in this bundle is needed.**
    `ShadowCaster` pass of their own (`KSP/Bumped Specular`, `KSP/Diffuse`, `KSP/Emissive/Specular`) cast shadows in the
    target engine (§6.4).
 
+### 4.1 Altering what a shader does
+
+An original shader cannot be edited. Its programs are compiled bytecode, and changing one would mean disassembling it,
+which §7 forbids. Every change therefore happens **around** the original, never inside it:
+
+| Route | Mechanism | Reach | Limits |
+|---|---|---|---|
+| **Change its inputs** | material properties, `MaterialPropertyBlock`, texture swaps | everything the shader exposes (`_Opacity`, `_TemperatureColor`, `_BurnColor`, `_RimColor`, `_Shininess`, …; §2.2 lists them per shader) | only the controls the original authors provided; keyword variants are limited to the ones compiled (§3.5) |
+| **Replace it per material** | point that material at a project-authored shader | everything | that material needs a complete shader of the project's own; mixing per material is fine |
+| **Layer a pass on top** | an extra material on the renderer (the engine redraws the last submesh with it), or a command buffer | additive glow, heat shimmer, highlight or outline, multiply darkening, decals | sees only the finished colour and depth the original wrote, not its intermediate terms (lighting, perturbed normal); each layer is another draw |
+| **Post-process the image** | camera image effects | colour grading, fog, bloom, underwater tint | whole screen, not per material |
+
+**What does not work:** calling an original from inside a project shader (`UsePass "KSP/Diffuse/FORWARD"`). The
+engine resolves `UsePass` when the project is built. The original cannot be present then, because putting it in the
+build would redistribute it. Composition is at the renderer level only, never inside a shader.
+
+**Clean-room standing.** Layering over an original does not make that material's appearance independently
+implemented; only replacement does. A replacement must be written from observed output (`11`), never from the
+original's programs. The originals do make that easier: rendering the same part with the original and with a
+candidate replacement, and comparing the images, is observation of output and is allowed. A replacement can be
+iterated against the original as a visual oracle until the two match.
+
 ---
 
 ## 5. Runtime procedure — building the bundle on the user's machine
@@ -421,7 +443,11 @@ independently implemented. Three practical differences follow from shaders being
 This is not legal advice. Licence terms that bind the user's copy apply to its textures and its shaders alike, and
 this document does not assess them.
 
-**Decision for the owner, not taken here.** The runtime dependency is not new: the implementation repo's `AGENTS.md`
+**Owner position, 2026-10-13: the original look is acceptable for now.** Altering a material later goes through
+§4.1. That is a statement about the look, not yet a recorded architecture decision. `07` is unchanged, and the
+implementation (wiring `MaterialBuilder` to these shaders) still needs its own plan and approval.
+
+**The decision this leaves open.** The runtime dependency is not new: the implementation repo's `AGENTS.md`
 already treats the install as always present. What is new is that the renderer would no longer be
 clean-room-written for those materials. It would execute the original's shader code, though it never copies or reads
 it. That is a different claim from "the engine is independent", and the architecture record (`07`) should say which

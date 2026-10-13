@@ -694,8 +694,9 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       `Emissive/Specular`. **Not yet** — `MaterialBuilder.cs` currently builds a generic Unity material
       bound to `_MainTex`, not the 27 named stock shader behaviours. **Alternative now available (`docs/27`):**
       build an AssetBundle at runtime from the user's own install's compiled shaders and bind materials to them.
-      243/243 load, 240 supported in this project's editor (D3D12), and real stock parts render correctly. Owner
-      decision pending (`27` §7). Integration rules (bind every texture slot, name dictionary instead of
+      243/243 load, 240 supported in this project's editor (D3D12), and real stock parts render correctly. Owner,
+      2026-10-13: the original look is fine for now. Altering a material later uses `27` §4.1. The implementation plan
+      and the `07` record are not written yet. Integration rules (bind every texture slot, name dictionary instead of
       `Shader.Find`): `27` §4.
 - [ ] Alpha/translucent family.
 - [ ] Particle shaders.
