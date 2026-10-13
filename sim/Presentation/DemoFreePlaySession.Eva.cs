@@ -85,6 +85,9 @@ public sealed partial class DemoFreePlaySession
         var outgoingStaysInBubble = PositionOf(index, body) is { } t
             && (t.Position - phys.Position).Magnitude <= VesselActivationRanges.OrbitPackMetres;
 
+        // Plan 214: control leaving a person who holds a ladder lets them go with the vessel's velocity.
+        if (EvaHeld)
+            ReleaseLadder();
         // The outgoing primary: its current state into the world, and held if it was standing.
         CommitFlightToWorld();
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
@@ -368,6 +371,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void StepEva(double deltaTime)
     {
+        // Plan 214: a person holding a ladder moves with it; a step that ended the hold carries on as a free one.
+        if (EvaHeld && StepEvaHeld(deltaTime))
+            return;
         if (!TryPrimaryPhys(out var phys, out var body) || IsCrashed)
         {
             AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);

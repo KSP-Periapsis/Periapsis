@@ -977,6 +977,14 @@ namespace Periapsis.UnityIntegration
                     FlightMessage.Show("Cannot plant a flag: " + failed);
             }
 
+            if (keyboard[InputBindings.Crew.GrabLadder].wasPressedThisFrame)
+            {
+                var holding = Session.EvaHeld;
+                var failed = holding ? Session.ReleaseLadder() : Session.GrabLadder();
+                if (failed != null)
+                    FlightMessage.Show((holding ? "Cannot let go: " : "Cannot grab: ") + failed);
+            }
+
             if (keyboard[InputBindings.Crew.EvaChute].wasPressedThisFrame)
             {
                 var failed = Session.ToggleEvaChute();
@@ -987,7 +995,13 @@ namespace Periapsis.UnityIntegration
             var forward = KeyAxis(keyboard, InputBindings.Flight.PitchNoseDown, InputBindings.Flight.PitchNoseUp);
             var sideways = KeyAxis(keyboard, InputBindings.Flight.YawPositive, InputBindings.Flight.YawNegative);
             Periapsis.Sim.Physics.EvaInput input;
-            if (Session.EvaOnGround)
+            if (Session.EvaHeld)
+            {
+                // Holding a ladder: W and S climb, and the jetpack-up key jumps off.
+                input = new Periapsis.Sim.Physics.EvaInput(Forward: forward,
+                    Up: keyboard[InputBindings.Flight.ThrottleUp].isPressed ? 1 : 0);
+            }
+            else if (Session.EvaOnGround)
             {
                 input = new Periapsis.Sim.Physics.EvaInput(Forward: forward, Turn: sideways,
                     Up: keyboard[InputBindings.Flight.ThrottleUp].isPressed ? 1 : 0);

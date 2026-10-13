@@ -989,6 +989,106 @@ namespace Periapsis.UnityIntegration
             return session == null ? "no session" : session.CutEvaChute() ?? "ok";
         }
 
+        // ── Plan 214: ladders ────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Plan 214: extend (or retract) every telescopic ladder of the controlled craft and step <paramref name="settleSeconds"/>
+        /// so the transition finishes (5 s). Do this before <c>Eva</c>: a person outside does not control the craft's parts.
+        /// Returns one line per ladder part, or why not.
+        /// </summary>
+        public static string ExtendLadders(bool extend = true, double settleSeconds = 6.0, double dt = 0.02)
+        {
+            var session = CurrentSession();
+            if (session == null)
+                return "no session";
+            var entry = session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex];
+            if (entry.AssemblyParts == null)
+                return "no parts";
+            var sb = new StringBuilder();
+            foreach (var part in entry.AssemblyParts)
+            {
+                if (!session.IsRetractableLadderPart(part.PartName))
+                    continue;
+                var action = extend
+                    ? Periapsis.Sim.Presentation.DemoFreePlaySession.ActionExtendLadder
+                    : Periapsis.Sim.Presentation.DemoFreePlaySession.ActionRetractLadder;
+                // Only a part not already there refuses ("not a telescopic ladder" never applies here).
+                var result = session.ExecuteAction(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, part.PartInstanceId, action);
+                sb.AppendLine(part.PartInstanceId + " " + part.PartName + ": " + (result ?? "ok"));
+            }
+            var steps = (int)System.Math.Round(settleSeconds / dt);
+            for (var i = 0; i < steps; i++)
+                session.Step(dt);
+            entry = session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex];
+            foreach (var part in entry.AssemblyParts)
+                if (session.IsRetractableLadderPart(part.PartName))
+                    sb.AppendLine(part.PartInstanceId + " state " + session.DeployStateOf(entry, part.PartInstanceId).Phase);
+            return sb.Length == 0 ? "no telescopic ladder on the controlled craft" : sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 214: put the controlled person beside the nearest usable ladder of any craft, <paramref name="standOffMetres"/> out
+        /// from its face and 0.4 m above its lower end, moving with the craft. For when walking there is impractical. "ok" or why not.
+        /// </summary>
+        public static string EvaNearLadder(double standOffMetres = 0.4)
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.PlaceEvaNearLadder(standOffMetres) ?? "ok";
+        }
+
+        /// <summary>Plan 214: grab a ladder in reach (the F key). "ok" or why not.</summary>
+        public static string EvaGrab()
+        {
+            var session = CurrentSession();
+            if (session == null)
+                return "no session";
+            return session.GrabLadder() ?? "ok: " + (session.EvaHold is { } h
+                ? "holding " + h.PartInstanceId + " ladder " + h.LadderIndex + " at " + h.AxisPosition.ToString("F3")
+                : "not holding");
+        }
+
+        /// <summary>
+        /// Plan 214: climb for <paramref name="seconds"/> (W is +1, S is -1), stepping synchronously. Reports the axis position and
+        /// ladder before and after, the radial height change, and what the person is holding.
+        /// </summary>
+        public static string EvaClimb(double direction = 1.0, double seconds = 2.0, double dt = 0.02)
+        {
+            var session = CurrentSession();
+            if (session == null || !session.TryPrimaryPhys(out var a, out var body))
+                return "no session / no primary";
+            if (!session.EvaHeld)
+                return "not holding a ladder";
+            var before = session.EvaHold.Value;
+            var steps = (int)System.Math.Round(seconds / dt);
+            for (var i = 0; i < steps; i++)
+            {
+                session.SetEvaInputOverride(new Sim.Physics.EvaInput(Forward: direction), 1);
+                session.Step(dt);
+            }
+            session.TryPrimaryPhys(out var b, out _);
+            var held = session.EvaHold;
+            return $"climbed {direction:F1} for {seconds:F2} s: axis {before.AxisPosition:F3} -> {(held.HasValue ? held.Value.AxisPosition.ToString("F3") : "released")}; " +
+                   $"ladder {before.LadderIndex} -> {(held.HasValue ? held.Value.LadderIndex.ToString() : "-")}; " +
+                   $"radial height {(a.Position.Magnitude - (body.EquatorialRadius ?? 0.0)):F3} -> {(b.Position.Magnitude - (body.EquatorialRadius ?? 0.0)):F3} m; holding {session.EvaHeld}";
+        }
+
+        /// <summary>Plan 214: let go (F again), or jump off (<paramref name="jump"/>, the jetpack-up key). "ok" or why not.</summary>
+        public static string EvaRelease(bool jump = false)
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.ReleaseLadder(jump) ?? "ok";
+        }
+
+        /// <summary>
+        /// Plan 214: the hold, the ladders of every craft (part, shape, usable, centre and axis in the craft's drawn body frame,
+        /// distance from the person), then <c>DescribeEva</c>.
+        /// </summary>
+        public static string EvaReport()
+        {
+            var session = CurrentSession();
+            return session == null ? "no session" : session.DescribeLadders() + DescribeEva();
+        }
+
         // ── Plan 070: re-entry heating ───────────────────────────────────────────────────────
 
         /// <summary>

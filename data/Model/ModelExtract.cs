@@ -149,6 +149,9 @@ public sealed class RawLightChunk
     public uint[] Words { get; }
 }
 
+/// <summary>A fixed-size object chunk kept undecoded: its tag and the bytes after the tag word (plan 214).</summary>
+public sealed record RawObjectChunk(uint Tag, byte[] Payload);
+
 /// <summary>
 /// Represents an object in the .mu hierarchy with its local transform and meshes.
 /// Docs 02 §4, §8.9: each object has a name, transform (position, rotation, scale),
@@ -170,8 +173,14 @@ public sealed class ObjectNode
         SceneBoxCollider? boxCollider = null,
         SceneSphereCollider? sphereCollider = null,
         SceneCapsuleCollider? capsuleCollider = null,
-        IReadOnlyList<int>? materialIndices = null)
+        IReadOnlyList<int>? materialIndices = null,
+        string gameObjectTag = "Untagged",
+        uint gameObjectLayer = 0,
+        IReadOnlyList<RawObjectChunk>? rawChunks = null)
     {
+        GameObjectTag = gameObjectTag;
+        GameObjectLayer = gameObjectLayer;
+        RawChunks = rawChunks ?? Array.Empty<RawObjectChunk>();
         Name = name ?? throw new ArgumentNullException(nameof(name));
         Position = position ?? throw new ArgumentNullException(nameof(position));
         Rotation = rotation ?? throw new ArgumentNullException(nameof(rotation));
@@ -190,6 +199,15 @@ public sealed class ObjectNode
 
     /// <summary>Object name from the .mu file.</summary>
     public string Name { get; }
+
+    /// <summary>Unity GameObject tag string from tag 24 (docs/02 §5.1); <c>Untagged</c> when the object has none. Plan 214.</summary>
+    public string GameObjectTag { get; }
+
+    /// <summary>Unity layer from tag 24 (docs/02 §5.1). Plan 214.</summary>
+    public uint GameObjectLayer { get; }
+
+    /// <summary>Undecoded small collider chunks (tags 26-30) of this object, payload after the tag word. Plan 214.</summary>
+    public IReadOnlyList<RawObjectChunk> RawChunks { get; }
 
     /// <summary>Local position (xyz, 3 floats).</summary>
     public float[] Position { get; }

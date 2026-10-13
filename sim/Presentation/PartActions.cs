@@ -296,6 +296,17 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        // Telescopic ladders (plan 214): Extend / Retract ladder.
+        if (IsRetractableLadderPart(partName))
+        {
+            var ladderOut = DeployStateOf(entry, partInstanceId).Phase is DeployPhase.Extended or DeployPhase.Extending;
+            actions.Add(new PartAction(
+                ladderOut ? ActionRetractLadder : ActionExtendLadder,
+                ladderOut ? "Retract ladder" : "Extend ladder",
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
+
         // Surface drills (plan 208): Deploy / Retract the animation group, and Start / Stop the harvester.
         if (IsAnimationGroupDeployPart(partName))
             AddDeployToggle(actions, entry, partInstanceId, isControlled, "drill",
@@ -476,6 +487,12 @@ public sealed partial class DemoFreePlaySession
             if (animOpen && IsAnimateGenericOneShotName(partName))
                 return "already played";
             return SetDeployState(vesselIndex, partInstanceId, extending: !animOpen);
+        }
+        if (actionId == ActionExtendLadder || actionId == ActionRetractLadder)
+        {
+            if (!IsRetractableLadderPart(partName))
+                return "not a telescopic ladder";
+            return SetDeployState(vesselIndex, partInstanceId, extending: actionId == ActionExtendLadder);
         }
         if (actionId == ActionDeployDrill || actionId == ActionRetractDrill)
         {

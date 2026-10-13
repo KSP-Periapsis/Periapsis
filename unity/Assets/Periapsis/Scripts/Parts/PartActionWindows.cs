@@ -272,6 +272,7 @@ namespace Periapsis.UnityIntegration
                 DemoFreePlaySession.ActionDeployAntenna, DemoFreePlaySession.ActionRetractAntenna,
                 DemoFreePlaySession.ActionDeployRadiator, DemoFreePlaySession.ActionRetractRadiator,
                 DemoFreePlaySession.ActionDeployDrill, DemoFreePlaySession.ActionRetractDrill,
+                DemoFreePlaySession.ActionExtendLadder, DemoFreePlaySession.ActionRetractLadder,
                 DemoFreePlaySession.ActionToggleGear,
             };
 

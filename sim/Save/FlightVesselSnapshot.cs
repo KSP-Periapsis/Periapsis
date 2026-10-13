@@ -47,7 +47,8 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, bool>? converterStates = null,
         IReadOnlyDictionary<string, bool>? hibernationStates = null,
         IReadOnlyDictionary<string, bool>? hibernateOnWarp = null,
-        IReadOnlyDictionary<string, string>? selectedVariants = null)
+        IReadOnlyDictionary<string, string>? selectedVariants = null,
+        Periapsis.Sim.Physics.EvaLadderHold? evaHold = null)
     {
         Name = name;
         Sit = sit;
@@ -80,6 +81,7 @@ public sealed class FlightVesselSnapshot
         HibernationStates = hibernationStates;
         HibernateOnWarp = hibernateOnWarp;
         SelectedVariants = selectedVariants;
+        EvaHold = evaHold;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -166,6 +168,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>The variant each variant part was built in, by part instance id (sparse), or null (plan 209).</summary>
     public IReadOnlyDictionary<string, string>? SelectedVariants { get; }
+
+    /// <summary>The ladder a person outside holds (plan 214), or null.</summary>
+    public Periapsis.Sim.Physics.EvaLadderHold? EvaHold { get; }
 
     /// <summary>Saved sun-tracking angles in radians by tracking-panel part id, or null (plan 121).</summary>
     public IReadOnlyDictionary<string, double>? PanelAngles { get; }

@@ -190,6 +190,9 @@ public static class MuMeshExtractor
             int[]? rendererMaterials = null;
             Periapsis.Data.Scene.SceneBoxCollider? boxCollider = null;
             LightData? light = null;
+            var goTag = "Untagged";
+            uint goLayer = 0;
+            List<RawObjectChunk>? rawColliders = null;
 
             while (!r.Eof)
             {
@@ -237,6 +240,31 @@ public static class MuMeshExtractor
                     continue;
                 }
 
+                // Plan 214 (docs/28): keep the tag-24 string and layer, and the payloads of the small collider chunks
+                // (26-30) that were skipped until now, so a consumer can tell a ladder and read its collider.
+                if (tag == 24)
+                {
+                    r.ReadUInt32();
+                    goTag = r.ReadString();
+                    goLayer = r.ReadUInt32();
+                    continue;
+                }
+
+                if (tag is 26 or 27 or 28 or 29 or 30)
+                {
+                    var size = tag switch { 26 => 21, 29 => 84, 30 => 49, _ => 29 };
+                    if (r.Remaining < size)
+                    {
+                        error = $"tag {tag} truncated";
+                        return false;
+                    }
+                    var payload = new byte[size - 4];
+                    Array.Copy(r.Data, r.Position + 4, payload, 0, payload.Length);
+                    r.Skip(size);
+                    (rawColliders ??= new List<RawObjectChunk>()).Add(new RawObjectChunk(tag, payload));
+                    continue;
+                }
+
                 if (!TryReadChunkForNode(r, tag, version, allMeshes, objectMeshes, allAnimations, diag, ref lastVc, ref haveMesh, depth, objectName, children, ref rendererMaterials, ref light, out error, currentPath))
                     return false;
             }
@@ -250,7 +278,10 @@ public static class MuMeshExtractor
                 children,
                 light: light,
                 boxCollider: boxCollider,
-                materialIndices: rendererMaterials);
+                materialIndices: rendererMaterials,
+                gameObjectTag: goTag,
+                gameObjectLayer: goLayer,
+                rawChunks: rawColliders);
 
             return true;
         }

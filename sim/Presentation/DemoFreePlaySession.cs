@@ -2405,6 +2405,7 @@ public sealed partial class DemoFreePlaySession
         HashSet<string>? launchClampPartNames = null;
         IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null;
         Data.Parts.EvaChuteSpec? evaChuteSpec = null;
+        IReadOnlyDictionary<string, Data.Parts.PartLadders>? laddersByPartName = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2418,6 +2419,21 @@ public sealed partial class DemoFreePlaySession
             if (Data.Parts.EvaChuteSpec.TryRead(catalogue.Parts, out var evaChute))
                 evaChuteSpec = evaChute;
             rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
+
+            // Plan 214: the climbable boxes of the part models (docs/28). Read from the install named by the environment
+            // variable, as the RCS directions are; without it nothing can be grabbed.
+            var ladderInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
+            if (!string.IsNullOrEmpty(ladderInstallRoot))
+            {
+                try
+                {
+                    laddersByPartName = Data.Parts.LadderData.BuildByPartName(catalogue.Parts, ladderInstallRoot);
+                }
+                catch (Exception)
+                {
+                    laddersByPartName = null;
+                }
+            }
 
             // Block 6 (plan 029): resolve RCS thruster directions from .mu models.
             var rcsInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
@@ -2654,6 +2670,7 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
+        session._laddersByPartName = laddersByPartName;
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.

@@ -232,6 +232,14 @@ public sealed class World
         _vessels[index] = _vessels[index] with { SelectedVariants = variants };
     }
 
+    /// <summary>Set the ladder a person outside is holding (plan 214), or null when they let go.</summary>
+    public void SetEvaHold(int index, Physics.EvaLadderHold? hold)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { EvaHold = hold };
+    }
+
     /// <summary>Set which command parts hibernate by themselves while time is warped (plan 197): part id to true, sparse.</summary>
     public void SetHibernateOnWarp(int index, IReadOnlyDictionary<string, bool>? states)
     {
@@ -614,6 +622,7 @@ public sealed class World
                 HibernationStates: snap.HibernationStates,
                 HibernateOnWarp: snap.HibernateOnWarp,
                 SelectedVariants: snap.SelectedVariants,
+                EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames));
             if (!any || snap.Orbit.Epoch > maxEph)
@@ -2416,6 +2425,9 @@ public sealed class World
         // Plan 209: the variant each variant part was built in (docs/26), escaped like the docked names.
         if (entry.SelectedVariants is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_SELECTED_VARIANTS", DockedNamesCodec.Format(entry.SelectedVariants)));
+        // Plan 214: the ladder a person outside is holding.
+        if (entry.EvaHold is { } evaHold)
+            kids.Add(new ConfigPair("PERIAPSIS_EVA_HOLD", EvaLadderHoldCodec.Format(evaHold)));
         if (entry.PanelAngles is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_PANEL_ANGLES", FormatPartDoubles(entry.PanelAngles)));
 
@@ -2820,7 +2832,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? ConverterStates = null,
     IReadOnlyDictionary<string, bool>? HibernationStates = null,
     IReadOnlyDictionary<string, bool>? HibernateOnWarp = null,
-    IReadOnlyDictionary<string, string>? SelectedVariants = null);
+    IReadOnlyDictionary<string, string>? SelectedVariants = null,
+    Physics.EvaLadderHold? EvaHold = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

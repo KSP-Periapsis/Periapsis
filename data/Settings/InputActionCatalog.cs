@@ -236,6 +236,9 @@ public static class InputActionCatalog
         list.Add(Action("crew.take_control", "Take control of focused vessel", "P"));
         // Plan 196: opens a stowed chute and cuts an open one while a person outside is controlled. C is only an editor key.
         list.Add(Action("crew.eva_chute", "Open or cut the parachute (outside)", "C"));
+        // Plan 214: grabs a ladder within reach and lets go of one. F is also the engine viewer's fairing toggle (debug context,
+        // a different scene); in flight nothing else reads it.
+        list.Add(Action("crew.grab_ladder", "Grab or let go of a ladder (outside)", "F"));
 
         // ---- Vessel editor (PlacementController, SymmetryToolbar, EditorOffsetGizmo) ----
         // Rotation here is EDGE-triggered, unlike the held flight axes on the same physical keys.

@@ -66,6 +66,16 @@ public static class CraftDeployStates
                 animTime, AnimateGenericDeploy.IsToggleable(animDef, cubes));
         }
 
+        // Telescopic ladders (plan 214): the saved StateName (Extended / Retracted); a ladder with none starts retracted.
+        foreach (var craftPart in craft.Parts)
+        {
+            if (result.ContainsKey(craftPart.PartValue)
+                || !catalogue.TryGetValue(craftPart.GetPartName(), out var ladderDef)
+                || !LadderData.IsRetractable(ladderDef))
+                continue;
+            result[craftPart.PartValue] = ReadLadderState(craftPart) ?? new DeployState(DeployPhase.Retracted, 0.0);
+        }
+
         // Surface drills (plan 208): a saved ModuleAnimationGroup isDeployed = True launches the drill deployed.
         foreach (var craftPart in craft.Parts)
         {
@@ -113,6 +123,35 @@ public static class CraftDeployStates
             }
         }
         return result;
+    }
+
+    /// <summary>The key a craft file saves a telescopic ladder's state under (<c>Extended</c> or <c>Retracted</c>, 23 of 23 stock blocks).</summary>
+    public const string LadderStateKey = "StateName";
+
+    /// <summary>
+    /// The saved state of a craft part's <c>RetractableLadder</c> block (plan 214), or null when it has none or says
+    /// something else.
+    /// </summary>
+    public static DeployState? ReadLadderState(CraftPart part)
+    {
+        foreach (var node in part.ChildNodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), LadderData.RetractableModuleName, StringComparison.Ordinal))
+                continue;
+            var state = node.GetValues(LadderStateKey);
+            if (state.Count == 0)
+                return null;
+            var s = state[0].Trim();
+            if (string.Equals(s, "Extended", StringComparison.OrdinalIgnoreCase))
+                return new DeployState(DeployPhase.Extended, 1.0);
+            if (string.Equals(s, "Retracted", StringComparison.OrdinalIgnoreCase))
+                return new DeployState(DeployPhase.Retracted, 0.0);
+            return null;
+        }
+        return null;
     }
 
     /// <summary>

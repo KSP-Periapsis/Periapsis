@@ -130,6 +130,23 @@ public static class DeployAnimationData
                 return true;
             }
 
+            // Telescopic ladder (plan 214): the module's clip is named for retracting, so clip time 0 is the extended
+            // pose [P] (docs/28 §5) and the deployed position is 0, like a wheel clip named for stowing.
+            if (string.Equals(moduleName, LadderData.RetractableModuleName, StringComparison.Ordinal))
+            {
+                var clipVals = node.GetValues(LadderData.ClipNameKey);
+                if (clipVals.Count == 0 || string.IsNullOrWhiteSpace(clipVals[0]))
+                    continue;
+                spec = new DeployAnimationSpec(
+                    clipVals[0].Trim(),
+                    AnchorTransformName: null,
+                    DeployedPosition: 0.0,
+                    IsWheelDeployment: false,
+                    TracksSun: false,
+                    TrackingSpeed: 0);
+                return true;
+            }
+
             // Wheel deployment: animationStateName → clip, animationTrfName → anchor,
             // deployedPosition → clip time of deployed state.
             if (string.Equals(moduleName, WheelDeploymentModule, StringComparison.Ordinal))

@@ -127,10 +127,18 @@ vocabulary across the whole corpus is small:
 
 | Occurrences | Tag |
 |---|---|
-| 6009 | `Untagged` |
-| 57 | `Ladder` |
-| 3 | `icon` |
+| 6012 | `Untagged` |
+| 112 | `NoAttach` |
+| 86 | `Icon_Hidden` |
+| 36 | `Ladder` |
+| 33 | `Airlock` |
+| 14 | `Drag_Hidden` |
+| 3 | `Icon_Only` |
 
+**Correction (plan 214, 2026-10-13).** This table used to read `Untagged` 6009, `Ladder` 57, `icon` 3. Over all 702 files the object tree
+gives the table above (6,296 objects), and an independent byte scan for the tag-24 word followed by the six-byte string `Ladder` finds the same
+**36** in the same 24 files. The earlier counts cannot be reproduced and the cause was not established; the lowercase `icon` is not in the corpus
+(the three-object tag is `Icon_Only`). `28` has the ladder detail, including the three collider chunks (tags 26 to 28) that ladder objects carry.
 `Ladder` is load-bearing gameplay data — it is how climbable geometry is identified — so a loader must
 preserve tag strings rather than discard them as editor metadata. Note the lowercase `icon`, which does not
 match Unity's built-in `Icon`; case must be preserved verbatim.
@@ -627,9 +635,9 @@ following a tag-22 chunk are `07 00 00 00 0D 00 00 00 …` — a mesh chunk, so 
 | 8 | variable | **renderer** — see §8.8.1, corrects an earlier draft's fixed-14-byte claim |
 | 24 | variable | tag string + layer `uint32` (§5.1) |
 | 23 | 40 | **light** [P] — type `uint32`, intensity, range, colour RGBA (floats), culling mask `uint32`, spot angle float; §8.8.3 (corrects the earlier "`0xFFFFFFFF` constant" reading) |
-| 26 | 21 | byte then four floats |
-| 27 | 29 | byte then six values |
-| 28 | 29 | byte then six values |
+| 26 | 21 | **sphere collider** `[C]` (plan 214): byte, radius, centre xyz; fits 63 of 63 (`28` §2) |
+| 27 | 29 | **capsule collider** `[C]`: byte, radius, height, direction `int32`, centre xyz; fits 90 of 90 |
+| 28 | 29 | **box collider** `[C]`: byte, size xyz, centre xyz; fits 379 of 379 |
 | 29 | 84 | |
 | 30 | 49 | |
 | 31 | 298 | particle emitter |
