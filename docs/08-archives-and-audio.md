@@ -53,6 +53,13 @@ is not loadable by a modern engine's `AssetBundle` API. So the convenient option
 letting the engine load these directly — **does not work across this range**, and cannot be made to work by
 choosing a different engine version.
 
+> **Corrected 2026-10-13 (`27` §2.1, §6.1).** The paragraph above was reasoned from version strings, not tested,
+> and it overstated the case. In Unity 6000.3.21f1 the **2019.x** core bundle loads with the ordinary
+> `AssetBundle.LoadFromFile` and its 19 shaders render correctly. The 5.4 effects bundle also *loads*, but its
+> contents (10 TextMeshPro shaders in the 5.x text form) come back unusable. The true statement is narrower: **the
+> 2019-era bundles load directly in a modern engine; the 5.4 one does not yield usable objects.** The error was
+> treating "version-sensitive" as "incompatible" without running the load.
+
 ### 1.2 Implementation consequence
 
 Two viable routes, and the choice is a real one:
@@ -74,6 +81,10 @@ Two facts fall out immediately:
 
 - **Every bundle compresses its blocks-info with LZ4HC** (`flags & 0x3F == 3`) — 228 of 228. No LZMA anywhere,
   which matters because LZ4 block decompression is about forty lines of code and LZMA is not.
+  > **Corrected 2026-10-13 (`27` §3.1).** "No LZMA anywhere" holds for the blocks-info block only. That was the
+  > only block this directory reader decompressed, so it was the only one measured. The **data** blocks, which
+  > carry the serialised objects, are **LZMA** (compression `1`) in the core bundles, the effects bundle and the
+  > encyclopaedia pages. Reading node payloads therefore does need an LZMA decoder.
 - **Header integers are big-endian**, unlike every other format in this game. Easy to miss and it makes the
   header read as garbage if assumed little-endian.
 

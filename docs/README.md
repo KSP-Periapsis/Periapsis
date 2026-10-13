@@ -60,10 +60,11 @@ Read in this order.
 | 21 | [`21-part-animation.md`](21-part-animation.md) | Part animation semantics on top of `02` §8.10: curve target kinds, clip wrap mode, config→clip and config→transform bindings, solar panels / antennas / radiators / landing gear, and which clip key a stored model matches |
 | 22 | [`22-electrical-part-data.md`](22-electrical-part-data.md) | Electric charge part data: solar panel and generator output, stored charge, command / reaction-wheel / light / ion-engine draw, with the keys deliberately not modelled |
 | 24 | [`24-air-intake-data.md`](24-air-intake-data.md) | Air intake data: the `ModuleResourceIntake` keys, the three Mach-curve shapes, the `IntakeAir` resource and its consumers, saved intake state; the supply law is left open (§7) |
+| 27 | [`27-compiled-shaders.md`](27-compiled-shaders.md) | Compiled shaders: where the 243 player-file and 184 bundle Shader objects ship, the 2019.4 Shader / type-tree / UnityFS-LZMA layouts, and a runtime procedure that wraps the user's own shaders into a bundle the target engine loads (243 loaded, 240 supported); provenance contract in §7, owner decision pending |
 | 28 | [`28-ladders.md`](28-ladders.md) | Ladders: the `Ladder` object tag (36 objects), the three small collider chunks they carry (tags 26 to 28), the climb axis, which ladders touch, telescopic ladders (`RetractableLadder`, clip direction, saved state) and where the stock craft have them |
 | — | [`TESTING.md`](TESTING.md) | Driving the running game in the Unity Editor over MCP: the flight harness, the tooling's ways of reporting "fine" without looking, and the measurement traps |
 | — | [`observations/`](observations/) | Optional dated runs; queue is documentation-only until executed |
-| — | [`analysis-tools/`](analysis-tools/) | The throwaway analysis instruments the specs cite (`muprobe`, `assetprobe`, `decalfit`, the `.py`/`.ps1` censuses and their outputs). Paths in the specs are relative to this folder; each tool takes the install path as an argument |
+| — | [`analysis-tools/`](analysis-tools/) | The throwaway analysis instruments the specs cite (`muprobe`, `assetprobe`, `shaderprobe`, `decalfit`, the `.py`/`.ps1` censuses and their outputs). Paths in the specs are relative to this folder; each tool takes the install path as an argument |
 
 ---
 

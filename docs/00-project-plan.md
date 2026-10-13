@@ -692,7 +692,11 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       practical question P1 asked is answered by working output.
 - [ ] Top six first — `Bumped Specular`, `Specular`, `Diffuse`, `Emissive/Bumped Specular`, `Bumped`,
       `Emissive/Specular`. **Not yet** — `MaterialBuilder.cs` currently builds a generic Unity material
-      bound to `_MainTex`, not the 27 named stock shader behaviours.
+      bound to `_MainTex`, not the 27 named stock shader behaviours. **Alternative now available (`docs/27`):**
+      build an AssetBundle at runtime from the user's own install's compiled shaders and bind materials to them.
+      243/243 load, 240 supported in this project's editor (D3D12), and real stock parts render correctly. Owner
+      decision pending (`27` §7). Integration rules (bind every texture slot, name dictionary instead of
+      `Shader.Find`): `27` §4.
 - [ ] Alpha/translucent family.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
