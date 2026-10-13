@@ -14,3 +14,8 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
 | [`facility-tiers`](facility-tiers.md) | Space-centre facilities at their upgrade tier |
 | [`source-file-headers`](source-file-headers.md) | Copyright and licence line in every source file |
+| [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |
+| [`atmosphere-rendering`](atmosphere-rendering.md) | Bodies with an atmosphere look like it |
+| [`animated-crew`](animated-crew.md) | Crew figures move |
+| [`engine-flames`](engine-flames.md) | Engines show their own plume |
+| [`smoke-effects`](smoke-effects.md) | Smoke trails, launch smoke and debris smoke |

@@ -79,6 +79,7 @@ namespace Periapsis.UnityIntegration
                 // install don't survive when the install path changes
                 BodyTextureLoader.Reset();
                 TextureLoader.ClearPool();
+                PartShaderLibrary.Reset();
             }
 
             // Provide CacheManager to PartLoader

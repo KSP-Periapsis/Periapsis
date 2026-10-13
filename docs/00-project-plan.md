@@ -690,18 +690,22 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       in `PartsViewer`/`FreePlay` (confirmed in the product repo; the contemporaneous report was in a
       `STATUS.md` since removed as stale — see the git log for it) — not a dedicated falsification test document, but the
       practical question P1 asked is answered by working output.
-- [ ] Top six first — `Bumped Specular`, `Specular`, `Diffuse`, `Emissive/Bumped Specular`, `Bumped`,
-      `Emissive/Specular`. **Not yet** — `MaterialBuilder.cs` currently builds a generic Unity material
-      bound to `_MainTex`, not the 27 named stock shader behaviours. **Alternative now available (`docs/27`):**
-      build an AssetBundle at runtime from the user's own install's compiled shaders and bind materials to them.
-      243/243 load, 240 supported in this project's editor (D3D12), and real stock parts render correctly. Owner,
-      2026-10-13: the original look is fine for now. Altering a material later uses `27` §4.1. The implementation plan
-      and the `07` record are not written yet. Integration rules (bind every texture slot, name dictionary instead of
-      `Shader.Find`): `27` §4.
-- [ ] Alpha/translucent family.
+- [x] Top six first — `Bumped Specular`, `Specular`, `Diffuse`, `Emissive/Bumped Specular`, `Bumped`,
+      `Emissive/Specular`. **Done by plan 216 with the install's own compiled shaders** (`docs/27`): the bundle is built
+      per user from the install (`data/Shaders/`, cached under the Periapsis cache root), opened at load and realised by
+      name. In-engine **243 loaded / 240 supported** (editor, D3D12); every new-format part material whose shader the
+      install ships takes it, with every texture slot, colour and scalar of the record (126 of 207 part materials in a
+      typical load; the other 81 are old-format records, backlog `old-format-original-shaders`). Cache cold 2.9–6.8 s on a
+      background thread, warm 40–140 ms; bundle open 7–16 ms. Windows player: loads on D3D12 and D3D11 (`27` §8.2).
+      Metal and Vulkan have no programs, so there every part material keeps `Standard` (ADR-015 counterpart). The `07`
+      record of which claim the project makes (`27` §7) is still not written.
+- [x] Alpha/translucent family — `KSP/Alpha/*` and the `(Transparent)` variants come from the install too (plan 216).
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
-- [ ] Wire the four **gameplay-state** properties from sim/editor state.
+- [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the
+      editor's parked/highlight tint (transparent queue below 1, `27` §6.5) and `_TemperatureColor` from
+      `ThermalReadouts` (`PartHeatTint`, project-chosen ramp [H]). `_BurnColor` (ablation char) and `_UnderwaterFogFactor`
+      (no water rendering yet) keep the `.mu` record's values.
 
 ### 4.3 UI
 

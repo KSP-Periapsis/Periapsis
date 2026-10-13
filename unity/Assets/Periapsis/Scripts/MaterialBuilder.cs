@@ -11,10 +11,20 @@ namespace Periapsis.UnityIntegration
     public static class MaterialBuilder
     {
         /// <summary>
+        /// Plan 216: part materials built per path, for the harness census. Keys are
+        /// <c>original:&lt;shader&gt;</c> or <c>standard:&lt;reason&gt;</c>.
+        /// </summary>
+        public static readonly Dictionary<string, int> Census = new Dictionary<string, int>();
+
+        /// <summary>
         /// Create one Unity Material per model material, binding textures where available.
         /// Missing textures fall back to magenta so they are obvious in the scene.
+        /// Plan 216: a material whose record names a shader the install ships (and the graphics API supports) is built on
+        /// that original shader with every property from the record; anything else keeps the Standard mapping below.
+        /// <paramref name="useOriginalShaders"/> false keeps every material on Standard (the navball's deliberately
+        /// unlit ball).
         /// </summary>
-        public static Material[] BuildMaterials(ModelExtract model, Dictionary<int, Texture2D> textures)
+        public static Material[] BuildMaterials(ModelExtract model, Dictionary<int, Texture2D> textures, bool useOriginalShaders = true)
         {
             if (model == null) throw new System.ArgumentNullException(nameof(model));
             if (textures == null) throw new System.ArgumentNullException(nameof(textures));
@@ -28,6 +38,15 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < materials.Count; i++)
             {
                 var data = materials[i];
+
+                var original = useOriginalShaders ? TryBuildOriginal(data, textures) : null;
+                if (original != null)
+                {
+                    original.name = data.Name ?? $"Material_{i}";
+                    result[i] = original;
+                    continue;
+                }
+
                 var mat = CreateMaterialForFamily(data);
 
                 if (data.Family == MaterialFamily.DepthMask)
@@ -51,6 +70,72 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] {fallbackUsed} materials used first-texture fallback (no _MainTex slot at all)");
 
             return result;
+        }
+
+        /// <summary>
+        /// Plan 216 (docs/27 §4.2–§4.3): the record's own shader from <see cref="PartShaderLibrary"/>, with every texture
+        /// slot (and its scale/offset), colour and scalar the record names. Unbound slots would keep shader defaults, and
+        /// those differ from what the models were authored against: an unbound <c>_SpecMap</c> washes a (Mapped) part out to
+        /// white. Null when the material has no shader name (old format, v0–3), is a depth mask, or the shader is missing
+        /// or unsupported; the caller then uses Standard.
+        /// </summary>
+        private static Material TryBuildOriginal(MaterialData data, Dictionary<int, Texture2D> textures)
+        {
+            string reason = null;
+            if (data.Family == MaterialFamily.DepthMask) reason = "depth-mask";
+            else if (string.IsNullOrEmpty(data.ShaderName)) reason = "old-format (no shader name)";
+            Shader shader = null;
+            if (reason == null && !PartShaderLibrary.TryGet(data.ShaderName, out shader))
+                reason = PartShaderLibrary.IsLoaded ? "missing or unsupported: " + data.ShaderName : "library not loaded";
+            if (reason != null)
+            {
+                Count("standard:" + reason);
+                return null;
+            }
+
+            var mat = new Material(shader);
+            foreach (var p in data.Properties)
+            {
+                var f = p.Floats;
+                switch (p.Kind)
+                {
+                    case MaterialPropertyKind.Texture:
+                        if (p.TextureIndex == null || p.TextureIndex.Value < 0)
+                            break;
+                        if (!textures.TryGetValue(p.TextureIndex.Value, out var tex) || tex == null)
+                        {
+                            Debug.LogWarning($"[Periapsis] Material {data.Name}: {p.Name} texture {p.TextureIndex.Value} not found; shader default kept");
+                            break;
+                        }
+                        // The A/G-packed normal maps (62 of 65 with R = 0.5, docs/02 §7.2) get R = 1 and keep A, so both
+                        // engine unpack conventions read x = A, y = G: x = R * A and x = A (the .wy form). Which one the
+                        // compiled programs use is not inspected (docs/27 §7), so the texture satisfies either.
+                        mat.SetTexture(p.Name, p.Name == "_BumpMap" ? RepackNormalMap(tex, keepAlpha: true) : tex);
+                        if (f != null && f.Length >= 4)
+                        {
+                            mat.SetTextureScale(p.Name, new Vector2(f[0], f[1]));
+                            mat.SetTextureOffset(p.Name, new Vector2(f[2], f[3]));
+                        }
+                        break;
+                    case MaterialPropertyKind.Color:
+                        if (f != null && f.Length >= 4)
+                            mat.SetColor(p.Name, new Color(f[0], f[1], f[2], f[3]));
+                        break;
+                    case MaterialPropertyKind.Scalar:
+                    case MaterialPropertyKind.ScalarEnum:
+                        if (f != null && f.Length >= 1)
+                            mat.SetFloat(p.Name, f[0]);
+                        break;
+                }
+            }
+            Count("original:" + data.ShaderName);
+            return mat;
+        }
+
+        private static void Count(string key)
+        {
+            Census.TryGetValue(key, out var n);
+            Census[key] = n + 1;
         }
 
         private static Material CreateMaterialForFamily(MaterialData data)
@@ -253,13 +338,19 @@ namespace Periapsis.UnityIntegration
         private static readonly Dictionary<Texture2D, Texture2D> RepackedNormals =
             new Dictionary<Texture2D, Texture2D>();
 
+        // Plan 216: the (1, G, B, A) layout used with the original shaders.
+        private static readonly Dictionary<Texture2D, Texture2D> RepackedNormalsKeepAlpha =
+            new Dictionary<Texture2D, Texture2D>();
+
         /// <summary>
-        /// Copy an A/G-packed normal map into a linear RGBA32 texture laid out (A, G, B, 1).
+        /// Copy an A/G-packed normal map into a linear RGBA32 texture laid out (A, G, B, 1), or with
+        /// <paramref name="keepAlpha"/> (1, G, B, A).
         /// Source textures are uploaded non-readable, so the copy goes through a render target.
         /// </summary>
-        private static Texture2D RepackNormalMap(Texture2D src)
+        private static Texture2D RepackNormalMap(Texture2D src, bool keepAlpha = false)
         {
-            if (RepackedNormals.TryGetValue(src, out var cached) && cached != null)
+            var cache = keepAlpha ? RepackedNormalsKeepAlpha : RepackedNormals;
+            if (cache.TryGetValue(src, out var cached) && cached != null)
                 return cached;
 
             var w = src.width;
@@ -275,7 +366,9 @@ namespace Periapsis.UnityIntegration
 
             var px = dst.GetPixels32();
             for (var i = 0; i < px.Length; i++)
-                px[i] = new Color32(px[i].a, px[i].g, px[i].b, 255);
+                px[i] = keepAlpha
+                    ? new Color32(255, px[i].g, px[i].b, px[i].a)
+                    : new Color32(px[i].a, px[i].g, px[i].b, 255);
             dst.SetPixels32(px);
             dst.Apply(true, true);
             dst.name = src.name + "_normal";
@@ -283,7 +376,7 @@ namespace Periapsis.UnityIntegration
             dst.filterMode = src.filterMode;
             dst.anisoLevel = src.anisoLevel;
 
-            RepackedNormals[src] = dst;
+            cache[src] = dst;
             return dst;
         }
 

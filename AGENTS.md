@@ -43,6 +43,10 @@ first for layout, build, and test commands; this file is rules and workflow, not
   `Path.Combine`; scripts come in `.ps1` + `.sh` pairs. Compile-check a platform branch against **netstandard2.1**,
   not net8.0: the Editor never compiles another platform's branch, and net8.0 has APIs Unity lacks (plan 188:
   `ProcessStartInfo.ArgumentList`).
+- **The install's own compiled part shaders are not found by name and not in the build** (plan 216, `docs/27`). They come
+  from `PartShaderLibrary.TryGet`, which loads a per-user cached bundle built by `data/Shaders/`. Never `Shader.Find`
+  them, never commit the bundle or its bytes, and keep the `Standard` path as the per-material fallback (Metal and Vulkan
+  have no programs). The AssetBundle module (`com.unity.modules.assetbundle`) must stay enabled.
 - **Every shader that code finds by name must be in `m_AlwaysIncludedShaders`** (`unity/ProjectSettings/GraphicsSettings.asset`).
   The Editor finds any shader; a built player only has shaders a build scene uses or that list names, so
   `Shader.Find` returns null there and `new Material(null)` throws (plan 189: players crashed on load).

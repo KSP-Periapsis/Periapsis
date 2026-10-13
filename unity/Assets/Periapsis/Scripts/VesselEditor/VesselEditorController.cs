@@ -353,11 +353,55 @@ namespace Periapsis.UnityIntegration
                     var mat = mats[i];
                     if (mat == null) continue;
 
+                    if (IsOriginalTranslucentCapable(mat))
+                    {
+                        SetOriginalColour(mat, colour);
+                        continue;
+                    }
+
                     mat.color = colour;
                     var shouldBeTransparent = mat.HasProperty("_Mode") && colour.a < 0.999f;
                     SetStandardFade(mat, shouldBeTransparent);
                 }
             }
+        }
+
+        // Plan 216: the authored _Color of each original-shader material instance, so white restores it.
+        private static readonly Dictionary<int, Color> AuthoredColours = new Dictionary<int, Color>();
+
+        /// <summary>
+        /// Plan 216: a material on one of the install's own shaders (docs/27) exposes <c>_Opacity</c> and has no
+        /// Standard <c>_Mode</c>; translucency goes through <c>_Opacity</c> instead of a blend-mode switch.
+        /// </summary>
+        private static bool IsOriginalTranslucentCapable(Material mat) =>
+            mat.HasProperty("_Opacity") && !mat.HasProperty("_Mode");
+
+        /// <summary>
+        /// Tint as the authored colour times <paramref name="colour"/>'s RGB, and translucency as <c>_Opacity</c> =
+        /// its alpha (docs/02 §9: the gameplay-state property for editor translucency).
+        /// </summary>
+        private static void SetOriginalColour(Material mat, Color colour)
+        {
+            var id = mat.GetInstanceID();
+            if (!AuthoredColours.TryGetValue(id, out var authored))
+            {
+                authored = mat.HasProperty("_Color") ? mat.GetColor("_Color") : Color.white;
+                AuthoredColours[id] = authored;
+            }
+            if (mat.HasProperty("_Color"))
+                mat.SetColor("_Color", new Color(authored.r * colour.r, authored.g * colour.g, authored.b * colour.b, authored.a));
+            SetOriginalOpacity(mat, colour.a);
+        }
+
+        /// <summary>
+        /// The original part shaders blend by <c>_Opacity</c> but sit in the opaque queue, where they draw before what is
+        /// behind them and so have nothing to blend with (measured, plan 216). Below 1 they move to the transparent queue;
+        /// at 1 they return to the shader's own.
+        /// </summary>
+        private static void SetOriginalOpacity(Material mat, float opacity)
+        {
+            mat.SetFloat("_Opacity", opacity);
+            mat.renderQueue = opacity < 0.999f ? (int)RenderQueue.Transparent : -1;
         }
 
         /// <summary>
@@ -381,6 +425,12 @@ namespace Periapsis.UnityIntegration
 
         private static void SetMaterialAlpha(Material mat, float alpha)
         {
+            if (IsOriginalTranslucentCapable(mat))
+            {
+                SetOriginalOpacity(mat, alpha);
+                return;
+            }
+
             if (mat.HasProperty("_Color"))
             {
                 var c = mat.color;

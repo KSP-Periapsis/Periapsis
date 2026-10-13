@@ -225,7 +225,7 @@ namespace Periapsis.UnityIntegration
                 // Reuse the shared material builder rather than hand-rolling a Standard material:
                 // it resolves MainTexIndex per material and logs what it bound, which is also the
                 // diagnostic trail when a ball comes out untextured.
-                BallMaterials = MaterialBuilder.BuildMaterials(model, textures);
+                BallMaterials = MaterialBuilder.BuildMaterials(model, textures, useOriginalShaders: false); // plan 216: the ball stays deliberately unlit
                 BallMaterialIndex = FindBallMaterialIndex(model);
                 BallAlbedoTextureIndex = FindEquirectangularTextureIndex(textures);
                 Debug.Log($"[Periapsis] Navball: {textures.Count} texture(s), " +

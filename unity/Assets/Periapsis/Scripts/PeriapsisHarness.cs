@@ -41,6 +41,83 @@ namespace Periapsis.UnityIntegration
         private static string _lastRequestedSite = "(none this session)";
 
         /// <summary>
+        /// Plan 216: the original part-shader library (loaded / supported, cold or warm cache, timings) and the census of
+        /// part materials built so far, by path (<c>original:&lt;shader&gt;</c> or <c>standard:&lt;reason&gt;</c>).
+        /// </summary>
+        public static string ShaderLibraryReport(bool loadAll = false)
+        {
+            PartShaderLibrary.EnsureLoaded();
+            var sb = new StringBuilder();
+            sb.AppendLine(PartShaderLibrary.Report());
+            if (loadAll)
+            {
+                var t0 = System.DateTime.UtcNow;
+                var counts = PartShaderLibrary.LoadAll();
+                sb.AppendLine($"all shaders loaded/supported: {counts} ({(System.DateTime.UtcNow - t0).TotalMilliseconds:F0} ms)");
+            }
+            int original = 0, standard = 0;
+            foreach (var kv in MaterialBuilder.Census)
+            {
+                if (kv.Key.StartsWith("original:")) original += kv.Value; else standard += kv.Value;
+            }
+            sb.AppendLine($"part materials: {original} original, {standard} standard, of {original + standard}");
+            foreach (var kv in MaterialBuilder.Census.OrderByDescending(k => k.Value))
+                sb.AppendLine($"  {kv.Value,6}  {kv.Key}");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 216: load one part and list each renderer's materials with their shader and every texture property the
+        /// shader exposes, bound or not (docs/27 §4.2: an unbound <c>_SpecMap</c> renders white).
+        /// </summary>
+        public static string ShaderPartCheck(string partName)
+        {
+            var registry = PartRegistry.Instance != null ? PartRegistry.Instance : Object.FindObjectOfType<PartRegistry>();
+            if (registry == null) return "no registry";
+            var inst = registry.LoadPart(partName);
+            if (inst == null || inst.GameObject == null) return "part not loaded: " + partName;
+            var sb = new StringBuilder();
+            sb.AppendLine(partName + ":");
+            var seen = new HashSet<Material>();
+            foreach (var r in inst.GameObject.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null || !seen.Add(m)) continue;
+                    var sh = m.shader;
+                    sb.Append($"  {r.name}/{m.name}: '{(sh != null ? sh.name : "null")}' supported={(sh != null && sh.isSupported)}");
+                    if (sh != null)
+                    {
+                        for (var i = 0; i < sh.GetPropertyCount(); i++)
+                        {
+                            if (sh.GetPropertyType(i) != UnityEngine.Rendering.ShaderPropertyType.Texture) continue;
+                            var pn = sh.GetPropertyName(i);
+                            var t = m.GetTexture(pn);
+                            sb.Append($" {pn}={(t != null ? t.name : "-")}");
+                        }
+                        if (m.HasProperty("_Opacity")) sb.Append($" _Opacity={m.GetFloat("_Opacity"):F2}");
+                    }
+                    sb.AppendLine();
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 216: every part on the active vessel with a heat tint, and the colour written.</summary>
+        public static string HeatTintReport()
+        {
+            var sb = new StringBuilder();
+            var n = 0;
+            foreach (var t in Object.FindObjectsByType<PartHeatTint>(FindObjectsSortMode.None))
+            {
+                n++;
+                var c = t.Applied;
+                sb.AppendLine($"  {t.name}: _TemperatureColor=({c.r:F2},{c.g:F2},{c.b:F2},{c.a:F2})");
+            }
+            return "heat tints: " + n + System.Environment.NewLine + sb;
+        }
+
+        /// <summary>
         /// Every craft <see cref="Launch"/> can find by bare name, newest first.
         /// Plan 060: lists the active game's Ships/VAB and Ships/SPH.
         /// </summary>

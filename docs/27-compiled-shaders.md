@@ -1,14 +1,14 @@
 # Compiled Shaders — where they ship, how they are stored, and how to load them at runtime
 
-**Status:** draft 1 (2026-10-13). **Specified and corpus-validated:** every place the reference install ships a
+**Status:** draft 2 (2026-10-13; draft 2 adds the implementation results of plan 216: §3.4 correction, §6.5, §8.2). **Specified and corpus-validated:** every place the reference install ships a
 compiled shader (§1); the storage format of the 2019-era Shader object and of the type-tree metadata needed to read
 it (§3); a procedure that turns the player files' shaders into an AssetBundle the target engine loads with its
 ordinary API (§5). **Demonstrated in the target engine** (Unity 6000.3.21f1, editor, Direct3D 12): the shipped core
 bundle loads as-is and its 19 asset shaders all report supported (§2); the synthesised bundle loads **243 of 243**
 shaders, **240** report supported and the other 3 are explained (§6). Real stock parts, rendered through the
 implementation's own model loader with the original shaders swapped in, look correct (§6.3).
-**Not established:** which of the two shipped revisions of the part shaders the original renders with (§2.2); behaviour in a
-built player rather than the editor, and on any graphics API other than Direct3D and OpenGL Core (§8).
+**Not established:** which of the two shipped revisions of the part shaders the original renders with (§2.2); behaviour on
+any graphics API other than Direct3D and OpenGL Core (§8). A Windows player build was tested in draft 2 (§6.5, §8.2).
 
 **Derived from:** the bytes of the reference install (Steam build `03190`), read by
 `analysis-tools/shaderprobe <install-root> <mode>` (C#, no hardcoded path): the **243** Shader objects in the 7
@@ -204,9 +204,16 @@ every name through it.
 
 After any node, align to 4 if its own `metaFlag & 0x4000`. Alignment is relative to the object's start.
 
-**Validation:** with this rule set, **59,325 of 59,325** objects in the 232 version-20/21 bundle SerializedFiles are consumed to
+**Validation:** with this rule set, **59,325 of 59,325** objects in 232 bundle SerializedFiles are consumed to
 exactly their declared size. All 59,325 re-serialise byte-identically through the inverse writer, after keeping
 string values that are not valid UTF-8 (4 `TextAsset` objects) as raw bytes.
+
+*Correction (draft 2, plan 216).* Draft 1 called those 232 files "version-20/21". They are versions **17–21**: by version,
+207 files are v20 (11,775 objects), 15 are v21 (47,530) and **10 are v17 (20 objects)**, which draft 1's count included
+under the wrong label. The two v15 files (`squadcorefx.ksp`, 30 objects) round-trip too: **234 of 234** files and
+**59,355 of 59,355** objects in all, measured by the implementation's own port of the walker
+(`data/Shaders/TypeTree.cs`) in a full sweep. The rule set was right; only the label was wrong, because the count was
+taken over every file that is not v15 and described as if the probe had filtered on 20–21.
 
 ### 3.5 The Shader object, Unity 2019.4 **[C]**
 
@@ -397,6 +404,28 @@ With a shadow-casting directional light and a receiving plane:
 
 ---
 
+### 6.5 The implementation (plan 216) **[C]**
+
+The procedure of §5 is implemented in `data/Shaders/` (no engine API) and used by the part renderer through
+`unity/.../PartShaderLibrary.cs`. Measured on this install:
+
+| Measurement | Result |
+|---|---|
+| Builder output | 243 shaders from 7 files; 88 PPtrs re-pointed, 219 nulled; template chosen by hash = `GameData/Squad/KSPedia/kspedia_evaconstructionmode.ksp`, as §5 step 1 predicts |
+| Project LZMA decoder vs the public-domain reference SDK | 233 of 233 LZMA bundles, 2,229,769,525 bytes, byte-identical (full sweep, run once) |
+| Editor, Direct3D 12, every shader realised | **243 loaded / 240 supported** (§6.1 reproduced) |
+| Editor part check | `probeCoreCube`, `smallCargoContainer` (`(Mapped)`, `_SpecMap` bound), `mk1pod_v2` (emissive window, `KSP/Alpha/Cutoff` flag), `MpoProbe` (both variants): every texture slot the record names is bound; rendered off-screen, no white wash-out |
+| Cache, cold (build) / warm (hit) | 2.9–6.8 s on a background thread / 40–140 ms |
+| Opening the bundle | 7–16 ms. Realising **all** 243 shaders costs ~7–11 s in the editor, so the implementation realises them on demand by name; parts use about 15–20 |
+| Windows player build (Direct3D 12, and `-force-d3d11`) | bundle opens, part construction completes, no part shader reported unsupported (§8.2) |
+
+Two behaviours observed while wiring it, both from outside the programs:
+- **`_Opacity` needs the transparent queue.** The lit part shaders blend by `_Opacity`, but they sit in the opaque render
+  queue, so they draw before what is behind them and have nothing to blend with: at `_Opacity = 0.4` the part looks
+  altered, not see-through. With the material's queue at 3000 (Transparent) it blends as §6.2 describes.
+- **The target engine's AssetBundle module must be enabled** (`com.unity.modules.assetbundle`); without it the API does
+  not compile.
+
 ## 7. The provenance contract — why this route keeps it, and what would break it
 
 Checked against `CONTRIBUTING.md` and the absolute prohibitions:
@@ -462,8 +491,11 @@ not apply to these: they are never looked up with `Shader.Find` (§4.4).
 1. **Which revision does the original bind at runtime** — the core bundle's or the player files'? Behavioural:
    underwater fog or `_Fresnel` on a translucent part in the shipped game would show it. Until then, §2.2's data
    argument stands [P].
-2. **Built player, not editor.** The editor results on Direct3D 12 are confirmed. A Windows player build on Direct3D 11
-   and 12 is untested [H]. So is `Shader.Find` visibility in a player (§4.4).
+2. **Built player, not editor.** *Answered for Windows (draft 2, plan 216) [C, loading; rendering P].* A Windows player
+   build loads the bundle with `AssetBundle.LoadFromFile`, realises the part shaders and completes part construction on
+   both Direct3D 12 and `-force-d3d11`, and reports none of them unsupported. That the pixels look as in the editor was
+   not captured from the player and is [P]. `Shader.Find` visibility in a player was not tested; the implementation never
+   uses it for these shaders (§4.4).
 3. **Other graphics APIs.** The programs exist for Direct3D 11 and OpenGL Core only (§1.1). Vulkan has none, so these
    shaders will be unsupported there [P]. Installs for other operating systems were not examined.
 4. **Engine upgrades.** That the target engine accepts a 2019.4 Shader object through its type tree is engine

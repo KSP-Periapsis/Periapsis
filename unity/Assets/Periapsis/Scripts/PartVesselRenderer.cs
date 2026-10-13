@@ -875,6 +875,19 @@ namespace Periapsis.UnityIntegration
             _wheelRestRotations.TryGetValue(i, out var wheelRestRotations);
             _wheelRestPositions.TryGetValue(i, out var wheelRestPositions);
 
+            // Plan 216: reentry tint from the active vessel's part temperatures (the only vessel the sim heats).
+            Dictionary<string, double> heatRatios = null;
+            if (i == DemoFreePlaySession.PrimaryVesselIndex && _host != null && _host.Session != null)
+            {
+                var thermal = _host.Session.ThermalReadouts;
+                if (thermal.Count > 0)
+                {
+                    heatRatios = new Dictionary<string, double>(thermal.Count, System.StringComparer.Ordinal);
+                    foreach (var r in thermal)
+                        if (r.InstanceId != null) heatRatios[r.InstanceId] = r.Ratio;
+                }
+            }
+
             for (var p = 0; p < count; p++)
             {
                 var child = children[p];
@@ -940,6 +953,18 @@ namespace Periapsis.UnityIntegration
                 if (lightPresenter != null)
                     lightPresenter.Apply(_host != null && _host.Session != null && part.PartInstanceId != null
                         && _host.Session.IsLightOn(i, part.PartInstanceId));
+
+                // Plan 216: _TemperatureColor on the original part shaders; a part that cools back resets to none.
+                var heatTint = child.GetComponent<PartHeatTint>();
+                if (heatRatios != null || heatTint != null)
+                {
+                    var ratio = heatRatios != null && part.PartInstanceId != null
+                        && heatRatios.TryGetValue(part.PartInstanceId, out var hr) ? hr : 0.0;
+                    if (heatTint == null && ratio > PartHeatTint.ThresholdRatio)
+                        heatTint = PartHeatTint.Attach(child);
+                    if (heatTint != null)
+                        heatTint.Apply(ratio);
+                }
 
                 // Plan 078 Block C: launch clamp tower and release. Radial up comes from the body transform.
                 var clamp = child.GetComponent<LaunchClampPresenter>();

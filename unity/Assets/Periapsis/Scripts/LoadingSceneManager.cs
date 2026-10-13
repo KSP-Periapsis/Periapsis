@@ -121,6 +121,11 @@ namespace Periapsis.UnityIntegration
             if (contentService?.Roots?.InstallRoot != null)
                 BodyTextureLoader.EnsureCatalog(contentService.Roots.InstallRoot);
 
+            // Plan 216: build or find the original part-shader bundle in the background; parts need it from the
+            // construction phase on (EnsureLoaded there).
+            if (contentService?.CacheManager != null)
+                PartShaderLibrary.Prepare(installRoot, contentService.CacheManager.GetCacheRootPath());
+
             // Create PartRegistry early, mark DontDestroyOnLoad, set GameData path
             var registry = CreatePartRegistry(installRoot);
 
@@ -513,6 +518,10 @@ namespace Periapsis.UnityIntegration
             // Part construction phase: build templates on main thread
             stopwatch.Restart();
             _currentPhaseIndex = 5; // Constructing phase
+
+            // Plan 216: part materials bind the original shaders, so the bundle must be loaded before the first part.
+            UpdatePhaseProgressWithinPhase("Preparing part shaders…", 0, 1);
+            yield return PartShaderLibrary.LoadAsync();
             yield return RunPartConstructionPhase(registry);
             stopwatch.Stop();
             var constructionElapsed = stopwatch.ElapsedMilliseconds;

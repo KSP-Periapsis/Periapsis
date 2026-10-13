@@ -17,6 +17,38 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Space centre: research building flickers — [reported, owner 2026-10-13]
+
+The research and development building flickers in the space-centre view. Not diagnosed. Candidates: z-fighting between
+coplanar facility meshes or decals, or two LOD/variant meshes drawn at once. Check its renderers with
+`PeriapsisHarness.DumpPartHierarchy`-style listing for the facility.
+
+### Space centre: grass beside the runway sits below the visible ground — [reported, owner 2026-10-13]
+
+Driving off the runway onto the grass, the craft does not drop to the terrain: it stays at runway height while the grass
+looks lower. Either the physics ground under the grass is a flat plane at runway height (the facility collider extends
+past the paving) or the rendered terrain sits below the collision terrain there. Measure both heights at one point with
+the harness before choosing.
+
+### Space centre: vertical squares on the runway — [reported, owner 2026-10-13]
+
+Square, vertically oriented patches show on the runway surface. Possibly the runway light fixtures or their light
+cookies missing (an object drawn without its light material), or decal tiles. Not diagnosed.
+
+### Space centre: asphalt texture resolution and scale differ between surfaces — [reported, owner 2026-10-13]
+
+The space-centre ground asphalt looks very low resolution, while the asphalt around some buildings is sharper or at a
+finer scale. Suspects: a texture tiling scale (`_MainTex` scale/offset) not applied on some facility materials, a lower
+mip or a smaller texture variant chosen, or the facility tier picking a different texture. Compare the two materials'
+textures and tiling.
+
+### Space centre: a grass segment is missing between the research building and the assembly building — [reported, owner 2026-10-13]
+
+A patch of ground between the research and development building and the vehicle assembly building is missing (the
+grass does not cover it). Not diagnosed: a facility ground mesh not loaded, a culled or variant-hidden object, or terrain
+showing through below it.
+
+
 ### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
