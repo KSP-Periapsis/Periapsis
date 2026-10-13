@@ -490,11 +490,8 @@ public sealed class BodyElevationSampler
         var map = binding.Map;
 
         // Same map convention as every mesh UV: EquirectMap (plan 059 — measured, see there).
-        double u = Periapsis.Data.Geometry.EquirectMap.U(longitudeRadians);
-        u -= Math.Floor(u); // wrap to [0, 1)
-
-        double v = 0.5 + latitudeRadians / Math.PI;
-        v = Math.Clamp(v, 0.0, 1.0); // clamp, not wrap — latitude does not wrap
+        // Shared with the biome lookup (plan 210): u wraps to [0, 1), v clamps (latitude does not wrap).
+        var (u, v) = Periapsis.Data.Geometry.EquirectMap.WrappedUv(latitudeRadians, longitudeRadians);
 
         double fx = u * map.Width - 0.5;
         double fy = v * map.Height - 0.5;

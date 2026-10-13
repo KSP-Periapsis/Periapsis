@@ -131,7 +131,8 @@ namespace Periapsis.UnityIntegration.Tools
             name.fontStyle = row.IsControlled ? FontStyles.Bold : FontStyles.Normal;
             name.enableWordWrapping = true;
 
-            var prefix = KindText(row.Kind) + "  " + row.BodyName + "  " + SituationText(row.Situation) + "  ";
+            var prefix = KindText(row.Kind) + "  " + row.BodyName + "  " + SituationText(row.Situation) + "  "
+                + (string.IsNullOrEmpty(row.Biome) ? "" : row.Biome + "  ");
             var info = UiKit.Label(rowGo.transform, "Info", prefix + DistanceText(row), UiTheme.FontSmall, UiTheme.TextDim,
                 TextAlignmentOptions.MidlineLeft);
             info.enableWordWrapping = true;
@@ -206,7 +207,7 @@ namespace Periapsis.UnityIntegration.Tools
             foreach (var r in rows)
             {
                 sb.Append(r.Index).Append('|').Append(r.Name).Append('|').Append(r.Kind).Append('|')
-                    .Append(r.BodyName).Append('|').Append(r.Situation).Append('|')
+                    .Append(r.BodyName).Append('|').Append(r.Situation).Append('|').Append(r.Biome).Append('|')
                     .Append(r.IsControlled ? 'c' : '-').Append(r.IsTarget ? 't' : '-').Append(r.CanSwitch ? 's' : '-')
                     .Append('|').Append(r.SwitchRefusal).Append(';');
             }

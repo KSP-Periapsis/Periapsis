@@ -447,6 +447,12 @@ namespace Periapsis.UnityIntegration
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
 
+            // Plan 210: which biome a point is in, over the maps built at load beside the elevation sampler.
+            var biomeCatalogue = BodyHeightMapLoader.GetBiomeCatalogue();
+            if (biomeCatalogue != null)
+                Session.Biomes = new Periapsis.Sim.Bodies.BiomeLookup(
+                    biomeCatalogue, LoadPartLocalization(contentService.Roots.InstallRoot));
+
             // Plan 208: where ore is found, read from the install's resource configs (what a drill digs out of the ground).
             if (System.IO.Directory.Exists(gameDataForParts))
                 Session.ResourceAbundance = Periapsis.Data.Parts.ResourceAbundanceTable.FromDirectory(gameDataForParts);

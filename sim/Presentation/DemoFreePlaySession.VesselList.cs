@@ -36,6 +36,7 @@ public enum VesselSituation
 /// <param name="CanSwitch">True when <c>SwitchControlTo</c> would accept it.</param>
 /// <param name="SwitchRefusal">Why not, when CanSwitch is false.</param>
 /// <param name="CanTarget">True when it can be set as the target.</param>
+/// <param name="Biome">The localized biome under it (plan 210), or null over a body without a biome map.</param>
 public sealed record VesselListEntry(
     int Index,
     string Name,
@@ -48,7 +49,8 @@ public sealed record VesselListEntry(
     bool IsTarget,
     bool CanSwitch,
     string? SwitchRefusal,
-    bool CanTarget);
+    bool CanTarget,
+    string? Biome = null);
 
 public sealed partial class DemoFreePlaySession
 {
@@ -122,7 +124,8 @@ public sealed partial class DemoFreePlaySession
                 TargetVesselIndex == i,
                 refusal is null,
                 refusal,
-                !controlled && entry.Kind != VesselKind.GroundFixture));
+                !controlled && entry.Kind != VesselKind.GroundFixture,
+                BiomeOfVessel(i)?.DisplayName));
         }
 
         rows.Sort((a, b) =>

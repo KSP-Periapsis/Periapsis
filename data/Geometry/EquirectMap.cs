@@ -35,4 +35,35 @@ public static class EquirectMap
 
     /// <summary>Map v for a latitude in radians (south pole 0, north pole 1).</summary>
     public static double V(double latitudeRadians) => 0.5 + latitudeRadians / Math.PI;
+
+    /// <summary>
+    /// The one (u, v) every map sampler uses for a lat/lon (plan 210): <c>u</c> wrapped into [0, 1)
+    /// (longitude loops), <c>v</c> clamped to [0, 1] (latitude does not). The elevation sampler's
+    /// bicubic taps and the biome lookup's nearest texel both start here, so a feature and its biome
+    /// cannot land on different texels (docs/14 §7.22.4).
+    /// </summary>
+    public static (double U, double V) WrappedUv(double latitudeRadians, double longitudeRadians)
+    {
+        double u = U(longitudeRadians);
+        u -= Math.Floor(u);
+        double v = Math.Clamp(V(latitudeRadians), 0.0, 1.0);
+        return (u, v);
+    }
+
+    /// <summary>
+    /// The texel containing <see cref="WrappedUv"/> in a <paramref name="width"/> x <paramref name="height"/>
+    /// map (row 0 = first stored row = south). The same normalised (u, v) at any resolution, so a map of half
+    /// the size gives the integer-halved index. v = 1 (the pole) lands on the last row.
+    /// </summary>
+    public static (int X, int Y) NearestTexel(double latitudeRadians, double longitudeRadians, int width, int height)
+    {
+        var (u, v) = WrappedUv(latitudeRadians, longitudeRadians);
+        int x = (int)Math.Floor(u * width);
+        int y = (int)Math.Floor(v * height);
+        if (x >= width) x -= width; // u rounded up to 1.0
+        if (x < 0) x = 0;
+        if (y >= height) y = height - 1;
+        if (y < 0) y = 0;
+        return (x, y);
+    }
 }

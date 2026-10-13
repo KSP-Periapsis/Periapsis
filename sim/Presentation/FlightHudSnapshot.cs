@@ -12,6 +12,12 @@ namespace Periapsis.Sim.Presentation;
 /// </summary>
 public readonly record struct FlightHudSnapshot
 {
+    /// <summary>Where the controlled vessel is: landed, flying, sub-orbital, orbiting or escaping (plan 210).</summary>
+    public VesselSituation Situation { get; init; }
+
+    /// <summary>The localized biome under the controlled vessel, or null over a body without a biome map (plan 210).</summary>
+    public string? BiomeDisplayName { get; init; }
+
     /// <summary>Radar altitude in metres (|r| − contact height).</summary>
     public double RadarAltitudeMetres { get; init; }
 

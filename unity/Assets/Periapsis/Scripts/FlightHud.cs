@@ -34,6 +34,7 @@ namespace Periapsis.UnityIntegration
         private TextMeshProUGUI _viewModeText;
         private TextMeshProUGUI _warpText;
         private TextMeshProUGUI _dockingText;
+        private TextMeshProUGUI _situationText;
         private Image _fuelBarImage;
         private RectTransform _fuelBarRect;
         private TextMeshProUGUI _fuelBarLabel;
@@ -220,6 +221,9 @@ namespace Periapsis.UnityIntegration
                 }
             }
 
+            if (_situationText != null)
+                _situationText.text = SituationLine(snapshot.Value.Situation, snapshot.Value.BiomeDisplayName);
+
             UpdateStageStack(snapshot.Value.StageStack);
 
             // Craft total Δv (plan 061 §C)
@@ -261,6 +265,28 @@ namespace Periapsis.UnityIntegration
                 default:
                     return "obt";
             }
+        }
+
+        /// <summary>
+        /// "Landed, Grasslands", "Flying over Shores", "Orbiting": the situation, then the biome under the vessel
+        /// when its body has a biome map (plan 210).
+        /// </summary>
+        public static string SituationLine(Periapsis.Sim.Presentation.VesselSituation situation, string biome)
+        {
+            string text;
+            switch (situation)
+            {
+                case Periapsis.Sim.Presentation.VesselSituation.Landed: text = "Landed"; break;
+                case Periapsis.Sim.Presentation.VesselSituation.Flying: text = "Flying"; break;
+                case Periapsis.Sim.Presentation.VesselSituation.SubOrbital: text = "Sub-orbital"; break;
+                case Periapsis.Sim.Presentation.VesselSituation.Orbiting: text = "Orbiting"; break;
+                default: text = "Escaping"; break;
+            }
+            if (string.IsNullOrEmpty(biome))
+                return text;
+            return situation == Periapsis.Sim.Presentation.VesselSituation.Landed
+                ? text + ", " + biome
+                : text + " over " + biome;
         }
 
         private static string ModeNameForDisplay(FlightViewMode mode)
@@ -406,6 +432,10 @@ namespace Periapsis.UnityIntegration
 
             _dockingText = CreateTextLabel(rightPanelGo.transform, "DockingLabel", "", UiTheme.FontSmall,
                 new Vector2(1f, 1f), new Vector2(-15f, -165f), UiTheme.Text);
+
+            // Plan 210: the situation and the biome under the vessel.
+            _situationText = CreateTextLabel(rightPanelGo.transform, "SituationLabel", "", UiTheme.FontSmall,
+                new Vector2(1f, 1f), new Vector2(-15f, -190f), UiTheme.Text);
 
             // The docking actions live in the rail's Docking tool (plan 077).
 

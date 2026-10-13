@@ -332,6 +332,112 @@ namespace Periapsis.UnityIntegration
             return (host.Session.World.Vessels[vesselIndex].Vessel.RelativeState(body.Mu).Position - phys.Position).Magnitude;
         }
 
+        /// <summary>
+        /// Plan 210: the biome at a geodetic latitude/longitude in degrees on the named body (a data literal, e.g.
+        /// the home body's name): "name | key | display text", or why there is none. Works without a flight scene
+        /// once the height-map catalogue is loaded; display text needs the session's dictionary.
+        /// </summary>
+        public static string BiomeAt(string bodyName, double latDeg, double lonDeg)
+        {
+            var catalogue = BodyHeightMapLoader.GetBiomeCatalogue();
+            if (catalogue == null)
+                return "no biome catalogue";
+            var id = Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId(bodyName ?? "");
+            if (id < 0)
+                return "unknown body " + bodyName;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var lookup = host != null && host.Session != null && host.Session.Biomes != null
+                ? host.Session.Biomes
+                : new Periapsis.Sim.Bodies.BiomeLookup(catalogue, null);
+            var biome = lookup.AtGeodeticDegrees(id, latDeg, lonDeg);
+            return biome is { } b ? b.Name + " | " + b.Key + " | " + b.DisplayName : "no biome map for " + bodyName;
+        }
+
+        /// <summary>Plan 210: the controlled vessel's biome and situation as the HUD line shows them.</summary>
+        public static string CurrentBiome()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            if (session.Biomes == null)
+                return "no biome lookup";
+            var biome = session.BiomeOfVessel(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex);
+            return (biome is { } b ? b.Name + " | " + b.Key + " | " + b.DisplayName : "none")
+                + " | HUD: " + FlightHud.SituationLine(session.PrimarySituation(), biome?.DisplayName);
+        }
+
+        /// <summary>
+        /// Plan 210 acceptance numbers: maps, attributes and texels resolved (against 15, 145 and 66,060,288), the
+        /// home body's first and last rows, and the water-biome / below-sea-level agreement over a grid of the home
+        /// body (the grid alignment of docs/14 §7.22.4, measured through the live elevation sampler).
+        /// </summary>
+        public static string BiomeCensus()
+        {
+            var catalogue = BodyHeightMapLoader.GetBiomeCatalogue();
+            if (catalogue == null)
+                return "no biome catalogue";
+            long attributes = 0, texels = 0, resolved = 0;
+            foreach (var binding in catalogue.Bindings)
+            {
+                var map = binding.Map;
+                attributes += map.Attributes.Count;
+                var p = map.Payload;
+                for (int o = 0; o < p.Length; o += 3)
+                {
+                    texels++;
+                    if (map.AttributeIndexOfRgb(p[o], p[o + 1], p[o + 2]) >= 0)
+                        resolved++;
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("maps ").Append(catalogue.Bindings.Count).Append(" of 15, attributes ").Append(attributes)
+                .Append(" of 145, texels resolved ").Append(resolved).Append(" of ").Append(texels);
+
+            const int homeId = 5;
+            if (catalogue.TryGetMap(homeId, out var home))
+            {
+                var first = new HashSet<string>();
+                var last = new HashSet<string>();
+                for (int x = 0; x < home.Width; x++)
+                {
+                    first.Add(home.Attributes[home.AttributeIndexAtTexel(x, 0)].Name);
+                    last.Add(home.Attributes[home.AttributeIndexAtTexel(x, home.Height - 1)].Name);
+                }
+                sb.Append("; first row {").Append(string.Join(",", first)).Append("} last row {")
+                    .Append(string.Join(",", last)).Append("}");
+
+                var sampler = BodyHeightMapLoader.GetElevationSampler();
+                if (sampler != null)
+                {
+                    int points = 0, agree = 0, water = 0, below = 0;
+                    for (int iy = 0; iy < 90; iy++)
+                    {
+                        double lat = (-80.0 + 160.0 * (iy + 0.5) / 90.0) * System.Math.PI / 180.0;
+                        for (int ix = 0; ix < 180; ix++)
+                        {
+                            double lon = (-180.0 + 360.0 * (ix + 0.5) / 180.0) * System.Math.PI / 180.0;
+                            if (!sampler.TryGetElevationMetres(homeId, lat, lon, out var metres))
+                                continue;
+                            var sample = catalogue.Lookup(homeId, lat, lon);
+                            if (sample == null)
+                                continue;
+                            bool isWater = sample.Value.Name == "Water";
+                            bool isBelow = metres < 0;
+                            points++;
+                            if (isWater) water++;
+                            if (isBelow) below++;
+                            if (isWater == isBelow) agree++;
+                        }
+                    }
+                    sb.Append("; water vs below-sea-level over ").Append(points).Append(" points: agree ").Append(agree)
+                        .Append(", water ").Append(water).Append(", below ").Append(below);
+                }
+            }
+            return sb.ToString();
+        }
+
         private static bool PlaceRelativeToFacility(string facilityName, float? heightMetres, float lateralMetres)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();

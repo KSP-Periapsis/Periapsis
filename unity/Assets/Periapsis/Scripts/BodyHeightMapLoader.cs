@@ -20,6 +20,7 @@ namespace Periapsis.UnityIntegration
         private static IReadOnlyList<LaunchSiteDecalBinding> _decals;
         private static readonly Dictionary<string, LoadedHeightMap> _cache = new();
         private static BodyElevationSampler _elevationSampler;
+        private static BiomeCatalogue _biomes;
 
         /// <summary>
         /// Initialise the binding list from a reference install root. Safe to call multiple times;
@@ -44,6 +45,16 @@ namespace Periapsis.UnityIntegration
                 var bindings = BodyHeightMapCatalog.ReadAll(sf);
                 _bindings = bindings;
                 _decals = LaunchSiteDecalCatalog.ReadAll(sf);
+
+                // Plan 210: the per-body biome maps live in the same file, so they are built here, once, beside the
+                // elevation bindings, from the already-parsed container. The catalogue keeps each map as the packed
+                // RGB bytes read from the file (about 200 MB across 15 maps), never expanded per texel.
+                var biomeClock = System.Diagnostics.Stopwatch.StartNew();
+                var managedBefore = System.GC.GetTotalMemory(false);
+                _biomes = BiomeCatalogue.Build(sf);
+                biomeClock.Stop();
+                Debug.Log($"[Periapsis] Biome maps: {_biomes.Bindings.Count} of 15 bound to bodies in {biomeClock.ElapsedMilliseconds} ms, " +
+                          $"managed memory +{(System.GC.GetTotalMemory(false) - managedBefore) / (1024 * 1024)} MB");
 
                 // docs/14 §7.14.5: 11 of 11 corpus instances should resolve. Report the count
                 // against that denominator rather than assume it silently (CLAUDE.md working
@@ -131,6 +142,12 @@ namespace Periapsis.UnityIntegration
             return _elevationSampler;
         }
 
+        /// <summary>
+        /// The per-body biome maps (plan 210), built by <see cref="EnsureCatalog"/> from the same file as the
+        /// bindings. Null until that has succeeded.
+        /// </summary>
+        public static BiomeCatalogue GetBiomeCatalogue() => _biomes;
+
         /// <summary>Clear the catalogue and texture cache (e.g. when install path changes).</summary>
         public static void Reset()
         {
@@ -143,6 +160,7 @@ namespace Periapsis.UnityIntegration
             _bindings = null;
             _decals = null;
             _elevationSampler = null;
+            _biomes = null;
         }
 
         private static Texture2D CreateHeightTexture(SceneMapAssetData map)

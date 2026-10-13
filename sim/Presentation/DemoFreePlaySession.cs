@@ -2158,6 +2158,8 @@ public sealed partial class DemoFreePlaySession
 
         return new FlightHudSnapshot
         {
+            Situation = PrimarySituation(),
+            BiomeDisplayName = CurrentBiome?.DisplayName,
             RadarAltitudeMetres = radarM,
             SeaLevelAltitudeMetres = aslM,
             SurfaceSpeedMetresPerSecond = surfaceSpeed,
