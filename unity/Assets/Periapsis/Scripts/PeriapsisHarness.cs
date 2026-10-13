@@ -363,8 +363,13 @@ namespace Periapsis.UnityIntegration
             if (session.Biomes == null)
                 return "no biome lookup";
             var biome = session.BiomeOfVessel(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex);
+            var probe = Object.FindFirstObjectByType<VesselCollisionProbe>();
+            // Plan 213: the source says whether the name is a facility the vessel touches or the map biome under it.
             return (biome is { } b ? b.Name + " | " + b.Key + " | " + b.DisplayName : "none")
-                + " | HUD: " + FlightHud.SituationLine(session.PrimarySituation(), biome?.DisplayName);
+                + " | source: " + (biome is { IsFacility: true } ? "facility" : "map")
+                + " | HUD: " + FlightHud.SituationLine(session.PrimarySituation(), biome?.DisplayName)
+                + " | landed=" + session.IsLanded + ", " + session.FacilityTouchDiagnostic()
+                + ", lastProbeFrame=[" + (probe != null ? string.Join(",", probe.LastTouchedFacilities) : "no probe") + "]";
         }
 
         /// <summary>

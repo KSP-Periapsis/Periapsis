@@ -9,7 +9,8 @@ namespace Periapsis.Sim.Bodies;
 /// <param name="Name">The attribute name as stored (data literal; may contain spaces).</param>
 /// <param name="Key">The name with spaces removed: the key science and contracts use (docs/14 §7.22.5).</param>
 /// <param name="DisplayName">The localized text; the display key itself when no dictionary resolves it.</param>
-public readonly record struct BiomeResult(string Name, string Key, string DisplayName);
+/// <param name="IsFacility">True when the result is a space-centre building the vessel touches (plan 213), not a map biome.</param>
+public readonly record struct BiomeResult(string Name, string Key, string DisplayName, bool IsFacility = false);
 
 /// <summary>
 /// Latitude/longitude to biome (plan 210, docs/14 §7.22) over the install's per-body biome maps. Built once at load

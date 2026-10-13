@@ -134,6 +134,8 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] Probe: checking {spheres.Count} spheres (swept), " +
                           $"vessel pos={referencePos}, layer mask={FacilityCollisionBuilder.CollisionLayerMask}");
 
+            _touched.Clear();
+
             // Plan 115: the wheel rays go first, so the roofs they stand on are known before the sweep and the
             // support cast treat them as ground this frame.
             QueryContactSurfaces(session, phys, body);
@@ -175,6 +177,7 @@ namespace Periapsis.UnityIntegration
                         continue;
 
                     allClear = false;
+                    NoteTouch(hit.collider);
                     LastSweepHit = $"{hit.collider.name} (part {sphere.PartInstanceId})";
                     LastSweepHitRecord = $"UT {session.UniversalTime:F1}: {hit.collider.name} (part {sphere.PartInstanceId}) sweep {sweepDistance:F3} m, pushBack {Vector3.Dot(clearCentre + sweepDir * hit.distance - currentCentre, hit.normal):F3} m, normal {hit.normal}";
 
@@ -214,6 +217,38 @@ namespace Periapsis.UnityIntegration
 
             LastSkipReason = null;
             QuerySupportSurface(session, spheres, attitude, referencePos, logThisFrame);
+
+            ReportTouchedFacilities(session);
+        }
+
+        [Header("Facility biome (plan 213)")]
+        [Tooltip("A hull point or the lowest sphere counts as touching a facility surface within this distance of it (metres).")]
+        public float touchToleranceMetres = 0.25f;
+
+        // Plan 213: the facilities touched this frame, one entry per contact. A facility is touched when the sweep struck
+        // one of its structures, a loaded wheel or leg stands on its slab or roof, a hull point is on it, or the support
+        // cast finds it under the lowest sphere. Ground slabs count (the pad and runway are ground-tagged, which is why the
+        // sweep skips them); connector pieces carry no FacilityIdentity and open terrain has no collider, so neither counts.
+        private readonly List<FacilityIdentity> _touched = new List<FacilityIdentity>();
+        private readonly List<string> _touchedNames = new List<string>();
+
+        /// <summary>Plan 213 diagnostic: the facility names the last frame reported as touched (roster order).</summary>
+        public IReadOnlyList<string> LastTouchedFacilities => _touchedNames;
+
+        private void NoteTouch(Collider collider)
+        {
+            var identity = FacilityCollisionBuilder.FacilityOf(collider);
+            if (identity != null)
+                _touched.Add(identity);
+        }
+
+        private void ReportTouchedFacilities(DemoFreePlaySession session)
+        {
+            _touched.Sort((a, b) => a.RosterIndex.CompareTo(b.RosterIndex));
+            _touchedNames.Clear();
+            foreach (var identity in _touched)
+                _touchedNames.Add(identity.FacilityName);
+            session.ReportFacilityTouch(_touchedNames);
         }
 
         [Header("Contact surfaces (plan 069)")]
@@ -297,6 +332,8 @@ namespace Periapsis.UnityIntegration
                 {
                     var point = WorldToBodyFixed(b.point);
                     hits[i] = new ContactSurfaceHit(point, WorldDirectionToBodyFixed(b.normal).Normalized, b.collider.name);
+                    if (e.InContact)
+                        NoteTouch(b.collider);
                     // Plan 115: a hit on a collider that is not ground-tagged is a roof. The highest one is the plane
                     // the session treats as ground for the hull points and the rigid-rest gate.
                     if (!FacilityCollisionBuilder.IsGroundSurface(b.collider))
@@ -349,6 +386,8 @@ namespace Periapsis.UnityIntegration
                 var from = BodyFixedToWorld(point + up * contactRayLiftMetres);
                 if (!TryNearestGroundHit(from, direction, length, mask, out var hit))
                     continue;
+                if (hit.distance <= contactRayLiftMetres + touchToleranceMetres)
+                    NoteTouch(hit.collider);
                 var roof = !FacilityCollisionBuilder.IsGroundSurface(hit.collider);
                 if (roof)
                     _roofColliders.Add(hit.collider);
@@ -433,6 +472,9 @@ namespace Periapsis.UnityIntegration
             if (Physics.SphereCast(castOrigin, supportCastRadiusMetres, -localUpUnity,
                 out var hit, castDistance, collisionMask))
             {
+                // Plan 213: the hit is touching when the sphere's surface is within the tolerance of the lowest sphere's.
+                if (hit.distance + supportCastRadiusMetres <= lowestRadius + touchToleranceMetres)
+                    NoteTouch(hit.collider);
                 if (FacilityCollisionBuilder.IsGroundSurface(hit.collider) || _roofColliders.Contains(hit.collider))
                 {
                     LastSupport = "null (path 3)";

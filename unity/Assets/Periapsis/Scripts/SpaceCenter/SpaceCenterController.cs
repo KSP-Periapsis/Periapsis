@@ -746,6 +746,7 @@ namespace Periapsis.UnityIntegration
                 Debug.Log($"[Periapsis] SC: collision for '{node.Name}' — " +
                           $"{authored} authored, {fallback} fallback");
 
+            MarkFacility(go, node.Name, built);
             _structureGo[node.Name] = go;
             built++;
 
@@ -859,8 +860,19 @@ namespace Periapsis.UnityIntegration
             occlusionNodeCount += ApplyOcclusionToggle(go.transform);
             WireFacilityMarkers(go, node, templ.Tint);
 
+            MarkFacility(go, node.Name, built);
             _structureGo[node.Name] = go;
             built++;
+        }
+
+        /// <summary>Plan 213: tag a tiered facility root so the vessel probe can name the building a collider belongs to.</summary>
+        private static void MarkFacility(GameObject go, string facilityName, int rosterIndex)
+        {
+            var identity = go.GetComponent<FacilityIdentity>();
+            if (identity == null)
+                identity = go.AddComponent<FacilityIdentity>();
+            identity.FacilityName = facilityName;
+            identity.RosterIndex = rosterIndex;
         }
 
         /// <summary>Attach a prewarmed connector piece template under the site root, exactly like the cold path's connector branch.</summary>

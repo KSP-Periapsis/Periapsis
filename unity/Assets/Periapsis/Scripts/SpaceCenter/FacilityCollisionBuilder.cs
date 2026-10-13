@@ -62,6 +62,18 @@ namespace Periapsis.UnityIntegration
             collider != null && collider.GetComponent<FacilityGroundSurface>() != null;
 
         /// <summary>
+        /// The facility a collider belongs to (plan 213): its building's <see cref="FacilityIdentity"/>, found up the
+        /// hierarchy. Null for a connector piece or anything outside a facility.
+        /// </summary>
+        public static FacilityIdentity FacilityOf(Collider collider)
+        {
+            if (collider == null)
+                return null;
+            var identity = collider.GetComponentInParent<FacilityIdentity>();
+            return identity != null && !string.IsNullOrEmpty(identity.FacilityName) ? identity : null;
+        }
+
+        /// <summary>
         /// Whether an authored collision node is a ground plane. Deliberately narrow: only nodes that
         /// <em>are</em> ground, not everything sitting on it. <c>ramp</c>, <c>shoulder</c>, <c>pad</c>
         /// and <c>launch</c> are NOT ground — they were in the probe's old filter and excluding them
