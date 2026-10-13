@@ -67,7 +67,7 @@ channel; 1,145 distinct tuples in 33.5 M texels) that it is a surface-index-and-
 decodes the **24-byte header shared by every PQS sub-component**, corpus-validated over 279 components, and
 with it `_TextureAtlas`, `_PQSROCControl` (a clean negative: it references nothing), `_CoastlineLOD` (present
 on exactly the three ocean bodies) and `_Height` (which is what binds a body to its elevation map). §7.15
-decodes the land-class/scatter component: the home body's 11 biome names, two RGBA colours per class at an
+decodes the land-class/scatter component: the home body's 11 terrain land-class names (not the player-facing biomes — §7.22 is the biome map), two RGBA colours per class at an
 exactly-repeating offset (324 bytes, 11 of 11 name lengths), and per-biome scatter `Material`/`Mesh`
 references. **`10-presentation-layer.md` §1.3 / ADR-013 cites the withdrawn finding and needs revisiting**
 (§8 item 0). Everything below this paragraph is draft 10's status text and remains accurate: the container format (header, type table, object table) is specified and corpus-validated
@@ -1540,6 +1540,12 @@ space-centre rule and leaves the island's decal inert.
 
 ## 7.15 The land-class and scatter component: biome boundaries and close-range scatter objects **[C for the record structure and the name lists; [P]/[H] as marked]**
 
+**Correction (2026-10-13, §7.22).** The heading and the paragraphs below call these land classes "biome
+boundaries" and "biome names". That was an inference from the names alone. The player-facing biomes are a
+separate asset with its own `scriptId`, names and lat/lon map (§7.22). Only one name (`Tundra`) appears in both
+sets, and two bodies with biomes (`Moho`, `Dres`) have no land-class component. Read "biome" in this section
+as **terrain land class**. The record structure below is unaffected.
+
 `scriptId 25259ABF0B16ACFC43A15354308F6A48`. **13 instances, one per body**, on `GameObject`s named
 `_LandClassOcean` (home body), `_LandClass` (`Duna`, `Eve`, `Eeloo`, `Laythe`) or `Scatter` (`Bop`, `Gilly`,
 `Ike`, `Minmus`, `Mun`, `Pol`, `Tylo`, `Vall`). One class serving all three node names is itself the finding:
@@ -2920,6 +2926,219 @@ corpus and prints each distribution with its denominator, plus every negative bo
 ```
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> collider
 ```
+
+---
+
+## 7.22 The biome map: per-body latitude/longitude → biome lookup **[C for the layout, the colour→attribute resolution, the body binding and the grid alignment; [P]/[H] as marked]**
+
+*Derived from the bytes of `sharedassets9.assets` and cross-checked against `GameData/Squad/Resources/ScienceDefs.cfg`
+and `GameData/Squad/Localization/dictionary.cfg`. No loader or decompiled source was consulted.*
+
+This answers the Periapsis research request "per-body biome data" (2026-10-13). The short answer: **the install
+does store a per-body lat/lon → biome map**, with names, display-name keys and one colour per biome. It is not
+among §7.13's 25 byte-maps, because it is a separate `scriptId`. It is not §7.15's land-class component either;
+§7.15's correction says so.
+
+**How it was found.** A raw string search for player-facing biome names was run over `KSP_x64_Data/` and
+`GameData/`. §7.1 warns that raw string search is unreliable for *locating* structure, so it was used only to
+get candidate offsets. Those offsets were attributed to objects by the object table (new `objat` mode). The
+hits in `sharedassets9.assets` fall at intervals of ≈6.29 MB and ≈25.17 MB. Those are exactly
+`2048×1024×3` and `4096×2048×3`. Each hit sits a few hundred bytes before the end of a 6- or 25-MB
+`MonoBehaviour` with a null `m_GameObject`. That makes it a standalone data asset (§7.13's reverse-direction
+technique), with `scriptId 73A9E60A5D22A2F57FEA5F80B93AAEA1`.
+
+### 7.22.1 Layout **[C]**
+
+Offsets are relative to `customDataStart` (§7.8). The first block is **§7.13.1's byte-map layout,
+field for field**. An attribute array and a fixed 80-byte tail follow it:
+
+```
++0    int32     formatVersion        -- 1 in 15 of 15
+      string    name                 -- aligned string (§2); inner name, independent of m_Name (§7.13.2)
+      int32     width
+      int32     height
+      int32     bytesPerTexel        -- 3 in 15 of 15
+      int32     payloadLength        -- == width * height * 3
+      byte[]    payload              -- row-major RGB, no per-row padding
+      int32     rowStride            -- == width * 3
+      int32     attributeCount
+      attributeCount x {
+        float32[4]  colour           -- RGBA; RGB are exact multiples of 1/255, A == 1.0
+        string      name             -- aligned string; the biome's identifier
+        string      displayName      -- aligned string; a "#autoLOC_6002xxx" localization key
+        byte[8]     unknownA         -- all zero, 145 of 145 attributes
+        int32       flag             -- 0 or 1
+      }
+      byte[80]  tail                 -- int32 0, float32 -1.0, float32 k, int32 4, then 64 zero bytes
+```
+
+**Corpus validation, all 15 instances:**
+
+| Check | Result |
+|---|---|
+| `formatVersion == 1`, `bytesPerTexel == 3` | **15 of 15** |
+| `payloadLength == width × height × 3` | **15 of 15** |
+| `rowStride == width × 3` | **15 of 15** |
+| Layout ends **exactly** on the object's end (tail length 80) | **15 of 15** |
+| Colour RGB channels are exact multiples of 1/255 (within 10⁻³ of an integer after ×255) | **145 of 145** attributes |
+| **Every texel's RGB equals some attribute's colour × 255, exactly** | **66,060,288 of 66,060,288** texels |
+
+The last row is the oracle. Three things hold at once. The array length is declared independently of the
+geometry and must land on the object's end. The attribute array has variable-length strings and must
+still leave exactly the 80-byte tail. And 66 million texels must each hit one of between 3 and 17 colours
+that the same object declares 25 MB later. A wrong attribute stride, a wrong colour offset or a wrong
+channel order breaks the third check immediately. Random data cannot pass it.
+
+### 7.22.2 The 15 instances and their bodies **[C]**
+
+Each instance's `m_Name` is `<body>_biome`. The binding to a body does **not** rest on that name. A reverse
+reference scan (`refsto`, §7.13) of the 15 `pathId`s finds **exactly one referrer each, and each referrer is
+the `CelestialBody` component (§7.6) of the matching body**: 15 of 15. The `PPtr` sits 60 bytes before the end
+of the `CelestialBody` object on 14 of 15 bodies. On the home body it sits 648 bytes before the end, because
+that object is larger (§7.6).
+
+| Body (data literal) | Map | Attributes | Tail `k` |
+|---|---|---|---|
+| `Kerbin` | 4096 × 2048 | 11 | 1/128 |
+| `Eve` | 4096 × 2048 | 15 (14 distinct colours, §7.22.3) | 1/128 |
+| `Duna` | 4096 × 2048 | 14 | 1/128 |
+| `Laythe` | 4096 × 2048 | 10 | 1/128 |
+| `Tylo` | 4096 × 2048 | 9 | 1/128 |
+| `Dres` | 4096 × 2048 | 8 | 1/1024 |
+| `Mun` | 2048 × 1024 | 17 | 1/128 |
+| `Minmus` | 2048 × 1024 | 9 | 1/128 |
+| `Eeloo` | 2048 × 1024 | 11 | 1/128 |
+| `Vall` | 2048 × 1024 | 9 | 1/128 |
+| `Moho` | 2048 × 1024 | 12 | 1/1024 |
+| `Pol` | 2048 × 1024 | 4 | 1/1024 |
+| `Bop` | 2048 × 1024 | 5 | 1/1024 |
+| `Gilly` | 1024 × 512 | 3 | 1/1024 |
+| `Ike` | 1024 × 512 | 8 | 1/1024 |
+
+**Total: 145 attributes on 15 bodies.** The two bodies with no map are the star and the gas giant. Neither
+has a surface. This also means `Moho` and `Dres` have biomes, although they have no land-class component
+(§7.15).
+
+This document does not reproduce the full list of names. An implementation reads them from the asset at load
+time. `assetprobe biomemaps` prints them for inspection. The home body's set (data literals, in serialized
+order) shows the shape: `Water`, `Grasslands`, `Highlands`, `Shores`, `Mountains`, `Deserts`, `Badlands`,
+`Tundra`, `Ice Caps`, `Northern Ice Shelf`, `Southern Ice Shelf`. Compare §7.15.2's land classes
+(`BaseBeach`, `Savannah`, …). Only `Tundra` appears in both lists.
+
+### 7.22.3 Resolving a texel to a biome **[C for exact colour match; [P] for first-match on a duplicate colour]**
+
+A texel's three bytes `(R, G, B)` name the attribute whose `round(colour × 255)` equals them. Over the whole
+corpus this is **exact**: 0 unmatched texels of 66,060,288. There are no intermediate or anti-aliased
+colours, so a lookup never needs a nearest-colour search. The stored map contains no blending; each texel
+belongs to exactly one biome.
+
+**One duplicate colour exists.** On `Eve`, attributes `[6] Impact Ejecta` and `[11] Craters` both have colour
+`(167, 101, 250)`. The 31,603 texels with that colour cannot be told apart by the map. The data gives no rule
+for choosing between the two. **`[P]`: resolve to the first attribute in serialized order.** Under that rule
+`Craters` owns 0 texels on that body, so it is unreachable from the map. This is recorded as observed data,
+not explained. Elsewhere, two attributes on *different* bodies share a colour (e.g. pure white), which is
+harmless because lookups are per body.
+
+**Sampling between texels — `[H]`, a design choice the data cannot settle.** The data establishes that the map
+is categorical. Bilinear interpolation of RGB would therefore produce colours that match no attribute. Only
+point (nearest-texel) sampling preserves the exact-match property. Whether the original does anything else
+near boundaries is behaviour, not data (`11`). **Recommendation: nearest texel.** If a blended edge is ever
+wanted, vote among the four neighbouring texels' *attributes*. Never interpolate colours.
+
+### 7.22.4 Orientation: the biome map shares its body's elevation-map pixel grid **[C for the 9 bodies with an elevation map; [P] for the other 6]**
+
+The data contains no absolute lat/lon anchor for this map. It does have a **relative** anchor: the same body's
+elevation map (§7.13, bound by `_Height` and listed in §7.14.5's table). Low-lying biomes must coincide with
+low elevation. New `biomealign` mode: resample the biome map onto the elevation grid (nearest neighbour; 4096
+vs 2048 resolutions differ by exactly 2× where they differ). For all four axis flips and **every** column
+shift, it scores (mean elevation outside the chosen low-lying biomes − mean inside) / σ. The claim under test
+is "no flip, shift 0".
+
+| Body | Low-lying attributes tested | Best mapping | Score at best | Best score ≥ 16 cols away |
+|---|---|---|---|---|
+| `Kerbin` | `Water` | no flip, shift **0** | 1.372 | 1.090 |
+| `Laythe` | the four seas/bays | no flip, shift **0** | 1.409 | 0.809 |
+| `Eve` | seas, lakes, `Lowlands` | no flip, shift **0** | 1.321 | 0.968 |
+| `Mun` | lowlands/basins | no flip, shift **0** | 1.556 | 1.400 |
+| `Tylo` | `Lowlands`, `Mara` | no flip, shift **0** | 0.638 | 0.571 |
+| `Eeloo` | lowlands, canyons, craters | no flip, −1 col (score at 0: 1.197) | 1.199 | 0.577 |
+| `Dres` | lowlands, canyons, craters | no flip, +1 col (score at 0: 1.412) | 1.412 | 1.355 |
+| `Moho` | the lowlands, canyon, sinkhole | no flip, −1 col (tie with 0) | 1.546 | 1.312 |
+| `Vall` | `Lowlands` | no flip, −2 cols (tie with 0) | 0.489 | 0.357 |
+| `Duna` | lowlands, basins, `Midland Sea` | no flip, **+11 cols** (score at 0: 1.526) | 1.540 | 1.259 |
+
+**9 of 9** bodies peak at no flip and within ±2 columns of shift 0. Several of those are exact ties with 0. For
+every body, every flipped orientation scores far lower at its own best shift. **`Duna` is the one residual**: its
+peak is +11 columns (≈ 1° of longitude), 0.014 σ above shift 0. That difference is too small to call an offset,
+and it is recorded rather than smoothed away. `[P]` for Duna's exact zero.
+
+*Negative results from this test.* A first run paired `Minmus` with `snowydwarfplanet_height` and found no
+alignment under any mapping (best 0.24). That was a pairing error, not a format finding. §7.14.5's table binds
+that map to `Eeloo`, which then aligns at 1.20 against 0.58. `Minmus`, `Gilly`, `Bop`, `Pol` and `Ike` have no
+elevation map to test against (§7.14.5). For those bodies, sharing the grid is `[P]` by uniformity of format.
+
+**Consequence for an implementation:** sample a body's biome map with **exactly the same (u, v) mapping already
+used for that body's elevation map**. Do this per body, in normalised texture coordinates, so the 2× resolution
+difference (e.g. `Mun` 2048 vs 4096, `Tylo` 4096 vs 2048) needs no special case. Row 0 is the first stored row.
+On the home body that row is solid `Southern Ice Shelf` and the last row is solid `Northern Ice Shelf`. That
+independently fixes row 0 = south on the home body, provided the attribute names mean what they say (`[P]`).
+This document does not restate the elevation-map lat/lon convention. That convention is a Periapsis decision
+(plans 006/059, `EquirectUv`), and the biome map inherits it unchanged.
+
+**A failed absolute oracle, recorded so it isn't retried.** The shipped saves contain 20 distinct `WAYPOINT`
+records. 12 of them carry a biome name in their `name` (e.g. "Suggested … Splashdown"). Scoring every
+(row direction × 0.5° longitude offset) mapping against those 12 expectations peaks at **7 of 12**, and 16
+different mappings tie at 7. The score histogram is flat. These waypoints were placed by third-party content
+in a modded save, and they do not discriminate. Separately, the saves contain no `SPLASHED` top-level vessel
+that could serve as a water oracle (46 distinct landed vessels, 0 splashed).
+
+### 7.22.5 Per-attribute keys: names, display names, science **[C for names and display keys; [H] for `flag` and `unknownA`]**
+
+- **`name` is the gameplay key, and spaces are dropped when it is used.** `ScienceDefs.cfg` holds result-text
+  keys of the form `<Body><Situation><Suffix>` (situations `SrfLanded`, `SrfSplashed`, `FlyingLow`, `FlyingHigh`,
+  `InSpaceLow`, `InSpaceHigh`). **35 of 42** such keys have a suffix that equals an attribute `name` of that body
+  with spaces removed (e.g. `Ice Caps` → `IceCaps`). The other 7 are `KSC`, `LaunchPad`/`Launchpad`, `Runway`
+  (facility sub-locations that are not in any map), `KerbinInSpaceHighlands` (a situation the key form does not
+  otherwise use with a biome), and `MunSrfLandedNorthWestCrater`/`SouthWestCrater` (the map spells them
+  `Northwest Crater`/`Southwest Crater`; the lowercase *w* means a case-sensitive match fails). `[C]` that the
+  space-stripped name is the key; whether matching is case-insensitive is behaviour (`11`), `[H]`.
+- **`displayName`** is always a `#autoLOC_6002xxx` key. 145 of 145 resolve in `Localization/dictionary.cfg`.
+  One data quirk: `Vall`'s `Northeast Basin` uses key `#autoLOC_6002055`, which it shares with `Duna`'s and
+  `Mun`'s `Northern Basin`. In the dictionary that key resolves to "Northeast Basin", so the other two bodies
+  would *display* the wrong name if the key were used as is. Recorded, not explained.
+- **No science multiplier is stored per biome.** `unknownA` (8 bytes) is zero on 145 of 145 attributes. As
+  either one `float64` or two `float32`s it is 0, which is not a plausible multiplier. If this slot was meant
+  for one, it was never populated. **Negative result for "per-biome science multipliers in the shipped data".**
+  `docs/25` §5's negative result (no `BIOME_RESOURCE` nodes) stands alongside it.
+- **`flag`** is an `int32` 0/1, and it is per attribute, not per body. On `Kerbin` it is 1 on 10 of 11
+  attributes (0 on `Highlands`). On `Duna` it is 1 on 10 of 14. On `Vall` it is 1 on 6 of 9. On the other 12
+  bodies it is 0 throughout. Neither area nor name explains which attributes get a 1, and no systematic test against other
+  properties was run. `[H]`, meaning unknown; an implementation should ignore it.
+- **Tail.** `int32 0`, `float32 −1.0`, `float32 k`, `int32 4`, then 64 zero bytes. `k` is 1/128 on 9 bodies
+  and 1/1024 on 6, and the split does not follow map resolution (both values occur at 2048 × 1024). Nothing in
+  the data distinguishes a threshold from a blend width. `[H]`; not needed for a lookup.
+
+### 7.22.6 What this closes and what it does not
+
+**Closed:** request questions 1–3. The map exists. This section documents where it is, its format,
+how a value resolves (exact colour match), how to sample it (nearest; inherit the elevation grid), and the
+per-biome keys (identifier, display key; no multiplier). **Not done:** request question 4, decoding §7.15's
+196-byte land-class block and quads C/D. That question was asked as a fallback for the case where no biome map
+exists. A biome map does exist, so it is no longer on the critical path. It stays in §8.
+
+### 7.22.7 Tooling
+
+```
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> biomemaps 73A9E60A5D22A2F57FEA5F80B93AAEA1 [dumpDir]
+dotnet run --project analysis-tools/assetprobe -- x biomealign <sharedassets9.assets> <elevation inner name> <dumpDir> <body>_biome <attr,attr,...>
+dotnet run --project analysis-tools/assetprobe -- <file-or-dir> objat <file-name> <absOffset,...>
+python -I analysis-tools/biomewaypoints.py <install-root> <dumpDir>
+python -I analysis-tools/biomeorient.py <install-root> <dumpDir>      # the vessel oracle; finds 0 splashed vessels
+```
+
+`biomemaps` validates every instance and prints the attribute table with per-attribute texel counts. Given
+`dumpDir`, it also writes the raw payload and a colour→name list for the two orientation tools. Those dumps
+are game content; keep them in a scratch directory and never commit them.
 
 ---
 

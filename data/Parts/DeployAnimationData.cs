@@ -156,6 +156,19 @@ public static class DeployAnimationData
             }
         }
 
+        // Surface drill (plan 208): the animation group's deploy clip; clip time = sim fraction (deployed = 1) [H].
+        if (AnimationGroupData.ReadPart(part) is { IsDrillDeploy: true } group)
+        {
+            spec = new DeployAnimationSpec(
+                group.DeployAnimationName!,
+                AnchorTransformName: null,
+                DeployedPosition: 1.0,
+                IsWheelDeployment: false,
+                TracksSun: false,
+                TrackingSpeed: 0);
+            return true;
+        }
+
         return false;
     }
 }

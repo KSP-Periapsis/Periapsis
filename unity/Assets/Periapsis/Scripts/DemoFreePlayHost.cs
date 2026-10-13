@@ -447,6 +447,10 @@ namespace Periapsis.UnityIntegration
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
 
+            // Plan 208: where ore is found, read from the install's resource configs (what a drill digs out of the ground).
+            if (System.IO.Directory.Exists(gameDataForParts))
+                Session.ResourceAbundance = Periapsis.Data.Parts.ResourceAbundanceTable.FromDirectory(gameDataForParts);
+
             // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
             var dragCubeLabelReport = Session.DragCubeLabelReport;
             if (dragCubeLabelReport != null)

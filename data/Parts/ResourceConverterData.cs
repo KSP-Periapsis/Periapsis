@@ -23,15 +23,22 @@ public readonly record struct ConverterFlow(
 /// The modelled part of one <c>ModuleResourceConverter</c> (plan 195): its inputs, its outputs and the fraction of
 /// an output's storage it fills (<c>FillAmount</c>, 0.95 on both fuel cells).
 /// </summary>
+/// <param name="ModuleIndex">Position among the part's <c>ModuleResourceConverter</c> modules, counting every one (plan 208: the ore processors carry four each).</param>
+/// <param name="ConverterName">The module's <c>ConverterName</c> (a localisation tag or plain text), or null.</param>
+/// <param name="AutoShutdown">The module's <c>AutoShutdown</c> flag (true on the ore processors), kept; nothing reads it yet.</param>
 public sealed record ResourceConverterEntry(
     IReadOnlyList<ConverterFlow> Inputs,
     IReadOnlyList<ConverterFlow> Outputs,
-    double FillAmount);
+    double FillAmount,
+    int ModuleIndex = 0,
+    string? ConverterName = null,
+    bool AutoShutdown = false);
 
 /// <summary>
 /// Reads <c>ModuleResourceConverter</c> from part definitions (docs/22 §1.3, plan 195 M1 census: 4 of 516 parts).
-/// A module is modelled when it generates no heat and no input is <c>ElectricCharge</c> and every output is
-/// <c>ElectricCharge</c>: the two fuel cells. The ore processors (heat, temperature curves, ore) stay out.
+/// <see cref="ReadPart"/> (the fuel-cell scope, plan 195) models a module that generates no heat, has no
+/// <c>ElectricCharge</c> input and only <c>ElectricCharge</c> outputs: the two fuel cells. <see cref="ReadModules"/>
+/// (plan 208) widens it to the ore processors as well.
 /// </summary>
 public static class ResourceConverterData
 {
@@ -59,11 +66,40 @@ public static class ResourceConverterData
         return dict;
     }
 
-    /// <summary>The modelled converter modules of one part, in module order.</summary>
-    public static IReadOnlyList<ResourceConverterEntry> ReadPart(PartDefinition part)
+    /// <summary>The fuel-cell converter modules of one part (plan 195 scope), in module order.</summary>
+    public static IReadOnlyList<ResourceConverterEntry> ReadPart(PartDefinition part) => Read(part, widened: false);
+
+    /// <summary>
+    /// Part join key to its converter modules in the widened scope of plan 208 (<see cref="ReadModules"/>): the fuel cells
+    /// and the ore processors. Parts with none are absent.
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<ResourceConverterEntry>> BuildModulesByPartName(
+        IReadOnlyList<PartDefinition> parts)
+    {
+        Guard.ThrowIfNull(parts);
+        var dict = new Dictionary<string, IReadOnlyList<ResourceConverterEntry>>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            var entries = ReadModules(part);
+            if (entries.Count > 0)
+                dict[part.JoinKey] = entries;
+        }
+        return dict;
+    }
+
+    /// <summary>
+    /// The converter modules of one part in the widened scope of plan 208, in module order, each with its
+    /// <see cref="ResourceConverterEntry.ModuleIndex"/> and <see cref="ResourceConverterEntry.ConverterName"/>: any module
+    /// with at least one input and one output, an <c>ElectricCharge</c> input allowed, any outputs, heat ignored (the
+    /// M1 census: 10 modules, all read). Fuel cells read exactly as <see cref="ReadPart"/> reads them.
+    /// </summary>
+    public static IReadOnlyList<ResourceConverterEntry> ReadModules(PartDefinition part) => Read(part, widened: true);
+
+    private static IReadOnlyList<ResourceConverterEntry> Read(PartDefinition part, bool widened)
     {
         Guard.ThrowIfNull(part);
         var result = new List<ResourceConverterEntry>();
+        var index = 0;
         foreach (var node in part.SourceNode.Nodes)
         {
             if (!string.Equals(node.Name, ModuleNodeName, StringComparison.Ordinal))
@@ -71,18 +107,22 @@ public static class ResourceConverterData
             var names = node.GetValues("name");
             if (names.Count == 0 || !string.Equals(names[0].Trim(), ModuleName, StringComparison.Ordinal))
                 continue;
-            if (TryReadModule(node, out var entry))
+            if (TryReadModule(node, widened, index, out var entry))
                 result.Add(entry);
+            index++;
         }
         return result;
     }
 
-    private static bool TryReadModule(ConfigNode module, out ResourceConverterEntry entry)
+    private static bool TryReadModule(ConfigNode module, bool widened, int moduleIndex, out ResourceConverterEntry entry)
     {
         entry = null!;
-        var heat = module.GetValues("GeneratesHeat");
-        if (heat.Count > 0 && string.Equals(heat[0].Trim(), "true", StringComparison.OrdinalIgnoreCase))
-            return false;
+        if (!widened)
+        {
+            var heat = module.GetValues("GeneratesHeat");
+            if (heat.Count > 0 && string.Equals(heat[0].Trim(), "true", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
 
         var inputs = new List<ConverterFlow>();
         var outputs = new List<ConverterFlow>();
@@ -99,19 +139,27 @@ public static class ResourceConverterData
 
         if (inputs.Count == 0 || outputs.Count == 0)
             return false;
-        foreach (var input in inputs)
-            if (string.Equals(input.ResourceName, ElectricCharge, StringComparison.Ordinal))
-                return false;
-        foreach (var output in outputs)
-            if (!string.Equals(output.ResourceName, ElectricCharge, StringComparison.Ordinal))
-                return false;
+        if (!widened)
+        {
+            foreach (var input in inputs)
+                if (string.Equals(input.ResourceName, ElectricCharge, StringComparison.Ordinal))
+                    return false;
+            foreach (var output in outputs)
+                if (!string.Equals(output.ResourceName, ElectricCharge, StringComparison.Ordinal))
+                    return false;
+        }
 
         var fill = DefaultFillAmount;
         var fillValues = module.GetValues("FillAmount");
         if (fillValues.Count > 0 && TryDouble(fillValues[0], out var f) && f > 0)
             fill = System.Math.Min(f, 1.0);
 
-        entry = new ResourceConverterEntry(inputs, outputs, fill);
+        var convName = module.GetValues("ConverterName");
+        var auto = module.GetValues("AutoShutdown");
+        entry = new ResourceConverterEntry(
+            inputs, outputs, fill, moduleIndex,
+            convName.Count > 0 && !string.IsNullOrWhiteSpace(convName[0]) ? convName[0].Trim() : null,
+            auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase));
         return true;
     }
 

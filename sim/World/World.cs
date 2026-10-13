@@ -763,7 +763,7 @@ public sealed class World
         var bEngineModes = RenameKeys(b.EngineModes, renamed);
         var bEngineAutoSwitch = RenameKeys(b.EngineAutoSwitch, renamed);
         var bLightStates = RenameKeys(b.LightStates, renamed);
-        var bConverterStates = RenameKeys(b.ConverterStates, renamed);
+        var bConverterStates = RenameConverterKeys(b.ConverterStates, renamed);
         var bHibernationStates = RenameKeys(b.HibernationStates, renamed);
         var bHibernateOnWarp = RenameKeys(b.HibernateOnWarp, renamed);
         var bPanelAngles = RenameKeys(b.PanelAngles, renamed);
@@ -808,7 +808,7 @@ public sealed class World
             EngineModes: KeepForParts(MergeById(a.EngineModes, bEngineModes), asmParts),
             EngineAutoSwitch: KeepForParts(MergeById(a.EngineAutoSwitch, bEngineAutoSwitch), asmParts),
             LightStates: KeepForParts(MergeById(a.LightStates, bLightStates), asmParts),
-            ConverterStates: KeepForParts(MergeById(a.ConverterStates, bConverterStates), asmParts),
+            ConverterStates: KeepForConverterParts(MergeById(a.ConverterStates, bConverterStates), asmParts),
             HibernationStates: KeepForParts(MergeById(a.HibernationStates, bHibernationStates), asmParts),
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
@@ -939,6 +939,43 @@ public sealed class World
                 (kept ??= new Dictionary<string, T>(StringComparer.Ordinal))[p.PartInstanceId] = v;
         }
         return kept;
+    }
+
+    /// <summary>
+    /// <see cref="KeepForParts{T}"/> for the converter switch map (plan 208): a key is a part id, optionally followed by a
+    /// module suffix (<see cref="ConverterKey"/>), and stays with the part that owns it.
+    /// </summary>
+    private static IReadOnlyDictionary<string, bool>? KeepForConverterParts(
+        IReadOnlyDictionary<string, bool>? map, IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        if (map is not { Count: > 0 } || parts is null)
+            return null;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in parts)
+            ids.Add(p.PartInstanceId);
+        Dictionary<string, bool>? kept = null;
+        foreach (var (k, v) in map)
+        {
+            if (ids.Contains(k) || ids.Contains(ConverterKey.PartOf(k)))
+                (kept ??= new Dictionary<string, bool>(StringComparer.Ordinal))[k] = v;
+        }
+        return kept;
+    }
+
+    /// <summary><see cref="RenameKeys{T}"/> for the converter switch map: the part id inside a key is renamed, its module suffix kept.</summary>
+    private static IReadOnlyDictionary<string, bool>? RenameConverterKeys(
+        IReadOnlyDictionary<string, bool>? map, IReadOnlyDictionary<string, string>? renamed)
+    {
+        if (map is null || renamed is null)
+            return map;
+        var result = new Dictionary<string, bool>(map.Count, StringComparer.Ordinal);
+        foreach (var (k, v) in map)
+        {
+            var owner = ConverterKey.PartOf(k);
+            result[renamed.TryGetValue(k, out var whole) ? whole
+                : renamed.TryGetValue(owner, out var nk) ? nk + ConverterKey.SuffixOf(k) : k] = v;
+        }
+        return result;
     }
 
     private static string FormatPartDoubles(IReadOnlyDictionary<string, double> map) =>
@@ -1628,7 +1665,7 @@ public sealed class World
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
             LightStates: KeepForParts(parent.LightStates, primaryParts),
-            ConverterStates: KeepForParts(parent.ConverterStates, primaryParts),
+            ConverterStates: KeepForConverterParts(parent.ConverterStates, primaryParts),
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
@@ -1666,7 +1703,7 @@ public sealed class World
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
                 LightStates: KeepForParts(parent.LightStates, compParts),
-                ConverterStates: KeepForParts(parent.ConverterStates, compParts),
+                ConverterStates: KeepForConverterParts(parent.ConverterStates, compParts),
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
@@ -2176,7 +2213,7 @@ public sealed class World
             EngineModes: KeepForParts(parent.EngineModes, primaryParts),
             EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, primaryParts),
             LightStates: KeepForParts(parent.LightStates, primaryParts),
-            ConverterStates: KeepForParts(parent.ConverterStates, primaryParts),
+            ConverterStates: KeepForConverterParts(parent.ConverterStates, primaryParts),
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
@@ -2202,7 +2239,7 @@ public sealed class World
                 EngineModes: KeepForParts(parent.EngineModes, compParts),
                 EngineAutoSwitch: KeepForParts(parent.EngineAutoSwitch, compParts),
                 LightStates: KeepForParts(parent.LightStates, compParts),
-                ConverterStates: KeepForParts(parent.ConverterStates, compParts),
+                ConverterStates: KeepForConverterParts(parent.ConverterStates, compParts),
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),

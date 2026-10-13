@@ -277,13 +277,35 @@ public sealed partial class DemoFreePlaySession
                 !isControlled ? "not controlled" : noPower ? "no power" : null));
         }
 
-        // Fuel cells (plan 195): Start / Stop. Always allowed; with no fuel or a full battery it runs at fraction 0.
-        if (IsConverterPart(partName))
+        // Converters (plans 195, 208): a part with one converter module (a fuel cell) gets Start / Stop; one with several (an
+        // ore processor) gets Start <name> / Stop <name> per module. Always allowed; with no fuel, no charge or a full tank it
+        // runs at fraction 0.
+        if (IsConverterPart(partName) && ConverterEntriesByPartName.TryGetValue(partName, out var converterModules))
         {
-            var converterOn = IsConverterOn(vesselIndex, partInstanceId);
+            var single = converterModules.Count == 1;
+            foreach (var module in converterModules)
+            {
+                var converterOn = IsConverterOn(vesselIndex, partInstanceId, module.ModuleIndex);
+                var verb = converterOn ? "Stop" : "Start";
+                actions.Add(new PartAction(
+                    single ? ActionToggleConverter
+                        : ActionToggleConverterPrefix + module.ModuleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    single ? verb : verb + " " + ConverterDisplayName(module),
+                    isControlled,
+                    isControlled ? null : "not controlled"));
+            }
+        }
+
+        // Surface drills (plan 208): Deploy / Retract the animation group, and Start / Stop the harvester.
+        if (IsAnimationGroupDeployPart(partName))
+            AddDeployToggle(actions, entry, partInstanceId, isControlled, "drill",
+                ActionDeployDrill, ActionRetractDrill, canRetract: true);
+        if (IsDrillPart(partName))
+        {
+            var drillOn = IsDrillOn(vesselIndex, partInstanceId);
             actions.Add(new PartAction(
-                ActionToggleConverter,
-                converterOn ? "Stop" : "Start",
+                ActionToggleDrill,
+                drillOn ? "Stop" : "Start",
                 isControlled,
                 isControlled ? null : "not controlled"));
         }
@@ -377,9 +399,18 @@ public sealed partial class DemoFreePlaySession
         if (string.Equals(actionId, ActionToggleLight, StringComparison.Ordinal))
             return SetLight(vesselIndex, partInstanceId, !IsLightOn(vesselIndex, partInstanceId));
 
-        // Fuel cell start / stop (plan 195)
+        // Converter start / stop (plan 195; per module plan 208) and drill start / stop (plan 208)
         if (string.Equals(actionId, ActionToggleConverter, StringComparison.Ordinal))
             return SetConverter(vesselIndex, partInstanceId, !IsConverterOn(vesselIndex, partInstanceId));
+        if (actionId.StartsWith(ActionToggleConverterPrefix, StringComparison.Ordinal))
+        {
+            if (!int.TryParse(actionId.Substring(ActionToggleConverterPrefix.Length), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var moduleIndex))
+                return "unknown converter";
+            return SetConverter(vesselIndex, partInstanceId, !IsConverterOn(vesselIndex, partInstanceId, moduleIndex), moduleIndex);
+        }
+        if (string.Equals(actionId, ActionToggleDrill, StringComparison.Ordinal))
+            return SetDrill(vesselIndex, partInstanceId, !IsDrillOn(vesselIndex, partInstanceId));
 
         // Probe hibernation (plan 197)
         if (string.Equals(actionId, ActionToggleHibernation, StringComparison.Ordinal))
@@ -445,6 +476,12 @@ public sealed partial class DemoFreePlaySession
             if (animOpen && IsAnimateGenericOneShotName(partName))
                 return "already played";
             return SetDeployState(vesselIndex, partInstanceId, extending: !animOpen);
+        }
+        if (actionId == ActionDeployDrill || actionId == ActionRetractDrill)
+        {
+            if (!IsAnimationGroupDeployPart(partName))
+                return "not a deployable drill";
+            return SetDeployState(vesselIndex, partInstanceId, extending: actionId == ActionDeployDrill);
         }
         if (actionId == ActionDeployAntenna || actionId == ActionRetractAntenna)
         {

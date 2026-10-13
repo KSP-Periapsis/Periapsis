@@ -6747,7 +6747,7 @@ namespace Periapsis.UnityIntegration
             return switched + " part(s) " + (asleep ? "asleep" : "awake") + ", hibernate in warp " + (onWarp ? "on" : "off");
         }
 
-        /// <summary>Plan 195: switch every resource converter on the primary on or off (the Start / Stop action on each).</summary>
+        /// <summary>Plan 195: switch every fuel cell (a converter whose output is charge only) on the primary on or off (the Start / Stop action on each).</summary>
         public static string SetConverters(bool on)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
@@ -6761,11 +6761,275 @@ namespace Periapsis.UnityIntegration
             {
                 foreach (var part in entry.AssemblyParts)
                 {
-                    if (!session.GetConverterStatus(vi, part.PartInstanceId).HasValue) continue;
+                    // Plan 208: the ore processors are converters too; only the fuel cells (full EC output above 0) are touched here.
+                    var status = session.GetConverterStatus(vi, part.PartInstanceId);
+                    if (!status.HasValue || status.Value.EcPerSecondAtFull <= 0) continue;
                     if (session.SetConverter(vi, part.PartInstanceId, on) == null) switched++;
                 }
             }
             return switched + " converter(s) " + (on ? "on" : "off");
+        }
+
+        private static bool PartMatches(string partName, string partInstanceId, string key) =>
+            string.Equals(partName, key, System.StringComparison.OrdinalIgnoreCase)
+            || string.Equals(partInstanceId, key, System.StringComparison.Ordinal);
+
+        /// <summary>Plan 208: every surface drill on the primary: switch, deployed, landed, abundance, fraction f, ore/s and EC/s.</summary>
+        public static string DrillReport()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var vi = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var entry = session.World.Vessels[vi];
+            var sb = new StringBuilder();
+            var count = 0;
+            if (entry.AssemblyParts != null)
+            {
+                foreach (var part in entry.AssemblyParts)
+                {
+                    var d = session.GetDrillStatus(vi, part.PartInstanceId);
+                    if (!d.HasValue) continue;
+                    count++;
+                    sb.AppendFormat(inv, "{0} [{1}]: on={2} deployed={3} landed={4} abundance={5:F4} f={6:F4} ore={7:F5}/s ec={8:F4}/s\n",
+                        part.PartName, part.PartInstanceId, d.Value.On, d.Value.Deployed, d.Value.Landed,
+                        d.Value.Abundance, d.Value.Fraction, d.Value.OrePerSecond, d.Value.EcPerSecond);
+                }
+            }
+            sb.AppendFormat(inv, "{0} drill(s); pool {1:F3}/{2:F3} gen={3:F4}/s draw={4:F4}/s\n",
+                count, session.EcState.Ec, session.EcState.MaxEc, session.LastEcGenerationRate, session.LastEcDrawRate);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 208: deploy (or retract) and switch on (or off) every drill on the primary whose part name or id is
+        /// <paramref name="partNameOrId"/>; the same actions the part window runs.
+        /// </summary>
+        public static string SetDrill(string partNameOrId, bool deploy, bool on)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var vi = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var entry = session.World.Vessels[vi];
+            var sb = new StringBuilder();
+            if (entry.AssemblyParts != null)
+            {
+                foreach (var part in entry.AssemblyParts)
+                {
+                    if (!PartMatches(part.PartName, part.PartInstanceId, partNameOrId) || !session.IsDrillPart(part.PartName)) continue;
+                    string deployResult = null;
+                    if (session.IsAnimationGroupDeployPart(part.PartName))
+                        deployResult = session.ExecuteAction(vi, part.PartInstanceId, deploy
+                            ? Periapsis.Sim.Presentation.DemoFreePlaySession.ActionDeployDrill
+                            : Periapsis.Sim.Presentation.DemoFreePlaySession.ActionRetractDrill);
+                    var onResult = session.SetDrill(vi, part.PartInstanceId, on);
+                    sb.AppendLine(part.PartName + " [" + part.PartInstanceId + "]: " + (deploy ? "deploy" : "retract") + "=" + (deployResult ?? "ok")
+                        + ", " + (on ? "on" : "off") + "=" + (onResult ?? "ok"));
+                }
+            }
+            return sb.Length == 0 ? "no drill matches '" + partNameOrId + "'" : sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 208: switch converter <paramref name="converterName"/> (the name the part window shows, or its module index) of
+        /// every primary part named or id'd <paramref name="partName"/> on or off.
+        /// </summary>
+        public static string SetConversion(string partName, string converterName, bool on)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var vi = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var entry = session.World.Vessels[vi];
+            var sb = new StringBuilder();
+            if (entry.AssemblyParts != null)
+            {
+                foreach (var part in entry.AssemblyParts)
+                {
+                    if (!PartMatches(part.PartName, part.PartInstanceId, partName)) continue;
+                    var modules = session.GetConversionStatuses(vi, part.PartInstanceId);
+                    if (modules == null) continue;
+                    foreach (var module in modules)
+                    {
+                        if (!string.Equals(module.Name, converterName, System.StringComparison.OrdinalIgnoreCase)
+                            && !string.Equals(module.ModuleIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), converterName, System.StringComparison.Ordinal))
+                            continue;
+                        var err = session.SetConverter(vi, part.PartInstanceId, on, module.ModuleIndex);
+                        sb.AppendLine(part.PartName + " [" + part.PartInstanceId + "] #" + module.ModuleIndex + " '" + module.Name + "': "
+                            + (on ? "on" : "off") + "=" + (err ?? "ok"));
+                    }
+                }
+            }
+            return sb.Length == 0 ? "no converter '" + converterName + "' on '" + partName + "'" : sb.ToString();
+        }
+
+        /// <summary>Plan 208: every converter module on the primary (name, switch, f, input and output rates), then the pool.</summary>
+        public static string ConversionReport()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var vi = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var entry = session.World.Vessels[vi];
+            var sb = new StringBuilder();
+            var count = 0;
+            if (entry.AssemblyParts != null)
+            {
+                foreach (var part in entry.AssemblyParts)
+                {
+                    var modules = session.GetConversionStatuses(vi, part.PartInstanceId);
+                    if (modules == null) continue;
+                    foreach (var m in modules)
+                    {
+                        count++;
+                        sb.AppendFormat(inv, "{0} [{1}] #{2} '{3}': on={4} f={5:F4} in:", part.PartName, part.PartInstanceId, m.ModuleIndex, m.Name, m.On, m.Fraction);
+                        foreach (var r in m.Inputs) sb.AppendFormat(inv, " {0}={1:F5}/s", r.Resource, r.PerSecond);
+                        sb.Append(" out:");
+                        foreach (var r in m.Outputs) sb.AppendFormat(inv, " {0}={1:F5}/s", r.Resource, r.PerSecond);
+                        sb.AppendLine();
+                    }
+                }
+            }
+            sb.AppendFormat(inv, "{0} converter module(s); pool {1:F3}/{2:F3} gen={3:F4}/s draw={4:F4}/s\n",
+                count, session.EcState.Ec, session.EcState.MaxEc, session.LastEcGenerationRate, session.LastEcDrawRate);
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 208: totals per resource on the primary (tanks, with ElectricCharge from the pool): amount / capacity.</summary>
+        public static string ResourceAmounts()
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var entry = session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex];
+            var amounts = new SortedDictionary<string, double>(System.StringComparer.Ordinal);
+            var capacities = new Dictionary<string, double>(System.StringComparer.Ordinal);
+            if (entry.Inventory != null)
+            {
+                foreach (var tank in entry.Inventory.Tanks)
+                {
+                    var n = tank.Definition.Name;
+                    amounts[n] = (amounts.TryGetValue(n, out var a) ? a : 0.0) + tank.Amount;
+                    capacities[n] = (capacities.TryGetValue(n, out var c) ? c : 0.0) + tank.MaxAmount;
+                }
+            }
+            // The pool is the charge the session steps; the inventory may hold none of it as a tank.
+            amounts["ElectricCharge"] = session.EcState.Ec;
+            capacities["ElectricCharge"] = session.EcState.MaxEc;
+            var sb = new StringBuilder();
+            foreach (var kv in amounts)
+                sb.AppendFormat(inv, "{0}: {1:F4} / {2:F4}\n", kv.Key, kv.Value, capacities[kv.Key]);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 208: write a landed-craft test for drills and ore processors into the active game's Ships/VAB (or
+        /// <paramref name="path"/>): probe core, ore tank (<c>SmallTank</c>, empty) with a <c>RadialDrill</c>, an RTG and a battery
+        /// on it, the processor named by <paramref name="processor"/> (<c>MiniISRU</c> or <c>ISRU</c>), and an empty
+        /// LiquidFuel/Oxidizer tank. Part names that the install does not have are reported and skipped. Returns the path;
+        /// then <c>Launch(path)</c>. Call <c>UseGame()</c> first when no game is active.
+        /// </summary>
+        public static string WriteDrillTestCraft(string path = null, string processor = "MiniISRU")
+        {
+            var content = ContentRootService.Instance != null ? ContentRootService.Instance : Object.FindFirstObjectByType<ContentRootService>();
+            if (content == null || content.Roots == null) return "no content root";
+            var gameData = System.IO.Path.Combine(content.Roots.InstallRoot, "GameData");
+            var (catalogue, _) = Periapsis.Data.Parts.PartCatalogue.FromDirectory(gameData);
+            if (string.IsNullOrEmpty(path))
+            {
+                var slug = WorldState.ActiveGameSlug;
+                if (string.IsNullOrEmpty(slug)) return "no active game: call UseGame() first or pass a path";
+                var dir = GameSaveService.GetGameFolder().ShipsVabPath(slug);
+                System.IO.Directory.CreateDirectory(dir);
+                path = System.IO.Path.Combine(dir, "DrillTest208.craft");
+            }
+
+            var report = new StringBuilder();
+            Periapsis.Data.Parts.PartDefinition Find(params string[] names)
+            {
+                foreach (var n in names)
+                    if (catalogue.TryGet(n, out var d) && d != null) return d;
+                report.AppendLine("missing part: " + string.Join("/", names));
+                return null;
+            }
+
+            var probe = Find("probeCoreOcto.v2", "probeCoreOcto_v2", "probeCoreOcto", "probeCoreOcto2", "probeCoreCube", "probeCoreSphere", "probeStackSmall", "mk1pod.v2")
+                        ?? catalogue.Parts.FirstOrDefault(p => p.Name.StartsWith("probeCore", System.StringComparison.OrdinalIgnoreCase));
+            var oreTank = Find("SmallTank");
+            var drill = Find("RadialDrill");
+            var rtg = Find("rtg");
+            var battery = Find("batteryBankMini", "batteryBank", "batteryPack");
+            var isru = Find(processor);
+            var fuelTank = Find("fuelTankSmallFlat", "fuelTankSmall");
+            if (probe == null || oreTank == null || isru == null || fuelTank == null)
+                return "cannot build: " + report;
+
+            var sbCraft = new StringBuilder();
+            sbCraft.Append("ship = Drill Test 208\nversion = periapsis-test\ntype = VAB\nsize = 1,4,1\n");
+            var seq = 1000;
+            string Id(Periapsis.Data.Parts.PartDefinition d) => d.Name + "_" + (seq++);
+            var probeId = Id(probe);
+            var oreId = Id(oreTank);
+            var isruId = Id(isru);
+            var fuelId = Id(fuelTank);
+            var radials = new List<(Periapsis.Data.Parts.PartDefinition Def, string Id, double X)>();
+            if (drill != null) radials.Add((drill, Id(drill), 0.6));
+            if (rtg != null) radials.Add((rtg, Id(rtg), -0.6));
+            if (battery != null) radials.Add((battery, Id(battery), 0.0));
+
+            void Resources(Periapsis.Data.Parts.PartDefinition d)
+            {
+                foreach (var node in d.SourceNode.Nodes)
+                {
+                    if (!string.Equals(node.Name, "RESOURCE", System.StringComparison.Ordinal)) continue;
+                    var nm = node.GetValues("name");
+                    var mx = node.GetValues("maxAmount");
+                    if (nm.Count == 0 || mx.Count == 0) continue;
+                    var name = nm[0].Trim();
+                    // Ore and the two propellants start empty so the check watches them fill.
+                    var amount = name == "Ore" || name == "LiquidFuel" || name == "Oxidizer"
+                        ? "0"
+                        : (node.GetValues("amount").Count > 0 ? node.GetValues("amount")[0].Trim() : mx[0].Trim());
+                    sbCraft.Append("\tRESOURCE\n\t{\n\t\tname = ").Append(name).Append("\n\t\tamount = ").Append(amount)
+                        .Append("\n\t\tmaxAmount = ").Append(mx[0].Trim()).Append("\n\t}\n");
+                }
+            }
+
+            void Part(string id, double y, string[] links, string[] attN, string srfN, Periapsis.Data.Parts.PartDefinition d, double x = 0.0)
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                sbCraft.Append("PART\n{\n\tpart = ").Append(id).Append('\n');
+                sbCraft.Append("\tpos = ").Append(x.ToString("R", inv)).Append(',').Append(y.ToString("R", inv)).Append(",0\n");
+                sbCraft.Append("\trot = 0,0,0,1\n");
+                foreach (var l in links) sbCraft.Append("\tlink = ").Append(l).Append('\n');
+                foreach (var a in attN) sbCraft.Append("\tattN = ").Append(a).Append('\n');
+                if (srfN != null) sbCraft.Append("\tsrfN = srfAttach,").Append(srfN).Append('\n');
+                sbCraft.Append("\tistg = -1\n\tattm = ").Append(srfN != null ? "1" : "0").Append('\n');
+                Resources(d);
+                sbCraft.Append("}\n");
+            }
+
+            // Stack, top to bottom: probe, ore tank (radials on it), processor, propellant tank. One metre apart.
+            Part(probeId, 0, new[] { oreId }, new[] { "bottom," + oreId }, null, probe);
+            var oreLinks = new List<string> { isruId };
+            oreLinks.AddRange(radials.Select(r => r.Id));
+            Part(oreId, -1, oreLinks.ToArray(), new[] { "top," + probeId, "bottom," + isruId }, null, oreTank);
+            Part(isruId, -2, new[] { fuelId }, new[] { "top," + oreId, "bottom," + fuelId }, null, isru);
+            Part(fuelId, -3, new string[0], new[] { "top," + isruId }, null, fuelTank);
+            foreach (var r in radials)
+                Part(r.Id, -1, new string[0], new string[0], oreId, r.Def, r.X);
+
+            System.IO.File.WriteAllText(path, sbCraft.ToString());
+            return path + "\n" + report;
         }
 
         /// <summary>

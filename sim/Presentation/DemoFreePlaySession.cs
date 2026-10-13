@@ -8028,7 +8028,7 @@ public sealed partial class DemoFreePlaySession
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
 
         // Resource converters (fuel cells, plan 195): burn their inputs, hand the charge to the pool.
-        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true);
+        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true, IsLandedForHarvest(PrimaryVesselIndex, entry));
         inv = converters.Inventory;
 
         // Step the pool.
@@ -8040,7 +8040,8 @@ public sealed partial class DemoFreePlaySession
             drawSuspended: IsClampHeld,
             lightDrawRate: LightDrawRate(entry),
             hibernationSavingRate: HibernationSavingRate(entry),
-            converterGenerationRate: converters.EcRate);
+            converterGenerationRate: converters.EcRate,
+            converterDrawRate: converters.EcDrawRate);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -8115,7 +8116,7 @@ public sealed partial class DemoFreePlaySession
         // Step panel tracking (assume on target during warp).
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
 
-        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true);
+        var converters = StepConverters(entry, inv, deltaTime, recordReadout: true, IsLandedForHarvest(PrimaryVesselIndex, entry));
         inv = converters.Inventory;
 
         var result = ElectricalSystem.StepPool(
@@ -8124,7 +8125,8 @@ public sealed partial class DemoFreePlaySession
             drawSuspended: IsClampHeld,
             lightDrawRate: LightDrawRate(entry),
             hibernationSavingRate: HibernationSavingRate(entry),
-            converterGenerationRate: converters.EcRate);
+            converterGenerationRate: converters.EcRate,
+            converterDrawRate: converters.EcDrawRate);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -8313,7 +8315,7 @@ public sealed partial class DemoFreePlaySession
             var distScale = ElectricalSystem.SunDistanceScaleAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);
 
             // Plan 195: running fuel cells burn per sub-step, so a long jump stops when the fuel or the room does.
-            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false);
+            var converters = StepConverters(entry, currentInventory, subDt, recordReadout: false, IsLandedForHarvest(vesselIndex, entry));
             currentInventory = converters.Inventory;
 
             var result = ElectricalSystem.StepPool(
@@ -8325,7 +8327,8 @@ public sealed partial class DemoFreePlaySession
                 drawSuspended: vesselIndex == PrimaryVesselIndex && IsClampHeld,
                 lightDrawRate: LightDrawRate(entry),
                 hibernationSavingRate: HibernationSavingRate(entry),
-                converterGenerationRate: converters.EcRate);
+                converterGenerationRate: converters.EcRate,
+            converterDrawRate: converters.EcDrawRate);
 
             currentInventory = result.Inventory;
             lastDepleted = result.Depleted;
@@ -9063,12 +9066,15 @@ public sealed partial class DemoFreePlaySession
                     // Plan 193: a part with a generic open/close animation flies B..A by its animation position.
                     // Only those parts: A/B are common labels on parts that never animate.
                     var animate = IsAnimateGenericName(part.PartName);
+                    var drill = IsAnimationGroupDeployPart(part.PartName); // plan 208: DEPLOY_B (stowed) to DEPLOY_A (deployed)
                     if (state.Phase is Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting
                         && !(animate && !IsAnimateGenericToggleName(part.PartName)))
                         settled = false;
-                    var resolved = animate
-                        ? Aero.DragCubeBlend.ForAnimateGenericFraction(cubes, state.FractionTowardExtended)
-                        : Aero.DragCubeBlend.ForDeployFraction(cubes, state.FractionTowardExtended);
+                    var resolved = drill
+                        ? Aero.DragCubeBlend.ForAnimationGroupFraction(cubes, state.FractionTowardExtended)
+                        : animate
+                            ? Aero.DragCubeBlend.ForAnimateGenericFraction(cubes, state.FractionTowardExtended)
+                            : Aero.DragCubeBlend.ForDeployFraction(cubes, state.FractionTowardExtended);
                     if (resolved is { } cube)
                         (deploy ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
                 }
@@ -9137,7 +9143,11 @@ public sealed partial class DemoFreePlaySession
             {
                 if (!string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
                     continue;
-                if (part.PartName is not null && IsAnimateGenericName(part.PartName))
+                if (part.PartName is not null && IsAnimationGroupDeployPart(part.PartName))
+                {
+                    transitionTime = DrillTransitionSeconds; // plan 208 [H]
+                }
+                else if (part.PartName is not null && IsAnimateGenericName(part.PartName))
                 {
                     // A part with no toggle keeps the saved fraction it launched with (plan 193 M3).
                     frozen = !IsAnimateGenericToggleName(part.PartName);

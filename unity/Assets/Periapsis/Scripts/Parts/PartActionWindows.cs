@@ -271,6 +271,7 @@ namespace Periapsis.UnityIntegration
                 DemoFreePlaySession.ActionDeployLeg, DemoFreePlaySession.ActionRetractLeg,
                 DemoFreePlaySession.ActionDeployAntenna, DemoFreePlaySession.ActionRetractAntenna,
                 DemoFreePlaySession.ActionDeployRadiator, DemoFreePlaySession.ActionRetractRadiator,
+                DemoFreePlaySession.ActionDeployDrill, DemoFreePlaySession.ActionRetractDrill,
                 DemoFreePlaySession.ActionToggleGear,
             };
 
@@ -317,6 +318,15 @@ namespace Periapsis.UnityIntegration
             var converter = session.GetConverterStatus(vi, pid);
             if (converter.HasValue)
                 m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Converter", ConverterText(converter.Value)));
+            // Plan 208: one line per converter module of a part with several (the ore processors); a single module (a fuel cell) keeps
+            // the plan 195 line above.
+            var conversions = session.GetConversionStatuses(vi, pid);
+            if (conversions != null && conversions.Count > 1)
+                foreach (var conversion in conversions)
+                    m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>(conversion.Name, ConversionText(conversion)));
+            var drill = session.GetDrillStatus(vi, pid);
+            if (drill.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Drill", DrillText(drill.Value)));
             var hibernation = session.GetHibernationStatus(vi, pid);
             if (hibernation.HasValue)
                 m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Hibernation", HibernationText(hibernation.Value)));
@@ -392,6 +402,26 @@ namespace Periapsis.UnityIntegration
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             if (!c.On) return "Converter: off";
             return string.Format(inv, "Converter: on, output {0:0}%, {1:0.00} EC/s", c.Fraction * 100.0, c.EcPerSecond);
+        }
+
+        private static string ConversionText(Periapsis.Sim.Presentation.ConversionStatus c)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (!c.On) return "off";
+            var sb = new System.Text.StringBuilder("on, " + (c.Fraction * 100.0).ToString("0", inv) + "%");
+            foreach (var input in c.Inputs)
+                sb.Append(string.Format(inv, ", -{0:0.000} {1}/s", input.PerSecond, input.Resource));
+            foreach (var output in c.Outputs)
+                sb.Append(string.Format(inv, ", +{0:0.000} {1}/s", output.PerSecond, output.Resource));
+            return sb.ToString();
+        }
+
+        private static string DrillText(Periapsis.Sim.Presentation.DrillStatus d)
+        {
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.Landed ? "on, not landed" : "running";
+            return string.Format(inv, "{0}, ore {1:0.0000}/s, {2:0.00} EC/s, abundance {3:0.0}%",
+                state, d.OrePerSecond, d.EcPerSecond, d.Abundance * 100.0);
         }
 
         private static string HibernationText(Periapsis.Sim.Presentation.HibernationStatus h)

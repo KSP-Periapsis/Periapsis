@@ -66,6 +66,26 @@ public static class CraftDeployStates
                 animTime, AnimateGenericDeploy.IsToggleable(animDef, cubes));
         }
 
+        // Surface drills (plan 208): a saved ModuleAnimationGroup isDeployed = True launches the drill deployed.
+        foreach (var craftPart in craft.Parts)
+        {
+            if (result.ContainsKey(craftPart.PartValue)
+                || !catalogue.TryGetValue(craftPart.GetPartName(), out var drillDef)
+                || Periapsis.Data.Parts.AnimationGroupData.ReadPart(drillDef) is not { IsDrillDeploy: true })
+                continue;
+            foreach (var node in craftPart.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || names[0].Trim() != Periapsis.Data.Parts.AnimationGroupData.ModuleName)
+                    continue;
+                if (IsTrue(node, "isDeployed"))
+                    result[craftPart.PartValue] = new DeployState(DeployPhase.Extended, 1.0);
+                break;
+            }
+        }
+
         foreach (var p in parts)
         {
             if (result.ContainsKey(p.PartInstanceId) || p.PartName is null
@@ -76,6 +96,13 @@ public static class CraftDeployStates
             if (WheelPartData.TryParseWheel(def, out var spec) && IsDeployableWheel(spec))
             {
                 result[p.PartInstanceId] = LaunchDefault(spec);
+                continue;
+            }
+
+            // Surface drills (plan 208): the animation group deploys; the craft's isDeployed wins, else stowed.
+            if (Periapsis.Data.Parts.AnimationGroupData.ReadPart(def) is { IsDrillDeploy: true })
+            {
+                result[p.PartInstanceId] = new DeployState(DeployPhase.Retracted, 0.0);
                 continue;
             }
 
@@ -305,16 +332,27 @@ public static class CraftDeployStates
         var result = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var part in craft.Parts)
         {
+            // Plan 208: a part can carry several converter modules (the ore processors have four); each is keyed by its
+            // position among them (ConverterKey), module 0 by the bare part id as before. Harvester blocks key as drills.
+            var converterIndex = 0;
+            var harvesterIndex = 0;
             foreach (var node in part.ChildNodes)
             {
                 if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
                     continue;
                 var names = node.GetValues("name");
-                if (names.Count == 0 || names[0].Trim() != ConverterModuleName)
+                if (names.Count == 0)
                     continue;
+                var moduleName = names[0].Trim();
+                var isConverter = moduleName == ConverterModuleName;
+                if (!isConverter && moduleName != Periapsis.Data.Parts.ResourceHarvesterData.ModuleName)
+                    continue;
+                var key = isConverter
+                    ? Periapsis.Sim.Resources.ConverterKey.Converter(part.PartValue, converterIndex++)
+                    : Periapsis.Sim.Resources.ConverterKey.Harvester(part.PartValue, harvesterIndex++);
                 var active = node.GetValues("IsActivated");
                 if (active.Count > 0 && string.Equals(active[0].Trim(), "true", StringComparison.OrdinalIgnoreCase))
-                    result[part.PartValue] = true;
+                    result[key] = true;
             }
         }
         return result;

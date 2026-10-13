@@ -115,6 +115,20 @@ public static class DragCubeBlend
     }
 
     /// <summary>
+    /// The cube a surface drill flies at deploy fraction <paramref name="fractionDeployed"/> (plan 208): <c>DEPLOY_B</c> stowed
+    /// at 0, <c>DEPLOY_A</c> deployed at 1, a linear blend between ([H]: the two cubes have equal total face area on both
+    /// drills, so the choice changes the shape, not the area; docs/25 §3). Null when the part lacks either label.
+    /// </summary>
+    public static DragCube? ForAnimationGroupFraction(PartDragCubes cubes, double fractionDeployed)
+    {
+        Guard.ThrowIfNull(cubes);
+        if (!cubes.ByLabel.TryGetValue(AnimationGroupData.RetractedCubeLabel, out var stowed)
+            || !cubes.ByLabel.TryGetValue(AnimationGroupData.DeployedCubeLabel, out var deployed))
+            return null;
+        return Blend(stowed, deployed, System.Math.Clamp(fractionDeployed, 0.0, 1.0));
+    }
+
+    /// <summary>
     /// Control-surface cube labels (plan 125; byte-matched data literals from <c>PartDatabase.cfg</c>): all 15 control
     /// surfaces and the airbrake ship these three.
     /// </summary>
