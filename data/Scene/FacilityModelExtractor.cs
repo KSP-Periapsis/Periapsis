@@ -27,6 +27,12 @@ public sealed class SceneMaterialEntry
     public byte[]? RawBytes { get; init; }
 
     /// <summary>
+    /// The shader this material names, as (physical file basename, path id) in the install's player files, or null when
+    /// it cannot be resolved (plan 218). Matches <c>ShaderIndexEntry.SourceFile</c> / <c>SourcePathId</c>.
+    /// </summary>
+    public (string File, long PathId)? ShaderSource { get; init; }
+
+    /// <summary>
     /// Texture PPtrs in <see cref="SceneMaterial.TextureEnvironments"/> order. Index i here binds
     /// the shader texture property whose <see cref="MaterialProperty.TextureIndex"/> is i, and the
     /// Unity-side builder resolves each PPtr through <see cref="TextureRefKey"/> to a decoded
@@ -812,6 +818,7 @@ public sealed class FacilityModelExtractor
                 Material = sceneMat.ToMaterialData(goName),
                 RawBytes = matBytes,
                 TexturePPtrs = texturePPtrs,
+                ShaderSource = ResolveShaderSource(matOwner, sceneMat.Shader),
             };
             materialList.Add(entry);
         }
@@ -828,6 +835,26 @@ public sealed class FacilityModelExtractor
                 existing.AddRange(materialList);
             }
         }
+    }
+
+    /// <summary>
+    /// Express a material's shader PPtr as (file basename, path id): file id 0 is <paramref name="owner"/> itself,
+    /// otherwise <c>owner.Externals[fileId - 1]</c>. Opens no file. Null for a null or unresolvable PPtr.
+    /// </summary>
+    private (string File, long PathId)? ResolveShaderSource(SerializedFile owner, (int FileId, long PathId) shader)
+    {
+        if (shader.PathId == 0) return null;
+        string? name;
+        if (shader.FileId == 0)
+        {
+            name = _filePathTracker.TryGetValue(owner, out var p) ? Path.GetFileName(p) : null;
+        }
+        else if (shader.FileId >= 1 && shader.FileId - 1 < owner.Externals.Count)
+        {
+            name = Path.GetFileName(owner.Externals[shader.FileId - 1].PathName);
+        }
+        else name = null;
+        return string.IsNullOrEmpty(name) ? null : (name, shader.PathId);
     }
 
     /// <summary>

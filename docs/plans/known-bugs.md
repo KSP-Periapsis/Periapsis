@@ -23,11 +23,6 @@ The research and development building flickers in the space-centre view. Not dia
 coplanar facility meshes or decals, or two LOD/variant meshes drawn at once. Check its renderers with
 `PeriapsisHarness.DumpPartHierarchy`-style listing for the facility.
 
-### Space centre: vertical squares on the runway — [reported, owner 2026-10-13]
-
-Square, vertically oriented patches show on the runway surface. Possibly the runway light fixtures or their light
-cookies missing (an object drawn without its light material), or decal tiles. Not diagnosed.
-
 ### Space centre: asphalt texture resolution and scale differ between surfaces — [reported, owner 2026-10-13]
 
 The space-centre ground asphalt looks very low resolution, while the asphalt around some buildings is sharper or at a

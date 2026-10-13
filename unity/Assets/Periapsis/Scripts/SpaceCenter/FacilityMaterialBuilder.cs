@@ -25,6 +25,18 @@ namespace Periapsis.UnityIntegration
     public static class FacilityMaterialBuilder
     {
         /// <summary>
+        /// Plan 218: facility materials built per path, for the harness census. Keys are
+        /// <c>original:&lt;shader&gt;</c> or <c>standard:&lt;reason&gt;</c>.
+        /// </summary>
+        public static readonly Dictionary<string, int> Census = new Dictionary<string, int>();
+
+        private static void Count(string key)
+        {
+            Census.TryGetValue(key, out var n);
+            Census[key] = n + 1;
+        }
+
+        /// <summary>
         /// Build one Unity Material per scene material entry.
         /// </summary>
         /// <param name="entries">SceneMaterialEntry[] from FacilityModelResult.MaterialsByGoName.</param>
@@ -40,9 +52,15 @@ namespace Periapsis.UnityIntegration
             for (var i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
-                result[i] = IsSplatMaterial(entry)
-                    ? BuildSplatMaterial(entry, i, fallbackTint)
-                    : BuildStandardMaterial(entry, i, fallbackTint);
+                if (IsSplatMaterial(entry))
+                {
+                    result[i] = BuildSplatMaterial(entry, i, fallbackTint);
+                    Count("standard:splat (project shader)");
+                    continue;
+                }
+                result[i] = TryBuildOriginal(entry, i)
+                    ?? TryBuildParticleAdditive(entry, i)
+                    ?? BuildStandardMaterial(entry, i, fallbackTint);
             }
 
             return result;
@@ -123,6 +141,87 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 218 (docs/27 §4.2–§4.3): the shader the material names, from <see cref="PartShaderLibrary"/>, with every
+        /// texture property bound through the same PPtr chain as <see cref="TryBindTexture"/> and every colour and scalar
+        /// set. Null (and counted as <c>standard:&lt;reason&gt;</c>) when the shader is unresolved, missing or unsupported;
+        /// the caller then keeps the Standard mapping.
+        /// </summary>
+        private static Material TryBuildOriginal(SceneMaterialEntry entry, int index)
+        {
+            string reason = null;
+            Shader shader = null;
+            if (entry.ShaderSource == null) reason = "no shader reference";
+            else
+            {
+                var src = entry.ShaderSource.Value;
+                if (!PartShaderLibrary.TryGetBySource(src.File, src.PathId, out shader))
+                {
+                    if (!PartShaderLibrary.IsLoaded) reason = "library not loaded";
+                    else
+                    {
+                        var n = PartShaderLibrary.NameBySource(src.File, src.PathId);
+                        reason = n == null ? "not an install shader: " + src.File + "#" + src.PathId : "unsupported: " + n;
+                        if (n == null && !Census.ContainsKey("standard:" + reason))
+                            Debug.Log($"[Shaders] facility material '{entry.Material.Name}' names {src.File}#{src.PathId}; properties: " +
+                                      string.Join(",", System.Linq.Enumerable.Select(entry.Material.Properties, q => q.Name + ":" + q.Kind)));
+                    }
+                }
+            }
+            if (reason != null)
+            {
+                Count("standard:" + reason);
+                return null;
+            }
+
+            var mat = new Material(shader);
+            mat.name = entry.Material.Name ?? $"FacilityMaterial_{index}";
+            foreach (var p in entry.Material.Properties)
+            {
+                var f = p.Floats;
+                switch (p.Kind)
+                {
+                    case MaterialPropertyKind.Texture:
+                        TryBindTexture(entry, p.Name, mat, (m, t) => m.SetTexture(p.Name, t));
+                        break;
+                    case MaterialPropertyKind.Color:
+                        if (f != null && f.Length >= 4)
+                            mat.SetColor(p.Name, new Color(f[0], f[1], f[2], f[3]));
+                        break;
+                    case MaterialPropertyKind.Scalar:
+                    case MaterialPropertyKind.ScalarEnum:
+                        if (f != null && f.Length >= 1)
+                            mat.SetFloat(p.Name, f[0]);
+                        break;
+                }
+            }
+            Count("original:" + shader.name);
+            return mat;
+        }
+
+        /// <summary>
+        /// Plan 218: a material whose shader is one of the original engine's built-ins (not in the install, so not in the
+        /// shader bundle) but whose properties are the particle-additive set (<c>_TintColor</c>, as the runway light glows
+        /// carry with <c>_InvFade</c>) takes the target engine's <c>Legacy Shaders/Particles/Additive</c> (always included,
+        /// built-in id 200, the same id those materials name). Null for anything else.
+        /// </summary>
+        private static Material TryBuildParticleAdditive(SceneMaterialEntry entry, int index)
+        {
+            var hasTint = false;
+            foreach (var p in entry.Material.Properties)
+                if (p.Kind == MaterialPropertyKind.Color && p.Name == "_TintColor") hasTint = true;
+            if (!hasTint) return null;
+            var shader = Shader.Find("Legacy Shaders/Particles/Additive");
+            if (shader == null) return null;
+            var mat = new Material(shader) { name = entry.Material.Name ?? $"FacilityMaterial_{index}" };
+            TryBindTexture(entry, "_MainTex", mat, (m, t) => m.SetTexture("_MainTex", t));
+            foreach (var p in entry.Material.Properties)
+                if (p.Kind == MaterialPropertyKind.Color && p.Name == "_TintColor" && p.Floats != null && p.Floats.Length >= 4)
+                    mat.SetColor("_TintColor", new Color(p.Floats[0], p.Floats[1], p.Floats[2], p.Floats[3]));
+            Count("builtin:Legacy Shaders/Particles/Additive");
+            return mat;
+        }
+
+        /// <summary>
         /// Map a building material onto Unity's Standard shader (plan 036e): <c>_MainTex</c>,
         /// <c>_BumpMap</c>, <c>_Glossiness</c>/<c>_Metallic</c>, <c>_Color</c>. Byte-identical in
         /// behaviour to the pre-036f path — the splat branch is gated on <c>_BlendMaskTexture</c>
@@ -161,6 +260,23 @@ namespace Periapsis.UnityIntegration
                     if (string.Equals(p.Name, "_Color", System.StringComparison.Ordinal))
                         mat.SetColor("_Color", new Color(p.Floats[0], p.Floats[1], p.Floats[2], p.Floats[3]));
                 }
+            }
+
+            // Plan 218: an alpha-tested material (a <c>_Cutoff</c> scalar, e.g. the launch pad grate on an engine built-in
+            // shader) renders in Standard's cutout mode rather than opaque.
+            foreach (var p in entry.Material.Properties)
+            {
+                if (p.Kind != MaterialPropertyKind.Scalar || p.Name != "_Cutoff" || p.Floats == null || p.Floats.Length < 1)
+                    continue;
+                mat.SetFloat("_Mode", 1f);
+                mat.SetOverrideTag("RenderType", "TransparentCutout");
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+                mat.SetInt("_ZWrite", 1);
+                mat.EnableKeyword("_ALPHATEST_ON");
+                mat.SetFloat("_Cutoff", p.Floats[0]);
+                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                break;
             }
 
             return mat;

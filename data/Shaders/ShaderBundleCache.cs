@@ -17,8 +17,8 @@ public sealed class ShaderBundleCacheResult
     public long ElapsedMilliseconds { get; internal set; }
     /// <summary>The build report; null on a cache hit.</summary>
     public ShaderBundleBuildResult? Build { get; internal set; }
-    /// <summary>Container key and shader name of every packed shader, from the index written beside the bundle.</summary>
-    public IReadOnlyList<KeyValuePair<string, string>> Index { get; internal set; } = Array.Empty<KeyValuePair<string, string>>();
+    /// <summary>Container key, name and source of every packed shader, from the index written beside the bundle.</summary>
+    public IReadOnlyList<ShaderIndexEntry> Index { get; internal set; } = Array.Empty<ShaderIndexEntry>();
 }
 
 /// <summary>
@@ -29,7 +29,7 @@ public sealed class ShaderBundleCacheResult
 public static class ShaderBundleCache
 {
     /// <summary>Bump when the builder's output for the same install changes.</summary>
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
 
     public const string Subdirectory = "shaders";
     private const string FilePrefix = "part-shaders-";
@@ -55,19 +55,20 @@ public static class ShaderBundleCache
         return ShaderBundleBuilder.Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString())));
     }
 
-    /// <summary>The name index beside a bundle: one <c>key TAB name</c> line per shader, so a reader can load one by name.</summary>
+    /// <summary>The name index beside a bundle: one <c>key TAB name TAB sourceFile TAB sourcePathId</c> line per shader, so a reader can load one by name.</summary>
     public static string IndexPathFor(string bundlePath) => bundlePath + ".index.tsv";
 
-    private static IReadOnlyList<KeyValuePair<string, string>>? ReadIndex(string bundlePath)
+    private static IReadOnlyList<ShaderIndexEntry>? ReadIndex(string bundlePath)
     {
         var p = IndexPathFor(bundlePath);
         if (!File.Exists(p)) return null;
-        var list = new List<KeyValuePair<string, string>>();
+        var list = new List<ShaderIndexEntry>();
         foreach (var line in File.ReadAllLines(p, Encoding.UTF8))
         {
-            var tab = line.IndexOf('\t');
-            if (tab <= 0) return null;
-            list.Add(new KeyValuePair<string, string>(line.Substring(0, tab), line.Substring(tab + 1)));
+            var cols = line.Split('	');
+            if (cols.Length != 4 || cols[0].Length == 0 || cols[2].Length == 0) return null; // old 2-column form: a miss
+            if (!long.TryParse(cols[3], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var pid)) return null;
+            list.Add(new ShaderIndexEntry(cols[0], cols[1], cols[2], pid));
         }
         return list.Count > 0 ? list : null;
     }
@@ -96,7 +97,7 @@ public static class ShaderBundleCache
         File.WriteAllBytes(tmp, build.Bundle);
         if (File.Exists(path)) File.Delete(path);
         File.Move(tmp, path);
-        File.WriteAllLines(IndexPathFor(path), build.Index.Select(kv => kv.Key + "\t" + kv.Value), Encoding.UTF8);
+        File.WriteAllLines(IndexPathFor(path), build.Index.Select(e => e.Key + "\t" + e.Name + "\t" + e.SourceFile + "\t" + e.SourcePathId.ToString(System.Globalization.CultureInfo.InvariantCulture)), Encoding.UTF8);
         foreach (var old in Directory.GetFiles(dir, FilePrefix + "*"))
         {
             if (old.StartsWith(path, StringComparison.OrdinalIgnoreCase)) continue; // the bundle and its index

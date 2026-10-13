@@ -5,6 +5,12 @@ using System.Text;
 
 namespace Periapsis.Data.Shaders;
 
+/// <summary>
+/// One packed shader: its container key, declared name, and where it lives in the install (player file name and path id),
+/// which is what a material's shader reference resolves to (plan 218).
+/// </summary>
+public sealed record ShaderIndexEntry(string Key, string Name, string SourceFile, long SourcePathId);
+
 /// <summary>What one bundle build did (docs/27 §5), for logs, the harness and tests.</summary>
 public sealed class ShaderBundleBuildResult
 {
@@ -20,8 +26,8 @@ public sealed class ShaderBundleBuildResult
     /// <summary>The player files' Shader layout hash, upper-case hex.</summary>
     public string ShaderTypeHash { get; internal set; } = "";
     public IReadOnlyList<string> ShaderNames { get; internal set; } = Array.Empty<string>();
-    /// <summary>Container key and shader name of every packed shader, in bundle order.</summary>
-    public IReadOnlyList<KeyValuePair<string, string>> Index { get; internal set; } = Array.Empty<KeyValuePair<string, string>>();
+    /// <summary>Container key, shader name and source (file, path id) of every packed shader, in bundle order.</summary>
+    public IReadOnlyList<ShaderIndexEntry> Index { get; internal set; } = Array.Empty<ShaderIndexEntry>();
     /// <summary>Wall time per stage, ms: string table + identity, template search, shader read, write.</summary>
     public long PrepareMilliseconds { get; internal set; }
     public long TemplateMilliseconds { get; internal set; }
@@ -178,7 +184,7 @@ public static class ShaderBundleBuilder
             UnityVersion = template.UnityVersion,
             ShaderTypeHash = hash,
             ShaderNames = picks.Select(p => p.Name).ToList(),
-            Index = picks.Select(p => new KeyValuePair<string, string>(ContainerKey(p.NewId), p.Name)).ToList(),
+            Index = picks.Select(p => new ShaderIndexEntry(ContainerKey(p.NewId), p.Name, p.File.Name, p.Object.PathId)).ToList(),
         };
     }
 

@@ -70,6 +70,12 @@ public sealed class SceneMaterial
     public IReadOnlyList<(string Name, float R, float G, float B, float A)> Colours { get; init; } =
         Array.Empty<(string Name, float R, float G, float B, float A)>();
 
+    /// <summary>
+    /// The material's <c>PPtr&lt;Shader&gt; m_Shader</c>, in the frame of the file the material lives in (plan 218).
+    /// File id 0 is that file itself; N is its <c>Externals[N - 1]</c>.
+    /// </summary>
+    public (int FileId, long PathId) Shader { get; init; }
+
     /// <summary>Raw bytes of the Material object, needed to re-parse if custom fields are added later.</summary>
     public byte[]? RawBytes { get; init; }
 
@@ -97,9 +103,10 @@ public sealed class SceneMaterial
         le.Position += nameLen;
         le.Align4();
 
-        // PPtr<Shader> m_Shader (12 bytes) — skip, we don't decode shaders
+        // PPtr<Shader> m_Shader (12 bytes): int32 file id + int64 path id. Kept so the caller can name the shader.
         if (le.Position + 12 > data.Length) return null;
-        le.Position += 12;
+        int shaderFileId = le.ReadInt32();
+        long shaderPathId = le.ReadInt64();
 
         // === §7.18 fields follow ===
 
@@ -187,6 +194,7 @@ public sealed class SceneMaterial
 
         return new SceneMaterial
         {
+            Shader = (shaderFileId, shaderPathId),
             TextureEnvironments = texEnvs,
             Scalars = scalars,
             Colours = colours,

@@ -222,6 +222,10 @@ public class ShaderBundleTests
         Assert.Contains("KSP/Alpha/Cutoff", r.ShaderNames);
         Assert.Equal(242, r.ShaderNames.Distinct().Count()); // one name occurs twice
 
+        // Plan 218: every index entry names its source file and path id.
+        Assert.Equal(243, r.Index.Count);
+        Assert.All(r.Index, e => { Assert.False(string.IsNullOrEmpty(e.SourceFile)); Assert.NotEqual(0, e.SourcePathId); });
+
         // The result reads back: one node, 244 objects (243 shaders + the AssetBundle), every one consumed exactly.
         var fb = UnityFs.Read(r.Bundle);
         var node = Assert.Single(fb.Nodes);
@@ -256,7 +260,10 @@ public class ShaderBundleTests
             Assert.Equal(cold.Key, warm.Key);
             Assert.Equal(243, warm.Index.Count);
             Assert.Equal(cold.Index, warm.Index);
-            Assert.Contains(warm.Index, kv => kv.Value == "KSP/Bumped Specular (Mapped)");
+            Assert.Contains(warm.Index, e => e.Name == "KSP/Bumped Specular (Mapped)");
+            Assert.All(warm.Index, e => { Assert.False(string.IsNullOrEmpty(e.SourceFile)); Assert.NotEqual(0, e.SourcePathId); });
+            Assert.Equal(243, warm.Index.Select(e => (e.SourceFile.ToLowerInvariant(), e.SourcePathId)).Distinct().Count());
+            Assert.Equal(2, ShaderBundleCache.FormatVersion);
             _out.WriteLine($"cold {cold.ElapsedMilliseconds} ms, warm {warm.ElapsedMilliseconds} ms, {new FileInfo(cold.BundlePath).Length:N0} bytes");
         }
         finally

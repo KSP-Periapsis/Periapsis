@@ -29,9 +29,10 @@ namespace Periapsis.UnityIntegration
         private static long _prepareStartTicks;
         private static bool _attempted;
         private static AssetBundle _bundle;
-        private static readonly Dictionary<string, Shader> ByName = new Dictionary<string, Shader>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, Shader> ByKey = new Dictionary<string, Shader>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, ShaderIndexEntry> BySource = new Dictionary<string, ShaderIndexEntry>(StringComparer.Ordinal);
         private static readonly Dictionary<string, string> KeyByName = new Dictionary<string, string>(StringComparer.Ordinal);
-        private static IReadOnlyList<KeyValuePair<string, string>> _index;
+        private static IReadOnlyList<ShaderIndexEntry> _index;
         private static readonly HashSet<string> MissLogged = new HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>
@@ -197,8 +198,12 @@ namespace Periapsis.UnityIntegration
         private static void Finish(long loadMs, ShaderBundleCacheResult result)
         {
             KeyByName.Clear();
-            foreach (var kv in _index)
-                if (!KeyByName.ContainsKey(kv.Value)) KeyByName[kv.Value] = kv.Key; // one name occurs twice (docs/27 §1.1); first wins
+            BySource.Clear();
+            foreach (var e in _index)
+            {
+                if (!KeyByName.ContainsKey(e.Name)) KeyByName[e.Name] = e.Key; // one name occurs twice (docs/27 §1.1); first wins
+                BySource[SourceKey(e.SourceFile, e.SourcePathId)] = e;
+            }
             LoadMilliseconds = loadMs;
 
             var build = result.Build;
@@ -209,12 +214,21 @@ namespace Periapsis.UnityIntegration
                       $"; main-thread wait {WaitMilliseconds} ms, load {LoadMilliseconds} ms; {BundlePath}");
         }
 
+        private static string SourceKey(string file, long pathId) => file.ToLowerInvariant() + "#" + pathId;
+
         /// <summary>Realise one shader by name from the bundle (cached). Null when the bundle has no such name.</summary>
         private static Shader Realise(string shaderName)
         {
-            if (ByName.TryGetValue(shaderName, out var cached)) return cached;
+            if (_bundle == null || !KeyByName.TryGetValue(shaderName, out var key)) return null;
+            return RealiseKey(key, shaderName);
+        }
+
+        /// <summary>Realise one shader by its container key (cached by key, counted once).</summary>
+        private static Shader RealiseKey(string key, string label)
+        {
+            if (ByKey.TryGetValue(key, out var cached)) return cached;
             Shader s = null;
-            if (_bundle != null && KeyByName.TryGetValue(shaderName, out var key))
+            if (_bundle != null)
             {
                 s = _bundle.LoadAsset<Shader>(key);
                 if (s != null)
@@ -224,12 +238,12 @@ namespace Periapsis.UnityIntegration
                     else if (SupportedCount == 0 && !_unsupportedWarned)
                     {
                         _unsupportedWarned = true;
-                        Debug.LogWarning($"[Shaders] '{shaderName}' does not run on {SystemInfo.graphicsDeviceType} (the install's shaders exist " +
+                        Debug.LogWarning($"[Shaders] '{label}' does not run on {SystemInfo.graphicsDeviceType} (the install's shaders exist " +
                                          "for Direct3D 11 and OpenGL Core only); such part materials use Standard.");
                     }
                 }
             }
-            ByName[shaderName] = s;
+            ByKey[key] = s;
             return s;
         }
 
@@ -269,6 +283,36 @@ namespace Periapsis.UnityIntegration
             return false;
         }
 
+        /// <summary>
+        /// The supported original shader a material's shader reference names: the player file (case-insensitive name) and
+        /// path id it lives at in the install (plan 218). False when unknown or unsupported; the caller keeps its
+        /// <c>Standard</c> path for that material. Misses are logged once per source.
+        /// </summary>
+        public static bool TryGetBySource(string fileName, long pathId, out Shader shader)
+        {
+            shader = null;
+            if (string.IsNullOrEmpty(fileName) || pathId == 0) return false;
+            EnsureLoaded();
+            var sk = SourceKey(fileName, pathId);
+            BySource.TryGetValue(sk, out var entry);
+            var s = entry != null ? RealiseKey(entry.Key, entry.Name) : null;
+            if (s != null && s.isSupported)
+            {
+                shader = s;
+                return true;
+            }
+            if (IsLoaded && MissLogged.Add(sk))
+                Debug.Log($"[Shaders] source {fileName}#{pathId} {(entry == null ? "not in the install's shaders" : "'" + entry.Name + "' not supported here")}; its materials use Standard.");
+            return false;
+        }
+
+        /// <summary>Name of the shader at a source, or null when unknown. For the harness census.</summary>
+        public static string NameBySource(string fileName, long pathId)
+        {
+            EnsureLoaded();
+            return !string.IsNullOrEmpty(fileName) && BySource.TryGetValue(SourceKey(fileName, pathId), out var e) ? e.Name : null;
+        }
+
         /// <summary>Forget the loaded set (install path changed). Materials already built keep their shaders.</summary>
         public static void Reset()
         {
@@ -277,7 +321,8 @@ namespace Periapsis.UnityIntegration
             _prepare = null;
             _preparedFor = null;
             _attempted = false;
-            ByName.Clear();
+            ByKey.Clear();
+            BySource.Clear();
             KeyByName.Clear();
             _index = null;
             MissLogged.Clear();

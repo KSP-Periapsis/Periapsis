@@ -63,6 +63,14 @@ namespace Periapsis.UnityIntegration
             sb.AppendLine($"part materials: {original} original, {standard} standard, of {original + standard}");
             foreach (var kv in MaterialBuilder.Census.OrderByDescending(k => k.Value))
                 sb.AppendLine($"  {kv.Value,6}  {kv.Key}");
+            int fOriginal = 0, fStandard = 0;
+            foreach (var kv in FacilityMaterialBuilder.Census)
+            {
+                if (kv.Key.StartsWith("original:")) fOriginal += kv.Value; else fStandard += kv.Value;
+            }
+            sb.AppendLine($"facility materials: {fOriginal} original, {fStandard} standard, of {fOriginal + fStandard}");
+            foreach (var kv in FacilityMaterialBuilder.Census.OrderByDescending(k => k.Value))
+                sb.AppendLine($"  {kv.Value,6}  {kv.Key}");
             return sb.ToString();
         }
 
