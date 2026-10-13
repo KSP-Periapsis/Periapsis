@@ -700,6 +700,17 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       Metal and Vulkan have no programs, so there every part material keeps `Standard` (ADR-015 counterpart). The `07`
       record of which claim the project makes (`27` §7) is still not written.
 - [x] Alpha/translucent family — `KSP/Alpha/*` and the `(Transparent)` variants come from the install too (plan 216).
+- [x] **Atmosphere visual inputs, per body and per shader (2026-10-13)** — `16` §9, `27` §1.3. Shaders: `AtmosphereFromSpace`
+      (19 properties) and `AtmosphereFromGround` (27: the same 19 plus offset, exposure, underwater and light-dot inputs),
+      all numeric, no textures, defaults 0; they are top-level names, not `Terrain/*` (`27` §1.1 corrected in place).
+      Bodies: one atmosphere-shell component (scriptId `6BC69BCE…`, 260 bytes) on **5 of 5** atmosphere bodies and nowhere
+      else; its per-body payload is a wavelength triple in µm `[P]` (smallest-λ channel matches the known tint **4 of 4**,
+      direct reading 0 of 4; the home body's stored as **zero**), plus five constants identical on all 5 `[H]`. All 5 shells
+      share **one** material (1 of 1,149 player-file materials binds any atmosphere shader), whose saved values are stale
+      (1 of 3 square pairs consistent). No per-body Kr/Km/ESun/g/scale depth and no visual-height field exist; shell
+      scale is 1.0 (one body 1.025), not the physics depth. A dark per-body colour on `CelestialBody` (7 of 17 bodies,
+      2 airless) is recorded as not atmosphere-specific. Open, behavioural: home-body wavelength, visual outer radius,
+      what binds `AtmosphereFromSpace`. Tools: `assetprobe atmovisual`/`matone`/`matsbyshader`, `shaderprobe props`.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
 - [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the

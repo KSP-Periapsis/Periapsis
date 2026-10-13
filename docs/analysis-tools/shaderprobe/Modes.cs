@@ -217,4 +217,33 @@ static class Modes
             }
         }
     }
+
+    // Observable property surface only (docs/27 section 2.2 / atmosphere work): m_ParsedForm.m_PropInfo for every
+    // player-file shader whose name matches. Never touches compressedBlob.
+    static string Fmt(object? x) => x switch
+    {
+        SStruct st => "{" + string.Join(" ", st.Fields.Select(f => f.Name + "=" + Fmt(f.Value))) + "}",
+        List<object?> l => "[" + string.Join(",", l.Select(Fmt)) + "]",
+        float f => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        _ => x?.ToString() ?? "null"
+    };
+    public static void Props(string root, string nameRegex)
+    {
+        var (tsf, t, tb) = ShaderType(root, "KSPedia/squadcore.ksp");
+        var rx = new System.Text.RegularExpressions.Regex(nameRegex);
+        foreach (var pf in Program.PlayerFiles(root))
+        {
+            var sf = SFileReader.Read(File.ReadAllBytes(pf), Path.GetFileName(pf));
+            foreach (var o in sf.Objects.Where(o => sf.ClassOf(o) == Program.ShaderClass))
+            {
+                var rd = new TT.Reader(sf.B, (int)(sf.DataOffset + o.Start));
+                var v = (SStruct)rd.Read(t.Root!)!;
+                var name = ShaderName(v);
+                if (!rx.IsMatch(name)) continue;
+                var props = (List<object?>)((SStruct)((SStruct)v["m_ParsedForm"]!)["m_PropInfo"]!)["m_Props"]!;
+                Console.WriteLine($"{sf.Name}:{o.PathId}  {name}  ({props.Count} properties)");
+                foreach (SStruct p in props) Console.WriteLine("  " + Fmt(p));
+            }
+        }
+    }
 }

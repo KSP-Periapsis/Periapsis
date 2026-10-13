@@ -26,6 +26,7 @@ static class Program
             case "roundtrip": Modes.RoundTrip(root); break;
             case "oracle": Modes.Oracle(root, args.Length > 2 ? args[2] : null); break;
             case "bundleshaders": Modes.BundleShaders(root, args[2]); break;
+            case "props": Modes.Props(root, args[2]); break;
             case "detail": Modes.Detail(root, args[2]); break;
             case "synth": Synth.Run(root, args[2], args.Length > 3 ? args[3] : null, args.Length > 4 ? args[4] : null); break;
             default: Console.Error.WriteLine($"unknown mode {args[1]}"); return 2;

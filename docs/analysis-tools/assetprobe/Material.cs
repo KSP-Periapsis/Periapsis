@@ -46,6 +46,53 @@ static class MaterialParser
 static class MaterialMode
 {
     // Resolve m_Name + m_Shader.m_Name for a set of Material pathIds in a given file.
+    // One material in full (saved floats/colours/textures, shader PPtr), for the atmosphere-visuals work (doc 16 SS9).
+    public static void One(string[] files, string fileName, HashSet<long> pathIds)
+    {
+        foreach (var f in files.Where(x => Path.GetFileName(x).Equals(fileName, StringComparison.OrdinalIgnoreCase)))
+        {
+            var b = File.ReadAllBytes(f);
+            var pf = SerializedFileParser.Parse(b);
+            foreach (var o in pf.Objects.Where(o => pathIds.Contains(o.PathId)))
+            {
+                long st = pf.H.DataOffset + o.ByteOffset;
+                var m = MaterialFullParser.Parse(b, st, st + o.ByteSize);
+                var ic = System.Globalization.CultureInfo.InvariantCulture;
+                Console.WriteLine($"{Path.GetFileName(f)}:{o.PathId} name=\"{m.Name}\" shader=({m.Shader.FileId},{m.Shader.PathId}) kw=\"{m.ShaderKeywords}\" queue={m.CustomRenderQueue} err={m.Error} end={m.ParseEnd}/{o.ByteSize}");
+                foreach (var t in m.TexEnvs) Console.WriteLine($"   tex   {t.Prop} -> ({t.FileId},{t.PathId})");
+                foreach (var (k, v) in m.Floats) Console.WriteLine($"   float {k} = {v.ToString("R", ic)}");
+                foreach (var c in m.Colors) Console.WriteLine($"   color {c.p} = ({c.r.ToString("R", ic)}, {c.g.ToString("R", ic)}, {c.b.ToString("R", ic)}, {c.a.ToString("R", ic)})");
+            }
+        }
+    }
+
+    // Every Material in every file whose shader PPtr resolves (in-file or via the externals table) to
+    // <shaderFile>:<shaderPathId>. Answers "which materials use this shader" with a corpus-wide denominator.
+    public static void ByShader(string[] files, string shaderFile, HashSet<long> shaderIds)
+    {
+        int mats = 0, hits = 0;
+        foreach (var f in files)
+        {
+            var fi = ExternalsMode.IndexFile(f);
+            if (fi == null || fi.Error != null) continue;
+            var b = File.ReadAllBytes(f);
+            foreach (var o in fi.ByPathId.Values)
+            {
+                if (fi.ClassOf(o) != 21) continue;
+                mats++;
+                long st = fi.DataOffset + o.ByteOffset;
+                var m = MaterialParser.Parse(b, st, st + o.ByteSize);
+                if (m.Error != null) continue;
+                string target = m.Shader.FileId == 0 ? fi.Name
+                    : (m.Shader.FileId - 1 < fi.Externals.Count ? Path.GetFileName(fi.Externals[m.Shader.FileId - 1].PathName) : "?");
+                if (!target.Equals(shaderFile, StringComparison.OrdinalIgnoreCase) || !shaderIds.Contains(m.Shader.PathId)) continue;
+                hits++;
+                Console.WriteLine($"{fi.Name}:{o.PathId} \"{m.Name}\" -> {target}:{m.Shader.PathId}");
+            }
+        }
+        Console.WriteLine($"materials scanned: {mats}; using the target shader(s): {hits}");
+    }
+
     public static void ResolveShaders(string[] files, HashSet<long> pathIds)
     {
         foreach (var f in files)

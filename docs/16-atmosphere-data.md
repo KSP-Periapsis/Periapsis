@@ -1,6 +1,8 @@
 # Atmosphere Data — `CelestialBody`'s Atmospheric Fields
 
-**Status:** draft 3 (2026-10-10) — **a stored pressure-against-altitude curve exists** (§5.5): each body's block
+**Status:** draft 4 (2026-10-13) adds §9, the *visual* atmosphere parameters per body (the scaled-space
+atmosphere shell, its one shared material, and a per-body colour on `CelestialBody`); §1–§8 are unchanged.
+Draft 3 (2026-10-10) — **a stored pressure-against-altitude curve exists** (§5.5): each body's block
 holds eight `AnimationCurve`s, not two, and the eighth is a pressure profile; draft 2's §6 Q4 ("nothing past
 curve 2 has been examined") is answered, §3.2's altitude-compression figure is corrected, and §6 Q6 is
 narrowed. Everything below this paragraph is draft 2's text, corrected in place where §5.5 overturns it.
@@ -618,3 +620,199 @@ python analysis-tools/atmopressurefit.py analysis-tools/curvescan-output.txt
 Committed outputs: `analysis-tools/curvescan-output.txt`, `analysis-tools/atmopressurefit-output.txt`. The scan's
 oracle was validated on the whole corpus: 17 of 17 bodies scanned, 8 curves found on exactly the 6 bodies with a
 populated curve 1, every curve-8 check passing 6 of 6.
+
+---
+
+## 9. Visual atmosphere parameters — what the bytes hold per body **[C for structure and values; [P]/[H] for meaning]**
+
+*(Draft 4. Question: what per-body data controls how an atmosphere looks — sky colour from the ground, limb glow
+from space — and what do the two original atmosphere shaders take as input? The shader half is `27` §1.3. How the
+shaders compute the sky is out of scope and was not examined; the programs stay opaque, `27` §7.)*
+
+**Derived from:** `KSP_x64_Data/*.assets` (Steam build `03190`) — every `MonoBehaviour`, every `Material` and the
+scaled-space `GameObject` tree in `sharedassets9.assets`; the shader property tables of `27` §1.3. **Deliberately not
+consulted:** the original's atmosphere, scaled-space or camera code, the reconstruction and its notes, and the shader
+programs. Field *meanings* below come only from value statistics, from the shaders' own declared property names and
+descriptions (`27` §1.3), and from the publicly published scattering model those names follow (O'Neil, *GPU Gems 2*,
+ch. 16, whose parameter vocabulary — wavelength, Kr, Km, ESun, g, scale depth — the property names reproduce). The
+publication is used for vocabulary only; nothing here says how the original's shader uses any value.
+
+### 9.1 Where it sits: one shell per atmosphere body, under the scaled-space body **[C]**
+
+Each of the five atmosphere bodies' scaled-space root (`m_Layer` 10, `14` §7.16) has exactly **one** child,
+named `"Atmosphere"`, on layer **9**, carrying `Transform`, `MeshFilter`, `MeshRenderer` and one `MonoBehaviour` of
+scriptId **`6BC69BCE55E9D444B0588E4B1BF2B148`**. That scriptId has **5 instances corpus-wide**, one under each of
+`Kerbin`, `Eve`, `Duna`, `Laythe`, `Jool` (`assetprobe ancestry`), and none elsewhere — not on `Sun`, which by
+curves 1 and 8 has an atmosphere in the physics data (§6 Q6), and not on any vacuum body.
+
+| | value | evidence |
+|---|---|---|
+| Shell mesh | `GeoSphere01` (16,002 vertices, AABB extent 1000) on 4; `Jool`'s shell uses the same external sphere as its own body mesh | `subtree`, `meshone` |
+| Shell `localScale` | **1.0** on 4 of 5; **1.025** on `Laythe` | `subtree` |
+| Shell material | **one `Material`, shared by all 5**: `sharedassets9.assets` pathId 635, named `"AtmosphereFromGround"`, shader → `resources.assets` pathId 286 = `AtmosphereFromGround` (`27` §1.3) | `rendererhex` ×5, `matone` |
+
+**Consequence [C]:** the shell is serialized at the body's own scaled radius (the parent's scale already maps the
+1000-unit sphere to `R/6000`, `14` §7.16), i.e. ×1.0 of the surface on four bodies and ×1.025 on one. It does **not**
+encode the physics `atmosphereDepth` (§3.3), which would need ×1.117 (`Kerbin`, 70 km over 600 km), ×1.129 (`Eve`),
+×1.156 (`Duna`), ×1.100 (`Laythe`), ×1.033 (`Jool`). A visual outer radius tied to the physics depth, if the
+original has one, is set at run time `[H]`; nothing in the files carries it. 1.025 is the outer/inner ratio of the
+published sample (outer 10.25 / inner 10) and of the stale material values below (100 / 97.5 = 1.0256) — a
+convention, not this body's depth `[P]`.
+
+**The ground-view and space-view shaders are not split by material.** Of **1,149** `Material` objects in the player
+files, exactly **1** uses any of `AtmosphereFromGround`, `AtmosphereFromSpace`, `GroundFromSpace` or
+`Terrain/GroundFromSpace` (`assetprobe matsbyshader resources.assets 280,286,291,309`): the shared shell material,
+on `AtmosphereFromGround`. `AtmosphereFromSpace` has **no** material in the player files, so whatever binds it does
+so at run time — `[C]` for the absence, `[H]` for the mechanism. The shell seen from orbit is therefore, as
+serialized, drawn with the shader named "from ground". (Bundle materials were not scanned; no bundle carries either
+atmosphere shader, `27` §1.2.)
+
+### 9.2 The shared material's saved values are a stale, inconsistent set **[C for values; [P] that they are overwritten]**
+
+`matone sharedassets9.assets 635`, every saved scalar (colours all zero except the alpha of `_OffsetTransform` and
+`_SunColor`, which is 1):
+
+```
+_fInnerRadius 97.5      _fInnerRadius2 97500     _fOuterRadius 100      _fOuterRadius2 10000
+_fCameraHeight 99       _fCameraHeight2 81000    _fScale 0.17740637     _fScaleDepth 0.25
+_fScaleOverScaleDepth -1.3754867                 _fKrESun 5.382145      _fKmESun 2.197278
+_fKr4PI 2.8825996       _fKm4PI 9.576667         _G -0.85               _G2 9989
+_Samples 2.5514035      _Exposure 0  _fExposure 0  _SkyBloomThreshold 0  _lightDot 0
+_fCamHeightUnderwater 0  _underwaterOpacityAltBase 0  _underwaterOpacityAltMult 0
+_cInvWaveLength (0,0,0,0)  _v4CameraPos 0  _v4LightDir 0  _underwaterColorStart/End 0
+```
+
+The property names pair a quantity with its square (`…Radius` / `…Radius2`, `_fCameraHeight` / `…2`). **Only 1 of 3
+pairs is self-consistent** (100² = 10000; 97.5² = 9506 ≠ 97500; 99² = 9801 ≠ 81000); `_fScaleOverScaleDepth` is
+negative where its name says scale ÷ scale depth (0.177 / 0.25 = 0.71); `_Samples` is non-integral. Two of the saved
+names (`_Exposure`, `_SkyBloomThreshold`) are not properties of the current shader at all (`27` §1.3) — fossils of an
+earlier revision (`06` §4). Read together, these are leftover authoring values, not a parameter set, and the
+camera/light inputs a view-dependent shader needs are zero. **An implementation must not take them as per-body
+data** — they are shared by all five bodies anyway. That the original overwrites them at run time is `[P]`: it is the
+only reading under which one shared material draws five differently-coloured atmospheres.
+
+### 9.3 Per-body data on the shell component — a wavelength colour **[C structure; [P] meaning]**
+
+The component's custom data is **260 bytes on 5 of 5**, and `diffcustom` finds it constant except for three runs:
+`+48..+59`, `+62..+63`, `+252..+255`. Every non-zero word (`assetprobe atmovisual`, part B):
+
+| Body | `+48` R | `+52` G | `+56` B | `+60` A | `+252` |
+|---|---|---|---|---|---|
+| `Kerbin` | 0 | 0 | 0 | 0 | 0 |
+| `Eve` | 0.449885 | 0.514925 | 0.347322 | 1 | 0 |
+| `Duna` | 0.509466 | 0.588403 | 0.643137 | 0 | **1.035** |
+| `Laythe` | 0.843284 | 0.668219 | 0.498304 | 0 | 0 |
+| `Jool` | 0.674510 | 0.596078 | 0.850980 | 0 | 0 |
+
+Constant on all five: `+156` = 2.5, `+208` = 10, `+220` = 1, `+228` = 0.001 (`float32`), `+248` = `int32 1`. Every
+other 4-byte word — all of `+0..+47` and `+64..+155` among them — is **zero on all five**.
+
+**`+48` is a `Color` of per-channel wavelengths, in micrometres [P].** Three tests, none of which uses body identity
+during extraction:
+
+1. *Range.* All twelve non-zero channels lie in 0.347–0.851, the visible band in µm (0.38–0.75) widened slightly —
+   the unit the published model's wavelength uses, and the one the shader's `_cInvWaveLength` ("Inverse
+   WaveLength", `27` §1.3) implies.
+2. *Inverse, not direct.* Under λ⁻⁴ (the published model's scattering weight, and what "inverse wavelength"
+   names), the channel that scatters most is the one with the **smallest** λ. Normalised λ⁻⁴ (R, G, B):
+   `Laythe` (0.12, 0.31, **1.0**) blue; `Duna` (**1.0**, 0.56, 0.39) red; `Jool` (0.61, **1.0**, 0.24) green;
+   `Eve` (0.36, 0.21, **1.0**) blue with red second, i.e. violet. Each matches that body's publicly known,
+   player-observable sky/limb tint — **4 of 4** — and the direct reading (largest channel dominant) gets all 4
+   wrong (`Laythe` red, `Duna` blue, `Jool` purple, `Eve` green). This is why it is not a display colour.
+3. *Authoring grain.* `Jool`'s triple is exactly (172, 152, 217)/255; the other three are not 8-bit values, so they
+   were typed as numbers rather than picked from a swatch — consistent with a physical parameter `[H]`.
+
+The alpha is 1 on `Eve` and 0 elsewhere; no evident meaning `[H]` (a wavelength has three channels).
+
+**`Kerbin`'s wavelength is stored as (0, 0, 0, 0)** — a byte fact `[C]`. Read literally that is a zero wavelength,
+which no scattering weight survives, yet the home body's sky is visibly blue; its effective wavelength comes from
+somewhere the files do not show — a run-time default or override `[H]`. The published sample's default
+(0.650, 0.570, 0.475) is the obvious candidate and is **not** evidenced here. An implementation needs a
+project-chosen value for the home body and should record it as one.
+
+**The five constant fields are not identified [H].** Against the shader's input names, plausible but unproven
+readings are ESun = 10 (`+208`) and Km = 0.001 (`+228`), both typical of the published model, and `+248` a `bool`
+enable flag plus padding. Nothing in the corpus varies them, so nothing tells candidates apart (`05` §6, "a constant
+is not a mask"). The 23 zero words in `+64..+155` and the 12 in `+0..+47` (room for four null 12-byte `PPtr`s,
+`[H]`) are equally undecidable. **Notably absent: any field that varies with the physics `atmosphereDepth`** (§3.3),
+and any per-body Kr, Km, g or scale depth — on this component every such slot, if it exists, holds the same value
+or zero on all five bodies.
+
+**`Duna`'s `+252` = 1.035** is the only other per-body value. It is not the physics depth ratio (1.156) and not
+`Duna`'s shell scale (1.0); a ×1.035 on some radius or intensity is the plain reading, `[H]`.
+
+### 9.4 A second per-body colour on `CelestialBody` — not atmosphere-specific **[C structure; [H] meaning]**
+
+`CelestialBody` (`15`, scriptId `336B6C21…`) carries, after curve 8, an `int32 8` followed by eight non-decreasing
+`float32` altitudes starting at 0 (`Kerbin`: 0, 30,000, 30,000, 60,000, 120,000, 240,000, 480,000, 600,000 m —
+plausibly the time-warp altitude limits, `[P]`, not used here). The `atmovisual` part-A locator finds that array by
+its value properties alone, **exactly once on 17 of 17 bodies**. Immediately after it sits a `float32[4]`:
+
+| Body | R | G | B | A | ×255 |
+|---|---|---|---|---|---|
+| `Kerbin` | 0.243137 | 0.250980 | 0.254902 | 1 | (62, 64, 65), exact |
+| `Eve` | 0.223535 | 0.194325 | 0.305882 | 1 | (57.0, 49.6, 78) |
+| `Duna` | 0.323529 | 0.220171 | 0.173659 | 1 | (82.5, 56.1, 44.3) |
+| `Laythe` | 0.187128 | 0.239393 | 0.305882 | 1 | (47.7, 61.0, 78) |
+| `Jool` | 0.075482 | 0.208955 | 0.068612 | 1 | (19.2, 53.3, 17.5) |
+| `Eeloo`-owning object | 0.074627 | 0.074627 | 0.074627 | 1 | grey |
+| `Tylo` | 0 | 0 | 0 | 1 | black, opaque |
+| the other 10 (incl. `Sun`) | 0 | 0 | 0 | 0 | — |
+
+All five atmosphere bodies carry a dark, non-zero, opaque colour whose hue matches the body's tint (`Duna` red,
+`Jool` green, `Eve` violet, `Laythe` blue, `Kerbin` near-neutral) — **5 of 5** — but two airless bodies carry one
+too, so it is **not** an atmosphere-only field. Low intensity (every channel ≤ 0.33) and presence on airless bodies
+fit an ambient-light tint better than a sky colour `[H]`. Recorded because an implementation looking for "the body's
+atmosphere colour" will find this one and should not assume it is the sky. The word that follows (`int32` 382 /
+191 / 191 / 955 / 1337 on `Kerbin` / `Eve` / `Duna` / `Jool` / `Sun`, 0 elsewhere) looks like the count of a
+following array; not decoded.
+
+### 9.5 Not atmosphere: the two other scaled-space components
+
+The scaled-space body roots also carry scriptIds `1DC32390…` (52-byte custom data, **16** instances, four varying
+bytes) and `EB0F305B…` (36 bytes, 7 instances, constant). Both sit on airless bodies too (`14` §7.12 already lists
+them as shared across bodies), so neither is atmosphere data. Not decoded further.
+
+### 9.6 Summary — what an implementation can take from the files
+
+| Per body | Source | Label |
+|---|---|---|
+| Has a visual atmosphere shell | presence of the `6BC69BCE…` child (5 bodies; **not** `Sun`) | `[C]` |
+| Scattering wavelengths (R, G, B), µm | shell component `+48` | `[C]` values, `[P]` meaning; **`Kerbin` stored as zero** |
+| Shell scale relative to the body | shell `Transform` (1.0; `Laythe` 1.025) | `[C]`; not the physics depth |
+| `Duna` extra factor 1.035 | shell component `+252` | `[C]` value, `[H]` meaning |
+| Constants 2.5 / 10 / 1 / 0.001 / 1 | shell component | `[C]` values, `[H]` meaning; identical on all 5 |
+| Kr, Km, ESun, g, scale depth, samples per body | **not stored per body**; the shared material holds one stale set (§9.2) | `[C]` for the absence |
+| Visual outer radius vs physics depth | not stored | `[C]` absence; relation at run time `[H]` |
+| Body colour (ambient?) | `CelestialBody`, after the altitude array | `[C]` values, `[H]` meaning; not atmosphere-specific |
+
+**Open, all behavioural:** (1) the home body's effective wavelength triple; (2) the visual outer radius against
+`atmosphereDepth` — photograph the limb from orbit at a known altitude; (3) what binds `AtmosphereFromSpace`, and
+when; (4) the meanings of the five constants and of `Duna`'s 1.035; (5) whether the `CelestialBody` colour of §9.4 is
+an ambient tint.
+
+### 9.7 Measurements and tooling
+
+| Measurement | Value |
+|---|---|
+| Shell component (`6BC69BCE…`) instances / bodies owning one | 5 / 5 (`Kerbin`, `Eve`, `Duna`, `Laythe`, `Jool`) |
+| Shell custom-data length | 260 bytes on 5 of 5 |
+| Shells sharing the single material pathId 635 | 5 of 5 |
+| Player-file materials using any of the four atmosphere / ground-from-space shaders | 1 of 1,149 |
+| Non-zero wavelength triples whose smallest-λ channel matches the known tint | 4 of 4 (`Kerbin` stored zero) |
+| Same, under the direct (largest-channel) reading | 0 of 4 |
+| Shared-material square pairs self-consistent | 1 of 3 |
+| `CelestialBody` instances where the altitude-array locator hits exactly once | 17 of 17 |
+| Bodies with a non-zero colour after that array | 7 of 17 (5 atmosphere bodies, the `Eeloo` owner, `Tylo` alpha only) |
+
+```
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-path> atmovisual
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-path> ancestry 6BC69BCE55E9D444B0588E4B1BF2B148
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-path> diffcustom 6BC69BCE55E9D444B0588E4B1BF2B148
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-path> matone sharedassets9.assets 635
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-path> matsbyshader resources.assets 280,286,291,309
+dotnet run --project analysis-tools/assetprobe -c Release -- <KSP_x64_Data-path> subtree sharedassets9.assets <scaled-root-pathId> 2
+```
+
+`atmovisual` (new, `AtmoVisual.cs`) prints part A (§9.4) and part B (§9.3). `matone` and `matsbyshader` (new, in
+`Material.cs`) print one material's saved properties, and every material bound to the given shader objects.
