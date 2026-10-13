@@ -44,3 +44,6 @@ the flight scene, not from the LoadingScene. It takes ~155 ms, so a per-map stat
   airScoop" later; flight scene still binds 15 of 15 maps (206 ms, built on the background thread) and the pad reads
   `Shores`.
 - Part lines show the internal part name, not the title (titles need another config parse).
+- Follow-up (owner, same day): the facility prewarm names each space-centre building as it is read ("Reading
+  facility: <name>") and built ("Building facility: <name>"); connector pieces show "Laying paths between buildings".
+  Live: all 13 buildings appeared in the ticker history, in pad-first order.

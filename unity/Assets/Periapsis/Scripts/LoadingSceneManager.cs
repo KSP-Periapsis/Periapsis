@@ -848,6 +848,7 @@ namespace Periapsis.UnityIntegration
                     if (node.ConnectorRefs == null) continue;
                     foreach (var pieceRef in node.ConnectorRefs)
                     {
+                        SetTicker("Laying paths between buildings");
                         var parsed = FacilityDataLoader.ExtractTierPrefab(pieceRef);
                         if (parsed.RootNode == null)
                         {
@@ -861,6 +862,7 @@ namespace Periapsis.UnityIntegration
                     continue;
                 }
 
+                SetTicker($"Reading facility: {node.Name}");
                 var tierParsed = FacilityDataLoader.ExtractTierPrefab(node.Tiers.Tier3);
                 if (tierParsed.RootNode == null)
                 {
@@ -939,6 +941,9 @@ namespace Periapsis.UnityIntegration
                 }
 
                 var unit = units[i];
+                SetTicker(unit.Kind == PrewarmKind.ConnectorPiece
+                    ? "Laying paths between buildings"
+                    : $"Building facility: {unit.StructureName}");
                 try
                 {
                     var go = new GameObject(unit.StructureName);
