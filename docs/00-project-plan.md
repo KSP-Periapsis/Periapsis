@@ -289,6 +289,13 @@ intent and not licence.
       bundles read.** All use LZ4HC, no LZMA; headers are big-endian unlike every other format here. `08` §1.3.
 - [x] **Non-encyclopaedia bundle sizes measured** — the core bundle holds ~21 MB uncompressed (2.3 MB
       serialised + 18.5 MB resource stream), so it is not incidental content. `08` §1.4.
+- [x] **Crew figure located and its clips inventoried** (`30`). Not a `.mu` (0 of 702 contain the rig): 28 figure
+      prefabs in `sharedassets0.assets`. `Animation` (406 of 406) and `AnimationClip` (474 of 474) consumed exactly,
+      corpus-wide; 831 of 831 figure `SkinnedMeshRenderer`s with bones = bindposes, skin-weight oracle 0 failures over
+      242,982 vertex visits, 0 blend shapes. Walking figure: **86 clip slots**, 174 distinct legacy clips reachable, every
+      non-resolving curve path classified (157 = 116 rig controls + 35 sibling-only + 6 orphan). Non-legacy binding path
+      = CRC-32 of node path, 127 of 132 clips fully bound; facial expression is bone animation on the in-cockpit figure.
+      Open: decoding non-legacy clip values, bind-pose matrix order, state-to-clip mapping (observation). `30` §9.
 - [ ] Parse Unity *SerializedFile* node payloads to answer whether any bundle content is load-bearing for
       gameplay. One clearly-scoped parser, no longer unbounded. `08` §1.4.
 - [ ] Fix the 9-bundle edge case in the directory reader.
