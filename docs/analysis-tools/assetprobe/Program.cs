@@ -142,6 +142,7 @@ static class Program
             NumericScanMode.FindUniquePerBody(files, args[2], args.Length > 3 ? int.Parse(args[3]) : 10);
             return;
         }
+        if (mode == "fxprefabs") { FxPrefabs.Run(files, args[2]); return; }
         if (mode == "transform") { TransformMode.Run(files); return; }
         if (mode == "resolveshaders") { MaterialMode.ResolveShaders(files, args[2].Split(',').Select(long.Parse).ToHashSet()); return; }
         if (mode == "shadertally") { MaterialMode.TallyShaders(files); return; }

@@ -1,0 +1,73 @@
+resources.assets pathId=478 "fx_exhaustFlame_yellow_tiny" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "rocketplume" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=rocketplume2(class 28, resources.assets)
+resources.assets pathId=479 "fx_exhaustFlame_yellow_medium" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "fireball soft" (resources.assets) shader=resources.assets:249 tex: _MainTex=expl_005(class 28, resources.assets)
+      material "fireball soft" (resources.assets) shader=resources.assets:249 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=484 "fx_smokeTrail_veryLarge" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "Smoke5" (resources.assets) shader=resources.assets:249 tex: _MainTex=smoke(class 28, resources.assets)
+resources.assets pathId=485 "fx_smokeTrail_medium" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "Smoke" (resources.assets) shader=unity_builtin_extra:203 tex: _MainTex=smoke(class 28, resources.assets)
+resources.assets pathId=486 "fx_exhaustFlame_yellow_thin" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=488 "fx_exhaustFlame_white" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "fireball soft" (resources.assets) shader=resources.assets:249 tex: _MainTex=expl_005(class 28, resources.assets)
+      material "fireball soft" (resources.assets) shader=resources.assets:249 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=491 "fx_smokeTrail_medium_thin" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "Smoke" (resources.assets) shader=unity_builtin_extra:203 tex: _MainTex=smoke(class 28, resources.assets)
+resources.assets pathId=494 "fx_exhaustLight_blue" components: Transform, Light
+resources.assets pathId=498 "fx_exhaustFlame_yellow_mini" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=499 "fx_exhaustFlame_white_tiny" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "Default-Particle" (sharedassets0.assets) shader=unity_builtin_extra:207 tex: _MainTex=Default-Particle(class 28, sharedassets0.assets)
+resources.assets pathId=501 "fx_exhaustFlame_blue" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "rocketplume" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=rocketplume2(class 28, resources.assets)
+resources.assets pathId=502 "fx_exhaustSparks_flameout_2" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=509 "fx_exhaustFlame_blue_small" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "rocketplume" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=rocketplume2(class 28, resources.assets)
+resources.assets pathId=510 "fx_smokeTrail_aeroSpike" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "Smoke5" (resources.assets) shader=resources.assets:249 tex: _MainTex=smoke(class 28, resources.assets)
+resources.assets pathId=512 "fx_exhaustFlame_yellow_tiny_Z" components: Transform, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "rocketplume" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=rocketplume2(class 28, resources.assets)
+resources.assets pathId=513 "fx_exhaustFlame_yellow" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=514 "fx_smokeTrail_light" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "Smoke3" (resources.assets) shader=unity_builtin_extra:203 tex: _MainTex=smoke(class 28, resources.assets)
+      material "Smoke3" (resources.assets) shader=unity_builtin_extra:203 tex: _MainTex=smoke(class 28, resources.assets)
+resources.assets pathId=515 "fx_exhaustSparks_yellow" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=518 "fx_gasBurst_white" components: Transform, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "CloudParticle" (resources.assets) shader=unity_builtin_extra:202 tex: _MainTex=smoke(class 28, resources.assets)
+resources.assets pathId=686 "fx_exhaustSparks_flameout" components: Transform, MonoBehaviour, ParticleSystem, ParticleSystemRenderer, MonoBehaviour
+      material "fireball" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=expl_005(class 28, resources.assets)
+resources.assets pathId=740 "fx_anchorGround_dustRocks" components: Transform
+resources.assets pathId=741 "fx_drainValve_solid" components: Transform
+resources.assets pathId=742 "fx_drainValve" components: Transform
+resources.assets pathId=822 "fx_exhaustFlame_blue_medium" components: Transform, ParticleSystem, ParticleSystemRenderer
+      material "rocketplume" (resources.assets) shader=unity_builtin_extra:200 tex: _MainTex=rocketplume2(class 28, resources.assets)
+resources.assets pathId=875 "fx_smokeTrail_large" components: Transform, MonoBehaviour, ParticleSystemRenderer, ParticleSystem, MonoBehaviour
+      material "smoke2" (resources.assets) shader=unity_builtin_extra:203 tex: _MainTex=cloud4(class 28, resources.assets)
+      material "smoke2" (resources.assets) shader=unity_builtin_extra:203 tex: _MainTex=cloud4(class 28, resources.assets)
+
+requested names: 25; found as GameObject: 25
+component sets:
+    10  ParticleSystem+ParticleSystemRenderer+Transform
+     8  MonoBehaviour+MonoBehaviour+ParticleSystem+ParticleSystemRenderer+Transform
+     3  MonoBehaviour+ParticleSystem+ParticleSystemRenderer+Transform
+     3  Transform
+     1  Light+Transform
+ParticleSystemRenderers: 21; material slots 42: parsed 27, null 15
+shaders (file:pathId):
+    13  unity_builtin_extra:200
+     6  resources.assets:249
+     6  unity_builtin_extra:203
+     1  unity_builtin_extra:207
+     1  unity_builtin_extra:202
+textures:
+    12  expl_005(class 28, resources.assets)
+     7  smoke(class 28, resources.assets)
+     5  rocketplume2(class 28, resources.assets)
+     2  cloud4(class 28, resources.assets)
+     1  Default-Particle(class 28, sharedassets0.assets)
