@@ -2279,6 +2279,88 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 219: the active vessel's site (geodetic latitude/longitude, radians) and its body id, or the stock pad on the
+        /// session's default body when there is no vessel.
+        /// </summary>
+        private static bool TrySunSite(Periapsis.Sim.Presentation.DemoFreePlaySession session, out int bodyId, out double lat, out double lon)
+        {
+            bodyId = session.PadBodyId; // the pad's body, not DefaultBodyId (a different body in the stock catalogue)
+            lat = Periapsis.Sim.Presentation.DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0;
+            lon = Periapsis.Sim.Presentation.DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0;
+            if (session.VesselCount > 0 && session.TryPrimaryPhys(out var phys, out var body))
+            {
+                var here = Sim.Frames.BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(session.UniversalTime));
+                (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToSpherical(here);
+                bodyId = body.Id;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Plan 219: advance game time to the next moment the sun stands <paramref name="sunElevationDegrees"/> above the
+        /// horizon of the active vessel's site (the pad when there is none), rising when <paramref name="morning"/>, falling
+        /// otherwise. Warps in chunks through <see cref="StepWarp"/> so a landed vessel stays settled; with no vessel the clock
+        /// advances directly. Returns the time moved and the elevation measured afterwards.
+        /// </summary>
+        public static string SetDaytime(double sunElevationDegrees = 45, bool morning = true)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return "no session";
+            var s = host.Session;
+            TrySunSite(s, out var bodyId, out var lat, out var lon);
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var startUt = s.UniversalTime;
+            double targetUt;
+            try
+            {
+                targetUt = Sim.Bodies.SiteDaylight.NextUtWithSunElevation(
+                    s.World.Bodies, bodyId, lat, lon, startUt, sunElevationDegrees, morning);
+            }
+            catch (System.Exception ex)
+            {
+                return "cannot set daytime: " + ex.Message;
+            }
+
+            if (s.VesselCount == 0)
+            {
+                s.World.AdvanceRails(targetUt - startUt, Periapsis.Sim.Presentation.DemoFreePlaySession.RailsMaxStep);
+            }
+            else
+            {
+                for (var i = 0; i < 64; i++)
+                {
+                    var remaining = targetUt - s.UniversalTime;
+                    if (remaining < 1.0)
+                        break;
+                    var chunk = System.Math.Min(remaining, 10800.0);
+                    var rate = chunk >= 1000.0 ? 1000.0 : (chunk >= 100.0 ? 100.0 : 1.0);
+                    StepWarp(chunk, rate);
+                }
+            }
+
+            var (el, az) = Sim.Bodies.SiteDaylight.SunHorizontal(s.World.Bodies, bodyId, lat, lon, s.UniversalTime);
+            return string.Format(ci, "moved {0:F0} s to UT={1:F0}; sun elevation {2:F2} deg (wanted {3:F2}, {4}), azimuth {5:F1} deg; landed={6}",
+                s.UniversalTime - startUt, s.UniversalTime, el, sunElevationDegrees, morning ? "rising" : "setting", az, Yes(s.IsLanded));
+        }
+
+        /// <summary>
+        /// Plan 219: the sun's elevation and azimuth (degrees clockwise from north) at the active vessel's site, or the pad.
+        /// </summary>
+        public static string DescribeSun()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null)
+                return "no session";
+            var s = host.Session;
+            TrySunSite(s, out var bodyId, out var lat, out var lon);
+            var (el, az) = Sim.Bodies.SiteDaylight.SunHorizontal(s.World.Bodies, bodyId, lat, lon, s.UniversalTime);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "UT={0:F0}: sun elevation {1:F2} deg, azimuth {2:F1} deg ({3}) at lat {4:F4}, lon {5:F4}",
+                s.UniversalTime, el, az, el > 0 ? "day" : "night", lat * 180.0 / System.Math.PI, lon * 180.0 / System.Math.PI);
+        }
+
+        /// <summary>
         /// Plan 111: the primary's last aero readout from the render frame's force snapshot: drag and lift (N), surface
         /// speed (m/s) and drag / speed² (N·s²/m², which is proportional to the drag area at a fixed density).
         /// </summary>

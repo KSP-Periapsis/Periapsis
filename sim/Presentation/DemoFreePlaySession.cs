@@ -63,6 +63,22 @@ public sealed partial class DemoFreePlaySession
     public const double StockPadLongitudeDegrees = -74.557674;
 
     /// <summary>
+    /// Sun elevation at the pad when a new game opens (plan 219): mid-morning, rising. Project-chosen.
+    /// </summary>
+    public const double NewGameSunElevationDegrees = 30.0;
+
+    /// <summary>
+    /// The UT of the first time at or after UT 0 that the sun stands <see cref="NewGameSunElevationDegrees"/> above the
+    /// stock pad's horizon and rising.
+    /// </summary>
+    public static double ComputeNewGameUniversalTime(IReadOnlyList<BodyRecord> bodies, int bodyId) =>
+        SiteDaylight.NextUtWithSunElevation(
+            bodies, bodyId,
+            StockPadLatitudeDegrees * System.Math.PI / 180.0,
+            StockPadLongitudeDegrees * System.Math.PI / 180.0,
+            fromUt: 0, NewGameSunElevationDegrees, rising: true);
+
+    /// <summary>
     /// Environment variable naming the reference-install root, used only as a fallback when a host
     /// does not pass its own <c>PhysicsConfig</c> to <see cref="Create"/>.
     /// </summary>
@@ -2373,7 +2389,8 @@ public sealed partial class DemoFreePlaySession
         bool suppressProbeFallback = false,
         Vec3? surfaceSpawnBodyFixed = null,
         Vec3? surfaceSpawnNoseBodyFixed = null,
-        Data.Localization.LocalizationDictionary? localization = null)
+        Data.Localization.LocalizationDictionary? localization = null,
+        double startUniversalTime = 0)
     {
         if (string.IsNullOrEmpty(bodiesConfigText))
             throw new ArgumentException(
@@ -2572,12 +2589,12 @@ public sealed partial class DemoFreePlaySession
         var spawnPosition = surfaceSpawnBodyFixed ?? padPosition;
         var onPadDeck = surfaceSpawnBodyFixed is null;
         var positions = HasAnyEphemeris(bodies)
-            ? BodyPropagator.ComputePositions(bodies, universalTime: 0)
+            ? BodyPropagator.ComputePositions(bodies, universalTime: startUniversalTime)
             : BodyLayout.DemoLayout(bodies);
         var velocities = HasAnyEphemeris(bodies)
-            ? BodyPropagator.ComputeVelocities(bodies, universalTime: 0)
+            ? BodyPropagator.ComputeVelocities(bodies, universalTime: startUniversalTime)
             : null;
-        var world = new SimWorld(bodies, positions, universalTime: 0, velocities);
+        var world = new SimWorld(bodies, positions, universalTime: startUniversalTime, velocities);
 
         string? craftSource = null;
         var thruster = DemoEngineModule.CreateFallbackThruster();
@@ -2593,7 +2610,7 @@ public sealed partial class DemoFreePlaySession
         {
             if (spawnOnPad)
             {
-                var padRails = CraftSpawn.CircularBookkeepingAt(body, spawnPosition, 0, "DemoProbe");
+                var padRails = CraftSpawn.CircularBookkeepingAt(body, spawnPosition, startUniversalTime, "DemoProbe");
                 world.AddVessel(padRails);
             }
             else
@@ -2601,7 +2618,7 @@ public sealed partial class DemoFreePlaySession
                 var R = body.EquatorialRadius ?? 600_000;
                 var radius = R + altitudeAboveSurface;
                 var elements = new Periapsis.Sim.Orbit.OrbitalElements(radius, 0, 0, 0, 0, 0, 0, bodyId);
-                world.AddVessel(new RailsVessel(bodyId, elements, universalTime: 0, name: "DemoProbe"));
+                world.AddVessel(new RailsVessel(bodyId, elements, universalTime: startUniversalTime, name: "DemoProbe"));
             }
         }
 
@@ -2623,7 +2640,7 @@ public sealed partial class DemoFreePlaySession
                 ? spawnPosition.Normalized * (spawnPosition.Magnitude + radialCorrection)
                 : spawnPosition;
             var phys = CraftSpawn.SurfacePhysicsState(
-                body, universalTime: 0, mass, bodyFixedPosition: correctedPadPosition);
+                body, universalTime: startUniversalTime, mass, bodyFixedPosition: correctedPadPosition);
             flight = FlightSession.FromPhysics(phys, name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
         }
 
@@ -2647,7 +2664,7 @@ public sealed partial class DemoFreePlaySession
                 var raised = spawnPosition.Normalized * (spawnPosition.Magnitude + clearance);
                 var mass = world.Vessels[PrimaryVesselIndex].Inventory?.TotalMassKg ?? 1.0;
                 flight = FlightSession.FromPhysics(
-                    CraftSpawn.SurfacePhysicsState(body, universalTime: 0, mass, bodyFixedPosition: raised),
+                    CraftSpawn.SurfacePhysicsState(body, universalTime: startUniversalTime, mass, bodyFixedPosition: raised),
                     name: world.Vessels[PrimaryVesselIndex].Vessel.Name);
             }
         }
@@ -8513,8 +8530,13 @@ public sealed partial class DemoFreePlaySession
         // that up, and the craft's rolling direction (body -Y for a plane, whose nose is assembly +Z)
         // is the strip direction. See SurfaceSpawnAttitude. Taken before the pad branch because it is
         // still a zero-velocity surface spawn and would otherwise be stood on its tail like a rocket.
-        if (noseBodyFixed is { } nose && nose.SqrMagnitude > 0 && position.SqrMagnitude > 0)
+        if (noseBodyFixed is { } noseFixed && noseFixed.SqrMagnitude > 0 && position.SqrMagnitude > 0)
         {
+            // CORRECTION (plan 219): the strip direction is body-fixed and position is inertial. They were compared
+            // directly, which is right only while the body's rotation angle is 0 (every world used to start at UT 0).
+            // A world created at the daylight UT spawned runway craft yawed off the strip, so they tipped over.
+            var noseBody = FindBody(world, physicsOverride?.DominantBodyId ?? world.Vessels[0].Vessel.DominantBodyId);
+            var nose = BodyFixedFrame.ToInertial(noseFixed, noseBody.RotationAngleAt(world.UniversalTime));
             var radialOut = position.Normalized;
             // Project any radial component out of the requested heading so the craft is exactly
             // level however the caller measured the strip's direction.

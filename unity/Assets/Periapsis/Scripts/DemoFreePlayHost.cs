@@ -197,6 +197,26 @@ namespace Periapsis.UnityIntegration
         /// <summary>Stock body catalogue, built from install when available.</summary>
         public BodyCatalogue? StockBodies { get; private set; }
 
+        /// <summary>
+        /// Plan 219: the UT a fresh world starts at, with the sun <see cref="DemoFreePlaySession.NewGameSunElevationDegrees"/>
+        /// above the pad's horizon in the morning. Falls back to 0 (and logs) when it cannot be computed.
+        /// </summary>
+        private static double NewGameStartUniversalTime(string bodiesConfigText, int bodyId)
+        {
+            try
+            {
+                var bodies = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(bodiesConfigText).ToList();
+                var ut = DemoFreePlaySession.ComputeNewGameUniversalTime(bodies, bodyId);
+                Debug.Log($"[Periapsis] Fresh world starts at UT={ut:F0} (sun {DemoFreePlaySession.NewGameSunElevationDegrees:F0} deg above the pad horizon)");
+                return ut;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[Periapsis] Daylight start time not computed (" + e.Message + "); starting at UT 0.");
+                return 0;
+            }
+        }
+
         void Start()
         {
             EnsureServices();
@@ -440,7 +460,11 @@ namespace Periapsis.UnityIntegration
                 surfaceSpawnNoseBodyFixed: runwayNose,
                 // Plan 062 and 097: part titles and the craft's vessel name are localization keys in stock
                 // content; the dictionary must be there for the first spawn, so it goes in here.
-                localization: LoadPartLocalization(contentService.Roots.InstallRoot));
+                localization: LoadPartLocalization(contentService.Roots.InstallRoot),
+                // Plan 219: a fresh space-centre world (no vessel) starts at the daylight UT rather than the UT 0
+                // night. Launches still start at UT 0: a world created at a later UT crashes a runway spawn on its
+                // first step (known-bugs, "Launch worlds cannot start at a later time"). A resume sets its own clock.
+                startUniversalTime: isSpaceCenter && !isResume ? NewGameStartUniversalTime(stockConfigText, bodyId) : 0);
 
             // Carry the cheat flag onto the session. Set here rather than passed to Create so the
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
