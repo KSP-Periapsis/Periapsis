@@ -1,0 +1,365 @@
+A. EFFECTS placement
+  PART nodes: 565; carrying >=1 EFFECTS: 69
+  EFFECTS per PART: {0: 496, 1: 69}
+  parent /PART                                    69
+  pairs directly inside EFFECTS: none
+B. groups: 211 occurrences, 40 distinct names
+  pairs directly inside a group: none
+  kind-nodes per group: [(1, 139), (2, 65), (3, 6), (4, 1)]
+    engage                           24
+    running                          21
+    flameout                         19
+    disengage                        10
+    Deploy                           9
+    Retract                          9
+    golf                             8
+    bananaOne                        8
+    bananaTwo                        8
+    bananaThree                      8
+    running_closed                   8
+    deploy                           7
+    deployed                         7
+    retract                          7
+    retracted                        7
+    running_thrust                   4
+    running_turbine                  4
+    Active                           3
+    unpacking                        3
+    extending                        3
+    scanning                         3
+    retracting                       3
+    packing                          3
+    Disconnect                       2
+    shockDiamond                     2
+    Thrust                           2
+    Whistle                          2
+    Thump                            2
+    Explosion0                       2
+    Explosion1                       2
+    Explosion2                       2
+    repair1                          1
+    repair2                          1
+    IonPlume                         1
+    running_dry                      1
+    power_dry                        1
+    running_wet                      1
+    power_wet                        1
+    power_open                       1
+    running_open                     1
+C. kind nodes: 291
+  AUDIO  204
+      volume                  233  {'num2': 190, 'num1': 43}
+      clip                    204  {'str1': 204}
+      channel                 202  {'str1': 202}  vals=Ship:202
+      pitch                   160  {'num2': 89, 'num1': 71}
+      loop                    103  {'bool': 103}  vals=false:53, true:50
+      maxVolumeDistance        82  {'num1': 82}
+  PREFAB_PARTICLE  38
+      emission                 70  {'num2': 70}
+      speed                    40  {'num2': 40}
+      prefabName               38  {'str1': 38}
+      transformName            38  {'str1': 38}
+      oneShot                  18  {'bool': 18}  vals=true:18
+      localOffset              15  {'num3': 15}
+      localRotation             6  {'num4': 6}
+      localPosition             2  {'num3': 2}
+  MODEL_MULTI_PARTICLE  29
+      emission                 99  {'num2': 99}
+      speed                    61  {'num2': 61}
+      modelName                29  {'str1': 29}
+      transformName            29  {'str1': 29}
+      localPosition            12  {'num3': 12}
+      localRotation            10  {'num3': 10}
+      energy                    3  {'num2': 3}
+  AUDIO_LOOP  14
+      volume                   28  {'num2': 28}
+      channel                  14  {'str1': 14}  vals=Ship:14
+      clip                     14  {'str1': 14}
+      pitch                    14  {'num1': 14}
+  AUDIO_MULTI_POOL  5
+      volume                   20  {'num2': 20}
+      pitch                    10  {'num2': 10}
+      channel                   5  {'str1': 5}  vals=Ship:5
+      transformName             5  {'str1': 5}
+      clip                      5  {'str1': 5}
+      loop                      5  {'bool': 5}  vals=true:5
+  MODEL_PARTICLE  1
+      emission                  4  {'num2': 4}
+      speed                     2  {'num2': 2}
+      modelName                 1  {'str1': 1}
+      transformName             1  {'str1': 1}
+  nested nodes inside kinds: none
+D. curves (keys repeated or numeric pairs)
+  ('AUDIO', 'pitch', ('num2',))                                41  xrange=[0.0, 1.0]
+  ('AUDIO', 'volume', ('num2',))                               81  xrange=[0.0, 1.0]
+  ('AUDIO_LOOP', 'volume', ('num2',))                          14  xrange=[0.0, 1.0]
+  ('AUDIO_MULTI_POOL', 'pitch', ('num2',))                     5  xrange=[0.0, 1.0]
+  ('AUDIO_MULTI_POOL', 'volume', ('num2',))                    5  xrange=[0.0, 1.0]
+  ('MODEL_MULTI_PARTICLE', 'emission', ('num2',))              29  xrange=[0.0, 1.0]
+  ('MODEL_MULTI_PARTICLE', 'energy', ('num2',))                1  xrange=[0.0, 1.0]
+  ('MODEL_MULTI_PARTICLE', 'speed', ('num2',))                 28  xrange=[0.0, 1.0]
+  ('MODEL_PARTICLE', 'emission', ('num2',))                    1  xrange=[0.0, 1.0]
+  ('MODEL_PARTICLE', 'speed', ('num2',))                       1  xrange=[0.0, 1.0]
+  ('PREFAB_PARTICLE', 'emission', ('num2',))                   20  xrange=[0.0, 1.0]
+  ('PREFAB_PARTICLE', 'speed', ('num2',))                      20  xrange=[0.0, 1.0]
+  points per curve: [(2, 164), (3, 42), (4, 38), (5, 2)]
+  first-field order: {'strict': 246}  curves with duplicate x: 0
+E. asset references
+  ('clip', 'GameData')           110
+  ('clip', 'not-in-GameData')    113
+  ('modelName', 'GameData')      30
+  ('prefabName', 'not-in-GameData') 38
+  distinct values: {('clip', 'not-in-GameData'): 19, ('prefabName', 'not-in-GameData'): 6, ('modelName', 'GameData'): 15, ('clip', 'GameData'): 39}
+  extension of resolved targets: {('modelName', 'GameData:.mu'): 15, ('clip', 'GameData:.wav'): 39}
+    AUDIO                    clip       Squad/Sounds/elev_start                            GameData:.wav            14
+    AUDIO                    clip       Squad/Sounds/elev_stop                             GameData:.wav            14
+    AUDIO                    clip       Squad/Sounds/fireworks_explosion_2.wav             not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/fireworks_explosion_3.wav             not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/fireworks_explosion_4.wav             not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/fireworks_launch_boom.wav             not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/fireworks_whistle.wav                 not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/ksp1_banana_V2_01                     GameData:.wav            8
+    AUDIO                    clip       Squad/Sounds/ksp1_banana_V2_04                     GameData:.wav            8
+    AUDIO                    clip       Squad/Sounds/ksp1_banana_V2_05                     GameData:.wav            8
+    AUDIO                    clip       Squad/Sounds/ksp1_golf_swing_normal                GameData:.wav            8
+    AUDIO                    clip       Squad/Sounds/ksp1_ground_anchor_v2_1.wav           not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/ksp1_strunts_disconnect_v3_pitched2.wav not-in-GameData          2
+    AUDIO                    clip       Squad/Sounds/repairKit_repair1.wav                 not-in-GameData          1
+    AUDIO                    clip       Squad/Sounds/repairKit_repair2.wav                 not-in-GameData          1
+    AUDIO                    clip       Squad/Sounds/sound_rocket_mini                     GameData:.wav            2
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_large_end  GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_large_motor_00 GameData:.wav            2
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_large_scan GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_large_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_medium_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_medium_motor_00 GameData:.wav            2
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_medium_scan GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_medium_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_small_end  GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_small_motor_00 GameData:.wav            2
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_small_scan GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/robo_arm_small_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_GoObEd_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_GoObEd_loop GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_GoObEd_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_booster_antena_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_booster_antena_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_central_station_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_central_station_loop GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_central_station_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_detector_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_detector_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_rtg_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_rtg_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_seismometer_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_seismometer_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_solar_panel_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_solar_panel_start GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_weather_station_end GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_weather_station_loop GameData:.wav            1
+    AUDIO                    clip       SquadExpansion/Serenity/Sounds/sfx_deployable_weather_station_start GameData:.wav            1
+    AUDIO                    clip       sound_IonEngine                                    not-in-GameData          1
+    AUDIO                    clip       sound_explosion_low                                not-in-GameData          19
+    AUDIO                    clip       sound_jet_deep                                     not-in-GameData          5
+    AUDIO                    clip       sound_jet_low                                      not-in-GameData          6
+    AUDIO                    clip       sound_rocket_hard                                  not-in-GameData          3
+    AUDIO                    clip       sound_rocket_mini                                  not-in-GameData          16
+    AUDIO                    clip       sound_rocket_spurts                                not-in-GameData          8
+    AUDIO                    clip       sound_vent_medium                                  not-in-GameData          11
+    AUDIO                    clip       sound_vent_soft                                    not-in-GameData          23
+    AUDIO_LOOP               clip       Squad/Sounds/elev_loop                             GameData:.wav            14
+    AUDIO_MULTI_POOL         clip       sound_rocket_mini                                  not-in-GameData          5
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/IonPlume                                  GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/LES_Thruster                              GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/Monoprop_big                              GameData:.mu             2
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/Monoprop_medium                           GameData:.mu             2
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/Monoprop_small                            GameData:.mu             12
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/SRB_Large                                 GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/afterburner_flame                         GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/afterburner_shock                         GameData:.mu             2
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/hydroLOXFlame                             GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/ks1_Exhaust                               GameData:.mu             2
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/ks25_Exhaust                              GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/ksX_Exhaust                               GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/shockExhaust_blue_small                   GameData:.mu             1
+    MODEL_MULTI_PARTICLE     modelName  Squad/FX/shockExhaust_red_small                    GameData:.mu             1
+    MODEL_PARTICLE           modelName  Squad/FX/SRB_LargeSparks                           GameData:.mu             1
+    PREFAB_PARTICLE          prefabName fx_exhaustFlame_blue_small                         not-in-GameData          1
+    PREFAB_PARTICLE          prefabName fx_exhaustFlame_yellow_tiny_Z                      not-in-GameData          5
+    PREFAB_PARTICLE          prefabName fx_exhaustSparks_flameout_2                        not-in-GameData          18
+    PREFAB_PARTICLE          prefabName fx_smokeTrail_aeroSpike                            not-in-GameData          2
+    PREFAB_PARTICLE          prefabName fx_smokeTrail_light                                not-in-GameData          7
+    PREFAB_PARTICLE          prefabName fx_smokeTrail_veryLarge                            not-in-GameData          5
+F. legacy PART keys: parts=97 (of which also EFFECTS: 12)
+  fx_anchorGround_dustRocks            4
+  fx_drainValve                        1
+  fx_drainValve_solid                  1
+  fx_exhaustFlame_blue                 13
+  fx_exhaustFlame_blue_medium          1
+  fx_exhaustFlame_blue_small           5
+  fx_exhaustFlame_white                3
+  fx_exhaustFlame_white_tiny           1
+  fx_exhaustFlame_yellow               5
+  fx_exhaustFlame_yellow_medium        1
+  fx_exhaustFlame_yellow_mini          2
+  fx_exhaustFlame_yellow_thin          2
+  fx_exhaustFlame_yellow_tiny          2
+  fx_exhaustLight_blue                 22
+  fx_exhaustSparks_flameout            15
+  fx_exhaustSparks_yellow              10
+  fx_gasBurst_white                    44
+  fx_smokeTrail_large                  3
+  fx_smokeTrail_light                  20
+  fx_smokeTrail_medium                 5
+  fx_smokeTrail_medium_thin            2
+  sound_click_tick                     8
+  sound_decoupler_fire                 16
+  sound_explosion_low                  32
+  sound_parachute_open                 5
+  sound_parachute_single               5
+  sound_rocket_hard                    32
+  sound_rocket_mini                    2
+  sound_vent_large                     31
+  sound_vent_medium                    35
+  sound_vent_soft                      34
+  sound_welding_attachment             8
+    value ('fx', '-0.0, 0.0, -0.0, -1.0, 0.0, 0.0, decouple') 2
+    value ('fx', '-0.041, 1.01, 1.85, 0.0, 1.0, 0.0, running, true') 1
+    value ('fx', '-0.041, 1.01, 2.292, 0.0, 0.0, 1.0, running, true') 1
+    value ('fx', '-0.36044, 0.08538, 0.0, 0.0, 0.0, 1.0, deploy') 1
+    value ('fx', '0, 0, -0.05, 0, 0.0, 0.0, gasDraining')  1
+    value ('fx', '0, 0, -0.05, 0, 0.0, 0.0, particlesDraining') 1
+    value ('fx', '0.0, -0.0, 0.0, 0.0, 0.0, 1.0, running') 1
+    value ('fx', '0.0, -0.0, 0.0, 0.0, 1.0, 0.0, flameout') 1
+    value ('fx', '0.0, -0.0, 0.0, 0.0, 1.0, 0.0, running') 2
+    value ('fx', '0.0, -0.17, 0.163, 0.0, 1.0, 0.0, running') 1
+    value ('fx', '0.0, -0.5337813, 0.1355984, 0.0, 0.0, 1.0, running') 2
+    value ('fx', '0.0, -0.5337813, 0.1355984, 0.0, 1.0, 0.0, running') 2
+    value ('fx', '0.0, -0.574338, 0.0, 0.0, 0.0, 1.0, running') 1
+    value ('fx', '0.0, -0.574338, 0.0, 0.0, 1.0, 0.0, flameout') 1
+    value ('fx', '0.0, -0.574338, 0.0, 0.0, 1.0, 0.0, running') 2
+    value ('fx', '0.0, -0.6756, 0.0, 0.0, 1.0, 0.0, running') 3
+    value ('fx', '0.0, -0.8, 0.0, 0.0, 0.0, 1.0, running') 2
+    value ('fx', '0.0, -0.8, 0.0, 0.0, 1.0, 0.0, running') 2
+    value ('fx', '0.0, -1, 0.0, 0.0, 0.0, 1.0, running')   1
+    value ('fx', '0.0, -1, 0.0, 0.0, 1.0, 0.0, flameout')  1
+    value ('fx', '0.0, -1, 0.0, 0.0, 1.0, 0.0, running')   4
+    value ('fx', '0.0, -1.3, 0.0, 0.0, 1.0, 0.0, running') 2
+    value ('fx', '0.0, -1.4084125, 0.0, 0.0, 1.0, 0.0, running') 18
+    value ('fx', '0.0, -10.3, 0.0, 0.0, 0.0, 1.0, running') 2
+    value ('fx', '0.0, -10.3, 0.0, 0.0, 1.0, 0.0, flameout') 2
+    value ('fx', '0.0, -10.3, 0.0, 0.0, 1.0, 0.0, running') 4
+    value ('fx', '0.0, -11.2673, 0.0, 0.0, 1.0, 0.0, running') 3
+    value ('fx', '0.0, -2, 0.0, 0.0, 0.0, 1.0, running')   4
+    value ('fx', '0.0, -2, 0.0, 0.0, 1.0, 0.0, flameout')  4
+    value ('fx', '0.0, -2, 0.0, 0.0, 1.0, 0.0, running')   7
+    value ('fx', '0.0, -2.2, 0.0, 0.0, 0.0, 1.0, running') 4
+    value ('fx', '0.0, -2.2, 0.0, 0.0, 1.0, 0.0, flameout') 4
+    value ('fx', '0.0, -2.2, 0.0, 0.0, 1.0, 0.0, running') 8
+    value ('fx', '0.0, -21.0, 0.0, 0.0, 0.0, 1.0, running') 2
+    value ('fx', '0.0, -21.0, 0.0, 0.0, 1.0, 0.0, running') 4
+    value ('fx', '0.0, -3.5, 0.0, 0.0, 1.0, 0.0, running') 2
+    value ('fx', '0.0, -4, 0.0, 0.0, 1.0, 0.0, running')   1
+    value ('fx', '0.0, -5.74338, 0.0, 0.0, 0.0, 1.0, running') 1
+    value ('fx', '0.0, -5.74338, 0.0, 0.0, 1.0, 0.0, flameout') 2
+    value ('fx', '0.0, -5.74338, 0.0, 0.0, 1.0, 0.0, running') 3
+    value ('fx', '0.0, -6.756, 0.0, 0.0, 1.0, 0.0, running') 3
+    value ('fx', '0.0, 0.0, -0.0826454, -1.0, 0.0, 0.0, decouple') 2
+    value ('fx', '0.0, 0.0, 0.0, 0.0, 1.0, 0.0, decouple') 17
+    value ('fx', '0.0, 0.0, 0.0, 0.0, 1.0, 0.0, running')  1
+    value ('fx', '0.0, 0.0, 0.0, 1.0, 0.0, 0.0, decouple') 1
+    value ('fx', '0.0, 0.0650517, 0.0, 0.0, 1.0, 0.0, decouple') 13
+    value ('fx', '0.0, 0.08538, -0.36044, 0.0, 0.0, 1.0, deploy') 1
+    value ('fx', '0.0, 0.08538, 0.36044, 0.0, 0.0, 1.0, deploy') 1
+    value ('fx', '0.0, 0.3, 0.0, 0.0, 1.0, 0.0, deploy')   8
+    value ('fx', '0.0, 1.354437, 0.8369194, 0.0, 0.0, 1.0, activate') 1
+    value ('fx', '0.041, -1.01, 1.85, 0.0, 1.0, 0.0, running, true') 1
+    value ('fx', '0.041, -1.01, 2.292, 0.0, 0.0, 1.0, running, true') 1
+    value ('fx', '0.36044, 0.08538, 0.0, 0.0, 0.0, 1.0, deploy') 1
+    value ('fx', '20, -20, 20, 0.0, 1.0, 0.0, running')    1
+    value ('sound', 'activate')                            6
+    value ('sound', 'decouple')                            39
+    value ('sound', 'deploy')                              13
+    value ('sound', 'disengage')                           34
+    value ('sound', 'engage')                              34
+    value ('sound', 'flameout')                            32
+    value ('sound', 'placementNotAllowed')                 8
+    value ('sound', 'running')                             34
+    value ('sound', 'weldingLaser')                        8
+  fx keys in MODULE:
+    ('ModuleEngines', 'fxOffset')                                33
+    ('ModuleEnginesFX', 'fxOffset')                              21
+    ('ModuleGroundPart', 'fxGroupDeploy')                        1
+    ('ModuleScienceExperiment', 'FxModules')                     3
+    ('ModuleSurfaceFX', 'fxMax')                                 45
+    ('ModuleWheelDeployment', 'fxDeploy')                        8
+    ('ModuleWheelDeployment', 'fxDeployed')                      8
+    ('ModuleWheelDeployment', 'fxRetract')                       8
+    ('ModuleWheelDeployment', 'fxRetracted')                     8
+G. module keys naming effects:
+    ('ModuleAnimationGroup', 'activeEffectName')                 3
+    ('ModuleAnimationGroup', 'deployEffectName')                 9
+    ('ModuleAnimationGroup', 'retractEffectName')                9
+    ('ModuleAsteroidDrill', 'ExperienceEffect')                  2
+    ('ModuleCometDrill', 'ExperienceEffect')                     2
+    ('ModuleEngines', 'directThrottleEffectName')                1
+    ('ModuleEngines', 'runningEffectName')                       1
+    ('ModuleEnginesFX', 'disengageEffectName')                   6
+    ('ModuleEnginesFX', 'engageEffectName')                      6
+    ('ModuleEnginesFX', 'flameoutEffectName')                    6
+    ('ModuleEnginesFX', 'powerEffectName')                       10
+    ('ModuleEnginesFX', 'runningEffectName')                     14
+    ('ModuleEnginesFX', 'spoolEffectName')                       7
+    ('ModuleRCSFX', 'runningEffectName')                         10
+    ('ModuleResourceConverter', 'ExperienceEffect')              8
+    ('ModuleResourceHarvester', 'ExperienceEffect')              2
+  status: {'names a group on this part': 80, 'no such group on part': 16}
+    unresolved: ('Squad\\Parts\\Engine\\solidBoosterS2-33\\solidBoosterS2-33.cfg', 'ModuleEngines', 'runningEffectName', 'powersmoke', False)
+    unresolved: ('Squad\\Parts\\Engine\\solidBoosterS2-33\\solidBoosterS2-33.cfg', 'ModuleEngines', 'directThrottleEffectName', 'powerflame', False)
+    unresolved: ('Squad\\Parts\\Resources\\ISRU\\ISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\ISRU\\ISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\ISRU\\ISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\ISRU\\ISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniDrill\\MiniDrill.cfg', 'ModuleResourceHarvester', 'ExperienceEffect', 'DrillSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniDrill\\MiniDrill.cfg', 'ModuleAsteroidDrill', 'ExperienceEffect', 'DrillSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniDrill\\MiniDrill.cfg', 'ModuleCometDrill', 'ExperienceEffect', 'DrillSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniISRU\\MiniISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniISRU\\MiniISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniISRU\\MiniISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\MiniISRU\\MiniISRU.cfg', 'ModuleResourceConverter', 'ExperienceEffect', 'ConverterSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\RadialDrill\\RadialDrill.cfg', 'ModuleResourceHarvester', 'ExperienceEffect', 'DrillSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\RadialDrill\\RadialDrill.cfg', 'ModuleAsteroidDrill', 'ExperienceEffect', 'DrillSkill', False)
+    unresolved: ('Squad\\Parts\\Resources\\RadialDrill\\RadialDrill.cfg', 'ModuleCometDrill', 'ExperienceEffect', 'DrillSkill', False)
+H. engine/RCS module set vs declaration style:
+    ('ModuleEngines', '+legacy')                                           31
+    ('ModuleEngines', 'EFFECTS+legacy')                                    2
+    ('ModuleEnginesFX', 'EFFECTS')                                         24
+    ('ModuleEnginesFX', 'EFFECTS+legacy')                                  1
+    ('ModuleRCSFX', 'EFFECTS')                                             10
+  parts with a duplicated group name: 0
+  groups (per part, distinct) and whether anything on the part names them:
+    named by a module key or legacy value    107
+    engage                                   18
+    flameout                                 13
+    bananaTwo                                8
+    bananaOne                                8
+    bananaThree                              8
+    golf                                     8
+    running                                  5
+    disengage                                5
+    extending                                3
+    unpacking                                3
+    packing                                  3
+    scanning                                 3
+    retracting                               3
+    Disconnect                               2
+    Thrust                                   2
+    Explosion1                               2
+    Whistle                                  2
+    Thump                                    2
+    Explosion2                               2
+    Explosion0                               2
+    repair1                                  1
+    repair2                                  1
+  fx_ value field counts: {7: 158, 8: 4}
+  modules on parts with EFFECTS: [('FlagDecal', 55), ('ModuleCargoPart', 36), ('ModuleScienceExperiment', 31), ('ModuleTestSubject', 29), ('ModuleEnginesFX', 27), ('FXModuleAnimateThrottle', 21), ('ModuleGimbal', 19), ('ModuleLiftingSurface', 17), ('ModuleSurfaceFX', 16), ('ModulePartVariants', 11), ('ModuleAlternator', 11), ('ModuleScienceContainer', 10), ('ModuleRCSFX', 10), ('ModuleInventoryPart', 10), ('ModuleAnimationGroup', 9), ('KerbalEVA', 8), ('ModuleTripLogger', 8), ('ModuleEvaChute', 8), ('ModuleDragModifier', 8), ('ModuleJettison', 7), ('FXModuleLookAtConstraint', 7), ('ModuleWheelBase', 7), ('ModuleWheelSuspension', 7), ('ModuleWheelDeployment', 7), ('ModuleWheelDamage', 7), ('FXModuleAnimateRCS', 5), ('ModuleColorChanger', 4), ('ModuleGroundExperiment', 4), ('ModuleWheelBogey', 4), ('ModuleWheelBrakes', 4), ('ModuleStatusLight', 4), ('ModuleLight', 4), ('ModuleRobotArmScanner', 3), ('FXModuleConstrainPosition', 3), ('ModuleWheelLock', 3), ('ModuleCommand', 2), ('ModuleConductionMultiplier', 2), ('ModuleDataTransmitter', 2), ('ModuleProbeControlPoint', 2), ('ModuleGroundSciencePart', 2)]

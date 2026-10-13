@@ -1484,3 +1484,19 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       center) is fixed by sign: size is non-negative on 646/647; the one exception is an authored negative
       extent in `level17`, recorded in the spec. The byte at `+25` is named `m_Enabled` only at **[P]**.
       Local-space semantics rest on §7.16's existing [C] law. New `assetprobe/Collider.cs`, mode `collider`.
+- [x] 45. **Part effect declarations — flames, smoke and sounds** (**new `29-part-effects.md`**, draft 1). Every
+      `EFFECTS` node parses with zero unknown constructs: **69 of 565** parts carry one (only ever directly under
+      `PART`), **211** groups (40 names), **291** effect nodes of exactly six kinds (`AUDIO` 204, `PREFAB_PARTICLE` 38,
+      `MODEL_MULTI_PARTICLE` 29, `AUDIO_LOOP` 14, `AUDIO_MULTI_POOL` 5, `MODEL_PARTICLE` 1), complete key table per kind.
+      Control curves are repeated `x y` keys inside the effect node, not `key =` curve nodes: **246** curves, all
+      2-field, x strictly increasing and inside [0, 1] in **246 of 246** — the driving input is not in the data (`[H]`,
+      §8 Q1). Asset resolution: `modelName` → `.mu` **30 of 30**; `clip` → `GameData` `.wav` **126 of 126** (16 carry the
+      `.wav` extension) or bare-name `AudioClip` in the player files **97 of 97**; `prefabName` and legacy `fx_*` keys →
+      root `GameObject`s in `resources.assets`, **25 of 25** distinct names, each exactly once. Legacy declarations:
+      **97** parts, **162** `fx_<prefab> = pos, dir, group[, true]` keys (7 fields in 158, 8 in 4) and **208**
+      `sound_<clip> = group` keys (11 of 11 clips resolve); the style split is clean — 31 `ModuleEngines` parts are
+      legacy-only, 0 `ModuleEnginesFX` parts are. Shaders: the 18 FX `.mu` all use `KSP/Particles/Additive` (8 named,
+      10 by old index 15); prefab materials (27 resolved, 15 null slots, 0 unresolved) use
+      `KSP/Particles/Additive (Soft)` in 6 and **four `unity_builtin_extra` shaders outside the 243 in 21** — a named gap.
+      Two dangling group names on one part (`powersmoke`, `powerflame`). New `analysis-tools/effectscensus.py` and
+      `assetprobe` mode `fxprefabs`; outputs committed alongside.
