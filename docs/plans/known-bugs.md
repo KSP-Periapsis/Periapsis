@@ -22,14 +22,6 @@ Entries are marked with how much confidence to place in them:
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
 at AoA 7 (`OBS-2026-10-11` §4.9, reference 976 / 9,152 N); the ratio differs by shape, so the area-only model misses a term.
 
-### RCS block pairs split differently from the reference — [measured 2026-10-13, plan 207]
-
-`Aeris 4A`, 500 m, AoA 0: the reference's four `RCSBlock.v2` fall into two pairs, 206.6 / 273.0 N at 100 m/s (456 / 601
-at 160, 1,129 / 1,468 at 256; `OBS-2026-10-12-round3-reconstruction` §5). Ours are nearly equal pairs, 220 / 223 N
-(474 / 480, 1,221 / 1,227). The sums agree within 8 %. Cube `0`'s X faces differ (+X 0.8601, −X 0.6553), so the split
-likely depends on which X face meets the flow on mirrored blocks: the open face-polarity question (`docs/09` Q5a).
-Small; a lead for Q5a rather than a gameplay defect.
-
 ### Plane top speed is set by intake air, unmeasured — [measured 2026-10-12, plan 191]
 
 With the flow cap (plan 191) jet thrust matches the reference to 0.2 %. The reference's own forces still leave

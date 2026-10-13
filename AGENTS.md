@@ -81,6 +81,9 @@ first for layout, build, and test commands; this file is rules and workflow, not
   leftovers you notice. (2026-10-12: plan 177 rewrote a fixed bullet as "fixed by plan 176" instead of
   deleting it, because the rule was read as applying only to whole entries.)
   When a symptom looks familiar, search `docs/plans/` — the fixing plan's Problem/Outcome has it.
+  **Within 10 % of a reference reading is a match** (owner, 2026-10-13). Do not open or keep an entry for a smaller
+  gap, and accept a fix that lands inside it. For a part that carries a small share of the whole (an RCS block on a
+  plane), judge the whole-craft number, not the part's own.
 - `docs/plans/backlog/` — features and design gaps as plan stubs (goal + diagnosis so far), indexed in its
   `README.md`. A stub picked up gets the next plan number and a full plan. A known-bugs entry that turns out
   to be a missing feature moves here.
