@@ -215,7 +215,7 @@ public static class ControlSurfaces
         Guard.ThrowIfNull(physics);
         var speed = velocityVessel.Magnitude;
         if (speed <= 0 || density <= 0
-            || !physics.LiftingSurfaceCurves.TryGetValue(surface.Entry.CurveSetName, out var curveSet))
+            || physics.ResolveSurfaceCurveSet(surface.Entry) is not { } curveSet)
             return Vec3.Zero;
 
         var part = parts[surface.PartIndex];

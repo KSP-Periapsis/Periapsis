@@ -80,6 +80,18 @@ public sealed class LiftingSurfaceData
         text is not null && double.TryParse(text, System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
 
+    private static InlineLiftCurves? ParseInline(Config.ConfigNode module)
+    {
+        IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? Get(string name)
+        {
+            var n = module.Nodes.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+            return n is null ? null : Config.CurveNode.Parse(n);
+        }
+        var lift = Get("liftCurve"); var liftMach = Get("liftMachCurve"); var drag = Get("dragCurve"); var dragMach = Get("dragMachCurve");
+        return lift is null && liftMach is null && drag is null && dragMach is null
+            ? null : new InlineLiftCurves(lift, liftMach, drag, dragMach);
+    }
+
     private static bool TryParse(PartDefinition part, out LiftingSurfaceEntry? entry)
     {
         Guard.ThrowIfNull(part);
@@ -158,7 +170,8 @@ public sealed class LiftingSurfaceData
                 IgnorePitch: isControl && Flag(First(node, "ignorePitch")),
                 IgnoreYaw: isControl && Flag(First(node, "ignoreYaw")),
                 IgnoreRoll: isControl && Flag(First(node, "ignoreRoll")),
-                UseInternalDragModel: Flag(First(node, "useInternalDragModel")));
+                UseInternalDragModel: Flag(First(node, "useInternalDragModel")),
+                InlineCurves: ParseInline(node));
             return true;
         }
 
@@ -253,4 +266,13 @@ public readonly record struct LiftingSurfaceEntry(
     /// Plan 154: the module's <c>useInternalDragModel</c> (absent = false). <c>[P]</c>: the surface's own curve drag
     /// replaces the part's drag cube. Stock: True on all 45 wing-like parts, False on all 37 body parts.
     /// </summary>
-    bool UseInternalDragModel = false);
+    bool UseInternalDragModel = false,
+    /// <summary>Plan 215: curves the module carries inline (child nodes <c>liftCurve</c>, <c>liftMachCurve</c>, <c>dragCurve</c>, <c>dragMachCurve</c>: the same four curves as a <c>Physics.cfg</c> set, under different names), else null.</summary>
+    InlineLiftCurves? InlineCurves = null);
+
+/// <summary>Plan 215: inline curve nodes of a surface module; each is null when the module does not define it.</summary>
+public sealed record InlineLiftCurves(
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? Lift,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? LiftMach,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? Drag,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? DragMach);

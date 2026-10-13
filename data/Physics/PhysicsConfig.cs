@@ -182,6 +182,32 @@ public sealed class PhysicsConfig
     /// <c>SpeedBrake</c> in the reference install).</summary>
     public IReadOnlyDictionary<string, LiftingSurfaceCurveSet> LiftingSurfaceCurves { get; }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LiftingSurfaceCurveSet?> _resolvedSurfaceSets =
+        new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The curve set a surface evaluates (plan 215, <c>[P]</c>). A set name defined in <c>Physics.cfg</c> is used as is.
+    /// A name it does not define (stock: <c>Custom</c>, on 9 blades) uses the module's inline curves for those it
+    /// carries and the <c>Default</c> set for any it lacks. Null when the name is unknown and the module carries no
+    /// inline curves, or when <c>Default</c> is missing: the surface then makes no lift. Built once per part and cached,
+    /// so the curve cache keyed on the returned instance stays warm.
+    /// </summary>
+    public LiftingSurfaceCurveSet? ResolveSurfaceCurveSet(Periapsis.Data.Parts.LiftingSurfaceEntry entry)
+    {
+        if (LiftingSurfaceCurves.TryGetValue(entry.CurveSetName, out var named))
+            return named;
+        if (entry.InlineCurves is not { } inline)
+            return null;
+        return _resolvedSurfaceSets.GetOrAdd(entry.PartName + "|" + entry.CurveSetName, _ =>
+        {
+            if (!LiftingSurfaceCurves.TryGetValue(Periapsis.Data.Parts.LiftingSurfaceData.DefaultCurveSet, out var def))
+                return null;
+            return new LiftingSurfaceCurveSet(entry.CurveSetName,
+                inline.Lift ?? def.Lift, inline.LiftMach ?? def.LiftMach,
+                inline.Drag ?? def.Drag, inline.DragMach ?? def.DragMach);
+        });
+    }
+
     // --- §2.7 thermal configuration -----------------------------------------------------------
 
     /// <summary>Scalar coefficient for shock-temperature calculation. The effective recovery

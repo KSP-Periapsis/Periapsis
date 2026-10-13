@@ -429,7 +429,7 @@ public static class VesselAeroSampler
                 && liftingSurfacesByPartName.TryGetValue(part.PartName, out var internalSurf)
                 && internalSurf.UseInternalDragModel
                 && dragOcclusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) != true
-                && physics.LiftingSurfaceCurves.ContainsKey(internalSurf.CurveSetName);
+                && physics.ResolveSurfaceCurveSet(internalSurf) is not null;
             {
                 // Override cube first (plan 050); then label lookup (plan 048).
                 var cube = ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion);
@@ -509,7 +509,7 @@ public static class VesselAeroSampler
             if (liftingSurfacesByPartName is not null
                 && liftingSurfacesByPartName.TryGetValue(part.PartName, out var surfData)
                 && dragOcclusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) != true
-                && physics.LiftingSurfaceCurves.TryGetValue(surfData.CurveSetName, out var curveSet))
+                && physics.ResolveSurfaceCurveSet(surfData) is { } curveSet)
             {
                 double deflection = 0;
                 dragOcclusion?.ControlSurfaceDeflections?.TryGetValue(part.PartInstanceId, out deflection);
