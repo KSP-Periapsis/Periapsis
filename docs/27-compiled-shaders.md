@@ -1,6 +1,6 @@
 # Compiled Shaders — where they ship, how they are stored, and how to load them at runtime
 
-**Status:** draft 2 (2026-10-13; draft 2 adds the implementation results of plan 216: §3.4 correction, §6.5, §8.2). **Specified and corpus-validated:** every place the reference install ships a
+**Status:** draft 2 (2026-10-13; draft 2 adds the implementation results of plan 216: §3.4 correction, §6.5, §8.2; §1.3, the atmosphere shaders' property lists, and a §1.1 correction added the same day for `16` §9). **Specified and corpus-validated:** every place the reference install ships a
 compiled shader (§1); the storage format of the 2019-era Shader object and of the type-tree metadata needed to read
 it (§3); a procedure that turns the player files' shaders into an AssetBundle the target engine loads with its
 ordinary API (§5). **Demonstrated in the target engine** (Unity 6000.3.21f1, editor, Direct3D 12): the shipped core
@@ -32,6 +32,7 @@ Rerun (each mode prints its denominators):
 dotnet run --project analysis-tools/shaderprobe -c Release -- <install-root> roundtrip   # §3.4 self-test
 dotnet run --project analysis-tools/shaderprobe -c Release -- <install-root> oracle KSPedia/squadcore.ksp   # §3.5
 dotnet run --project analysis-tools/shaderprobe -c Release -- <install-root> synth <out.bundle>   # §5
+dotnet run --project analysis-tools/shaderprobe -c Release -- <install-root> props "^(Atmosphere|GroundFromSpace|Terrain/GroundFromSpace)"   # §1.3
 ```
 
 ---
@@ -77,12 +78,17 @@ including the seven the core bundle lacks (`KSP/Bumped Specular (Mapped)`, `KSP/
 `KSP/UnlitColor`, `KSP/Alpha/Translucent Additive`, `KSP/Lightwrapped/Specular`, `KSP/Alpha/CutoffBackground`,
 `KSP/InternalSpace`). Beyond the part vocabulary the set includes 79 `KSP/*` names in all (scenery, editor gizmos,
 reentry effects, screen-space masks, orbit line), 32 `Terrain/*` names (the planetary terrain family, scaled-space
-planets, ocean, atmosphere from ground/space), TextMeshPro, and Unity's own built-ins as the original's build included
+planets, ocean, `Terrain/GroundFromSpace`), TextMeshPro, and Unity's own built-ins as the original's build included
 them.
 
 **Platforms [C for the values, P for their meaning]:** every one of the 243 carries exactly two compiled platforms,
 values **4** and **15**. In Unity's public `ShaderCompilerPlatform` enum these are Direct3D 11 and OpenGL Core.
 No Vulkan or Metal program exists in this install.
+
+**Correction (2026-10-13).** The list above first read "32 `Terrain/*` names (…, atmosphere from ground/space)". The
+two atmosphere shaders are **not** in the `Terrain/*` family: they are the top-level names `AtmosphereFromGround` and
+`AtmosphereFromSpace` (§1.3). Only `Terrain/GroundFromSpace` is a `Terrain/*` relative. The draft-1 wording came from
+reading the name list by theme, without checking each prefix; `props` (§1.3) lists every name it matches.
 
 ### 1.2 Bundles
 
@@ -106,6 +112,66 @@ The 15 bundle SerializedFiles built with **2019.4.18f1**, the player's own engin
 tree with the player files' layout hash (§3.5). Any of them will do. The second `squadcore.ksp`, under `KSPedia/`, is
 the one used for the oracle runs below. Selecting by hash instead (§5 step 1) picks an encyclopaedia page, and the
 resulting bundle is byte-identical.
+
+### 1.3 The atmosphere shaders' property surface **[C for the lists; [P] for type and flag names]**
+
+*(Added 2026-10-13 for `16` §9. Read with `shaderprobe <install-root> props <name-regex>`, which prints
+`m_ParsedForm.m_PropInfo.m_Props` and nothing else; the compiled programs were not opened, §7.)*
+
+The two atmosphere shaders are **`AtmosphereFromGround`** (`resources.assets` pathId 286) and
+**`AtmosphereFromSpace`** (pathId 280). Two relatives share their vocabulary: `GroundFromSpace` (291) and
+`Terrain/GroundFromSpace` (309). Each of the four has 1 subshader with 1 ordinary pass, no `UsePass`, fallback `None`.
+
+Every property's default is 0 in all four components (`AtmosphereFromGround`'s `_OffsetTransform` excepted, below),
+and no property is a texture. Types use Unity's public `ShaderPropertyType` numbering (0 Color, 1 Vector, 2 Float, 3
+Range, 4 Texture) `[P]`. Flags: **0 on every property of `AtmosphereFromSpace`, 2 on every property of
+`AtmosphereFromGround`**. In Unity's public `ShaderPropertyFlags`, 2 is `PerRendererData` `[P]`, which fits values
+set per object at run time (`16` §9.2) and nothing else in the data.
+
+`AtmosphereFromSpace` — **19 properties**:
+
+| Property | Description string | Type |
+|---|---|---|
+| `_v4CameraPos` | `Camera Position` | Vector |
+| `_v4LightDir` | `Light Direction` | Vector |
+| `_cInvWaveLength` | `Inverse WaveLength` | Color |
+| `_fCameraHeight`, `_fCameraHeight2` | `Camera Height`, `Camera Height2` | Float |
+| `_fOuterRadius`, `_fOuterRadius2` | `Outer Radius`, `Outer Radius 2` | Float |
+| `_fInnerRadius`, `_fInnerRadius2` | `Inner Radius`, `Inner Radius 2` | Float |
+| `_fKrESun`, `_fKmESun` | `KrESun`, `KmESun` | Float |
+| `_fKr4PI`, `_fKm4PI` | `Kr4PI`, `Km4PI` | Float |
+| `_fScale` | `Scale` | Float |
+| `_fScaleDepth` | `Scale Depth` | Float |
+| `_fScaleOverScaleDepth` | `Scale Over Scale Depth` | Float |
+| `_Samples` | `Samples` | Float |
+| `_G`, `_G2` | `G`, `G2` | Float |
+
+`AtmosphereFromGround` — **27 properties**: the same 19, in the same order, preceded by
+
+| Property | Description string | Type | Default |
+|---|---|---|---|
+| `_OffsetTransform` | `Offset Transform` | Vector | (0, 0, 0, **1**) |
+
+and followed by
+
+| Property | Description string | Type |
+|---|---|---|
+| `_fExposure` | `Exposure` | Float |
+| `_fCamHeightUnderwater` | `Camera Depth` | Float |
+| `_underwaterOpacityAltBase` | `Underwater Opacity Base` | Float |
+| `_underwaterOpacityAltMult` | `Underwater Opacity Alt Mult` | Float |
+| `_underwaterColorStart` | `Underwater Color Start` | Color |
+| `_underwaterColorEnd` | `Underwater Color End` | Color |
+| `_lightDot` | `Light dot with upaxis` | Float |
+
+`GroundFromSpace` (19) and `Terrain/GroundFromSpace` (18) carry the same quantities **without the `_f`/`_v4`/`_c`
+type prefixes** (`_CameraPosition`, `_LightDir`, `_InvWaveLength`, `_CameraHeight`, …, `_G2`), all defaults 0, flags 0;
+the `Terrain/` copy lacks `_CameraPosition`. A loader binding values by name must use each shader's own spelling.
+
+Every input is either per-frame view state (camera position/height, light direction, `_lightDot`) or a scattering
+constant the published model names (wavelength, Kr, Km, ESun, g, scale depth, sample count, the two radii). None is
+a texture, so all per-body appearance reaches these shaders as numbers, which is what `16` §9 looks for in the body
+data. Only one material in the player files binds any of the four (`16` §9.1).
 
 ---
 

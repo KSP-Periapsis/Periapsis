@@ -144,6 +144,9 @@ static class Program
         }
         if (mode == "fxprefabs") { FxPrefabs.Run(files, args[2]); return; }
         if (mode == "transform") { TransformMode.Run(files); return; }
+        if (mode == "atmovisual") { AtmoVisual.Run(files, args.Length > 2 ? args[2] : "336B6C216939DF4710FA42DF36EECF85", args.Length > 3 ? args[3] : "6BC69BCE55E9D444B0588E4B1BF2B148"); return; }
+        if (mode == "matsbyshader") { MaterialMode.ByShader(files, args[2], args[3].Split(',').Select(long.Parse).ToHashSet()); return; }
+        if (mode == "matone") { MaterialMode.One(files, args[2], args[3].Split(',').Select(long.Parse).ToHashSet()); return; }
         if (mode == "resolveshaders") { MaterialMode.ResolveShaders(files, args[2].Split(',').Select(long.Parse).ToHashSet()); return; }
         if (mode == "shadertally") { MaterialMode.TallyShaders(files); return; }
         if (mode == "materialdebug") { MaterialMode.Debug(files, args.Length > 2 ? int.Parse(args[2]) : 10); return; }
