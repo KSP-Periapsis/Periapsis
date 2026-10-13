@@ -86,8 +86,22 @@ public sealed class CraftDocument
             stripped = allDigits ? partValue[..i] : partValue;
         }
 
-        return stripped.Replace('.', '_');
+        var name = stripped.Replace('.', '_');
+        return DeprecatedPartReplacements.TryGetValue(name, out var replacement) ? replacement : name;
     }
+
+    /// <summary>
+    /// Retired parts a craft file may still name, mapped to the live part the reference loads in their place (plan 207)
+    /// <c>[P]</c>. Measured, not derived: the data carries no link between them. The retired part stays in the shipped data
+    /// (hidden, under a deprecated folder), and folder or name similarity does not predict the mapping. Reference: the
+    /// <c>Aeris 4A</c> craft names <c>RCSBlock</c> and loads as four <c>RCSBlock.v2</c> with no <c>RCSBlock</c>
+    /// (<c>OBS-2026-10-12-round3-reconstruction</c> §5). Keys and values are byte-matched part names (dots as underscores).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> DeprecatedPartReplacements =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["RCSBlock"] = "RCSBlock_v2",
+        };
 
     /// <summary>
     /// Adjacency: part index → ordered list of <c>link</c> tokens (raw <c>part</c> values of linked parts).

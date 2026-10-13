@@ -17,26 +17,18 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Whole-craft aero residuals — [measured 2026-10-12, plans 175, 177, 206]
+### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
-- **Subsonic drag:** `Aeris 4A`, 500 m, AoA 0, gear up, after plan 206's occlusion rule: 8.8 / 18.7 / 45.9 kN at
-  100 / 160 / 256 m/s, against 19.2 / 42.8 / 108.2 kN in `OBS-2026-10-11` §4.2. That reference was taken while the
-  reconstruction's cubes were flattened (§4.8), so it is not a fair target. **Needed:** whole-craft drag at 100 / 160 /
-  256 m/s, AoA 0 and 7, with the shipped cubes restored (as round 3 did above Mach 1).
-- **Body lift per shape:** one `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 %
-  and `solidBooster1-1` 11 % low at AoA 7 (§4.9, 976 / 9,152 N); the ratio differs by shape, so the area-only model
-  misses a term.
+One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
+at AoA 7 (`OBS-2026-10-11` §4.9, reference 976 / 9,152 N); the ratio differs by shape, so the area-only model misses a term.
 
-### Supersonic body drag: `RCSBlock` ~1.4× the reference — [measured 2026-10-12, plan 206]
+### RCS block pairs split differently from the reference — [measured 2026-10-13, plan 207]
 
-`Aeris 4A`, 500 m, AoA 0, gear up, against `OBS-2026-10-12-round3-reconstruction` item 3 (`[P]`). After plan 206 every
-other body part is within ~10 % of the reference (Mach 1.1: `advSasModule` 648 / 604 N, `MK1Fuselage` 558 / 576,
-`turboFanEngine` 1,498 / 1,447, gear bays 34 / 33). Cube totals, ours / reference: 54.0 / 42.3, 80.2 / 65.3,
-103.8 / 79.3, 156.0 / 117.5 kN at Mach 1.1 / 1.5 / 2.0 / 2.5. Almost all of the rest is the four RCS blocks:
-9,866 / 9,253 N against 6,863 / 6,787 N at Mach 1.1, and 31,430 / 29,147 against 21,329 / 20,839 at Mach 2.5.
-Our craft loads the part `RCSBlock` (one `Default` cube); the reference's breakdown names `RCSBlock.v2`, whose
-cubes are labelled `0`–`4`. **Needed:** does the reference replace `RCSBlock` with `RCSBlock.v2` when it loads this
-craft, and which cube (or weighted blend of `0`–`4`) does each block fly with?
+`Aeris 4A`, 500 m, AoA 0: the reference's four `RCSBlock.v2` fall into two pairs, 206.6 / 273.0 N at 100 m/s (456 / 601
+at 160, 1,129 / 1,468 at 256; `OBS-2026-10-12-round3-reconstruction` §5). Ours are nearly equal pairs, 220 / 223 N
+(474 / 480, 1,221 / 1,227). The sums agree within 8 %. Cube `0`'s X faces differ (+X 0.8601, −X 0.6553), so the split
+likely depends on which X face meets the flow on mirrored blocks: the open face-polarity question (`docs/09` Q5a).
+Small; a lead for Q5a rather than a gameplay defect.
 
 ### Plane top speed is set by intake air, unmeasured — [measured 2026-10-12, plan 191]
 

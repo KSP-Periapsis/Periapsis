@@ -141,6 +141,15 @@ public class CraftDocumentTests
     }
 
     [Fact]
+    public void GetPartName_maps_a_retired_part_to_its_replacement()
+    {
+        // Plan 207: the reference loads a craft's RCSBlock as RCSBlock.v2.
+        Assert.Equal("RCSBlock_v2", CraftDocument.GetPartName("RCSBlock_4294809534"));
+        Assert.Equal("RCSBlock_v2", CraftDocument.GetPartName("RCSBlock.v2_4294809534"));
+        Assert.Equal("linearRcs", CraftDocument.GetPartName("linearRcs_4294811464")); // retired too, but no replacement measured
+    }
+
+    [Fact]
     public void Round_trip_part_count_and_link_multiset()
     {
         var text = """
