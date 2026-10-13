@@ -212,6 +212,7 @@ public sealed class SceneMaterial
             props.Add(new MaterialProperty(
                 texEnv.PropertyName,
                 MaterialPropertyKind.Texture,
+                floats: new[] { texEnv.Scale.X, texEnv.Scale.Y, texEnv.Offset.X, texEnv.Offset.Y }, // plan 222: [scaleX, scaleY, offsetX, offsetY], as .mu texture properties
                 textureIndex: props.Count)); // index into resolved textures list
         }
 

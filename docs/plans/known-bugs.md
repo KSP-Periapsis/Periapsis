@@ -22,13 +22,17 @@ Entries are marked with how much confidence to place in them:
 The research and development building flickers in the space-centre view. Not diagnosed. Candidates: z-fighting between
 coplanar facility meshes or decals, or two LOD/variant meshes drawn at once. Check its renderers with
 `PeriapsisHarness.DumpPartHierarchy`-style listing for the facility.
+Measured 2026-10-13 (after plans 218 and 220): no two of its 38 renderers share bounds; renders from a 500 m overview
+with sub-millimetre camera jitter change 5 of 230,400 pixels whichever renderer is switched off, so there is no static
+z-fighting at that view. Likely temporal (frame to frame, e.g. camera layering) or view-specific: ask the owner for the
+camera position and whether it is the building or the ground around it.
 
-### Space centre: asphalt texture resolution and scale differ between surfaces — [reported, owner 2026-10-13]
+### Space centre: open-ground asphalt looks low resolution — [reported, owner 2026-10-13]
 
-The space-centre ground asphalt looks very low resolution, while the asphalt around some buildings is sharper or at a
-finer scale. Suspects: a texture tiling scale (`_MainTex` scale/offset) not applied on some facility materials, a lower
-mip or a smaller texture variant chosen, or the facility tier picking a different texture. Compare the two materials'
-textures and tiling.
+The space-centre ground's asphalt looks very low resolution next to the sharper paving around buildings. Building and
+apron materials now honour their texture tiling (plan 222); the open ground is the splat family, drawn by the project's
+own `Periapsis/GroundSplat`, which tiles through its own `_Tiling` / `_NearGrassTiling` / `_FarGrassTiling`. Compare
+those values with the original splat material's scalars for the same surfaces before changing them.
 
 ### Space centre: a grass segment is missing between the research building and the assembly building — [reported, owner 2026-10-13]
 

@@ -278,4 +278,66 @@ public class FacilityModelExtractorTests
         Assert.True(withSource > 0, $"no material resolved a shader source ({total} materials)");
         Assert.True(inPlayerShaders > 0, $"no material's shader is a player-file Shader object ({withSource} of {total} have a source)");
     }
+
+    /// <summary>Plan 222: texture properties carry [scaleX, scaleY, offsetX, offsetY].</summary>
+    [Fact]
+    public void ToMaterialData_TexturePropertiesCarryScaleAndOffset()
+    {
+        var m = new SceneMaterial
+        {
+            TextureEnvironments = new[]
+            {
+                new SceneTexEnv { PropertyName = "_MainTex", Scale = (4f, 5f), Offset = (0.25f, 0.5f) },
+                new SceneTexEnv { PropertyName = "_BumpMap", Scale = (1f, 1f), Offset = (0f, 0f) },
+            },
+        };
+        var props = m.ToMaterialData("t").Properties;
+        Assert.Equal(new[] { 4f, 5f, 0.25f, 0.5f }, props[0].Floats);
+        Assert.Equal(0, props[0].TextureIndex);
+        Assert.Equal(new[] { 1f, 1f, 0f, 0f }, props[1].Floats);
+        Assert.Equal(1, props[1].TextureIndex);
+    }
+
+    /// <summary>Plan 222: over the facility materials every texture property carries 4 floats; reports non-unit scales.</summary>
+    [Fact]
+    public void FacilityMaterials_TextureScalesCarried()
+    {
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null || KspCorpus.InstallRoot == null) return;
+
+        var (extractor, tierRootGoPathIds) = Setup(dataDir);
+        if (extractor == null) return;
+
+        int texProps = 0, nonUnit = 0, materials = 0, materialsNonUnit = 0;
+        var dist = new SortedDictionary<string, int>();
+        foreach (var goPathId in tierRootGoPathIds)
+        {
+            foreach (var (_, mats) in extractor.Extract(goPathId).MaterialsByGoName)
+            {
+                foreach (var m in mats)
+                {
+                    materials++;
+                    bool any = false;
+                    foreach (var p in m.Material.Properties)
+                    {
+                        if (p.Kind != MaterialPropertyKind.Texture) continue;
+                        texProps++;
+                        Assert.True(p.Floats is { Length: 4 }, $"{m.Material.Name}.{p.Name} has no 4 floats");
+                        if (p.Floats![0] != 1f || p.Floats[1] != 1f)
+                        {
+                            nonUnit++;
+                            any = true;
+                            var key = $"{p.Floats[0]:0.###} x {p.Floats[1]:0.###}";
+                            dist[key] = dist.GetValueOrDefault(key) + 1;
+                        }
+                    }
+                    if (any) materialsNonUnit++;
+                }
+            }
+        }
+        Console.WriteLine($"Facility texture scales: {nonUnit} of {texProps} texture properties non-(1,1); {materialsNonUnit} of {materials} materials have one.");
+        foreach (var (k, v) in dist) Console.WriteLine($"  scale {k}: {v}");
+        Assert.True(texProps > 0);
+        Assert.True(nonUnit > 0, "expected at least one non-unit texture scale");
+    }
 }

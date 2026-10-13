@@ -181,7 +181,8 @@ namespace Periapsis.UnityIntegration
                 switch (p.Kind)
                 {
                     case MaterialPropertyKind.Texture:
-                        TryBindTexture(entry, p.Name, mat, (m, t) => m.SetTexture(p.Name, t));
+                        if (TryBindTexture(entry, p.Name, mat, (m, t) => m.SetTexture(p.Name, t)))
+                            ApplyTiling(mat, p);
                         break;
                     case MaterialPropertyKind.Color:
                         if (f != null && f.Length >= 4)
@@ -213,7 +214,8 @@ namespace Periapsis.UnityIntegration
             var shader = Shader.Find("Legacy Shaders/Particles/Additive");
             if (shader == null) return null;
             var mat = new Material(shader) { name = entry.Material.Name ?? $"FacilityMaterial_{index}" };
-            TryBindTexture(entry, "_MainTex", mat, (m, t) => m.SetTexture("_MainTex", t));
+            if (TryBindTexture(entry, "_MainTex", mat, (m, t) => m.SetTexture("_MainTex", t)))
+                ApplyTiling(mat, entry, "_MainTex");
             foreach (var p in entry.Material.Properties)
                 if (p.Kind == MaterialPropertyKind.Color && p.Name == "_TintColor" && p.Floats != null && p.Floats.Length >= 4)
                     mat.SetColor("_TintColor", new Color(p.Floats[0], p.Floats[1], p.Floats[2], p.Floats[3]));
@@ -233,7 +235,9 @@ namespace Periapsis.UnityIntegration
             mat.name = entry.Material.Name ?? $"FacilityMaterial_{index}";
 
             bool boundMain = TryBindTexture(entry, "_MainTex", mat, (m, t) => m.mainTexture = t);
-            TryBindTexture(entry, "_BumpMap", mat, (m, t) => m.SetTexture("_BumpMap", t));
+            if (TryBindTexture(entry, "_BumpMap", mat, (m, t) => m.SetTexture("_BumpMap", t)))
+                ApplyTiling(mat, entry, "_BumpMap");
+            if (boundMain) ApplyTiling(mat, entry, "_MainTex");
 
             // Tint fallback applies only when nothing textures the material at all.
             if (!boundMain)
@@ -280,6 +284,30 @@ namespace Periapsis.UnityIntegration
             }
 
             return mat;
+        }
+
+        /// <summary>
+        /// Plan 222: apply a texture property's UV scale/offset (floats = [scaleX, scaleY, offsetX, offsetY]) to the
+        /// material. The splat path does not call this: <c>Periapsis/GroundSplat</c> tiles through its own scalar
+        /// properties (<c>_Tiling</c> and friends).
+        /// </summary>
+        private static void ApplyTiling(Material mat, MaterialProperty p)
+        {
+            var f = p.Floats;
+            if (f == null || f.Length != 4 || !mat.HasProperty(p.Name)) return;
+            mat.SetTextureScale(p.Name, new Vector2(f[0], f[1]));
+            mat.SetTextureOffset(p.Name, new Vector2(f[2], f[3]));
+        }
+
+        private static void ApplyTiling(Material mat, SceneMaterialEntry entry, string propertyName)
+        {
+            foreach (var p in entry.Material.Properties)
+                if (p.Kind == MaterialPropertyKind.Texture
+                    && string.Equals(p.Name, propertyName, System.StringComparison.Ordinal))
+                {
+                    ApplyTiling(mat, p);
+                    return;
+                }
         }
 
         /// <summary>
