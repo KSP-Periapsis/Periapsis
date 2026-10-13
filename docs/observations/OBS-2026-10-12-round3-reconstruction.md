@@ -85,3 +85,39 @@ unchanged.
 ## 4. Pending
 
 - 2b (re-entry, SAS off) and 4 (top speed, intake air): flights with the recorder.
+
+## 5. Follow-ups (2026-10-13): RCS block cube; whole-craft drag with shipped cubes
+
+**RCS block.** The `Aeris 4A` craft file names the part `RCSBlock`; the loaded vessel has four `RCSBlock.v2` and no
+`RCSBlock` (the old part is still in the shipped data, hidden, under `zDeprecated`). Each `RCSBlock.v2` has the variant
+**`Angled`** selected and flies **cube `0` alone (weight 1; cubes `1`–`4` weight 0)**: area +X/−X 0.0837, ±Y 0.0605,
+±Z 0.0604 m²; drag +X 0.8601, −X 0.6553, +Y 0.8352, −Y 0.8376, +Z 0.8067, −Z 0.8069; nothing occluded. Per block
+(drag / lift, N):
+
+| Block pair | 100/0 | 100/7 | 160/0 | 160/7 | 256/0 | 256/7 |
+|---|---|---|---|---|---|---|
+| two blocks | 206.6 / 0.6 | 226.7 / 18.4 | 456.4 / 1.5 | 500.7 / 47.2 | 1,129.1 / 3.8 | 1,237.6 / 120.8 |
+| other two | 273.0 / −10.8 | 291.0 / −61.8 | 600.9 / −27.6 | 640.7 / −158.2 | 1,467.8 / −70.8 | 1,565.4 / −405.1 |
+
+(Compare §1: 6,787–6,863 N each at Mach 1.1, 20,839–21,329 N at Mach 2.5.)
+
+**Whole craft, shipped cubes, 500 m** (density 1.057 kg/m³; forces in N; "body" = cube, "surface" = lifting surfaces):
+
+| v m/s | AoA ° | Lift | Drag | Surface lift | Surface drag | Body lift | Body drag | q Pa |
+|---|---|---|---|---|---|---|---|---|
+| 100 | 0 | 29,044 | **8,140** | 29,068 | 1,469 | −23 | 6,672 | 5,285 |
+| 100 | 3 | 114,127 | 18,722 | 112,488 | 9,151 | 1,639 | 9,571 | 5,285 |
+| 100 | 7 | 230,929 | **46,693** | 221,899 | 33,274 | 9,030 | 13,418 | 5,285 |
+| 100 | 10 | 319,494 | 77,743 | 301,470 | 61,474 | 18,024 | 16,269 | 5,285 |
+| 160 | 0 | 52,878 | **17,891** | 52,938 | 3,589 | −60 | 14,302 | 13,530 |
+| 160 | 3 | 209,056 | 38,471 | 204,861 | 17,839 | 4,195 | 20,632 | 13,530 |
+| 160 | 7 | 427,238 | **91,513** | 404,120 | 62,481 | 23,117 | 29,032 | 13,530 |
+| 160 | 10 | 595,175 | 149,807 | 549,033 | 114,550 | 46,141 | 35,257 | 13,530 |
+| 256 | 0 | 71,384 | **42,708** | 71,536 | 10,853 | −153 | 31,855 | 34,636 |
+| 256 | 3 | 287,574 | 78,721 | 276,835 | 31,804 | 10,739 | 46,917 | 34,636 |
+| 256 | 7 | 605,279 | **163,693** | 546,098 | 96,784 | 59,181 | 66,909 | 34,636 |
+| 256 | 10 | 860,045 | 253,547 | 741,923 | 171,815 | 118,122 | 81,732 | 34,636 |
+
+Against `OBS-2026-10-11` §4.2 (flat cubes, corrected table): body drag at AoA 0 falls from 17,741 / 39,217 / 97,262 N to
+**6,672 / 14,302 / 31,855 N** (about 0.37×, 0.36×, 0.33×); surface forces are unchanged. These rows supersede §4.2's
+body columns as the reference for the shipped game.
