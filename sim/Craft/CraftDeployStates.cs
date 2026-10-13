@@ -358,6 +358,25 @@ public static class CraftDeployStates
         return result;
     }
 
+    /// <summary>
+    /// The variant each variant part of a craft is built in (plan 209, docs/26): the craft's saved
+    /// <c>selectedVariant</c> when it names a variant of the part, else the part's <c>baseVariant</c>, else its first
+    /// variant. Keyed by part instance id (PartValue); parts with no <c>ModulePartVariants</c> are absent.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ReadSelectedVariants(
+        CraftDocument craft, IReadOnlyDictionary<string, PartDefinition> catalogue)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var craftPart in craft.Parts)
+        {
+            if (!catalogue.TryGetValue(craftPart.GetPartName(), out var def)
+                || PartVariantsData.ReadPart(def) is not { } variants)
+                continue;
+            result[craftPart.PartValue] = variants.Variants[variants.Resolve(PartVariantsData.SavedSelection(craftPart))].Name;
+        }
+        return result;
+    }
+
     /// <summary>The module whose <c>IsActivated</c> a craft saves for a fuel cell (plan 195).</summary>
     public const string ConverterModuleName = "ModuleResourceConverter";
 

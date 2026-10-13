@@ -585,6 +585,10 @@ namespace Periapsis.UnityIntegration
                     if (partDef != null)
                         ApplyShroudVisibility(clone, partDef, p, vessel.Parts);
 
+                    // Plan 209: the part variant's GAMEOBJECTS switch named child objects on or off (after the shroud rule).
+                    if (partDef != null && vessel.Parts[p].VariantName != null)
+                        ApplyPartVariantObjects(clone, partDef, vessel.Parts[p].VariantName);
+
                     // Plan 054: chute cap/canopy from sim state.
                     if (partDef != null && ParachuteData.TryParseVisual(partDef, out var chuteSpec))
                     {
@@ -1094,6 +1098,37 @@ namespace Periapsis.UnityIntegration
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Plan 209 (docs/26): show or hide the named child objects of the selected part variant. Each <c>GAMEOBJECTS</c>
+        /// entry is <c>child = true|false</c>. A child that <see cref="ApplyShroudVisibility"/> already decided keeps the shroud
+        /// rule when the variant shows it (the shroud still needs something underneath); a variant that hides it always wins.
+        /// Names the model does not contain are skipped. Texture swaps and attach-node moves are out of scope.
+        /// </summary>
+        public static int ApplyPartVariantObjects(GameObject clone, PartDefinition partDef, string variantName)
+        {
+            var variants = PartVariantsData.ReadPart(partDef);
+            if (variants == null)
+                return 0;
+            var index = variants.Resolve(variantName);
+            var shroudNames = new HashSet<string>(System.StringComparer.Ordinal);
+            if (EnginePartData.TryParseJettison(partDef, out var jettisons))
+                foreach (var jettison in jettisons)
+                    foreach (var name in jettison.JettisonNames)
+                        shroudNames.Add(name);
+            var changed = 0;
+            foreach (var pair in variants.Variants[index].GameObjects)
+            {
+                var child = FindChildInHierarchy(clone.transform, pair.Key);
+                if (child == null)
+                    continue;
+                if (pair.Value && shroudNames.Contains(pair.Key))
+                    continue;
+                child.gameObject.SetActive(pair.Value);
+                changed++;
+            }
+            return changed;
         }
 
         // ------------------------------------------------------------------

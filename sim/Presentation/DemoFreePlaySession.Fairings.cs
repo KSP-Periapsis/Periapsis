@@ -32,7 +32,7 @@ public sealed partial class DemoFreePlaySession
         var occlusion = vesselIndex == PrimaryVesselIndex && ReferenceEquals(_dragOcclusionParts, parts) && _dragOcclusion is not null
             ? _dragOcclusion
             : DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
-                VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName);
+                VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName, entry.SelectedVariants);
         if (occlusion.Fairings is not { Count: > 0 } fairings)
             return Array.Empty<FairingReadout>();
 

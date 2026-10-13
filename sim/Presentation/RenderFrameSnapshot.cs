@@ -55,7 +55,8 @@ public readonly struct RenderPartSnapshot
         bool hasStackChildBelow = false,
         Craft.ParachuteState? parachute = null,
         string? partInstanceId = null,
-        double? deployFraction = null)
+        double? deployFraction = null,
+        string? variantName = null)
     {
         Parachute = parachute;
         PartName = partName;
@@ -68,6 +69,7 @@ public readonly struct RenderPartSnapshot
         EngineRunning = engineRunning;
         HasStackChildBelow = hasStackChildBelow;
         DeployFraction = deployFraction;
+        VariantName = variantName;
     }
 
     /// <summary>
@@ -121,6 +123,12 @@ public readonly struct RenderPartSnapshot
     /// with 072c's defaults (legs and gear extended, panels and antennas retracted).
     /// </summary>
     public double? DeployFraction { get; }
+
+    /// <summary>
+    /// The part variant this part was built in (plan 209), or null for a part with none. Drives which of the model's child
+    /// objects the renderer shows (<c>PartVariantsData</c> <c>GAMEOBJECTS</c>).
+    /// </summary>
+    public string? VariantName { get; }
 }
 
 /// <summary>

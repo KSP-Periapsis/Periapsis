@@ -6474,6 +6474,26 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 209: every variant part of a vessel (the primary by default) with the variant it is built in, the drag-cube
+        /// label it flies and its mass, next to the config mass plus the variant's delta, so a live check can compare them.
+        /// </summary>
+        public static string PartVariantReport(int vesselIndex = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var s = host.Session;
+            var readouts = s.PartVariantReadouts(vesselIndex);
+            var sb = new StringBuilder();
+            sb.AppendFormat("vessel[{0}] variant parts={1}\n", vesselIndex, readouts.Count);
+            foreach (var r in readouts)
+                sb.AppendFormat("  {0,-28} {1,-26} variant={2} (#{3}) label={4} massKg={5} configDryKg={6}\n",
+                    r.PartInstanceId, r.PartName, r.Variant, r.VariantIndex, r.DragLabel ?? "(none)",
+                    r.MassKg.HasValue ? r.MassKg.Value.ToString("F3") : "-",
+                    r.ConfigDryMassKg.HasValue ? r.ConfigDryMassKg.Value.ToString("F3") : "-");
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 072b: set the throttle, step the sim, and report thrust, mass and thrust/mass
         /// acceleration (the figure the thrust limit must scale). Throttle stays set afterwards.
         /// </summary>

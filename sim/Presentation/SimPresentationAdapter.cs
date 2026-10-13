@@ -90,6 +90,7 @@ public static class SimPresentationAdapter
                 i == primaryVesselIndex ? primaryBurningPartIds : null,
                 parachuteStatesByInstanceId: entry.ParachuteStates,
                 deployStatesByInstanceId: entry.DeployStates,
+                selectedVariantsByInstanceId: entry.SelectedVariants,
                 cameraLocalAirflow: airflow,
                 airspeedMetresPerSecond: airspeed,
                 cameraLocalSunDirection: sunDir));
@@ -157,6 +158,7 @@ public static class SimPresentationAdapter
         bool rebaseToCentreOfMass = true,
         IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null,
         IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null,
+        IReadOnlyDictionary<string, string>? selectedVariantsByInstanceId = null,
         Float3? cameraLocalAirflow = null,
         double airspeedMetresPerSecond = 0.0,
         Float3? cameraLocalSunDirection = null)
@@ -164,7 +166,7 @@ public static class SimPresentationAdapter
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId);
+        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
@@ -222,7 +224,8 @@ public static class SimPresentationAdapter
         HashSet<string>? activatedPartIds = null,
         bool rebaseToCentreOfMass = true,
         IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null,
-        IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null)
+        IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null,
+        IReadOnlyDictionary<string, string>? selectedVariantsByInstanceId = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -284,7 +287,9 @@ public static class SimPresentationAdapter
 
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
                 steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute,
-                p.PartInstanceId, deployFraction));
+                p.PartInstanceId, deployFraction,
+                selectedVariantsByInstanceId != null && selectedVariantsByInstanceId.TryGetValue(p.PartInstanceId, out var variantName)
+                    ? variantName : null));
         }
         return render;
     }

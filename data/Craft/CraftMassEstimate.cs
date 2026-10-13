@@ -65,7 +65,8 @@ public static class CraftMassEstimate
 
             if (def.MassTonnes is double m)
             {
-                total += m;
+                // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.
+                total += m + (PartVariantsData.ReadPart(def) is { } variants ? PartVariantsData.MassDeltaTonnes(variants, part) : 0.0);
                 withMass++;
             }
         }

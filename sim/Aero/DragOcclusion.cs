@@ -116,12 +116,18 @@ public static class DragOcclusion
     /// <param name="partDefinitionsByName">Part definitions keyed by part name (node directions, fairing node).</param>
     /// <param name="dragCubesByPartName">Drag cube data keyed by part name.</param>
     /// <param name="preferredLabel">The preferred cube label (normally <c>Default</c>).</param>
+    /// <param name="selectedVariantByPartId">
+    /// Part instance id → the variant it was built in (plan 209). A part whose cubes are labelled <c>0..n-1</c> for its n
+    /// variants flies the cube indexed by its variant's position in <c>VARIANT</c> order, except that a
+    /// <c>Fairing</c>/<c>Clean</c> part with something on its fairing node keeps <c>Fairing</c>. Null: the default variant.
+    /// </param>
     public static VesselDragOcclusion Compute(
         IReadOnlyList<CraftAssemblyPart> parts,
         IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName,
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         string preferredLabel,
-        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null)
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        IReadOnlyDictionary<string, string>? selectedVariantByPartId = null)
     {
         Guard.ThrowIfNull(parts);
         Guard.ThrowIfNull(partDefinitionsByName);
@@ -181,6 +187,15 @@ public static class DragOcclusion
                 }
             }
             var label = DragCubeLabelChoice.ChooseLabel(partCubes, preferredLabel, occupied);
+            if (!(occupied && partCubes.ByLabel.ContainsKey("Fairing"))
+                && partDefinitionsByName.TryGetValue(part.PartName, out var variantDef)
+                && PartVariantsData.ReadPart(variantDef) is { } variants)
+            {
+                string? saved = null;
+                selectedVariantByPartId?.TryGetValue(part.PartInstanceId, out saved);
+                if (variants.DragLabel(variants.Resolve(saved), partCubes.ByLabel) is { } variantLabel)
+                    label = variantLabel;
+            }
             if (label is not null && partCubes.ByLabel.TryGetValue(label, out var cube))
             {
                 labels[part.PartInstanceId] = label;

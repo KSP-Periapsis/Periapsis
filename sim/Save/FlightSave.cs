@@ -136,7 +136,8 @@ public static class FlightSave
             ExtractPartDoubles(vessel, "PERIAPSIS_PANEL_ANGLES"),
             ExtractPartBools(vessel, "PERIAPSIS_CONVERTER_STATES"),
             ExtractPartBools(vessel, "PERIAPSIS_HIBERNATION_STATES"),
-            ExtractPartBools(vessel, "PERIAPSIS_HIBERNATE_ON_WARP"));
+            ExtractPartBools(vessel, "PERIAPSIS_HIBERNATE_ON_WARP"),
+            DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SELECTED_VARIANTS")));
         return true;
     }
 

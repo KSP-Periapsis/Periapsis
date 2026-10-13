@@ -195,7 +195,7 @@ public sealed partial class DemoFreePlaySession
             occlusion = ReferenceEquals(_dragOcclusionParts, parts) ? _dragOcclusion
                 : _partCatalogueByName is not null
                     ? DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
-                        VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
+                        VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName, entry.SelectedVariants)
                     : null;
             if (occlusion is not null)
                 occlusion = ApplyEnclosures(occlusion, entry);

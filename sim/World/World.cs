@@ -224,6 +224,14 @@ public sealed class World
         _vessels[index] = _vessels[index] with { HibernationStates = states };
     }
 
+    /// <summary>Set the variant each variant part was built in (plan 209): part instance id to variant name, sparse. Null clears them.</summary>
+    public void SetSelectedVariants(int index, IReadOnlyDictionary<string, string>? variants)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { SelectedVariants = variants };
+    }
+
     /// <summary>Set which command parts hibernate by themselves while time is warped (plan 197): part id to true, sparse.</summary>
     public void SetHibernateOnWarp(int index, IReadOnlyDictionary<string, bool>? states)
     {
@@ -605,6 +613,7 @@ public sealed class World
                 ConverterStates: snap.ConverterStates,
                 HibernationStates: snap.HibernationStates,
                 HibernateOnWarp: snap.HibernateOnWarp,
+                SelectedVariants: snap.SelectedVariants,
                 PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames));
             if (!any || snap.Orbit.Epoch > maxEph)
@@ -811,6 +820,7 @@ public sealed class World
             ConverterStates: KeepForConverterParts(MergeById(a.ConverterStates, bConverterStates), asmParts),
             HibernationStates: KeepForParts(MergeById(a.HibernationStates, bHibernationStates), asmParts),
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
+            SelectedVariants: KeepForParts(MergeById(a.SelectedVariants, RenameKeys(b.SelectedVariants, renamed)), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
             DockedNames: KeepForParts(dockedNames, asmParts));
@@ -1668,6 +1678,7 @@ public sealed class World
             ConverterStates: KeepForConverterParts(parent.ConverterStates, primaryParts),
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
+            SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts));
@@ -1706,6 +1717,7 @@ public sealed class World
                 ConverterStates: KeepForConverterParts(parent.ConverterStates, compParts),
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
+                SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: DockedNamesFor(compParts)));
             debrisCount++;
@@ -2216,6 +2228,7 @@ public sealed class World
             ConverterStates: KeepForConverterParts(parent.ConverterStates, primaryParts),
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
+            SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: KeepForParts(parent.DockedNames, primaryParts));
@@ -2242,6 +2255,7 @@ public sealed class World
                 ConverterStates: KeepForConverterParts(parent.ConverterStates, compParts),
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
+                SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts)));
             debrisCount++;
@@ -2399,6 +2413,9 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_HIBERNATION_STATES", FormatPartBools(entry.HibernationStates)));
         if (entry.HibernateOnWarp is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_HIBERNATE_ON_WARP", FormatPartBools(entry.HibernateOnWarp)));
+        // Plan 209: the variant each variant part was built in (docs/26), escaped like the docked names.
+        if (entry.SelectedVariants is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_SELECTED_VARIANTS", DockedNamesCodec.Format(entry.SelectedVariants)));
         if (entry.PanelAngles is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_PANEL_ANGLES", FormatPartDoubles(entry.PanelAngles)));
 
@@ -2802,7 +2819,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, double>? PanelAngles = null,
     IReadOnlyDictionary<string, bool>? ConverterStates = null,
     IReadOnlyDictionary<string, bool>? HibernationStates = null,
-    IReadOnlyDictionary<string, bool>? HibernateOnWarp = null);
+    IReadOnlyDictionary<string, bool>? HibernateOnWarp = null,
+    IReadOnlyDictionary<string, string>? SelectedVariants = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

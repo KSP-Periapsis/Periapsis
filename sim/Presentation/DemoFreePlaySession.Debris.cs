@@ -387,7 +387,8 @@ public sealed partial class DemoFreePlaySession
             return cached.Occlusion;
         var occlusion = _partCatalogueByName is not null && _dragCubesByPartName is not null
             ? Aero.DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
-                Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
+                Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName,
+                World.Vessels[index].SelectedVariants)
             : null;
         _debrisOcclusion[index] = (parts, occlusion);
         return occlusion;

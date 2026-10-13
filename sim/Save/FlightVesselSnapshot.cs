@@ -46,7 +46,8 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, double>? panelAngles = null,
         IReadOnlyDictionary<string, bool>? converterStates = null,
         IReadOnlyDictionary<string, bool>? hibernationStates = null,
-        IReadOnlyDictionary<string, bool>? hibernateOnWarp = null)
+        IReadOnlyDictionary<string, bool>? hibernateOnWarp = null,
+        IReadOnlyDictionary<string, string>? selectedVariants = null)
     {
         Name = name;
         Sit = sit;
@@ -78,6 +79,7 @@ public sealed class FlightVesselSnapshot
         ConverterStates = converterStates;
         HibernationStates = hibernationStates;
         HibernateOnWarp = hibernateOnWarp;
+        SelectedVariants = selectedVariants;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -161,6 +163,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Command parts that hibernate by themselves while time is warped, by part instance id (sparse), or null (plan 197).</summary>
     public IReadOnlyDictionary<string, bool>? HibernateOnWarp { get; }
+
+    /// <summary>The variant each variant part was built in, by part instance id (sparse), or null (plan 209).</summary>
+    public IReadOnlyDictionary<string, string>? SelectedVariants { get; }
 
     /// <summary>Saved sun-tracking angles in radians by tracking-panel part id, or null (plan 121).</summary>
     public IReadOnlyDictionary<string, double>? PanelAngles { get; }

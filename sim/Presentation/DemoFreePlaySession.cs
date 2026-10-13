@@ -2883,6 +2883,10 @@ public sealed partial class DemoFreePlaySession
             world.SetHibernationStates(world.Vessels.Count - 1, craftAsleep);
         if (craftOnWarp.Count > 0)
             world.SetHibernateOnWarp(world.Vessels.Count - 1, craftOnWarp);
+        // Part variants (plan 209): the variant each variant part was built in
+        var craftVariants = CraftDeployStates.ReadSelectedVariants(craft, externalPartCatalogue.ByName);
+        if (craftVariants.Count > 0)
+            world.SetSelectedVariants(world.Vessels.Count - 1, craftVariants);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -3774,6 +3778,10 @@ public sealed partial class DemoFreePlaySession
             World.SetHibernationStates(PrimaryVesselIndex, craftAsleep);
         if (craftOnWarp.Count > 0)
             World.SetHibernateOnWarp(PrimaryVesselIndex, craftOnWarp);
+        // Part variants (plan 209): the variant each variant part was built in
+        var craftVariants = CraftDeployStates.ReadSelectedVariants(craft, catalogue.ByName);
+        if (craftVariants.Count > 0)
+            World.SetSelectedVariants(PrimaryVesselIndex, craftVariants);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -4753,7 +4761,8 @@ public sealed partial class DemoFreePlaySession
                 _dragOcclusion = _partCatalogueByName is not null && _dragCubesByPartName is not null
                     ? Aero.DragOcclusion.Compute(
                         assemblyParts, _partCatalogueByName, _dragCubesByPartName,
-                        Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName)
+                        Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName,
+                        World.Vessels[PrimaryVesselIndex].SelectedVariants)
                     : null;
             }
 

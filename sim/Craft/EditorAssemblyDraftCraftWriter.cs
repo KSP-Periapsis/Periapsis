@@ -448,6 +448,18 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Part variant (plan 209): only a part that has variants, and only a saved choice ---
+            if (settings?.SelectedVariant is { } variantName && PartVariantsData.ReadPart(def) is not null)
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", PartVariantsData.ModuleName),
+                    new ConfigPair("selectedVariant", variantName),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Instance RESOURCE nodes ---
             if (settings?.ResourceFills is not null)
             {

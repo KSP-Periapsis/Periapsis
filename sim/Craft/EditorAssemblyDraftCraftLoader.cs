@@ -843,6 +843,17 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Part variant (plan 209): ModulePartVariants selectedVariant
+                if (string.Equals(moduleName, PartVariantsData.ModuleName, StringComparison.Ordinal))
+                {
+                    var chosen = node.GetValues(PartVariantsData.SelectedVariantKey);
+                    if (chosen.Count > 0 && !string.IsNullOrWhiteSpace(chosen[0]))
+                    {
+                        settings = settings with { SelectedVariant = chosen[0].Trim() };
+                        hasAny = true;
+                    }
+                }
+
                 // Engine thrust limit: ModuleEngines, ModuleEnginesFX
                 if (moduleName is "ModuleEngines" or "ModuleEnginesFX")
                 {

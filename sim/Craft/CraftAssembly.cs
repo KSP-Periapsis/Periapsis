@@ -164,7 +164,12 @@ public sealed class CraftAssembly
             {
                 def = foundDef;
                 if (foundDef.MassTonnes is double m && m > 0)
-                    dryMassKg = Units.MassUnits.TonnesToKg(m);
+                {
+                    // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.
+                    var variantDelta = PartVariantsData.ReadPart(foundDef) is { } variants
+                        ? PartVariantsData.MassDeltaTonnes(variants, cp) : 0.0;
+                    dryMassKg = Units.MassUnits.TonnesToKg(System.Math.Max(0.0, m + variantDelta));
+                }
             }
 
             double? mass = dryMassKg;

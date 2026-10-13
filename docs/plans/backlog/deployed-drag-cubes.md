@@ -1,8 +1,7 @@
 # deployed-drag-cubes.md — Drag follows deployment state
 
 **Status:** PARTLY DONE by plan 111 (2026-10-10): `Retracted`/`Deployed` and `RETRACTED`/`EXTENDED_A`/`EXTENDED_B`
-(gear, legs, antennas, radiators, panels). Plan 125 (2026-10-10) added control-surface deflection (`neutral`/`fullDeflectionPos`/`fullDeflectionNeg`) and airbrakes. Plan 193 (2026-10-12) added `A`/`B` animate-generic parts (bays, docking ports, science, inflatable shield). Still open: part
-variants, robotics, science deploy (`DEPLOY_A`/…). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
+(gear, legs, antennas, radiators, panels). Plan 125 (2026-10-10) added control-surface deflection (`neutral`/`fullDeflectionPos`/`fullDeflectionNeg`) and airbrakes. Plan 193 (2026-10-12) added `A`/`B` animate-generic parts (bays, docking ports, science, inflatable shield). Plan 209 (2026-10-13) added part variants (numeric labels; variant textures and attach-node moves still open). Still open: robotics, science deploy (`DEPLOY_A`/…). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
 `docs/plans/NNN-deployed-drag-cubes.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 
