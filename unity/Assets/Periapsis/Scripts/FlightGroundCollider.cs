@@ -154,7 +154,7 @@ namespace Periapsis.UnityIntegration
                     var lat = lat0 + dLat;
                     var lon = lon0 + dLon;
                     var groundRadius = sampler != null
-                        ? SurfaceQuery.GroundRadius(body, sampler, lat, lon)
+                        ? SurfaceQuery.DrawnGroundRadius(body, sampler, lat, lon) // plan 220: the drawn terrain, as contact
                         : radiusMetres;
 
                     var posBodyFixed = BodyFixedFrame.FromElevationSpherical(lat, lon, groundRadius);

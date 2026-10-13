@@ -51,6 +51,26 @@ public static class SurfaceQuery
     }
 
     /// <summary>
+    /// Plan 220: radius of the terrain as it is DRAWN (<c>BodyElevationSampler.TryGetRenderElevationMetres</c>): the
+    /// levelled ground less a registered site's render drop. Inside the space centre this sits 1 m below the plane the
+    /// facilities stand on, so what a craft rests on off the paving is the grass the player sees; paved surfaces hold craft
+    /// up through their own colliders. Outside any site it equals <see cref="GroundRadius"/>.
+    /// </summary>
+    public static double DrawnGroundRadius(BodyRecord body, BodyElevationSampler sampler,
+        double latitudeRadians, double longitudeRadians)
+    {
+        if (body.EquatorialRadius is not double R || R <= 0)
+            throw new ArgumentException(
+                "DrawnGroundRadius requires BodyRecord.EquatorialRadius > 0.",
+                nameof(body));
+
+        if (sampler.TryGetRenderElevationMetres(body.Id, latitudeRadians, longitudeRadians, out var elevation))
+            return R + elevation;
+
+        return R;
+    }
+
+    /// <summary>
     /// Radius of the first thing a descending craft hits: dry ground when elevation
     /// is positive, otherwise the sea-level sphere (equatorial radius). The height
     /// map goes well below sea level over the ocean; the water visual sits at
@@ -67,7 +87,8 @@ public static class SurfaceQuery
         if (sampler is null)
             return R;
 
-        var ground = GroundRadius(body, sampler, latitudeRadians, longitudeRadians);
+        // Plan 220: the drawn terrain, not the levelled plane, so a craft off the paving rests on the visible ground.
+        var ground = DrawnGroundRadius(body, sampler, latitudeRadians, longitudeRadians);
         return ground > R ? ground : R;
     }
 

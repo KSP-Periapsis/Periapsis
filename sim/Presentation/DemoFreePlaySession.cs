@@ -154,8 +154,15 @@ public sealed partial class DemoFreePlaySession
     /// the flight camera and from 400 m up with a 5 m near plane, and the grass gap became
     /// 0.150 m.
     /// </para>
+    /// <para>
+    /// CORRECTION (plan 220): 0.15 m let terrain poke through the paving at places plan 217 did not render. The drop is 1 m
+    /// again, and the floating is fixed at its source instead: contact (<c>SurfaceQuery.ContactRadius</c>) now reads the
+    /// drawn terrain, so off the paving a craft rests on the grass it is drawn on, and paving holds it up through the
+    /// facility colliders. Site anchoring (pad and runway placement) still uses the levelled plane
+    /// (<c>SurfaceQuery.GroundRadius</c>).
+    /// </para>
     /// </summary>
-    public const double SiteTerrainRenderDropMetres = 0.15;
+    public const double SiteTerrainRenderDropMetres = 1.0;
 
     /// <summary>Radius (m) within which the space centre's ground is fully levelled.</summary>
     public const double SiteFlattenInnerRadiusMetres = 2500.0;
@@ -6235,7 +6242,7 @@ public sealed partial class DemoFreePlaySession
         // highest of the terrain and whatever solid thing it is standing on. The pad used to be the
         // only such thing and was special-cased here; it is now the first instance of the general
         // case, and a facility roof is the second.
-        var resting = RestingSurfaceRadius(phys, out var restingIsPad);
+        var resting = RestingSurfaceRadius(phys, body, out var restingIsPad);
         if (resting > contactMetres)
         {
             contactMetres = resting;
@@ -6277,10 +6284,18 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public double RestingFacilitySurfaceRadiusMetres => _restingSurfaceRadiusMetres;
 
-    private double RestingSurfaceRadius(PhysicsState phys, out bool isPadDeck)
+    private double RestingSurfaceRadius(PhysicsState phys, BodyRecord body, out bool isPadDeck)
     {
         var radius = _restingSurfaceRadiusMetres > 0 ? _restingSurfaceRadiusMetres : 0.0;
         isPadDeck = false;
+
+        // Plan 220: paving is solid but sits above the drawn terrain. A current probe report is the truth (highest hit,
+        // or none = grass); with no current report inside a levelled site the paving is assumed at the levelled plane.
+        var paving = ResolvePavingRadius(
+            SiteReportCurrent(), HighestCurrentSiteHitRadius(), InsideLevelledSite(phys, body),
+            () => LevelledRadiusAt(phys, body));
+        if (paving > radius)
+            radius = paving;
 
         // Plan 115: a roof the wheels stand on is ground for the range gate, impact check and altitude readouts.
         if (TryCurrentRoofPlane(out var roof) && roof.PointBodyFixed.Magnitude > radius)
@@ -6297,6 +6312,63 @@ public sealed partial class DemoFreePlaySession
         }
 
         return radius;
+    }
+
+    /// <summary>
+    /// Plan 220 rule for the paving under a craft: with a current site report the highest hit radius (0 when every entry is
+    /// null: grass, the drawn terrain stands); with no current report inside a levelled site the levelled plane's radius;
+    /// else 0. <paramref name="levelledRadius"/> is only evaluated when needed.
+    /// </summary>
+    public static double ResolvePavingRadius(bool reportCurrent, double highestHitRadius, bool insideLevelledSite,
+        Func<double> levelledRadius)
+    {
+        if (reportCurrent)
+            return highestHitRadius;
+        return insideLevelledSite ? levelledRadius() : 0.0;
+    }
+
+    /// <summary>Plan 220: a wheel or hull probe report is present and not aged out.</summary>
+    private bool SiteReportCurrent() =>
+        (_siteSurfaceHits is not null && UniversalTime - _siteSurfaceHitsUt <= SiteSurfaceHitMaxAgeSeconds)
+        || CurrentHullSurfaceHits() is not null;
+
+    /// <summary>Plan 220: highest body-fixed radius among the current wheel and hull hits (ground and roof); 0 when none.</summary>
+    private double HighestCurrentSiteHitRadius()
+    {
+        var best = 0.0;
+        if (_siteSurfaceHits is { } wheel && UniversalTime - _siteSurfaceHitsUt <= SiteSurfaceHitMaxAgeSeconds)
+            foreach (var h in wheel)
+                if (h is { } hit && hit.PointBodyFixed.Magnitude > best)
+                    best = hit.PointBodyFixed.Magnitude;
+        if (CurrentHullSurfaceHits() is { } hull)
+            foreach (var h in hull)
+                if (h is { } hit && hit.PointBodyFixed.Magnitude > best)
+                    best = hit.PointBodyFixed.Magnitude;
+        return best;
+    }
+
+    private (double Lat, double Lon) ElevationLatLon(PhysicsState phys, BodyRecord body)
+    {
+        var bodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+        return (lat, lon);
+    }
+
+    /// <summary>Plan 220: the craft is inside a levelled site (<c>SiteInfluence &gt; 0</c>).</summary>
+    private bool InsideLevelledSite(PhysicsState phys, BodyRecord body)
+    {
+        if (ElevationSampler is null)
+            return false;
+        var (lat, lon) = ElevationLatLon(phys, body);
+        return ElevationSampler.SiteInfluence(body.Id, lat, lon) > 0;
+    }
+
+    private double LevelledRadiusAt(PhysicsState phys, BodyRecord body)
+    {
+        if (ElevationSampler is null)
+            return 0.0;
+        var (lat, lon) = ElevationLatLon(phys, body);
+        return SurfaceQuery.GroundRadius(body, ElevationSampler, lat, lon);
     }
 
     /// <summary>
@@ -6897,7 +6969,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// How far below the terrain a reported site surface may lie and still be the one a wheel rides
     /// (m). Measured along the runway: its top is 0.03 to 0.05 m under the terrain heightfield on
-    /// every frame of a full-length drive (plan 069 Outcome). Deeper than this, the slab is buried.
+    /// every frame of a full-length drive (plan 069 Outcome). Deeper than this, the slab is buried. Plan 220: paving now
+    /// stands ~1 m ABOVE the drawn terrain, so its hit is the nearer one and wins outright; the tolerance only matters for
+    /// a surface below the terrain, and is unchanged.
     /// </summary>
     public const double SiteSurfaceBelowTerrainToleranceMetres = 0.15;
 
@@ -6988,8 +7062,8 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>
     /// Per-hull-point bounded planes from the last report (plan 149), as <see cref="SiteSurfaceProbes"/> composes
-    /// them. Only roof hits get a plane: a ground-tagged hit is the terrain/deck the base probe already finds. Null
-    /// when no roof hit is current; a null entry falls back to the shared hull probe.
+    /// them. Plan 220: ground-tagged hits get a plane too (paving stands above the drawn terrain). Null
+    /// when no hit is current; a null entry falls back to the shared hull probe.
     /// </summary>
     private IGroundProbe?[]? HullSurfaceProbes(IGroundProbe baseProbe)
     {
@@ -6999,7 +7073,7 @@ public sealed partial class DemoFreePlaySession
         var any = false;
         for (var i = 0; i < hits.Length; i++)
         {
-            if (hits[i] is not { IsRoof: true } h)
+            if (hits[i] is not { } h)
                 continue;
             probes[i] = new PreferredGroundProbe(
                 new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, HullSurfacePatchRadiusMetres),
@@ -7203,7 +7277,10 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Terrain, plus the pad deck plane when the site has one (nearest hit wins).</summary>
     private IGroundProbe ContactProbe(BodyRecord body)
     {
-        var terrain = new TerrainGroundProbe(body, ElevationSampler);
+        // Plan 220: no current report inside a levelled site = paving assumed, so the wheels' fallback is the levelled plane.
+        var assumePaving = !SiteReportCurrent() && TryPrimaryPhys(out var pp, out var pb) && pb.Id == body.Id
+                           && InsideLevelledSite(pp, pb);
+        var terrain = new TerrainGroundProbe(body, ElevationSampler, assumePaving);
         if (!SpawnedOnPad || body.Id != PadBodyId || PadBodyFixedPosition.SqrMagnitude == 0)
             return terrain;
         var deck = new PadDeckGroundProbe(PadBodyFixedPosition, PadBodyFixedPosition.Magnitude, PadDeckFootprintRadiusMetres);

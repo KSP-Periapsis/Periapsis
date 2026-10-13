@@ -42,12 +42,11 @@ public class SpaceCentreSiteFlattenTests
     }
 
     [Fact]
-    public void SiteTerrainRenderDropIsAboveQuantisationButNotVisiblyFloating()
+    public void SiteTerrainRenderDropClearsTheQuantisationByAMetre()
     {
-        // Plan 217: above the ~6 cm float32 quantisation so the apron is not z-fought, and small
-        // enough that a craft on the site's grass is not visibly floating (1 m was).
-        Assert.True(DemoFreePlaySession.SiteTerrainRenderDropMetres > 0.06);
-        Assert.True(DemoFreePlaySession.SiteTerrainRenderDropMetres <= 0.25);
+        // Plan 220: 0.15 m (plan 217) let terrain poke through the paving; the drop is a clear metre again, and
+        // contact follows the drawn terrain instead (SurfaceQuery.ContactRadius), so nothing floats.
+        Assert.True(DemoFreePlaySession.SiteTerrainRenderDropMetres >= 0.5);
     }
 
     [Fact]

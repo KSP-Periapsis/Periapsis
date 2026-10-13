@@ -57,11 +57,26 @@ public sealed class TerrainGroundProbe : IGroundProbe
     /// <summary>Bisection refinement tolerance in metres (1 mm for all probes).</summary>
     public const double BisectionToleranceMetres = 0.001;
 
-    public TerrainGroundProbe(BodyRecord body, BodyElevationSampler? sampler)
+    private readonly bool _levelled;
+
+    /// <param name="levelled">
+    /// Plan 220: use the levelled plane (<see cref="SurfaceQuery.GroundRadius"/>, the paving's height inside a site) instead
+    /// of the drawn terrain. Used for a craft inside a site that has no probe report yet, where the paving is assumed.
+    /// </param>
+    public TerrainGroundProbe(BodyRecord body, BodyElevationSampler? sampler, bool levelled = false)
     {
         Guard.ThrowIfNull(body);
         _body = body;
         _sampler = sampler;
+        _levelled = levelled && sampler != null;
+    }
+
+    private double SurfaceRadius(double lat, double lon)
+    {
+        if (!_levelled)
+            return SurfaceQuery.ContactRadius(_body, _sampler, lat, lon);
+        var r = _body.EquatorialRadius ?? 0.0;
+        return System.Math.Max(r, SurfaceQuery.GroundRadius(_body, _sampler!, lat, lon));
     }
 
     public bool TryCast(Vec3 origin, Vec3 unitDirection, double maxLength, out GroundHit hit)
@@ -81,7 +96,7 @@ public sealed class TerrainGroundProbe : IGroundProbe
         var originLat = System.Math.Asin(
             System.Math.Clamp(origin.Z / originRadius, -1.0, 1.0));
         var originLon = System.Math.Atan2(origin.X, origin.Y);
-        var originTerrainRadius = SurfaceQuery.ContactRadius(_body, _sampler!, originLat, originLon);
+        var originTerrainRadius = SurfaceRadius(originLat, originLon);
 
         if (originRadius < originTerrainRadius)
         {
@@ -111,7 +126,7 @@ public sealed class TerrainGroundProbe : IGroundProbe
             var pos = origin + unitDirection * dist;
             var r = pos.Magnitude;
             var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(pos);
-            var terrainR = SurfaceQuery.ContactRadius(_body, _sampler!, lat, lon);
+            var terrainR = SurfaceRadius(lat, lon);
             bool inside = r < terrainR;
 
             // Check for sign change: was outside, now inside (entering the ground)
@@ -135,7 +150,7 @@ public sealed class TerrainGroundProbe : IGroundProbe
     private double Height(Vec3 point)
     {
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(point);
-        return point.Magnitude - SurfaceQuery.ContactRadius(_body, _sampler, lat, lon);
+        return point.Magnitude - SurfaceRadius(lat, lon);
     }
 
     private bool BisectAndHit(Vec3 origin, Vec3 unitDirection, double t0, double t1, out GroundHit hit)
