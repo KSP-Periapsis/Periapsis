@@ -14,3 +14,4 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
 | [`facility-tiers`](facility-tiers.md) | Space-centre facilities at their upgrade tier |
+| [`source-file-headers`](source-file-headers.md) | Copyright and licence line in every source file |

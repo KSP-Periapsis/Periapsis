@@ -31,6 +31,13 @@ first for layout, build, and test commands; this file is rules and workflow, not
   text — prose, identifiers, UI strings, file names. Substitutes: `docs/06-terminology.md`. Exception:
   strings a loader must byte-match (shader names, `.mbm` magic bytes, asset paths) are quoted data
   literals, not prose.
+- **Every new project-authored source file starts with the licence header**, matching `NOTICE` exactly:
+  `SPDX-License-Identifier: Apache-2.0` then `Copyright 2026 Onack and the Periapsis contributors`, one comment
+  line each (`//` in `.cs`/`.shader`/`.cginc`/`.hlsl`, `#` in `.py`/`.ps1`/`.sh`). It goes on line 1, after any BOM
+  and below a `#!` shebang, and above any existing top comment or `#pragma`. Never put it on third-party content
+  (`unity/Assets/TextMesh Pro/**`), and never remove or change another project's notices. Not needed in
+  `docs/analysis-tools/` (temporary instruments) or in files without comment syntax (`.meta`, `.asset`, `.json`,
+  `.csproj`, `.md`, …). Existing files get it in one pass: `docs/plans/backlog/source-file-headers.md`.
 - **Windows, macOS and Linux are all supported (ADR-015).** Platform-specific code (`#if UNITY_STANDALONE_*`,
   P/Invoke, `.ps1`) needs a working counterpart for each platform, never a silent gap. Paths go through
   `Path.Combine`; scripts come in `.ps1` + `.sh` pairs. Compile-check a platform branch against **netstandard2.1**,
