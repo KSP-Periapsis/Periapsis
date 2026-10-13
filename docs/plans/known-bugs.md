@@ -23,13 +23,6 @@ The research and development building flickers in the space-centre view. Not dia
 coplanar facility meshes or decals, or two LOD/variant meshes drawn at once. Check its renderers with
 `PeriapsisHarness.DumpPartHierarchy`-style listing for the facility.
 
-### Space centre: grass beside the runway sits below the visible ground — [reported, owner 2026-10-13]
-
-Driving off the runway onto the grass, the craft does not drop to the terrain: it stays at runway height while the grass
-looks lower. Either the physics ground under the grass is a flat plane at runway height (the facility collider extends
-past the paving) or the rendered terrain sits below the collision terrain there. Measure both heights at one point with
-the harness before choosing.
-
 ### Space centre: vertical squares on the runway — [reported, owner 2026-10-13]
 
 Square, vertically oriented patches show on the runway surface. Possibly the runway light fixtures or their light

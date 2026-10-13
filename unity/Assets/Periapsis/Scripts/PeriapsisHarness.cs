@@ -1870,6 +1870,51 @@ namespace Periapsis.UnityIntegration
         private static (double LatDeg, double LonDeg, double SlopeDeg, double DownhillDeg) _lastSlope;
 
         /// <summary>
+        /// Plan 217: move the active vessel <paramref name="rightMetres"/> to its right and <paramref name="forwardMetres"/>
+        /// ahead along the ground, keeping its heading, and set it down there with <see cref="PlaceOnSurface"/> (lowest wheel
+        /// <paramref name="heightMetres"/> above the contact ground). For putting a rover beside the runway, on the grass.
+        /// </summary>
+        public static string PlaceOffset(double rightMetres, double forwardMetres = 0, double heightMetres = 0.3)
+        {
+            if (!TryGround(out var session, out var g))
+                return "no session / no primary physics";
+            if (!session.TryPrimaryPhys(out _, out var body) || body.EquatorialRadius is not double radius)
+                return "no body radius";
+            var right = Sim.Math.Vec3.Cross(g.ForwardBodyFixed, g.RadialUp).Normalized;
+            var target = g.ComBodyFixed + right * rightMetres + g.ForwardBodyFixed * forwardMetres;
+            var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(target);
+            var ok = PlaceOnSurface(lat * 180 / System.Math.PI, lon * 180 / System.Math.PI, g.HeadingDeg, heightMetres);
+            return ok ? $"placed {rightMetres:F1} m right, {forwardMetres:F1} m ahead (heading {g.HeadingDeg:F1})" : "PlaceOnSurface failed";
+        }
+
+        /// <summary>
+        /// Plan 217: under the active vessel, the contact ground (what it rests on) against the drawn terrain (what the
+        /// player sees), their difference, how strongly the levelled site governs the spot, and the vessel's height above
+        /// the contact ground. Contact and drawn differ by the site's render drop inside the space centre.
+        /// </summary>
+        public static string DescribeGroundGap()
+        {
+            if (!TryGround(out var session, out var g))
+                return "no session / no primary physics";
+            if (!session.TryPrimaryPhys(out _, out var body) || session.ElevationSampler == null)
+                return "no body or no elevation data";
+            var sampler = session.ElevationSampler;
+            var (lat, lon, _) = Sim.Frames.BodyFixedFrame.ToElevationSpherical(g.ComBodyFixed);
+            var hasContact = sampler.TryGetElevationMetres(body.Id, lat, lon, out var contact);
+            var hasDrawn = sampler.TryGetRenderElevationMetres(body.Id, lat, lon, out var drawn);
+            var influence = sampler.SiteInfluence(body.Id, lat, lon);
+            var sb = new StringBuilder();
+            sb.Append($"lat={lat * 180 / System.Math.PI:F6} lon={lon * 180 / System.Math.PI:F6} ");
+            sb.Append(hasContact ? $"contact={contact:F3} m " : "contact=? ");
+            sb.Append(hasDrawn ? $"drawn={drawn:F3} m " : "drawn=? ");
+            if (hasContact && hasDrawn) sb.Append($"gap={contact - drawn:F3} m ");
+            sb.Append($"siteInfluence={influence:F3} comAboveContact={g.HeightAboveContact:F3} m tilt={g.TiltDeg:F1}");
+            foreach (var f in sampler.SiteFlattens)
+                sb.Append($" [site drop {f.RenderDropMetres:F2} m, inner {f.InnerRadiusMetres:F0} m]");
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Place the active vessel at a spot (plan 068): its ground "up" along the local ground
         /// normal, its forward at <paramref name="headingDeg"/> from north, at rest relative to the
         /// ground, with its lowest wheel or foot (at full extension) <paramref name="heightMetres"/>

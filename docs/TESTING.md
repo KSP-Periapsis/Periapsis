@@ -30,6 +30,7 @@ you need something it does not report, and consider adding it to the harness ins
 |---|---|
 | `PeriapsisHarness.ListCraft()` | Craft `Launch` can find by bare name, newest first |
 | `PeriapsisHarness.Launch(craft, site)` | `site` is `"pad"` or `"runway"`; drives the **real** launch path |
+| `PeriapsisHarness.PlaceOffset(rightMetres, forwardMetres = 0, heightMetres = 0.3)` / `DescribeGroundGap()` | `PlaceOffset` moves the active vessel sideways/ahead along its own ground axes keeping heading (e.g. 60 m right puts a runway rover on the grass); `DescribeGroundGap` prints contact ground vs drawn terrain elevation, their gap, site influence and the vessel's height above contact (plan 217) |
 | `PeriapsisHarness.IsFlightReady()` | True once a session exists with a vessel |
 | `PeriapsisHarness.Describe()` | Where the craft is and what is holding it up, as text |
 | `PeriapsisHarness.ListFacilities()` | Facilities built under the site, with collider counts |

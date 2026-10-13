@@ -42,6 +42,15 @@ public class SpaceCentreSiteFlattenTests
     }
 
     [Fact]
+    public void SiteTerrainRenderDropIsAboveQuantisationButNotVisiblyFloating()
+    {
+        // Plan 217: above the ~6 cm float32 quantisation so the apron is not z-fought, and small
+        // enough that a craft on the site's grass is not visibly floating (1 m was).
+        Assert.True(DemoFreePlaySession.SiteTerrainRenderDropMetres > 0.06);
+        Assert.True(DemoFreePlaySession.SiteTerrainRenderDropMetres <= 0.25);
+    }
+
+    [Fact]
     public void TheFlattenIsCentredInTheElevationFrameNotTheGeodeticOne()
     {
         // The regression guard. The two conventions differ by lon -> 90° - lon, so the geodetic

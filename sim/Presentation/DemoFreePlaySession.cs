@@ -121,17 +121,25 @@ public sealed partial class DemoFreePlaySession
     /// Replaces what was <c>SiteApronClearanceMetres</c>, which solved the same drawing problem by
     /// raising the site instead. Same separation between the two surfaces, opposite sign, and this
     /// way round the plane craft rest on is the plane the player sees them parked on. A rover on
-    /// the runway now sits on the strip rather than a metre inside it, and the strip no longer
+    /// the runway now sits on the strip rather than inside it, and the strip no longer
     /// floats.
     /// </para>
     /// <para>
-    /// One metre because the problem is float32 quantisation, not modelling error: the terrain
-    /// mesh is built around a 600 km radius, where a float32 holds about 6 cm, and it is then
-    /// display-scaled. Centimetres would be inside the noise; a metre is clear of it and still
-    /// buried by the aprons' own 5 m skirts.
+    /// A small fraction of a metre because the problem is float32 quantisation, not modelling
+    /// error: the terrain mesh is built around a 600 km radius, where a float32 holds about 6 cm,
+    /// and it is then display-scaled. A few centimetres would be inside the noise; the drop has to clear
+    /// it and stay buried by the aprons' own 5 m skirts.
+    /// </para>
+    /// <para>
+    /// CORRECTION (plan 217): the first value, 1 m, was about 16x the ~6 cm quantisation it was
+    /// sized against. On open grass inside the site the whole metre showed as the craft floating
+    /// above the drawn ground (measured: contact 67.496 m vs drawn 66.496 m beside the runway).
+    /// 0.15 m (2.5x the quantisation) left the runway and facility aprons clean in renders from
+    /// the flight camera and from 400 m up with a 5 m near plane, and the grass gap became
+    /// 0.150 m.
     /// </para>
     /// </summary>
-    public const double SiteTerrainRenderDropMetres = 1.0;
+    public const double SiteTerrainRenderDropMetres = 0.15;
 
     /// <summary>Radius (m) within which the space centre's ground is fully levelled.</summary>
     public const double SiteFlattenInnerRadiusMetres = 2500.0;
