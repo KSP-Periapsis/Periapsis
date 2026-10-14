@@ -27,13 +27,6 @@ with sub-millimetre camera jitter change 5 of 230,400 pixels whichever renderer 
 z-fighting at that view. Likely temporal (frame to frame, e.g. camera layering) or view-specific: ask the owner for the
 camera position and whether it is the building or the ground around it.
 
-### Space centre: open-ground asphalt looks low resolution — [reported, owner 2026-10-13]
-
-The space-centre ground's asphalt looks very low resolution next to the sharper paving around buildings. Building and
-apron materials now honour their texture tiling (plan 222); the open ground is the splat family, drawn by the project's
-own `Periapsis/GroundSplat`, which tiles through its own `_Tiling` / `_NearGrassTiling` / `_FarGrassTiling`. Compare
-those values with the original splat material's scalars for the same surfaces before changing them.
-
 ### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low

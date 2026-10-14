@@ -17,6 +17,12 @@
 //
 // Receives the main directional light's shadow (plan 113) and has a shadow-caster pass.
 //
+// Plan 224: the tarmac and both grass textures tile per metre in the site's horizontal plane
+// (global matrix _PeriapsisSiteWorldToLocal, published by SpaceCenterController), not per mesh UV0:
+// UV0 density differs ~40x between ground meshes (runway 0.5 texels/m, pad ground 19). Confidence [P]: a
+// consistency argument over measured densities, not an observation of the reference's shader.
+// The blend mask stays on UV1.
+//
 // Plan 124: a ForwardAdd pass adds the diffuse term of each extra light (a vehicle's spot and point
 // lights) with the same albedo as the base pass. The original "no second light" reasoning held until parts
 // carried lights of their own.
@@ -36,8 +42,9 @@ Shader "Periapsis/GroundSplat"
         _Cutoff ("Tarmac/Grass Cutoff", Float) = 0.5
         // Distance at which near grass has fully ramped into far grass, in world units.
         _FarGrassBlendDistance ("Far Grass Blend Distance", Float) = 125
-        // Per-layer UV tiling (the material's own _Tiling/_NearGrassTiling/_FarGrassTiling
-        // scalars bind here; the texenv scale is deliberately not threaded through, per 036f).
+        // Per-layer tiling in repeats per metre of the site plane (plan 224; the material's own
+        // _Tiling/_NearGrassTiling/_FarGrassTiling scalars bind here; the texenv scale is deliberately
+        // not threaded through, per 036f).
         _Tiling ("Tarmac Tiling", Float) = 1
         _NearGrassTiling ("Near Grass Tiling", Float) = 1
         _FarGrassTiling ("Far Grass Tiling", Float) = 1
@@ -79,6 +86,8 @@ Shader "Periapsis/GroundSplat"
                 // Named `pos` because the AutoLight shadow macros read it.
                 float4 pos : SV_POSITION;
                 SHADOW_COORDS(4)
+                // Plan 224: position in the site's horizontal metre plane.
+                float2 sitePos : TEXCOORD5;
             };
 
             sampler2D _BlendMaskTexture;
@@ -94,6 +103,7 @@ Shader "Periapsis/GroundSplat"
             fixed4 _Color;
             fixed4 _GrassColor;
             fixed4 _TarmacColor;
+            float4x4 _PeriapsisSiteWorldToLocal;
 
             v2f vert(appdata v)
             {
@@ -101,6 +111,7 @@ Shader "Periapsis/GroundSplat"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.sitePos = mul(_PeriapsisSiteWorldToLocal, float4(o.worldPos, 1.0)).xz;
                 o.uv = v.uv;
                 o.uv1 = v.uv1;
                 TRANSFER_SHADOW(o)
@@ -125,9 +136,10 @@ Shader "Periapsis/GroundSplat"
                 const half kSoftEdge = 0.05;
                 half split = smoothstep(_Cutoff - kSoftEdge, _Cutoff + kSoftEdge, maskValue);
 
-                half4 tarmac = tex2D(_TarmacTexture, i.uv * _Tiling);
-                half4 nearGrass = tex2D(_NearGrassTexture, i.uv * _NearGrassTiling);
-                half4 farGrass = tex2D(_FarGrassTexture, i.uv * _FarGrassTiling);
+                // Plan 224: the three detail textures tile per metre in the site plane, not per mesh UV0.
+                half4 tarmac = tex2D(_TarmacTexture, i.sitePos * _Tiling);
+                half4 nearGrass = tex2D(_NearGrassTexture, i.sitePos * _NearGrassTiling);
+                half4 farGrass = tex2D(_FarGrassTexture, i.sitePos * _FarGrassTiling);
 
                 // Near grass fades into far grass with view distance (an invented behaviour
                 // from _FarGrassBlendDistance, per 036f — the 2048 near detail reads as itself
@@ -182,6 +194,7 @@ Shader "Periapsis/GroundSplat"
                 // Named `pos` because the AutoLight macros read it.
                 float4 pos : SV_POSITION;
                 SHADOW_COORDS(4)
+                float2 sitePos : TEXCOORD5;
             };
 
             sampler2D _BlendMaskTexture;
@@ -197,6 +210,7 @@ Shader "Periapsis/GroundSplat"
             fixed4 _Color;
             fixed4 _GrassColor;
             fixed4 _TarmacColor;
+            float4x4 _PeriapsisSiteWorldToLocal;
 
             v2fAdd vertAdd(appdataAdd v)
             {
@@ -204,6 +218,7 @@ Shader "Periapsis/GroundSplat"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                o.sitePos = mul(_PeriapsisSiteWorldToLocal, float4(o.worldPos, 1.0)).xz;
                 o.uv = v.uv;
                 o.uv1 = v.uv1;
                 TRANSFER_SHADOW(o)
@@ -223,9 +238,9 @@ Shader "Periapsis/GroundSplat"
                 const half kSoftEdge = 0.05;
                 half split = smoothstep(_Cutoff - kSoftEdge, _Cutoff + kSoftEdge, maskValue);
 
-                half4 tarmac = tex2D(_TarmacTexture, i.uv * _Tiling);
-                half4 nearGrass = tex2D(_NearGrassTexture, i.uv * _NearGrassTiling);
-                half4 farGrass = tex2D(_FarGrassTexture, i.uv * _FarGrassTiling);
+                half4 tarmac = tex2D(_TarmacTexture, i.sitePos * _Tiling);
+                half4 nearGrass = tex2D(_NearGrassTexture, i.sitePos * _NearGrassTiling);
+                half4 farGrass = tex2D(_FarGrassTexture, i.sitePos * _FarGrassTiling);
                 half farWeight = saturate(
                     distance(_WorldSpaceCameraPos, i.worldPos) / max(_FarGrassBlendDistance, 1e-3));
                 half4 grass = lerp(nearGrass, farGrass, farWeight);

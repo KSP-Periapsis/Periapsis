@@ -921,6 +921,24 @@ namespace Periapsis.UnityIntegration
         // LOD culling and per-frame scale fit
         // -----------------------------------------------------------------------
 
+        // Plan 224: the ground shader maps its detail textures in the site's own metre frame. Published per camera
+        // just before it culls, so the matrix matches the transforms that camera renders.
+        private static readonly int SiteWorldToLocalId = Shader.PropertyToID("_PeriapsisSiteWorldToLocal");
+
+        private void OnEnable() => Camera.onPreCull += PublishSiteFrame;
+
+        private void OnDisable()
+        {
+            Camera.onPreCull -= PublishSiteFrame;
+            Shader.SetGlobalMatrix(SiteWorldToLocalId, Matrix4x4.identity);
+        }
+
+        private void PublishSiteFrame(Camera cam)
+        {
+            Shader.SetGlobalMatrix(SiteWorldToLocalId,
+                _siteRoot != null ? _siteRoot.worldToLocalMatrix : Matrix4x4.identity);
+        }
+
         private void LateUpdate()
         {
             if (_siteRoot == null) return;
@@ -1050,6 +1068,7 @@ namespace Periapsis.UnityIntegration
                 UnityEngine.Object.Destroy(_siteRoot.gameObject);
                 _siteRoot = null;
             }
+            Shader.SetGlobalMatrix(SiteWorldToLocalId, Matrix4x4.identity);
 
             Debug.Log("[Periapsis] SC: Space Center site destroyed.");
         }

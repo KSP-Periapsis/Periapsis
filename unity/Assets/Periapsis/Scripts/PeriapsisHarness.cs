@@ -1617,6 +1617,117 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 224: texels per metre of the ground's asphalt, per renderer. Two groups: renderers on
+        /// <c>Periapsis/GroundSplat</c> (tarmac texture) and renderers whose main texture is named like asphalt or
+        /// concrete. Per submesh: sqrt(UV0 area / world area in metres) x tiling x texture width. A splat line also
+        /// gives the planar figure (<c>_Tiling</c> x width), which is what the shader samples at once plan 224 is in.
+        /// World units are not metres, so world area is divided by <see cref="WorldScale.Factor"/> squared.
+        /// </summary>
+        public static string GroundTexelDensityReport()
+        {
+            var sb = new StringBuilder();
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var f2 = Mathf.Max(WorldScale.Factor, 1e-12f);
+            f2 *= f2;
+            var splat = new List<float>();
+            var splatPlanar = new List<float>();
+            var paving = new List<float>();
+            var skipped = 0;
+
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                var mf = r.GetComponent<MeshFilter>();
+                var mesh = mf != null ? mf.sharedMesh : null;
+                if (mesh == null) continue;
+                var mats = r.sharedMaterials;
+                var uvs = new List<Vector2>();
+                var verts = new List<Vector3>();
+                var readable = mesh.isReadable;
+                if (readable)
+                {
+                    mesh.GetUVs(0, uvs);
+                    mesh.GetVertices(verts);
+                }
+
+                for (var s = 0; s < mesh.subMeshCount && s < mats.Length; s++)
+                {
+                    var mat = mats[s];
+                    if (mat == null) continue;
+                    var isSplat = mat.shader != null && mat.shader.name == "Periapsis/GroundSplat";
+                    Texture tex;
+                    float tiling;
+                    if (isSplat)
+                    {
+                        tex = mat.HasProperty("_TarmacTexture") ? mat.GetTexture("_TarmacTexture") : null;
+                        tiling = mat.HasProperty("_Tiling") ? mat.GetFloat("_Tiling") : 1f;
+                    }
+                    else
+                    {
+                        tex = mat.HasProperty("_MainTex") ? mat.mainTexture : null;
+                        tiling = mat.HasProperty("_MainTex") ? mat.mainTextureScale.x : 1f;
+                        var n = tex != null ? tex.name.ToLowerInvariant() : "";
+                        if (!(n.Contains("asphalt") || n.Contains("concrete"))) continue;
+                    }
+                    if (tex == null) continue;
+                    if (!readable || uvs.Count != verts.Count)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    var tris = mesh.GetTriangles(s);
+                    double uvArea = 0, worldArea = 0;
+                    for (var t = 0; t + 2 < tris.Length; t += 3)
+                    {
+                        int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                        var uv = (uvs[b] - uvs[a]);
+                        var uw = (uvs[c] - uvs[a]);
+                        uvArea += 0.5 * System.Math.Abs(uv.x * uw.y - uv.y * uw.x);
+                        var pa = r.transform.TransformPoint(verts[a]);
+                        var pb = r.transform.TransformPoint(verts[b]);
+                        var pc = r.transform.TransformPoint(verts[c]);
+                        worldArea += 0.5 * Vector3.Cross(pb - pa, pc - pa).magnitude;
+                    }
+                    worldArea /= f2;
+                    if (worldArea < 1e-9) continue;
+
+                    var uv0 = (float)(System.Math.Sqrt(uvArea / worldArea) * tiling * tex.width);
+                    sb.Append(r.name).Append(" [").Append(s).Append("] ")
+                      .Append(isSplat ? "splat" : "paving").Append(' ').Append(tex.name)
+                      .Append(": UV0 ").Append(uv0.ToString("F1", inv)).Append(" texels/m");
+                    if (isSplat)
+                    {
+                        var planar = tiling * tex.width;
+                        sb.Append(", planar ").Append(planar.ToString("F1", inv)).Append(" texels/m");
+                        splat.Add(uv0);
+                        splatPlanar.Add(planar);
+                    }
+                    else paving.Add(uv0);
+                    sb.AppendLine();
+                }
+            }
+
+            AppendDensitySummary(sb, "splat UV0", splat);
+            AppendDensitySummary(sb, "splat planar", splatPlanar);
+            AppendDensitySummary(sb, "paving", paving);
+            sb.AppendLine($"skipped (unreadable mesh or missing UV0): {skipped}");
+            return sb.ToString();
+        }
+
+        private static void AppendDensitySummary(StringBuilder sb, string label, List<float> values)
+        {
+            if (values.Count == 0)
+            {
+                sb.AppendLine($"{label}: none");
+                return;
+            }
+            values.Sort();
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            sb.AppendLine($"{label}: n={values.Count} min {values[0].ToString("F1", inv)} median "
+                + $"{values[values.Count / 2].ToString("F1", inv)} max {values[values.Count - 1].ToString("F1", inv)} texels/m");
+        }
+
+        /// <summary>
         /// Plan 183: the last space-centre site build (warm = built from a prewarmed template, cold =
         /// extracted on demand), its wall-clock ms and frame count, and how many templates the store
         /// holds now.
@@ -8986,6 +9097,59 @@ namespace Periapsis.UnityIntegration
             var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
             if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
             var path = System.IO.Path.Combine(dirPath, "part-" + tag + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return path;
+        }
+
+        /// <summary>
+        /// Plan 224: render the whole scene from a camera <paramref name="heightMetres"/> above the ground beside
+        /// vessel <paramref name="vesselIndex"/>, offset <paramref name="rightMetres"/>/<paramref name="forwardMetres"/>
+        /// in the space-centre site frame (X right, Z forward), looking along site heading
+        /// <paramref name="yawDeg"/> and <paramref name="pitchDeg"/> below the horizon. For close-ups of the ground
+        /// (texture grain, seams). Writes Temp/captures/ground-{tag}.png and returns the path.
+        /// </summary>
+        public static string CaptureGround(string tag, float heightMetres = 3f, float pitchDeg = 30f, float yawDeg = 0f,
+            float rightMetres = 0f, float forwardMetres = 0f, int vesselIndex = 0)
+        {
+            var siteGo = GameObject.Find("KSC_Site");
+            var rootGo = GameObject.Find("Vessel_" + vesselIndex);
+            if (siteGo == null || rootGo == null) return "no KSC_Site or vessel root";
+            var site = siteGo.transform;
+            var metre = Mathf.Max(site.lossyScale.x, 1e-12f);
+            var local = site.InverseTransformPoint(rootGo.transform.position);
+            local.x += rightMetres;
+            local.z += forwardMetres;
+            local.y += heightMetres;
+
+            var go = new GameObject("HarnessGroundCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            var main = Camera.main;
+            if (main != null) cam.CopyFrom(main);
+            cam.fieldOfView = 50f;
+            cam.transform.position = site.TransformPoint(local);
+            cam.transform.rotation = site.rotation * Quaternion.Euler(pitchDeg, yawDeg, 0f);
+            cam.nearClipPlane = 0.1f * metre;
+            cam.farClipPlane = 5000f * metre;
+
+            const int w = 1024, h = 768;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, "ground-" + tag + ".png");
             System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
             Object.Destroy(tex);
             rt.Release();
