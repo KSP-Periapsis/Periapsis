@@ -238,6 +238,7 @@ namespace Periapsis.UnityIntegration
                     startLifetime = Random.Range(8f, 14f),
                     startColor = new Color(0.9f, 0.89f, 0.87f, 0.8f),
                     rotation = Random.Range(0f, 360f),
+                    buoyancy = 1.5f,
                 };
                 _system.Emit(p);
             }
@@ -263,6 +264,7 @@ namespace Periapsis.UnityIntegration
                             startLifetime = Random.Range(6f, 12f),
                             startColor = new Color(0.18f, 0.17f, 0.16f, 0.9f),
                             rotation = Random.Range(0f, 360f),
+                            buoyancy = 4f,
                         });
                 }
             }
@@ -280,6 +282,7 @@ namespace Periapsis.UnityIntegration
                     startLifetime = Random.Range(10f, 16f),
                     startColor = new Color(0.22f, 0.21f, 0.2f, 0.75f * left),
                     rotation = Random.Range(0f, 360f),
+                    buoyancy = 6f,
                 });
         }
 
@@ -309,6 +312,8 @@ namespace Periapsis.UnityIntegration
             public float startLifetime;
             public Color startColor;
             public float rotation;
+            /// <summary>Upward acceleration, m/s^2, away from the body centre (the smoke space's origin): hot smoke rises.</summary>
+            public float buoyancy;
             public float age;
         }
 
@@ -368,6 +373,7 @@ namespace Periapsis.UnityIntegration
                 var p = _particles[i];
                 p.age += dt;
                 p.velocity *= damp;
+                if (p.buoyancy > 0f) p.velocity += p.position.normalized * (p.buoyancy * dt);
                 p.position += p.velocity * dt;
                 _particles[i] = p;
                 i++;

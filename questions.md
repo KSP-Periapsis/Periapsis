@@ -21,3 +21,9 @@ largest stock liquid engine) and `0|1|Clean|Fairing` (5). Today `DragCubeLabelCh
 3. `0|50|100` on 7 robotic hinges: are the labels the hinge angle in percent of its range, and is the cube between
    them interpolated? (Periapsis does not actuate robotics yet, so this only matters once it does.)
 4. `TypeA`..`TypeI` on the comet and asteroid parts: what picks the type for a given object?
+
+## Old-format part shaders (blocks `backlog/old-format-original-shaders`)
+
+5. `02` §7.2 maps old-format `.mu` shader indices 1–8, 11 and 15 to named shaders only at `[P]`, and 9, 10, 12, 13 have
+   no candidate. A shipped-game render of one part per index (or a model carrying the same surface in both formats)
+   would settle the mapping; the binding code (`MaterialBuilder.TryBuildOriginal`) is ready once it is settled.

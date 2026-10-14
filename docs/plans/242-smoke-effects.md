@@ -39,7 +39,7 @@ the pad, and crashes smoke.
 | First pass sizes | Puffs 2 m across next to a 40 m rocket: invisible. Enlarged to 12–16 nozzle radii, growing 2.5× |
 | Compiles without the particle module | Yes (first draft used `ParticleSystem` and failed: the module is not enabled) |
 | Launch cloud at the pad | Seen (follow-up capture after the merge): a column from the pad and haze spreading across the pad surface, 821 puffs about a second after ignition (`IgniteAndHold`, then `CapturePlumes(tag, 1, 1, 0, 2.5)` from the clear side) |
-| Crash smoke | Seen (follow-up): a light plane dropped from 300 m onto the runway (impact 174 m/s, 36 of 40 parts lost) leaves a dark cloud over the wreck, about 800 puffs; the column stays low (drag) |
+| Crash smoke | Seen (follow-up): a light plane dropped from 300 m onto the runway (impact 174 m/s, 36 of 40 parts lost) leaves a dark cloud over the wreck, about 800 puffs. Follow-up (plan 249): puffs gained a buoyancy term (crash 4-6 m/s², launch cloud 1.5), and the crash smoke now rises as a dark column of several tens of metres |
 | Tests | Data 815/815, Sim 2,389/2,389 (no sim change in this plan) |
 
 Not followed: time warp (puffs run on Unity time). Logged with the unverified items in `known-bugs.md`.
