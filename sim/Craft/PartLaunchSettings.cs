@@ -39,6 +39,9 @@ public readonly record struct PartLaunchSettings
     /// <summary>The variant a variant part is built in (plan 209): the craft's <c>selectedVariant</c>. Null is the part's default.</summary>
     public string? SelectedVariant { get; init; }
 
+    /// <summary>Which way a steerable wheel turns (plan 227): the craft's <c>steeringMode</c>. Auto is the default.</summary>
+    public WheelSteerMode SteerMode { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
                            && (ResourceFills is null || ResourceFills.Count == 0)
@@ -46,7 +49,8 @@ public readonly record struct PartLaunchSettings
                            && !ConverterOn
                            && !HibernationOn
                            && !HibernateOnWarp
-                           && SelectedVariant is null;
+                           && SelectedVariant is null
+                           && SteerMode == WheelSteerMode.Auto;
 
     /// <summary>Deploy choice for launch settings.</summary>
     public enum DeployChoice
@@ -85,10 +89,13 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the part variant changed (plan 209; null = the part's default).</summary>
     public PartLaunchSettings WithSelectedVariant(string? variant) => this with { SelectedVariant = variant };
 
+    /// <summary>Return settings with the wheel steering mode changed (plan 227).</summary>
+    public PartLaunchSettings WithSteerMode(WheelSteerMode mode) => this with { SteerMode = mode };
+
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
-        if (Deploy != other.Deploy || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
+        if (Deploy != other.Deploy || SteerMode != other.SteerMode || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
             || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal))
             return false;
@@ -107,7 +114,7 @@ public readonly record struct PartLaunchSettings
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
+        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant, SteerMode);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

@@ -326,6 +326,30 @@ public static class CraftDeployStates
     }
 
     /// <summary>
+    /// Read each wheel's saved steering mode (plan 227): the <c>steeringMode</c> of its <c>ModuleWheelSteering</c>
+    /// node, as the mode name. Sparse: Auto, absent and unreadable values are omitted. Keyed by part instance id.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ReadWheelSteerModes(CraftDocument craft)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var part in craft.Parts)
+        {
+            foreach (var node in part.ChildNodes)
+            {
+                if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                    continue;
+                var names = node.GetValues("name");
+                if (names.Count == 0 || !string.Equals(names[0].Trim(), WheelSteering.ModuleName, StringComparison.Ordinal))
+                    continue;
+                var values = node.GetValues(WheelSteering.SteeringModeKey);
+                if (values.Count > 0 && WheelSteering.Parse(values[0]) is { } mode && mode != WheelSteerMode.Auto)
+                    result[part.PartValue] = mode.ToString();
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Read the saved <c>MultiModeEngine</c> state of each part (plan 092): <paramref name="modes"/> holds only the
     /// parts with <c>runningPrimary = False</c> (value true = running the secondary mode, sparse like thrust limits),
     /// <paramref name="autoSwitch"/> every explicit <c>autoSwitch</c> value. Keys are <c>[C]</c> (19 of 19 saved

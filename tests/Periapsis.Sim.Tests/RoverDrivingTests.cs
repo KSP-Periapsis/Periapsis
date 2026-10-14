@@ -339,6 +339,9 @@ public class RoverDrivingTests
     public void CaptureFrame_CarriesPerPartWheelState_NotVesselWide()
     {
         var session = CreateRoverSession();
+        // Plan 227: Auto leaves a wheel behind the CoM straight without autoSteeringAdjust; this test is about the wiring.
+        foreach (var id in session.SteerableWheelIds(DemoFreePlaySession.PrimaryVesselIndex))
+            session.SetWheelSteerMode(DemoFreePlaySession.PrimaryVesselIndex, id, Periapsis.Sim.Craft.WheelSteerMode.Normal);
         session.SetControls(session.CurrentControls with { PitchRate = 0.6, YawRate = 0.5, RollRate = 0.0 });
 
         for (var i = 0; i < 60; i++)

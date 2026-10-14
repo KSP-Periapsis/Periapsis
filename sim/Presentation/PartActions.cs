@@ -252,6 +252,14 @@ public sealed partial class DemoFreePlaySession
                 ActionDeployLeg, ActionRetractLeg, canRetract: true,
                 retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? "carrying load" : null);
 
+        // Wheel steering direction (plan 227): a cycle button on a wheel that can steer; Auto shows what it resolves to.
+        if (IsSteerableWheel(vesselIndex, partInstanceId))
+            actions.Add(new PartAction(
+                ActionCycleWheelSteering,
+                WheelSteeringLabel(vesselIndex, partInstanceId),
+                isControlled,
+                isControlled ? null : "not controlled"));
+
         // Generic open/close animation (plan 193): one neutral toggle. A one-shot part (the inflatable heat shield)
         // can be started once and never reversed.
         if (IsAnimateGenericToggleName(partName))
@@ -405,6 +413,10 @@ public sealed partial class DemoFreePlaySession
             return ToggleEngineMode(vesselIndex, partInstanceId);
         if (string.Equals(actionId, ActionToggleEngineAutoSwitch, StringComparison.Ordinal))
             return ToggleEngineAutoSwitch(vesselIndex, partInstanceId);
+
+        // Wheel steering direction (plan 227)
+        if (string.Equals(actionId, ActionCycleWheelSteering, StringComparison.Ordinal))
+            return CycleWheelSteerMode(vesselIndex, partInstanceId);
 
         // Light on/off (plan 121)
         if (string.Equals(actionId, ActionToggleLight, StringComparison.Ordinal))

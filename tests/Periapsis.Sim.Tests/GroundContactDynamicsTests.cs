@@ -275,6 +275,50 @@ public class GroundContactDynamicsTests
         Assert.True(rig.TiltFromPlaneNormalDeg < 30);
     }
 
+    /// <summary>
+    /// Plan 227: a positive steer command turns the craft to the right on screen, whatever the craft's own frame. The sim
+    /// frame is mirrored on screen (docs/23 1.2), so right is a positive rotation about the ground normal, the same sense
+    /// as a positive yaw command. Heading here is the nose's angle about world +Y (up) from world +Z: right is positive.
+    /// </summary>
+    [Fact]
+    public void Drive_PositiveSteer_TurnsRight_InTheRoverFrame()
+    {
+        var rig = Place(Rover(kind: WheelKind.Motorized, maxSpeed: 5.0, steer: 0.4), RoverMass, RoverInertia, Quat.Identity, 0.75);
+        rig.Run(2.0, DriveCommand.None);
+        rig.Run(6.0, new DriveCommand(1, 1, false));
+        var nose = rig.State.Attitude.Rotate(Vec3.UnitZ);
+        var heading = System.Math.Atan2(nose.X, nose.Z) * 180 / System.Math.PI;
+        _output.WriteLine($"rover frame: heading change {heading:F1} deg");
+        Assert.True(heading > 20, $"heading {heading:F1}");
+    }
+
+    [Fact]
+    public void Drive_PositiveSteer_TurnsRight_InTheSphFrame()
+    {
+        // SPH layout: up is body +Z, the nose is body -Y, wheel axes point along body -Z.
+        var q = Quat.FromAxisAngle(Vec3.UnitX, -System.Math.PI / 2);
+        ContactElement W(string id, double x, double y, double steer) =>
+            new(id, WheelKind.Motorized, new Vec3(x, y, -0.2), new Vec3(0, 0, -1), new Vec3(0, -1, 0), 0.2, 0.35, 50_000, 7_000,
+                true, 20_000, steer, 5.0, ContactElement.WheelFrictionCoefficient, 1e5);
+        var elements = new[] { W("FL", -0.8, -1.5, 0.4), W("FR", 0.8, -1.5, 0.4), W("RL", -0.8, 1.5, 0), W("RR", 0.8, 1.5, 0) };
+        var rig = new Rig
+        {
+            Elements = elements,
+            Mass = RoverMass,
+            Inertia = RoverInertia,
+            Probe = new PlaneGroundProbe(Vec3.Zero, Vec3.UnitY),
+            PlaneNormal = Vec3.UnitY,
+            State = new GroundContactState(Vec3.UnitY * 0.75, Vec3.Zero, q, Vec3.Zero),
+            States = new ContactElementState[elements.Length],
+        };
+        rig.Run(2.0, DriveCommand.None);
+        rig.Run(6.0, new DriveCommand(1, 1, false));
+        var nose = rig.State.Attitude.Rotate(new Vec3(0, -1, 0));
+        var heading = System.Math.Atan2(nose.X, nose.Z) * 180 / System.Math.PI;
+        _output.WriteLine($"SPH frame: heading change {heading:F1} deg");
+        Assert.True(heading > 20, $"heading {heading:F1}");
+    }
+
     [Fact]
     public void Drive_FourWheelSteerWithRearReversed_TurnsInsteadOfCrabbing()
     {

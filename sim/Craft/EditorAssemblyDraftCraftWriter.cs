@@ -460,6 +460,19 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Wheel steering direction (plan 227): only a steerable wheel, and only when not Auto ---
+            if (settings is { SteerMode: not WheelSteerMode.Auto } steerSettings
+                && WheelPartData.TryParseWheel(def, out var steerWheel) && WheelSteering.IsSteerable(steerWheel))
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", WheelSteering.ModuleName),
+                    new ConfigPair(WheelSteering.SteeringModeKey, steerSettings.SteerMode.ToString()),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Instance RESOURCE nodes ---
             if (settings?.ResourceFills is not null)
             {

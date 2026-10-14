@@ -363,6 +363,11 @@ with no controller. Probe: 7 of 7 real-terrain footprints, worst radius error 0.
 5. **`autoSteeringAdjust`**: all four Prospector wheels steer; steering them the same way crabbed sideways
    (heading change 0.0°). Wheels behind the CoM now steer opposite ([H]). `steeringCurve` gives gear their
    steering angle.
+   *Superseded by plan 227 (owner design choice 2026-10-14, [H]):* `autoSteeringAdjust` still decides the rear under **Auto**:
+   a wheel ahead of the wheelbase midpoint (the midpoint of the feet of every non-leg wheel along the nose; stable as fuel
+   burns) steers with the command, one behind it opposite when the part has `autoSteeringAdjust`, else not at all (plane
+   main gear); a wheel can instead be set to **Normal** (+1), **Inverted** (-1) or **Off** (0) from its window, saved with
+   the craft (`steeringMode` on `ModuleWheelSteering`, a key this project chose) and with flight saves (`PERIAPSIS_WHEEL_STEER`).
 6. **Rolling resistance** faded out below 0.05 m/s, so a coasting rover crept down a 0.17° runway at 7 mm/s.
    It is now static friction capped at Crr × load.
 7. **Probe quantisation**: bisection to 1 mm made a 0.58 mm compression step, a 440 N load jitter; the probe

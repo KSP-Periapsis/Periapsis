@@ -843,6 +843,17 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Wheel steering direction (plan 227): ModuleWheelSteering steeringMode, absent is Auto
+                if (string.Equals(moduleName, WheelSteering.ModuleName, StringComparison.Ordinal))
+                {
+                    var chosenMode = node.GetValues(WheelSteering.SteeringModeKey);
+                    if (chosenMode.Count > 0 && WheelSteering.Parse(chosenMode[0]) is { } steerMode && steerMode != WheelSteerMode.Auto)
+                    {
+                        settings = settings with { SteerMode = steerMode };
+                        hasAny = true;
+                    }
+                }
+
                 // Part variant (plan 209): ModulePartVariants selectedVariant
                 if (string.Equals(moduleName, PartVariantsData.ModuleName, StringComparison.Ordinal))
                 {

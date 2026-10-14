@@ -1963,6 +1963,144 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
+        // ── Plan 227: per-wheel steering direction ───────────────────────────────────────────
+
+        /// <summary>
+        /// Plan 227: every steerable wheel of vessel <paramref name="vesselIndex"/>: part, mode, the sign the contact solver
+        /// applies to the steering command, and the foot position along the nose axis relative to the CoM (negative is
+        /// behind it; Auto inverts those).
+        /// </summary>
+        public static string DescribeWheelSteering(int vesselIndex = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var ids = session.SteerableWheelIds(vesselIndex);
+            var parts = vesselIndex >= 0 && vesselIndex < session.World.Vessels.Count ? session.World.Vessels[vesselIndex].AssemblyParts : null;
+            var sb = new StringBuilder();
+            sb.AppendLine($"{ids.Count} steerable wheels on vessel {vesselIndex}");
+            foreach (var id in ids)
+            {
+                var name = parts?.FirstOrDefault(p => p.PartInstanceId == id).PartName;
+                var mode = session.WheelSteerModeOf(vesselIndex, id);
+                sb.AppendLine($"  {id,-12} {name,-24} mode {mode,-8} sign {session.ResolvedWheelSteerSign(vesselIndex, id):+0;-0} " +
+                              $"foot along nose {session.WheelFootAlongNose(vesselIndex, id):F2} m   [{session.WheelSteeringLabel(vesselIndex, id)}]");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 227: set the steering mode (<c>Auto</c>, <c>Normal</c>, <c>Inverted</c>) of every steerable wheel on the
+        /// controlled vessel whose part instance id equals, or whose part name contains, <paramref name="partNameOrId"/>.
+        /// </summary>
+        public static string SetWheelSteering(string partNameOrId, string mode)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null)
+                return "no session";
+            var parsed = Sim.Craft.WheelSteering.Parse(mode);
+            if (parsed == null)
+                return $"unknown mode '{mode}' (Auto, Normal, Inverted)";
+            const int vessel = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var parts = session.World.Vessels[vessel].AssemblyParts;
+            var count = 0;
+            foreach (var id in session.SteerableWheelIds(vessel))
+            {
+                var name = parts?.FirstOrDefault(p => p.PartInstanceId == id).PartName ?? "";
+                if (id != partNameOrId && name.IndexOf(partNameOrId, System.StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                var err = session.SetWheelSteerMode(vessel, id, parsed.Value);
+                if (err != null)
+                    return $"{id}: {err}";
+                count++;
+            }
+            return $"{count} wheel(s) set to {parsed.Value}";
+        }
+
+        /// <summary>
+        /// Plan 227: hold the engine <paramref name="throttle"/> and the yaw/steer command <paramref name="steer"/> with the
+        /// brakes released for <paramref name="seconds"/>, stepping the session synchronously, and report once a second:
+        /// ground speed, heading, heading change so far and the crab angle (the ground-velocity direction against the nose
+        /// heading, both in the ground plane; ~0 for a wheel set that rolls where it points). The end line gives the total
+        /// heading change, the mean |crab| while faster than 1 m/s and the turn radius (mean speed over mean yaw rate).
+        /// Each line also says what could be holding the craft: launch clamp, hull points on the ground, wheels loaded.
+        /// Controls are restored afterwards. (<see cref="Drive"/> puts its throttle on the pitch axis, which a plane with
+        /// no wheel motor does not read as thrust.)
+        /// </summary>
+        public static string TaxiTurnReport(double throttle, double steer, double seconds, double dt = 0.02)
+        {
+            if (!TryGround(out var session, out var start))
+                return "no session / no primary physics";
+
+            var before = session.CurrentControls;
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var perReport = System.Math.Max(1, (int)System.Math.Round(1.0 / dt));
+            var sb = new StringBuilder();
+            sb.AppendLine($"taxi turn: engine throttle {throttle:F2}, steer {steer:F2}, brakes off, {seconds:F1} s");
+            double turned = 0, crabSum = 0, crabAbsSum = 0, speedSum = 0;
+            var moving = 0;
+            var lastHeading = start.HeadingDeg;
+            var current = start;
+            for (var i = 1; i <= steps; i++)
+            {
+                var c = session.CurrentControls;
+                session.SetControls(new Sim.Physics.FlightControls(
+                    throttle, c.Attitude, 0.0, steer, c.RollRate,
+                    StageRequested: false,
+                    TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                    TranslateForward: c.TranslateForward, Brake: 0.0));
+                session.Step(dt);
+                if (!TryGround(out _, out current))
+                    break;
+                turned += WrapDeg(current.HeadingDeg - lastHeading);
+                lastHeading = current.HeadingDeg;
+
+                var crab = double.NaN;
+                if (session.TryPrimaryPhys(out var phys, out var body))
+                {
+                    var theta = body.RotationAngleAt(session.UniversalTime);
+                    var v = Sim.Frames.BodyFixedFrame.FromInertial(
+                        phys.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta);
+                    var vt = v - current.RadialUp * Sim.Math.Vec3.Dot(v, current.RadialUp);
+                    if (vt.Magnitude > 1.0)
+                    {
+                        crab = System.Math.Atan2(
+                            Sim.Math.Vec3.Dot(Sim.Math.Vec3.Cross(current.ForwardBodyFixed, vt), current.RadialUp),
+                            Sim.Math.Vec3.Dot(current.ForwardBodyFixed, vt)) * 180 / System.Math.PI;
+                        moving++;
+                        crabSum += crab;
+                        crabAbsSum += System.Math.Abs(crab);
+                        speedSum += current.GroundSpeed;
+                    }
+                }
+
+                if (i % perReport == 0 || i == steps)
+                    sb.AppendLine($"  t={i * dt,5:F1}s speed {current.GroundSpeed,6:F2} m/s heading {current.HeadingDeg,7:F1} " +
+                                  $"change {turned,7:F2} deg crab {(double.IsNaN(crab) ? "  n/a" : crab.ToString("F1"))} deg | " +
+                                  $"clamp={Yes(session.IsClampHeld)} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN " +
+                                  $"hull-on-ground {session.HullPointsInContact} loaded {session.LastContactSummary.LoadedContactCount}/{session.ContactReadouts.Count}");
+            }
+
+            var after = session.CurrentControls;
+            session.SetControls(new Sim.Physics.FlightControls(
+                after.Throttle, after.Attitude, before.PitchRate, before.YawRate, after.RollRate,
+                StageRequested: after.StageRequested,
+                TranslateRight: after.TranslateRight, TranslateUp: after.TranslateUp,
+                TranslateForward: after.TranslateForward, Brake: before.Brake));
+
+            var rate = System.Math.Abs(turned) * System.Math.PI / 180.0 / seconds;
+            var meanSpeed = moving > 0 ? speedSum / moving : 0.0;
+            sb.AppendLine($"total heading change {turned:F2} deg; mean crab {(moving > 0 ? (crabSum / moving).ToString("F2") : "n/a")} deg " +
+                          $"(mean |crab| {(moving > 0 ? (crabAbsSum / moving).ToString("F2") : "n/a")}) over {moving} steps above 1 m/s; " +
+                          $"turn radius {(rate > 1e-6 && meanSpeed > 0 ? (meanSpeed / rate).ToString("F1") + " m" : "n/a")}; " +
+                          $"distance {(current.ComBodyFixed - start.ComBodyFixed).Magnitude:F2} m; crashed={Yes(session.IsCrashed)}");
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] " + result);
+            return result;
+        }
+
         /// <summary>
         /// Find a land spot near the pad whose ground slope is within [min, max] degrees and stays
         /// within 1 degree of that over a 10 m patch (plan 068). Scans rings 50 m apart outwards.
@@ -9948,6 +10086,32 @@ namespace Periapsis.UnityIntegration
         public static string EditorDescribePartWindows()
         {
             return EditorPartWindow.DescribeWindows();
+        }
+
+        /// <summary>
+        /// Plan 227: press a part-window action button of a draft entry (e.g. <c>CycleWheelSteering</c>) as the editor
+        /// window would. Returns the button label before and after.
+        /// </summary>
+        public static string EditorPartWindowAction(string entryId, string actionId)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (catalogueUI == null || catalogueUI.Catalogue == null) return "no catalogue";
+            return EditorPartWindow.InvokeAction(controller, catalogueUI.Catalogue, entryId, actionId);
+        }
+
+        /// <summary>Plan 227: the editor draft's entry ids whose part name contains <paramref name="partNameFragment"/>, one per line.</summary>
+        public static string EditorListEntries(string partNameFragment = "")
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var sb = new StringBuilder();
+            foreach (var e in controller.Draft.Entries)
+                if (string.IsNullOrEmpty(partNameFragment)
+                    || (e.PartName ?? "").IndexOf(partNameFragment, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    sb.AppendLine(e.EntryId + " " + e.PartName);
+            return sb.ToString();
         }
 
         /// <summary>Plan 075: close all editor part windows.</summary>

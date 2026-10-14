@@ -232,6 +232,14 @@ public sealed class World
         _vessels[index] = _vessels[index] with { SelectedVariants = variants };
     }
 
+    /// <summary>Set each wheel's steering mode (plan 227): part instance id to <see cref="Craft.WheelSteerMode"/> name, sparse (Auto absent). Null clears them.</summary>
+    public void SetWheelSteerModes(int index, IReadOnlyDictionary<string, string>? modes)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { WheelSteerModes = modes };
+    }
+
     /// <summary>Set the ladder a person outside is holding (plan 214), or null when they let go.</summary>
     public void SetEvaHold(int index, Physics.EvaLadderHold? hold)
     {
@@ -622,6 +630,7 @@ public sealed class World
                 HibernationStates: snap.HibernationStates,
                 HibernateOnWarp: snap.HibernateOnWarp,
                 SelectedVariants: snap.SelectedVariants,
+                WheelSteerModes: snap.WheelSteerModes,
                 EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames));
@@ -830,6 +839,7 @@ public sealed class World
             HibernationStates: KeepForParts(MergeById(a.HibernationStates, bHibernationStates), asmParts),
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
             SelectedVariants: KeepForParts(MergeById(a.SelectedVariants, RenameKeys(b.SelectedVariants, renamed)), asmParts),
+            WheelSteerModes: KeepForParts(MergeById(a.WheelSteerModes, RenameKeys(b.WheelSteerModes, renamed)), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
             DockedNames: KeepForParts(dockedNames, asmParts));
@@ -1688,6 +1698,7 @@ public sealed class World
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
+            WheelSteerModes: KeepForParts(parent.WheelSteerModes, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts));
@@ -1727,6 +1738,7 @@ public sealed class World
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
+                WheelSteerModes: KeepForParts(parent.WheelSteerModes, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: DockedNamesFor(compParts)));
             debrisCount++;
@@ -2238,6 +2250,7 @@ public sealed class World
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
+            WheelSteerModes: KeepForParts(parent.WheelSteerModes, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
             DockedNames: KeepForParts(parent.DockedNames, primaryParts));
@@ -2265,6 +2278,7 @@ public sealed class World
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
+                WheelSteerModes: KeepForParts(parent.WheelSteerModes, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
                 DockedNames: KeepForParts(parent.DockedNames, compParts)));
             debrisCount++;
@@ -2425,6 +2439,9 @@ public sealed class World
         // Plan 209: the variant each variant part was built in (docs/26), escaped like the docked names.
         if (entry.SelectedVariants is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_SELECTED_VARIANTS", DockedNamesCodec.Format(entry.SelectedVariants)));
+        // Plan 227: the wheels not on Auto steering, escaped like the docked names.
+        if (entry.WheelSteerModes is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_WHEEL_STEER", DockedNamesCodec.Format(entry.WheelSteerModes)));
         // Plan 214: the ladder a person outside is holding.
         if (entry.EvaHold is { } evaHold)
             kids.Add(new ConfigPair("PERIAPSIS_EVA_HOLD", EvaLadderHoldCodec.Format(evaHold)));
@@ -2833,7 +2850,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? HibernationStates = null,
     IReadOnlyDictionary<string, bool>? HibernateOnWarp = null,
     IReadOnlyDictionary<string, string>? SelectedVariants = null,
-    Physics.EvaLadderHold? EvaHold = null);
+    Physics.EvaLadderHold? EvaHold = null,
+    IReadOnlyDictionary<string, string>? WheelSteerModes = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

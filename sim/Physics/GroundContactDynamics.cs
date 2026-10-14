@@ -26,7 +26,7 @@ namespace Periapsis.Sim.Physics;
 /// <param name="MaximumLoadNewtons">Rated load, for readout and the §D rule.</param>
 /// <param name="DriveTorqueCurve">Motor torque (kN·m, [H]) against ground speed (m/s); null drives at the grip limit.</param>
 /// <param name="SteerCurve">Steering angle limit (degrees) against ground speed (m/s); overrides <paramref name="SteerRangeRadians"/> when present.</param>
-/// <param name="SteerSign">+1, or −1 for a wheel that steers opposite to the command (behind the CoM with <c>autoSteeringAdjust</c>).</param>
+/// <param name="SteerSign">+1, −1 for a wheel that steers opposite to the command, or 0 for one that stays straight (plan 227: the wheel's mode, <c>Auto</c> by position).</param>
 /// <param name="DriveFrictionCoefficient">μ available to the motor; null uses <see cref="GroundContactDynamics.DriveGripFraction"/> × μ.</param>
 public readonly record struct ContactElement(
     string PartId,
@@ -71,7 +71,7 @@ public readonly record struct ContactElement(
     /// units is established by a spec (<c>docs/observations/QUEUE.md</c> Q-09-wheel-suspension).
     /// </remarks>
     /// <summary>Static steering range in degrees: <c>steeringRange</c>, else the <c>steeringCurve</c> at rest.</summary>
-    private static double SteerRange(WheelSpec spec) =>
+    public static double SteerRange(WheelSpec spec) =>
         spec.SteeringRangeDegreesOrZero > 0 ? spec.SteeringRangeDegreesOrZero
         : spec.SteeringCurve is { Count: > 0 } c ? new Periapsis.Sim.Curves.HermiteCurve(c).Evaluate(0) : 0.0;
 
@@ -81,7 +81,9 @@ public readonly record struct ContactElement(
 
     public static ContactElement FromSpec(
         string partId, WheelSpec spec, Vec3 anchorVesselFrame, Vec3 axisVesselFrame,
-        Vec3 forwardVesselFrame, double massShareKg)
+        Vec3 forwardVesselFrame, double massShareKg, Periapsis.Sim.Craft.WheelSteerMode steerMode = Periapsis.Sim.Craft.WheelSteerMode.Auto,
+        Vec3? noseVesselFrame = null,
+        double steerReferenceAlongNose = 0.0)
     {
         Guard.ThrowIfNull(spec);
         var k = WheelSuspension.SpringConstant(spec);
@@ -110,9 +112,10 @@ public readonly record struct ContactElement(
             spec.Kind != WheelKind.Leg && spec.SteeringCurve is { Count: > 0 } steer
                 ? new Periapsis.Sim.Curves.HermiteCurve(steer)
                 : null,
-            // [H] autoSteeringAdjust: a wheel behind the CoM steers the other way, so a four-wheel
-            // steering rover turns about its centre instead of crabbing sideways.
-            spec.AutoSteeringAdjust && Vec3.Dot(anchorVesselFrame, forwardVesselFrame) < 0 ? -1.0 : 1.0);
+            // Plan 227 [H]: Auto steers ahead of the wheelbase midpoint, behind it only with autoSteeringAdjust (inverted), else not at all
+            // (owner design choice, 2026-10-14); Normal, Inverted and Off override it. The foot (the anchor) is measured along the nose: the control frame's +Z, body -Y for an SPH plane;
+            // body +Z when the caller gives none.
+            Periapsis.Sim.Craft.WheelSteering.Resolve(steerMode, Vec3.Dot(anchorVesselFrame, noseVesselFrame ?? Vec3.UnitZ), spec.AutoSteeringAdjust, steerReferenceAlongNose));
     }
 }
 
@@ -713,12 +716,15 @@ public static class GroundContactDynamics
         return (held, true, p + held / kStick);
     }
 
+    // Plan 227: a positive steer command turns the craft to the right on screen, for every craft frame. The sim's frame is
+    // mirrored on screen (docs/23 1.2), so right is a POSITIVE rotation about the ground normal here, the same sense as a
+    // positive yaw command (rotation about +control-up). The rotation is in the ground frame, so rover and SPH craft agree.
     private static (Vec3 Forward, Vec3 Lateral) Heading(in ContactElement e, Vec3 n, Quat attitude, double steer, double groundSpeed)
     {
         var forward = attitude.Rotate(e.ForwardVesselFrame);
         var range = e.SteerLimitRadians(groundSpeed);
         if (range > 0 && System.Math.Abs(steer) > 1e-9)
-            forward = Quat.FromAxisAngle(n, -steer * e.SteerSign * range).Rotate(forward);
+            forward = Quat.FromAxisAngle(n, steer * e.SteerSign * range).Rotate(forward);
         forward -= n * Vec3.Dot(forward, n);
         if (forward.SqrMagnitude < 1e-12)
             forward = Vec3.Cross(n, Vec3.UnitX).SqrMagnitude > 1e-12 ? Vec3.Cross(n, Vec3.UnitX) : Vec3.Cross(n, Vec3.UnitY);

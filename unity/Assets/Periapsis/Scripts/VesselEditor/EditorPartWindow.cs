@@ -110,6 +110,27 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Plan 227 harness hook: run the window action <paramref name="actionId"/> of a draft entry exactly as its
+        /// button would, without needing the window open. Returns "before -> after" labels, or why it could not.
+        /// </summary>
+        public static string InvokeAction(VesselEditorController controller, PartCatalogue catalogue, string entryId, string actionId)
+        {
+            var index = FindEntryIndex(controller, entryId);
+            if (index < 0) return "entry not found: " + entryId;
+            var entry = controller.Draft.Entries[index];
+            if (!catalogue.ByName.TryGetValue(entry.PartName, out var partDef) || partDef == null) return "no part definition";
+            foreach (var a in BuildModel(controller, entryId, partDef).Actions)
+            {
+                if (a.Id != actionId) continue;
+                a.Invoke?.Invoke();
+                foreach (var b in BuildModel(controller, entryId, partDef).Actions)
+                    if (b.Id == actionId) return a.Label + " -> " + b.Label;
+                return a.Label + " -> (gone)";
+            }
+            return "no action " + actionId;
+        }
+
         // ── Content: the shared part window (PartWindowView) fed from the draft ──
 
         private static void PopulateContent(
@@ -185,10 +206,56 @@ namespace Periapsis.UnityIntegration
                 };
             }
 
+            // Wheel steering direction (plan 227): a cycle button on a wheel that can steer. Writes go through
+            // SetLaunchSettings like the rest, so symmetry fans out, then the window is rebuilt for the new label.
+            if (WheelPartData.TryParseWheel(partDef, out var steerSpec) && WheelSteering.IsSteerable(steerSpec))
+            {
+                m.Actions.Add(new PartWindowAction
+                {
+                    Id = "CycleWheelSteering",
+                    Label = SteeringLabel(controller, FindCatalogue(), entryId, settings.SteerMode, steerSpec),
+                    Enabled = true,
+                    Invoke = () =>
+                    {
+                        var s = GetCurrentSettings(controller, entryId);
+                        controller.Draft.SetLaunchSettings(entryId, s.WithSteerMode(WheelSteering.Next(s.SteerMode)));
+                        RefreshWindow(controller, entryId);
+                    },
+                });
+            }
+
             var symmetryCount = GetSymmetryCount(controller, entryId);
             if (symmetryCount > 0)
                 m.Note = "Applies to " + symmetryCount + " symmetry part" + (symmetryCount != 1 ? "s" : "");
             return m;
+        }
+
+        /// <summary>
+        /// The steering button text; Auto says what it resolves to against the draft's wheelbase midpoint (inverted, normal or off), the same rule flight uses.
+        /// </summary>
+        private static string SteeringLabel(VesselEditorController controller, PartCatalogue catalogue, string entryId, WheelSteerMode mode, WheelSpec spec)
+        {
+            if (mode != WheelSteerMode.Auto)
+                return "Steering: " + mode;
+            var snapshot = controller.Draft.Snapshot();
+            // The nose is the control part's forward, the same frame flight uses (ControlFrames.Compute).
+            var nose = ControlFrames.Compute(snapshot.Parts, catalogue.ByName).Rotate(Periapsis.Sim.Math.Vec3.UnitZ);
+            // The reference is the wheelbase midpoint of every non-leg wheel in the draft (part origins), as in flight.
+            var feet = new List<double>();
+            foreach (var p in snapshot.Parts)
+                if (catalogue.ByName.TryGetValue(p.PartName, out var wheelDef) && WheelPartData.TryParseWheel(wheelDef, out var wheelSpec)
+                    && wheelSpec.Kind != WheelKind.Leg)
+                    feet.Add(WheelSteering.FootAlongNose(p.LocalPose.Position, snapshot.CentreOfMass, nose));
+            var reference = WheelSteering.Reference(feet);
+            foreach (var part in snapshot.Parts)
+            {
+                if (!string.Equals(part.PartInstanceId, entryId, StringComparison.Ordinal))
+                    continue;
+                var sign = WheelSteering.Resolve(mode, WheelSteering.FootAlongNose(part.LocalPose.Position, snapshot.CentreOfMass, nose),
+                    spec.AutoSteeringAdjust, reference);
+                return "Steering: Auto (" + WheelSteering.SignWord(sign) + ")";
+            }
+            return "Steering: Auto";
         }
 
         private static bool DefaultExtended(PartDefinition partDef) =>
