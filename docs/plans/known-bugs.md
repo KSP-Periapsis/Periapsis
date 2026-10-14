@@ -90,6 +90,12 @@ part origin), against a reference reading such as each surface's lift at one AoA
 - Not captured: the night side from orbit, and looking down from inside the shell. The frame-time check (no
   measurable cost) ran on the runway before the sun halo was added, not in orbit.
 
+### Engine plumes: pass through the ground, one plume per part — [verified, 2026-10-14, plan 241]
+
+- On the pad or close to the ground the plume continues through the terrain instead of spreading along it.
+- Parts with several thrust transforms (twin nozzles) still show one plume, at the first (`FindThrustTransform`).
+- The pressure that shapes every plume is the primary vessel's (`PrimaryAmbientPressureAtm`).
+
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live

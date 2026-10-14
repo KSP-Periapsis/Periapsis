@@ -1,0 +1,51 @@
+# 241-engine-plumes.md — Engines show their own plume
+
+**Status:** DONE (2026-10-14). A project-authored plume per engine, styled by propellant, sized by thrust, driven by
+throttle and ambient pressure. Deferred: the install's own effect models and particle prefabs (`29` §3, §5) are not
+used; engine smoke trails are plan `smoke-effects`; multi-nozzle engines show one plume at the first thrust transform,
+as before.
+
+## Goal
+
+A running engine shows a plume that reads as that kind of engine (liquid fuel and oxidizer, solid, nuclear-thermal,
+ion, monopropellant, air-breathing), grows with throttle, is tight with shock diamonds in dense air and fans out wide
+and faint in vacuum.
+
+## Problem
+
+`EngineExhaustEffect` drew one camera-facing additive quad per engine, coloured by a name/ISP heuristic: a placeholder,
+not a plume (backlog stub `engine-flames`).
+
+## Solution
+
+**Route: project-authored, not the original effects.** The owner allowed either. The install's plumes are particle
+`.mu` models and prefabs whose runtime behaviour (which game quantity drives each curve) `29` §8 leaves unsettled, and
+four of their particle shaders are outside the shader bundle (`29` §5.3). A procedural plume is cheaper (one draw per
+engine, no particles), runs on every platform, and needs nothing from the install.
+
+- `Periapsis/EnginePlume` shader: a flared tube along local −Y, additive, bright core seen through the middle (view
+  angle), a hot zone at the nozzle, shock-diamond bands scaled by pressure, two-octave scrolling value noise for flicker.
+- `EngineExhaustEffect`: style from the first engine module's `PROPELLANT` names; the plume starts at the bell exit
+  measured from the model, as wide as the bell (fallback: 0.3 m at 200 kN, growing with √thrust, clamped 0.05–1.5 m); length 18–24 nozzle radii (vacuum → sea level) × (0.4 + 0.6 throttle);
+  tail spread 3.5× in vacuum to 1.25× at ≥ 1 atm; diamonds only for liquid-fuel styles. All project choices.
+- Axis: the part frame's −Y (`18` §10.9), not the thrust transform's rotation (`18` §10.6). Sizes are metres in the part
+  frame, converted through the parent's world scale.
+- Pressure: `DemoFreePlaySession.PrimaryAmbientPressureAtm` (new, read-only); every plume uses the primary vessel's
+  value.
+- Harness: `CapturePlumes(tag, throttle, pressureAtm, azimuthDeg, distanceScale)` forces every plume on and renders the
+  vessel from the side in the same call.
+
+## Verification (2026-10-14, Editor, harness)
+
+| Check | Result |
+|---|---|
+| Plumes point along the thrust axis, from each nozzle (stock four-engine lifter, 8 plumes) | Yes, downwards from all nozzles |
+| Sea level vs vacuum (same craft 60 m up, `PlaceOffset`) | Long, tight, banded at 1 atm; short, wide, soft at 0 atm |
+| Size in metres, not display units | First pass was scaled by display units (tiny glows); fixed by converting through the part frame |
+| Shader compiles; in `m_AlwaysIncludedShaders` | Yes |
+| Plume starts at the bell exit, as wide as the bell (owner review: the first version started at the thrust transform, deep inside the bell, and its flare cut through the bell's sides) | Yes. `TryMeasureBellExit` reads the engine model's vertices around the thrust axis: the lowest one sets the start, the widest in the bottom quarter the radius (reach 2× the thrust-based radius, ≥ 0.6 m, so a twin's other nozzle is ignored) |
+| Tests | Data 815/815, Sim 2,389/2,389 |
+
+Known gap: on the pad the plume passes through the ground instead of spreading along it (logged in `known-bugs.md`).
+Not checked: a live burn through the sim (the update path from `EngineRunning` is unchanged from the placeholder);
+styles other than liquid fuel and oxidizer were not captured.

@@ -1891,6 +1891,22 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Ambient static pressure at the primary vessel, in standard atmospheres; 0 in vacuum, without a primary vessel, or
+    /// when its body has no atmosphere model. Read by the engine plume (plan 241) to widen the plume as the air thins.
+    /// </summary>
+    public double PrimaryAmbientPressureAtm
+    {
+        get
+        {
+            if (!TryGetPrimaryRelativeState(out var state, out var body))
+                return 0;
+            if (_atmospheresByBodyId is null || !_atmospheresByBodyId.TryGetValue(body.Id, out var atm))
+                return 0;
+            return AmbientPressureAtm(atm, state.Position.Magnitude);
+        }
+    }
+
+    /// <summary>
     /// Sea-level altitude is <c>|r| − R</c> (the water plane / equatorial datum).
     /// Radar altitude is <c>|r| − contact</c>, where contact is dry ground or sea
     /// level, whichever is higher — so a pad on a coastal plateau does not read

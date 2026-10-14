@@ -636,12 +636,13 @@ namespace Periapsis.UnityIntegration
                         var thrustT = FindThrustTransform(clone, partDef);
                         if (thrustT != null)
                         {
-                            var color = EngineExhaustEffect.GetExhaustColor(partDef);
-                            var effect = EngineExhaustEffect.Create(thrustT, color);
+                            var maxThrust = GetMaxThrust(partDef);
+                            // Plan 241: project-authored plume, styled by propellant, sized by thrust.
+                            var effect = EngineExhaustEffect.Create(thrustT, clone.transform,
+                                EngineExhaustEffect.GetPlumeStyle(partDef), maxThrust * 1000.0); // maxThrust is kN
                             if (effect != null)
                                 exhaustMap[p] = effect;
 
-                            var maxThrust = GetMaxThrust(partDef);
                             if (maxThrust > 0)
                                 engines.Add((thrustT, maxThrust));
                         }
@@ -996,7 +997,8 @@ namespace Periapsis.UnityIntegration
                     // EngineRunning is set by the sim only for engines that burned on the last
                     // step (activated, own feed section not dry, throttle up) — plan 046.
                     var partThrottle = part.EngineRunning ? throttle : 0f;
-                    exhaust.UpdateEffect(partThrottle, part.EngineRunning && partThrottle > 0.001f);
+                    var ambientAtm = _host != null && _host.Session != null ? _host.Session.PrimaryAmbientPressureAtm : 0.0;
+                    exhaust.UpdateEffect(partThrottle, part.EngineRunning && partThrottle > 0.001f, ambientAtm);
                 }
 
                 // Plan 054: chute cap/canopy.

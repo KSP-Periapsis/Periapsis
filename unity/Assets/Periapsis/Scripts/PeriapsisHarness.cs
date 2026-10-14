@@ -9850,6 +9850,76 @@ namespace Periapsis.UnityIntegration
         /// <summary>Height of the ground sky captures above the vessel: 15 m, so the craft (a tail fin at 2 m) does not hide a low sun (owner note).</summary>
         private const float GroundCaptureHeight = 15f;
 
+        /// <summary>
+        /// Plan 241: forces every engine plume on with <paramref name="throttle"/> at <paramref name="pressureAtm"/> and
+        /// renders the vessel from the side, framed on its plumes, in the same call (so the sim does not need to burn).
+        /// The next frame's normal update puts the plumes back. Writes Temp/captures/plume-{tag}.png; returns the path
+        /// and the plume count.
+        /// </summary>
+        public static string CapturePlumes(string tag, float throttle = 1f, double pressureAtm = 1.0,
+            float azimuthDeg = 90f, float distanceScale = 1f)
+        {
+            var plumes = Object.FindObjectsByType<EngineExhaustEffect>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            if (plumes.Length == 0) return "no plumes";
+            var bounds = new Bounds();
+            var any = false;
+            foreach (var plume in plumes)
+            {
+                plume.UpdateEffect(throttle, true, pressureAtm);
+                var r = plume.GetComponent<Renderer>();
+                if (r == null) continue;
+                if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds);
+            }
+            // Frame on the plumes and their own engine parts, not the whole vessel: a lifted vessel's launch clamps
+            // stretch to the ground and would push the camera far away.
+            foreach (var plume in plumes)
+            {
+                var part = plume.transform;
+                while (part.parent != null && !part.parent.name.StartsWith("Vessel")) part = part.parent;
+                foreach (var r in part.GetComponentsInChildren<Renderer>())
+                    if (r.GetComponent<EngineExhaustEffect>() == null) bounds.Encapsulate(r.bounds);
+            }
+            var size = bounds.extents.magnitude * 2.2f * distanceScale;
+            var go = new GameObject("HarnessPlumeCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            if (Camera.main != null) cam.CopyFrom(Camera.main);
+            cam.fieldOfView = 40f;
+            var up = plumes[0].transform.up; // the plume's axis (the tube runs along its −Y)
+            var side = Vector3.Cross(up, Vector3.forward);
+            if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(up, Vector3.right);
+            side = Quaternion.AngleAxis(azimuthDeg, up) * side.normalized;
+            cam.transform.position = bounds.center + side * size;
+            cam.transform.LookAt(bounds.center, up);
+            cam.nearClipPlane = size * 0.01f;
+            // Far enough for the atmosphere shell behind the vessel (as CaptureSky: 2000 km in site metres).
+            var siteForScale = GameObject.Find("KSC_Site");
+            var metreScale = siteForScale != null ? Mathf.Max(siteForScale.transform.lossyScale.x, 1e-12f) : 1f;
+            cam.farClipPlane = Mathf.Max(size * 2000f, 2000000f * metreScale);
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var br = host != null ? host.GetComponent<BodyRenderer>() : null;
+            if (br != null) br.RefreshAtmospheresFor(cam);
+            const int w = 768, h = 768;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, "plume-" + tag + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            rt.Release();
+            Object.DestroyImmediate(rt);
+            Object.DestroyImmediate(go);
+            return path + " plumes=" + plumes.Length;
+        }
+
         /// <summary>Layer the limb swatch is drawn on, so no scene object reaches its camera.</summary>
         private const int SwatchLayer = 31;
 

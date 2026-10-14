@@ -724,6 +724,9 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       horizon at sunset, steady fade to black by 100 km, limb tint per body **5 of 5** (blue / violet / red / green /
       blue), shells on the 5 atmosphere bodies only, airless swatch black; no measurable frame-time cost (median
       23.45 ms on vs 23.23 ms off, 6x30 interleaved frames at 1920x1080 on the runway). Sim 2,389/2,389, Data 815/815.
+- [x] **Engine plumes (plan 241).** Project-authored `Periapsis/EnginePlume` per engine, styled by propellant, sized by
+      thrust, driven by throttle and ambient pressure; replaces the Block 8 quad. Verified with
+      `PeriapsisHarness.CapturePlumes` at 1 atm and in vacuum.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
 - [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the

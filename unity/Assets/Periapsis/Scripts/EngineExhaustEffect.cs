@@ -1,193 +1,300 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 using UnityEngine;
 
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Minimal procedural exhaust effect for engine parts (Block 8).
-    /// Creates a scaled quad at the thrust transform that glows with additive blending,
-    /// coloured by engine type and scaled by throttle.
-    /// No ParticleSystem dependency — uses a simple mesh + material.
+    /// Engine plume (plan 241): a flared tube drawn with the project-authored <c>Periapsis/EnginePlume</c> shader,
+    /// replacing the Block 8 placeholder quad. The style (colours, diamonds) comes from the engine's propellants, the
+    /// nozzle size from its maximum thrust, the length and brightness from throttle, and the spread from the ambient
+    /// pressure: tight and diamond-banded in dense air, wide and faint in vacuum.
     /// </summary>
+    /// <remarks>
+    /// The plume points along the part frame's −Y, the engines' thrust axis in every engine (docs/18 §10.9), not along
+    /// the thrust transform's own rotation, whose composition docs/18 §10.6 leaves open. It is parented to the thrust
+    /// transform for position, so it follows gimbal and floating-origin shifts with the part.
+    /// </remarks>
     public class EngineExhaustEffect : MonoBehaviour
     {
-        private MeshRenderer _renderer;
-        private MeshFilter _meshFilter;
+        /// <summary>Plume look per propellant family. Project choices (plan 241).</summary>
+        public enum PlumeStyle
+        {
+            /// <summary>Liquid fuel and oxidizer: orange edge, pale core, shock diamonds at sea level.</summary>
+            LiquidFuelOxidizer,
+            /// <summary>Solid fuel: dense yellow-white, no diamonds.</summary>
+            Solid,
+            /// <summary>Liquid fuel alone (a nuclear-thermal engine): pale blue-white.</summary>
+            LiquidFuelOnly,
+            /// <summary>Xenon (an ion engine): thin, faint blue.</summary>
+            Ion,
+            /// <summary>Monopropellant: faint white.</summary>
+            Monopropellant,
+            /// <summary>Air-breathing (intake air): a faint heat shimmer.</summary>
+            AirBreathing,
+        }
+
+        private const int Segments = 24;
+        private const int Rings = 12;
+        private static Mesh _sharedTube;
+
         private Transform _visual;
-        private Color _baseColor;
-        private float _maxScale;
+        private Transform _partRoot;
+        private Material _material;
+        private PlumeStyle _style;
+        private float _nozzleRadius;
+        private Transform _thrust;
+        private float _exitOffset; // metres from the thrust transform to the bell exit, along the thrust axis
 
         /// <summary>
-        /// Create an exhaust effect as a child of the given thrust transform.
+        /// Creates a plume under <paramref name="thrustTransform"/>. <paramref name="partRoot"/> supplies the thrust axis
+        /// (its −Y). <paramref name="maxThrustNewtons"/> sizes the nozzle.
         /// </summary>
-        public static EngineExhaustEffect Create(Transform thrustTransform, Color exhaustColor)
+        public static EngineExhaustEffect Create(Transform thrustTransform, Transform partRoot, PlumeStyle style,
+            double maxThrustNewtons)
         {
             if (thrustTransform == null)
                 return null;
+            var shader = Shader.Find("Periapsis/EnginePlume");
+            if (shader == null)
+                return null;
 
-            var go = new GameObject("ExhaustEffect");
+            var go = new GameObject("EnginePlume");
             go.transform.SetParent(thrustTransform, false);
-            go.transform.localPosition = new Vector3(0, -0.1f, 0);
-            go.transform.localRotation = Quaternion.identity;
-
-            // Create a small quad mesh
-            var meshFilter = go.AddComponent<MeshFilter>();
-            meshFilter.mesh = CreateQuadMesh();
-
+            go.transform.localPosition = Vector3.zero;
+            go.AddComponent<MeshFilter>().sharedMesh = SharedTube;
             var renderer = go.AddComponent<MeshRenderer>();
-            renderer.material = CreateExhaustMaterial(exhaustColor);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            var material = new Material(shader);
+            renderer.sharedMaterial = material;
 
             var effect = go.AddComponent<EngineExhaustEffect>();
-            effect._renderer = renderer;
-            effect._meshFilter = meshFilter;
             effect._visual = go.transform;
-            effect._baseColor = exhaustColor;
-            effect._maxScale = 0.4f;
-
-            // Start invisible
-            go.transform.localScale = Vector3.zero;
+            effect._partRoot = partRoot != null ? partRoot : thrustTransform;
+            effect._material = material;
+            effect._style = style;
+            // Nozzle radius from thrust, metres: about 0.3 m at 200 kN, growing with the square root (thrust goes with
+            // nozzle area). Project choice.
+            var kN = Mathf.Max(0.1f, (float)(maxThrustNewtons / 1000.0));
+            effect._nozzleRadius = Mathf.Clamp(0.3f * Mathf.Sqrt(kN / 200f), 0.05f, 1.5f);
+            effect._thrust = thrustTransform;
+            // Start the plume at the bell exit, as wide as the bell, when the model shows one (owner review: plumes
+            // starting at the thrust transform, deep inside a bell, cut through its sides).
+            if (TryMeasureBellExit(effect._partRoot, thrustTransform, effect._nozzleRadius, out var exitOffset, out var exitRadius))
+            {
+                effect._exitOffset = exitOffset;
+                effect._nozzleRadius = exitRadius;
+            }
+            ApplyStyle(material, style);
+            go.SetActive(false);
             return effect;
         }
 
         /// <summary>
-        /// Update the exhaust effect for the current frame.
+        /// Updates the plume for this frame. <paramref name="ambientPressureAtm"/> is the static pressure at the vessel,
+        /// in standard atmospheres (0 in vacuum).
         /// </summary>
-        public void UpdateEffect(float throttle, bool isFiring)
+        public void UpdateEffect(float throttle, bool isFiring, double ambientPressureAtm)
         {
             if (_visual == null)
                 return;
-
-            if (!isFiring || throttle <= 0.001f)
-            {
-                _visual.localScale = Vector3.zero;
+            var on = isFiring && throttle > 0.001f;
+            if (_visual.gameObject.activeSelf != on)
+                _visual.gameObject.SetActive(on);
+            if (!on)
                 return;
-            }
 
-            // Scale by throttle with a slight flicker
-            var flicker = 1f + 0.05f * Mathf.Sin(Time.time * 30f);
-            var scale = _maxScale * throttle * flicker;
-            _visual.localScale = new Vector3(scale, scale, scale);
+            // Thrust axis: the part frame's −Y, in the thrust transform's local frame. The tube is authored along −Y.
+            var worldDown = _partRoot.TransformDirection(Vector3.down);
+            _visual.rotation = Quaternion.FromToRotation(Vector3.down, worldDown);
+            _visual.position = _thrust.position + worldDown * (_exitOffset * _partRoot.lossyScale.y);
 
-            // Always face the camera (billboard)
-            if (Camera.main != null)
+            // Dense air squeezes the plume; vacuum lets it fan out. 0 = vacuum, 1 = sea level and above.
+            var p = Mathf.Clamp01((float)ambientPressureAtm);
+            var spread = Mathf.Lerp(3.5f, 1.25f, Mathf.Sqrt(p));      // tail radius / nozzle radius
+            var length = Mathf.Lerp(18f, 24f, p) * _nozzleRadius * (0.4f + 0.6f * throttle);
+            var r = _nozzleRadius;
+            // Sizes are metres in the part frame (the part model is authored in metres); convert through the parent's
+            // world scale so display scaling and any model scale on the thrust transform cancel out.
+            var metre = _partRoot.lossyScale;
+            var lossy = _visual.parent != null ? _visual.parent.lossyScale : Vector3.one;
+            var toLocal = new Vector3(metre.x * SafeInverse(lossy.x), metre.y * SafeInverse(lossy.y), metre.z * SafeInverse(lossy.z));
+            _visual.localScale = Vector3.Scale(new Vector3(r, length, r), toLocal);
+            _material.SetFloat(SpreadId, spread);
+
+            var flicker = 1f + 0.04f * Mathf.Sin(Time.time * 37f) + 0.03f * Mathf.Sin(Time.time * 23f);
+            var vacuumFade = Mathf.Lerp(0.55f, 1f, p);
+            _material.SetFloat(IntensityId, BaseIntensity(_style) * throttle * flicker * vacuumFade);
+            _material.SetFloat(DiamondsId, DiamondStrength(_style) * p);
+        }
+
+        private static readonly int IntensityId = Shader.PropertyToID("_Intensity");
+        private static readonly int DiamondsId = Shader.PropertyToID("_Diamonds");
+        private static readonly int SpreadId = Shader.PropertyToID("_Spread");
+
+        /// <summary>
+        /// Measures the engine bell's exit below <paramref name="thrust"/>, in part-frame metres: how far down the axis the
+        /// model's lowest vertex near the axis sits, and the widest of the vertices in the bottom quarter of that span.
+        /// Vertices further from the axis than twice the thrust-based radius (at least 0.6 m: tanks, fairings, a twin's other nozzle) are ignored. False when no
+        /// model vertex lies below the thrust transform.
+        /// </summary>
+        private static bool TryMeasureBellExit(Transform partRoot, Transform thrust, float thrustRadius, out float exitOffset, out float exitRadius)
+        {
+            exitOffset = 0f;
+            exitRadius = 0f;
+            var axisOrigin = partRoot.InverseTransformPoint(thrust.position);
+            var reach = Mathf.Max(0.6f, 2f * thrustRadius);
+            var points = new System.Collections.Generic.List<Vector3>();
+            foreach (var filter in partRoot.GetComponentsInChildren<MeshFilter>(true))
             {
-                _visual.LookAt(Camera.main.transform);
+                if (filter.sharedMesh == null || filter.GetComponent<EngineExhaustEffect>() != null) continue;
+                if (!filter.sharedMesh.isReadable) continue;
+                var toPart = partRoot.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                foreach (var v in filter.sharedMesh.vertices)
+                {
+                    var q = toPart.MultiplyPoint3x4(v) - axisOrigin;
+                    if (q.y >= 0f) continue;
+                    if (new Vector2(q.x, q.z).magnitude > reach) continue;
+                    points.Add(q);
+                }
+            }
+            if (points.Count == 0) return false;
+            var minY = 0f;
+            foreach (var q in points) minY = Mathf.Min(minY, q.y);
+            if (minY > -0.01f) return false;
+            var band = minY * 0.75f;
+            foreach (var q in points)
+                if (q.y <= band) exitRadius = Mathf.Max(exitRadius, new Vector2(q.x, q.z).magnitude);
+            if (exitRadius < 0.02f) return false;
+            exitOffset = -minY;
+            exitRadius *= 0.9f; // just inside the lip
+            return true;
+        }
+
+        private static float SafeInverse(float v) => Mathf.Abs(v) > 1e-9f ? 1f / v : 1f;
+
+        private static void ApplyStyle(Material m, PlumeStyle style)
+        {
+            Color core, edge;
+            switch (style)
+            {
+                case PlumeStyle.Solid: core = new Color(1f, 0.95f, 0.8f); edge = new Color(1f, 0.6f, 0.2f); break;
+                case PlumeStyle.LiquidFuelOnly: core = new Color(0.85f, 0.92f, 1f); edge = new Color(0.4f, 0.6f, 1f); break;
+                case PlumeStyle.Ion: core = new Color(0.6f, 0.8f, 1f); edge = new Color(0.15f, 0.35f, 1f); break;
+                case PlumeStyle.Monopropellant: core = new Color(0.95f, 0.95f, 1f); edge = new Color(0.6f, 0.65f, 0.7f); break;
+                case PlumeStyle.AirBreathing: core = new Color(1f, 0.8f, 0.6f); edge = new Color(0.5f, 0.3f, 0.2f); break;
+                default: core = new Color(1f, 0.85f, 0.6f); edge = new Color(1f, 0.45f, 0.12f); break;
+            }
+            m.SetColor("_CoreColor", core);
+            m.SetColor("_EdgeColor", edge);
+        }
+
+        private static float BaseIntensity(PlumeStyle style)
+        {
+            switch (style)
+            {
+                case PlumeStyle.Solid: return 1.6f;
+                case PlumeStyle.Ion: return 0.5f;
+                case PlumeStyle.Monopropellant: return 0.35f;
+                case PlumeStyle.AirBreathing: return 0.25f;
+                default: return 0.8f;
             }
         }
 
-        private static Mesh CreateQuadMesh()
+        private static float DiamondStrength(PlumeStyle style)
+            => style == PlumeStyle.LiquidFuelOxidizer || style == PlumeStyle.LiquidFuelOnly ? 1.5f : 0f;
+
+        /// <summary>
+        /// A unit tube along −Y: radius 1 at y = 0 (the nozzle), y = −1 at the tail. The shader widens it towards the
+        /// tail by <c>_Spread</c>. UV: x around, y along (0 nozzle, 1 tail).
+        /// </summary>
+        private static Mesh SharedTube
         {
-            var mesh = new Mesh();
-            mesh.vertices = new Vector3[]
+            get
             {
-                new Vector3(-0.5f, -0.5f, 0),
-                new Vector3( 0.5f, -0.5f, 0),
-                new Vector3( 0.5f,  0.5f, 0),
-                new Vector3(-0.5f,  0.5f, 0),
-            };
-            mesh.uv = new Vector2[]
-            {
-                new Vector2(0, 0),
-                new Vector2(1, 0),
-                new Vector2(1, 1),
-                new Vector2(0, 1),
-            };
-            mesh.triangles = new int[] { 0, 1, 2, 0, 2, 3 };
-            mesh.RecalculateNormals();
-            return mesh;
+                if (_sharedTube != null)
+                    return _sharedTube;
+                var verts = new Vector3[(Segments + 1) * (Rings + 1)];
+                var normals = new Vector3[verts.Length];
+                var uvs = new Vector2[verts.Length];
+                for (var ring = 0; ring <= Rings; ring++)
+                {
+                    var t = (float)ring / Rings;
+                    for (var s = 0; s <= Segments; s++)
+                    {
+                        var a = s * Mathf.PI * 2f / Segments;
+                        var i = ring * (Segments + 1) + s;
+                        verts[i] = new Vector3(Mathf.Cos(a), -t, Mathf.Sin(a));
+                        normals[i] = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                        uvs[i] = new Vector2((float)s / Segments, t);
+                    }
+                }
+                var tris = new int[Segments * Rings * 6];
+                var k = 0;
+                for (var ring = 0; ring < Rings; ring++)
+                for (var s = 0; s < Segments; s++)
+                {
+                    var a0 = ring * (Segments + 1) + s;
+                    var b0 = a0 + Segments + 1;
+                    tris[k++] = a0; tris[k++] = b0; tris[k++] = a0 + 1;
+                    tris[k++] = a0 + 1; tris[k++] = b0; tris[k++] = b0 + 1;
+                }
+                _sharedTube = new Mesh { name = "EnginePlumeTube", vertices = verts, normals = normals, uv = uvs, triangles = tris };
+                _sharedTube.bounds = new Bounds(new Vector3(0f, -0.5f, 0f), new Vector3(10f, 1.2f, 10f));
+                return _sharedTube;
+            }
         }
 
-        private static Material CreateExhaustMaterial(Color exhaustColor)
+        private void OnDestroy()
         {
-            // Use Standard shader with emission for a simple glow
-            var mat = new Material(Shader.Find("Standard"));
-            mat.SetFloat("_Mode", 3); // Transparent mode
-            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
-            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
-            mat.SetInt("_ZWrite", 0);
-            mat.DisableKeyword("_ALPHATEST_ON");
-            mat.DisableKeyword("_ALPHABLEND_ON");
-            mat.EnableKeyword("_ALPHAPREMULTIPLY_ON");
-            mat.renderQueue = 3000;
-
-            // Emission for glow effect
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", exhaustColor * 2f);
-            mat.color = new Color(exhaustColor.r, exhaustColor.g, exhaustColor.b, 0.6f);
-
-            return mat;
+            if (_material != null) Destroy(_material);
         }
 
         /// <summary>
-        /// Determine exhaust colour from engine definition data.
-        /// Nuclear -> white-blue, high vacuum ratio -> blue, default -> yellow-orange.
+        /// Plume style from the engine module's propellants (plan 241). Reads the first <c>ModuleEngines</c> or
+        /// <c>ModuleEnginesFX</c> module's <c>PROPELLANT</c> names; names are data literals the config defines.
         /// </summary>
-        public static Color GetExhaustColor(Periapsis.Data.Parts.PartDefinition partDef)
+        public static PlumeStyle GetPlumeStyle(Periapsis.Data.Parts.PartDefinition partDef)
         {
             if (partDef == null)
-                return new Color(1f, 0.6f, 0.1f);
-
-            var partName = partDef.Name ?? "";
-
-            // Check for nuclear engine
-            if (partName.Contains("LV-N") || partName.Contains("lv-n"))
-                return new Color(0.7f, 0.8f, 1.0f);
-
-            // Parse engine type and ISP from MODULE
-            string engineType = null;
-            double vacuumIsp = 0;
-            double seaLevelIsp = 0;
-
+                return PlumeStyle.LiquidFuelOxidizer;
             foreach (var child in partDef.SourceNode.Nodes)
             {
                 if (child.Name != "MODULE")
                     continue;
-
                 var names = child.GetValues("name");
                 if (names.Count == 0)
                     continue;
-
                 var moduleName = names[0].Trim();
                 if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX")
                     continue;
-
-                // Engine type
-                var etVals = child.GetValues("engineType");
-                if (etVals.Count > 0)
-                    engineType = etVals[0].Trim();
-
-                // ISP curve: key = 0 <vacIsp>, key = 1 <seaLevelIsp>
-                foreach (var sub in child.Nodes)
+                bool lf = false, ox = false, solid = false, xenon = false, mono = false, air = false;
+                foreach (var prop in child.Nodes)
                 {
-                    if (sub.Name != "atmosphereCurve")
+                    if (prop.Name != "PROPELLANT")
                         continue;
-                    var keys = sub.GetValues("key");
-                    foreach (var key in keys)
+                    var pn = prop.GetValues("name");
+                    if (pn.Count == 0)
+                        continue;
+                    switch (pn[0].Trim())
                     {
-                        var parts = key.Trim().Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length >= 2)
-                        {
-                            if (parts[0] == "0" && double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out var vIsp))
-                                vacuumIsp = vIsp;
-                            else if (parts[0] == "1" && double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out var sIsp))
-                                seaLevelIsp = sIsp;
-                        }
+                        case "LiquidFuel": lf = true; break;
+                        case "Oxidizer": ox = true; break;
+                        case "SolidFuel": solid = true; break;
+                        case "XenonGas": xenon = true; break;
+                        case "MonoPropellant": mono = true; break;
+                        case "IntakeAir": air = true; break;
                     }
                 }
-                break; // Use first engine module found
+                if (solid) return PlumeStyle.Solid;
+                if (xenon) return PlumeStyle.Ion;
+                if (air) return PlumeStyle.AirBreathing;
+                if (mono) return PlumeStyle.Monopropellant;
+                if (lf && !ox) return PlumeStyle.LiquidFuelOnly;
+                return PlumeStyle.LiquidFuelOxidizer;
             }
-
-            // Nuclear check by engine type
-            if (engineType != null && engineType.Contains("Nuclear"))
-                return new Color(0.7f, 0.8f, 1.0f);
-
-            // High vacuum ISP ratio -> blue
-            if (seaLevelIsp > 0 && vacuumIsp / seaLevelIsp > 1.3)
-                return new Color(0.3f, 0.5f, 1.0f);
-
-            // Default: yellow-orange
-            return new Color(1f, 0.6f, 0.1f);
+            return PlumeStyle.LiquidFuelOxidizer;
         }
     }
 }
