@@ -40,6 +40,18 @@ public sealed class BodyElevationSampler
     }
 
     /// <summary>Bytes between the formula's 0 m (76.5 on the home map) and its painted coastline (65).</summary>
+    /// <summary>
+    /// The home body's elevation-map scale and offset in metres, <c>metres = filteredByte/255 * A + B</c>
+    /// (plan 238). Fitted against 2,121 reference points (<c>OBS-2026-10-14</c>, `[P]`): the stored `_Height`
+    /// doubles are the scale, the fit gives A = 5,000.7 and B = -1,499.4 (R² 0.9986), so the stored values were
+    /// right all along and are pinned here. The "short by 2x" peaks came from the procedural detail layers the
+    /// map does not hold, not from this scale. A test asserts the stored binding equals these.
+    /// </summary>
+    public const double HomeMapScaleMetres = 5000.0;
+
+    /// <summary>The offset half of <see cref="HomeMapScaleMetres"/>.</summary>
+    public const double HomeMapOffsetMetres = -1500.0;
+
     public const double HomeSeaLevelByteShift = 11.5;
 
     private readonly Dictionary<string, double> _seaLevelCorrection = new(StringComparer.Ordinal);

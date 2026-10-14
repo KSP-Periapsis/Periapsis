@@ -342,14 +342,17 @@ exactly (also 100 and 256 m/s). At AoA 7 the tanks and nose cone are within 0.7 
 against 12,881), `solidBooster1-1` 8 % low (15,262 against 16,600 at 160 m/s). The sentences above describe plan 172's
 withdrawn rule and are kept as history. The fairing shell cube again shapes by its own coefficients (plan 174).
 
-**Body lift `[P]` (plan 172; was `[H]`, plan 120; rescaled plan 174).** On. Three surfaces per part (mean face-pair area per
-axis, no dependence on face coefficients), lifting as a wing does from the `BodyLift` curve set times `bodyLiftMultiplier` x
-`liftMultiplier` x 2.47 (`BodyLiftFitScale`). The 2.47 is a fit to the lone `MK1Fuselage` and `fuelTank` reference lift at AoA 7
-(section 4.9: 1,785 / 1,816 N at 160 m/s; ours 1,801 / 1,800, and within 1.1 % at 100 and 256 m/s); `pointyNoseConeB` is 18 %
-low (803 against 976 N) and `solidBooster1-1` 11 % low (8,155 against 9,152 N). **Correction:** plan 172 fitted 3.36 to 2,450 N,
-a flattened-cube reading (section 4.8), and it is withdrawn. With 0.648 the lone `MK1Fuselage` made 729 N, and no `Physics.cfg`
-term gives the scale. The kPa x 1000 form of plan 170 does not apply (that was the wing area, `deflectionLiftCoeff` x 1000). Body
-lift adds no drag (the cube drag alone matches the reference's total).
+**Body lift `[H]` (plan 239; was `[P]` plan 172/174, `[H]` plan 120).** On. Per part, the two side surfaces (cube axes X and Z; the
+stack axis Y, the part's ends, makes none) each lift, perpendicular to the flow, as
+`q * A * (K1 sin a + (K2 sqrt(L/D) + K3) sin^2 a) * (1 - sin^4 a) * liftMach(M) / liftMach(0.284) * bodyLiftMultiplier * liftMultiplier`,
+with `A` the mean face-pair area of the surface (no dependence on face coefficients), `L/D` the cube's stack-axis extent over the
+geometric mean of its side extents, `K1 = 0.15089/0.648`, `K2 = 1.37622/0.648`, `K3 = 0.37694/0.648` (`BodyLiftK1/K2/K3`, the fitted constants over the corpus multiplier product 0.648), fitted by weighted least squares to
+`OBS-2026-10-14-body-lift-aoa.csv` (five parts at AoA 3-15 deg, 100 m/s, 500 m): RMS per part 2.3-8.5 % of the 15 deg lift, individual points -15 to +16 % from 7 deg up and +16 to +37 % at 3 deg (small forces). The earlier
+rule (one 2.47 scale on the `BodyLift` curve, three surfaces) fitted tanks at AoA 7 only: it was 2x high at 3 deg, saturated by 10 deg
+and was 18 % / 11 % low on `pointyNoseConeB` / `solidBooster1-1` (history: plans 120, 172, 174, 175, 177; plan 172's 3.36 was
+withdrawn, a flattened-cube reading). The `(1 - sin^4 a)` taper is `[H]` (zero when the flow meets a side face head on), never
+measured beyond 15 deg. No `Physics.cfg` term gives the constants. Body lift adds no drag (the cube drag alone matches the reference's
+total). The `BodyLift` curve's lift column is no longer read by body lift (only its Mach column).
 
 #### 1.4.3 Lifting-surface curve sets **[C]**
 

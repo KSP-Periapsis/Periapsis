@@ -17,12 +17,17 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Body lift per shape — [measured 2026-10-12, plans 175, 177]
+### Body lift per shape: refit in plan 239, Aeris recheck pending
 
-One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
-at AoA 7 (`OBS-2026-10-11` §4.9, reference 976 / 9,152 N); the ratio differs by shape, so the area-only model misses a term.
+Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the
+15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). Open: the `Aeris 4A` pitch slope at 300 and
+1,050 m/s (owner's live recheck), since the stack-axis surface no longer lifts.
 
 ### `Aeris 4A` pitch trim: strong nose-down where the reference only oscillates gently — [measured 2026-10-14]
+
+After plan 239 (body lift by shape) the stock load is statically stable: slope −1.4 kN·m/deg at 300 m/s and −9.6 at
+1,050 m/s, against +0.9 and +7 before. At 10 % fuel it is still unstable (+6.5 / +47), and the nose-down moment at AoA 0 is
+unchanged (−11.1 kN·m at 300 m/s). The reference stays stable full and empty (owner).
 
 Top speed is settled: the reference figures below are recorded, our drag at that point is within about 10 %, and since
 plan 233 our plane reaches about 1,150 m/s before the cockpit overheats, as the reference's does. What stays open is pitch
@@ -60,27 +65,6 @@ lift about +3. The layout is right.
 **Next:** check lift magnitude per wing type. Our canards (`deflectionLiftCoeff` 0.5) each out-pitch a delta wing (2.0)
 because of their arm; compare the lift-curve and Mach scaling, and `CoMOffset` (not applied; wing mass sits at the
 part origin), against a reference reading such as each surface's lift at one AoA.
-
-### Terrain elevation scale is short by roughly 2× — [blocked]
-
-`elevation = texel/255 × A + B` gives the home body a 3,500 m peak against a publicly known
->6,700 m (`docs/plans/006-body-elevation-maps.md:242`, `:510`; `docs/14-planetary-scene-data.md` §8
-item 12 calls it *"the single highest-value open item for close-range terrain"*). The shipped
-scale/exaggeration values are placeholders — `docs/00-project-plan.md` §4.1 says so outright:
-*"a placeholder pending that task, not a final answer."* Downstream: a character near the real peak
-stands on ground that reads lower and smoother than it should
-(`docs/plans/007-surface-character-and-gravity.md:266`).
-
-*Plan 192 (2026-10-12):* the reference's seven altitudes (`OBS-2026-10-12` item 6) against our raw map bytes
-(`TerrainScaleMeasureTests`): sea floor byte 21.5 → −846.7 m; near sea level 70.3 → 3.5 m; summits 205.8 → 6,583 m and
-209.8 → 6,438 m; the two highest summits sit on saturated bytes (255) at 6,768 / 6,603 m. No linear map fits: the low
-pair gives 17.4 m/byte, the summits need ~47 m/byte, and the higher byte reads lower. The summits were refined to
-local maxima, so they include procedural detail the map does not hold. **Needed:** unrefined altitudes on a regular
-grid (e.g. every 5° of lat/lon, or a meridian at 0.5° steps), with the map-only height if the reference can
-separate it.
-
-Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
-reverse-engineered** — it is known to be short.
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 

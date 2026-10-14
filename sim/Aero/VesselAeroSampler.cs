@@ -118,17 +118,24 @@ public static class VesselAeroSampler
     public static bool InternalDragModelEnabled { get; set; } = true;
 
     /// <summary>
-    /// Plan 174 <c>[P]</c>: empirical factor on body lift, fitted to the lone <c>MK1Fuselage</c> and <c>fuelTank</c> reference rows of
-    /// <c>OBS-2026-10-11</c> section 4.9 (160 m/s, AoA 7, 500 m air: 1,785 / 1,816 N). Body lift depends on face areas only, not on
-    /// face coefficients. With <c>bodyLiftMultiplier</c> x <c>liftMultiplier</c> (0.648) alone the part made 729 N, so the scale is 2.47:
-    /// it gives 1,801 / 1,800 N (+0.9 % / -0.9 %), and at 100 / 256 m/s 703 / 4,610 N (MK1Fuselage) and 703 / 4,608 N (fuelTank)
-    /// against 697 / 4,570 and 709 / 4,649. The fit is poor on other shapes: <c>pointyNoseConeB</c> 803 N against 976 (-18 %) and
-    /// <c>solidBooster1-1</c> 8,155 N against 9,152 (-11 %) at 160 m/s. No Physics.cfg term was identified, so it is a fit, not a
-    /// decoded constant.
-    /// <para><b>Correction (plan 174).</b> Plan 172 fitted 3.36 to a lone <c>MK1Fuselage</c> reading of 2,450 N taken from a
-    /// reconstruction with flattened cube coefficients (section 4.8); the shipped cube's lift is 1,785 N. 3.36 is withdrawn.</para>
+    /// Plan 239 <c>[H]</c>: body lift per side surface is <c>q · A · (K1·sin a + (K2·sqrt(L/D) + K3)·sin² a) · liftMach(M)/liftMach(M0)</c>,
+    /// times <c>(1 - sin^4 a)</c> (<c>[H]</c> taper to zero when the flow meets a side face head on; under 0.5 % at 15 deg, never measured beyond it), times <c>bodyLiftMultiplier · liftMultiplier</c> (the constants are the fitted ones over the corpus value 0.648, so a changed multiplier still scales them). <c>A</c> is the
+    /// mean face-pair area of the side axis, <c>L/D</c> the cube's stack-axis extent over the mean of its two side extents. Fitted by
+    /// weighted least squares (weights 1/(lift·15-deg lift), so low angles count too) to <c>OBS-2026-10-14-body-lift-aoa.csv</c> (five parts, AoA 3-15 deg, 100 m/s, 500 m); the fit is a
+    /// linear term plus a cross-flow term that grows with slenderness (the booster's lift is 21x from 3 to 15 deg, the pod's 12.6x).
+    /// Replaces plan 174's single <c>BodyLiftFitScale</c> 2.47 on an area-only curve, which fitted tanks at 7 deg only (nose cone -18 %,
+    /// booster -11 %, and 2x too high at 3 deg). No Physics.cfg term was found, so these are fit constants.
     /// </summary>
-    public const double BodyLiftFitScale = 2.47;
+    public const double BodyLiftK1 = 0.15089 / 0.648;
+
+    /// <summary>Cross-flow constant of the plan 239 body-lift model (see <see cref="BodyLiftK1"/>).</summary>
+    public const double BodyLiftK2 = 1.37622 / 0.648;
+
+    /// <summary>Slenderness-independent cross-flow constant of the plan 239 body-lift model (see <see cref="BodyLiftK1"/>).</summary>
+    public const double BodyLiftK3 = 0.37694 / 0.648;
+
+    /// <summary>Mach number of the observation the plan 239 constants were fitted at (100 m/s, 500 m).</summary>
+    public const double BodyLiftReferenceMach = 0.284;
 
     /// <summary>The <c>Physics.cfg</c> <c>LIFTING_SURFACE</c> curve set body lift reads.</summary>
     public const string BodyLiftCurveSetName = "BodyLift";
@@ -166,27 +173,31 @@ public static class VesselAeroSampler
         var vHat = velocityRelativeToAtmosphere.Normalized;
         var force = Vec3.Zero;
 
-        for (var axis = 0; axis < 3; axis++)
+        var ex = cube.Extent;
+        var sideExtent = System.Math.Sqrt(System.Math.Max(ex.X * ex.Z, 1e-9));
+        var slender = System.Math.Sqrt(System.Math.Max(ex.Y, 1e-9) / sideExtent);
+        var q = 0.5 * density * speed * speed;
+        var machFactor = LiftingSurfaceSampler.LiftMachFactor(curveSet, mach)
+                         / System.Math.Max(LiftingSurfaceSampler.LiftMachFactor(curveSet, BodyLiftReferenceMach), 1e-9);
+        var scale = physics.BodyLiftMultiplier * physics.LiftMultiplier;
+
+        // Axis 1 is the stack axis: its faces are the part's ends, which produce no body lift in this model (plan 239).
+        for (var axis = 0; axis < 3; axis += 2)
         {
             var area = 0.5 * (FaceArea(cube, faceAreaReductions, 2 * axis) + FaceArea(cube, faceAreaReductions, 2 * axis + 1));
             if (area <= 0)
                 continue;
 
-            var normal = partToVessel.Rotate(bodyBasis.Rotate(axis switch
-            {
-                0 => Vec3.UnitX,
-                1 => Vec3.UnitY,
-                _ => Vec3.UnitZ,
-            }));
+            var normal = partToVessel.Rotate(bodyBasis.Rotate(axis == 0 ? Vec3.UnitX : Vec3.UnitZ));
             var sinAlpha = Vec3.Dot(vHat, normal);
-            if (System.Math.Abs(sinAlpha) < 1e-9)
+            var absSin = System.Math.Abs(sinAlpha);
+            if (absSin < 1e-9)
                 continue;
 
             // Same sign convention as SampleLiftingSurface: lift opposes the flow's component along the normal.
-            var angleOfAttack = -System.Math.Asin(System.Math.Clamp(sinAlpha, -1.0, 1.0));
-            var sample = LiftingSurfaceSampler.Sample(curveSet, angleOfAttack, speed, mach, density, area, physics);
+            var magnitude = q * area * (BodyLiftK1 * absSin + (BodyLiftK2 * slender + BodyLiftK3) * absSin * absSin) * (1 - System.Math.Pow(absSin, 4)) * machFactor * scale;
             force += LiftingSurfaceSampler.LiftDirection(velocityRelativeToAtmosphere, normal)
-                     * (sample.Lift * physics.BodyLiftMultiplier * BodyLiftFitScale); // Sample already applies liftMultiplier (plan 170)
+                     * (sinAlpha > 0 ? -magnitude : magnitude);
         }
 
         var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);

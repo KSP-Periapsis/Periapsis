@@ -60,14 +60,12 @@ public class BodyLift120Tests
     private static VesselDragOcclusion Empty() =>
         new(new Dictionary<string, double[]>(), new Dictionary<string, string>());
 
-    /// <summary>The body-lift force of one surface, from the samplers directly (the formula, not the part pipeline).</summary>
-    private static Vec3 SurfaceForce(Vec3 vPart, Vec3 normal, double area, double speed, double mach)
+    /// <summary>The plan 239 body-lift magnitude of one side surface (slenderness 1 for the unit cube extent), Mach inside the plateau.</summary>
+    private static double SurfaceMagnitude(double sinAlpha, double area, double speed)
     {
-        var physics = DragCubeSamplerTests.Fixture(withBodyLift: true);
-        var sinAlpha = Vec3.Dot(vPart.Normalized, normal);
-        var aoa = -System.Math.Asin(sinAlpha);
-        var lift = LiftingSurfaceSampler.Sample(physics.LiftingSurfaceCurves["BodyLift"], aoa, speed, mach, Rho, area, physics).Lift;
-        return LiftingSurfaceSampler.LiftDirection(vPart, normal) * (lift * physics.BodyLiftMultiplier * VesselAeroSampler.BodyLiftFitScale);
+        var q = 0.5 * Rho * speed * speed;
+        var s = System.Math.Abs(sinAlpha);
+        return 18 * 0.036 * q * area * (VesselAeroSampler.BodyLiftK1 * s + (VesselAeroSampler.BodyLiftK2 + VesselAeroSampler.BodyLiftK3) * s * s) * (1 - s * s * s * s);
     }
 
     [Fact]
@@ -108,32 +106,28 @@ public class BodyLift120Tests
         Assert.Equal(0, forcePart.Z, 9); // the flow has no Z component
         Assert.True(result.DragForce.Magnitude >= 0);
 
-        // Equals the two surfaces that see the flow (X and Y), straight from the samplers.
-        var expected = SurfaceForce(vPart, Vec3.UnitX, 2.0, speed, Mach) + SurfaceForce(vPart, Vec3.UnitY, 1.0, speed, Mach);
-        Assert.Equal(expected.X, forcePart.X, 6);
-        Assert.Equal(expected.Y, forcePart.Y, 6);
-        Assert.Equal(expected.Z, forcePart.Z, 6);
+        // Plan 239: only the side surface (X) lifts; the end faces (Y, the stack axis) make none. Same magnitude as the formula.
+        Assert.Equal(SurfaceMagnitude(System.Math.Sin(10 * Deg), 2.0, speed), vessel.Magnitude, 6);
     }
 
     [Fact]
-    public void Lift_peaks_at_forty_five_degrees_and_is_zero_at_ninety()
+    public void Lift_follows_the_formula_and_falls_to_zero_at_ninety()
     {
-        // Only the X surface has area, so the force is that one surface's lift: 18 * q * A * Cl(sin a) * liftMach.
+        // Only the X surface has area, so the force is that one surface's body lift.
         const double speed = 100, area = 2.0;
-        var q = 0.5 * Rho * speed * speed;
         double Magnitude(double angleDegrees)
         {
             var v = new Vec3(System.Math.Sin(angleDegrees * Deg), System.Math.Cos(angleDegrees * Deg), 0);
             return Sample("tank", Cube(ax: area, ay: 0, az: 0), Flow(v, speed)).LiftForce.Magnitude;
         }
 
-        var at45 = Magnitude(45);
-        _output.WriteLine($"X-only surface, 2 m2, 100 m/s: 15 deg {Magnitude(15):F1}, 30 {Magnitude(30):F1}, 45 {at45:F1}, " +
+        _output.WriteLine($"X-only surface, 2 m2, 100 m/s: 15 deg {Magnitude(15):F1}, 30 {Magnitude(30):F1}, 45 {Magnitude(45):F1}, " +
                           $"60 {Magnitude(60):F1}, 75 {Magnitude(75):F1}, 90 {Magnitude(90):E2} N");
-        Assert.Equal(18 * 0.036 * VesselAeroSampler.BodyLiftFitScale * q * area * 1.0 * 0.167, at45, 3);
-        foreach (var other in new[] { 15.0, 30.0, 40.0, 50.0, 60.0, 75.0 })
-            Assert.True(Magnitude(other) < at45, $"{other} degrees must lift less than 45");
-        Assert.True(Magnitude(90) < 1e-9 * at45);
+        foreach (var a in new[] { 5.0, 15.0, 30.0, 45.0, 60.0 })
+            Assert.Equal(SurfaceMagnitude(System.Math.Sin(a * Deg), area, speed), Magnitude(a), 6);
+        Assert.True(Magnitude(15) < Magnitude(30));
+        Assert.True(Magnitude(75) < Magnitude(45));
+        Assert.True(Magnitude(90) < 1e-9 * Magnitude(45));
     }
 
     [Fact]

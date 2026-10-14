@@ -142,6 +142,13 @@ public static class LiftingSurfaceSampler
         return new LiftSample(lift, inducedDrag, cl, cd, q, absSin);
     }
 
+    /// <summary>The curve set's lift-versus-Mach multiplier at <paramref name="mach"/> (plan 239 body lift uses it as a ratio).</summary>
+    public static double LiftMachFactor(LiftingSurfaceCurveSet curveSet, double mach)
+    {
+        Guard.ThrowIfNull(curveSet);
+        return LiftCurves.For(curveSet).LiftMach.Evaluate(mach);
+    }
+
     /// <summary>
     /// The unit direction a positive <see cref="LiftSample.Lift"/> acts along: perpendicular to the
     /// airflow, in the plane spanned by the airflow and the surface's chord-normal reference. Returns

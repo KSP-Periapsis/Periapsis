@@ -679,12 +679,10 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       exhaustive search of the corpus. Format specified and validated on four independent checks at zero
       anomalies across all 25 instances: `14` §7.13. The home body's is `kerbin_height_new`, 4096×2048×1
       byte; `14` §7.14.5 gives the full per-body map/scale table, and `14` §7.14.6 the eight other component
-      types that consume maps (including higher-precision 16-bit elevation decals for launch sites). *(2026-10-02: "16-bit" refuted — two 8-bit channels; projection and height combine still open, blocked on a behavioural observation; `14` §7.14.6.1. 2026-10-03: island mesh fit gives rotation [P] and a 7–9 m/px scale band, combine not determined; `14` §7.14.6.2.)* *(2026-10-03: space-centre combine fitted `[P]` against OBS-2026-10-03, an owner-waived provenance exception: 330° mirrored, alpha = (255 - byte 0)/19, plateau 64.785 m, RMS 37.7 m over 29 points; island not determined; `14` §7.14.6.4.)* **What
-      is still genuinely missing is the texel→metres scale rule** (`14` §8 item 12): the two stored
-      `double`s per `_Height` instance are dimensionally plausible but the home body's `A = 5000` is
-      demonstrably not its peak elevation, so at least one further term exists that the bytes do not reveal.
-      That is a behavioural-observation task, not a scanning task — the product repo's current scale/
-      exaggeration values are a placeholder pending that task, not a final answer. **ADR-013 has been
+      types that consume maps (including higher-precision 16-bit elevation decals for launch sites). *(2026-10-02: "16-bit" refuted — two 8-bit channels; projection and height combine still open, blocked on a behavioural observation; `14` §7.14.6.1. 2026-10-03: island mesh fit gives rotation [P] and a 7–9 m/px scale band, combine not determined; `14` §7.14.6.2.)* *(2026-10-03: space-centre combine fitted `[P]` against OBS-2026-10-03, an owner-waived provenance exception: 330° mirrored, alpha = (255 - byte 0)/19, plateau 64.785 m, RMS 37.7 m over 29 points; island not determined; `14` §7.14.6.4.)* **The elevation map's texel→metres rule is now fitted `[P]`** (plan 238, 2026-10-14): `byte/255 × 5000 − 1500` 
+      (fit A = 5,000.7, B = −1,499.4, R² 0.9986 over 2,121 grid points; `14` §8 item 12). The old "short by 2×" was 
+      procedural detail the map does not hold (mean +278 m, up to 1.9 km; a height-only model explains 42 %, so none is applied). 
+**ADR-013 has been
       re-decided accordingly** (`07` ADR-013, corrected in place) — it was originally decided on the
       now-withdrawn premise that nothing was extractable.
 

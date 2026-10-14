@@ -3207,13 +3207,15 @@ are game content; keep them in a scratch directory and never commit them.
 11. **Why `Ike`'s scaled-space `Material` has only one resolvable texture reference** (§7.12), unlike every
     other body checked. Not yet distinguished between "genuinely has no second texture" and "this document's
     blind scan missed it at a non-standard offset."
-12. **How a §7.13 map texel value becomes a quantity** — metres of elevation, a land-class index, a colour.
-    The container is fully specified and validated (§7.13.1) but the *scale* is not: `_Height` stores two
-    `double`s per instance (§7.14.5) that are dimensionally plausible as a scale and offset in metres, and the
-    home body's `A = 5000` is demonstrably **not** its peak elevation, so at least one further term exists.
-    This cannot be settled from these bytes — it needs behavioural observation (fly to a known coordinate,
-    read the altimeter, compare against the texel) rather than another scan. This is the single highest-value
-    open item for close-range terrain.
+12. **How a §7.13 map texel value becomes a quantity** — *elevation answered `[P]` (plan 238, 2026-10-14).* 
+    For the home body's elevation map, `metres = filteredByte/255 × A + B` with the stored `_Height` doubles 
+    (`A = 5000`, `B = -1500`) is right: a fit of the map layer measured in the reconstruction (`OBS-2026-10-14`, 
+    provenance in its §0) at 2,121 grid points against our own sampling gives A = 5,000.7, B = -1,499.4, R² 0.9986 
+    (residual rms 33.6 m, p95 66.2 m, max 318 m). The earlier "short by 2×" was the procedural layers the map does not 
+    hold: they add a mean 278 m (sd 143 m, up to 1.9 km on the grid), and a height-only model explains 42 % of that 
+    variance, below the 50 % bar, so no detail model is applied. Still open: the land-class index and colour 
+    quantities, and a procedural-detail model (it depends on position, not on map height). Capped at `[P]` until the 
+    shipped game agrees.
 13. **The 196 undecoded bytes inside each land-class record** (§7.15.1, between colour B at `E+16` and quad C
     at `E+228`), and the meaning of quads C and D. The record *boundaries* are exact (`E+324`, 11 of 11), so
     the unknown is bounded and well-located, which is the useful half.
