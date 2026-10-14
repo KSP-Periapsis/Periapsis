@@ -23,18 +23,20 @@ Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitte
 15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). Open: the `Aeris 4A` pitch slope at 300 and
 1,050 m/s (owner's live recheck), since the stack-axis surface no longer lifts.
 
-### `Aeris 4A` sits lower on its gear than the reference — [reported, owner 2026-10-14]
+### Vessel editor: a loaded plane sits nose-down, and rotating it hides the nose gear — [reported, owner 2026-10-14]
 
-The owner's side-on screenshot of the reference shows long struts, a visible gap between the nacelles and the wheels,
-and the bay fairings showing under the nose and nacelles. Ours stands lower, and the fairings hide behind the nacelles.
-The gear model itself is placed right since plan 236: all meshes span Y −1.16…+0.23 m in the part frame, against
-the reference Deployed drag cube's −1.10…+0.23 (`PartDatabase.cfg`, `SmallGearBay`). The difference is elsewhere.
-Candidates:
-- suspension rest point: mains compressed 33.7 of 120 mm, contact anchors at −1.33 m from CoM;
-- the physics contact anchor against the drawn wheel bottom;
-- the craft's gear mount positions.
-**Next:** put a reference screenshot next to a matching capture with heights measured (wheel bottom to fuselage
-bottom), and compare the contact anchor with the drawn wheel bottom.
+Loading the stock `Aeris 4A` into the SPH (`EditorLoadCraft`) shows it nose-down rather than level. After the owner
+rotates it, the nose LY-10 gear disappears. The plane looks right when launched.
+- Measured in the SPH right after load: all three gear span Y −1.102…+0.232 m in the part frame, identical to the reference
+  Deployed drag cube. The `WheelCollider` transform is zeroed (plan 236), `WheelRetract` is at 85° (extended), and
+  `SuspensionPivot` is at its local rest (0, 0.062, 0.925).
+- So the gear model is right at load. The fault comes with the rotation.
+- Candidates: the editor preview re-posing the gear or the plan-237 linked-mesh presenter against the rotated root; or
+  renderer bounds not refreshed after child transforms move, culling the nose gear.
+- Separately, the SPH load orientation (planes should load level) needs its own check against how the editor maps the
+  craft's root rotation for the SPH.
+- An earlier "sits lower than the reference" impression came from this editor view; in flight the gear matches the
+  reference (owner).
 
 ### `Aeris 4A` pitch trim: strong nose-down where the reference only oscillates gently — [measured 2026-10-14]
 
