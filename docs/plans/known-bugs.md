@@ -17,13 +17,11 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Craft loading: landing gear sits below the plane, fuel lines stick out — [reported, owner 2026-10-14]
+### Craft loading: fuel lines stick out — [reported, owner 2026-10-14]
 
-On the stock `Aeris 4A` the LY-10 landing gear renders floating below its bay, and the FTX-2 fuel ducts stick out of the
-fuselage instead of lying along it. After "Revert to runway" the plane's wheels sit inside the runway (owner, same day); this is likely the same
-gear offset seen from the other side (drawn wheel against physics contact point). Not diagnosed. Candidates: the gear's deploy animation pose (plans 214/221 era)
-against its stowed or extended attach offset; the fuel duct's stretch-between-endpoints mesh, which we may draw at the
-part pose only.
+On the stock `Aeris 4A` the two FTX-2 fuel ducts stick up from the fuselage as a yellow X instead of lying along it
+between their two ends. Not diagnosed. Likely candidate: the duct's stretch-between-endpoints mesh, which we may draw at
+the part pose only (the gear half of this entry was fixed by plan 236).
 
 ### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
