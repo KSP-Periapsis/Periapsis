@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Onack and the Periapsis contributors
 # Refuse direct commits on main.
 #
 # The project rule (AGENTS.md, first hard rule) is that all work happens on a

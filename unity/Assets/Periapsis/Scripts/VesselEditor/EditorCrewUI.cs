@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
 using System.Linq;
 using Periapsis.Data.Config;

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 #pragma warning disable CS8632
 using UnityEngine;
 using Periapsis.UnityIntegration.Ui;

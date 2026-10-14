@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 // csc warnings: CS8632 (nullable ref types) only applies inside #nullable — we explicitly
 // suppress it here because Unity's compile pipeline does not enable nullable by default.
 #pragma warning disable CS8632

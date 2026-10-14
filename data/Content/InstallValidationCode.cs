@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 namespace Periapsis.Data.Content;
 
 /// <summary>Structured reason for install-path validation (no opaque exceptions for wrong folder).</summary>

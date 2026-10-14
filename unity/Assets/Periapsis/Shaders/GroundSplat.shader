@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 // Ground splat for the space centre's ground surfaces (plan 036f).
 //
 // The ground planes under the facilities and the paved connectors between them do not use a

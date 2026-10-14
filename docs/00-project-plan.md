@@ -573,9 +573,9 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       listing reads only `meta.json`; an unknown *newer* format version is refused with a message
       rather than guessed at.
       **Save fidelity now preserved (blocks 5-7)**: `FlightSave.ExtractInventory` (`sim/Save/FlightSave.cs`)
-      extracts the vessel's inventory, stored in `FlightVesselSnapshot.Inventory` (`sim/Save/FlightVesselSnapshot.cs`). `World.AddVessel` (`sim/World/World.cs:64-75`) accepts both
+      extracts the vessel's inventory, stored in `FlightVesselSnapshot.Inventory` (`sim/Save/FlightVesselSnapshot.cs`). `World.AddVessel` (`sim/World/World.cs:66-75`) accepts both
       `assemblyParts` and `attitude` parameters, allowing resumed vessels to restore their assembly
-      structure and orientation. `GameSave.CurrentFormatVersion == 2` (`sim/Save/GameSave.cs:13`) records
+      structure and orientation. `GameSave.CurrentFormatVersion == 2` (`sim/Save/GameSave.cs:15`) records
       the format bump. Round-trip test `tests/Periapsis.Sim.Tests/GameSaveRoundTripTests.cs` passes,
       confirming the save format round-trips without loss — within a sim suite green at **1006 of 1006**.
       **Correction:** the `Open` note this replaces said the format was lossy and that block 6's test was
@@ -729,6 +729,8 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       `PeriapsisHarness.CapturePlumes` at 1 atm and in vacuum.
 - [x] **Smoke (plan 242).** Engine trails, launch cloud and crash smoke from a project-authored CPU puff pool
       (`SmokePool`, one draw) in a body-fixed metre space; trails verified live, cloud and crash not yet captured.
+- [x] **Source-file headers (plan 243).** SPDX/copyright header on all 856 in-scope source files (808 added),
+      `SourceHeaderTests` enforces it; `NOTICE` lists bundled third-party content.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
 - [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the
@@ -1277,7 +1279,7 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
 
       **Narrowing worth having up front: `Shader`'s own layout (§8 item 7) is *not* a prerequisite.** The
       product maps every material onto Unity's Standard shader **by property name**
-      (`unity/Assets/Periapsis/Scripts/MaterialBuilder.cs:37`), so shader *identity* can stay undecoded
+      (`unity/Assets/Periapsis/Scripts/MaterialBuilder.cs:39`), so shader *identity* can stay undecoded
       indefinitely — which makes §7.11's own hedge that *"`pathId`-level shader identity may be sufficient
       for most purposes"* correct for this consumer, and takes the one "genuinely hard" item off the
       critical path. Item 7 stays open on its own merits.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 namespace Periapsis.Data.Scene;
 
 /// <summary>Little-endian binary reader for SerializedFile metadata and object data (docs/14 §2).</summary>

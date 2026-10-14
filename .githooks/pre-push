@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Onack and the Periapsis contributors
 # Guard main against destructive pushes: no force-push, no deletion.
 #
 # Companion to pre-commit. That hook stops commits landing on main locally; this

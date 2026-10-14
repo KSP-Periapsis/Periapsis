@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Onack and the Periapsis contributors
 # Build Periapsis.Data + Periapsis.Sim for netstandard2.1 and copy DLLs
 # into the Unity project as precompiled plugins.
 # No Unity Editor required. Run from repo root or pass REPO_ROOT env var.

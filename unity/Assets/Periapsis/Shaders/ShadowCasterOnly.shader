@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 // Periapsis/ShadowCasterOnly -- this project's own shader; no reconstruction or third-party source was consulted.
 // A ShadowCaster pass plus an invisible ForwardBase pass, used on a child "shadow proxy" renderer (ShadowCastingMode.On, receiveShadows off) for meshes
 // whose visible material (an original-engine scenery shader) has no caster pass of its own (plan 229).

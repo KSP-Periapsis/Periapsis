@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 namespace Periapsis.Data.Craft;
 
 /// <summary>One craft file parse outcome for corpus / CLI reporting.</summary>

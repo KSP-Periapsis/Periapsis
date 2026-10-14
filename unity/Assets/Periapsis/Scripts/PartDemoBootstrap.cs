@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Periapsis.Data.Content;

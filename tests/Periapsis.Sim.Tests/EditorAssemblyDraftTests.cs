@@ -1,4 +1,6 @@
-﻿using Periapsis.Data.Craft;
+﻿// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Craft;
 using Periapsis.Data.Scene;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;

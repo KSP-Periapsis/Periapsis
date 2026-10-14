@@ -140,10 +140,10 @@ via `transform.up`, which is a **world-space** setter and ignores the parent's r
 ## 4. Precision at `Factor = 1`
 
 **`WorldScale.Factor` is 1 in the hub and in flight — always, not as the upper end of a blend.**
-`SolarSystemCamera.cs:220-238` assigns `1f` on the hub branch and `_mapView ? MapDisplayFactor : 1f`
+`SolarSystemCamera.cs:222-238` assigns `1f` on the hub branch and `_mapView ? MapDisplayFactor : 1f`
 on the flight branch; `MapDisplayFactor` is `1e-6` and applies only to M-key map view, with a lerp
 between the two while the view transitions. The vessel editor pins 1 as well
-(`VesselEditorController.cs:140`). So one Unity unit is one metre everywhere a craft can touch
+(`VesselEditorController.cs:142`). So one Unity unit is one metre everywhere a craft can touch
 anything, and `Factor` is only ever *not* 1 in map view, where nothing is touched.
 
 > **Correction, 2026-09-22 — this section previously read "close-up modes pin `WorldScale.Factor` to
@@ -151,7 +151,7 @@ anything, and `Factor` is only ever *not* 1 in map view, where nothing is touche
 > is the output of `CloseUpFactor.Compute`'s log-lerp between `1/6000` and `1`, and therefore that it
 > sits below 1 whenever the camera is further out than `CloseUpFactor.NearMetresDefault` (20 m).
 > `CloseUpFactor` no longer drives `WorldScale.Factor` at all — its surviving role is supplying orbit
-> framing distances (`MapOrbitMetres`, `SolarSystemCamera.cs:873`). Plan 042 reasoned from the old
+> framing distances (`MapOrbitMetres`, `SolarSystemCamera.cs:875`). Plan 042 reasoned from the old
 > sentence, concluded that facility colliders were sub-unit during flight, and built a whole design
 > decision on it before measuring `Factor == 1.000000` with the camera 100 m from the craft. Recorded
 > here rather than silently patched, because the type still exists, still computes that log-lerp, and

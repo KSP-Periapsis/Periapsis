@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 // Hover highlight silhouette for the space centre's clickable facilities (plan 037).
 //
 // A depth-tested hover glow, deliberately NOT an always-on-top marker (DebugMarker is

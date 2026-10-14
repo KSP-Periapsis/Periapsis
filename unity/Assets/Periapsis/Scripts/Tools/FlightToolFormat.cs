@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 namespace Periapsis.UnityIntegration.Tools
 {
     /// <summary>Shared text formatting for the flight tools (plan 077).</summary>

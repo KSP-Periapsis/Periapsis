@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 namespace Periapsis.Data.Scene;
 
 /// <summary>One biome of a body's map (docs/14 §7.22.1): its colour in the map, identifier and display key.</summary>

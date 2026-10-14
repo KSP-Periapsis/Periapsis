@@ -8,3 +8,14 @@ documentation. It does not, and cannot, cover the data files of the original
 game that Periapsis reads: those remain the property of their rights holders,
 are supplied by the person running Periapsis from a copy they own, and are not
 distributed with this project in any form.
+
+Every project-authored source file carries the same two-line header
+(SPDX-License-Identifier: Apache-2.0, and the copyright line above).
+
+Bundled third-party content, under its own terms and never relabelled:
+- unity/Assets/TextMesh Pro/: Unity Technologies' TextMesh Pro package content
+  (shaders, settings and resources), under the Unity Companion License.
+- The Liberation Sans font in that folder, under the SIL Open Font License
+  ("LiberationSans - OFL.txt").
+- The EmojiOne sprites in that folder, under the attribution terms in
+  "EmojiOne Attribution.txt".

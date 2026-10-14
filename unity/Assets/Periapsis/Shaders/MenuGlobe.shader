@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
 // Decorative lit globe for the start menu, with colour grading applied to the albedo.
 //
 // Why this exists rather than reusing something:
