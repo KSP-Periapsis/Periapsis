@@ -15,7 +15,7 @@ Lift the limits plan 071 shipped with: switch control to vessels outside the phy
 - ~~Control can only move to vessels inside the physics bubble (2.5 km)~~ Done: plan 122 (any range, any body). No tracking-view switching yet.
 - No interiors, portraits, experience or traits; roles only colour the suit.
 - The person outside and flags are primitive stand-ins (never the install's models); a proper model is an art task.
-- ~~No EVA chute~~ Done: plan 196 (no steering, no canopy drawn). Ladders and grabbing: plan 214 (ladders only; no grabbing of arbitrary hull, no editor ladder setting).
+- ~~No EVA chute~~ Done: plan 196 (no steering); canopy drawn by plan 247. Ladders and grabbing: plan 214 (ladders only; no grabbing of arbitrary hull, no editor ladder setting).
 - The part catalogue's `kerbalEVA` entry declares no seats, so `DescribeCrew` shows "1/0 seats" for a person outside (cosmetic).
 - ~~Flight has no part right-click menu; EVA buttons live in the crew panel.~~ Done: plan 072's part window has "Go EVA: <name>" per crew member.
 
