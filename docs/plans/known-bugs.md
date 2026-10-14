@@ -17,6 +17,22 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### `Aeris 4A` loses its cockpit at about 800 m/s — [reported, owner 2026-10-14]
+
+After plan 233 the plane flies stably to 600–700 m/s (owner); at about 800 m/s the cockpit came off (altitude not
+recorded). The sim removes parts only by overheat or impact (there is no joint-strength model), so this is almost
+certainly the Mk1 Cockpit overheating: it has the lowest limit on the craft (1,100 K). It was 543 K in an ordinary flight
+afterwards and heats at about 600 K/s at 1,380 m/s and 500 m. **Needed:** whether the reference cockpit survives about 800 m/s
+low down **with heating on**, and how fast it heats there. If it survives, our convective heating at Mach 2–3 is too
+strong.
+
+### Craft loading: landing gear sits below the plane, fuel lines stick out — [reported, owner 2026-10-14]
+
+On the stock `Aeris 4A` the LY-10 landing gear renders floating below its bay, and the FTX-2 fuel ducts stick out of the
+fuselage instead of lying along it. Not diagnosed. Candidates: the gear's deploy animation pose (plans 214/221 era)
+against its stowed or extended attach offset; the fuel duct's stretch-between-endpoints mesh, which we may draw at the
+part pose only.
+
 ### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
