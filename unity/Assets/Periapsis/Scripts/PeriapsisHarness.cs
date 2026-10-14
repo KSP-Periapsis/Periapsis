@@ -8162,7 +8162,19 @@ namespace Periapsis.UnityIntegration
                 if (match) tanks[i] = tanks[i].WithAmount(tanks[i].MaxAmount * f);
             }
             world.ReplaceInventory(index, inv.WithTanks(tanks));
+            host.Session.RefreshLiveMass(force: true);
             return ResourceAmounts();
+        }
+
+        /// <summary>
+        /// Plan 232: the controlled vessel's mass properties as the physics reads them: total mass, centre of mass
+        /// (assembly frame), scalar inertia, and the five heaviest parts with their dry and current mass.
+        /// </summary>
+        public static string DescribeMassProperties()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            return host.Session.DescribeMassProperties();
         }
 
         public static string SetChargeFraction(double fraction)

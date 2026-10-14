@@ -104,11 +104,10 @@ public sealed class CraftAssembly
     /// "positive total mass" test.
     /// </para>
     /// <para>
-    /// Deliberate simplification: this uses the craft's <em>full/initial</em> propellant load for a
-    /// single static wet-mass CoM — it does not attempt per-stage or time-varying CoM as propellant
-    /// drains over a flight, which would require re-deriving <c>CraftAssembly</c> per step rather
-    /// than once at spawn time (out of scope; consistent with <c>MomentOfInertia</c>'s point-mass
-    /// simplification elsewhere in this plan).
+    /// This is the <em>spawn</em> mass distribution only: <c>MassKg</c> holds the initial propellant. Plan 232: once
+    /// the vessel flies, <c>LiveMassRefresh</c> rewrites each owning part's mass as its dry mass plus the contents its
+    /// tanks hold now, so the centre of mass and moment of inertia follow the propellant left. Do not add current
+    /// contents to a part list that came from here.
     /// </para>
     /// </param>
     public static CraftAssembly Build(

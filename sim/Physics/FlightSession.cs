@@ -188,6 +188,22 @@ public sealed class FlightSession
             LastRcsTranslationFiringThrusters, LastRcsTorqueFiringThrusters);
 
     /// <summary>
+    /// This session with its physics state replaced and everything else (readouts, attitude, counters) carried over.
+    /// A no-op on a rails session. Plan 232: the centre-of-mass shift moves the position without resetting the
+    /// last-step thrust and aero readouts the way <see cref="FromPhysics"/> does.
+    /// </summary>
+    public FlightSession WithPhysics(PhysicsState physics) =>
+        Mode != FlightMode.Physics ? this :
+        new(Mode, Rails, physics, Policy, ConsecutiveCoastSteps, Name, Attitude,
+            LastGimbalPitchRadians, LastGimbalYawRadians,
+            LastThrustAccelerationWorldFrame, LastAeroAccelerationWorldFrame,
+            LastDragForceBodyFrame, LastDragTorqueBodyFrame,
+            LastLiftForceBodyFrame, LastLiftTorqueBodyFrame,
+            LastReactionWheelTorqueBodyFrame, LastGimbalTorqueBodyFrame, LastRcsTorqueBodyFrame,
+            LastThrustApplicationPointBodyFrame,
+            LastRcsTranslationFiringThrusters, LastRcsTorqueFiringThrusters);
+
+    /// <summary>
     /// This session under another vessel name (plan 097: a resumed save's key becomes the display name);
     /// everything else, including the rails vessel's own name, is carried over.
     /// </summary>

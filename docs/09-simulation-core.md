@@ -1119,6 +1119,8 @@ m_{\mathrm{part}}(t) = m_{\mathrm{dry}} + \sum_i \rho_i \, q_i(t)
 with \(\rho\) from definitions and \(q\) in resource units. `ElectricCharge` has \(\rho = 0\)
 **[C]**, so it does not affect mass.
 
+**Rule (plan 232):** the centre of mass and the moment of inertia follow the current resource mass. Each part's mass is its dry mass plus the contents of the tanks it owns now, not the launch load; the vessel is refreshed when the summed part change passes 0.1 % of its mass (at least 1 kg), and the vessel's position moves by the centre-of-mass shift so the craft does not jump. The rotation's velocity change at the shift is neglected **[H]**. Tanks with no owning part stay in the part that was counted with them at spawn.
+
 ---
 
 ### 1.7 Outputs the simulation must expose

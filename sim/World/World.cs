@@ -123,6 +123,19 @@ public sealed class World
         _vessels[index] = entry with { Inventory = inventory };
     }
 
+    /// <summary>
+    /// Replace the assembly part list at <paramref name="index"/> (plan 232: refreshed part masses). Position,
+    /// inventory and metadata are retained; moving the vessel to keep its centre of mass in place is the caller's job.
+    /// </summary>
+    public void ReplaceAssemblyParts(int index, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        Guard.ThrowIfNull(parts);
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var entry = _vessels[index];
+        _vessels[index] = entry with { AssemblyParts = parts };
+    }
+
     /// <summary>Set the kind of the vessel at <paramref name="index"/> (plan 078: released clamps become fixtures).</summary>
     public void SetKind(int index, VesselKind kind)
     {
@@ -2695,7 +2708,7 @@ public sealed class World
     /// Move the survivor's rails origin to the merged assembly CoM so render-rebase
     /// does not slide the host craft when the target is attached.
     /// </summary>
-    private static RailsVessel ShiftRailsToCombinedCom(
+    internal static RailsVessel ShiftRailsToCombinedCom(
         RailsVessel vessel,
         IReadOnlyList<CraftAssemblyPart>? hostParts,
         IReadOnlyList<CraftAssemblyPart>? mergedParts,

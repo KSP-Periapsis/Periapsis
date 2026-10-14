@@ -43,11 +43,13 @@ unguided into the ground at 686 m/s.
   elevons −24 each, standard control surfaces −20 each.
 - Near neutral, so fuel state (centre of mass) or the per-wing-type lift at Mach 3 decides the sign.
 
-Fuel state does not move it: `SetPropellantFraction(1 / 0.5 / 0.1)` gives net −105.0 / −105.0 / −104.9 kN·m at AoA −2 and
-−65.6 / −65.8 / −66.0 at +2. Either the tanks sit on the CoM, or the aero moment is taken about a CoM that ignores
-resource mass. Check that first.
-**Next:** check which CoM the aero moments use; then compare each wing type's lift against Mach with the part data;
-then check the lift-application points.
+Since plan 232 the CoM follows the fuel. At 100 / 50 / 10 % fuel the slope is +3.2 / +5.8 / +9.8 kN·m/deg at 300 m/s and
++23 / +42 / +70 at 1,050 m/s, so draining fuel moves the CoM aft and makes the plane less stable. The owner reports the
+reference at full fuel and 300 m/s is "way more stable", needing only fine adjustments to hold altitude. Ours noses
+down hard there.
+**Next:** compare each wing type's lift and its application point with the part data (`CoLOffset`, `CenterOfLiftOffset`,
+`deflectionLiftCoeff`, lift against Mach). The structural wings and R8 winglets (destabilising) and the delta wings
+(stabilising) dominate.
 
 ### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
 

@@ -3039,6 +3039,9 @@ public sealed partial class DemoFreePlaySession
         // roof-landed craft was teleported to the terrain on the following frame.
         ConsumePendingFacilityContacts();
 
+        // Plan 232: a resource set or transferred since the last step (harness, transfer, converters) moves the centre of mass.
+        RefreshLiveMass();
+
         // Plan 078: fixtures the active vessel has got far from are dropped.
         RemoveDistantClampFixtures();
 
@@ -4974,6 +4977,8 @@ public sealed partial class DemoFreePlaySession
             // Plan 076 Block E: track when the primary's EC was last advanced.
             World.SetLastEcAdvanceUt(PrimaryVesselIndex, World.UniversalTime);
         }
+        // Plan 232: the burn moved propellant, so the part masses, centre of mass and inertia follow it.
+        RefreshLiveMass();
         ApplySurfaceHold(utBefore);
         CommitFlightToWorld();
 
@@ -7488,6 +7493,85 @@ public sealed partial class DemoFreePlaySession
             state.Position.Magnitude <= contact + 0.5)
             return false;
         return true;
+    }
+
+    private readonly Dictionary<string, double> _liveMassScratch = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Plan 232: bring the primary vessel's part masses (and so its centre of mass and moment of inertia) in line with the
+    /// propellant it holds now. Cheap when nothing moved: one pass over the tanks, no allocation, and a change under
+    /// <see cref="LiveMassRefresh.RelativeThreshold"/> of the vessel's mass (at least
+    /// <see cref="LiveMassRefresh.AbsoluteThresholdKg"/>) is ignored. <paramref name="force"/> skips the threshold
+    /// (harness and tests that set a resource and read the result at once). Returns true when the part list changed.
+    /// <para>
+    /// The centre of mass moving is not allowed to move the craft: the vessel's position is the centre of mass, so it is
+    /// shifted by the same offset the dock merge uses (<see cref="CraftAssembly.AssemblyOffsetToDrawnBody"/> turned by the
+    /// attitude). The physics state takes it when the vessel is in physics, the rails record otherwise. The velocity
+    /// the rotation would add (omega x delta) is neglected; delta is millimetres to centimetres per refresh [H].
+    /// </para>
+    /// </summary>
+    public bool RefreshLiveMass(bool force = false)
+    {
+        if (_dryMassByPartId is null || World.Vessels.Count <= PrimaryVesselIndex)
+            return false;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { Count: > 0 } old || entry.Inventory is not ResourceInventory inv)
+            return false;
+        var fresh = LiveMassRefresh.Refresh(old, inv, _dryMassByPartId, _liveMassScratch, force);
+        if (fresh is null)
+            return false;
+
+        var deltaAssembly = CraftAssembly.ComputeCom(fresh) - CraftAssembly.ComputeCom(old);
+        World.ReplaceAssemblyParts(PrimaryVesselIndex, fresh);
+
+        // Caches keyed on the list reference that do not depend on mass follow it, so a refresh does not rebuild them.
+        if (ReferenceEquals(_dragOcclusionParts, old)) _dragOcclusionParts = fresh;
+        if (ReferenceEquals(_ecSnapshotParts, old)) _ecSnapshotParts = fresh;
+        if (ReferenceEquals(_intakePartsSnapshot, old)) _intakePartsSnapshot = fresh;
+        if (ReferenceEquals(_commandPartsChecked, old)) _commandPartsChecked = fresh;
+        if (ReferenceEquals(_controlFrameParts, old)) _controlFrameParts = fresh;
+
+        if (deltaAssembly.SqrMagnitude < 1e-18)
+            return true;
+        var attitude = EffectiveAttitude;
+        var shift = attitude.Rotate(CraftAssembly.AssemblyOffsetToDrawnBody(deltaAssembly));
+        if (_flight is { Mode: FlightMode.Physics } && _flight.ActivePhysics is { } phys)
+            _flight = _flight.WithPhysics(phys with { Position = phys.Position + shift });
+        // The rails record is shifted too: a physics step overwrites it at commit, but a rails or warp step reads it.
+        var body = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
+        World.ReplaceVessel(PrimaryVesselIndex,
+            SimWorld.ShiftRailsToCombinedCom(World.Vessels[PrimaryVesselIndex].Vessel, old, fresh, attitude, body.Mu));
+        return true;
+    }
+
+    /// <summary>
+    /// Plan 232: the primary vessel's mass properties as the physics reads them: total mass, centre of mass (assembly
+    /// frame), scalar moment of inertia, and the five heaviest parts with their dry and current mass.
+    /// </summary>
+    public string DescribeMassProperties()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { Count: > 0 } parts)
+            return "no vessel parts";
+        var inv = World.Vessels[PrimaryVesselIndex].Inventory;
+        var com = CraftAssembly.ComputeCom(parts);
+        var inertia = MomentOfInertia.Compute(parts, com, _partExtentsByPartName);
+        double partsMass = 0;
+        foreach (var p in parts)
+            partsMass += p.MassKg ?? 0;
+        var sb = new System.Text.StringBuilder();
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        sb.Append(string.Format(ci, "mass(inventory)={0:F1} kg, mass(parts)={1:F1} kg, com(asm)=({2:F4}, {3:F4}, {4:F4}), inertia={5:F1} kg m2",
+            inv?.TotalMassKg ?? 0, partsMass, com.X, com.Y, com.Z, inertia));
+        var order = new List<CraftAssemblyPart>(parts);
+        order.Sort((a, b) => (b.MassKg ?? 0).CompareTo(a.MassKg ?? 0));
+        for (var i = 0; i < System.Math.Min(5, order.Count); i++)
+        {
+            var p = order[i];
+            double? dry = _dryMassByPartId is not null && _dryMassByPartId.TryGetValue(p.PartName, out var d) ? d : null;
+            sb.Append(string.Format(ci, "\n  {0} ({1}): dry={2} kg, now={3:F1} kg",
+                p.PartName, p.PartInstanceId, dry.HasValue ? dry.Value.ToString("F1", ci) : "?", p.MassKg ?? 0));
+        }
+        return sb.ToString();
     }
 
     private void CommitFlightToWorld()
