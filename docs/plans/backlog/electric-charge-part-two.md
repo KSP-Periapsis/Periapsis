@@ -1,6 +1,6 @@
 # electric-charge-part-two.md — Electric charge, part two
 
-**Status:** STUB; plan 208 (2026-10-13) did drills and ore processors (open: core heat for them, a seeded abundance field, a scanner); plan 195 (2026-10-12) did the fuel cells and plan 197 probe hibernation; plan 121 (2026-10-10) did the control-loss rule, lights (draw, switch, save) and the tracking angle (wrap, save). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
+**Status:** STUB; plan 245 (2026-10-14) added the part-window generation line (solar EC/s) and the reaction-wheel / drive-motor draw lines (open: per-part constant draws, which the EC step pools); plan 208 (2026-10-13) did drills and ore processors (open: core heat for them, a seeded abundance field, a scanner); plan 195 (2026-10-12) did the fuel cells and plan 197 probe hibernation; plan 121 (2026-10-10) did the control-loss rule, lights (draw, switch, save) and the tracking angle (wrap, save). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
 `docs/plans/NNN-electric-charge-part-two.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 

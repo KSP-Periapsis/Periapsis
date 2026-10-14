@@ -9866,6 +9866,33 @@ namespace Periapsis.UnityIntegration
             return last >= 0 ? engines.Substring(last + 1).Trim() : engines.Trim();
         }
 
+        /// <summary>
+        /// Plan 245: per primary-vessel part, the solar output (sun %, EC/s) and the most a reaction wheel or drive motor
+        /// can draw, as the part window shows them. One line per part that has either.
+        /// </summary>
+        public static string DescribePartPower()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null) return "no session";
+            var vessel = session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex];
+            var sb = new StringBuilder();
+            foreach (var part in vessel.AssemblyParts)
+            {
+                var id = part.PartInstanceId;
+                var sun = session.GetSolarPanelExposure(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, id);
+                var draw = session.GetElectricDrawMax(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, id);
+                if (sun.HasValue)
+                    sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "{0}: sun {1:0}% -> {2:0.000} EC/s{3}", part.PartName, sun.Value.Fraction * 100.0, sun.Value.EcPerSecond,
+                        sun.Value.Retracted ? " (retracted)" : ""));
+                if (draw.HasValue)
+                    sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "{0}: {1} up to {2:0.000} EC/s", part.PartName, draw.Value.Kind, draw.Value.MaxEcPerSecond));
+            }
+            return sb.Length == 0 ? "no panels, wheels or motors" : sb.ToString();
+        }
+
         /// <summary>Plan 242: live smoke puffs and active plumes.</summary>
         public static string DescribeSmoke()
         {

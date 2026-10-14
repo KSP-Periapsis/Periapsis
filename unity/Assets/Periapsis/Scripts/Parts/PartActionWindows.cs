@@ -318,6 +318,11 @@ namespace Periapsis.UnityIntegration
             var exposure = session.GetSolarPanelExposure(vi, pid);
             if (exposure.HasValue)
                 m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Sun", SunText(exposure.Value)));
+            // Plan 245: the most a reaction wheel or drive motor can draw.
+            var draw = session.GetElectricDrawMax(vi, pid);
+            if (draw.HasValue)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Power", string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture, "{0}: up to {1:0.00} EC/s", draw.Value.Kind, draw.Value.MaxEcPerSecond)));
             var converter = session.GetConverterStatus(vi, pid);
             if (converter.HasValue)
                 m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Converter", ConverterText(converter.Value)));
@@ -397,7 +402,8 @@ namespace Periapsis.UnityIntegration
             if (e.OccluderBodyId.HasValue)
                 return "Sun: eclipsed by " + Tools.TransferTool.GetBodyRoleName(e.OccluderBodyId.Value);
             if (e.FacingAway) return "Sun: 0% (facing away)";
-            return "Sun: " + (e.Fraction * 100.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "Sun: {0:0}%, {1:0.00} EC/s",
+                e.Fraction * 100.0, e.EcPerSecond); // plan 245: the panel's output
         }
 
         private static string ConverterText(Periapsis.Sim.Presentation.ConverterStatus c)

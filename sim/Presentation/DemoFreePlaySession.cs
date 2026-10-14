@@ -8495,8 +8495,27 @@ public sealed partial class DemoFreePlaySession
             var fraction = retracted ? 0.0
                 : ElectricalSystem.PanelSunFraction(normal, LastEcSunDirectionBody, LastEcDistanceScale, occluded);
             var facingAway = !retracted && !occluded && Vec3.Dot(normal, LastEcSunDirectionBody) <= ElectricalSystem.Epsilon;
-            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway);
+            // Plan 245: what the panel makes now, the same product the EC step uses (chargeRate x sun fraction).
+            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction);
         }
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 245: the most electric charge a primary-vessel part can draw per second as a reaction wheel (full torque) or
+    /// a rover drive motor (full drive), with what it is; null for a part that is neither. Constant draws (probe cores,
+    /// lights) are pooled in the EC step and not reported per part.
+    /// </summary>
+    public (string Kind, double MaxEcPerSecond)? GetElectricDrawMax(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex != PrimaryVesselIndex || _ecSnapshot is null)
+            return null;
+        foreach (var wheel in _ecSnapshot.VariableConsumers)
+            if (wheel.PartInstanceId == partInstanceId)
+                return ("Reaction wheel", wheel.MaxRate);
+        foreach (var motor in _ecSnapshot.DriveMotors)
+            if (motor.PartInstanceId == partInstanceId)
+                return ("Drive motor", motor.MaxRate);
         return null;
     }
 
@@ -9783,4 +9802,5 @@ public sealed partial class DemoFreePlaySession
 /// nearer the sun), and the reason it is zero when it is — retracted, eclipsed by <see cref="OccluderBodyId"/>,
 /// or turned away from the sun.
 /// </summary>
-public readonly record struct SolarPanelExposure(double Fraction, bool Retracted, int? OccluderBodyId, bool FacingAway);
+public readonly record struct SolarPanelExposure(double Fraction, bool Retracted, int? OccluderBodyId, bool FacingAway,
+    double EcPerSecond = 0.0);
