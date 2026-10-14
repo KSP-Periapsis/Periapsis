@@ -1428,6 +1428,10 @@ Ordered by how much they block an implementation.
    distribution is nearly flat (odd axis X 278, Y 217, Z 279, all-three-different 245), so it cannot
    distinguish reading A's (25, 12, 76, 69) from reading B's (12, 76, 25, 69). A behavioural observation, or
    a file that animates a scale channel on such an object, would.
+   *Checked 2026-10-14 (owner accepted, no longer tracked as a bug):* `structuralIBeam200Pocket` / `ibeam2` — mesh 3.213 m
+   along Z; reading A's (1, 1, 0.5) renders it 1.606 m, matching its attach-node span (±0.8025 m), where reading B would
+   give 3.213 m. `telescopicLadder` (`ladderTelescopic`, Box001–007) renders as the reference does under reading A; both
+   readings give the same taper there, so it does not discriminate. Reading A stays `[P]` for the others.
 
 **Resolved in draft 10, previously listed as open:**
 - ~~True parent/child depth~~ — tag 1 is the object close marker (§8.9.1); item 2 above.

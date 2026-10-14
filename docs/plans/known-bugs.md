@@ -68,12 +68,6 @@ separate it.
 Blocked on a texel-to-metres behavioural observation. **Never cite the current formula as
 reverse-engineered** — it is known to be short.
 
-### Smaller code-level wrongness — [reported]
-
-| Location | Issue |
-|---|---|
-| `docs/02-mu-model-container.md` §10 item 5 | **182 of 680** non-uniformly-scaled `.mu` objects can be silently scaled along a permuted axis — two readings of the 11th transform float fit every byte and agree only where scale is uniform. No error is raised. |
-
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
