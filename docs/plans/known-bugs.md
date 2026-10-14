@@ -47,9 +47,13 @@ Since plan 232 the CoM follows the fuel. At 100 / 50 / 10 % fuel the slope is +3
 +23 / +42 / +70 at 1,050 m/s, so draining fuel moves the CoM aft and makes the plane less stable. The owner reports the
 reference at full fuel and 300 m/s is "way more stable", needing only fine adjustments to hold altitude. Ours noses
 down hard there.
-**Next:** compare each wing type's lift and its application point with the part data (`CoLOffset`, `CenterOfLiftOffset`,
-`deflectionLiftCoeff`, lift against Mach). The structural wings and R8 winglets (destabilising) and the delta wings
-(stabilising) dominate.
+Plan 233 moved wing lift to each part's `CoLOffset`. At the stock load the slope fell to +0.9 at 300 m/s and +7 at
+1,050 m/s; at 10 % fuel it is still +9.4 / +67. Per part at 300 m/s, stock load (kN·m/deg): R8 winglets (canards) +10.1
+each, structural wings +7.4 each, delta wings −9.4 each, elevons −3.1 each, standard control surfaces −2.4 each, body
+lift about +3. The layout is right.
+**Next:** check lift magnitude per wing type. Our canards (`deflectionLiftCoeff` 0.5) each out-pitch a delta wing (2.0)
+because of their arm; compare the lift-curve and Mach scaling, and `CoMOffset` (not applied; wing mass sits at the
+part origin), against a reference reading such as each surface's lift at one AoA.
 
 ### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
 

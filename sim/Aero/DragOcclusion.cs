@@ -50,6 +50,10 @@ namespace Periapsis.Sim.Aero;
 /// when the vessel has none. Static per part list; <see cref="CargoBayAero.Apply"/> adds the parts of the closed ones to
 /// <c>ShieldedParts</c> each step.
 /// </param>
+/// <param name="CentreOfLiftOffsets">
+/// Part instance id → the part's <c>CoLOffset</c> in its own axes (plan 233). The sampler applies that part's lift,
+/// induced drag and surface drag there instead of at the part origin. Parts without the key are absent.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -66,7 +70,8 @@ public sealed record VesselDragOcclusion(
     IReadOnlyList<FairingEnclosure>? Fairings = null,
     IReadOnlyCollection<string>? ShieldedParts = null,
     IReadOnlyDictionary<string, DragCube>? ShellCubes = null,
-    IReadOnlyList<BayEnclosure>? Bays = null);
+    IReadOnlyList<BayEnclosure>? Bays = null,
+    IReadOnlyDictionary<string, Vec3>? CentreOfLiftOffsets = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -266,6 +271,7 @@ public static class DragOcclusion
 
         // Centre-of-pressure offsets (plan 070): where each part's drag acts, in its own axes.
         var centresOfPressure = new Dictionary<string, Vec3>(StringComparer.Ordinal);
+        var centresOfLift = new Dictionary<string, Vec3>(StringComparer.Ordinal);
         var noBodyLift = new HashSet<string>(StringComparer.Ordinal);
         foreach (var part in parts)
         {
@@ -273,6 +279,8 @@ public static class DragOcclusion
                 continue;
             if (ReadCentreOfPressureOffset(def) is { } offset)
                 centresOfPressure[part.PartInstanceId] = offset;
+            if (ReadCentreOfLiftOffset(def) is { } liftOffset)
+                centresOfLift[part.PartInstanceId] = liftOffset;
             // Struts and fuel lines stretch between two points; their cube box says nothing about the body (plan 120).
             if (PartStagingEligibility.IsCompoundPart(def))
                 noBodyLift.Add(part.PartInstanceId);
@@ -288,7 +296,8 @@ public static class DragOcclusion
             CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null,
             NoBodyLift: noBodyLift.Count > 0 ? noBodyLift : null,
             Fairings: fairings.Count > 0 ? fairings : null,
-            Bays: bays.Count > 0 ? bays : null);
+            Bays: bays.Count > 0 ? bays : null,
+            CentreOfLiftOffsets: centresOfLift.Count > 0 ? centresOfLift : null);
 
         bool StackContactAlong(int i, string nodeKey)
         {
@@ -414,9 +423,18 @@ public static class DragOcclusion
     /// (<c>HeatShield1</c>: 0, 1.0, 0), which is what makes a capsule fly shield first. Meaning
     /// "where this part's drag acts" is [P] — the key name, and the stability it produces.
     /// </summary>
-    public static Vec3? ReadCentreOfPressureOffset(PartDefinition definition)
+    public static Vec3? ReadCentreOfPressureOffset(PartDefinition definition) => ReadOffset(definition, "CoPOffset");
+
+    /// <summary>
+    /// A part's <c>CoLOffset = x, y, z</c> (plan 233), in the part's own axes; null when absent, unparseable or zero.
+    /// On 63 part files of the reference install (wings and control surfaces; values up to 1.2 m). Meaning "where
+    /// this part's lift acts" is [P] — the key name, and the stability it produces against the owner's reference.
+    /// </summary>
+    public static Vec3? ReadCentreOfLiftOffset(PartDefinition definition) => ReadOffset(definition, "CoLOffset");
+
+    private static Vec3? ReadOffset(PartDefinition definition, string key)
     {
-        var values = definition.SourceNode.GetValues("CoPOffset");
+        var values = definition.SourceNode.GetValues(key);
         if (values.Count == 0)
             return null;
         var fields = values[0].Split(',');

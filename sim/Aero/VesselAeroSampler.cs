@@ -513,10 +513,13 @@ public static class VesselAeroSampler
             {
                 double deflection = 0;
                 dragOcclusion?.ControlSurfaceDeflections?.TryGetValue(part.PartInstanceId, out deflection);
+                Vec3? colOffset = null;
+                if (dragOcclusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var col))
+                    colOffset = col;
 
                 var (liftForceVessel, partLiftTorque) = SampleLiftingSurface(
                     part, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density,
-                    physics, deflection);
+                    physics, deflection, colOffset);
 
                 liftForce += liftForceVessel;
                 netForce += liftForceVessel;
@@ -590,7 +593,7 @@ public static class VesselAeroSampler
     /// <c>n × v̂</c> by the deflection changes <c>asin(v̂·n)</c> by exactly that angle, so the angle is added
     /// directly and no hinge geometry is needed. Ignored for a surface with no control range (a wing).
     /// </param>
-    /// <returns>Force (N) and torque (N·m) in the vessel frame; the lever arm is the part's CoM-relative position.</returns>
+    /// <returns>Force (N) and torque (N·m) in the vessel frame; the lever arm is the part's CoM-relative position plus its rotated centre-of-lift offset when given.</returns>
     public static (Vec3 Force, Vec3 Torque) SampleLiftingSurface(
         CraftAssemblyPart part,
         LiftingSurfaceEntry surfData,
@@ -601,7 +604,8 @@ public static class VesselAeroSampler
         double mach,
         double density,
         PhysicsConfig physics,
-        double deflectionRadians = 0)
+        double deflectionRadians = 0,
+        Vec3? centreOfLiftOffset = null)
     {
         var partToVessel = orientation * part.LocalPose.Rotation;
         var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
@@ -641,7 +645,12 @@ public static class VesselAeroSampler
             force = LiftingSurfaceSampler.Force(liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
         }
 
-        return (force, Vec3.Cross(part.LocalPose.Position, force));
+        // Lever arm: the part's CoM-relative position, moved to its centre of lift when it declares one (plan 233:
+        // CoLOffset, in the part's own axes, through the same body basis and part rotation as the CoP path).
+        var leverArm = part.LocalPose.Position;
+        if (centreOfLiftOffset is { } col)
+            leverArm += partToVessel.Rotate(bodyBasis.Rotate(col));
+        return (force, Vec3.Cross(leverArm, force));
     }
 
 }

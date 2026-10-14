@@ -209,7 +209,8 @@ public static class ControlSurfaces
         Vec3 velocityVessel,
         double mach,
         double density,
-        PhysicsConfig physics)
+        PhysicsConfig physics,
+        IReadOnlyDictionary<string, Vec3>? centresOfLift = null)
     {
         Guard.ThrowIfNull(parts);
         Guard.ThrowIfNull(physics);
@@ -219,10 +220,11 @@ public static class ControlSurfaces
             return Vec3.Zero;
 
         var part = parts[surface.PartIndex];
+        Vec3? col = centresOfLift is not null && centresOfLift.TryGetValue(surface.PartInstanceId, out var o) ? o : null;
         var plus = VesselAeroSampler.SampleLiftingSurface(
-            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, surface.RangeRadians);
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, surface.RangeRadians, col);
         var minus = VesselAeroSampler.SampleLiftingSurface(
-            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, -surface.RangeRadians);
+            part, surface.Entry, curveSet, Quat.Identity, velocityVessel, speed, mach, density, physics, -surface.RangeRadians, col);
         return 0.5 * (plus.Torque - minus.Torque);
     }
 
@@ -242,7 +244,8 @@ public static class ControlSurfaces
         Vec3 velocityVessel,
         double mach,
         double density,
-        PhysicsConfig physics)
+        PhysicsConfig physics,
+        IReadOnlyDictionary<string, Vec3>? centresOfLift = null)
     {
         Guard.ThrowIfNull(surfaces);
         var kInv = controlFrame.Inverse;
@@ -257,7 +260,7 @@ public static class ControlSurfaces
                 continue;
 
             // Body-frame torque, then into the control frame: the law's pitch is about the control frame's X.
-            var response = kInv.Rotate(FullDeflectionResponse(surfaces[i], parts, velocityVessel, mach, density, physics));
+            var response = kInv.Rotate(FullDeflectionResponse(surfaces[i], parts, velocityVessel, mach, density, physics, centresOfLift));
             responses[i] = response;
 
             var ax = System.Math.Abs(response.X);

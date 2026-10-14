@@ -756,7 +756,8 @@ public sealed class FlightSession
                         body.RotationPeriod, out var airflowBody, out var airflowMach, out var airflowDensity))
                 {
                     surfaceAuthority = ControlSurfaces.Measure(
-                        surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!);
+                        surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!,
+                        dragOcclusion?.CentreOfLiftOffsets);
                 }
                 var surfaceCommand = Vec3.Zero;
 

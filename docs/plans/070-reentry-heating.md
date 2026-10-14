@@ -315,7 +315,7 @@ queued: Q-09-maxTemp. `00-project-plan.md` §3.3 updated.
    origin is ahead of the CoM, so a pod + shield diverged from shield-first to broadside in 8 s (spin
    0 → 0.36 rad/s, stability assist on). Parts declare `CoPOffset` (69 part files; `HeatShield1` 0, 1.0, 0;
    `mk1pod_v2` 0, 0.5, 0), which was unread. `DragOcclusion` now records it per instance and
-   `VesselAeroSampler.Sample` applies drag torque there ([P] on the meaning). Test
+   `VesselAeroSampler.Sample` applies drag torque there ([P] on the meaning). Lifting surfaces get the same for `CoLOffset` in plan 233. Test
    `ShieldFirst_CentreOfPressureOffset_MakesTheDragTorqueRestoring` checks the torque sign against plain
    mechanics. After: the capsule holds within 8 deg of retrograde all the way down, and a nose-first
    capsule turns itself shield-first within ~80 s.
