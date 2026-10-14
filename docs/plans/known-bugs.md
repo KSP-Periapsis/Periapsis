@@ -22,20 +22,32 @@ Entries are marked with how much confidence to place in them:
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
 at AoA 7 (`OBS-2026-10-11` §4.9, reference 976 / 9,152 N); the ratio differs by shape, so the area-only model misses a term.
 
-### Plane breaks apart before its top speed; the reference survives — [measured 2026-10-14]
+### Plane departs in pitch at Mach 3+; top speed never reached — [measured 2026-10-14]
 
-Reference (owner, stock `Aeris 4A`, jets only, gear up, heating ignored): level top speed **1,380 m/s at 500 m**, with
-each jet showing **353 kN** (706 kN total) once acceleration stops, so drag = 706 kN there. It also reached
-**1,466 m/s at 5,656 m**. It is very wobbly at those speeds, even with SAS. There is no flame-out, so intake air does not
-set the top speed; the earlier "intake air limits it" reading of this entry is refuted. (Gear-down readings: 783 m/s at 566 m,
-1,047 m/s at 5,016 m.)
-Ours at 1,380 m/s and 500 m, gear up (`AeroNetAt("1380", "0,1,2")`): drag 638 / 822 / 1,048 kN and lift 735 / 1,538 / 2,338 kN at
-AoA 0 / 1 / 2. Level flight needs about 189 kN of lift, so it flies slightly nose-down, which puts drag near the reference's
-706 kN, within roughly 10 %. **But ours cannot fly there:** `PlaceAtAngleOfAttack(500, 1380, 1)` breaks it into 11 pieces at
-once (hottest part 36 %, so not heat). `LevelFlightReport(5656, …)` departs at Mach 3.6–3.8 (about 1,165–1,185 m/s), still
-accelerating with thrust 622 kN against drag 246 kN. Our intakes report 1,224 units/s supply against 25 units/s demand at
-Mach 3.8, so intake air never limits us either. **Needed:** why the joints fail at about 1,100 kPa (the reference survives
-it), and whether the departure is the same instability the owner feels as wobble.
+Reference (owner, stock `Aeris 4A`, jets only, gear up, heating ignored, half fuel): level top speed **1,380 m/s at
+500 m**, each jet showing **353 kN** (706 kN total), so drag = 706 kN there. It also reached **1,466 m/s at 5,656 m**. It is
+"extremely wobbly, needs constant adjustment even with SAS". There is no flame-out, so intake air does not set the top
+speed; the earlier "intake air limits it" reading is refuted.
+
+Ours (full tanks, gear up): drag at 1,380 m/s and 500 m is about 640 kN at level-flight AoA (`AeroNetAt`), within about 10 % of
+the reference. Intake supply is far above demand. Heating at that speed (≈ 600 K/s on the cockpit) matches the
+reference needing "ignore heating"; use `SetThermalScales(0)` to test. An earlier note here said the plane "breaks
+into 11 pieces at once"; that was refuted the same day. The pieces came from a harness run that let the plane fly
+unguided into the ground at 686 m/s.
+
+**The defect:** our Aeris is statically unstable in pitch.
+- `PitchMomentBreakdown` at 5.8 km gives a pitch-moment slope of **+11 kN·m/deg** at 1,050 m/s (−128 / −86 / −40 kN·m at
+  AoA −4 / 0 / +4) and +1.5 kN·m/deg at 300 m/s.
+- Hands-off from AoA 0.5° at 1,050 m/s, it reaches −13° in 1 s and tumbles.
+- Per part (kN·m/deg): structural wings +67 each, R8 winglets +65 each, cockpit body +26, delta wings −97 each,
+  elevons −24 each, standard control surfaces −20 each.
+- Near neutral, so fuel state (centre of mass) or the per-wing-type lift at Mach 3 decides the sign.
+
+Fuel state does not move it: `SetPropellantFraction(1 / 0.5 / 0.1)` gives net −105.0 / −105.0 / −104.9 kN·m at AoA −2 and
+−65.6 / −65.8 / −66.0 at +2. Either the tanks sit on the CoM, or the aero moment is taken about a CoM that ignores
+resource mass. Check that first.
+**Next:** check which CoM the aero moments use; then compare each wing type's lift against Mach with the part data;
+then check the lift-application points.
 
 ### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
 

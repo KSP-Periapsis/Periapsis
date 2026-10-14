@@ -3534,7 +3534,7 @@ namespace Periapsis.UnityIntegration
         /// Stops on a crash. Summary: final speed, mean speed and max |altitude error| over the last 20 s, and whether speed
         /// is still rising (more than 2 m/s per 10 s), i.e. top speed not reached.
         /// </summary>
-        public static string LevelFlightReport(double altitudeMetres, double seconds, bool gearUp = true, double dt = 0.02)
+        public static string LevelFlightReport(double altitudeMetres, double seconds, bool gearUp = true, double dt = 0.02, double rowEvery = 5.0)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             var session = host != null ? host.Session : null;
@@ -3550,7 +3550,6 @@ namespace Periapsis.UnityIntegration
             const double innerGain = 0.1;
             const double qRef = 0.5 * 1.225 * 100.0 * 100.0;
             const double rateFilter = 0.1;
-            const double rowEvery = 5.0;
             const double tailWindow = 20.0;
             var ci = System.Globalization.CultureInfo.InvariantCulture;
             var sb = new StringBuilder();
@@ -3622,10 +3621,11 @@ namespace Periapsis.UnityIntegration
                         drag += p.CubeDragNewtons + p.InducedDragNewtons;
                     sb.AppendLine(string.Format(ci,
                         "t={0:F1}s alt {1:F0} m (err {2:+0;-0;0}) vs {3:F1} m/s airspeed {4:F1} m/s Mach {5:F2} AoA {6:F1} path target {7:F1} thrust {8:F1} kN drag {9:F1} kN " +
-                        "air supply {10:F2} demand {11:F2} units/s crashed={12}",
+                        "air supply {10:F2} demand {11:F2} units/s pitch input {13:F3} trim {14:F3} pitch rate {15:F2} deg/s crashed={12}",
                         i * dt, altitude, altitude - altitudeMetres, verticalSpeed, airspeed, session.LastAir.Mach, aoa, targetPath,
                         session.AppliedThrustNewtons / 1000.0, drag / 1000.0,
-                        session.LastIntakeProductionUnitsPerSecond, session.LastJetAirDemandUnitsPerSecond, Yes(session.IsCrashed)));
+                        session.LastIntakeProductionUnitsPerSecond, session.LastJetAirDemandUnitsPerSecond, Yes(session.IsCrashed),
+                        pitchInput, pitchTrim, pitchRate));
                 }
 
                 if (session.IsCrashed)
@@ -8139,6 +8139,32 @@ namespace Periapsis.UnityIntegration
         /// Plan 072c: set the controlled vessel's pooled electric charge to a fraction of capacity
         /// (a full battery hides any generation). Returns the new pooled amount.
         /// </summary>
+        /// <summary>
+        /// Plan 231: set every tank of <paramref name="resourceName"/> (all non-charge, non-air resources when null) on the
+        /// controlled vessel to <paramref name="fraction"/> of its capacity, e.g. to fly at half fuel. Returns the new totals.
+        /// </summary>
+        public static string SetPropellantFraction(double fraction, string resourceName = null)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null) return "no session";
+            var world = host.Session.World;
+            var index = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
+            var inv = world.Vessels[index].Inventory;
+            if (inv == null) return "no inventory";
+            var f = System.Math.Max(0.0, System.Math.Min(1.0, fraction));
+            var tanks = new List<Periapsis.Sim.Resources.ResourceTank>(inv.Tanks);
+            for (var i = 0; i < tanks.Count; i++)
+            {
+                var n = tanks[i].Definition.Name;
+                var match = resourceName != null
+                    ? string.Equals(n, resourceName, System.StringComparison.Ordinal)
+                    : n != "ElectricCharge" && n != "IntakeAir";
+                if (match) tanks[i] = tanks[i].WithAmount(tanks[i].MaxAmount * f);
+            }
+            world.ReplaceInventory(index, inv.WithTanks(tanks));
+            return ResourceAmounts();
+        }
+
         public static string SetChargeFraction(double fraction)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
