@@ -35,6 +35,9 @@ Shader "Periapsis/BodyLOD"
 
         [Toggle(UNITY_PASS_BODYLOD_FLAT)] _ShowFlat("Show Flat (hold V)", Float) = 0
         [Toggle(HEIGHT_DEBUG)] _HeightDebug("Height Debug (greyscale)", Float) = 0
+        // Plan 240 block 4: aerial-perspective haze. 0 unless AtmosphereShell.ApplyHaze sets it (the other
+        // _Atmo* uniforms are set from script; see the forward-base pass).
+        _AtmoEnabled ("Atmosphere haze on (set by script)", Float) = 0
     }
 
     SubShader
@@ -59,6 +62,7 @@ Shader "Periapsis/BodyLOD"
             #include "UnityCG.cginc"
             #include "UnityLightingCommon.cginc"
             #include "AutoLight.cginc"
+            #include "AtmosphereScatter.cginc"
 
             struct appdata
             {
@@ -151,6 +155,54 @@ Shader "Periapsis/BodyLOD"
                 return o;
             }
 
+            // Aerial-perspective haze (plan 240 block 4). AtmosphereShell.ApplyHaze sets these per body material;
+            // the material is shared with the quadtree chunks, so the terrain gets the same haze. The positions are
+            // in body-local space (radius 0.5), via _AtmoWorldToBody, so chunks parented under the spin work too.
+            float _AtmoEnabled;
+            float4x4 _AtmoWorldToBody;
+            float4 _AtmoCameraPosLocal;
+            float4 _AtmoSunDirLocal;
+            float _AtmoInnerRadius;
+            float _AtmoOuterRadius;
+            float4 _AtmoInvWavelength4;
+            float _AtmoKrESun;
+            float _AtmoKmESun;
+            float _AtmoKr4PI;
+            float _AtmoKm4PI;
+            float _AtmoScaleDepth;
+            float _AtmoHazeG;
+            float _AtmoSamples;
+            float _AtmoViewExtinction;
+            float _AtmoViewExtinctionLow;
+
+            fixed4 ApplyAtmoHaze(fixed4 c, float3 worldPos)
+            {
+                if (_AtmoEnabled < 0.5)
+                {
+                    return c;
+                }
+                AtmosphereParams p;
+                p.cameraPos = _AtmoCameraPosLocal.xyz;
+                p.sunDir = normalize(_AtmoSunDirLocal.xyz);
+                p.innerR = _AtmoInnerRadius;
+                p.outerR = _AtmoOuterRadius;
+                p.invWavelength4 = _AtmoInvWavelength4.xyz;
+                p.krESun = _AtmoKrESun;
+                p.kmESun = _AtmoKmESun;
+                p.kr4PI = _AtmoKr4PI;
+                p.km4PI = _AtmoKm4PI;
+                p.scaleDepth = _AtmoScaleDepth;
+                p.g = _AtmoHazeG;
+                p.samples = (int)_AtmoSamples;
+                p.viewExtinction = _AtmoViewExtinction;
+                p.viewExtinctionLow = _AtmoViewExtinctionLow;
+                float3 surfacePos = mul(_AtmoWorldToBody, float4(worldPos, 1.0)).xyz;
+                float3 transmittance;
+                float3 inscatter = AtmAerialPerspective(p.cameraPos, surfacePos, p, transmittance);
+                float3 lit = c.rgb * transmittance + (1.0 - exp(-inscatter));
+                return fixed4(lit, c.a);
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
 #ifdef HEIGHT_DEBUG
@@ -236,13 +288,13 @@ Shader "Periapsis/BodyLOD"
                 float rampDiffuse = _NightFloor
                     + (diff * 0.55 + lerp(_NightFloor, 0.5, dayside) - _NightFloor) * lightI;
                 fixed3 rampLit = rampAlbedo * rampDiffuse + rampAlbedo * rim;
-                return fixed4(rampLit, 1.0);
+                return ApplyAtmoHaze(fixed4(rampLit, 1.0), i.worldPos);
 #endif
 
 #ifdef UNITY_PASS_BODYLOD_FLAT
                 // Force flat color mode — ignore texture
                 fixed3 flatLit = _FlatColor.rgb * diffuse + _FlatColor.rgb * rim;
-                return fixed4(flatLit, 1.0);
+                return ApplyAtmoHaze(fixed4(flatLit, 1.0), i.worldPos);
 #else
                 // Textured path
                 fixed4 texColor = tex2D(_MainTex, i.uv);
@@ -254,7 +306,7 @@ Shader "Periapsis/BodyLOD"
                 // Smooth blend between modes
                 fixed3 finalColor = lerp(texLit, flatLit, _LodBlend);
 
-                return fixed4(finalColor, 1.0);
+                return ApplyAtmoHaze(fixed4(finalColor, 1.0), i.worldPos);
 #endif
             }
             ENDCG

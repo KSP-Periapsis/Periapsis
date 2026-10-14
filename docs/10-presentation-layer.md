@@ -562,6 +562,23 @@ FLIGHT→MENU (revert). Presentation owns mode; sim owns whether a vessel exists
 
 ---
 
+### 2.8 Atmosphere shell (plan 240)
+
+An atmosphere body gets one sky shell: a child sphere of its spin transform, scaled to the top of the atmosphere
+(`localScale = (R + atmTop) / R`). It is drawn with the project's own single-scattering shader
+(`Periapsis/Atmosphere`, `Shaders/AtmosphereScatter.cginc`), not any install shader. The shell has no collider and
+no shadows, and it hides with its body. The shader's camera and sun are in body-local space, where the surface is
+radius 0.5. Each frame `BodyRenderer` refreshes the shell after it places the body and the sun light. Two
+consequences follow:
+
+- The **star** is dimmed by the focused body's zenith sky brightness (`AtmosphereShell.ZenithBrightness`, a CPU
+  port of the same integral), through the skybox's `_Exposure`.
+- The **body material's haze** (`_AtmoEnabled`, default 0) adds aerial perspective to the globe and the quadtree
+  chunks, because they share the material. It is off unless a shell is active.
+
+A capture that renders with its own camera must call `BodyRenderer.RefreshAtmospheresFor(camera)` first. Both the
+shell and the haze read their camera from script, so otherwise the sky is drawn from the flight camera.
+
 ## 3. Resiliency and exception paradigms
 
 ### 3.1 Failure conditions (defined behaviour)

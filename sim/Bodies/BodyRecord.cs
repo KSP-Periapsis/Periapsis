@@ -43,6 +43,12 @@ public readonly record struct BodyRecord(
     public double? AtmosphereTopAltitude { get; init; }
 
     /// <summary>
+    /// Visual atmosphere parameters (plan 240, docs/16 §9). Present only for a body that has both an atmosphere
+    /// shell in the install and an <see cref="AtmosphereTopAltitude"/>. Null for every other body, including the star.
+    /// </summary>
+    public BodyAtmosphereVisual? AtmosphereVisual { get; init; }
+
+    /// <summary>
     /// Rotation angle at the given universal time: θ(t) = θ₀ + 2π · t / T_rot.
     /// Returns 0 when rotation is not defined.
     /// </summary>

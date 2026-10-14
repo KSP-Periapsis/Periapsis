@@ -81,6 +81,15 @@ lift about +3. The layout is right.
 because of their arm; compare the lift-curve and Mach scaling, and `CoMOffset` (not applied; wing mass sits at the
 part origin), against a reference reading such as each surface's lift at one AoA.
 
+### Atmosphere rendering: cosmetic leftovers from plan 240 — [verified, 2026-10-14]
+
+- The sun disc sits a few degrees off the centre of its glow. The glow follows the light direction, the disc the
+  star body's display position. Owner: not important.
+- Duna's limb is faint (density floor `MinDensityScale` 0.05); the noon horizon leans slightly teal and the
+  high sunset sky slightly olive (the 0.55 µm green fallback). Stars stay faintly visible at noon.
+- Not captured: the night side from orbit, and looking down from inside the shell. The frame-time check (no
+  measurable cost) ran on the runway before the sun halo was added, not in orbit.
+
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live

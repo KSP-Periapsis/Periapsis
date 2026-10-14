@@ -716,6 +716,14 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       scale is 1.0 (one body 1.025), not the physics depth. A dark per-body colour on `CelestialBody` (7 of 17 bodies,
       2 airless) is recorded as not atmosphere-specific. Open, behavioural: home-body wavelength, visual outer radius,
       what binds `AtmosphereFromSpace`. Tools: `assetprobe atmovisual`/`matone`/`matsbyshader`, `shaderprobe props`.
+- [x] **Atmosphere rendering (plan 240, branch `240-atmosphere-rendering`).** A project-authored single-scattering
+      shell per atmosphere body (`AtmosphereShell`, `Atmosphere.shader`, `AtmosphereScatter.cginc`), haze on
+      `BodyLOD.shader`, star dimming in `StarfieldSkybox`; wavelengths decoded from the install
+      (`AtmosphereVisualReader`), every other constant a recorded project choice (`BodyAtmosphereVisual`). Checked in
+      the Editor with `PeriapsisHarness.CaptureAtmosphereSet` (plan 240 §Verification results): blue noon sky, amber
+      horizon at sunset, steady fade to black by 100 km, limb tint per body **5 of 5** (blue / violet / red / green /
+      blue), shells on the 5 atmosphere bodies only, airless swatch black; no measurable frame-time cost (median
+      23.45 ms on vs 23.23 ms off, 6x30 interleaved frames at 1920x1080 on the runway). Sim 2,389/2,389, Data 815/815.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
 - [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the

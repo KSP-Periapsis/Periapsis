@@ -16,7 +16,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`source-file-headers`](source-file-headers.md) | Copyright and licence line in every source file |
 | [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |
 | [`terrain-procedural-detail`](terrain-procedural-detail.md) | Terrain relief on top of the elevation map (mountains to real height) |
-| [`atmosphere-rendering`](atmosphere-rendering.md) | Bodies with an atmosphere look like it |
 | [`animated-crew`](animated-crew.md) | Crew figures move |
 | [`engine-flames`](engine-flames.md) | Engines show their own plume |
 | [`smoke-effects`](smoke-effects.md) | Smoke trails, launch smoke and debris smoke |

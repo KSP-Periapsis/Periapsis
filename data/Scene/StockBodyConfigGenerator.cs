@@ -26,6 +26,15 @@ public static class StockBodyConfigGenerator
     public const string AtmPressureCurveNode = "ATM_PRESSURE_CURVE";
 
     /// <summary>
+    /// Config keys carrying the shell's decoded wavelength triple, micrometres (docs/16 §9.3, plan 240). Written only
+    /// for a body with an atmosphere shell in the install. Keys are data literals the loader must byte-match.
+    /// Shared with <c>sim/Config/BodyCatalogueConfig.cs</c>.
+    /// </summary>
+    public const string AtmWavelengthRKey = "atmWavelengthR";
+    public const string AtmWavelengthGKey = "atmWavelengthG";
+    public const string AtmWavelengthBKey = "atmWavelengthB";
+
+    /// <summary>
     /// Fixed body name → ID mapping. The star is always 1 (root), then inner→outer
     /// planets, then moons by parent. Keys are data literals (docs/06 §3) — strings the
     /// loader must byte-match from the install, not project-chosen names.
@@ -84,7 +93,7 @@ public static class StockBodyConfigGenerator
     {
         Guard.ThrowIfNull(catalog);
 
-        var atmospheresByName = LoadAtmospheres(kspDataDirectory);
+        var (atmospheresByName, visualsByName) = LoadAtmospheres(kspDataDirectory);
 
         var sb = new StringBuilder();
         sb.AppendLine("// Auto-generated from reference install via BodyCatalogue (docs/15).");
@@ -112,7 +121,7 @@ public static class StockBodyConfigGenerator
 
         foreach (var (body, id) in bodies)
         {
-            WriteBody(sb, body, id, atmospheresByName);
+            WriteBody(sb, body, id, atmospheresByName, visualsByName);
             sb.AppendLine();
         }
 
@@ -125,15 +134,17 @@ public static class StockBodyConfigGenerator
     /// map when <paramref name="kspDataDirectory"/> is null/blank or the assets file isn't there — callers
     /// then fall back to the atmTop-only output, unchanged from before this method existed.
     /// </summary>
-    private static IReadOnlyDictionary<string, AtmosphereData> LoadAtmospheres(string? kspDataDirectory)
+    private static (IReadOnlyDictionary<string, AtmosphereData> Atmospheres,
+        IReadOnlyDictionary<string, AtmosphereShellVisual> Visuals) LoadAtmospheres(string? kspDataDirectory)
     {
-        var empty = new Dictionary<string, AtmosphereData>(StringComparer.Ordinal);
+        var emptyAtmospheres = new Dictionary<string, AtmosphereData>(StringComparer.Ordinal);
+        var emptyVisuals = new Dictionary<string, AtmosphereShellVisual>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(kspDataDirectory))
-            return empty;
+            return (emptyAtmospheres, emptyVisuals);
 
         var assetsPath = Path.Combine(kspDataDirectory, "sharedassets9.assets");
         if (!File.Exists(assetsPath))
-            return empty;
+            return (emptyAtmospheres, emptyVisuals);
 
         var data = File.ReadAllBytes(assetsPath);
         var sf = SerializedFile.Parse(data);
@@ -142,7 +153,14 @@ public static class StockBodyConfigGenerator
         var byName = new Dictionary<string, AtmosphereData>(StringComparer.Ordinal);
         foreach (var atm in atmospheres)
             byName[atm.Name] = atm;
-        return byName;
+
+        var visuals = new Dictionary<string, AtmosphereShellVisual>(StringComparer.Ordinal);
+        foreach (var shell in AtmosphereVisualReader.ReadShells(sf))
+        {
+            if (shell.BodyName is string name)
+                visuals[name] = shell;
+        }
+        return (byName, visuals);
     }
 
     /// <summary>
@@ -167,7 +185,9 @@ public static class StockBodyConfigGenerator
     }
 
     private static void WriteBody(
-        StringBuilder sb, FullBodyData body, int id, IReadOnlyDictionary<string, AtmosphereData> atmospheresByName)
+        StringBuilder sb, FullBodyData body, int id,
+        IReadOnlyDictionary<string, AtmosphereData> atmospheresByName,
+        IReadOnlyDictionary<string, AtmosphereShellVisual> visualsByName)
     {
         var physical = body.Physical;
         var orbit = body.Orbit;
@@ -191,6 +211,13 @@ public static class StockBodyConfigGenerator
         if (AtmosphereTopMetresByName.TryGetValue(body.Name, out var atmTop))
         {
             sb.AppendLine($"	atmTop = {FormatDouble(atmTop)}");
+
+            if (visualsByName.TryGetValue(body.Name, out var shell))
+            {
+                sb.AppendLine($"	{AtmWavelengthRKey} = {FormatDouble(shell.WavelengthRMicrometres)}");
+                sb.AppendLine($"	{AtmWavelengthGKey} = {FormatDouble(shell.WavelengthGMicrometres)}");
+                sb.AppendLine($"	{AtmWavelengthBKey} = {FormatDouble(shell.WavelengthBMicrometres)}");
+            }
 
             if (atmospheresByName.TryGetValue(body.Name, out var atmData))
             {

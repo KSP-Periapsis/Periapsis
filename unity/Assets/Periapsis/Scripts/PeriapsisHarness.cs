@@ -9738,6 +9738,291 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 240 block 5: the sky from the KSC site frame, <paramref name="heightMetres"/> above the pad, looking
+        /// <paramref name="pitchDeg"/> below the horizon (negative looks up). The far plane reaches 2000 km, so an
+        /// atmosphere shell is in frame at any altitude used here. Writes Temp/captures/atmo-{tag}.png.
+        /// </summary>
+        public static string CaptureSky(string tag, float heightMetres = 2f, float pitchDeg = 0f, float yawDeg = 0f)
+        {
+            var siteGo = GameObject.Find("KSC_Site");
+            if (siteGo == null) return "no KSC_Site";
+            var site = siteGo.transform;
+            var metre = Mathf.Max(site.lossyScale.x, 1e-12f);
+            var rootGo = GameObject.Find("Vessel_0");
+            var local = rootGo != null ? site.InverseTransformPoint(rootGo.transform.position) : Vector3.zero;
+            local.y += heightMetres;
+            return RenderAtmosphereView(site.TransformPoint(local),
+                site.rotation * Quaternion.Euler(pitchDeg, yawDeg, 0f),
+                metre, 2000000f * metre, "atmo-" + tag);
+        }
+
+        /// <summary>
+        /// Plan 240 block 5: the orbit limb of one body, from a camera <paramref name="distanceFactor"/> outer radii from
+        /// its centre, on the side at right angles to the sun, so the sunlit limb is in view. Writes Temp/captures/atmo-{tag}.png.
+        /// </summary>
+        public static string CaptureLimb(int bodyId, string tag, float distanceFactor = 2.2f)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var bodyRenderer = host != null ? host.GetComponent<BodyRenderer>() : null;
+            if (host?.Session == null || bodyRenderer == null || !bodyRenderer.TryGetBodyTransform(bodyId, out var spin))
+                return "no session, body renderer or body " + bodyId;
+
+            var light = Object.FindFirstObjectByType<Light>();
+            var towardsSun = light != null ? -light.transform.forward : Vector3.up;
+            var centre = spin.position;
+            var radiusWorld = spin.lossyScale.x * 0.5f;
+            var ratio = 1.0;
+            foreach (var b in host.Session.World.Bodies)
+            {
+                if (b.Id != bodyId) continue;
+                if (b.AtmosphereTopAltitude is double top && b.EquatorialRadius is double r && r > 0.0)
+                    ratio = (r + top) / r;
+                break;
+            }
+            var outer = radiusWorld * (float)ratio;
+
+            var side = Vector3.Cross(towardsSun, Vector3.up);
+            if (side.sqrMagnitude < 1e-4f) side = Vector3.right;
+            side.Normalize();
+            var camPos = centre + side * (outer * distanceFactor);
+            return RenderAtmosphereView(camPos, Quaternion.LookRotation(centre - camPos, Vector3.up),
+                radiusWorld * 0.001f, outer * distanceFactor * 4f + radiusWorld * 2f, "atmo-" + tag);
+        }
+
+        /// <summary>
+        /// Plan 240 block 5: the atmosphere capture set, in steps. Changing the time and capturing in the same call
+        /// captured the old sun: the light and the frame snapshot only move on the next frame (plan 240 review, the
+        /// first "sunset" set showed the noon sun). So each step captures what the previous step set up, then sets up
+        /// the next. Call with step 0, then with the returned step in a later call, until it returns -1:
+        /// 0 sets noon; 1 captures ground noon and sets sunset; 2 captures sunset (four yaws) and sets noon;
+        /// 3 captures ascent at 20/40/70/100 km, a limb swatch of every atmosphere body plus one airless body, and lists
+        /// which bodies own a shell.
+        /// </summary>
+        public static string CaptureAtmosphereSet(int step, out int nextStep)
+        {
+            nextStep = -1;
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var lines = new List<string>();
+            switch (step)
+            {
+                case 0:
+                    lines.Add(SetDaytime(70, morning: true));
+                    nextStep = 1;
+                    break;
+                case 1:
+                    lines.Add(CaptureSky("ground-noon-up", GroundCaptureHeight, -25f, 0f));
+                    lines.Add(CaptureSky("ground-noon-horizon", GroundCaptureHeight, 0f, 0f));
+                    lines.Add(CaptureSky("ground-noon-down", GroundCaptureHeight, 25f, 0f));
+                    lines.Add(SetDaytime(2, morning: false));
+                    nextStep = 2;
+                    break;
+                case 2:
+                    foreach (var yaw in new[] { 0f, 90f, 180f, 270f })
+                        lines.Add(CaptureSky("ground-sunset-yaw" + yaw.ToString("F0"), GroundCaptureHeight, -5f, yaw));
+                    lines.Add(SetDaytime(70, morning: true));
+                    nextStep = 3;
+                    break;
+                case 3:
+                    foreach (var h in new[] { 20000f, 40000f, 70000f, 100000f })
+                        lines.Add(CaptureSky("ascent-" + (h / 1000f).ToString("F0") + "km", h, 10f, 0f));
+                    // Before the swatches: their shells are destroyed only at the end of the frame.
+                    lines.Add(DescribeAtmosphereShells());
+                    var airlessDone = false;
+                    foreach (var b in host.Session.World.Bodies)
+                    {
+                        if (b.ParentId == null) continue; // the star
+                        if (b.AtmosphereVisual != null)
+                            lines.Add(CaptureLimbSwatch(b.Id, "limb-" + (b.Name ?? b.Id.ToString())));
+                        else if (!airlessDone)
+                        {
+                            airlessDone = true;
+                            lines.Add(CaptureLimbSwatch(b.Id, "limb-airless-" + (b.Name ?? b.Id.ToString())));
+                        }
+                    }
+                    break;
+                default:
+                    return "unknown step " + step;
+            }
+            return string.Join("\n", lines);
+        }
+
+        /// <summary>Height of the ground sky captures above the vessel: 15 m, so the craft (a tail fin at 2 m) does not hide a low sun (owner note).</summary>
+        private const float GroundCaptureHeight = 15f;
+
+        /// <summary>Layer the limb swatch is drawn on, so no scene object reaches its camera.</summary>
+        private const int SwatchLayer = 31;
+
+        /// <summary>
+        /// Plan 240 review: the limb of one body in isolation. The in-scene <see cref="CaptureLimb"/> only works for the
+        /// focused body, because every other body is hidden or span-culled while a craft has focus. This builds that
+        /// body's shell (the same <see cref="AtmosphereShell"/> the game uses) around a black sphere of radius 1, on its
+        /// own layer, lit from the camera's right, and renders it with its own camera over black. A body without an
+        /// atmosphere gets no shell, so its swatch is the black sphere alone. Writes Temp/captures/atmo-{tag}.png and
+        /// returns the path, whether a shell was built, and the mean colour of the lit rim.
+        /// </summary>
+        public static string CaptureLimbSwatch(int bodyId, string tag)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null) return "no session";
+            var body = default(Periapsis.Sim.Bodies.BodyRecord);
+            var found = false;
+            foreach (var b in host.Session.World.Bodies)
+                if (b.Id == bodyId) { body = b; found = true; break; }
+            if (!found) return "no body " + bodyId;
+
+            var origin = new Vector3(0f, -1e5f, 0f);
+            var root = new GameObject("HarnessLimbSwatch");
+            root.hideFlags = HideFlags.HideAndDontSave;
+            root.transform.position = origin;
+            root.transform.localScale = Vector3.one * 2f; // unit primitive radius 0.5 -> body radius 1
+            var planet = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Object.Destroy(planet.GetComponent<Collider>());
+            planet.transform.SetParent(root.transform, false);
+            var black = new Material(Shader.Find("Unlit/Color"));
+            black.color = Color.black;
+            planet.GetComponent<Renderer>().sharedMaterial = black;
+
+            AtmosphereShell shell = null;
+            if (body.AtmosphereVisual != null && body.EquatorialRadius is double r && r > 0.0)
+                shell = AtmosphereShell.TryCreate(root.transform, body.AtmosphereVisual, r);
+            foreach (var t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = SwatchLayer;
+
+            var camGo = new GameObject("HarnessLimbSwatchCam");
+            camGo.hideFlags = HideFlags.HideAndDontSave;
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
+            cam.cullingMask = 1 << SwatchLayer;
+            cam.fieldOfView = 40f;
+            cam.nearClipPlane = 0.01f;
+            cam.farClipPlane = 100f;
+            const float camDistance = 4f;
+            cam.transform.position = origin + new Vector3(0f, 0f, -camDistance);
+            cam.transform.LookAt(origin);
+            // Sun from the camera's right and a little behind the planet: a lit rim on the right, the terminator left.
+            var towardsSun = (Vector3.right * 0.8f + Vector3.forward * 0.6f).normalized;
+            if (shell != null) shell.Refresh(cam, towardsSun);
+
+            const int w = 512, h = 512;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+
+            // Mean rim colour: a thin ring just outside the disc, right half only (the lit side).
+            var discRadiusPx = (h * 0.5f) / Mathf.Tan(20f * Mathf.Deg2Rad) * Mathf.Tan(Mathf.Asin(1f / camDistance));
+            var sum = Vector3.zero;
+            var count = 0;
+            for (var y = 0; y < h; y++)
+            for (var x = w / 2; x < w; x++)
+            {
+                var dx = x - w * 0.5f;
+                var dy = y - h * 0.5f;
+                var d = Mathf.Sqrt(dx * dx + dy * dy);
+                if (d < discRadiusPx * 1.01f || d > discRadiusPx * 1.10f) continue;
+                var c = tex.GetPixel(x, y);
+                sum += new Vector3(c.r, c.g, c.b);
+                count++;
+            }
+            var mean = count > 0 ? sum / count : Vector3.zero;
+
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, "atmo-" + tag + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+
+            var hadShell = shell != null;
+            var inputs = "";
+            if (shell != null)
+            {
+                var block = shell.GameObject.GetComponent<Renderer>().sharedMaterial;
+                inputs = string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    " invW4={0} KrESun={1:F5} KmESun={2:F5} outer={3:F4} cam={4} sun={5} density={6:F3}",
+                    (Vector3)block.GetVector("_InvWavelength4"), block.GetFloat("_KrESun"), block.GetFloat("_KmESun"),
+                    block.GetFloat("_OuterRadius"), (Vector3)block.GetVector("_CameraPosLocal"),
+                    (Vector3)block.GetVector("_SunDirLocal"), body.AtmosphereVisual.DensityScale);
+            }
+            // Immediate, not Object.Destroy: a deferred destroy left this swatch's shell on the swatch layer until the end
+            // of the frame, so every later swatch in the same call drew it too (plan 240 review: all rims came out the
+            // same white, several shells stacked).
+            Object.DestroyImmediate(tex);
+            rt.Release();
+            Object.DestroyImmediate(rt);
+            var shellMaterial = shell != null ? shell.GameObject.GetComponent<Renderer>().sharedMaterial : null;
+            Object.DestroyImmediate(root); // the planet and the shell are children
+            if (shellMaterial != null) Object.DestroyImmediate(shellMaterial);
+            Object.DestroyImmediate(black);
+            Object.DestroyImmediate(camGo);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "{0} shell={1} rim mean RGB=({2:F3}, {3:F3}, {4:F3}){5}", path, hadShell ? "yes" : "no", mean.x, mean.y, mean.z, inputs);
+        }
+
+        /// <summary>
+        /// Plan 240 review: the bodies that own an atmosphere shell in the scene, by the name of the shell's
+        /// grandparent (the body's anchor). Expected: the atmosphere bodies loaded so far, and no airless body.
+        /// </summary>
+        public static string DescribeAtmosphereShells()
+        {
+            var names = new List<string>();
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (r.gameObject.name != "AtmosphereShell") continue;
+                var anchor = r.transform.parent != null ? r.transform.parent.parent : null;
+                names.Add(anchor != null ? anchor.name : "?");
+            }
+            names.Sort(System.StringComparer.Ordinal);
+            return "shells in scene (" + names.Count + "): " + string.Join(", ", names);
+        }
+
+        /// <summary>
+        /// Renders one view with its own camera (copied from the main camera), refreshing the atmosphere shells from it
+        /// first, and writes it as Temp/captures/{fileName}.png.
+        /// </summary>
+        private static string RenderAtmosphereView(Vector3 position, Quaternion rotation, float near, float far, string fileName)
+        {
+            var go = new GameObject("HarnessAtmosphereCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            var main = Camera.main;
+            if (main != null) cam.CopyFrom(main);
+            cam.fieldOfView = 60f;
+            cam.transform.SetPositionAndRotation(position, rotation);
+            cam.nearClipPlane = near;
+            cam.farClipPlane = far;
+
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var bodyRenderer = host != null ? host.GetComponent<BodyRenderer>() : null;
+            if (bodyRenderer != null) bodyRenderer.RefreshAtmospheresFor(cam);
+
+            const int w = 1024, h = 768;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, fileName + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return path;
+        }
+
+        /// <summary>
         /// Plan 074: capture a part at deploy fractions 0, 0.5 and 1 (override, two frames apart),
         /// then clear the override. Files are part-{tag}-0/-05/-1.png in Temp/captures.
         /// </summary>

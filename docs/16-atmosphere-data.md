@@ -775,16 +775,20 @@ them as shared across bodies), so neither is atmosphere data. Not decoded furthe
 
 ### 9.6 Summary — what an implementation can take from the files
 
-| Per body | Source | Label |
-|---|---|---|
-| Has a visual atmosphere shell | presence of the `6BC69BCE…` child (5 bodies; **not** `Sun`) | `[C]` |
-| Scattering wavelengths (R, G, B), µm | shell component `+48` | `[C]` values, `[P]` meaning; **`Kerbin` stored as zero** |
-| Shell scale relative to the body | shell `Transform` (1.0; `Laythe` 1.025) | `[C]`; not the physics depth |
-| `Duna` extra factor 1.035 | shell component `+252` | `[C]` value, `[H]` meaning |
-| Constants 2.5 / 10 / 1 / 0.001 / 1 | shell component | `[C]` values, `[H]` meaning; identical on all 5 |
-| Kr, Km, ESun, g, scale depth, samples per body | **not stored per body**; the shared material holds one stale set (§9.2) | `[C]` for the absence |
-| Visual outer radius vs physics depth | not stored | `[C]` absence; relation at run time `[H]` |
-| Body colour (ambient?) | `CelestialBody`, after the altitude array | `[C]` values, `[H]` meaning; not atmosphere-specific |
+| Per body | Source | Label | Used by plan 240 as |
+|---|---|---|---|
+| Has a visual atmosphere shell | presence of the `6BC69BCE…` child (5 bodies; **not** `Sun`) | `[C]` | `BodyRecord.AtmosphereVisual` is set, and `AtmosphereShell` is created under the body's spin transform |
+| Scattering wavelengths (R, G, B), µm | shell component `+48` | `[C]` values, `[P]` meaning; **`Kerbin` stored as zero** | RGB 1/λ⁴ in the shader. A zero triple takes the project fallback 0.68 / 0.55 / 0.44 µm (`UsedFallbackWavelengths`; the published 0.650 / 0.570 / 0.475 was tried first and gave yellow, not orange, sunsets) |
+| Shell scale relative to the body | shell `Transform` (1.0; `Laythe` 1.025) | `[C]`; not the physics depth | **Not used.** The shell's scale is the top-of-atmosphere ratio `(R + atmTop) / R` from the physics `atmTop` |
+| `Duna` extra factor 1.035 | shell component `+252` | `[C]` value, `[H]` meaning | **Not used** |
+| Constants 2.5 / 10 / 1 / 0.001 / 1 | shell component | `[C]` values, `[H]` meaning; identical on all 5 | **Not used** as constants. The project's own values take their place (next row) |
+| Kr, Km, ESun, g, scale depth, samples per body | **not stored per body**; the shared material holds one stale set (§9.2) | `[C]` for the absence | **Project choices**, not decoded, tuned against noon and sunset captures (plan 240): Kr 0.02, Km 0.0005, ESun 10, sky g −0.85, haze g −0.75, scale depth 0.12, 5 samples, tone-map exposure 1.2, view-path extinction ×0.3 with the sun high blending to ×2.0 with the sun at the horizon (a stand-in for multiple scattering), and a sun halo (intensity 6, cosine power 600); the published O'Neil defaults (Kr 0.0025, Km 0.0010, g −0.95, scale depth 0.25) were the starting point; Kr and Km scaled per body by `DensityScale` = (sea-level pressure / 101.325 kPa) x (atmTop / 70 km), clamped 0.05–2. Marked as such on `BodyAtmosphereVisual` and `AtmosphereShell` |
+| Visual outer radius vs physics depth | not stored | `[C]` absence; relation at run time `[H]` | The **physics** `atmTop` (`AtmosphereTopAltitude`, §3.3), so the shell matches the flight model. Checked in the Editor (plan 240 §Verification results): the limb fades out at this radius with no visible edge |
+| Body colour (ambient?) | `CelestialBody`, after the altitude array | `[C]` values, `[H]` meaning; not atmosphere-specific | **Not used** |
+
+**Plan 240 (2026-10-14).** The renderer is a project-authored single-scattering shader. It takes only the
+wavelength triple from the install, plus the project choices above. It never binds or imitates the install's
+`AtmosphereFromSpace` or `AtmosphereFromGround` programs, and it does not read the shared material's saved values (§9.2).
 
 **Open, all behavioural:** (1) the home body's effective wavelength triple; (2) the visual outer radius against
 `atmosphereDepth` — photograph the limb from orbit at a known altitude; (3) what binds `AtmosphereFromSpace`, and

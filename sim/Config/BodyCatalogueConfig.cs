@@ -203,10 +203,29 @@ public static class BodyCatalogueConfig
             }
         }
 
+        // Visual atmosphere (plan 240, docs/16 §9): present only with an atmTop, and written together by the generator.
+        var hasVisualR = TryGetDouble(node, Periapsis.Data.Scene.StockBodyConfigGenerator.AtmWavelengthRKey, out var visualR);
+        var hasVisualG = TryGetDouble(node, Periapsis.Data.Scene.StockBodyConfigGenerator.AtmWavelengthGKey, out var visualG);
+        var hasVisualB = TryGetDouble(node, Periapsis.Data.Scene.StockBodyConfigGenerator.AtmWavelengthBKey, out var visualB);
+        BodyAtmosphereVisual? atmosphereVisual = null;
+        if (hasVisualR || hasVisualG || hasVisualB)
+        {
+            if (!(hasVisualR && hasVisualG && hasVisualB))
+                throw new InvalidOperationException(
+                    $"BODY id={id}: atmWavelengthR, atmWavelengthG and atmWavelengthB must all be present together.");
+            if (atmosphereTop is not double visualTop)
+                throw new InvalidOperationException(
+                    $"BODY id={id}: atmWavelength keys require an atmosphere outer altitude (atmTop).");
+            atmosphereVisual = BodyAtmosphereVisual.Create(visualR, visualG, visualB, visualTop);
+            if (hasPressure)
+                atmosphereVisual = atmosphereVisual with { DensityScale = BodyAtmosphereVisual.DensityScaleFor(pressureKPa, visualTop) };
+        }
+
         var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase)
         {
             Name = name,
             AtmosphereTopAltitude = atmosphereTop,
+            AtmosphereVisual = atmosphereVisual,
         };
 
         return (record, atmosphereSource);

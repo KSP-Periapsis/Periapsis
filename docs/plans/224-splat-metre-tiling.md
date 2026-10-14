@@ -98,4 +98,4 @@ runway, sun 40°): `GroundTexelDensityReport` gives splat UV0 n=27 min 0.5 / med
 76.8 on all 27 submeshes; non-splat paving median 63.4. `CaptureGround("…", 2, 35, 0, 15)` with the old shader swapped
 in shows smeared asphalt; with the new one the grain matches the painted markings. The grass strip beside the runway
 is textured and lit. Unity console: 0 errors. Not checked: a shipped-game close-up (the per-metre reading stays [P]).
-The black sky and dark distant terrain in daylight captures belong to the `backlog/atmosphere-rendering.md` stub.
+The black sky and dark distant terrain in daylight captures belong to the plan `240-atmosphere-rendering.md`.

@@ -70,6 +70,10 @@ public sealed class SceneHierarchy
         return null;
     }
 
+    /// <summary>Get the pathId of the GameObject that owns a component, or null if not found.</summary>
+    public long? GetGameObjectPathIdOfComponent(long componentPathId) =>
+        _componentToGameObject.TryGetValue(componentPathId, out var goPathId) ? goPathId : null;
+
     /// <summary>Get the GameObject that owns a component, or null if not found.</summary>
     public SceneGameObject? GetGameObjectOfComponent(long componentPathId)
     {

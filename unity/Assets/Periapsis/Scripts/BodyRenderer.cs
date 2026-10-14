@@ -627,6 +627,9 @@ namespace Periapsis.UnityIntegration
 
             UpdateSunLightDirection(displayPositions, focusBodyId);
 
+            // After the body and the light are placed, so the sun direction is this frame's (plan 240 block 3).
+            UpdateAtmospheres(frame.Bodies, world, focusBodyId);
+
             // Remove stale bodies.
             var stale = new List<int>();
             foreach (var kv in _bodies)
@@ -639,10 +642,114 @@ namespace Periapsis.UnityIntegration
                 if (_bodies.TryGetValue(id, out var display) && display != null)
                 {
                     display.QuadtreeRenderer?.Dispose(); // stop its build workers
+                    display.Atmosphere?.Dispose();
                     Destroy(display.GameObject);
                 }
                 _bodies.Remove(id);
             }
+        }
+
+        /// <summary>
+        /// Plan 240 blocks 3 and 4. Creates each atmosphere body's shell once, refreshes it from this frame's camera and
+        /// sun, and sets the haze on the body material. Hidden bodies get the haze off, and their shell goes with them
+        /// (it is a child of the body's spin transform). Then dims the star by the focused body's zenith brightness.
+        /// </summary>
+        private void UpdateAtmospheres(IReadOnlyList<RenderBodySnapshot> bodies, Sim.World.World world, int focusBodyId)
+        {
+            var cam = _camera != null ? _camera.UnityCamera : null;
+            RefreshAtmospheres(cam, bodies, world, focusBodyId, updateStarfield: true);
+        }
+
+        /// <summary>
+        /// Refreshes every atmosphere shell and body haze from <paramref name="cam"/> (plan 240, harness). The shell
+        /// and the haze read their camera from script, so a capture that renders with its own camera must call this
+        /// first, or the sky is drawn from the flight camera's position. Uses the last rendered frame's bodies.
+        /// </summary>
+        /// <param name="cam">The camera about to render.</param>
+        public void RefreshAtmospheresFor(Camera cam)
+        {
+            var frame = _host != null ? _host.LastFrame : null;
+            if (cam == null || frame == null || _host.Session == null) return;
+            RefreshAtmospheres(cam, frame.Bodies, _host.Session.World,
+                _camera != null ? _camera.LodFocusBodyId : -1, updateStarfield: false);
+        }
+
+        private void RefreshAtmospheres(Camera cam, IReadOnlyList<RenderBodySnapshot> bodies, Sim.World.World world,
+            int focusBodyId, bool updateStarfield)
+        {
+            // The directional light points from the sun towards the focus, so the direction back to the sun is its reverse.
+            var towardsSun = _sunLight != null ? -_sunLight.transform.forward : Vector3.up;
+            var focusZenith = 0f;
+            var sunTint = Color.white;
+
+            foreach (var body in bodies)
+            {
+                if (!_bodies.TryGetValue(body.Id, out var display) || display == null) continue;
+
+                if (display.Atmosphere == null && body.RadiusMetres > 0f)
+                {
+                    var visual = FindAtmosphereVisual(world, body.Id);
+                    if (visual != null)
+                        display.Atmosphere = AtmosphereShell.TryCreate(display.Spin, visual, body.RadiusMetres);
+                }
+
+                var shell = display.Atmosphere;
+                if (shell == null || cam == null || !display.GameObject.activeSelf)
+                {
+                    if (display.Material != null) AtmosphereShell.ClearHaze(display.Material);
+                    continue;
+                }
+
+                shell.Refresh(cam, towardsSun);
+                shell.ApplyHaze(display.Material, cam, towardsSun);
+                if (body.Id == focusBodyId)
+                {
+                    focusZenith = shell.LastZenithBrightness;
+                    sunTint = shell.LastSunlight;
+                }
+            }
+
+            ApplySunTint(sunTint);
+            if (!updateStarfield) return;
+            _starfield ??= FindFirstObjectByType<StarfieldSkybox>();
+            if (_starfield != null) _starfield.SetSkyBrightness(focusZenith);
+        }
+
+        private Texture2D _sunTintTexture;
+        private Color _sunTintApplied = new Color(-1f, -1f, -1f);
+
+        /// <summary>
+        /// Plan 240 owner review: tints the star's disc by the sunlight reaching the camera (white above the atmosphere,
+        /// orange near the horizon). The star's shader (<c>Unlit/Texture</c>) has no colour input, so the disc's texture
+        /// becomes one pixel that is rewritten only when the colour changes.
+        /// </summary>
+        private void ApplySunTint(Color tint)
+        {
+            BodyDisplay star = null;
+            foreach (var kv in _bodies)
+            {
+                if (kv.Key == 1 || IsRootBody(kv.Key)) { star = kv.Value; break; }
+            }
+            if (star == null || star.Material == null) return;
+            if (_sunTintTexture == null)
+            {
+                _sunTintTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                star.Material.mainTexture = _sunTintTexture;
+            }
+            if (Mathf.Abs(tint.r - _sunTintApplied.r) < 1e-3f && Mathf.Abs(tint.g - _sunTintApplied.g) < 1e-3f
+                && Mathf.Abs(tint.b - _sunTintApplied.b) < 1e-3f) return;
+            _sunTintTexture.SetPixel(0, 0, tint);
+            _sunTintTexture.Apply();
+            _sunTintApplied = tint;
+        }
+
+        private static Periapsis.Sim.Bodies.BodyAtmosphereVisual? FindAtmosphereVisual(Sim.World.World world, int bodyId)
+        {
+            foreach (var b in world.Bodies)
+            {
+                if (b.Id == bodyId) return b.AtmosphereVisual;
+            }
+            return null;
         }
 
         private static bool IsMoonOf(int bodyId, int parentId, Sim.World.World world)
@@ -1159,6 +1266,7 @@ namespace Periapsis.UnityIntegration
 
         private void OnDestroy()
         {
+            if (_sunTintTexture != null) Destroy(_sunTintTexture);
             foreach (var display in _bodies.Values)
             {
                 display.QuadtreeRenderer?.Dispose();
@@ -1291,6 +1399,7 @@ namespace Periapsis.UnityIntegration
 
         // Cached camera reference to avoid repeated GetComponent calls.
         private SolarSystemCamera _camera;
+        private StarfieldSkybox _starfield;
 
         /// <summary>
         /// Points the scene's directional light so it shines from the Sun's rendered position
@@ -1451,10 +1560,13 @@ namespace Periapsis.UnityIntegration
             {
                 for (var x = 0; x < size; x++)
                 {
-                    var noise = (float)(rng.NextDouble() * 0.15);
+                    // Near-white with a slight warm cast: the sun is white from orbit and through a clear sky, and the
+                    // atmosphere glare around it already supplies the colour. The earlier (1, 0.75, 0.2) read as an orange
+                    // ball inside a white glare once plan 240 drew the sky (owner report, 2026-10-14).
+                    var noise = (float)(rng.NextDouble() * 0.03);
                     var base_r = 1.0f;
-                    var base_g = 0.75f + noise;
-                    var base_b = 0.2f + noise * 0.5f;
+                    var base_g = 0.97f + noise;
+                    var base_b = 0.90f + noise;
                     pixels[y * size + x] = new Color(base_r, base_g, base_b);
                 }
             }
@@ -1551,6 +1663,9 @@ namespace Periapsis.UnityIntegration
 
             /// <summary>Whether the quadtree renderer is currently showing chunks.</summary>
             public bool QuadtreeActive { get; set; }
+
+            /// <summary>Sky shell (plan 240 block 3). Null for a body without an atmosphere visual.</summary>
+            public AtmosphereShell Atmosphere { get; set; }
 
             // Pre-bake bookkeeping (plan 058): a field, not a property, so workers can Interlocked it.
             public int PrebakeGenerated;
