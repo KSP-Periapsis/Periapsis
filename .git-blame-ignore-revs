@@ -1,0 +1,5 @@
+# Commits git blame should skip: pure reformatting with no change in meaning.
+# Use with: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# plan 243: licence header added to every source file
+caa984a129e83416a0a5056be41aaa761f3b6431
