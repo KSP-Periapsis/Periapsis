@@ -22,14 +22,20 @@ Entries are marked with how much confidence to place in them:
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
 at AoA 7 (`OBS-2026-10-11` §4.9, reference 976 / 9,152 N); the ratio differs by shape, so the area-only model misses a term.
 
-### Plane top speed is set by intake air, unmeasured — [measured 2026-10-12, plan 191]
+### Plane breaks apart before its top speed; the reference survives — [measured 2026-10-14]
 
-With the flow cap (plan 191) jet thrust matches the reference to 0.2 %. The reference's own forces still leave
-+23 kN excess at 1,400 m/s at 500 m with intake supply ignored (`OBS-2026-10-12` §1). In flight our plane reaches
-Mach 3.3 by 3.5 km at full throttle (`FlightPathClimbReport(150, 12, 8, 30)`) and tumbles at q ≈ 450 kPa. In the shipped
-game the intake air supply presumably limits it; our intake gathering constant (`K = 120`, `docs/09`) was fitted to a
-standing start only. Needs a flight reading: the `Aeris 4A`'s level top speed at 500 m and 5 km, and intake air
-supply against demand at that speed.
+Reference (owner, stock `Aeris 4A`, jets only, gear up, heating ignored): level top speed **1,380 m/s at 500 m**, with
+each jet showing **353 kN** (706 kN total) once acceleration stops, so drag = 706 kN there. It also reached
+**1,466 m/s at 5,656 m**. It is very wobbly at those speeds, even with SAS. There is no flame-out, so intake air does not
+set the top speed; the earlier "intake air limits it" reading of this entry is refuted. (Gear-down readings: 783 m/s at 566 m,
+1,047 m/s at 5,016 m.)
+Ours at 1,380 m/s and 500 m, gear up (`AeroNetAt("1380", "0,1,2")`): drag 638 / 822 / 1,048 kN and lift 735 / 1,538 / 2,338 kN at
+AoA 0 / 1 / 2. Level flight needs about 189 kN of lift, so it flies slightly nose-down, which puts drag near the reference's
+706 kN, within roughly 10 %. **But ours cannot fly there:** `PlaceAtAngleOfAttack(500, 1380, 1)` breaks it into 11 pieces at
+once (hottest part 36 %, so not heat). `LevelFlightReport(5656, …)` departs at Mach 3.6–3.8 (about 1,165–1,185 m/s), still
+accelerating with thrust 622 kN against drag 246 kN. Our intakes report 1,224 units/s supply against 25 units/s demand at
+Mach 3.8, so intake air never limits us either. **Needed:** why the joints fail at about 1,100 kPa (the reference survives
+it), and whether the departure is the same instability the owner feels as wobble.
 
 ### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
 

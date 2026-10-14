@@ -3522,6 +3522,167 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 230: hold <paramref name="altitudeMetres"/> (sea-level altitude) at full throttle for <paramref name="seconds"/>,
+        /// synchronously at <paramref name="dt"/>, to find a plane's level top speed. Call after
+        /// <see cref="PlaceAtAngleOfAttack"/>. Stability assist off while it commands (restored afterwards). Outer loop: target
+        /// flight-path angle = clamp(0.02 deg/m * altitude error - 0.5 deg/(m/s) * vertical speed, +-5 deg); then the same
+        /// cascade as <see cref="FlightPathClimbReport"/> (flight-path error to pitch rate, lowered toward an 8 degree AoA
+        /// limit, low-passed measured pitch rate, pitch input scaled by q_ref over q). With <paramref name="gearUp"/> the gear is
+        /// toggled once at the start (the G key, as FlightPathClimbReport does); the toggle's reply is reported, since the
+        /// session exposes no gear-state readout. A row every 5 s: time, altitude, airspeed, Mach, AoA, thrust, drag (cube +
+        /// induced, from the drag breakdown capture, which is switched on here and restored), intake air supply and demand.
+        /// Stops on a crash. Summary: final speed, mean speed and max |altitude error| over the last 20 s, and whether speed
+        /// is still rising (more than 2 m/s per 10 s), i.e. top speed not reached.
+        /// </summary>
+        public static string LevelFlightReport(double altitudeMetres, double seconds, bool gearUp = true, double dt = 0.02)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null || !(session.BuildFlightHudSnapshot() is { } first))
+                return "no session / no flight snapshot";
+
+            const double heightGain = 0.02;
+            const double verticalSpeedGain = 0.5;
+            const double maxPathDegrees = 5.0;
+            const double maxAoaDegrees = 8.0;
+            const double outerGain = 0.5;
+            const double maxTargetRate = 5.0;
+            const double innerGain = 0.1;
+            const double qRef = 0.5 * 1.225 * 100.0 * 100.0;
+            const double rateFilter = 0.1;
+            const double rowEvery = 5.0;
+            const double tailWindow = 20.0;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+            var every = System.Math.Max(1, (int)System.Math.Round(rowEvery / dt));
+            var tailSteps = System.Math.Max(1, (int)System.Math.Round(tailWindow / dt));
+            var assistBefore = session.StabilityAssistEnabled;
+            var captureBefore = session.CaptureDragBreakdown;
+            session.StabilityAssistEnabled = false;
+            session.CaptureDragBreakdown = true;
+
+            if (gearUp)
+                sb.AppendLine($"t=0.0s gear toggled up ({session.ExecuteAction(Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex, null, Sim.Presentation.DemoFreePlaySession.ActionToggleGear) ?? "ok"})");
+
+            var speeds = new System.Collections.Generic.List<double>();
+            var errors = new System.Collections.Generic.List<double>();
+            var stopped = "";
+            var pitchRate = 0.0;
+            var lastPitch = first.PitchDegrees;
+            var pitchInput = 0.0;
+            var pitchTrim = 0.0;
+            const double trimGain = 0.3;
+            var targetPath = 0.0;
+            var gamma = double.NaN;
+            var aoa = double.NaN;
+            var lastIndex = 0;
+            for (var i = 0; i <= steps; i++)
+            {
+                lastIndex = i;
+                if (!(session.BuildFlightHudSnapshot() is { } hud))
+                {
+                    stopped = "lost the flight snapshot";
+                    break;
+                }
+
+                var airspeed = session.LastAir.Airspeed;
+                var altitude = hud.SeaLevelAltitudeMetres;
+                speeds.Add(airspeed);
+                errors.Add(altitude - altitudeMetres);
+                var q = 0.5 * session.LastAir.Density * airspeed * airspeed;
+                var rawRate = (hud.PitchDegrees - lastPitch) / dt;
+                lastPitch = hud.PitchDegrees;
+                if (System.Math.Abs(rawRate) < 90.0)
+                    pitchRate += rateFilter * (rawRate - pitchRate);
+
+                gamma = double.NaN;
+                aoa = double.NaN;
+                var verticalSpeed = 0.0;
+                if (session.TryPrimaryPhys(out var phys, out var body))
+                {
+                    var up = phys.Position.Normalized;
+                    var air = phys.Velocity - Sim.Frames.BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
+                    verticalSpeed = Sim.Math.Vec3.Dot(phys.Velocity, up);
+                    if (air.Magnitude > 1.0)
+                    {
+                        var v = air.Normalized;
+                        gamma = System.Math.Asin(System.Math.Clamp(Sim.Math.Vec3.Dot(v, up), -1.0, 1.0)) * 180.0 / System.Math.PI;
+                        var c = session.ControlAttitude;
+                        var nose = c.Rotate(Sim.Math.Vec3.UnitZ);
+                        var top = c.Rotate(Sim.Math.Vec3.UnitY);
+                        aoa = System.Math.Atan2(-Sim.Math.Vec3.Dot(v, top), Sim.Math.Vec3.Dot(v, nose)) * 180.0 / System.Math.PI;
+                    }
+                }
+
+                if (i % every == 0 || i == steps)
+                {
+                    double drag = 0;
+                    foreach (var p in session.LastDragBreakdown)
+                        drag += p.CubeDragNewtons + p.InducedDragNewtons;
+                    sb.AppendLine(string.Format(ci,
+                        "t={0:F1}s alt {1:F0} m (err {2:+0;-0;0}) vs {3:F1} m/s airspeed {4:F1} m/s Mach {5:F2} AoA {6:F1} path target {7:F1} thrust {8:F1} kN drag {9:F1} kN " +
+                        "air supply {10:F2} demand {11:F2} units/s crashed={12}",
+                        i * dt, altitude, altitude - altitudeMetres, verticalSpeed, airspeed, session.LastAir.Mach, aoa, targetPath,
+                        session.AppliedThrustNewtons / 1000.0, drag / 1000.0,
+                        session.LastIntakeProductionUnitsPerSecond, session.LastJetAirDemandUnitsPerSecond, Yes(session.IsCrashed)));
+                }
+
+                if (session.IsCrashed)
+                {
+                    stopped = "crashed";
+                    break;
+                }
+                if (i == steps)
+                    break;
+
+                if (!double.IsNaN(gamma) && !double.IsNaN(aoa))
+                {
+                    targetPath = System.Math.Max(-maxPathDegrees, System.Math.Min(maxPathDegrees,
+                        heightGain * (altitudeMetres - altitude) - verticalSpeedGain * verticalSpeed));
+                    var targetRate = System.Math.Max(-maxTargetRate, System.Math.Min(maxTargetRate, outerGain * (targetPath - gamma)));
+                    if (aoa > maxAoaDegrees)
+                        targetRate = System.Math.Min(targetRate, System.Math.Max(-maxTargetRate, outerGain * (maxAoaDegrees - aoa)));
+                    var scale = System.Math.Max(0.05, System.Math.Min(1.0, qRef / System.Math.Max(q, 1.0)));
+                    // Integral trim: at high q the airframe needs a steady pitch input a proportional loop cannot hold.
+                    pitchTrim = System.Math.Max(-1.0, System.Math.Min(1.0, pitchTrim - trimGain * (targetRate - pitchRate) * scale * dt));
+                    pitchInput = System.Math.Max(-1.0, System.Math.Min(1.0, pitchTrim - innerGain * (targetRate - pitchRate) * scale));
+                }
+                session.SetControls(WithRates(session.CurrentControls, 1.0, pitchInput, 0.0, 0.0));
+                session.Step(dt);
+            }
+
+            session.StabilityAssistEnabled = assistBefore;
+            session.CaptureDragBreakdown = captureBefore;
+            session.SetControls(WithRates(session.CurrentControls, session.CurrentControls.Throttle, 0.0, 0.0, 0.0));
+            if (stopped.Length > 0)
+                sb.AppendLine("stopped early: " + stopped);
+
+            var n = speeds.Count;
+            if (n > 0)
+            {
+                var from = System.Math.Max(0, n - tailSteps);
+                double sum = 0, maxErr = 0;
+                for (var k = from; k < n; k++)
+                {
+                    sum += speeds[k];
+                    maxErr = System.Math.Max(maxErr, System.Math.Abs(errors[k]));
+                }
+                var tenSteps = (int)System.Math.Round(10.0 / dt);
+                var rise = n > tenSteps ? speeds[n - 1] - speeds[n - 1 - tenSteps] : double.NaN;
+                var rising = !double.IsNaN(rise) && rise > 2.0;
+                sb.AppendLine(string.Format(ci,
+                    "final speed {0:F1} m/s at t={1:F1}s; last {2:F0} s: mean speed {3:F1} m/s, max |altitude error| {4:F1} m; speed change over the last 10 s {5:F1} m/s ({6})",
+                    speeds[n - 1], lastIndex * dt, (n - from) * dt, sum / (n - from), maxErr, rise,
+                    rising ? "still rising: top speed not reached" : "settled: top speed reached"));
+            }
+
+            var result = sb.ToString();
+            Debug.Log("[Periapsis.Harness] LevelFlightReport\n" + result);
+            return result;
+        }
+
+        /// <summary>
         /// Plan 128: fly the launched rocket from the pad to orbit through the real flight path, synchronously at 0.02 s,
         /// and report. Throttle 1 and stability assist on; stage until an engine burns; at <paramref name="turnStartSpeed"/>
         /// airspeed tilt the control frame <paramref name="kickDegrees"/> from local up toward the spin direction (minimal
