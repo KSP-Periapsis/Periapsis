@@ -54,7 +54,10 @@ namespace Periapsis.UnityIntegration
             if (shader == null) return null;
             var mat = new Material(shader) { name = (source != null ? source.name : "proxy") + " (shadow)" };
             if (source == null) return mat;
-            if (IsDecalMaterial(source)) { mat.SetFloat(SkipId, 1f); return mat; }
+            // Plan 235: a see-through submesh (e.g. the runway lights' Particles/Additive glow quads sharing a renderer
+            // with the opaque housing) casts nothing either.
+            if (IsDecalMaterial(source) || (source.shader != null && IsSeeThrough(source.shader, source)))
+            { mat.SetFloat(SkipId, 1f); return mat; }
             var cutout = source.HasProperty("_Cutoff")
                          && (NeedsShadowProxy(source) || source.IsKeywordEnabled("_ALPHATEST_ON"));
             if (cutout && source.HasProperty("_MainTex"))
@@ -65,6 +68,17 @@ namespace Periapsis.UnityIntegration
                 mat.SetFloat("_Cutoff", source.GetFloat("_Cutoff"));
             }
             return mat;
+        }
+
+        /// <summary>Plan 235: a shader drawn see-through (alpha blend, additive, particles) or in the transparent queue.</summary>
+        private static bool IsSeeThrough(Shader shader, Material mat)
+        {
+            var n = shader.name;
+            return n.IndexOf("Alpha/", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Additive", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Translucent", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Particles", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || mat.renderQueue >= (int)UnityEngine.Rendering.RenderQueue.GeometryLast + 1;
         }
 
         private static void Count(string key)
@@ -233,7 +247,10 @@ namespace Periapsis.UnityIntegration
                 }
             }
             Count("original:" + shader.name);
-            if (shader.name.IndexOf("Decal", System.StringComparison.OrdinalIgnoreCase) >= 0) Decals.Add(mat);
+            // Plan 235: decals and see-through shaders (glows, translucent and additive surfaces, transparent queue)
+            // never cast; plan 229 gave the runway lights' additive glow quads shadow proxies, which threw solid bands.
+            if (shader.name.IndexOf("Decal", System.StringComparison.OrdinalIgnoreCase) >= 0 || IsSeeThrough(shader, mat))
+                Decals.Add(mat);
             else NeedsProxy.Add(mat);
             return mat;
         }
