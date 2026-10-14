@@ -1,7 +1,7 @@
 # 242-smoke-effects.md — Smoke trails, launch smoke and crash smoke
 
-**Status:** DONE (2026-10-14). Engine smoke trails verified live; the launch cloud and crash smoke are implemented but
-not yet captured (see Verification). Project-authored throughout; nothing from the install.
+**Status:** DONE (2026-10-14). Engine smoke trails and the launch cloud verified live; crash smoke implemented but not
+yet captured (see Verification). Project-authored throughout; nothing from the install.
 
 ## Goal
 
@@ -39,7 +39,7 @@ the pad, and crashes smoke.
 | Trail behind a climbing liquid-fuel rocket (stock lifter, 7 engines) | Continuous puffy column below the rocket from two sides; 1,467 puffs a few seconds after ignition |
 | First pass sizes | Puffs 2 m across next to a 40 m rocket: invisible. Enlarged to 12–16 nozzle radii, growing 2.5× |
 | Compiles without the particle module | Yes (first draft used `ParticleSystem` and failed: the module is not enabled) |
-| Launch cloud at the pad | **Not captured**: the clamps release on the ignition press, so the rocket was past the pad before the first capture |
+| Launch cloud at the pad | Seen (follow-up capture after the merge): a column from the pad and haze spreading across the pad surface, 821 puffs about a second after ignition (`IgniteAndHold`, then `CapturePlumes(tag, 1, 1, 0, 2.5)` from the clear side) |
 | Crash smoke | **Not captured**: no crash staged |
 | Tests | Data 815/815, Sim 2,389/2,389 (no sim change in this plan) |
 

@@ -27,11 +27,6 @@ branch, with the empty-pool cutoff for wheels and rover drive); the unmanned-unp
 (ticked in 076 but never enforced); drills/ISRU and the lab; the per-step EC benchmark (the step still allocates, because the inventory is
 immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
 
-#### The panel tracking angle is never wrapped — [seen 2026-10-08, plan 077]
-
-`PanelTrackingState` keeps `CurrentAngleRadians` unwrapped (read 630° for an effective −90°). Harmless
-now (the renderer uses the facing direction, not the angle), but it grows without bound.
-
 ## Before planning
 
 - Re-measure: the numbers above were true when recorded; check them against current `main` first.
