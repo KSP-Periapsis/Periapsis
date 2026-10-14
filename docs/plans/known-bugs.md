@@ -61,22 +61,6 @@ lift about +3. The layout is right.
 because of their arm; compare the lift-curve and Mach scaling, and `CoMOffset` (not applied; wing mass sits at the
 part origin), against a reference reading such as each surface's lift at one AoA.
 
-### Chute full-opening profile — [measured 2026-10-12, plan 203; references disagree]
-
-Live (`ChuteDescentReport` now reports peak deceleration above 20 m; felt g ≈ deceleration + 1). Linear blend (current):
-- `Kerbal 1` pod + `parachuteSingle`: full deploy at ~1,000 m / 152 m/s, peak **8.87 g** deceleration ~1 s in (7.25 g
-  before plan 204's 1.65 deployed-drag fit), ~5 s to settle. Reference (`[P]`, reconstruction, 10 Hz): 140 m/s, peak **6.9 g** felt 3.4 s in at 87 m/s, ~8 s to settle.
-- `Kerbal X` Mk1-3 pod + `parachuteLarge` (shield dropped): peak **6.15 g** deceleration (~7.2 felt) at 85 m/s, ~3 s to
-  settle. Shipped game: **~11.25 g** felt (needle, one run), ~4 s.
-
-Sweep of the deploy-weight exponent (`SetChuteOpeningExponent`, `DragCubeBlend.FullOpeningExponent`, default 1):
-- Exponent 3 (before plan 204's fit): single peaks 4.38 g at 4.0 s / 89.5 m/s, matching the reference's timing. The large chute drops to 3.31 g, away from 11.25.
-- Exponent 4.5: single peaks 4.77 g at 5.3 s, later than the reference.
-
-The single's trace wants a late-rising area; the large's shipped reading wants a harsher one. No single curve fits
-both, so the blend stays linear. **Needed:** a logged (≥ 10 Hz) shipped-game opening of `parachuteLarge` on the Mk1-3
-pod. The needle reading may be off, or `parachuteLarge` may open differently.
-
 ### Terrain elevation scale is short by roughly 2× — [blocked]
 
 `elevation = texel/255 × A + B` gives the home body a 3,500 m peak against a publicly known

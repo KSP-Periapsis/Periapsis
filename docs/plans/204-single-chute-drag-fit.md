@@ -24,3 +24,7 @@ passes the part's name; the EVA canopy is unchanged. `DescentRateTests` uses the
 - Live (`Kerbal 1` split to pod + chute, `ChuteDescentReport(14000, 900, 100)`): **5.22 m/s at 10 m**, 5.24 at 100 m,
   against 5.26 m/s. Opening peak 8.87 g deceleration (was 7.25), recorded in the opening-profile entry.
 - `parachuteLarge`: scale 1, so it takes the same path as before (4.86 m/s in plan 201). Not re-flown.
+
+Owner decision (2026-10-14): the chute-opening data on record (plan 203 and 204 traces against the reconstruction and
+shipped-game readings) is good enough. The linear deploy blend stays, and the known-bugs entry "Chute full-opening
+profile" is closed without further measurement.
