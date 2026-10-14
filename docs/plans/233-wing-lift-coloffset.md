@@ -90,3 +90,7 @@ A top-view capture confirms the layout matches the stock design (canards forward
 at full and empty tanks (owner), so the remaining gap is lift magnitude per wing type (canards too strong against the
 deltas), recorded in known-bugs. Not run: `Kerbal X` ascent (no rocket lifting surfaces changed apart from fins'
 lever arm).
+
+Owner follow-up (2026-10-14): stable to about 600–700 m/s, up from about 300. The Mk1 Cockpit overheats and is lost at about
+1,100 m/s in Periapsis (one earlier flight lost it at about 800 m/s, a lower and longer profile); in the reference it is lost at about
+1,100–1,200 m/s with heating on. That is close enough that convective heating is not logged as a bug on this evidence.
