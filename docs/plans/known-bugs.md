@@ -17,16 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Space centre: research building flickers — [reported, owner 2026-10-13]
-
-The research and development building flickers in the space-centre view. Not diagnosed. Candidates: z-fighting between
-coplanar facility meshes or decals, or two LOD/variant meshes drawn at once. Check its renderers with
-`PeriapsisHarness.DumpPartHierarchy`-style listing for the facility.
-Measured 2026-10-13 (after plans 218 and 220): no two of its 38 renderers share bounds; renders from a 500 m overview
-with sub-millimetre camera jitter change 5 of 230,400 pixels whichever renderer is switched off, so there is no static
-z-fighting at that view. Likely temporal (frame to frame, e.g. camera layering) or view-specific: ask the owner for the
-camera position and whether it is the building or the ground around it.
-
 ### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
