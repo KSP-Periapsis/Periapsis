@@ -385,6 +385,14 @@ public static class ActiveEngines
         /// does not spool, flies exactly as before. Set by the session each step.
         /// </summary>
         public double? EffectiveThrottle { get; init; }
+
+        /// <summary>
+        /// The throttle this group's propellant flow follows (plan 225): the thrust-weighted mean of each engine's
+        /// <c>min(spooled output, target)</c> fraction, so a spooling-down engine coasts on its rotor inertia without
+        /// burning fuel while a spooling-up one burns at its output. Null means "same as the thrust throttle".
+        /// Set by the session each step beside <see cref="EffectiveThrottle"/>.
+        /// </summary>
+        public double? FuelThrottle { get; init; }
     }
 
     /// <summary>

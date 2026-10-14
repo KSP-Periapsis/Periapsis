@@ -4849,7 +4849,7 @@ namespace Periapsis.UnityIntegration
         /// the mean output fraction of the engines and the applied thrust every 0.5 s. The throttle stays at
         /// <paramref name="throttleTo"/> afterwards. The engines must already be activated.
         /// </summary>
-        public static string SpoolReport(double seconds, double throttleFrom, double throttleTo)
+        public static string SpoolReport(double seconds, double throttleFrom, double throttleTo, bool brake = false)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             var session = host != null ? host.Session : null;
@@ -4871,8 +4871,29 @@ namespace Periapsis.UnityIntegration
                 return n == 0 ? 0.0 : sum / n;
             }
 
+            // Plan 225: propellant left on the primary vessel, so a sample shows what the engines burned since the last.
+            double Propellant()
+            {
+                var entry = session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex];
+                var sum = 0.0;
+                if (entry.Inventory != null)
+                    foreach (var tank in entry.Inventory.Tanks)
+                        if (tank.Definition.Name != "ElectricCharge" && tank.Definition.Name != "IntakeAir")
+                            sum += tank.Amount;
+                return sum;
+            }
+            Sim.Physics.FlightControls Controls(double t)
+            {
+                var c = WithRates(session.CurrentControls, t, 0.0, 0.0, 0.0);
+                return brake
+                    ? new Sim.Physics.FlightControls(c.Throttle, c.Attitude, c.PitchRate, c.YawRate, c.RollRate,
+                        StageRequested: c.StageRequested, TranslateRight: c.TranslateRight, TranslateUp: c.TranslateUp,
+                        TranslateForward: c.TranslateForward, Brake: 1.0)
+                    : c;
+            }
+
             var sb = new StringBuilder();
-            session.SetControls(WithRates(session.CurrentControls, throttleFrom, 0.0, 0.0, 0.0));
+            session.SetControls(Controls(throttleFrom));
             var settleSteps = (int)System.Math.Round(120.0 / dt);
             var window = (int)System.Math.Round(1.0 / dt);
             var previous = MeanOutput();
@@ -4890,15 +4911,20 @@ namespace Periapsis.UnityIntegration
             }
             sb.AppendLine($"settled at throttle {throttleFrom:F2}: output {MeanOutput():F4}, thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
 
-            session.SetControls(WithRates(session.CurrentControls, throttleTo, 0.0, 0.0, 0.0));
+            session.SetControls(Controls(throttleTo));
             var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
             var every = System.Math.Max(1, (int)System.Math.Round(0.5 / dt));
             sb.AppendLine($"t=0.00s throttle {throttleTo:F2} output {MeanOutput():F4} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
+            var lastFuel = Propellant();
             for (var i = 1; i <= steps; i++)
             {
                 session.Step(dt);
                 if (i % every == 0 || i == steps)
-                    sb.AppendLine($"t={i * dt:F2}s output {MeanOutput():F4} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN");
+                {
+                    var fuel = Propellant();
+                    sb.AppendLine($"t={i * dt:F2}s output {MeanOutput():F4} thrust {session.AppliedThrustNewtons / 1000.0:F1} kN propellant used {lastFuel - fuel:F4}");
+                    lastFuel = fuel;
+                }
                 if (session.IsCrashed)
                 {
                     sb.AppendLine("stopped early: crashed");

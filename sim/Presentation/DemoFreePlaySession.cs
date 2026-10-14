@@ -7832,7 +7832,7 @@ public sealed partial class DemoFreePlaySession
         {
             var g = groups[gi];
             var live = ActiveEngines.IsGroupLive(g, inventory);
-            double weightSum = 0, weighted = 0;
+            double weightSum = 0, weighted = 0, fuelWeighted = 0;
             var anySpool = false;
             foreach (var idx in g.EnginePartIndices)
             {
@@ -7862,6 +7862,8 @@ public sealed partial class DemoFreePlaySession
                 var weight = spec.MaxThrustNewtons * limit;
                 weightSum += weight;
                 weighted += weight * (limit > 0 ? next / limit : 0.0);
+                // Plan 225: fuel follows the command, not the rotor: min(output, target) while spooling down.
+                fuelWeighted += weight * (limit > 0 ? System.Math.Min(next, target) / limit : 0.0);
             }
             if (!anySpool)
             {
@@ -7879,6 +7881,7 @@ public sealed partial class DemoFreePlaySession
             {
                 EcRequiredForStep = g.EcRequiredForStep,
                 EffectiveThrottle = effective,
+                FuelThrottle = weightSum > 0 ? System.Math.Clamp(fuelWeighted / weightSum, 0.0, 1.0) : 0.0,
             });
         }
         _engineSpoolSeeded = true;
@@ -7897,8 +7900,24 @@ public sealed partial class DemoFreePlaySession
                     _engineSpool.Remove(id);
         }
 
-        // A group with no spooling engine, in a vessel where another group spools, keeps a null EffectiveThrottle,
-        // which the physics reads as exactly the vessel throttle.
+        // Plan 225: a group with no spooling engine, in a vessel where another group spools, follows the vessel
+        // throttle exactly. Left null it would read the session's gate throttle (the largest spooled output) and keep
+        // burning at the jet's level after the cut, so it is stamped with the clamped vessel throttle.
+        if (stamped is not null)
+        {
+            for (var k = 0; k < stamped.Count; k++)
+            {
+                var g = stamped[k];
+                if (g.EffectiveThrottle is not null)
+                    continue;
+                stamped[k] = new ActiveEngines.ThrusterGroup(g.Thruster, g.FeedTankIndices, g.EnginePartIndices)
+                {
+                    EcRequiredForStep = g.EcRequiredForStep,
+                    EffectiveThrottle = throttle,
+                    FuelThrottle = throttle,
+                };
+            }
+        }
         return stamped ?? groups;
     }
 
@@ -8035,8 +8054,9 @@ public sealed partial class DemoFreePlaySession
             stamped.Add(new ActiveEngines.ThrusterGroup(g.Thruster, g.FeedTankIndices, g.EnginePartIndices)
             {
                 EcRequiredForStep = g.Thruster.ElectricChargePerKg * g.Thruster.PropellantMassFlowKgPerSec
-                    * (g.EffectiveThrottle ?? throttle) * deltaTime,
+                    * (g.FuelThrottle ?? g.EffectiveThrottle ?? throttle) * deltaTime,
                 EffectiveThrottle = g.EffectiveThrottle,
+                FuelThrottle = g.FuelThrottle,
             });
         }
         return stamped ?? groups;
