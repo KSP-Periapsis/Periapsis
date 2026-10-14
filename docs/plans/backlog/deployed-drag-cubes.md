@@ -5,7 +5,15 @@
 `docs/plans/NNN-deployed-drag-cubes.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
 **Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
 
-## Goal
+**Re-measured 2026-10-14 (plan 244 census, `DragCubeLabelCensus244Tests`):** 498 part entries, 155 with more than
+one label, 18 label sets. Driven today: `PACKED|SEMIDEPLOYED|DEPLOYED` (050), `Retracted|Deployed` and the
+`RETRACTED`/`EXTENDED_*` sets (111), control surfaces (125), `A|B` (193), `DEPLOY_A|DEPLOY_B` (208), numeric variant
+labels (209), `Clean|Fairing`. **Still open, all blocked on research (`questions.md` at the repo root):**
+variant + fairing on one part (`0|1|2|Clean|Fairing` 6, `0|1|Clean|Fairing` 5: `ChooseLabel` ignores the variant),
+`ACTIVE_A|ACTIVE_B` (2) and `ACTIVE_*|DEPLOY_*` (5), robotic hinges `0|50|100` (7, robotics not actuated), and
+comet/asteroid `TypeA`..`TypeI` (2).
+
+
 
 Every part whose drag cubes describe deployment states (89 of 491 part entries) flies the cube of its current state, blended across transitions, as chutes already do since plan 050.
 
