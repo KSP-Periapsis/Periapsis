@@ -22,7 +22,13 @@ Entries are marked with how much confidence to place in them:
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low
 at AoA 7 (`OBS-2026-10-11` §4.9, reference 976 / 9,152 N); the ratio differs by shape, so the area-only model misses a term.
 
-### Plane departs in pitch at Mach 3+; top speed never reached — [measured 2026-10-14]
+### `Aeris 4A` pitch trim: strong nose-down where the reference only oscillates gently — [measured 2026-10-14]
+
+Top speed is settled: the reference figures below are recorded, our drag at that point is within about 10 %, and since
+plan 233 our plane reaches about 1,150 m/s before the cockpit overheats, as the reference's does. What stays open is pitch
+handling. The reference "slowly oscillates up and down and needs small corrections" (owner); ours still pulls hard
+nose-down above about 300 m/s (−10.8 kN·m at AoA 0 at 300 m/s).
+
 
 Reference (owner, stock `Aeris 4A`, jets only, gear up, heating ignored, half fuel): level top speed **1,380 m/s at
 500 m**, each jet showing **353 kN** (706 kN total), so drag = 706 kN there. It also reached **1,466 m/s at 5,656 m**. It is
