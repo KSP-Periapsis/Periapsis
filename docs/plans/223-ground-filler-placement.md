@@ -1,6 +1,6 @@
 # 223-ground-filler-placement.md — Each paved-connector ground filler sits at its own roster node
 
-**Status:** DONE (2026-10-14). Each of the 8 paved-connector fillers is placed at its own roster node, one piece each. Live in-game check not run (Unity MCP bridge unresponsive); data tests and Unity compile verified.
+**Status:** DONE (2026-10-14). Each of the 8 paved-connector fillers is placed at its own roster node, one piece each. Live check (2026-10-14): `DescribeSiteNodes` lists 8 fillers, one each, at their own positions (e.g. `VAB_RnD1` at (-277.4, 22.3, -144.3)); the overview render shows the site joined up between the buildings.
 **Branch:** `223-ground-filler-placement`
 **Fixes:** known-bugs "Space centre: a grass segment is missing between the research building and the assembly building".
 
