@@ -1631,6 +1631,41 @@ namespace Periapsis.UnityIntegration
                    + $"{r.ObjectsBuilt} objects; templates stored {templates}";
         }
 
+        /// <summary>
+        /// Plan 223: the direct children of KSC_Site whose name contains <paramref name="nameFilter"/>
+        /// (default "grounds", the paved connector fillers): name, local position and rotation in site-local
+        /// units, renderer count, and each distinct material with its shader. Distinct positions for the
+        /// eight connectors confirm each filler sits at its own roster node.
+        /// </summary>
+        public static string DescribeSiteNodes(string nameFilter = "grounds")
+        {
+            var site = GameObject.Find("KSC_Site");
+            if (site == null) return "No KSC_Site in the scene.";
+            var sb = new StringBuilder();
+            var count = 0;
+            foreach (Transform child in site.transform)
+            {
+                if (!string.IsNullOrEmpty(nameFilter)
+                    && child.name.IndexOf(nameFilter, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var renderers = child.GetComponentsInChildren<Renderer>(true);
+                var mats = new System.Collections.Generic.List<string>();
+                foreach (var r in renderers)
+                    foreach (var m in r.sharedMaterials)
+                    {
+                        if (m == null) continue;
+                        var label = m.name + " / " + (m.shader != null ? m.shader.name : "no shader");
+                        if (!mats.Contains(label)) mats.Add(label);
+                    }
+                var p = child.localPosition;
+                var e = child.localEulerAngles;
+                sb.AppendLine($"{child.name}: pos=({p.x:F2}, {p.y:F2}, {p.z:F2}) rot=({e.x:F1}, {e.y:F1}, {e.z:F1}) "
+                              + $"active={child.gameObject.activeSelf} renderers={renderers.Length} materials=[{string.Join("; ", mats)}]");
+                count++;
+            }
+            sb.Append($"{count} KSC_Site children match '{nameFilter}'");
+            return sb.ToString();
+        }
+
         public static string DriveRunwayReport() =>
             _runwayDrive != null ? _runwayDrive.Report() : "no runway drive this session";
 

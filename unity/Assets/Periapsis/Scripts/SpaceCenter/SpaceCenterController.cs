@@ -598,13 +598,14 @@ namespace Periapsis.UnityIntegration
 
             if (node.Tiers == null)
             {
-                if (node.ConnectorRefs == null)
+                if (node.PlacedConnectorRef == null)
                 {
                     Debug.LogWarning($"[Periapsis] SC: '{node.Name}' has no tier array — skipped.");
                     return null;
                 }
 
-                foreach (var pieceRef in node.ConnectorRefs)
+                // Plan 223: one piece per connector, placed by the node (see FacilityNode.PlacedConnectorRef).
+                foreach (var pieceRef in new[] { node.PlacedConnectorRef.Value })
                 {
                     var piece = FacilityDataLoader.ExtractTierPrefab(pieceRef);
                     if (piece.RootNode == null)
@@ -694,20 +695,13 @@ namespace Periapsis.UnityIntegration
         {
             if (node.Tiers == null)
             {
-                // Connector: each referenced ground piece is itself a scene root with real,
-                // distinct local placement (docs/17 §5.1) — parented directly under _siteRoot.
+                // Connector (plan 223): the node's own site placement positions its one drawn piece;
+                // the prefab root's transform is shared by all 8 connectors and is not a placement.
                 foreach (var parsed in parseds)
                 {
                     var pieceGo = new GameObject($"{node.Name}_{parsed.RootNode.Name}");
                     pieceGo.transform.SetParent(_siteRoot, false);
-                    pieceGo.transform.localPosition = MetresToSiteLocal(
-                        new Vector3(parsed.RootNode.Position[0], parsed.RootNode.Position[1], parsed.RootNode.Position[2]));
-                    pieceGo.transform.localRotation = parsed.RootNode.Rotation.Length >= 4
-                        ? new Quaternion(parsed.RootNode.Rotation[0], parsed.RootNode.Rotation[1], parsed.RootNode.Rotation[2], parsed.RootNode.Rotation[3])
-                        : Quaternion.identity;
-                    pieceGo.transform.localScale = parsed.RootNode.Scale.Length >= 3
-                        ? new Vector3(parsed.RootNode.Scale[0], parsed.RootNode.Scale[1], parsed.RootNode.Scale[2])
-                        : Vector3.one;
+                    ApplyConnectorPlacement(pieceGo.transform, node);
 
                     var pieceTint = StructureTint(built, connector: true);
                     FacilityModelBuilder.BuildHierarchy(pieceGo.transform, parsed.RootNode, pieceTint, parsed.MaterialsByGoName);
@@ -804,19 +798,13 @@ namespace Periapsis.UnityIntegration
         {
             if (node.Tiers == null)
             {
-                if (node.ConnectorRefs == null) return false;
+                if (node.PlacedConnectorRef == null) return false;
+                var pieceRef = node.PlacedConnectorRef.Value;
+                if (!FacilityDataLoader.HasStructureTemplate(pieceRef.PathId)) return false;
 
-                // Peek every piece first so a partial miss falls back whole-node without having
-                // instantiated any template.
-                foreach (var pieceRef in node.ConnectorRefs)
-                    if (!FacilityDataLoader.HasStructureTemplate(pieceRef.PathId)) return false;
-
-                foreach (var pieceRef in node.ConnectorRefs)
-                {
-                    var templ = FacilityDataLoader.InstantiateStructureTemplate(pieceRef.PathId);
-                    if (templ == null) continue;
-                    AttachConnectorPiece(node.Name, templ, ref built, ref connectorsBuilt);
-                }
+                var templ = FacilityDataLoader.InstantiateStructureTemplate(pieceRef.PathId);
+                if (templ == null) return false;
+                AttachConnectorPiece(node, templ, ref built, ref connectorsBuilt);
                 return true;
             }
 
@@ -875,20 +863,22 @@ namespace Periapsis.UnityIntegration
             identity.RosterIndex = rosterIndex;
         }
 
+        /// <summary>Plan 223: a connector piece sits at its roster node's site placement (never the shared prefab root's).</summary>
+        private void ApplyConnectorPlacement(Transform t, FacilityNode node)
+        {
+            t.localPosition = MetresToSiteLocal(new Vector3(node.SitePosition.X, node.SitePosition.Y, node.SitePosition.Z));
+            t.localRotation = new Quaternion(node.SiteRotation.X, node.SiteRotation.Y, node.SiteRotation.Z, node.SiteRotation.W);
+            t.localScale = Vector3.one;
+        }
+
         /// <summary>Attach a prewarmed connector piece template under the site root, exactly like the cold path's connector branch.</summary>
-        private void AttachConnectorPiece(string nodeName, StructureTemplate templ,
+        private void AttachConnectorPiece(FacilityNode node, StructureTemplate templ,
             ref int built, ref int connectorsBuilt)
         {
             var go = templ.Root;
-            go.name = $"{nodeName}_{templ.PieceName}";
+            go.name = $"{node.Name}_{templ.PieceName}";
             go.transform.SetParent(_siteRoot, false);
-            if (templ.HasOwnPlacement)
-            {
-                // The piece's own scene-root placement (docs/17 §5.1), carried from load time.
-                go.transform.localPosition = MetresToSiteLocal(templ.PlacementPosition);
-                go.transform.localRotation = templ.PlacementRotation;
-                go.transform.localScale = templ.PlacementScale;
-            }
+            ApplyConnectorPlacement(go.transform, node);
             go.SetActive(true);
 
             // Plan 042: build collision geometry for prewarmed connector pieces.

@@ -437,6 +437,16 @@ facilities. Two of its instances hold a 3-prefab array (`FlagPole` → `FlagPole
 `VAB_RnD1`, `VAB_RnD2`, `VAB_TS1`, `VAB_TS2`, `VAB_MC`, `VAB_AC`), each holding **2** references into a shared
 pool of just four prefabs, `grounds_3sided` (2 `pathId`s) and `grounds_4sided` (2 `pathId`s).
 
+**CORRECTION (plan 223) - the connectors' placement.** An earlier reading took the two referenced `grounds_*` objects'
+own transforms as the connector's placement. They cannot be: the pool is shared by all eight connectors, so those
+roots are the same four fixed authoring positions for every one of them (`grounds_3sided`: (-2558.18, 0, -152.49) and
+(188.03, 0, -146.10); `grounds_4sided`: (-2558.18, 0, 0) and (128.53, 22.40, -277.60)). The placement is the connector
+node's own transform under `Grounds` (0, 24.8, 0) with a 90 degree yaw (rot (0, 0.7071, 0, 0.7071)), so the node's local (x, z) lands at (z, -x): eight distinct site positions at `y` 22.28 (`VAB_TS1` 22.30).
+Of the two references, the first holds a `filler_apollo_x1/x2` child at the prefab origin (2.5 m under the plateau
+once placed), the second a `model_filler_1x/2x_type1_v1` child offset +2.5 m in `y`, which lands it on the plateau;
+the second is the drawn one. Code that built both at each root stacked eight copies of each and left every filler's real
+site empty.
+
 **Note the tier-index gaps, which are real and a loader must not assume contiguity** — `[C]`: the third tier is
 `Level4` for `VAB`, `LaunchPad` and `Crawlerway`, `Level3` for six others, and the `RnD` sequence is
 `1, 3, 4`. The *count* is invariant at three; the *names* are not a sequence.

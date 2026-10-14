@@ -854,8 +854,9 @@ namespace Periapsis.UnityIntegration
 
                 if (node.Tiers == null)
                 {
-                    if (node.ConnectorRefs == null) continue;
-                    foreach (var pieceRef in node.ConnectorRefs)
+                    if (node.PlacedConnectorRef == null) continue;
+                    // Plan 223: one piece per connector; the template is placement-free (the node places it).
+                    foreach (var pieceRef in new[] { node.PlacedConnectorRef.Value })
                     {
                         SetTicker("Laying paths between buildings");
                         var parsed = FacilityDataLoader.ExtractTierPrefab(pieceRef);
@@ -966,21 +967,8 @@ namespace Periapsis.UnityIntegration
                         Root = go,
                         Tint = unit.Tint,
                         PieceName = unit.Kind == PrewarmKind.ConnectorPiece ? unit.Parsed.RootNode.Name : null,
-                        HasOwnPlacement = unit.Kind == PrewarmKind.ConnectorPiece,
                         RootNode = unit.Parsed.RootNode,
                     };
-                    if (unit.Kind == PrewarmKind.ConnectorPiece)
-                    {
-                        var rp = unit.Parsed.RootNode;
-                        template.PlacementPosition = rp.Position.Length >= 3
-                            ? new Vector3(rp.Position[0], rp.Position[1], rp.Position[2]) : Vector3.zero;
-                        template.PlacementRotation = rp.Rotation.Length >= 4
-                            ? new Quaternion(rp.Rotation[0], rp.Rotation[1], rp.Rotation[2], rp.Rotation[3])
-                            : Quaternion.identity;
-                        template.PlacementScale = rp.Scale.Length >= 3
-                            ? new Vector3(rp.Scale[0], rp.Scale[1], rp.Scale[2]) : Vector3.one;
-                    }
-
                     go.SetActive(false);
                     FacilityDataLoader.StoreStructureTemplate(unit.PrefabPathId, template);
                     stored++;

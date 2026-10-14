@@ -48,16 +48,6 @@ namespace Periapsis.UnityIntegration
         public string PieceName;
 
         /// <summary>
-        /// Connector pieces carry their own scene-root placement (docs/17 §5.1), which the hub
-        /// needs at attach time even though the template was built at load. Tiered facilities are
-        /// placed from the roster node's own transform instead, so this stays false for them.
-        /// </summary>
-        public bool HasOwnPlacement;
-        public Vector3 PlacementPosition;
-        public Quaternion PlacementRotation;
-        public Vector3 PlacementScale;
-
-        /// <summary>
         /// The ObjectNode tree extracted from the prefab (plan 042). Used by
         /// <c>SpaceCenterController.AttachFacilityTemplate</c> to build collision geometry
         /// on the FacilityCollision layer. Null for templates built before this field existed.
@@ -215,10 +205,6 @@ namespace Periapsis.UnityIntegration
                 Root = clone,
                 Tint = template.Tint,
                 PieceName = template.PieceName,
-                HasOwnPlacement = template.HasOwnPlacement,
-                PlacementPosition = template.PlacementPosition,
-                PlacementRotation = template.PlacementRotation,
-                PlacementScale = template.PlacementScale,
                 RootNode = template.RootNode,
             };
         }

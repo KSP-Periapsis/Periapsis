@@ -34,13 +34,6 @@ apron materials now honour their texture tiling (plan 222); the open ground is t
 own `Periapsis/GroundSplat`, which tiles through its own `_Tiling` / `_NearGrassTiling` / `_FarGrassTiling`. Compare
 those values with the original splat material's scalars for the same surfaces before changing them.
 
-### Space centre: a grass segment is missing between the research building and the assembly building — [reported, owner 2026-10-13]
-
-A patch of ground between the research and development building and the vehicle assembly building is missing (the
-grass does not cover it). Not diagnosed: a facility ground mesh not loaded, a culled or variant-hidden object, or terrain
-showing through below it.
-
-
 ### Body lift per shape — [measured 2026-10-12, plans 175, 177]
 
 One `BodyLiftFitScale` (2.47) fits lone tanks within 1.1 % but leaves `pointyNoseConeB` 18 % and `solidBooster1-1` 11 % low

@@ -23,14 +23,34 @@ public sealed class FacilityNode
     public bool IsUpgradable { get; init; }
 
     /// <summary>
+    /// The node's placement in the space-centre frame: its own transform composed with every ancestor
+    /// below the prefab root (plan 223). Equal to <see cref="LocalPosition"/> for the facilities, which hang
+    /// directly under the root; a paved connector hangs under <c>Grounds</c> (0, 24.8, 0) turned 90 degrees about y, so its
+    /// <see cref="LocalPosition"/> alone is 24.8 m too low and its x/z are turned.
+    /// </summary>
+    public (float X, float Y, float Z) SitePosition { get; init; }
+    public SceneQuaternion SiteRotation { get; init; }
+
+    /// <summary>
     /// For the 8 paved connectors (docs/17 §5.1): references into the shared
     /// <c>grounds_3sided</c>/<c>grounds_4sided</c> pool (2 per connector, always the same name
     /// twice — 2 distinct instances of that name shared across all 8). Null for every other node.
-    /// Unlike <see cref="Tiers"/>'s targets, these referenced objects are themselves scene roots
-    /// with real, distinct, non-identity local positions — their own transform IS the placement,
-    /// not scene-junk to discard.
+    /// <para>CORRECTION (plan 223): this used to say the referenced objects' own transforms are the
+    /// placement. They are not: the pool is shared by all 8 connectors, so those transforms are identical for
+    /// every one of them (two prefab roots at fixed authoring positions, one 2.5 km off-site). The placement is
+    /// the connector node's own <see cref="SitePosition"/>. See <see cref="PlacedConnectorRef"/>.</para>
     /// </summary>
     public IReadOnlyList<(int FileId, long PathId)>? ConnectorRefs { get; init; }
+
+    /// <summary>
+    /// The one connector piece that is drawn (plan 223): <c>ConnectorRefs[1]</c>, the <c>model_filler_*</c> variant.
+    /// <c>ConnectorRefs[0]</c> is the <c>filler_apollo_*</c> alternative, whose child sits at the prefab origin, so
+    /// on the node it would lie 2.5 m under the paved plateau. Both are prefab roots parked at authoring positions
+    /// (the first at x = -2558 m); neither root's own transform is a placement, the node's is.
+    /// Null when the node is not a connector.
+    /// </summary>
+    public (int FileId, long PathId)? PlacedConnectorRef =>
+        ConnectorRefs is { Count: >= 2 } r ? r[1] : ConnectorRefs is { Count: 1 } one ? one[0] : null;
 }
 
 /// <summary>
@@ -112,8 +132,12 @@ public sealed class FacilityCatalogue
             if (tierArray == null && isNonUpgradable)
                 connectorRefs = ReadConnectorRefs(sf, obj, objectsByPathId);
 
+            var (sitePos, siteRot) = ComposeToSite(hierarchy, ownerTransform);
+
             nodes.Add(new FacilityNode
             {
+                SitePosition = sitePos,
+                SiteRotation = siteRot,
                 Name = ownerGo.Name,
                 LocalPosition = ownerTransform.LocalPosition,
                 LocalRotation = ownerTransform.LocalRotation,
@@ -245,6 +269,22 @@ public sealed class FacilityCatalogue
         return found.Count == 3
             ? new FacilityTierArray { Tier1 = found[0], Tier2 = found[1], Tier3 = found[2] }
             : null;
+    }
+
+    /// <summary>Compose a node's transform with its ancestors, excluding the root-most one (the prefab root, identity).</summary>
+    private static ((float X, float Y, float Z), SceneQuaternion) ComposeToSite(SceneHierarchy hierarchy, SceneTransform node)
+    {
+        var pos = node.LocalPosition;
+        var rot = node.LocalRotation;
+        var t = node;
+        for (int guard = 0; guard < 32 && t.Father.PathId != 0; guard++)
+        {
+            if (!hierarchy.TransformsByPathId.TryGetValue(t.Father.PathId, out var parent)) break;
+            if (parent.Father.PathId == 0) break; // the prefab root is the frame itself
+            (pos, rot) = TransformCompose.Apply(parent.LocalPosition, parent.LocalRotation, parent.LocalScale, pos, rot);
+            t = parent;
+        }
+        return (pos, rot);
     }
 
     /// <summary>
