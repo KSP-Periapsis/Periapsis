@@ -476,6 +476,8 @@ namespace Periapsis.UnityIntegration
         void Awake()
         {
             _host = GetComponent<DemoFreePlayHost>();
+            // Plan 242: smoke lives beside the bodies, in the primary body's frame.
+            if (GetComponent<SmokeEffects>() == null) gameObject.AddComponent<SmokeEffects>();
             _sunLight = FindFirstObjectByType<Light>();
             if (_sunLight != null)
             {

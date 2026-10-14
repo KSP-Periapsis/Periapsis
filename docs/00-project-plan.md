@@ -727,6 +727,8 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 - [x] **Engine plumes (plan 241).** Project-authored `Periapsis/EnginePlume` per engine, styled by propellant, sized by
       thrust, driven by throttle and ambient pressure; replaces the Block 8 quad. Verified with
       `PeriapsisHarness.CapturePlumes` at 1 atm and in vacuum.
+- [x] **Smoke (plan 242).** Engine trails, launch cloud and crash smoke from a project-authored CPU puff pool
+      (`SmokePool`, one draw) in a body-fixed metre space; trails verified live, cloud and crash not yet captured.
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
 - [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the

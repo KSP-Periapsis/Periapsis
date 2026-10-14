@@ -9851,6 +9851,27 @@ namespace Periapsis.UnityIntegration
         private const float GroundCaptureHeight = 15f;
 
         /// <summary>
+        /// Plan 242: stages once (synchronously, as <see cref="StageSequenceReport"/> does) and then holds
+        /// <paramref name="throttle"/> in the live frame loop, so engines burn over real frames (smoke needs frames to
+        /// build up). On a clamped stock craft the press also releases the clamps. Returns the engine summary line.
+        /// </summary>
+        public static string IgniteAndHold(double throttle = 1.0)
+        {
+            StageSequenceReport(1, 5);
+            HoldThrottle(throttle);
+            var engines = DescribeEngines();
+            var last = engines.TrimEnd().LastIndexOf('\n');
+            return last >= 0 ? engines.Substring(last + 1).Trim() : engines.Trim();
+        }
+
+        /// <summary>Plan 242: live smoke puffs and active plumes.</summary>
+        public static string DescribeSmoke()
+        {
+            var smoke = Object.FindFirstObjectByType<SmokeEffects>();
+            return "smoke puffs " + (smoke != null ? smoke.ParticleCount : 0) + ", active plumes " + EngineExhaustEffect.Active.Count;
+        }
+
+        /// <summary>
         /// Plan 241: forces every engine plume on with <paramref name="throttle"/> at <paramref name="pressureAtm"/> and
         /// renders the vessel from the side, framed on its plumes, in the same call (so the sim does not need to burn).
         /// The next frame's normal update puts the plumes back. Writes Temp/captures/plume-{tag}.png; returns the path

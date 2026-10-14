@@ -34,6 +34,35 @@ namespace Periapsis.UnityIntegration
             AirBreathing,
         }
 
+        /// <summary>Plumes currently drawn (enabled), for the smoke emitters (plan 242).</summary>
+        public static readonly System.Collections.Generic.List<EngineExhaustEffect> Active =
+            new System.Collections.Generic.List<EngineExhaustEffect>();
+
+        /// <summary>Plume style (plan 242 reads it for the smoke amount).</summary>
+        public PlumeStyle Style => _style;
+
+        /// <summary>Throttle of the last <see cref="UpdateEffect"/>, 0..1.</summary>
+        public float LastThrottle { get; private set; }
+
+        /// <summary>Ambient pressure of the last <see cref="UpdateEffect"/>, atm.</summary>
+        public float LastPressureAtm { get; private set; }
+
+        /// <summary>World position of the bell exit (where the plume starts).</summary>
+        public Vector3 ExitWorldPosition => _visual != null ? _visual.position : transform.position;
+
+        /// <summary>World direction the exhaust leaves in.</summary>
+        public Vector3 ExhaustWorldDirection => _visual != null ? -_visual.up : Vector3.down;
+
+        /// <summary>Plume length in metres from the last update.</summary>
+        public float LastLengthMetres { get; private set; }
+
+        /// <summary>Nozzle (bell exit) radius in metres.</summary>
+        public float NozzleRadiusMetres => _nozzleRadius;
+
+        private void OnEnable() { if (!Active.Contains(this)) Active.Add(this); }
+
+        private void OnDisable() { Active.Remove(this); }
+
         private const int Segments = 24;
         private const int Rings = 12;
         private static Mesh _sharedTube;
@@ -115,6 +144,9 @@ namespace Periapsis.UnityIntegration
             var spread = Mathf.Lerp(3.5f, 1.25f, Mathf.Sqrt(p));      // tail radius / nozzle radius
             var length = Mathf.Lerp(18f, 24f, p) * _nozzleRadius * (0.4f + 0.6f * throttle);
             var r = _nozzleRadius;
+            LastThrottle = throttle;
+            LastPressureAtm = p;
+            LastLengthMetres = length;
             // Sizes are metres in the part frame (the part model is authored in metres); convert through the parent's
             // world scale so display scaling and any model scale on the thrust transform cancel out.
             var metre = _partRoot.lossyScale;
