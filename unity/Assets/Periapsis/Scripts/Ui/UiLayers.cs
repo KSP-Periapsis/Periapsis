@@ -53,6 +53,9 @@ namespace Periapsis.UnityIntegration.Ui
         /// <summary>Modal windows (craft picker) over their scrim — above every floating window.</summary>
         public const int ModalWindows = 210;
 
+        /// <summary>Flight-end report (plan 234): above every floating window, below the pause menu.</summary>
+        public const int FlightReport = 250;
+
         /// <summary>Pause / settings menu.</summary>
         public const int PauseMenu = 300;
 

@@ -90,6 +90,7 @@ namespace Periapsis.UnityIntegration
         private VesselCollisionProbe _collisionProbe;
         private double _lastImpactShownTime;
         private double _lastDebrisLossShownTime = double.NegativeInfinity;
+        private int _flightEndShownSerial;
         private double _lastOverheatShownTime = double.NegativeInfinity;
         private int _lastControlMessageSerial;
         private double _lastCrewLossShownTime = double.NegativeInfinity;
@@ -840,6 +841,9 @@ namespace Periapsis.UnityIntegration
             if (GetComponent<PartActionWindows>() == null)
                 gameObject.AddComponent<PartActionWindows>();
 
+            // Plan 234: the flight-end report window (pauses the sim while open).
+            FlightReportUI.EnsureOn(gameObject);
+
             // Flight-scene ground collider (plan 039d) — a raycast-only true-scale terrain patch for
             // wheel contact, built and recentred around the active vessel only while it is grounded
             // and wheeled. Same belt-and-braces lazy-attach as the components above.
@@ -1293,24 +1297,21 @@ namespace Periapsis.UnityIntegration
                 FlightMessage.Show(loss.Message);
             }
 
-            // Plan 064: a total wreck is no longer drawn; say so once, and how to get out.
+            // Plan 064: a total wreck is no longer drawn. Plan 234: the flight-end report (below) says what happened
+            // and how to get out, replacing the one-line message that used to be shown here.
             var wreckRenderer = GetComponent<PartVesselRenderer>();
             if (wreckRenderer != null)
             {
                 var destroyed = Session.IsCrashed;
-                if (destroyed && !wreckRenderer.HidePrimaryWreck)
-                {
-                    // Replaces the impact line shown above this frame, so both are kept.
-                    var cause = Session.LastOverheat is { } burnt && (Session.LastImpact is not { } hit || burnt.Time >= hit.Time)
-                        ? burnt.Message + ". "
-                        : Session.LastImpact is { } crash
-                            ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                                "Impact {0:F1} m/s. ", crash.Speed)
-                            : "";
-                    FlightMessage.Show(cause +
-                        "Vessel destroyed. Esc: revert to launch or return to the space centre");
-                }
                 wreckRenderer.HidePrimaryWreck = destroyed;
+            }
+
+            // Plan 234: a destroyed craft or a lost command part opens the report once; the sim pauses while it is up.
+            if (Session.FlightEndSerial != _flightEndShownSerial)
+            {
+                _flightEndShownSerial = Session.FlightEndSerial;
+                if (Session.LastFlightEnd is { } flightEnd)
+                    FlightReportUI.EnsureOn(gameObject).Show(flightEnd);
             }
 
             var stepDt = Session.UniversalTime - prevUt;
@@ -1941,6 +1942,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public void SpawnVesselFromPath(string absoluteCraftPath, LaunchSite site)
         {
+            FlightReportUI.CloseIfOpen();
             if (string.IsNullOrEmpty(absoluteCraftPath))
             {
                 Debug.LogWarning("[Periapsis] SpawnVesselFromPath: empty craft path");
@@ -2089,6 +2091,7 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null)
                 return;
+            FlightReportUI.CloseIfOpen();
 
             Session.Frozen = true;
             DisplayScale.ClearInterpolation();

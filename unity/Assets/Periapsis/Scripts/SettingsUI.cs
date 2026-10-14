@@ -20,7 +20,10 @@ namespace Periapsis.UnityIntegration
         /// True while the pause menu is open. <see cref="DemoFreePlayHost"/> stops stepping the sim
         /// (and ignores flight input) while this holds, so the HUD holds still for reading.
         /// </summary>
-        public static bool IsPaused { get; private set; }
+        public static bool IsPaused => _menuOpen || FlightReportUI.IsOpen;
+
+        // Plan 234: the flight-end report pauses the sim the same way; either one open holds the step.
+        private static bool _menuOpen;
 
         // UI references
         private GameObject _panel;
@@ -76,7 +79,7 @@ namespace Periapsis.UnityIntegration
         public void Toggle()
         {
             _isVisible = !_isVisible;
-            IsPaused = _isVisible;
+            _menuOpen = _isVisible;
             _panel.SetActive(_isVisible);
             if (_isVisible)
                 RefreshFromSettings();
@@ -86,7 +89,7 @@ namespace Periapsis.UnityIntegration
         {
             // Scene exits from the menu destroy this component while open; never leave the next
             // scene's sim frozen.
-            IsPaused = false;
+            _menuOpen = false;
         }
 
         /// <summary>Pause-menu width in canvas units. [H] our choice.</summary>
@@ -193,7 +196,10 @@ namespace Periapsis.UnityIntegration
                 Toggle();
         }
 
-        private void OnReturnToAssemblyBuilding()
+        private void OnReturnToAssemblyBuilding() => RevertToAssemblyBuilding();
+
+        /// <summary>Load the building this flight launched from (the pause menu's and the flight report's button).</summary>
+        public static void RevertToAssemblyBuilding()
         {
             // Was hardcoded to VesselEditorVAB regardless of which building this flight actually
             // launched from — a craft launched out of the SPH landed back in the VAB. See

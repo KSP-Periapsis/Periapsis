@@ -1407,6 +1407,64 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>Plan 234: the live flight record (peaks since launch) and whether the end event has fired.</summary>
+        public static string DescribeFlightRecord()
+        {
+            var session = CurrentSession();
+            if (session == null)
+                return "no session";
+            var r = session.FlightRecord;
+            if (!r.Started)
+                return "no flight record yet";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Format(ci,
+                "duration {0:F1} s; max speed {1:F1} m/s; max Mach {2:F2}; max altitude {3:F0} m; max q {4:F2} kPa; "
+                + "max felt {5:F2} g; ground distance {6:F0} m (furthest {7:F0} m); parts {8} of {9}; end {10} (events {11})",
+                r.DurationSeconds, r.MaxSurfaceSpeed, r.MaxMach, r.MaxAltitudeMetres, r.MaxDynamicPressureKPa,
+                r.MaxFeltG, r.GroundDistanceMetres, r.MaxGroundDistanceMetres, r.PartsNow, r.PartsAtLaunch,
+                r.EndCause, session.FlightEndSerial);
+        }
+
+        /// <summary>Plan 234: whether the flight report is open, its title, cause line and rows; and whether the sim is paused.</summary>
+        public static string FlightReportState()
+        {
+            var report = FlightReportUI.Instance;
+            if (report == null)
+                return "no flight report window";
+            if (!FlightReportUI.IsOpen)
+                return "closed (paused " + (SettingsUI.IsPaused ? "yes" : "no") + ")";
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("open: " + report.Title + " (paused " + (SettingsUI.IsPaused ? "yes" : "no") + ")");
+            sb.AppendLine("cause: " + report.Cause);
+            foreach (var row in report.Rows)
+                sb.AppendLine("  " + row.Key + ": " + row.Value);
+            return sb.ToString();
+        }
+
+        /// <summary>Plan 234: press a flight report button: revert-launch, revert-building, space-center or continue. "ok" or why not.</summary>
+        public static string ClickFlightReportButton(string name)
+        {
+            var report = FlightReportUI.Instance;
+            if (report == null)
+                return "no flight report window";
+            return report.ClickButton(name) ? "ok" : "report closed or no button called " + name;
+        }
+
+        /// <summary>
+        /// Plan 234, test only: raise the flight-end event ("destroyed" or "commandlost") without destroying anything,
+        /// so the window opens. "ok" or why not.
+        /// </summary>
+        public static string ForceFlightEnd(string cause = "destroyed")
+        {
+            var session = CurrentSession();
+            if (session == null)
+                return "no session";
+            var parsed = string.Equals(cause, "commandlost", System.StringComparison.OrdinalIgnoreCase)
+                ? Periapsis.Sim.Presentation.FlightEndCause.CommandLost
+                : Periapsis.Sim.Presentation.FlightEndCause.Destroyed;
+            return session.ForceFlightEnd(parsed) ? "ok" : "an end was already raised for this flight";
+        }
+
         /// <summary>Plan 070: set one part's temperature (save/load and HUD checks).</summary>
         public static bool SetPartTemperature(string partInstanceId, double kelvin)
         {

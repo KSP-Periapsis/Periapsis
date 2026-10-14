@@ -2809,6 +2809,7 @@ public sealed partial class DemoFreePlaySession
         _restingSurfaceRadiusMetres = 0;
         IsLanded = true;
         IsCrashed = false;
+        ResetFlightRecord();
 
         // Plan 046 Phase A: initialize activated engines (fallback or empty set)
         InitializeActivatedEnginesAtSpawn();
@@ -3009,6 +3010,14 @@ public sealed partial class DemoFreePlaySession
     /// physics is dropped to Kepler and the engine is not stepped, even under throttle.
     /// </summary>
     public void Step(double deltaTime, double warpRate = 1.0)
+    {
+        StepCore(deltaTime, warpRate);
+        // Plan 234: the flight record and its end event, once per step after everything has moved.
+        if (deltaTime > 0)
+            UpdateFlightRecord(deltaTime, warpRate);
+    }
+
+    private void StepCore(double deltaTime, double warpRate)
     {
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
@@ -3883,6 +3892,7 @@ public sealed partial class DemoFreePlaySession
         _restingSurfaceRadiusMetres = 0;
         IsLanded = false;
         IsCrashed = false;
+        ResetFlightRecord();
         Frozen = false;
         RcsEnabled = true;
         TargetVesselIndex = null;
@@ -4043,6 +4053,7 @@ public sealed partial class DemoFreePlaySession
         _restingSurfaceRadiusMetres = 0;
         IsLanded = false;
         IsCrashed = false;
+        ResetFlightRecord();
         Frozen = false;
         RcsEnabled = true;
         TargetVesselIndex = 1;
