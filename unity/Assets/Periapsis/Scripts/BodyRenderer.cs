@@ -728,7 +728,9 @@ namespace Periapsis.UnityIntegration
             return new BodyDisplay(anchor, go.transform, mat, meshFilter, primitiveMesh, hasElevationBinding);
         }
 
-        private static Material CreateWaterMaterial()
+        // radiusMetres: the body radius; the water chunk meshes live in body mesh space (radius 0.5),
+        // so one mesh unit is 2 x radius metres (plan 226).
+        private static Material CreateWaterMaterial(double radiusMetres)
         {
             var waterMat = new Material(Shader.Find("Periapsis/Water"));
             waterMat.SetColor("_ShallowColor", new Color(0.06f, 0.28f, 0.45f, 1f));
@@ -736,7 +738,9 @@ namespace Periapsis.UnityIntegration
             waterMat.SetFloat("_WaterAlpha", 0.65f);
             waterMat.SetFloat("_FresnelPower", 3.0f);
             waterMat.SetFloat("_RippleAmplitude", 0.06f);
-            waterMat.SetFloat("_RippleFrequency", 12.0f);
+            waterMat.SetFloat("_MetresPerUnit", (float)(2.0 * radiusMetres));
+            // Radians per metre: ~25 m wavelength (plan 226).
+            waterMat.SetFloat("_RippleFrequency", 0.25f);
             waterMat.SetFloat("_RippleSpeed", 0.6f);
             return waterMat;
         }
@@ -1055,7 +1059,7 @@ namespace Periapsis.UnityIntegration
                     elevationSampler: elevation,
                     displacementScale: heightDisplacementExaggeration,
                     maxLevel: quadtreeMaxLevel,
-                    waterMaterial: OceanBodies.Contains(body.Id) ? CreateWaterMaterial() : null,
+                    waterMaterial: OceanBodies.Contains(body.Id) ? CreateWaterMaterial(body.RadiusMetres) : null,
                     diskCache: diskCache,
                     workerCount: terrainWorkerThreads);
                 StartTerrainPrebake(display);

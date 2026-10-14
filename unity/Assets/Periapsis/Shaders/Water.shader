@@ -21,9 +21,11 @@ Shader "Periapsis/Water"
         // Ripple is a normal-only perturbation — the geometry stays a perfect sphere, so
         // amplitude is a unitless nudge to the world normal, not a displacement in metres.
         _RippleAmplitude ("Ripple Amplitude", Float) = 0.06
-        // Spatial frequency is in cycles per world unit, so it depends on the body's world
-        // scale; expect this to need retuning if the scene's unit scale ever changes.
-        _RippleFrequency ("Ripple Frequency", Float) = 12.0
+        // Spatial frequency in radians per metre of body-fixed position (plan 226), so the
+        // wavelength (2*pi/f, ~25 m at the default) is independent of the world scale.
+        _RippleFrequency ("Ripple Frequency", Float) = 0.25
+        // Metres per object-space unit (= 2 x body radius; water meshes have radius 0.5).
+        _MetresPerUnit ("Metres Per Unit", Float) = 1.0
         _RippleSpeed ("Ripple Speed", Float) = 0.6
     }
 
@@ -57,6 +59,8 @@ Shader "Periapsis/Water"
             {
                 float3 worldNormal : TEXCOORD0;
                 float3 worldPos : TEXCOORD1;
+                // Body-fixed position in metres: waves stay put on the planet (plan 226).
+                float3 bodyPos : TEXCOORD2;
                 float4 vertex : SV_POSITION;
             };
 
@@ -67,10 +71,12 @@ Shader "Periapsis/Water"
             float _RippleAmplitude;
             float _RippleFrequency;
             float _RippleSpeed;
+            float _MetresPerUnit;
 
             v2f vert(appdata v)
             {
                 v2f o;
+                o.bodyPos = v.vertex.xyz * _MetresPerUnit;
                 o.vertex = UnityObjectToClipPos(v.vertex);
                 o.worldNormal = UnityObjectToWorldNormal(v.normal);
                 o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
@@ -86,14 +92,30 @@ Shader "Periapsis/Water"
                 // frequencies and phases, so the pattern does not read as one flat
                 // repeating wave. _Time.y is Unity's seconds-since-level-load.
                 float t = _Time.y * _RippleSpeed;
-                float3 p = i.worldPos * _RippleFrequency;
+                float3 p = i.bodyPos * _RippleFrequency;
                 float w1 = sin(p.x + t);
                 float w2 = sin(p.y * 1.3 + t * 1.7 + 2.1);
                 float w3 = sin((p.z + p.x) * 0.7 + t * 0.9 + 4.2);
 
                 // Pairwise sums so each component of the nudge is driven by two of the
                 // three waves — a single wave per axis produces visible axis-aligned banding.
-                float3 ripple = float3(w1 + w3, w2 + w1, w3 + w2) * _RippleAmplitude;
+                // Anti-alias fade (plan 226): full amplitude below 0.25 rad/pixel of phase
+                // change, zero at 1 rad/pixel and above, so distant/orbital water is smooth.
+                float3 dp = max(fwidth(p), 1e-6);
+                float phasePerPixel = max(dp.x, max(dp.y, dp.z));
+                float fade = 1.0 - smoothstep(0.25, 1.0, phasePerPixel);
+
+                float3 ripple = float3(w1 + w3, w2 + w1, w3 + w2) * (_RippleAmplitude * fade);
+
+                // A second, smaller set on skewed axes at 2.7x the frequency, so the first set's
+                // long parallel crests do not read as regular stripes. Fades on its own footprint.
+                float3 q = float3(p.y + p.z * 0.6, p.z - p.x * 0.8, p.x + p.y * 0.5) * 2.7;
+                float v1 = sin(q.x - t * 1.3 + 0.7);
+                float v2 = sin(q.y * 1.1 + t * 2.1 + 3.3);
+                float v3 = sin((q.z - q.y) * 0.8 + t * 1.6 + 5.1);
+                float3 dq = max(fwidth(q), 1e-6);
+                float fade2 = 1.0 - smoothstep(0.25, 1.0, max(dq.x, max(dq.y, dq.z)));
+                ripple += float3(v2 + v3, v3 + v1, v1 + v2) * (_RippleAmplitude * 0.6 * fade2);
 
                 // Keep the perturbation tangential: removing the component along the
                 // geometric normal means amplitude only tilts the normal, it never shortens
