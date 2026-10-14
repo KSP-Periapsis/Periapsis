@@ -162,6 +162,7 @@ var meshFilter = nodeGo.GetComponent<MeshFilter>();
                         }
 
                         meshRenderer.sharedMaterials = assignedMaterials;
+                        ApplyShadowCasting(nodeGo, meshRenderer, meshFilter.sharedMesh, assignedMaterials);
                     }
                 }
             }
@@ -183,6 +184,44 @@ var meshFilter = nodeGo.GetComponent<MeshFilter>();
             // wherever the caller then touched a field that Awake would have initialised.
             if (!isRoot)
                 nodeGo.SetActive(node.IsActive);
+        }
+
+        /// <summary>
+        /// Plan 229: original scenery shaders have no ShadowCaster pass, so a renderer using one casts nothing. Such a
+        /// renderer receives only (<c>ShadowCastingMode.Off</c>) and a child proxy with the same mesh casts for it
+        /// (<c>On</c> with receiveShadows off, <c>Periapsis/ShadowCasterOnly</c>, alpha-clipped where the source is cutout). A renderer
+        /// whose materials are all decals casts nothing.
+        /// </summary>
+        private static void ApplyShadowCasting(GameObject nodeGo, MeshRenderer renderer, Mesh mesh, Material[] materials)
+        {
+            var anyProxy = false;
+            var allDecal = materials.Length > 0;
+            foreach (var m in materials)
+            {
+                if (FacilityMaterialBuilder.NeedsShadowProxy(m)) anyProxy = true;
+                if (!FacilityMaterialBuilder.IsDecalMaterial(m)) allDecal = false;
+            }
+            if (allDecal) { renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; return; }
+            if (!anyProxy) return;
+
+            var proxyMaterials = new Material[materials.Length];
+            for (var i = 0; i < materials.Length; i++)
+            {
+                proxyMaterials[i] = FacilityMaterialBuilder.BuildShadowProxyMaterial(materials[i]);
+                if (proxyMaterials[i] == null) return; // shader missing: keep the original casting mode
+            }
+
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var proxy = new GameObject("shadow proxy") { layer = nodeGo.layer };
+            proxy.transform.SetParent(nodeGo.transform, false);
+            proxy.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var pr = proxy.AddComponent<MeshRenderer>();
+            pr.sharedMaterials = proxyMaterials;
+            pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On; // not ShadowsOnly: must also enter the camera depth texture
+            pr.receiveShadows = false;
+            pr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            pr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            pr.renderingLayerMask = renderer.renderingLayerMask;
         }
 
         /// <summary>

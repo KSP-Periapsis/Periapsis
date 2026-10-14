@@ -9267,6 +9267,120 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 229: render the whole scene looking at facility <paramref name="facilityName"/> (a <c>KSC_Site</c> child,
+        /// matched by substring) from <paramref name="distanceMetres"/> out, at site heading <paramref name="azimuthDeg"/>
+        /// (0 = site +Z, clockwise) and <paramref name="elevationDeg"/> above its horizon, aimed at the centre of its
+        /// renderers' bounds. Writes Temp/captures/facility-{tag}.png and returns the path.
+        /// </summary>
+        public static string CaptureFacility(string facilityName, string tag, float azimuthDeg = 0f, float elevationDeg = 20f,
+            float distanceMetres = 150f)
+        {
+            var siteGo = GameObject.Find("KSC_Site");
+            if (siteGo == null) return "no KSC_Site";
+            var site = siteGo.transform;
+            Transform target = null;
+            foreach (Transform child in site)
+                if (child.name.IndexOf(facilityName, System.StringComparison.OrdinalIgnoreCase) >= 0) { target = child; break; }
+            if (target == null) return "no facility matching " + facilityName;
+            var renderers = target.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return "no renderers";
+            var b = renderers[0].bounds;
+            foreach (var r in renderers) b.Encapsulate(r.bounds);
+
+            var metre = Mathf.Max(site.lossyScale.x, 1e-12f);
+            var dirLocal = Quaternion.Euler(elevationDeg, azimuthDeg, 0f) * Vector3.forward; // looks down at the facility
+            var go = new GameObject("HarnessFacilityCam");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            var cam = go.AddComponent<Camera>();
+            var main = Camera.main;
+            if (main != null) cam.CopyFrom(main);
+            cam.fieldOfView = 45f;
+            cam.transform.position = b.center - site.rotation * dirLocal * (distanceMetres * metre);
+            cam.transform.LookAt(b.center, site.up);
+            cam.nearClipPlane = 0.5f * metre;
+            cam.farClipPlane = 5000f * metre;
+
+            const int w = 1280, h = 800;
+            var rt = new RenderTexture(w, h, 24);
+            cam.targetTexture = rt;
+            cam.Render();
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = null;
+            cam.targetTexture = null;
+
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, "facility-" + tag + ".png");
+            System.IO.File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.Destroy(tex);
+            rt.Release();
+            Object.Destroy(rt);
+            Object.Destroy(go);
+            return path;
+        }
+
+        /// <summary>
+        /// Plan 229 (diagnostic): set shadow casting on every <c>KSC_Site</c> renderer whose material shader name contains
+        /// <paramref name="shaderFragment"/>. Returns how many renderers changed. Not persistent across a site rebuild.
+        /// </summary>
+        public static string SetSiteShadowCasting(string shaderFragment, bool cast)
+        {
+            var site = GameObject.Find("KSC_Site");
+            if (site == null) return "no KSC_Site";
+            var n = 0;
+            foreach (var r in site.GetComponentsInChildren<Renderer>(true))
+            {
+                var hit = false;
+                foreach (var m in r.sharedMaterials)
+                    if (m != null && m.shader != null
+                        && m.shader.name.IndexOf(shaderFragment, System.StringComparison.OrdinalIgnoreCase) >= 0) hit = true;
+                if (!hit) continue;
+                r.shadowCastingMode = cast ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                n++;
+            }
+            return n + " renderer(s) cast=" + cast;
+        }
+
+        /// <summary>
+        /// Plan 229: shadow-casting census of the <c>KSC_Site</c> renderers under facilities whose name contains
+        /// <paramref name="facilityFragment"/> (empty = whole site): per shader, renderer counts by cast mode
+        /// (On / Off / TwoSided / ShadowsOnly), plus the number of shadow proxies ("shadow proxy" children).
+        /// </summary>
+        public static string DescribeSiteShadowCasters(string facilityFragment = "")
+        {
+            var site = GameObject.Find("KSC_Site");
+            if (site == null) return "no KSC_Site";
+            var perShader = new System.Collections.Generic.SortedDictionary<string, int[]>();
+            var proxies = 0;
+            var total = 0;
+            foreach (Transform facility in site.transform)
+            {
+                if (!string.IsNullOrEmpty(facilityFragment)
+                    && facility.name.IndexOf(facilityFragment, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                foreach (var r in facility.GetComponentsInChildren<Renderer>(true))
+                {
+                    total++;
+                    if (r.gameObject.name == "shadow proxy") proxies++;
+                    var mode = (int)r.shadowCastingMode; // Off 0, On 1, TwoSided 2, ShadowsOnly 3
+                    foreach (var shaderName in System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Select(r.sharedMaterials,
+                                 m => m != null && m.shader != null ? m.shader.name : "(none)")))
+                    {
+                        if (!perShader.TryGetValue(shaderName, out var counts)) perShader[shaderName] = counts = new int[4];
+                        counts[mode]++;
+                    }
+                }
+            }
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"{total} renderer(s), {proxies} shadow proxy(ies); per shader (renderer counts):");
+            foreach (var kv in perShader)
+                sb.AppendLine($"  {kv.Key}: On={kv.Value[1]} Off={kv.Value[0]} TwoSided={kv.Value[2]} ShadowsOnly={kv.Value[3]}");
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 224: render the whole scene from a camera <paramref name="heightMetres"/> above the ground beside
         /// vessel <paramref name="vesselIndex"/>, offset <paramref name="rightMetres"/>/<paramref name="forwardMetres"/>
         /// in the space-centre site frame (X right, Z forward), looking along site heading

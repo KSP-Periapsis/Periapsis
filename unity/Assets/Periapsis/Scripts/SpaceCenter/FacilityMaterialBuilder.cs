@@ -30,6 +30,43 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static readonly Dictionary<string, int> Census = new Dictionary<string, int>();
 
+        // Plan 229: original scenery shaders have no ShadowCaster pass. Materials built on them (decals excepted) need a
+        // shadow proxy on the renderer; decals must not cast at all. Recorded here at build so the decision is made once.
+        private static readonly HashSet<Material> NeedsProxy = new HashSet<Material>();
+        private static readonly HashSet<Material> Decals = new HashSet<Material>();
+
+        /// <summary>Plan 229: true when <paramref name="m"/> was built on an original shader and must cast through a proxy.</summary>
+        public static bool NeedsShadowProxy(Material m) => m != null && NeedsProxy.Contains(m);
+
+        /// <summary>Plan 229: true when <paramref name="m"/> is a flat decal overlay that must not cast a shadow.</summary>
+        public static bool IsDecalMaterial(Material m) => m != null && Decals.Contains(m);
+
+        private static readonly int SkipId = Shader.PropertyToID("_Skip");
+
+        /// <summary>
+        /// Plan 229: the <c>Periapsis/ShadowCasterOnly</c> material standing in for <paramref name="source"/> in a shadow
+        /// proxy: carries <c>_MainTex</c>, its scale/offset and <c>_Cutoff</c> when the source is alpha-tested (an original
+        /// shader with a <c>_Cutoff</c>, or Standard in cutout mode); a decal casts nothing. Null if the shader is missing.
+        /// </summary>
+        public static Material BuildShadowProxyMaterial(Material source)
+        {
+            var shader = Shader.Find("Periapsis/ShadowCasterOnly");
+            if (shader == null) return null;
+            var mat = new Material(shader) { name = (source != null ? source.name : "proxy") + " (shadow)" };
+            if (source == null) return mat;
+            if (IsDecalMaterial(source)) { mat.SetFloat(SkipId, 1f); return mat; }
+            var cutout = source.HasProperty("_Cutoff")
+                         && (NeedsShadowProxy(source) || source.IsKeywordEnabled("_ALPHATEST_ON"));
+            if (cutout && source.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", source.GetTexture("_MainTex"));
+                mat.SetTextureScale("_MainTex", source.GetTextureScale("_MainTex"));
+                mat.SetTextureOffset("_MainTex", source.GetTextureOffset("_MainTex"));
+                mat.SetFloat("_Cutoff", source.GetFloat("_Cutoff"));
+            }
+            return mat;
+        }
+
         private static void Count(string key)
         {
             Census.TryGetValue(key, out var n);
@@ -196,6 +233,8 @@ namespace Periapsis.UnityIntegration
                 }
             }
             Count("original:" + shader.name);
+            if (shader.name.IndexOf("Decal", System.StringComparison.OrdinalIgnoreCase) >= 0) Decals.Add(mat);
+            else NeedsProxy.Add(mat);
             return mat;
         }
 
