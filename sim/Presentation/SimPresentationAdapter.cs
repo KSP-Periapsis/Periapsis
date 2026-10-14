@@ -289,7 +289,8 @@ public static class SimPresentationAdapter
                 steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute,
                 p.PartInstanceId, deployFraction,
                 selectedVariantsByInstanceId != null && selectedVariantsByInstanceId.TryGetValue(p.PartInstanceId, out var variantName)
-                    ? variantName : null));
+                    ? variantName : null,
+                p.LinkedMesh));
         }
         return render;
     }

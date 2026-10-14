@@ -1655,6 +1655,37 @@ hand). A writer emits `PARTDATA { tgt = <the target's written numeric id> }` and
 whose target is on the craft; a line with no target, or one whose target is no longer present, is written
 without the node and is inert.
 
+##### 12.6.5.1 Where a compound part reaches — `PARTDATA` `pos`, `rot`, `dir` **[C keys; P frame; H render rule]** (plan 237)
+
+The same `PARTDATA` node of a fuel line or strut carries three more keys, written in the order `tgt`, `pos`, `rot`,
+`dir` (a strut has no `tgt` worth reading, §12.6.5). Measured by `LinkedMesh237Tests` over the same 59 stock craft:
+
+| Fact | Measured | Label |
+|---|---|---|
+| Parts whose definition has `CModuleLinkedMesh` (`fuelLine`, `strutConnector`) | 137 | `[C]` |
+| Each has `pos` (3 floats), `rot` (4 floats, xyzw) and `dir` (3 floats) | 137 of 137 | `[C]` |
+| `dir` equals `pos` normalised (to 0.01), or `pos` is under 1 mm and `dir` is 0 or noise (zero-length struts) | 137 of 137 (5 zero-length) | `[C]` |
+| `PARTDATA pos` on a part with no `CModuleLinkedMesh` | 0 | `[C]` |
+| `rot` keeps the part's +Y axis fixed (a rotation about Y only) | 82 of 137 | `[C]` (the other 55 also turn the anchor out of that plane) |
+| `rot` turns +X to point against `dir` (the anchor's cap faces back toward the mount) where that test is decidable (47 pass the 0.9 dot threshold, none the opposite) | 47 of 47 decidable | `[P]` |
+
+`pos` and `dir` agree, so the line is a segment from the part's own origin along `dir` for `|pos|` metres: `pos` is
+the far end, **`[P]`** in the part's own local frame (the frame its model is built in; same frame as the part's
+`pos`/`rot` pose, raw, no handedness change). That frame is `[P]` until a live capture shows the line lying between
+its two parts. A reader keeps the three values raw and the writer emits them back unchanged; a line placed in the
+editor and not linked yet has no `PARTDATA pos` and keeps the model's rest pose.
+
+Model rest pose (`fuelLine`, measured from the model's object tree, units as stored, all transforms scaled 0.1):
+`obj_line` (origin at the main anchor's cap, long axis its local -Z, far end about 10 units, i.e. 1.0 m) runs from the
+cap at (-0.089, 0, 0) to the target cap near (-1.03, 0.44, 0); `obj_targetAnchor` sits at (-1.113, 0.444, 0) with
+identity rotation and `obj_targetCap` 0.087 m along its +X. The strut model has the same layout with `obj_strut`
+(long axis the pivot's local X, mapped onto the line's Z).
+
+**Render rule `[H]`** (chosen to make the line meet both caps; not observed in the original): the main anchor moves so
+its cap is on the part origin; `obj_targetAnchor` goes to `pos` with rotation `rot`; `obj_line` is turned to run
+from the origin to `pos` and stretched along its long axis (read once from its mesh bounds) until its far end is on `pos`.
+A line under 1 mm long collapses to nothing.
+
 ### 12.7 Round-trip acceptance tests
 
 | ID | Test | Pass criterion |

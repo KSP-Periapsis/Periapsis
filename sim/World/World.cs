@@ -2591,6 +2591,13 @@ public sealed class World
             kids.Add(new ConfigPair("parentInstanceId", part.ParentInstanceId));
         if (!string.IsNullOrEmpty(part.FuelLineTargetInstanceId))
             kids.Add(new ConfigPair("fuelLineTarget", part.FuelLineTargetInstanceId));
+        // Plan 237: where a fuel line or strut reaches, so it still reaches it after a save/load.
+        if (part.LinkedMesh is { } linkedMesh)
+        {
+            kids.Add(new ConfigPair("linkedPos", BuildVec3String(linkedMesh.Position)));
+            kids.Add(new ConfigPair("linkedRot", BuildQuatString(linkedMesh.Rotation)));
+            kids.Add(new ConfigPair("linkedDir", BuildVec3String(linkedMesh.Direction)));
+        }
         // Plan 048: occupied attachment nodes, so drag occlusion survives a save/load.
         if (part.AttachLinks is { } attachLinks)
         {

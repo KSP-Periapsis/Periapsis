@@ -16,7 +16,8 @@ public readonly record struct CraftAssemblyPart(
     string? ParentInstanceId = null,
     IReadOnlyList<CraftAttachLink>? AttachLinks = null,
     string? FuelLineTargetInstanceId = null,
-    FairingShell? Fairing = null);
+    FairingShell? Fairing = null,
+    LinkedMeshAttachment? LinkedMesh = null);
 
 /// <summary>
 /// One occupied attachment node of a part (plan 048): which of this part's nodes touches which
@@ -191,7 +192,8 @@ public sealed class CraftAssembly
                     && instanceBySuffix.TryGetValue(tgt, out var tgtInstance)
                     ? tgtInstance
                     : null,
-                Fairing: FairingShell.FromCraftPart(cp)));
+                Fairing: FairingShell.FromCraftPart(cp),
+                LinkedMesh: LinkedMeshAttachment.FromCraftPart(cp, def)));
 
             foreach (var link in cp.Links)
             {

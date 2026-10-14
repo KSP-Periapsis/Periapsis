@@ -66,6 +66,32 @@ public sealed class CraftPart
         }
     }
 
+    /// <summary>
+    /// <c>PARTDATA pos</c>: the point a compound part (fuel line, strut) reaches, three doubles in the part's own
+    /// local frame (plan 237, docs/01 §12.6.5). Null when absent or malformed.
+    /// </summary>
+    public double[]? LinkedMeshPosition => TryParseDoubles(PartDataFirst("pos"), expectedCount: 3);
+
+    /// <summary><c>PARTDATA rot</c>: the target anchor's rotation, four doubles (quaternion xyzw). Null when absent or malformed.</summary>
+    public double[]? LinkedMeshRotation => TryParseDoubles(PartDataFirst("rot"), expectedCount: 4);
+
+    /// <summary><c>PARTDATA dir</c>: the line direction, three doubles in the part's local frame. Null when absent or malformed.</summary>
+    public double[]? LinkedMeshDirection => TryParseDoubles(PartDataFirst("dir"), expectedCount: 3);
+
+    private string? PartDataFirst(string key)
+    {
+        foreach (var node in ChildNodes)
+        {
+            if (!string.Equals(node.Name, "PARTDATA", StringComparison.Ordinal))
+                continue;
+            var values = node.GetValues(key);
+            if (values.Count > 0)
+                return values[0];
+        }
+
+        return null;
+    }
+
     public IReadOnlyList<string> GetValues(string key)
     {
         var list = new List<string>();

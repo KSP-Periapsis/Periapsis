@@ -555,6 +555,10 @@ namespace Periapsis.UnityIntegration
                     clone.transform.SetParent(root, worldPositionStays: false);
                     oldChildren.Add(clone);
 
+                    // Plan 237: a fuel line or strut reaches the point it was linked to (before the pick bounds below).
+                    if (vessel.Parts[p].LinkedMesh != null)
+                        LinkedMeshPresenter.TryApply(clone, GetPartDefinitionForName(partName, registry), vessel.Parts[p].LinkedMesh);
+
                     // Plan 072a: pick marker + box collider on the dedicated pick layer.
                     var partInstanceId = vessel.Parts != null && p < vessel.Parts.Count
                         ? vessel.Parts[p].PartInstanceId : null;

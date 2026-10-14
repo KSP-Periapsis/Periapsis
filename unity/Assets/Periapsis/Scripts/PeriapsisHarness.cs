@@ -2841,6 +2841,53 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 237: one line per fuel line or strut of vessel <paramref name="vesselIndex"/> - its target part id, the saved
+        /// <c>pos</c> (part-local), the line's world length and the gap between the line's far end and the target anchor
+        /// (about 0 when the line reaches its target). A part whose link was not read says so.
+        /// </summary>
+        public static string DescribeLinkedParts(int vesselIndex = 0)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host?.Session == null || host.LastFrame == null) return "no session";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            if (renderer == null) return "no renderer";
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+            var count = 0;
+            foreach (var vessel in host.LastFrame.Vessels)
+            {
+                if (vessel.Index != vesselIndex || vessel.Parts == null) continue;
+                var children = renderer.GetVesselChildren(vessel.Index);
+                var assembly = vesselIndex >= 0 && vesselIndex < host.Session.World.Vessels.Count
+                    ? host.Session.World.Vessels[vesselIndex].AssemblyParts : null;
+                if (children == null) continue;
+                for (var p = 0; p < vessel.Parts.Count && p < children.Count; p++)
+                {
+                    var part = vessel.Parts[p];
+                    var presenter = children[p] != null ? children[p].GetComponent<LinkedMeshPresenter>() : null;
+                    if (presenter == null) continue;
+                    count++;
+                    var target = assembly?.FirstOrDefault(a => a.PartInstanceId == part.PartInstanceId).FuelLineTargetInstanceId;
+                    if (part.LinkedMesh is not { } link)
+                    {
+                        sb.AppendLine($"  {part.PartInstanceId,-16} {part.PartName,-16} no PARTDATA (rest pose)");
+                        continue;
+                    }
+
+                    var measured = presenter.TryMeasure(out var length, out var gap);
+                    sb.AppendLine(string.Format(ci,
+                        "  {0,-16} {1,-16} target {2,-14} pos ({3:F3}, {4:F3}, {5:F3}) |pos| {6:F3} m  line {7} gap {8}",
+                        part.PartInstanceId, part.PartName, target ?? "-", link.Position.X, link.Position.Y, link.Position.Z,
+                        link.Position.Magnitude,
+                        measured ? length.ToString("F3", ci) + " m" : "n/a",
+                        measured ? gap.ToString("F4", ci) + " m" : "n/a"));
+                }
+            }
+
+            return count == 0 ? "no fuel lines or struts" : $"{count} linked part(s) on vessel {vesselIndex}\n{sb}";
+        }
+
+        /// <summary>
         /// Plan 194: one line per cargo or service bay of the primary - closed or open, its animation fraction, its closed
         /// position and the ids of the parts inside it (shielded while it is closed). Empty text when the vessel has no bay.
         /// </summary>

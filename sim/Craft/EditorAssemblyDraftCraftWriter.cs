@@ -329,20 +329,29 @@ public static class EditorAssemblyDraftCraftWriter
         List<ConfigElement> elements)
     {
         // Fuel-line target (plan 084, docs/01 §12.6.5): `tgt` is the numeric id suffix of the target's
-        // written part value. A target no longer in the written craft leaves no PARTDATA at all.
+        // written part value. A target no longer in the written craft writes no `tgt`.
+        var partDataPairs = new List<ConfigElement>();
         if (entry.FuelLineTargetEntryId is not null
             && partIds.TryGetValue(entry.FuelLineTargetEntryId, out var targetPartValue))
         {
             var us = targetPartValue.LastIndexOf('_');
             if (us >= 0 && us < targetPartValue.Length - 1)
-            {
-                var partData = new ConfigNode("PARTDATA", new ConfigElement[]
-                {
-                    new ConfigPair("tgt", targetPartValue.Substring(us + 1)),
-                });
-                nodes.Add(partData);
-                elements.Add(partData);
-            }
+                partDataPairs.Add(new ConfigPair("tgt", targetPartValue.Substring(us + 1)));
+        }
+
+        // Where a fuel line or strut reaches (plan 237): pos, rot and dir in the part's own frame, raw.
+        if (entry.LinkedMesh is { } linked)
+        {
+            partDataPairs.Add(new ConfigPair("pos", Vector3ToString(linked.Position)));
+            partDataPairs.Add(new ConfigPair("rot", QuaternionToString(linked.Rotation)));
+            partDataPairs.Add(new ConfigPair("dir", Vector3ToString(linked.Direction)));
+        }
+
+        if (partDataPairs.Count > 0)
+        {
+            var partData = new ConfigNode("PARTDATA", partDataPairs.ToArray());
+            nodes.Add(partData);
+            elements.Add(partData);
         }
 
         var settings = entry.LaunchSettings;

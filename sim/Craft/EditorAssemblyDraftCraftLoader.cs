@@ -276,6 +276,16 @@ public static class EditorAssemblyDraftCraftLoader
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
         ReadFuelLineTargets(craft, draft, entryIdByPartIndex, catalogue);
 
+        // Pass 8: where each fuel line and strut reaches (plan 237): PARTDATA pos/rot/dir.
+        for (var i = 0; i < craft.Parts.Count; i++)
+        {
+            if (!entryIdByPartIndex.TryGetValue(i, out var linkedEntryId))
+                continue;
+            catalogue.TryGet(craft.Parts[i].GetPartName(), out var linkedDef);
+            if (LinkedMeshAttachment.FromCraftPart(craft.Parts[i], linkedDef) is { } linked)
+                draft.SetLinkedMesh(linkedEntryId, linked);
+        }
+
         return new LoadResult.Success(draft, warnings);
     }
 

@@ -275,7 +275,8 @@ public static class DockingMagnet
                 FuelLineTargetInstanceId: part.FuelLineTargetInstanceId is { } ft && newIdByOld.TryGetValue(ft, out var nt)
                     ? nt
                     : null,
-                Fairing: part.Fairing));
+                Fairing: part.Fairing,
+                LinkedMesh: part.LinkedMesh));
         }
 
         return merged;

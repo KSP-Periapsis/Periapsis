@@ -158,6 +158,8 @@ namespace Periapsis.UnityIntegration
                 if (_instances[i] != null)
                 {
                     Pose(_instances[i], part);
+                    // Plan 237: a fuel line or strut linked in a loaded craft reaches its target; unlinked keeps the rest pose.
+                    ApplyLinkedMesh(_instances[i], part, registry);
                     // Plan 075: show deployables in the pose they will launch in. Instances are
                     // index-parallel to the draft entries (PlacementController relies on the same).
                     var deploy = _instances[i].GetComponent<DeployAnimationPresenter>();
@@ -216,6 +218,15 @@ namespace Periapsis.UnityIntegration
 
             _instances[index] = clone;
             _instancedPartNames[index] = part.PartName;
+        }
+
+        private static void ApplyLinkedMesh(GameObject clone, RenderPartSnapshot part, PartRegistry registry)
+        {
+            var presenter = clone.GetComponent<LinkedMeshPresenter>();
+            if (presenter == null && part.LinkedMesh == null)
+                return;
+            var partDef = registry != null ? registry.LoadPart(part.PartName)?.GetPartDefinition() : null;
+            LinkedMeshPresenter.TryApply(clone, partDef, part.LinkedMesh);
         }
 
         /// <summary>

@@ -322,10 +322,25 @@ public static class FlightSave
                     string.Equals(fields[2].Trim(), "surface", StringComparison.Ordinal)));
             }
 
+            // Plan 237: where a fuel line or strut reaches.
+            LinkedMeshAttachment? linkedMesh = null;
+            var linkedPosStr = FirstPair(child, "linkedPos");
+            if (!string.IsNullOrWhiteSpace(linkedPosStr) && TryParseVec3(linkedPosStr) is { } linkedPos)
+            {
+                var linkedRotStr = FirstPair(child, "linkedRot");
+                var linkedDirStr = FirstPair(child, "linkedDir");
+                var linkedDir = !string.IsNullOrWhiteSpace(linkedDirStr) ? TryParseVec3(linkedDirStr) : null;
+                linkedMesh = new LinkedMeshAttachment(
+                    linkedPos,
+                    Quat.TryParseCraft(linkedRotStr) ?? Quat.Identity,
+                    linkedDir ?? (linkedPos.Magnitude > 1e-12 ? linkedPos / linkedPos.Magnitude : new Vec3(0, 1, 0)));
+            }
+
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
                 AttachLinks: attachLinks,
-                FuelLineTargetInstanceId: string.IsNullOrWhiteSpace(fuelLineTarget) ? null : fuelLineTarget));
+                FuelLineTargetInstanceId: string.IsNullOrWhiteSpace(fuelLineTarget) ? null : fuelLineTarget,
+                LinkedMesh: linkedMesh));
         }
 
         return parts;

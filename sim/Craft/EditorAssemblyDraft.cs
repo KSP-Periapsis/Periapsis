@@ -24,7 +24,8 @@ public readonly record struct EditorAssemblyDraftEntry(
     Pose? NaturalAssemblyPose = null,
     int? Stage = null,
     PartLaunchSettings? LaunchSettings = null,
-    string? FuelLineTargetEntryId = null);
+    string? FuelLineTargetEntryId = null,
+    LinkedMeshAttachment? LinkedMesh = null);
 
 /// <summary>
 /// Snapshot of an <see cref="EditorAssemblyDraft"/> in the same shape the read-only
@@ -888,6 +889,19 @@ public sealed class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Set where the compound part (fuel line or strut) <paramref name="entryId"/> reaches (plan 237), or clear it with
+    /// null. One entry only. Throws for an unknown entry id.
+    /// </summary>
+    public void SetLinkedMesh(string entryId, LinkedMeshAttachment? linkedMesh)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        _entries[i] = _entries[i] with { LinkedMesh = linkedMesh };
+    }
+
+    /// <summary>
     /// Every stage slot from <c>StageCount - 1</c> down to 0 (highest fires first, per
     /// docs/01-config-container-format.md §12.6.2.5 — matches the same convention
     /// <c>sim/Resources/Staging.cs</c> already runs at flight time), each with its member
@@ -1175,7 +1189,8 @@ public sealed class EditorAssemblyDraft
             // it, and without it every part became its own section, so engines saw no tanks.
             parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
                 ParentInstanceId: e.ParentEntryId,
-                FuelLineTargetInstanceId: e.FuelLineTargetEntryId));
+                FuelLineTargetInstanceId: e.FuelLineTargetEntryId,
+                LinkedMesh: e.LinkedMesh));
 
         var com = CraftAssembly.ComputeCom(parts);
         return new EditorAssemblyDraftSnapshot(parts, com);

@@ -56,8 +56,10 @@ public readonly struct RenderPartSnapshot
         Craft.ParachuteState? parachute = null,
         string? partInstanceId = null,
         double? deployFraction = null,
-        string? variantName = null)
+        string? variantName = null,
+        Craft.LinkedMeshAttachment? linkedMesh = null)
     {
+        LinkedMesh = linkedMesh;
         Parachute = parachute;
         PartName = partName;
         PartInstanceId = partInstanceId;
@@ -129,6 +131,12 @@ public readonly struct RenderPartSnapshot
     /// objects the renderer shows (<c>PartVariantsData</c> <c>GAMEOBJECTS</c>).
     /// </summary>
     public string? VariantName { get; }
+
+    /// <summary>
+    /// Where this fuel line or strut reaches (plan 237), in the part's own local frame, or null for any other part
+    /// (and for a line not yet linked in the editor, which keeps the model's rest pose).
+    /// </summary>
+    public Craft.LinkedMeshAttachment? LinkedMesh { get; }
 }
 
 /// <summary>
