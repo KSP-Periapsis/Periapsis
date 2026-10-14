@@ -843,13 +843,24 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
-                // Wheel steering direction (plan 227): ModuleWheelSteering steeringMode, absent is Auto
+                // Wheel steering (plan 228): ModuleWheelSteering steeringEnabled / steeringInvert / autoSteeringAdjust
                 if (string.Equals(moduleName, WheelSteering.ModuleName, StringComparison.Ordinal))
                 {
-                    var chosenMode = node.GetValues(WheelSteering.SteeringModeKey);
-                    if (chosenMode.Count > 0 && WheelSteering.Parse(chosenMode[0]) is { } steerMode && steerMode != WheelSteerMode.Auto)
+                    var steerEnabled = CraftDeployStates.TryReadBool(node, WheelSteering.EnabledKey);
+                    var steerInvert = CraftDeployStates.TryReadBool(node, WheelSteering.InvertKey);
+                    // Auto-adjust is kept only where it differs from the part config's value (else the default applies).
+                    var steerAuto = CraftDeployStates.TryReadBool(node, WheelSteering.AutoAdjustKey);
+                    if (steerAuto is { } statedAuto && catalogue.TryGet(part.GetPartName(), out var steerDef) && steerDef is not null
+                        && WheelPartData.TryParseWheel(steerDef, out var steerSpec) && steerSpec.AutoSteeringAdjust == statedAuto)
+                        steerAuto = null;
+                    if (steerEnabled is false || steerInvert is true || steerAuto is not null)
                     {
-                        settings = settings with { SteerMode = steerMode };
+                        settings = settings with
+                        {
+                            SteeringEnabled = steerEnabled is false ? false : settings.SteeringEnabled,
+                            SteeringInvert = steerInvert is true ? true : settings.SteeringInvert,
+                            AutoSteeringAdjust = steerAuto ?? settings.AutoSteeringAdjust,
+                        };
                         hasAny = true;
                     }
                 }

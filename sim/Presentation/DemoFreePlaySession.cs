@@ -2935,9 +2935,10 @@ public sealed partial class DemoFreePlaySession
         var craftThrustLimits = CraftDeployStates.ReadThrustLimits(craft);
         if (craftThrustLimits.Count > 0)
             world.SetThrustLimits(world.Vessels.Count - 1, craftThrustLimits);
-        var craftSteerModes = CraftDeployStates.ReadWheelSteerModes(craft);
-        if (craftSteerModes.Count > 0)
-            world.SetWheelSteerModes(world.Vessels.Count - 1, craftSteerModes);
+        var (craftSteerEnabled, craftSteerInvert, craftSteerAuto) = CraftDeployStates.ReadWheelSteering(craft);
+        if (craftSteerEnabled.Count + craftSteerInvert.Count + craftSteerAuto.Count > 0)
+            world.SetWheelSteering(world.Vessels.Count - 1, craftSteerEnabled.Count > 0 ? craftSteerEnabled : null,
+                craftSteerInvert.Count > 0 ? craftSteerInvert : null, craftSteerAuto.Count > 0 ? craftSteerAuto : null);
         // Engine modes and auto-switch from the craft file (plan 092)
         CraftDeployStates.ReadEngineModes(craft, out var craftEngineModes, out var craftAutoSwitch);
         if (craftEngineModes.Count > 0)
@@ -3833,9 +3834,10 @@ public sealed partial class DemoFreePlaySession
         var craftThrustLimits = CraftDeployStates.ReadThrustLimits(craft);
         if (craftThrustLimits.Count > 0)
             World.SetThrustLimits(PrimaryVesselIndex, craftThrustLimits);
-        var craftSteerModes = CraftDeployStates.ReadWheelSteerModes(craft);
-        if (craftSteerModes.Count > 0)
-            World.SetWheelSteerModes(PrimaryVesselIndex, craftSteerModes);
+        var (craftSteerEnabled, craftSteerInvert, craftSteerAuto) = CraftDeployStates.ReadWheelSteering(craft);
+        if (craftSteerEnabled.Count + craftSteerInvert.Count + craftSteerAuto.Count > 0)
+            World.SetWheelSteering(PrimaryVesselIndex, craftSteerEnabled.Count > 0 ? craftSteerEnabled : null,
+                craftSteerInvert.Count > 0 ? craftSteerInvert : null, craftSteerAuto.Count > 0 ? craftSteerAuto : null);
         // Engine modes and auto-switch from the craft file (plan 092)
         CraftDeployStates.ReadEngineModes(craft, out var craftEngineModes, out var craftAutoSwitch);
         if (craftEngineModes.Count > 0)
@@ -6748,24 +6750,27 @@ public sealed partial class DemoFreePlaySession
             var forward = Vec3.UnitZ - axis * Vec3.Dot(Vec3.UnitZ, axis);
             if (forward.SqrMagnitude < 0.01)
                 forward = -Vec3.UnitY - axis * Vec3.Dot(-Vec3.UnitY, axis);
-            elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share,
-                WheelSteering.Lookup(World.Vessels[PrimaryVesselIndex].WheelSteerModes, part.PartInstanceId), noseBody);
+            elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share);
         }
 
-        // Plan 227: Auto resolves against the wheelbase midpoint of every non-leg wheel, which does not move as fuel burns.
+        // Plan 228: the sign resolves against the wheelbase midpoint of every non-leg wheel, which does not move as fuel burns.
         var feet = new List<double>(elements.Length);
         foreach (var el in elements)
             if (el.Kind != Data.Parts.WheelKind.Leg)
                 feet.Add(Vec3.Dot(el.AnchorVesselFrame, noseBody));
         var steerReference = WheelSteering.Reference(feet);
+        var steerVessel = World.Vessels[PrimaryVesselIndex];
         for (var i = 0; i < elements.Length; i++)
         {
             var wheelSpec = _wheelsByPartName[wheelParts[i].PartName];
+            var wheelId = wheelParts[i].PartInstanceId;
             elements[i] = elements[i] with
             {
                 SteerSign = WheelSteering.Resolve(
-                    WheelSteering.Lookup(World.Vessels[PrimaryVesselIndex].WheelSteerModes, wheelParts[i].PartInstanceId),
-                    Vec3.Dot(elements[i].AnchorVesselFrame, noseBody), wheelSpec.AutoSteeringAdjust, steerReference),
+                    WheelSteering.Flag(steerVessel.WheelSteerEnabled, wheelId, true),
+                    WheelSteering.Flag(steerVessel.WheelSteerInvert, wheelId, false),
+                    Vec3.Dot(elements[i].AnchorVesselFrame, noseBody),
+                    WheelSteering.Flag(steerVessel.WheelSteerAutoAdjust, wheelId, wheelSpec.AutoSteeringAdjust), steerReference),
             };
         }
 

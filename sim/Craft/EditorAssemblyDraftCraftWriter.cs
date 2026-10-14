@@ -460,14 +460,15 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
-            // --- Wheel steering direction (plan 227): only a steerable wheel, and only when not Auto ---
-            if (settings is { SteerMode: not WheelSteerMode.Auto } steerSettings
-                && WheelPartData.TryParseWheel(def, out var steerWheel) && WheelSteering.IsSteerable(steerWheel))
+            // --- Wheel steering (plan 228): every steerable wheel saves its three fields, as the reference does ---
+            if (WheelPartData.TryParseWheel(def, out var steerWheel) && WheelSteering.IsSteerable(steerWheel))
             {
                 var module = new ConfigNode("MODULE", new ConfigElement[]
                 {
                     new ConfigPair("name", WheelSteering.ModuleName),
-                    new ConfigPair(WheelSteering.SteeringModeKey, steerSettings.SteerMode.ToString()),
+                    new ConfigPair(WheelSteering.AutoAdjustKey, (settings?.AutoSteeringAdjust ?? steerWheel.AutoSteeringAdjust) ? "True" : "False"),
+                    new ConfigPair(WheelSteering.EnabledKey, (settings?.SteeringEnabled ?? true) ? "True" : "False"),
+                    new ConfigPair(WheelSteering.InvertKey, (settings?.SteeringInvert ?? false) ? "True" : "False"),
                 });
                 nodes.Add(module);
                 elements.Add(module);

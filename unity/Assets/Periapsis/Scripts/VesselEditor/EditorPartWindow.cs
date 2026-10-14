@@ -206,19 +206,31 @@ namespace Periapsis.UnityIntegration
                 };
             }
 
-            // Wheel steering direction (plan 227): a cycle button on a wheel that can steer. Writes go through
-            // SetLaunchSettings like the rest, so symmetry fans out, then the window is rebuilt for the new label.
+            // Wheel steering (plan 228): the two toggles the reference offers on a wheel that can steer. Writes go
+            // through SetLaunchSettings like the rest, so symmetry fans out, then the window is rebuilt for the new label.
             if (WheelPartData.TryParseWheel(partDef, out var steerSpec) && WheelSteering.IsSteerable(steerSpec))
             {
                 m.Actions.Add(new PartWindowAction
                 {
-                    Id = "CycleWheelSteering",
-                    Label = SteeringLabel(controller, FindCatalogue(), entryId, settings.SteerMode, steerSpec),
+                    Id = "ToggleWheelSteering",
+                    Label = (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled",
                     Enabled = true,
                     Invoke = () =>
                     {
                         var s = GetCurrentSettings(controller, entryId);
-                        controller.Draft.SetLaunchSettings(entryId, s.WithSteerMode(WheelSteering.Next(s.SteerMode)));
+                        controller.Draft.SetLaunchSettings(entryId, s.WithSteering(!(s.SteeringEnabled ?? true), s.SteeringInvert));
+                        RefreshWindow(controller, entryId);
+                    },
+                });
+                m.Actions.Add(new PartWindowAction
+                {
+                    Id = "ToggleWheelSteerDirection",
+                    Label = (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal",
+                    Enabled = true,
+                    Invoke = () =>
+                    {
+                        var s = GetCurrentSettings(controller, entryId);
+                        controller.Draft.SetLaunchSettings(entryId, s.WithSteering(s.SteeringEnabled, !(s.SteeringInvert ?? false)));
                         RefreshWindow(controller, entryId);
                     },
                 });
@@ -228,34 +240,6 @@ namespace Periapsis.UnityIntegration
             if (symmetryCount > 0)
                 m.Note = "Applies to " + symmetryCount + " symmetry part" + (symmetryCount != 1 ? "s" : "");
             return m;
-        }
-
-        /// <summary>
-        /// The steering button text; Auto says what it resolves to against the draft's wheelbase midpoint (inverted, normal or off), the same rule flight uses.
-        /// </summary>
-        private static string SteeringLabel(VesselEditorController controller, PartCatalogue catalogue, string entryId, WheelSteerMode mode, WheelSpec spec)
-        {
-            if (mode != WheelSteerMode.Auto)
-                return "Steering: " + mode;
-            var snapshot = controller.Draft.Snapshot();
-            // The nose is the control part's forward, the same frame flight uses (ControlFrames.Compute).
-            var nose = ControlFrames.Compute(snapshot.Parts, catalogue.ByName).Rotate(Periapsis.Sim.Math.Vec3.UnitZ);
-            // The reference is the wheelbase midpoint of every non-leg wheel in the draft (part origins), as in flight.
-            var feet = new List<double>();
-            foreach (var p in snapshot.Parts)
-                if (catalogue.ByName.TryGetValue(p.PartName, out var wheelDef) && WheelPartData.TryParseWheel(wheelDef, out var wheelSpec)
-                    && wheelSpec.Kind != WheelKind.Leg)
-                    feet.Add(WheelSteering.FootAlongNose(p.LocalPose.Position, snapshot.CentreOfMass, nose));
-            var reference = WheelSteering.Reference(feet);
-            foreach (var part in snapshot.Parts)
-            {
-                if (!string.Equals(part.PartInstanceId, entryId, StringComparison.Ordinal))
-                    continue;
-                var sign = WheelSteering.Resolve(mode, WheelSteering.FootAlongNose(part.LocalPose.Position, snapshot.CentreOfMass, nose),
-                    spec.AutoSteeringAdjust, reference);
-                return "Steering: Auto (" + WheelSteering.SignWord(sign) + ")";
-            }
-            return "Steering: Auto";
         }
 
         private static bool DefaultExtended(PartDefinition partDef) =>

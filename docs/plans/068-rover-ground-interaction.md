@@ -394,3 +394,5 @@ reversed); fixed by signing the spin per wheel (`SpinSign`).
 **Runway section joints (manual testing, 2026-10-03):** the rover strikes the step between runway pieces
 (`col_End09_Mesh` → `col_Section4_Mesh`, 0.43 m higher) at driving speed, because wheels see only terrain and
 runway pieces are not tagged as ground. Not fixed here; planned as `069-wheels-on-site-surfaces.md`.
+
+> **Correction (plan 228):** the note that the Prospector rear pair "flips" is refuted: its rear pair is saved `steeringEnabled = False`. That reading rested on a project-chosen steering mode, with no evidence the reference saves one.

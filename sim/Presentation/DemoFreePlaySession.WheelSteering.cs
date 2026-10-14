@@ -9,16 +9,20 @@ using Periapsis.Sim.World;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>
-/// Plan 227: per-wheel steering direction. The setting lives on <see cref="WorldVessel.WheelSteerModes"/> (sparse,
-/// part id to <see cref="WheelSteerMode"/> name, Auto absent); <see cref="RebuildContactElements"/> reads it every
-/// step, so a change takes effect on the next step.
+/// Plan 228 (reworking plan 227): per-wheel steering from the craft's own fields. They live on
+/// <see cref="WorldVessel.WheelSteerEnabled"/>, <see cref="WorldVessel.WheelSteerInvert"/> and
+/// <see cref="WorldVessel.WheelSteerAutoAdjust"/> (sparse, part id to bool; absent is the default);
+/// <see cref="RebuildContactElements"/> reads them every step, so a change takes effect on the next step.
 /// </summary>
 public sealed partial class DemoFreePlaySession
 {
-    /// <summary>Cycle a steerable wheel's steering mode: Auto, Normal, Inverted, Off (plan 227).</summary>
-    public const string ActionCycleWheelSteering = "CycleWheelSteering";
+    /// <summary>Toggle a steerable wheel's <c>steeringEnabled</c> (plan 228).</summary>
+    public const string ActionToggleWheelSteering = "ToggleWheelSteering";
 
-    /// <summary>Whether a part is a wheel that can steer, so it has a steering setting (plan 227).</summary>
+    /// <summary>Toggle a steerable wheel's <c>steeringInvert</c> (plan 228).</summary>
+    public const string ActionToggleWheelSteerDirection = "ToggleWheelSteerDirection";
+
+    /// <summary>Whether a part is a wheel that can steer, so it has steering settings (plan 228).</summary>
     public bool IsSteerableWheel(int vesselIndex, string partInstanceId) =>
         vesselIndex >= 0 && vesselIndex < World.Vessels.Count
         && _wheelsByPartName is not null
@@ -27,11 +31,27 @@ public sealed partial class DemoFreePlaySession
         && _wheelsByPartName.TryGetValue(name, out var spec)
         && WheelSteering.IsSteerable(spec);
 
-    /// <summary>A wheel's steering mode (Auto when unset or not a wheel).</summary>
-    public WheelSteerMode WheelSteerModeOf(int vesselIndex, string partInstanceId) =>
+    /// <summary>A wheel's <c>steeringEnabled</c> (True when unset).</summary>
+    public bool WheelSteeringEnabled(int vesselIndex, string partInstanceId) =>
+        vesselIndex < 0 || vesselIndex >= World.Vessels.Count
+        || WheelSteering.Flag(World.Vessels[vesselIndex].WheelSteerEnabled, partInstanceId, true);
+
+    /// <summary>A wheel's <c>steeringInvert</c> (False when unset).</summary>
+    public bool WheelSteeringInverted(int vesselIndex, string partInstanceId) =>
         vesselIndex >= 0 && vesselIndex < World.Vessels.Count
-            ? WheelSteering.Lookup(World.Vessels[vesselIndex].WheelSteerModes, partInstanceId)
-            : WheelSteerMode.Auto;
+        && WheelSteering.Flag(World.Vessels[vesselIndex].WheelSteerInvert, partInstanceId, false);
+
+    /// <summary>A wheel's <c>autoSteeringAdjust</c>: the craft's value, else the part config's, else True.</summary>
+    public bool WheelAutoSteeringAdjust(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return true;
+        var fallback = true;
+        if (_wheelsByPartName is not null && TryFindPart(World.Vessels[vesselIndex], partInstanceId, out var part)
+            && part.PartName is { } name && _wheelsByPartName.TryGetValue(name, out var spec))
+            fallback = spec.AutoSteeringAdjust;
+        return WheelSteering.Flag(World.Vessels[vesselIndex].WheelSteerAutoAdjust, partInstanceId, fallback);
+    }
 
     /// <summary>
     /// The wheel's foot position along the nose (the control frame's +Z), relative to the centre of mass, in metres. The
@@ -69,21 +89,19 @@ public sealed partial class DemoFreePlaySession
         return WheelSteering.Reference(feet);
     }
 
-    /// <summary>The sign a wheel applies to the steering command now (-1, 0 or +1; plan 227).</summary>
+    /// <summary>The sign a wheel applies to the steering command now (-1, 0 or +1; plan 228).</summary>
     public double ResolvedWheelSteerSign(int vesselIndex, string partInstanceId) =>
-        WheelSteering.Resolve(WheelSteerModeOf(vesselIndex, partInstanceId), WheelFootAlongNose(vesselIndex, partInstanceId),
-            _wheelsByPartName is not null && TryFindPart(World.Vessels[vesselIndex], partInstanceId, out var part)
-            && part.PartName is { } name && _wheelsByPartName.TryGetValue(name, out var spec) && spec.AutoSteeringAdjust,
+        WheelSteering.Resolve(WheelSteeringEnabled(vesselIndex, partInstanceId), WheelSteeringInverted(vesselIndex, partInstanceId),
+            WheelFootAlongNose(vesselIndex, partInstanceId), WheelAutoSteeringAdjust(vesselIndex, partInstanceId),
             WheelSteerReference(vesselIndex));
 
-    /// <summary>The button label: Auto shows what it resolves to, e.g. <c>Steering: Auto (inverted)</c>.</summary>
-    public string WheelSteeringLabel(int vesselIndex, string partInstanceId)
-    {
-        var mode = WheelSteerModeOf(vesselIndex, partInstanceId);
-        return mode == WheelSteerMode.Auto
-            ? $"Steering: Auto ({WheelSteering.SignWord(ResolvedWheelSteerSign(vesselIndex, partInstanceId))})"
-            : $"Steering: {mode}";
-    }
+    /// <summary>The first button's label: <c>Steering: Enabled</c> or <c>Steering: Disabled</c>.</summary>
+    public string WheelSteeringEnabledLabel(int vesselIndex, string partInstanceId) =>
+        WheelSteeringEnabled(vesselIndex, partInstanceId) ? "Steering: Enabled" : "Steering: Disabled";
+
+    /// <summary>The second button's label: <c>Direction: Normal</c> or <c>Direction: Inverted</c>.</summary>
+    public string WheelSteeringDirectionLabel(int vesselIndex, string partInstanceId) =>
+        WheelSteeringInverted(vesselIndex, partInstanceId) ? "Direction: Inverted" : "Direction: Normal";
 
     /// <summary>The part ids of every steerable wheel on a vessel, in assembly order.</summary>
     public IReadOnlyList<string> SteerableWheelIds(int vesselIndex)
@@ -97,26 +115,41 @@ public sealed partial class DemoFreePlaySession
         return result;
     }
 
-    /// <summary>Set a wheel's steering mode. Null on success, or why not.</summary>
-    public string? SetWheelSteerMode(int vesselIndex, string partInstanceId, WheelSteerMode mode)
+    /// <summary>Set a wheel's <c>steeringEnabled</c> and <c>steeringInvert</c>. Null on success, or why not.</summary>
+    public string? SetWheelSteering(int vesselIndex, string partInstanceId, bool enabled, bool inverted)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return "invalid vessel";
         if (!IsSteerableWheel(vesselIndex, partInstanceId))
             return "not a steerable wheel";
         var entry = World.Vessels[vesselIndex];
-        var dict = entry.WheelSteerModes is { } existing
-            ? new Dictionary<string, string>(existing, StringComparer.Ordinal)
-            : new Dictionary<string, string>(StringComparer.Ordinal);
-        if (mode == WheelSteerMode.Auto)
-            dict.Remove(partInstanceId);
-        else
-            dict[partInstanceId] = mode.ToString();
-        World.SetWheelSteerModes(vesselIndex, dict.Count > 0 ? dict : null);
+        World.SetWheelSteering(vesselIndex,
+            WithFlag(entry.WheelSteerEnabled, partInstanceId, enabled, true),
+            WithFlag(entry.WheelSteerInvert, partInstanceId, inverted, false),
+            entry.WheelSteerAutoAdjust);
         return null;
     }
 
-    /// <summary>Move a wheel to the next steering mode (Auto, Normal, Inverted, Off, Auto). Null on success.</summary>
-    public string? CycleWheelSteerMode(int vesselIndex, string partInstanceId) =>
-        SetWheelSteerMode(vesselIndex, partInstanceId, WheelSteering.Next(WheelSteerModeOf(vesselIndex, partInstanceId)));
+    /// <summary>Flip a wheel's <c>steeringEnabled</c>. Null on success.</summary>
+    public string? ToggleWheelSteeringEnabled(int vesselIndex, string partInstanceId) =>
+        SetWheelSteering(vesselIndex, partInstanceId, !WheelSteeringEnabled(vesselIndex, partInstanceId),
+            WheelSteeringInverted(vesselIndex, partInstanceId));
+
+    /// <summary>Flip a wheel's <c>steeringInvert</c>. Null on success.</summary>
+    public string? ToggleWheelSteerDirection(int vesselIndex, string partInstanceId) =>
+        SetWheelSteering(vesselIndex, partInstanceId, WheelSteeringEnabled(vesselIndex, partInstanceId),
+            !WheelSteeringInverted(vesselIndex, partInstanceId));
+
+    /// <summary>A sparse map with one flag set: removed when it equals the default, so a default wheel is absent.</summary>
+    private static IReadOnlyDictionary<string, bool>? WithFlag(IReadOnlyDictionary<string, bool>? map, string id, bool value, bool fallback)
+    {
+        var dict = map is not null
+            ? new Dictionary<string, bool>(map, StringComparer.Ordinal)
+            : new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (value == fallback)
+            dict.Remove(id);
+        else
+            dict[id] = value;
+        return dict.Count > 0 ? dict : null;
+    }
 }

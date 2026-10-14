@@ -118,3 +118,5 @@ Live (2026-10-14):
 
 Harness: `TaxiTurnReport`, `DescribeWheelSteering`, `SetWheelSteering`, `EditorPartWindowAction`, `EditorListEntries`.
 `dotnet test`: Data 811, Sim 2345. Open question (craft key in the reference) stays for the research agent.
+
+**Corrected by plan 228:** the four-way `steeringMode` was a project-chosen key with no evidence that the reference saves a mode; the reference saves `steeringEnabled`, `steeringInvert` and `autoSteeringAdjust`, which plan 228 now reads and writes.

@@ -39,8 +39,14 @@ public readonly record struct PartLaunchSettings
     /// <summary>The variant a variant part is built in (plan 209): the craft's <c>selectedVariant</c>. Null is the part's default.</summary>
     public string? SelectedVariant { get; init; }
 
-    /// <summary>Which way a steerable wheel turns (plan 227): the craft's <c>steeringMode</c>. Auto is the default.</summary>
-    public WheelSteerMode SteerMode { get; init; }
+    /// <summary>A steerable wheel's <c>steeringEnabled</c> (plan 228). Null is the default, True.</summary>
+    public bool? SteeringEnabled { get; init; }
+
+    /// <summary>A steerable wheel's <c>steeringInvert</c> (plan 228). Null is the default, False.</summary>
+    public bool? SteeringInvert { get; init; }
+
+    /// <summary>A steerable wheel's <c>autoSteeringAdjust</c> (plan 228). Null is the part config's value, else True.</summary>
+    public bool? AutoSteeringAdjust { get; init; }
 
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
@@ -50,7 +56,9 @@ public readonly record struct PartLaunchSettings
                            && !HibernationOn
                            && !HibernateOnWarp
                            && SelectedVariant is null
-                           && SteerMode == WheelSteerMode.Auto;
+                           && SteeringEnabled is null
+                           && SteeringInvert is null
+                           && AutoSteeringAdjust is null;
 
     /// <summary>Deploy choice for launch settings.</summary>
     public enum DeployChoice
@@ -89,13 +97,14 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the part variant changed (plan 209; null = the part's default).</summary>
     public PartLaunchSettings WithSelectedVariant(string? variant) => this with { SelectedVariant = variant };
 
-    /// <summary>Return settings with the wheel steering mode changed (plan 227).</summary>
-    public PartLaunchSettings WithSteerMode(WheelSteerMode mode) => this with { SteerMode = mode };
+    /// <summary>Return settings with the wheel steering flags changed (plan 228; null = the default).</summary>
+    public PartLaunchSettings WithSteering(bool? enabled, bool? invert) => this with { SteeringEnabled = enabled, SteeringInvert = invert };
 
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
-        if (Deploy != other.Deploy || SteerMode != other.SteerMode || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
+        if (Deploy != other.Deploy || SteeringEnabled != other.SteeringEnabled || SteeringInvert != other.SteeringInvert
+            || AutoSteeringAdjust != other.AutoSteeringAdjust || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
             || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal))
             return false;
@@ -114,7 +123,8 @@ public readonly record struct PartLaunchSettings
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant, SteerMode);
+        var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
+        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

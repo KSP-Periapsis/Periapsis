@@ -41,7 +41,7 @@ public sealed record WheelSpec(
     IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? TorqueCurve = null,
     double? FrictionAdherent = null,
     IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? SteeringCurve = null,
-    bool AutoSteeringAdjust = false)
+    bool AutoSteeringAdjust = true)
 {
     /// <summary>
     /// Maximum load in newtons.
@@ -124,7 +124,7 @@ public static class WheelPartData
                 var deployable = false;
                 IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? torqueCurve = null;
                 IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? steeringCurve = null;
-                var autoSteeringAdjust = false;
+                var autoSteeringAdjust = true; // plan 228: a part that states nothing saves True when placed
                 string? suspensionTransformName = null;
                 string? steeringTransformName = null;
 
@@ -169,8 +169,8 @@ public static class WheelPartData
                     {
                         steeringRange = TryGetDouble(sibling, "steeringRange", 0.0);
                         steeringCurve = ParseCurveChild(sibling, "steeringCurve");
-                        autoSteeringAdjust = string.Equals(FirstOrNull(sibling, "autoSteeringAdjust")?.Trim(), "true",
-                            StringComparison.OrdinalIgnoreCase);
+                        autoSteeringAdjust = FirstOrNull(sibling, "autoSteeringAdjust") is not { } autoText
+                            || string.Equals(autoText.Trim(), "true", StringComparison.OrdinalIgnoreCase);
                         steeringTransformName = FirstOrNull(sibling, "caliperTransformName");
                     }
                     else if (string.Equals(siblingModule, "ModuleWheelDeployment", StringComparison.Ordinal))

@@ -139,7 +139,9 @@ public static class FlightSave
             ExtractPartBools(vessel, "PERIAPSIS_HIBERNATE_ON_WARP"),
             DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SELECTED_VARIANTS")),
             EvaLadderHoldCodec.Parse(FirstPair(vessel, "PERIAPSIS_EVA_HOLD")),
-            DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_WHEEL_STEER")));
+            ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_ENABLED"),
+            ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_INVERT"),
+            ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_AUTO"));
         return true;
     }
 

@@ -1963,12 +1963,12 @@ namespace Periapsis.UnityIntegration
             return result;
         }
 
-        // ── Plan 227: per-wheel steering direction ───────────────────────────────────────────
+        // ── Plans 227/228: per-wheel steering ───────────────────────────────────────────────
 
         /// <summary>
-        /// Plan 227: every steerable wheel of vessel <paramref name="vesselIndex"/>: part, mode, the sign the contact solver
-        /// applies to the steering command, and the foot position along the nose axis relative to the CoM (negative is
-        /// behind it; Auto inverts those).
+        /// Plan 228: every steerable wheel of vessel <paramref name="vesselIndex"/>: part, steeringEnabled, steeringInvert,
+        /// autoSteeringAdjust, the sign the contact solver applies to the steering command, and the foot position along the
+        /// nose axis relative to the CoM (negative is behind it; auto-adjust flips the sign for wheels behind the wheelbase midpoint).
         /// </summary>
         public static string DescribeWheelSteering(int vesselIndex = 0)
         {
@@ -1979,30 +1979,27 @@ namespace Periapsis.UnityIntegration
             var ids = session.SteerableWheelIds(vesselIndex);
             var parts = vesselIndex >= 0 && vesselIndex < session.World.Vessels.Count ? session.World.Vessels[vesselIndex].AssemblyParts : null;
             var sb = new StringBuilder();
-            sb.AppendLine($"{ids.Count} steerable wheels on vessel {vesselIndex}");
+            sb.AppendLine($"{ids.Count} steerable wheels on vessel {vesselIndex}, wheelbase midpoint {session.WheelSteerReference(vesselIndex):F2} m");
             foreach (var id in ids)
             {
                 var name = parts?.FirstOrDefault(p => p.PartInstanceId == id).PartName;
-                var mode = session.WheelSteerModeOf(vesselIndex, id);
-                sb.AppendLine($"  {id,-12} {name,-24} mode {mode,-8} sign {session.ResolvedWheelSteerSign(vesselIndex, id):+0;-0} " +
-                              $"foot along nose {session.WheelFootAlongNose(vesselIndex, id):F2} m   [{session.WheelSteeringLabel(vesselIndex, id)}]");
+                sb.AppendLine($"  {id,-12} {name,-24} enabled {session.WheelSteeringEnabled(vesselIndex, id)} invert {session.WheelSteeringInverted(vesselIndex, id)} " +
+                              $"auto {session.WheelAutoSteeringAdjust(vesselIndex, id)} sign {session.ResolvedWheelSteerSign(vesselIndex, id):+0;-0;0} " +
+                              $"foot along nose {session.WheelFootAlongNose(vesselIndex, id):F2} m");
             }
             return sb.ToString();
         }
 
         /// <summary>
-        /// Plan 227: set the steering mode (<c>Auto</c>, <c>Normal</c>, <c>Inverted</c>) of every steerable wheel on the
-        /// controlled vessel whose part instance id equals, or whose part name contains, <paramref name="partNameOrId"/>.
+        /// Plan 228: set <c>steeringEnabled</c> and <c>steeringInvert</c> of every steerable wheel on the controlled vessel
+        /// whose part instance id equals, or whose part name contains, <paramref name="partNameOrId"/>.
         /// </summary>
-        public static string SetWheelSteering(string partNameOrId, string mode)
+        public static string SetWheelSteering(string partNameOrId, bool enabled, bool inverted)
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
             var session = host != null ? host.Session : null;
             if (session == null)
                 return "no session";
-            var parsed = Sim.Craft.WheelSteering.Parse(mode);
-            if (parsed == null)
-                return $"unknown mode '{mode}' (Auto, Normal, Inverted)";
             const int vessel = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;
             var parts = session.World.Vessels[vessel].AssemblyParts;
             var count = 0;
@@ -2011,12 +2008,12 @@ namespace Periapsis.UnityIntegration
                 var name = parts?.FirstOrDefault(p => p.PartInstanceId == id).PartName ?? "";
                 if (id != partNameOrId && name.IndexOf(partNameOrId, System.StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
-                var err = session.SetWheelSteerMode(vessel, id, parsed.Value);
+                var err = session.SetWheelSteering(vessel, id, enabled, inverted);
                 if (err != null)
                     return $"{id}: {err}";
                 count++;
             }
-            return $"{count} wheel(s) set to {parsed.Value}";
+            return $"{count} wheel(s) set to enabled={enabled}, inverted={inverted}";
         }
 
         /// <summary>
@@ -10089,7 +10086,7 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Plan 227: press a part-window action button of a draft entry (e.g. <c>CycleWheelSteering</c>) as the editor
+        /// Plan 227: press a part-window action button of a draft entry (e.g. <c>ToggleWheelSteering</c>) as the editor
         /// window would. Returns the button label before and after.
         /// </summary>
         public static string EditorPartWindowAction(string entryId, string actionId)

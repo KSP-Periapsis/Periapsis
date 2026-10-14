@@ -252,13 +252,20 @@ public sealed partial class DemoFreePlaySession
                 ActionDeployLeg, ActionRetractLeg, canRetract: true,
                 retractBlockedReason: GearCarriesLoad(vesselIndex, partInstanceId) ? "carrying load" : null);
 
-        // Wheel steering direction (plan 227): a cycle button on a wheel that can steer; Auto shows what it resolves to.
+        // Wheel steering (plan 228): the two toggles the reference offers on a wheel that can steer.
         if (IsSteerableWheel(vesselIndex, partInstanceId))
+        {
             actions.Add(new PartAction(
-                ActionCycleWheelSteering,
-                WheelSteeringLabel(vesselIndex, partInstanceId),
+                ActionToggleWheelSteering,
+                WheelSteeringEnabledLabel(vesselIndex, partInstanceId),
                 isControlled,
                 isControlled ? null : "not controlled"));
+            actions.Add(new PartAction(
+                ActionToggleWheelSteerDirection,
+                WheelSteeringDirectionLabel(vesselIndex, partInstanceId),
+                isControlled,
+                isControlled ? null : "not controlled"));
+        }
 
         // Generic open/close animation (plan 193): one neutral toggle. A one-shot part (the inflatable heat shield)
         // can be started once and never reversed.
@@ -414,9 +421,11 @@ public sealed partial class DemoFreePlaySession
         if (string.Equals(actionId, ActionToggleEngineAutoSwitch, StringComparison.Ordinal))
             return ToggleEngineAutoSwitch(vesselIndex, partInstanceId);
 
-        // Wheel steering direction (plan 227)
-        if (string.Equals(actionId, ActionCycleWheelSteering, StringComparison.Ordinal))
-            return CycleWheelSteerMode(vesselIndex, partInstanceId);
+        // Wheel steering (plan 228)
+        if (string.Equals(actionId, ActionToggleWheelSteering, StringComparison.Ordinal))
+            return ToggleWheelSteeringEnabled(vesselIndex, partInstanceId);
+        if (string.Equals(actionId, ActionToggleWheelSteerDirection, StringComparison.Ordinal))
+            return ToggleWheelSteerDirection(vesselIndex, partInstanceId);
 
         // Light on/off (plan 121)
         if (string.Equals(actionId, ActionToggleLight, StringComparison.Ordinal))

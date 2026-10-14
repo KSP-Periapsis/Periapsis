@@ -49,7 +49,9 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, bool>? hibernateOnWarp = null,
         IReadOnlyDictionary<string, string>? selectedVariants = null,
         Periapsis.Sim.Physics.EvaLadderHold? evaHold = null,
-        IReadOnlyDictionary<string, string>? wheelSteerModes = null)
+        IReadOnlyDictionary<string, bool>? wheelSteerEnabled = null,
+        IReadOnlyDictionary<string, bool>? wheelSteerInvert = null,
+        IReadOnlyDictionary<string, bool>? wheelSteerAutoAdjust = null)
     {
         Name = name;
         Sit = sit;
@@ -83,7 +85,9 @@ public sealed class FlightVesselSnapshot
         HibernateOnWarp = hibernateOnWarp;
         SelectedVariants = selectedVariants;
         EvaHold = evaHold;
-        WheelSteerModes = wheelSteerModes;
+        WheelSteerEnabled = wheelSteerEnabled;
+        WheelSteerInvert = wheelSteerInvert;
+        WheelSteerAutoAdjust = wheelSteerAutoAdjust;
     }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
@@ -171,8 +175,14 @@ public sealed class FlightVesselSnapshot
     /// <summary>The variant each variant part was built in, by part instance id (sparse), or null (plan 209).</summary>
     public IReadOnlyDictionary<string, string>? SelectedVariants { get; }
 
-    /// <summary>Plan 227: part instance id to <see cref="Craft.WheelSteerMode"/> name for wheels not on Auto; null when none.</summary>
-    public IReadOnlyDictionary<string, string>? WheelSteerModes { get; }
+    /// <summary>Plan 228: part instance id to <c>steeringEnabled</c> for wheels where it is not the default; null when none.</summary>
+    public IReadOnlyDictionary<string, bool>? WheelSteerEnabled { get; }
+
+    /// <summary>Plan 228: part instance id to <c>steeringInvert</c> for wheels where it is not the default; null when none.</summary>
+    public IReadOnlyDictionary<string, bool>? WheelSteerInvert { get; }
+
+    /// <summary>Plan 228: part instance id to <c>autoSteeringAdjust</c> for wheels whose craft stated it; null when none.</summary>
+    public IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust { get; }
 
     /// <summary>The ladder a person outside holds (plan 214), or null.</summary>
     public Periapsis.Sim.Physics.EvaLadderHold? EvaHold { get; }

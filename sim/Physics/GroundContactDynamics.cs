@@ -81,9 +81,10 @@ public readonly record struct ContactElement(
 
     public static ContactElement FromSpec(
         string partId, WheelSpec spec, Vec3 anchorVesselFrame, Vec3 axisVesselFrame,
-        Vec3 forwardVesselFrame, double massShareKg, Periapsis.Sim.Craft.WheelSteerMode steerMode = Periapsis.Sim.Craft.WheelSteerMode.Auto,
+        Vec3 forwardVesselFrame, double massShareKg, bool steeringEnabled = true, bool steeringInvert = false,
         Vec3? noseVesselFrame = null,
-        double steerReferenceAlongNose = 0.0)
+        double steerReferenceAlongNose = 0.0,
+        bool? autoSteeringAdjust = null)
     {
         Guard.ThrowIfNull(spec);
         var k = WheelSuspension.SpringConstant(spec);
@@ -112,10 +113,10 @@ public readonly record struct ContactElement(
             spec.Kind != WheelKind.Leg && spec.SteeringCurve is { Count: > 0 } steer
                 ? new Periapsis.Sim.Curves.HermiteCurve(steer)
                 : null,
-            // Plan 227 [H]: Auto steers ahead of the wheelbase midpoint, behind it only with autoSteeringAdjust (inverted), else not at all
-            // (owner design choice, 2026-10-14); Normal, Inverted and Off override it. The foot (the anchor) is measured along the nose: the control frame's +Z, body -Y for an SPH plane;
-            // body +Z when the caller gives none.
-            Periapsis.Sim.Craft.WheelSteering.Resolve(steerMode, Vec3.Dot(anchorVesselFrame, noseVesselFrame ?? Vec3.UnitZ), spec.AutoSteeringAdjust, steerReferenceAlongNose));
+            // Plan 228 [P]: the craft's steeringEnabled / steeringInvert, flipped once more behind the wheelbase midpoint with autoSteeringAdjust.
+            // The foot (the anchor) is measured along the nose: the control frame's +Z, body -Y for an SPH plane; body +Z when the caller gives none.
+            Periapsis.Sim.Craft.WheelSteering.Resolve(steeringEnabled, steeringInvert, Vec3.Dot(anchorVesselFrame, noseVesselFrame ?? Vec3.UnitZ),
+                autoSteeringAdjust ?? spec.AutoSteeringAdjust, steerReferenceAlongNose));
     }
 }
 

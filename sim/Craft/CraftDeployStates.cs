@@ -326,12 +326,17 @@ public static class CraftDeployStates
     }
 
     /// <summary>
-    /// Read each wheel's saved steering mode (plan 227): the <c>steeringMode</c> of its <c>ModuleWheelSteering</c>
-    /// node, as the mode name. Sparse: Auto, absent and unreadable values are omitted. Keyed by part instance id.
+    /// Read each wheel's saved steering fields (plan 228): <c>steeringEnabled</c>, <c>steeringInvert</c> and
+    /// <c>autoSteeringAdjust</c> of its <c>ModuleWheelSteering</c> node, keyed by part instance id. Sparse: Enabled holds
+    /// only wheels saved <c>False</c> (default True), Invert only wheels saved <c>True</c> (default False), AutoAdjust
+    /// every wheel that states the key (its default is the part config's). Unreadable values are ignored.
     /// </summary>
-    public static IReadOnlyDictionary<string, string> ReadWheelSteerModes(CraftDocument craft)
+    public static (IReadOnlyDictionary<string, bool> Enabled, IReadOnlyDictionary<string, bool> Invert, IReadOnlyDictionary<string, bool> AutoAdjust)
+        ReadWheelSteering(CraftDocument craft)
     {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var enabled = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var invert = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var auto = new Dictionary<string, bool>(StringComparer.Ordinal);
         foreach (var part in craft.Parts)
         {
             foreach (var node in part.ChildNodes)
@@ -341,12 +346,26 @@ public static class CraftDeployStates
                 var names = node.GetValues("name");
                 if (names.Count == 0 || !string.Equals(names[0].Trim(), WheelSteering.ModuleName, StringComparison.Ordinal))
                     continue;
-                var values = node.GetValues(WheelSteering.SteeringModeKey);
-                if (values.Count > 0 && WheelSteering.Parse(values[0]) is { } mode && mode != WheelSteerMode.Auto)
-                    result[part.PartValue] = mode.ToString();
+                if (TryReadBool(node, WheelSteering.EnabledKey) is false)
+                    enabled[part.PartValue] = false;
+                if (TryReadBool(node, WheelSteering.InvertKey) is true)
+                    invert[part.PartValue] = true;
+                if (TryReadBool(node, WheelSteering.AutoAdjustKey) is { } a)
+                    auto[part.PartValue] = a;
             }
         }
-        return result;
+        return (enabled, invert, auto);
+    }
+
+    /// <summary>A module key read as a bool; null when absent or not <c>True</c>/<c>False</c>.</summary>
+    internal static bool? TryReadBool(Periapsis.Data.Config.ConfigNode node, string key)
+    {
+        var v = node.GetValues(key);
+        if (v.Count == 0)
+            return null;
+        var t = v[0].Trim();
+        return string.Equals(t, "true", StringComparison.OrdinalIgnoreCase) ? true
+            : string.Equals(t, "false", StringComparison.OrdinalIgnoreCase) ? false : null;
     }
 
     /// <summary>
