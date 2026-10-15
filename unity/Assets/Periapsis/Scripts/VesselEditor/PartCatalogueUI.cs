@@ -39,44 +39,14 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public event Action<PartDefinition> OnPartSelected;
 
-        // Fixed category order per docs/10-presentation-layer.md §1.6
-        private static readonly string[] FixedCategories = new[]
-        {
-            "Aero",
-            "FuelTank",
-            "Engine",
-            "Utility",
-            "Structural",
-            "Pods",
-            "Coupling",
-            "Electrical",
-            "Science",
-            "Ground",
-            "Cargo",
-            "Thermal",
-            "Payload",
-            "Communication",
-            "Control"
-        };
-
-        // "Propulsion" isn't a genuine separate section — every part carrying it in the
-        // reference install is fuel-tank-like (folder Parts/FuelTank/*, or in one case a nose
-        // cone with a LiquidFuel RESOURCE and no engine module). Fold it into FuelTank rather
-        // than giving it its own (redundant) category, per docs/10-presentation-layer.md §1.6's
-        // "function over skin" — the spec only requires the raw category literals be groupable
-        // somewhere, not each get its own section.
-        private static readonly Dictionary<string, string> CategoryAliases = new Dictionary<string, string>
-        {
-            ["Propulsion"] = "FuelTank",
-        };
+        // Category order, aliases, the catch-all, grouping and sort order are the shared rules in
+        // Periapsis.Data.Parts.PartCatalogueQuery (plan 274), so the Godot head's catalogue lists the same.
 
         /// <summary>
         /// Max parts to show — diagnostic limiter, no longer needed now that previews only
         /// render per-category on first expand instead of all at once. 0 = unlimited.
         /// </summary>
         private const int MaxParts = 0;
-
-        private const string CatchAllCategoryName = "Other";
 
         // UI references
         private GameObject _panel;
@@ -498,18 +468,9 @@ namespace Periapsis.UnityIntegration
                     _partsByName[part.Name] = part;
             }
 
-            // Group parts by category
-            var grouped = GroupByCategory(parts);
-
-            // Build icon bar buttons (one per category that has parts)
-            var categoriesWithParts = new List<string>();
-            foreach (var categoryName in FixedCategories)
-            {
-                if (grouped.ContainsKey(categoryName))
-                    categoriesWithParts.Add(categoryName);
-            }
-            if (grouped.ContainsKey(CatchAllCategoryName))
-                categoriesWithParts.Add(CatchAllCategoryName);
+            // Group parts by category (shared rules): sections in the fixed order with the catch-all last, parts sorted by display name.
+            var grouped = PartCatalogueQuery.GroupByCategory(parts, GetDisplayName);
+            var categoriesWithParts = new List<string>(PartCatalogueQuery.CategoriesWithParts(parts));
 
             StageIconAtlas.EnsureLoaded();
 
@@ -692,7 +653,7 @@ namespace Periapsis.UnityIntegration
         /// Create the grid container for one category. All categories are created upfront;
         /// only the active one is shown (plan 052 Block 7).
         /// </summary>
-        private void CreateCategoryGrid(Transform contentParent, string categoryName, List<PartDefinition> parts)
+        private void CreateCategoryGrid(Transform contentParent, string categoryName, IReadOnlyList<PartDefinition> parts)
         {
             var containerGo = new GameObject("Grid_" + categoryName);
             containerGo.transform.SetParent(contentParent, false);
@@ -713,7 +674,7 @@ namespace Periapsis.UnityIntegration
             containerGo.SetActive(false); // hidden until activated
 
             var partNames = new List<string>(parts.Count);
-            foreach (var part in parts.OrderBy(p => GetDisplayName(p)))
+            foreach (var part in parts) // already sorted by display name
             {
                 CreatePartCell(containerGo.transform, part);
                 partNames.Add(part.Name);
@@ -747,42 +708,6 @@ namespace Periapsis.UnityIntegration
                     RenderPreviewIntoSlot(partName, iconTrans);
                 yield return null;
             }
-        }
-
-        private Dictionary<string, List<PartDefinition>> GroupByCategory(List<PartDefinition> parts)
-        {
-            var result = new Dictionary<string, List<PartDefinition>>();
-
-            foreach (var part in parts)
-            {
-                var category = part.Category;
-                if (!string.IsNullOrEmpty(category) && CategoryAliases.TryGetValue(category, out var aliased))
-                    category = aliased;
-
-                string key;
-                if (string.IsNullOrEmpty(category))
-                {
-                    key = CatchAllCategoryName;
-                }
-                else if (Array.IndexOf(FixedCategories, category) >= 0)
-                {
-                    key = category;
-                }
-                else
-                {
-                    key = CatchAllCategoryName;
-                }
-
-                if (!result.TryGetValue(key, out var list))
-                {
-                    list = new List<PartDefinition>();
-                    result[key] = list;
-                }
-
-                list.Add(part);
-            }
-
-            return result;
         }
 
         // Preview texture size in pixels — tiny thumbnails suffice for grid cells.

@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using Godot;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Localization;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The vessel editor of one building (plan 274, roadmap step 7 in the Godot head): the draft being built, the scene that draws it, the part in hand
+/// (<see cref="EditorPlacementController"/>), the catalogue, the symmetry bar and the top bar with Save, Load, Launch and Return. The hub opens it from the assembly
+/// building or the spaceplane hangar and it keeps its draft while hidden. A craft is saved into the active game's <c>Ships/&lt;building&gt;</c> folder and launched through the
+/// game's <c>Editor/launch.craft</c>, the files the Unity editor writes, by the shared <see cref="EditorCraftFiles"/>. It draws no building interior yet (plan 276) and has no
+/// staging editor or crew (plan 275).
+/// </summary>
+public sealed partial class VesselEditor : Node
+{
+    private readonly EditorFacility _facility;
+    private readonly PartCatalogue _catalogue;
+    private readonly LocalizationDictionary? _localization;
+    private readonly Func<KeyBindings> _bindings;
+    private readonly Func<string?> _shipsDirectory;
+    private readonly Func<string?> _editorDirectory;
+    private readonly Func<IReadOnlyList<CraftListEntry>> _craftList;
+    private readonly EditorPartModels _models;
+    private EditorAssemblyDraft _draft;
+    private EditorScene _scene = null!;
+    private EditorPlacementController _placement = null!;
+    private CataloguePanel _cataloguePanel = null!;
+    private SymmetryBar _symmetry = null!;
+    private EditorTopBar _topBar = null!;
+    private CanvasLayer _ui = null!;
+    private CanvasLayer _modal = null!;
+    private CraftPicker? _picker;
+    private string _lastNote = "";
+    private bool _wasPlacing;
+
+    /// <param name="facility">The building (the assembly building builds for the pad, the hangar for the runway).</param>
+    /// <param name="catalogue">The part catalogue (the session's).</param>
+    /// <param name="gameDataDirectory">The install's GameData folder (the part models).</param>
+    /// <param name="localization">The install's localisation, for part names, or null.</param>
+    /// <param name="bindings">The current key bindings.</param>
+    /// <param name="shipsDirectory">The active game's <c>Ships/&lt;building&gt;</c> folder (Save writes here), or null with no game.</param>
+    /// <param name="editorDirectory">The active game's <c>Editor</c> folder (Launch writes here), or null with no game.</param>
+    /// <param name="craftList">The craft Load offers.</param>
+    public VesselEditor(
+        EditorFacility facility, PartCatalogue catalogue, string gameDataDirectory, LocalizationDictionary? localization, Func<KeyBindings> bindings,
+        Func<string?> shipsDirectory, Func<string?> editorDirectory, Func<IReadOnlyList<CraftListEntry>> craftList)
+    {
+        _facility = facility;
+        _catalogue = catalogue;
+        _localization = localization;
+        _bindings = bindings;
+        _shipsDirectory = shipsDirectory;
+        _editorDirectory = editorDirectory;
+        _craftList = craftList;
+        _models = new EditorPartModels(catalogue, gameDataDirectory, message => GD.Print(message));
+        _draft = new EditorAssemblyDraft(facility);
+        ProcessMode = ProcessModeEnum.Disabled;
+    }
+
+    /// <summary>Raised with the path of the launch file when Launch wrote one: the host spawns it.</summary>
+    public event Action<string>? LaunchRequested;
+
+    /// <summary>Raised when Return was pressed: the host gives the screen back to the hub.</summary>
+    public event Action? ReturnRequested;
+
+    /// <summary>The building.</summary>
+    public EditorFacility Facility => _facility;
+
+    /// <summary>The draft being built.</summary>
+    public EditorAssemblyDraft Draft => _draft;
+
+    /// <summary>The scene that draws the draft.</summary>
+    public EditorScene Scene => _scene;
+
+    /// <summary>The part in hand.</summary>
+    public EditorPlacementController Placement => _placement;
+
+    /// <summary>The catalogue panel.</summary>
+    public CataloguePanel Catalogue => _cataloguePanel;
+
+    /// <summary>The symmetry bar.</summary>
+    public SymmetryBar Symmetry => _symmetry;
+
+    /// <summary>The top bar and status line.</summary>
+    public EditorTopBar TopBar => _topBar;
+
+    /// <summary>The craft picker Load opened, or null.</summary>
+    public CraftPicker? OpenPicker => _picker;
+
+    /// <summary>The part catalogue.</summary>
+    public PartCatalogue PartCatalogue => _catalogue;
+
+    /// <summary>True while the editor is shown (and takes input).</summary>
+    public bool Active { get; private set; }
+
+    /// <summary>Where a launch from this building goes: the assembly building to the pad, the hangar to the runway.</summary>
+    public SpawnSite LaunchSite => _facility == EditorFacility.SPH ? SpawnSite.Runway : SpawnSite.Pad;
+
+    /// <summary>The part models (the harness reads the definitions through it).</summary>
+    public EditorPartModels Models => _models;
+
+    public override void _Ready()
+    {
+        _scene = new EditorScene(_facility, _models);
+        AddChild(_scene);
+        _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
+        _placement.DraftChanged += OnDraftChanged;
+        AddChild(_placement);
+
+        _ui = new CanvasLayer { Layer = 20, Name = "EditorUi" };
+        AddChild(_ui);
+        _modal = new CanvasLayer { Layer = 31, Name = "EditorModal" };
+        AddChild(_modal);
+
+        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName);
+        _cataloguePanel.PartPicked += part => _placement.Pick(part);
+        _cataloguePanel.BackgroundPressed += () => _placement.Discard();
+        _ui.AddChild(_cataloguePanel);
+
+        _symmetry = new SymmetryBar(() => _draft);
+        _ui.AddChild(_symmetry);
+
+        _topBar = new EditorTopBar(
+            _facility == EditorFacility.SPH ? "Spaceplane Hangar" : "Vehicle Assembly Building",
+            _facility == EditorFacility.SPH ? "Launch runway" : "Launch pad");
+        _topBar.SaveRequested += name => Save(name);
+        _topBar.LoadRequested += OpenLoad;
+        _topBar.LaunchRequested += () => Launch();
+        _topBar.ReturnRequested += () => ReturnRequested?.Invoke();
+        _ui.AddChild(_topBar);
+
+        _scene.Rebuild(_draft);
+        UpdateStatus();
+    }
+
+    /// <summary>A part's display name (the localisation resolves a title key; the part name otherwise).</summary>
+    public string DisplayName(PartDefinition part) => PartNameResolver.ResolveDisplayName(part, _localization);
+
+    // ---- showing and hiding ------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows the editor: it takes input, its camera is current and its panels are up.</summary>
+    public void Enter()
+    {
+        Active = true;
+        ProcessMode = ProcessModeEnum.Inherit;
+        _scene.Visible = true;
+        _ui.Visible = true;
+        _modal.Visible = true;
+        _scene.Camera.MakeCurrent();
+        FrameDraft();
+        UpdateStatus();
+    }
+
+    /// <summary>Hides the editor, keeping its draft; any part in hand goes back where it came from.</summary>
+    public void Leave()
+    {
+        _placement.Cancel();
+        ClosePicker();
+        Active = false;
+        _scene.Visible = false;
+        _ui.Visible = false;
+        _modal.Visible = false;
+        ProcessMode = ProcessModeEnum.Disabled;
+    }
+
+    /// <summary>Points the camera at the middle of the draft (the origin when empty).</summary>
+    public void FrameDraft()
+    {
+        var any = false;
+        var centre = Vector3.Zero;
+        foreach (var e in _draft.Entries)
+        {
+            centre += _scene.Frames.ToGodot(e.AssemblyPose.Position);
+            any = true;
+        }
+        _scene.Camera.CentreOn(any ? centre / _draft.Entries.Count : _scene.Frames.Origin);
+    }
+
+    // ---- save, load, launch -----------------------------------------------------------------------------------------------
+
+    /// <summary>Saves the draft as <paramref name="shipName"/> in the active game's building folder. Returns the path, or null (an empty draft, or no game).</summary>
+    public string? Save(string shipName)
+    {
+        if (_draft.Entries.Count == 0)
+        {
+            Note("Nothing to save: the craft is empty.");
+            return null;
+        }
+        if (_shipsDirectory() is not { } directory)
+        {
+            Note("Nothing saved: no game is active, so there is no Ships folder to write to.");
+            return null;
+        }
+        try
+        {
+            var path = EditorCraftFiles.Save(_draft, _catalogue, shipName, directory);
+            Note($"Saved {Path.GetFileName(path)}");
+            GD.Print($"[Periapsis.Godot] editor saved {path}");
+            return path;
+        }
+        catch (Exception ex)
+        {
+            Note("Save failed: " + ex.Message);
+            GD.PushWarning($"[Periapsis.Godot] editor save failed: {ex}");
+            return null;
+        }
+    }
+
+    /// <summary>Loads a craft file into the editor, replacing the draft. Returns false (and says why in the status line) when it does not load.</summary>
+    public bool LoadFile(string path)
+    {
+        _placement.Cancel();
+        var loaded = EditorCraftFiles.Load(path, _catalogue, out var warnings, out var error);
+        if (loaded is null)
+        {
+            Note("Load failed: " + error.Split('\n')[0]);
+            GD.PushWarning($"[Periapsis.Godot] editor load failed for {path}: {error}");
+            return false;
+        }
+        _draft = loaded;
+        _topBar.SetShipName(Path.GetFileNameWithoutExtension(path));
+        _scene.Rebuild(_draft);
+        FrameDraft();
+        Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : ""));
+        GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
+        return true;
+    }
+
+    /// <summary>Starts again with an empty draft.</summary>
+    public void Clear()
+    {
+        _placement.Cancel();
+        _draft = new EditorAssemblyDraft(_facility);
+        _scene.Rebuild(_draft);
+        Note("Cleared.");
+    }
+
+    /// <summary>
+    /// Writes the draft as the game's launch file and asks the host to spawn it, at the building's site. Refused (with the reason in the status line) for an empty
+    /// draft or with no game. Returns the launch file's path or null.
+    /// </summary>
+    public string? Launch()
+    {
+        if (_draft.Entries.Count == 0)
+        {
+            Note("Nothing to launch: the craft is empty.");
+            return null;
+        }
+        if (_editorDirectory() is not { } directory)
+        {
+            Note("Nothing launched: no game is active, so there is no Editor folder to write to.");
+            return null;
+        }
+        _placement.Cancel();
+        try
+        {
+            var path = EditorCraftFiles.WriteLaunch(_draft, _catalogue, directory);
+            GD.Print($"[Periapsis.Godot] editor launch file {path}");
+            LaunchRequested?.Invoke(path);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            Note("Launch failed: " + ex.Message);
+            GD.PushWarning($"[Periapsis.Godot] editor launch failed: {ex}");
+            return null;
+        }
+    }
+
+    private void OpenLoad()
+    {
+        if (_picker is not null)
+            return;
+        _placement.Cancel();
+        var entries = new List<CraftListEntry>();
+        foreach (var entry in _craftList())
+        {
+            if (entry.Facility == (_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab))
+                entries.Add(entry);
+        }
+        _picker = new CraftPicker("Load craft", $"{(_facility == EditorFacility.SPH ? "Spaceplane hangar" : "Assembly building")} craft: yours first, then the install's.", entries);
+        _picker.Chosen += entry =>
+        {
+            ClosePicker();
+            LoadFile(entry.Path);
+        };
+        _picker.Cancelled += ClosePicker;
+        _modal.AddChild(_picker);
+        SetWindowOpen(true);
+    }
+
+    private void ClosePicker()
+    {
+        if (_picker is null)
+            return;
+        _modal.RemoveChild(_picker);
+        _picker.QueueFree();
+        _picker = null;
+        SetWindowOpen(false);
+    }
+
+    private void SetWindowOpen(bool open)
+    {
+        _scene.Camera.InputEnabled = !open;
+        _placement.KeysEnabled = !open;
+    }
+
+    // ---- state ---------------------------------------------------------------------------------------------------------------
+
+    private void OnDraftChanged() => UpdateStatus();
+
+    private void Note(string text)
+    {
+        _lastNote = text;
+        UpdateStatus();
+    }
+
+    /// <summary>The status line: the part in hand, else the last note, with the parts and the dry mass of the craft.</summary>
+    public void UpdateStatus()
+    {
+        if (_topBar is null)
+            return;
+        var parts = _draft.Entries.Count;
+        var mass = 0.0;
+        foreach (var e in _draft.Entries)
+            mass += e.MassTonnes ?? (_catalogue.TryGet(e.PartName, out var def) ? def?.MassTonnes ?? 0.0 : 0.0);
+        var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
+        var line = _placement.Placing ? _placement.DescribeHand() : _lastNote;
+        _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Active)
+            return;
+        var typing = (_topBar.NameField?.HasFocus() ?? false) || (_cataloguePanel.SearchField?.HasFocus() ?? false);
+        _placement.KeysEnabled = !typing && _picker is null;
+        if (_placement.Placing || _wasPlacing)
+            UpdateStatus();
+        _wasPlacing = _placement.Placing;
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        // A click in the 3D view takes the keyboard back from a text field.
+        if (@event is InputEventMouseButton { Pressed: true })
+            GetViewport().GuiReleaseFocus();
+        if (@event is not InputEventKey { Pressed: true, Echo: false } key || !_placement.KeysEnabled)
+            return;
+        var bindings = _bindings();
+        if (bindings.Resolve("editor.symmetry_cycle_count") == key.Keycode)
+            _draft.CycleCount();
+        else if (bindings.Resolve("editor.symmetry_toggle_method") == key.Keycode)
+            _draft.ToggleMethod();
+        else if (bindings.Resolve("editor.toggle_surface_snap") == key.Keycode)
+            _draft.ToggleSurfaceSnap();
+        else
+            return;
+        _symmetry.Refresh();
+        if (_placement.Placing)
+            _placement.Hover();
+        GetViewport().SetInputAsHandled();
+    }
+}

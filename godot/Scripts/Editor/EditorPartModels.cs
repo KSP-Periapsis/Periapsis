@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+using Periapsis.Data.Model;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The part models of the vessel editor (plan 274): one template per part, built from the part's <c>.mu</c> by the flight head's <see cref="ModelBuilder"/>
+/// and copied for each placement. A part with no model file gets a one-metre box, as in flight. Every copy sits under a holder node (the node
+/// <see cref="EditorFrames.PartTransform"/> poses) and is on the editor's own visual layer, so the editor camera and light see nothing of the space centre behind it.
+/// </summary>
+public sealed class EditorPartModels
+{
+    /// <summary>The visual layer of everything in the editor (bit 3): the editor camera shows only this, the editor light lights only this.</summary>
+    public const uint EditorLayer = 1u << 2;
+
+    private readonly PartCatalogue _catalogue;
+    private readonly string _gameData;
+    private readonly ModelBuilder _builder;
+    private readonly Action<string> _log;
+    private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
+
+    public EditorPartModels(PartCatalogue catalogue, string gameDataDirectory, Action<string> log)
+    {
+        _catalogue = catalogue;
+        _gameData = gameDataDirectory;
+        _log = log;
+        _builder = new ModelBuilder(new TextureCache(log));
+    }
+
+    /// <summary>The catalogue definition of a part, or null.</summary>
+    public PartDefinition? Definition(string partName) => _catalogue.TryGet(partName, out var def) ? def : null;
+
+    /// <summary>
+    /// A holder node with a fresh copy of the part's model under it, on the editor layer. The shroud rule is applied: a shroud shows only when something stands
+    /// under the part (<paramref name="bottomOccupied"/>), as in flight.
+    /// </summary>
+    public Node3D Instance(string partName, bool bottomOccupied)
+    {
+        var holder = new Node3D { Name = partName };
+        holder.SetMeta("part", partName);
+        var clone = (Node3D)Template(partName).Duplicate();
+        if (Definition(partName) is { } definition)
+            PartVisibility.Apply(clone, definition, null, bottomOccupied);
+        holder.AddChild(clone);
+        SetLayer(holder);
+        return holder;
+    }
+
+    /// <summary>
+    /// The centre of the part's visible meshes in the part's own (assembly-frame, <c>.mu</c>) numbers, or null for a part with no mesh. It tells the surface rule
+    /// whether the mesh extends along or against the part's <c>node_attach</c>.
+    /// </summary>
+    public static Vec3? MeshCentreLocal(Node3D holder)
+    {
+        var any = false;
+        Vector3 min = default, max = default;
+        void Walk(Node node, Transform3D toHolder)
+        {
+            foreach (var child in node.GetChildren())
+            {
+                if (child is not Node3D n || !n.Visible)
+                    continue;
+                var t = toHolder * n.Transform;
+                if (n is MeshInstance3D { Mesh: { } mesh })
+                {
+                    var box = mesh.GetAabb();
+                    for (var i = 0; i < 8; i++)
+                    {
+                        var corner = t * (box.Position + new Vector3((i & 1) != 0 ? box.Size.X : 0, (i & 2) != 0 ? box.Size.Y : 0, (i & 4) != 0 ? box.Size.Z : 0));
+                        if (!any)
+                        {
+                            min = max = corner;
+                            any = true;
+                        }
+                        else
+                        {
+                            min = new Vector3(Math.Min(min.X, corner.X), Math.Min(min.Y, corner.Y), Math.Min(min.Z, corner.Z));
+                            max = new Vector3(Math.Max(max.X, corner.X), Math.Max(max.Y, corner.Y), Math.Max(max.Z, corner.Z));
+                        }
+                    }
+                }
+                Walk(n, t);
+            }
+        }
+        Walk(holder, Transform3D.Identity);
+        if (!any)
+            return null;
+        var centre = GodotFrames.ToModelVector((min + max) * 0.5);
+        return new Vec3(centre.X, centre.Y, centre.Z);
+    }
+
+    /// <summary>Every visible mesh under a holder (the meshes a ray can hit).</summary>
+    public static IEnumerable<MeshInstance3D> Meshes(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree())
+                yield return mesh;
+            foreach (var deeper in Meshes(child))
+                yield return deeper;
+        }
+    }
+
+    private static void SetLayer(Node node)
+    {
+        if (node is VisualInstance3D visual)
+            visual.Layers = EditorLayer;
+        foreach (var child in node.GetChildren())
+            SetLayer(child);
+    }
+
+    private Node3D Template(string partName)
+    {
+        if (_templates.TryGetValue(partName, out var template))
+            return template;
+        template = BuildTemplate(partName);
+        _templates[partName] = template;
+        return template;
+    }
+
+    private Node3D BuildTemplate(string partName)
+    {
+        if (Definition(partName) is { } def)
+        {
+            var path = PartModelPathResolver.Resolve(def, _gameData)?.Path;
+            if (path is not null && File.Exists(path))
+            {
+                try
+                {
+                    var model = MuMeshExtractor.ExtractFile(path);
+                    var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
+                    return _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null);
+                }
+                catch (Exception ex)
+                {
+                    LogOnce(partName, $"editor part '{partName}': model '{path}' failed to parse ({ex.GetType().Name}: {ex.Message}); placeholder");
+                }
+            }
+            else
+            {
+                LogOnce(partName, $"editor part '{partName}': no model file resolved; placeholder");
+            }
+        }
+        else
+        {
+            LogOnce(partName, $"editor part '{partName}': not in the part catalogue; placeholder");
+        }
+        var placeholder = new Node3D { Name = "placeholder" };
+        placeholder.AddChild(new MeshInstance3D
+        {
+            Name = "box",
+            Mesh = new BoxMesh { Size = new Vector3(1, 1, 1) },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.5f, 0.5f, 0.5f) },
+        });
+        return placeholder;
+    }
+
+    private void LogOnce(string key, string message)
+    {
+        if (_logged.Add(key))
+            _log("[Periapsis.Godot] " + message);
+    }
+}

@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>Plan 274: the editor's craft files, on a temp folder and two inline parts.</summary>
+public class EditorCraftFilesTests
+{
+    private const string Parts = @"
+PART
+{
+ name = podA
+ rescaleFactor = 1
+ node_stack_bottom = 0,-0.5,0,0,-1,0,1
+ attachRules = 1,0,1,1,0
+}
+PART
+{
+ name = tankA
+ rescaleFactor = 1
+ node_stack_top = 0,1,0,0,1,0,1
+ node_stack_bottom = 0,-1,0,0,-1,0,1
+ attachRules = 1,1,1,1,0
+}
+";
+
+    [Theory]
+    [InlineData("My Ship", "My Ship")]
+    [InlineData("", "untitled")]
+    [InlineData("   ", "untitled")]
+    [InlineData("../../evil", "evil")]
+    [InlineData("a.b/c", "a_b_c")]
+    [InlineData("...", "untitled")]
+    public void Ship_names_become_safe_file_names(string name, string expected) =>
+        Assert.Equal(expected, EditorCraftFiles.SanitiseFileName(name));
+
+    [Fact]
+    public void A_saved_draft_loads_back_with_the_same_entries_and_poses()
+    {
+        var catalogue = PartCatalogue.FromText(Parts);
+        var pod = catalogue.ByName["podA"];
+        var tank = catalogue.ByName["tankA"];
+        var draft = new EditorAssemblyDraft();
+        var podId = draft.PlaceRoot("podA");
+        draft.Attach(podId, pod.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom"), "tankA", tank.GetAttachmentNodes().First(n => n.Key == "node_stack_top"));
+
+        var directory = Path.Combine(Path.GetTempPath(), "periapsis-274-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = EditorCraftFiles.Save(draft, catalogue, "Round Trip", directory);
+            Assert.Equal(Path.Combine(directory, "Round Trip.craft"), path);
+            var loaded = EditorCraftFiles.Load(path, catalogue, out _, out var error);
+            Assert.True(loaded is not null, error);
+            Assert.Equal(2, loaded!.Entries.Count);
+            Assert.Equal("podA", loaded.Entries[0].PartName);
+            Assert.Equal("tankA", loaded.Entries[1].PartName);
+            Assert.True(System.Math.Abs(loaded.Entries[1].AssemblyPose.Position.Y - -1.5) < 1e-9);
+            Assert.Equal(loaded.Entries[0].EntryId, loaded.Entries[1].ParentEntryId);
+
+            var launch = EditorCraftFiles.WriteLaunch(draft, catalogue, Path.Combine(directory, "Editor"));
+            Assert.Equal("launch.craft", Path.GetFileName(launch));
+            Assert.NotNull(EditorCraftFiles.Load(launch, catalogue, out _, out _));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_missing_or_broken_file_says_why()
+    {
+        var catalogue = PartCatalogue.FromText(Parts);
+        var directory = Path.Combine(Path.GetTempPath(), "periapsis-274-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var broken = Path.Combine(directory, "broken.craft");
+            File.WriteAllText(broken, "PART\n{\n part = nothingHere_1\n}\n");
+            Assert.Null(EditorCraftFiles.Load(broken, catalogue, out _, out var error));
+            Assert.False(string.IsNullOrEmpty(error));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}

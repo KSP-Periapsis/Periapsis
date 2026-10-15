@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// What the vessel editor draws (plan 274): the draft's parts, one holder per entry in the draft's own order (so a holder index is an entry index), the ghost of the
+/// part in hand with its branch and symmetry copies, the attach marker, a plain floor under the lowest part, and the camera and light. The building interior is not
+/// drawn yet (roadmap step 7, plan 276). The scene holds no rules: it draws what the draft and the placement controller say, and answers which part a mesh belongs to.
+/// </summary>
+public sealed partial class EditorScene : Node3D
+{
+    /// <summary>The fixed lift of the assembly origin above the floor's starting height, in metres, so a craft that hangs below its root part clears the floor.</summary>
+    public const double OriginHeightMetres = 8.0;
+
+    /// <summary>How see-through a part is that is not connected to the root, and the ghost of the part in hand (0 is solid).</summary>
+    public const float ParkedTransparency = 0.55f;
+    public const float GhostTransparency = 0.35f;
+
+    private const float MarkerRadius = 0.07f;
+    private const float FloorSize = 120f;
+    private const float FloorClearance = 0.02f;
+
+    private readonly EditorPartModels _models;
+    private readonly List<Node3D> _holders = new();
+    private readonly List<Node3D> _ghosts = new();
+    private readonly Node3D _placed = new() { Name = "Placed" };
+    private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
+    private readonly MeshInstance3D _floor;
+    private readonly MeshInstance3D _marker;
+    private double _placedLowest;
+
+    public EditorScene(EditorFacility facility, EditorPartModels models)
+    {
+        _models = models;
+        Frames = new EditorFrames(facility, new Vector3(0, OriginHeightMetres, 0));
+        Camera = new EditorCamera { Name = "EditorCamera" };
+
+        var floorMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.22f, 0.25f), Roughness = 0.95f };
+        _floor = new MeshInstance3D
+        {
+            Name = "Floor",
+            Mesh = new PlaneMesh { Size = new Vector2(FloorSize, FloorSize) },
+            MaterialOverride = floorMaterial,
+            Layers = EditorPartModels.EditorLayer,
+        };
+        _marker = new MeshInstance3D
+        {
+            Name = "AttachMarker",
+            Mesh = new SphereMesh { Radius = MarkerRadius, Height = MarkerRadius * 2f, RadialSegments = 12, Rings = 6 },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.30f, 0.86f, 0.95f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true },
+            Layers = EditorPartModels.EditorLayer,
+            Visible = false,
+        };
+        var sun = new DirectionalLight3D
+        {
+            Name = "EditorLight",
+            LightCullMask = EditorPartModels.EditorLayer,
+            LightEnergy = 1.1f,
+            RotationDegrees = new Vector3(-48, -35, 0),
+        };
+        AddChild(Camera);
+        AddChild(sun);
+        AddChild(_floor);
+        AddChild(_placed);
+        AddChild(_ghostRoot);
+        AddChild(_marker);
+        PlaceFloor(0);
+    }
+
+    /// <summary>The frames of this building.</summary>
+    public EditorFrames Frames { get; }
+
+    /// <summary>The camera.</summary>
+    public EditorCamera Camera { get; }
+
+    /// <summary>The number of placed holders (the draft's entry count at the last rebuild).</summary>
+    public int PlacedCount => _holders.Count;
+
+    /// <summary>The holder of the entry at an index (the draft's order), or null.</summary>
+    public Node3D? HolderAt(int index) => index >= 0 && index < _holders.Count ? _holders[index] : null;
+
+    /// <summary>The ghost holders now shown.</summary>
+    public IReadOnlyList<Node3D> Ghosts => _ghosts;
+
+    /// <summary>The floor's height in the Godot world.</summary>
+    public double FloorHeight => _floor.Position.Y;
+
+    /// <summary>
+    /// Redraws every part of the draft at its stored pose. A part not connected to the root is drawn see-through (it is parked, and a launch leaves it out).
+    /// The floor moves under the lowest part.
+    /// </summary>
+    public void Rebuild(EditorAssemblyDraft draft)
+    {
+        foreach (var holder in _holders)
+        {
+            _placed.RemoveChild(holder);
+            holder.QueueFree();
+        }
+        _holders.Clear();
+        var entries = draft.Entries;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var entry = entries[i];
+            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId));
+            holder.Transform = Frames.PartTransform(entry.AssemblyPose);
+            if (!draft.IsConnectedToRoot(entry.EntryId))
+                SetTransparency(holder, ParkedTransparency);
+            _placed.AddChild(holder);
+            _holders.Add(holder);
+        }
+        _placedLowest = LowestPoint();
+        PlaceFloor(_placedLowest);
+    }
+
+    /// <summary>Whether something is stack-mounted under the entry (the shroud rule).</summary>
+    private static bool BottomOccupied(IReadOnlyList<EditorAssemblyDraftEntry> entries, string entryId)
+    {
+        foreach (var e in entries)
+        {
+            if (e.ParentEntryId == entryId && e.ParentNodeKey == "node_stack_bottom")
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Every visible mesh of every placed part (what a ray can hit), in the draft's order.</summary>
+    public IEnumerable<MeshInstance3D> PlacedMeshes()
+    {
+        foreach (var holder in _holders)
+        {
+            foreach (var mesh in EditorPartModels.Meshes(holder))
+                yield return mesh;
+        }
+    }
+
+    /// <summary>The visible meshes of the placed part at an index.</summary>
+    public IEnumerable<MeshInstance3D> MeshesOf(int index) =>
+        HolderAt(index) is { } holder ? EditorPartModels.Meshes(holder) : Array.Empty<MeshInstance3D>();
+
+    /// <summary>The index of the placed part whose model contains <paramref name="node"/>, or -1.</summary>
+    public int PartIndexOf(Node? node)
+    {
+        while (node is not null && !ReferenceEquals(node, _placed))
+        {
+            if (node.GetParent() is { } parent && ReferenceEquals(parent, _placed))
+                return node is Node3D holder ? _holders.IndexOf(holder) : -1;
+            node = node.GetParent();
+        }
+        return -1;
+    }
+
+    /// <summary>Hides or shows the placed part at an index (the harness hides an occluder).</summary>
+    public void Hide(int index, bool hidden)
+    {
+        if (HolderAt(index) is { } holder)
+            holder.Visible = !hidden;
+    }
+
+    /// <summary>Shows the ghost: one holder per entry of <paramref name="parts"/>, posed in the assembly frame (the first is the part in hand).</summary>
+    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts)
+    {
+        while (_ghosts.Count > parts.Count)
+        {
+            var last = _ghosts[^1];
+            _ghosts.RemoveAt(_ghosts.Count - 1);
+            _ghostRoot.RemoveChild(last);
+            last.QueueFree();
+        }
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (i < _ghosts.Count && (string)_ghosts[i].GetMeta("part") == parts[i].Part)
+            {
+                _ghosts[i].Transform = Frames.PartTransform(parts[i].Pose);
+                continue;
+            }
+            var holder = _models.Instance(parts[i].Part, bottomOccupied: false);
+            SetTransparency(holder, GhostTransparency);
+            holder.Transform = Frames.PartTransform(parts[i].Pose);
+            if (i < _ghosts.Count)
+            {
+                _ghostRoot.RemoveChild(_ghosts[i]);
+                _ghosts[i].QueueFree();
+                _ghosts[i] = holder;
+            }
+            else
+            {
+                _ghosts.Add(holder);
+            }
+            _ghostRoot.AddChild(holder);
+        }
+        FloorUnderGhost();
+    }
+
+    /// <summary>Removes the ghost.</summary>
+    public void ClearGhost() => SetGhost(Array.Empty<(string, Pose)>());
+
+    /// <summary>The floor goes under the lowest of the placed parts and the ghost, so a part in hand is never below it.</summary>
+    private void FloorUnderGhost()
+    {
+        var lowest = _placedLowest;
+        foreach (var ghost in _ghosts)
+        {
+            foreach (var mesh in EditorPartModels.Meshes(ghost))
+            {
+                var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
+                lowest = Math.Min(lowest, box.Position.Y);
+            }
+        }
+        PlaceFloor(lowest);
+    }
+
+    /// <summary>The in-hand part's own holder (the first ghost), or null.</summary>
+    public Node3D? InHandHolder => _ghosts.Count > 0 ? _ghosts[0] : null;
+
+    /// <summary>Shows the attach marker at an assembly-frame point (the node the part will mate at), or hides it.</summary>
+    public void SetMarker(Vec3? point)
+    {
+        _marker.Visible = point is not null;
+        if (point is { } p)
+            _marker.Position = Frames.ToGodot(p);
+    }
+
+    /// <summary>The marker's world position when it is shown, or null.</summary>
+    public Vector3? MarkerPosition => _marker.Visible ? _marker.Position : null;
+
+    /// <summary>The lowest point of the placed parts' boxes in the Godot world (0 with none).</summary>
+    private double LowestPoint()
+    {
+        var lowest = double.PositiveInfinity;
+        foreach (var mesh in PlacedMeshes())
+        {
+            var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
+            lowest = Math.Min(lowest, box.Position.Y);
+        }
+        return double.IsPositiveInfinity(lowest) ? Frames.Origin.Y - OriginHeightMetres : lowest;
+    }
+
+    private void PlaceFloor(double lowest) => _floor.Position = new Vector3(0, lowest - FloorClearance, 0);
+
+    private static void SetTransparency(Node node, float transparency)
+    {
+        if (node is GeometryInstance3D geometry)
+            geometry.Transparency = transparency;
+        foreach (var child in node.GetChildren())
+            SetTransparency(child, transparency);
+    }
+}

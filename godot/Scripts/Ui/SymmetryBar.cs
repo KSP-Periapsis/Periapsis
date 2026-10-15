@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Sim.Craft;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The vessel editor's symmetry bar (plan 274), in the kit's style: the method (Mirror: an even split about the parent's axis; Radial: the same-side twin), the count
+/// and the hull snap, with the keys that do the same (X, R, C). It shows and sets the draft's own tool state (<see cref="EditorAssemblyDraft.ToolMethod"/>,
+/// <see cref="EditorAssemblyDraft.RadialCount"/>, <see cref="EditorAssemblyDraft.SurfaceSnap"/>), which the shared copy rule reads.
+/// </summary>
+public sealed partial class SymmetryBar : Control
+{
+    private readonly Func<EditorAssemblyDraft> _draft;
+    private HBoxContainer? _method;
+    private HBoxContainer? _count;
+    private Button? _snap;
+    private Label? _state;
+
+    public SymmetryBar(Func<EditorAssemblyDraft> draft) => _draft = draft;
+
+    /// <summary>The state line (the harness reads it).</summary>
+    public string StateText => _state?.Text ?? "";
+
+    public override void _Ready()
+    {
+        Theme = UiKit.BuildTheme();
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        row.AddChild(UiKit.Text("Symmetry", UiTheme.FontBody, UiTheme.TextDim));
+        _method = UiKit.Segmented(new[] { "Mirror", "Radial" }, 0, i =>
+        {
+            _draft().ToolMethod = i == 0 ? EditorSymmetryMethod.Mirror : EditorSymmetryMethod.Radial;
+            Refresh();
+        });
+        _method.Name = "Method";
+        row.AddChild(_method);
+        _count = UiKit.Segmented(CountLabels(), 0, i =>
+        {
+            _draft().RadialCount = EditorSymmetry.CopyCounts[i];
+            Refresh();
+        });
+        _count.Name = "Count";
+        row.AddChild(_count);
+        _snap = new Button { Text = "Snap", ToggleMode = false, FocusMode = Control.FocusModeEnum.None, Name = "Snap" };
+        _snap.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+        _snap.Pressed += () =>
+        {
+            _draft().ToggleSurfaceSnap();
+            Refresh();
+        };
+        row.AddChild(_snap);
+        _state = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        row.AddChild(_state);
+
+        var panel = UiKit.Panel(row);
+        panel.Name = "SymmetryPanel";
+        panel.MouseFilter = MouseFilterEnum.Stop;
+        panel.SetAnchorsPreset(LayoutPreset.CenterBottom);
+        panel.GrowHorizontal = GrowDirection.Both;
+        panel.GrowVertical = GrowDirection.Begin;
+        panel.OffsetBottom = -UiTheme.Px(UiTheme.EditorSymmetryBottom);
+        AddChild(panel);
+        Refresh();
+    }
+
+    private static IReadOnlyList<string> CountLabels()
+    {
+        var labels = new List<string>();
+        foreach (var count in EditorSymmetry.CopyCounts)
+            labels.Add("x" + count);
+        return labels;
+    }
+
+    public override void _Process(double delta) => Refresh();
+
+    /// <summary>Brings the buttons and the state line to the draft's tool state.</summary>
+    public void Refresh()
+    {
+        if (_method is null || _count is null || _snap is null || _state is null)
+            return;
+        var draft = _draft();
+        UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Radial ? 1 : 0);
+        UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, draft.RadialCount)));
+        UiKit.SetButtonLook(_snap, draft.SurfaceSnap ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        var about = draft.ToolMethod == EditorSymmetryMethod.Radial ? "same-side twin" : "even split about the target";
+        _state.Text = draft.RadialCount <= 1
+            ? "x1" + (draft.SurfaceSnap ? ", snap 8" : "")
+            : $"{draft.ToolMethod} x{draft.RadialCount} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";
+    }
+
+    /// <summary>The method button row (the harness presses its buttons).</summary>
+    public HBoxContainer? MethodRow => _method;
+
+    /// <summary>The count button row.</summary>
+    public HBoxContainer? CountRow => _count;
+
+    /// <summary>The snap button.</summary>
+    public Button? SnapButton => _snap;
+}

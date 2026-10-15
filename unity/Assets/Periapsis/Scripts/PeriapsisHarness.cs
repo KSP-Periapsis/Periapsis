@@ -11376,6 +11376,133 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        // ── Plan 274 block 0: scripted placement build ───────────────────────────────
+
+        /// <summary>
+        /// Plan 274: builds a fixed test craft through the placement controller's own pipeline (catalogue pick, hover
+        /// candidate, ghost pose, commit with symmetry) with a scripted cursor, then saves it to <paramref name="outPath"/>.
+        /// Parts: mk1pod_v2 (root), fuelTank and liquidEngine stacked below it; radialDecoupler x3 radial copies on the tank
+        /// with a fuelTankSmall surface-mounted on each; basicFin as a mirror pair near the tank bottom; one solarPanels4
+        /// surface-mounted on the pod. Needs the VAB editor scene running (<see cref="OpenEditor"/>) and an empty draft.
+        /// Returns a log: one line per step plus the saved path.
+        /// </summary>
+        public static string EditorScriptedBuild(string outPath, int aimSteps = 0)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            var placement = Object.FindObjectOfType<PlacementController>();
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            var preview = controller != null ? controller.GetComponent<EditorPreviewRenderer>() : null;
+            var cam = Camera.main;
+            if (controller == null || placement == null || catalogueUI == null || catalogueUI.Catalogue == null || preview == null || cam == null)
+                return "editor not ready";
+            var cat = catalogueUI.Catalogue;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            var log = new StringBuilder();
+            // A fresh draft: the editor may have restored an earlier one, and the build must start from nothing.
+            placement.DiscardInHand();
+            controller.ReplaceDraft(new Periapsis.Sim.Craft.EditorAssemblyDraft(controller.Draft.Facility));
+            var draft = controller.Draft;
+
+            Vector3 NodeLocal(string part, string key)
+            {
+                foreach (var a in cat.ByName[part].GetAttachmentNodes())
+                    if (a.Key == key) return new Vector3((float)a.PosX, (float)a.PosY, (float)a.PosZ);
+                throw new System.InvalidOperationException(part + " has no " + key);
+            }
+            Transform Inst(string entryId)
+            {
+                for (var i = 0; i < draft.Entries.Count; i++)
+                    if (draft.Entries[i].EntryId == entryId && i < preview.Instances.Count && preview.Instances[i] != null)
+                        return preview.Instances[i].transform;
+                return null;
+            }
+            string Last() => draft.Entries[draft.Entries.Count - 1].EntryId;
+            void Frame()
+            {
+                var orbit = Object.FindObjectOfType<EditorOrbitCamera>();
+                var any = false; var c = Vector3.zero; var n = 0;
+                foreach (var go in preview.Instances) if (go != null) { c += go.transform.position; n++; any = true; }
+                if (any && orbit != null) { orbit.CentreOnWorldPoint(c / n); orbit.distanceMetres = 12f; orbit.yaw = -30f; orbit.pitch = 10f; }
+            }
+            string Step(string label, string result)
+            {
+                log.Append(label).Append(": ").Append(result).Append(" | entries=").Append(draft.Entries.Count).Append('\n');
+                return result;
+            }
+            string Hover(Vector3 world, Vector3 fromDir)
+            {
+                // The camera is put where the shot needs it (the orbit camera moves it back on the next frame), so the
+                // result does not depend on where the player's camera happens to be.
+                cam.transform.position = world + fromDir.normalized * 7f;
+                cam.transform.LookAt(world);
+                Physics.SyncTransforms(); // colliders of parts committed in this same call
+                var sp = cam.WorldToScreenPoint(world);
+                placement.HarnessSetCursor(new Vector2(sp.x, sp.y));
+                return placement.HarnessHover();
+            }
+            Vector3 Front = new Vector3(0f, 0.15f, -1f);
+            Vector3 Az(float degrees) => new Vector3(Mathf.Cos(degrees * Mathf.Deg2Rad), 0.15f, Mathf.Sin(degrees * Mathf.Deg2Rad));
+            void Sym(Periapsis.Sim.Craft.EditorSymmetryMethod method, int count) { draft.ToolMethod = method; draft.RadialCount = count; }
+
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 1);
+            Step("root", placement.HarnessBeginPlace("mk1pod_v2"));
+            Frame();
+
+            // Stack parts: aim the cursor so the in-hand node sits on the parent's node.
+            foreach (var (part, parentId, parentNode, childNode) in new[]
+            {
+                ("fuelTank", draft.Entries[0].EntryId, "node_stack_bottom", "node_stack_top"),
+            })
+            {
+                Step("begin " + part, placement.HarnessBeginPlace(part));
+                var t = Inst(parentId);
+                Step("hover " + part, Hover(t.TransformPoint(NodeLocal(draft.Entries[0].PartName, parentNode)) - NodeLocal(part, childNode), Front));
+                Step("commit " + part, placement.HarnessCommit());
+            }
+            Frame();
+            var tankId = Last();
+            Step("begin liquidEngine", placement.HarnessBeginPlace("liquidEngine"));
+            Step("hover liquidEngine", Hover(Inst(tankId).TransformPoint(NodeLocal("fuelTank", "node_stack_bottom")) - NodeLocal("liquidEngine", "node_stack_top"), Front));
+            Step("commit liquidEngine", placement.HarnessCommit());
+            Frame();
+
+            // Three radial decouplers on the tank's hull (Mirror method, count 3 = even split about the tank axis).
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 3);
+            var tankT = Inst(tankId);
+            Step("begin radialDecoupler", placement.HarnessBeginPlace("radialDecoupler"));
+            Step("hover radialDecoupler", Hover(tankT.position + new Vector3(0f, 0.3f, 0f), Az(-45f)));
+            Step("commit radialDecoupler", placement.HarnessCommit());
+            Frame();
+            var decouplerId = Last();
+            // Boosters: one fuelTankSmall on the decoupler, copied to its two siblings.
+            Step("begin booster", placement.HarnessBeginPlace("fuelTankSmall"));
+            Step("hover booster", Hover(Inst(decouplerId).position, Az(-45f)));
+            Step("commit booster", placement.HarnessCommit());
+            Frame();
+
+            // A mirror pair (Radial method, count 2) of fins near the tank's bottom.
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Radial, 2);
+            Step("begin fin", placement.HarnessBeginPlace("basicFin"));
+            Step("hover fin", Hover(tankT.position + new Vector3(0f, -0.6f, 0f), Az(135f)));
+            Step("commit fin", placement.HarnessCommit());
+            Frame();
+
+            // One surface part, no symmetry, on the pod.
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 1);
+            Step("begin panel", placement.HarnessBeginPlace("solarPanels4"));
+            Step("hover panel", Hover(Inst(draft.Entries[0].EntryId).position + new Vector3(0f, 0.1f, 0f), Az(225f)));
+            Step("commit panel", placement.HarnessCommit());
+            placement.HarnessSetCursor(null);
+
+            foreach (var e in draft.Entries)
+                log.Append(string.Format(ic, "  {0} {1} parent={2} pn={3} cn={4} grp={5} pos=({6:F4},{7:F4},{8:F4}) rot=({9:F4},{10:F4},{11:F4},{12:F4})\n",
+                    e.EntryId, e.PartName, e.ParentEntryId, e.ParentNodeKey, e.ChildNodeKey, e.SymmetryGroupId,
+                    e.AssemblyPose.Position.X, e.AssemblyPose.Position.Y, e.AssemblyPose.Position.Z,
+                    e.AssemblyPose.Rotation.X, e.AssemblyPose.Rotation.Y, e.AssemblyPose.Rotation.Z, e.AssemblyPose.Rotation.W));
+            log.Append("saved ").Append(EditorSaveCraft(outPath, "Plan274 Baseline")).Append('\n');
+            return log.ToString();
+        }
+
         /// <summary>Plan 075: close all editor part windows.</summary>
         public static string EditorClosePartWindows()
         {

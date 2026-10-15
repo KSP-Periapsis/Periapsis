@@ -16,7 +16,7 @@ namespace Periapsis.GodotHead;
 /// (<c>-install</c>, <c>-craft</c>, <c>-harness</c>, <c>-site</c>, <c>-shot</c>, <c>-run</c>) skips the menu and boots straight into flight as before, so the
 /// harness scenarios keep working. <c>-harness boot</c> runs <see cref="BootCheck"/> over the flow itself. Plan 273: a new game enters the space-centre hub
 /// (<see cref="BootRequest.SpaceCentre"/>), the flow opens the shared settings file (<see cref="SettingsService"/>) and applies its window options and UI scale,
-/// <c>-harness hub</c> and <c>-harness settings</c> run <see cref="HubCheck"/> and <see cref="SettingsCheck"/> over the flow, and the hub's settings window can send the
+/// <c>-harness hub</c>, <c>-harness editor</c> (plan 274) and <c>-harness settings</c> run <see cref="HubCheck"/> and <see cref="SettingsCheck"/> over the flow, and the hub's settings window can send the
 /// player back to the install folder picker.
 /// </summary>
 /// <remarks>
@@ -159,12 +159,15 @@ public partial class BootFlow : Node
     public static bool IsFlowScenario(string? harness) =>
         string.Equals(harness, BootCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, HubCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, EditorCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase);
 
     private Node? CreateCheck(string harness)
     {
         if (string.Equals(harness, HubCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return HubCheck.Create(this, _args);
+        if (string.Equals(harness, EditorCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return EditorCheck.Create(this, _args);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
         return BootCheck.Create(this, _args);

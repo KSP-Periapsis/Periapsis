@@ -1,0 +1,558 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The part in hand (plan 274), the Godot counterpart of the Unity <c>PlacementController</c>. This class owns only the interaction and the drawing: the cursor ray,
+/// the mesh hits, the ghost nodes and the keys. Every rule is the shared one in <c>sim/Craft</c> and works in the assembly frame
+/// (<see cref="EditorPlacement"/>, <see cref="EditorSurfaceAttach"/>, <see cref="EditorSymmetryCopies"/>): which node mates, legality and its reason, the ghost's pose,
+/// the surface hit's refinement, the symmetry copies, the commit with its branch and copies.
+/// <para>Keys: left click places, a still right click or Escape cancels (a part picked off the craft goes back where it was), a drop on the catalogue deletes it, W/S, A/D, Q/E
+/// turn it a quarter (Shift: half) about the world's X, Z and Y (about the surface normal and in the surface frame once it lies on a hull), and a left click on a placed part
+/// picks it, with everything attached beneath it, off the craft (Shift: a copy, the original stays). The hangar tool is always Place here; the offset and rotate gizmo is
+/// plan 276.</para>
+/// </summary>
+public sealed partial class EditorPlacementController : Node
+{
+    /// <summary>A still right button press and release shorter than this many pixels of movement is a click (cancels the part in hand), longer is the camera's drag.</summary>
+    public const float RightClickSlopPixels = 5f;
+
+    /// <summary>The longest gap between two clicks on one part that is a double click (the camera centres on the part), in seconds.</summary>
+    public const double DoubleClickSeconds = 0.3;
+
+    private readonly EditorScene _scene;
+    private readonly EditorPartModels _models;
+    private readonly Func<EditorAssemblyDraft> _draft;
+    private readonly Func<KeyBindings> _bindings;
+    private readonly MeshRayCast _rays = new();
+
+    private PartDefinition? _hand;
+    private IReadOnlyList<EditorAssemblyDraftEntry>? _subtree;
+    private EditorAssemblyDraftEntry[]? _restoreOnCancel;
+    private bool _wasRoot;
+    private Quat _turnWorld = Quat.Identity;
+    private Quat _baseRotation = Quat.Identity;
+    private double _surfaceRoll;
+    private Quat _surfaceTilt = Quat.Identity;
+
+    private Vector2 _cursor;
+    private bool _rightArmed;
+    private bool _rightDragged;
+    private Vector2 _rightPress;
+    private ulong _lastClickMs;
+    private string? _lastClickEntry;
+
+    private EditorCandidate? _candidate;
+    private EditorSurfaceHit _surfaceHit;
+    private Pose _ghostPose = Pose.Identity;
+    private IReadOnlyList<EditorSymmetryCopy> _copies = Array.Empty<EditorSymmetryCopy>();
+    private string _hoverText = "";
+
+    public EditorPlacementController(EditorScene scene, EditorPartModels models, Func<EditorAssemblyDraft> draft, Func<KeyBindings> bindings)
+    {
+        _scene = scene;
+        _models = models;
+        _draft = draft;
+        _bindings = bindings;
+    }
+
+    /// <summary>Raised after the draft changed (a part placed, picked off, restored or deleted).</summary>
+    public event Action? DraftChanged;
+
+    /// <summary>True while a part is in hand.</summary>
+    public bool Placing => _hand is not null;
+
+    /// <summary>The part in hand, or null.</summary>
+    public PartDefinition? Hand => _hand;
+
+    /// <summary>The candidate the ghost is snapped to, or null (free, or nothing in hand).</summary>
+    public EditorCandidate? Candidate => _candidate;
+
+    /// <summary>The ghost's pose in the assembly frame.</summary>
+    public Pose GhostPose => _ghostPose;
+
+    /// <summary>The symmetry copies of the part in hand now (the shared rule's, in the assembly frame).</summary>
+    public IReadOnlyList<EditorSymmetryCopy> Copies => _copies;
+
+    /// <summary>One line on what the hover decided (the status line shows it).</summary>
+    public string HoverText => _hoverText;
+
+    /// <summary>The cursor (viewport pixels) the controller last saw; the harness's pushed motion events set it too.</summary>
+    public Vector2 Cursor
+    {
+        get => _cursor;
+        set => _cursor = value;
+    }
+
+    /// <summary>Set by the editor while a window or a text field has the keyboard.</summary>
+    public bool KeysEnabled { get; set; } = true;
+
+    // ---- picking from the catalogue -------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A catalogue row was picked. The first part goes straight on as the root (nothing yet to attach to); any later part is in hand until it is placed or
+    /// cancelled. A part already in hand is discarded first.
+    /// </summary>
+    public void Pick(PartDefinition part)
+    {
+        var draft = _draft();
+        draft.HangarTool = EditorHangarTool.Place;
+        if (Placing)
+            Discard();
+        if (draft.RootEntryId is null)
+        {
+            draft.PlaceRoot(part.Name);
+            Changed();
+            return;
+        }
+        BeginHand(part, null, null, Quat.Identity, wasRoot: false);
+    }
+
+    private void BeginHand(PartDefinition part, IReadOnlyList<EditorAssemblyDraftEntry>? subtree, EditorAssemblyDraftEntry[]? restore, Quat baseRotation, bool wasRoot)
+    {
+        _hand = part;
+        _subtree = subtree;
+        _restoreOnCancel = restore;
+        _wasRoot = wasRoot;
+        _turnWorld = Quat.Identity;
+        _baseRotation = baseRotation;
+        _surfaceRoll = 0;
+        _surfaceTilt = Quat.Identity;
+        _candidate = null;
+        _copies = Array.Empty<EditorSymmetryCopy>();
+        Hover();
+    }
+
+    // ---- cancel, discard ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>Escape or a still right click: a part picked off the craft goes back where it was, anything else in hand is dropped.</summary>
+    public void Cancel()
+    {
+        if (!Placing)
+            return;
+        var restore = _restoreOnCancel;
+        var asRoot = _wasRoot;
+        Clear();
+        if (restore is { Length: > 0 })
+        {
+            _draft().RestoreEntries(restore, asRoot);
+            Changed();
+        }
+    }
+
+    /// <summary>Drops the part in hand without restoring a pick-up (a drop on the catalogue deletes it).</summary>
+    public void Discard()
+    {
+        if (!Placing)
+            return;
+        Clear();
+    }
+
+    private void Clear()
+    {
+        _hand = null;
+        _subtree = null;
+        _restoreOnCancel = null;
+        _wasRoot = false;
+        _candidate = null;
+        _copies = Array.Empty<EditorSymmetryCopy>();
+        _turnWorld = Quat.Identity;
+        _baseRotation = Quat.Identity;
+        _surfaceRoll = 0;
+        _surfaceTilt = Quat.Identity;
+        _hoverText = "";
+        _scene.ClearGhost();
+        _scene.SetMarker(null);
+    }
+
+    private void Changed()
+    {
+        _scene.Rebuild(_draft());
+        DraftChanged?.Invoke();
+    }
+
+    // ---- the hover ---------------------------------------------------------------------------------------------------------------
+
+    public override void _Process(double delta)
+    {
+        if (Placing)
+            Hover();
+    }
+
+    /// <summary>The cursor ray in the assembly frame: origin and unit direction.</summary>
+    public (Vec3 Origin, Vec3 Direction) CursorRay()
+    {
+        var camera = _scene.Camera;
+        var frames = _scene.Frames;
+        return (frames.ToAssembly(camera.ProjectRayOrigin(_cursor)), frames.DirectionToAssembly(camera.ProjectRayNormal(_cursor)).Normalized);
+    }
+
+    /// <summary>The rotation the part has while free (and as the stack snap starts from), in the assembly frame.</summary>
+    public Quat FreeRotation
+    {
+        get
+        {
+            var root = _scene.Frames.Root;
+            return (root.Inverse * _turnWorld * root * _baseRotation).Normalized;
+        }
+    }
+
+    /// <summary>
+    /// One hover step: the ghost follows the cursor on the editor plane, snaps to the nearest legal stack node (the shared rule), or lies on the hull under the cursor
+    /// (a surface mount), and the symmetry copies are worked out from where it is. Runs every frame while a part is in hand; the harness calls it after moving the cursor.
+    /// </summary>
+    public void Hover()
+    {
+        if (_hand is not { } hand)
+            return;
+        var draft = _draft();
+        var frames = _scene.Frames;
+        var rotation = FreeRotation;
+        var free = FreeHoverPosition(draft);
+        _candidate = null;
+        _hoverText = "Free: not attached";
+        _ghostPose = new Pose(free, rotation);
+
+        if (!_wasRoot)
+        {
+            var found = EditorPlacement.FindStackCandidate(draft, _models.Definition, PoseOf, hand, free, rotation);
+            if (found is { } stack)
+            {
+                _candidate = new EditorCandidate(stack.ParentEntryId, stack.ParentNode, stack.ChildNode, Surface: false);
+                _hoverText = $"Attach {stack.ChildNode.Key} to {PartNameOf(draft, stack.ParentEntryId)} {stack.ParentNode.Key}";
+            }
+            else
+            {
+                EvaluateSurface(draft, hand);
+            }
+        }
+
+        if (_candidate is { } c)
+        {
+            if (!draft.TryGetEntry(c.ParentEntryId, out var parent))
+            {
+                _candidate = null;
+            }
+            else if (c.Surface)
+            {
+                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, GhostMeshCentre(), _surfaceRoll, _surfaceTilt);
+            }
+            else
+            {
+                _ghostPose = EditorPlacement.StackGhostPose(parent.AssemblyPose, c.ParentNode, c.ChildNode, rotation);
+            }
+        }
+
+        _copies = _candidate is { } cand
+            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf)
+            : Array.Empty<EditorSymmetryCopy>();
+        ShowGhost();
+    }
+
+    private Pose? PoseOf(string entryId) => _draft().TryGetEntry(entryId, out var e) ? e.AssemblyPose : null;
+
+    private static string PartNameOf(EditorAssemblyDraft draft, string entryId) => draft.TryGetEntry(entryId, out var e) ? e.PartName : entryId;
+
+    /// <summary>The cursor ray's meeting with the plane through the placed parts' centre that holds the build axis and the hangar's vertical.</summary>
+    private Vec3 FreeHoverPosition(EditorAssemblyDraft draft)
+    {
+        var anchor = Vec3.Zero;
+        var count = 0;
+        foreach (var e in draft.Entries)
+        {
+            anchor += e.AssemblyPose.Position;
+            count++;
+        }
+        if (count == 0)
+            return Vec3.Zero;
+        anchor /= count;
+        var (origin, direction) = CursorRay();
+        var normal = _scene.Frames.PlaneNormal;
+        var denominator = Vec3.Dot(normal, direction);
+        if (System.Math.Abs(denominator) < 1e-12)
+            return anchor;
+        var t = Vec3.Dot(normal, anchor - origin) / denominator;
+        return t < 0 ? anchor : origin + direction * t;
+    }
+
+    /// <summary>The nearest drawn hit of the cursor ray on a placed part, in the assembly frame, or null.</summary>
+    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor()
+    {
+        var camera = _scene.Camera;
+        var frames = _scene.Frames;
+        var origin = camera.ProjectRayOrigin(_cursor);
+        var direction = camera.ProjectRayNormal(_cursor);
+        if (!_rays.TryCast(_scene.PlacedMeshes(), origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
+            return null;
+        var index = _scene.PartIndexOf(mesh);
+        return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
+    }
+
+    private void EvaluateSurface(EditorAssemblyDraft draft, PartDefinition hand)
+    {
+        if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _))
+            return;
+        if (SurfaceHitUnderCursor() is not { } hit)
+            return;
+        var entries = draft.Entries;
+        if (hit.Index >= entries.Count)
+            return;
+        var parentEntry = entries[hit.Index];
+        if (_models.Definition(parentEntry.PartName) is not { } parentPart)
+            return;
+        if (!EditorSurfaceAttach.EvaluateMount(hand, parentPart, out var childNode, out var parentNode, out var reason))
+        {
+            _hoverText = reason;
+            return;
+        }
+
+        var frames = _scene.Frames;
+        var camera = _scene.Camera;
+        var rayOrigin = frames.ToAssembly(camera.ProjectRayOrigin(_cursor));
+        var rayDirection = frames.DirectionToAssembly(camera.ProjectRayNormal(_cursor)).Normalized;
+        var parentMeshes = _scene.MeshesOf(hit.Index);
+        // The drawn mesh of the parent answers the rule's probes (the same ray, and again inward along a snapped normal).
+        bool Probe(Vec3 origin, Vec3 direction, out Vec3 point, out Vec3 normal)
+        {
+            if (_rays.TryCast(parentMeshes, frames.ToGodot(origin), frames.DirectionToGodot(direction), out var p, out var m, out var n) && m is not null)
+            {
+                point = frames.ToAssembly(p);
+                normal = frames.DirectionToAssembly(n).Normalized;
+                return true;
+            }
+            point = default;
+            normal = default;
+            return false;
+        }
+
+        _surfaceHit = EditorSurfaceAttach.Resolve(parentEntry.AssemblyPose, hit.Point, hit.Normal, rayOrigin, rayDirection, draft.SurfaceSnap && !Input.IsKeyPressed(Key.Alt), Probe);
+        _candidate = new EditorCandidate(parentEntry.EntryId, parentNode, childNode, Surface: true);
+        _hoverText = $"Mount on {parentEntry.PartName} surface";
+    }
+
+    /// <summary>The centre of the part in hand's visible meshes in its own numbers (it tells the surface rule which way the part faces).</summary>
+    private Vec3? GhostMeshCentre() => _scene.InHandHolder is { } holder ? EditorPartModels.MeshCentreLocal(holder) : null;
+
+    /// <summary>Draws the ghost: the part in hand, its picked-up branch, and each symmetry copy of both.</summary>
+    private void ShowGhost()
+    {
+        if (_hand is not { } hand)
+            return;
+        var parts = new List<(string, Pose)> { (hand.Name, _ghostPose) };
+        AppendBranch(parts, _ghostPose);
+        foreach (var copy in _copies)
+        {
+            parts.Add((hand.Name, copy.Pose));
+            AppendBranch(parts, copy.Pose);
+        }
+        _scene.SetGhost(parts);
+        _scene.SetMarker(_candidate is { } c && !c.Surface && _draft().TryGetEntry(c.ParentEntryId, out var parent)
+            ? parent.AssemblyPose.TransformPoint(EditorPlacement.Position(c.ParentNode))
+            : _candidate is { Surface: true } ? _surfaceHit.Point : null);
+    }
+
+    /// <summary>The picked-up branch's descendants keep their pose relative to the held part, under the root pose <paramref name="root"/>.</summary>
+    private void AppendBranch(List<(string, Pose)> parts, Pose root)
+    {
+        if (_subtree is not { Count: > 1 } subtree)
+            return;
+        var back = subtree[0].AssemblyPose.Inverse;
+        for (var i = 1; i < subtree.Count; i++)
+            parts.Add((subtree[i].PartName, root.Compose(back.Compose(subtree[i].AssemblyPose))));
+    }
+
+    // ---- the commit -----------------------------------------------------------------------------------------------------------
+
+    /// <summary>The click that places the part in hand: the shared commit onto the draft (with the picked-up branch and the symmetry copies).</summary>
+    public EditorCommitResult? Commit()
+    {
+        if (_hand is not { } hand)
+            return null;
+        Hover();
+        var draft = _draft();
+        var result = EditorPlacement.Commit(
+            draft, _models.Definition, new EditorInHand(hand, _subtree, _wasRoot), _wasRoot ? null : _candidate, _ghostPose,
+            drawnParentPose: null, _scene.Frames.Up, PoseOf);
+        foreach (var warning in result.Warnings)
+            GD.PushWarning("[Periapsis.Godot] editor placement: " + warning);
+        Clear();
+        Changed();
+        return result;
+    }
+
+    // ---- picking a placed part off the craft ---------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Picks the placed part under the cursor, with everything attached beneath it, into the hand: the other members of its symmetry set are deleted
+    /// (one copy is kept), and a cancel puts the branch back. With <paramref name="duplicate"/> the branch is copied and the original stays.
+    /// </summary>
+    public bool PickOff(bool duplicate)
+    {
+        if (Placing || SurfaceHitUnderCursor() is not { } hit)
+            return false;
+        var draft = _draft();
+        if (hit.Index >= draft.Entries.Count)
+            return false;
+        var entry = draft.Entries[hit.Index];
+        if (_models.Definition(entry.PartName) is not { } part)
+            return false;
+        var subtree = draft.GetSubtree(entry.EntryId);
+        if (subtree.Count == 0)
+            return false;
+        var copy = new EditorAssemblyDraftEntry[subtree.Count];
+        for (var i = 0; i < copy.Length; i++)
+            copy[i] = subtree[i];
+        if (duplicate)
+        {
+            BeginHand(part, copy, null, entry.AssemblyPose.Rotation, wasRoot: false);
+            return true;
+        }
+        var pickingRoot = string.Equals(entry.EntryId, draft.RootEntryId, StringComparison.Ordinal);
+        var taken = draft.DetachBranchBreakingSymmetry(entry.EntryId);
+        var restore = new EditorAssemblyDraftEntry[taken.Count];
+        for (var i = 0; i < restore.Length; i++)
+            restore[i] = taken[i];
+        _scene.Rebuild(draft);
+        BeginHand(part, copy, restore, entry.AssemblyPose.Rotation, pickingRoot);
+        DraftChanged?.Invoke();
+        return true;
+    }
+
+    // ---- input ---------------------------------------------------------------------------------------------------------------------
+
+    public override void _Input(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseMotion motion:
+                _cursor = motion.Position;
+                if (_rightArmed && (motion.Position - _rightPress).LengthSquared() > RightClickSlopPixels * RightClickSlopPixels)
+                    _rightDragged = true;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } press:
+                _rightArmed = true;
+                _rightDragged = false;
+                _rightPress = press.Position;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false }:
+                var click = _rightArmed && !_rightDragged;
+                _rightArmed = false;
+                _rightDragged = false;
+                if (click && Placing)
+                    Cancel();
+                break;
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press && !_rightArmed)
+        {
+            _cursor = press.Position;
+            if (Placing)
+                Commit();
+            else
+                IdleClick(press.ShiftPressed);
+            return;
+        }
+        if (@event is not InputEventKey { Pressed: true, Echo: false } key || !KeysEnabled)
+            return;
+        if (key.Keycode == Key.Escape && Placing)
+        {
+            Cancel();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (!Placing)
+            return;
+        var bindings = _bindings();
+        foreach (var (action, step) in RotationActions)
+        {
+            if (bindings.Resolve(action) == key.Keycode)
+            {
+                Rotate(step, key.ShiftPressed);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+        }
+    }
+
+    private static readonly (string Action, EditorRotationStep Step)[] RotationActions =
+    {
+        ("editor.rotate_x_positive", EditorRotationStep.XPositive),
+        ("editor.rotate_x_negative", EditorRotationStep.XNegative),
+        ("editor.rotate_z_positive", EditorRotationStep.ZPositive),
+        ("editor.rotate_z_negative", EditorRotationStep.ZNegative),
+        ("editor.rotate_y_positive", EditorRotationStep.YPositive),
+        ("editor.rotate_y_negative", EditorRotationStep.YNegative),
+    };
+
+    /// <summary>
+    /// A rotation step of the part in hand. Free, it turns about the world's axes (the shared <see cref="EditorPlacement.Rotate"/>); lying on a hull, W/S and A/D tilt
+    /// it in the surface frame and Q/E roll it about the normal, which the surface pose keeps (it is rebuilt from the normal every frame).
+    /// </summary>
+    public void Rotate(EditorRotationStep step, bool flip)
+    {
+        if (!Placing)
+            return;
+        if (_candidate is { Surface: true })
+        {
+            var angle = EditorPlacement.StepDegrees(flip) * (EditorPlacement.StepIsNegative(step) ? -1.0 : 1.0);
+            switch (step)
+            {
+                case EditorRotationStep.XPositive or EditorRotationStep.XNegative:
+                    _surfaceTilt = Quat.FromAxisAngle(Vec3.UnitX, angle * System.Math.PI / 180.0) * _surfaceTilt;
+                    break;
+                case EditorRotationStep.ZPositive or EditorRotationStep.ZNegative:
+                    _surfaceTilt = Quat.FromAxisAngle(Vec3.UnitY, angle * System.Math.PI / 180.0) * _surfaceTilt;
+                    break;
+                default:
+                    _surfaceRoll = (_surfaceRoll + angle) % 360.0;
+                    break;
+            }
+        }
+        else
+        {
+            _turnWorld = EditorPlacement.Rotate(_turnWorld, step, flip);
+        }
+        Hover();
+    }
+
+    private void IdleClick(bool shift)
+    {
+        var draft = _draft();
+        if (SurfaceHitUnderCursor() is not { } hit || hit.Index >= draft.Entries.Count)
+            return;
+        var entry = draft.Entries[hit.Index];
+        var now = Time.GetTicksMsec();
+        if (string.Equals(entry.EntryId, _lastClickEntry, StringComparison.Ordinal) && (now - _lastClickMs) / 1000.0 < DoubleClickSeconds)
+        {
+            // A double click centres the camera on the part and picks nothing up.
+            _scene.Camera.CentreOn(_scene.Frames.ToGodot(hit.Point));
+            _lastClickMs = 0;
+            _lastClickEntry = null;
+            return;
+        }
+        _lastClickMs = now;
+        _lastClickEntry = entry.EntryId;
+        PickOff(duplicate: shift);
+    }
+
+    /// <summary>A short line on the part in hand (the status line shows it): its name, the symmetry it will make, what it is snapped to.</summary>
+    public string DescribeHand()
+    {
+        if (_hand is not { } hand)
+            return "";
+        var ci = CultureInfo.InvariantCulture;
+        var copies = _copies.Count > 0 ? string.Format(ci, " + {0} cop{1}", _copies.Count, _copies.Count == 1 ? "y" : "ies") : "";
+        return $"In hand: {hand.Name}{copies}. {_hoverText}";
+    }
+}

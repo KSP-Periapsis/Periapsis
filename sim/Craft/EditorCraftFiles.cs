@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Config;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>
+/// Reading and writing the editor's craft files (plan 274): the file name a ship name becomes, the save into a building's folder, the launch file and the load
+/// into a draft. The writer and loader are <see cref="EditorAssemblyDraftCraftWriter"/> and <see cref="EditorAssemblyDraftCraftLoader"/>; this is the part
+/// around them that every head repeats. Which folder is the head's to say (the active game's <c>Ships/&lt;facility&gt;</c> and <c>Editor</c> folders).
+/// </summary>
+public static class EditorCraftFiles
+{
+    /// <summary>The ship name given to the file a launch writes.</summary>
+    public const string LaunchShipName = "Launch Vehicle";
+
+    /// <summary>The file a launch writes into the game's editor folder.</summary>
+    public const string LaunchFileName = "launch.craft";
+
+    /// <summary>The craft's <c>type</c> value of a building.</summary>
+    public static string TypeOf(EditorFacility facility) => facility == EditorFacility.SPH ? "SPH" : "VAB";
+
+    /// <summary>
+    /// Strips characters that are invalid in file names or could escape the craft folder (path separators, dots), collapses runs to one underscore and trims
+    /// them. <c>untitled</c> when nothing is left.
+    /// </summary>
+    public static string SanitiseFileName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "untitled";
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = new char[name.Length];
+        var length = 0;
+        foreach (var c in name)
+        {
+            if (c == '/' || c == '\\' || c == '.' || Array.IndexOf(invalid, c) >= 0)
+            {
+                if (length > 0 && chars[length - 1] != '_')
+                    chars[length++] = '_';
+            }
+            else
+            {
+                chars[length++] = c;
+            }
+        }
+        var result = new string(chars, 0, length).Trim().Trim('_');
+        return string.IsNullOrEmpty(result) ? "untitled" : result;
+    }
+
+    /// <summary>
+    /// Saves the draft as <c>&lt;directory&gt;/&lt;sanitised name&gt;.craft</c> through the shared writer, creating the folder. Returns the path.
+    /// </summary>
+    public static string Save(EditorAssemblyDraft draft, PartCatalogue catalogue, string shipName, string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, SanitiseFileName(shipName) + ".craft");
+        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, shipName, "", TypeOf(draft.Facility));
+        ConfigWriter.WriteFile(document.ToConfigFile(), path);
+        return path;
+    }
+
+    /// <summary>Writes the draft as the launch file of <paramref name="editorDirectory"/> (a game's editor folder). Returns the path.</summary>
+    public static string WriteLaunch(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory)
+    {
+        Directory.CreateDirectory(editorDirectory);
+        var path = Path.Combine(editorDirectory, LaunchFileName);
+        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, LaunchShipName);
+        ConfigWriter.WriteFile(document.ToConfigFile(), path);
+        return path;
+    }
+
+    /// <summary>
+    /// Loads a craft file into a new draft. On failure <paramref name="error"/> holds the parse diagnostics or the loader's problems, one per line.
+    /// </summary>
+    public static EditorAssemblyDraft? Load(string path, PartCatalogue catalogue, out IReadOnlyList<string> warnings, out string error)
+    {
+        warnings = Array.Empty<string>();
+        error = "";
+        var parsed = ConfigParser.ParseFile(path);
+        if (!parsed.Success || parsed.File is null)
+        {
+            error = "Failed to parse craft file:\n" + string.Join("\n", parsed.Diagnostics.Select(d => d.Message));
+            return null;
+        }
+        switch (EditorAssemblyDraftCraftLoader.Load(CraftDocument.Parse(parsed.File), catalogue))
+        {
+            case EditorAssemblyDraftCraftLoader.LoadResult.Success success:
+                warnings = success.Warnings;
+                return success.Draft;
+            case EditorAssemblyDraftCraftLoader.LoadResult.Failure failure:
+                error = string.Join("\n", failure.Problems);
+                return null;
+            default:
+                error = "Unexpected load result.";
+                return null;
+        }
+    }
+}

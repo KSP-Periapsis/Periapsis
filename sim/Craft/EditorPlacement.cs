@@ -1,0 +1,602 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using System.Text;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>The outcome of asking whether the in-hand part may mate with a parent's node.</summary>
+/// <param name="IsLegal">True when the mate is allowed.</param>
+/// <param name="Reason">Why not (empty when legal): the text a head can show.</param>
+/// <param name="ChildNode">The in-hand part's node that mates (default when none does).</param>
+public readonly record struct EditorMateVerdict(bool IsLegal, string Reason, AttachmentNode ChildNode);
+
+/// <summary>A stack node of a placed part the in-hand part would snap to.</summary>
+public readonly record struct EditorStackCandidate(
+    string ParentEntryId, AttachmentNode ParentNode, AttachmentNode ChildNode, double DistanceMetres);
+
+/// <summary>The rotation steps of the in-hand part (the editor's WASDQE keys).</summary>
+public enum EditorRotationStep
+{
+    XPositive, XNegative, ZPositive, ZNegative, YPositive, YNegative,
+}
+
+/// <summary>What the player holds when the commit happens.</summary>
+/// <param name="Part">The part definition.</param>
+/// <param name="Subtree">The picked-up or duplicated branch (the held part first, then its descendants), or null for a catalogue pick.</param>
+/// <param name="WasRoot">True when the held part is the draft root that was picked off the craft.</param>
+public sealed record EditorInHand(PartDefinition Part, IReadOnlyList<EditorAssemblyDraftEntry>? Subtree = null, bool WasRoot = false);
+
+/// <summary>The hover candidate at the moment of the commit, or none (a free placement).</summary>
+/// <param name="ParentEntryId">The entry attached to.</param>
+/// <param name="ParentNode">The parent's node.</param>
+/// <param name="ChildNode">The held part's node.</param>
+/// <param name="Surface">True for a surface mount.</param>
+public sealed record EditorCandidate(string ParentEntryId, AttachmentNode ParentNode, AttachmentNode ChildNode, bool Surface);
+
+/// <summary>What a commit did.</summary>
+/// <param name="RootEntryId">The entry id of the held part in the draft.</param>
+/// <param name="LandedRoots">Every copy of the held part that landed (the primary first).</param>
+/// <param name="Warnings">Copies or descendants that could not be placed, one line each.</param>
+public sealed record EditorCommitResult(string RootEntryId, IReadOnlyList<string> LandedRoots, IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// The placement rules of the vessel editor, in the assembly frame (plan 274, docs/23 section 1), shared by the Unity and Godot heads: which node of the held part
+/// mates with a parent's node, whether the mate is legal and why not, which stack node the held part snaps to, the pose it takes there, rotation steps, and the
+/// commit of the held part (with its picked-up branch and its symmetry copies) onto the draft. The head owns only what is drawn: the cursor ray, the hit test
+/// and the ghost nodes. Surface mounts are in <see cref="EditorSurfaceAttach"/> and the extra copies in <see cref="EditorSymmetryCopies"/>.
+/// </summary>
+public static class EditorPlacement
+{
+    /// <summary>A stack node snaps only when the held part's own node is within this distance of it, in metres.</summary>
+    public const double SnapDistanceMetres = 0.5;
+
+    /// <summary>Degrees of one rotation step, and of a step with the flip modifier held.</summary>
+    public const double RotationStepDegrees = 90.0;
+    public const double RotationFlipDegrees = 180.0;
+
+    // ---- nodes -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The held part's node that mates with <paramref name="parentNode"/>. A stack parent node mates with the held stack node whose own direction is most
+    /// opposed to it (the most negative dot product, both in each part's own frame); a single stack node is taken as it is; none means the part cannot mate
+    /// there. A surface parent node mates with the held part's <c>node_attach</c>, if it has one.
+    /// </summary>
+    public static bool TryGetMatingNode(IReadOnlyList<AttachmentNode> heldNodes, AttachmentNode parentNode, out AttachmentNode childNode)
+    {
+        childNode = default;
+        if (AttachmentNode.IsStackKey(parentNode.Key))
+        {
+            var count = 0;
+            AttachmentNode single = default;
+            foreach (var n in heldNodes)
+            {
+                if (!AttachmentNode.IsStackKey(n.Key))
+                    continue;
+                if (++count == 1)
+                    single = n;
+            }
+            if (count == 0)
+                return false;
+            if (count == 1)
+            {
+                childNode = single;
+                return true;
+            }
+            var parentDir = Direction(parentNode).Normalized;
+            var best = double.MaxValue;
+            var found = false;
+            foreach (var n in heldNodes)
+            {
+                if (!AttachmentNode.IsStackKey(n.Key))
+                    continue;
+                var dot = Vec3.Dot(Direction(n).Normalized, parentDir);
+                if (dot < best)
+                {
+                    best = dot;
+                    childNode = n;
+                    found = true;
+                }
+            }
+            return found;
+        }
+        foreach (var n in heldNodes)
+        {
+            if (AttachmentNode.IsSurfaceKey(n.Key))
+            {
+                childNode = n;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The part's surface node (<c>node_attach</c>), if it has one.</summary>
+    public static bool TryGetSurfaceNode(IReadOnlyList<AttachmentNode> nodes, out AttachmentNode node)
+    {
+        foreach (var n in nodes)
+        {
+            if (AttachmentNode.IsSurfaceKey(n.Key))
+            {
+                node = n;
+                return true;
+            }
+        }
+        node = default;
+        return false;
+    }
+
+    /// <summary>A node's local position, in the part's own frame and metres.</summary>
+    public static Vec3 Position(AttachmentNode node) => new(node.PosX, node.PosY, node.PosZ);
+
+    /// <summary>A node's outward direction in the part's own frame.</summary>
+    public static Vec3 Direction(AttachmentNode node) => new(node.DirX, node.DirY, node.DirZ);
+
+    /// <summary>Which entry holds <paramref name="nodeKey"/> of <paramref name="entryId"/> (a stack node), described for a message, or null.</summary>
+    public static string? FindOccupant(IReadOnlyList<EditorAssemblyDraftEntry> entries, string entryId, string nodeKey)
+    {
+        if (AttachmentNode.IsSurfaceKey(nodeKey))
+            return null;
+        foreach (var e in entries)
+        {
+            if (e.EntryId == entryId && e.ChildNodeKey == nodeKey)
+                return e.EntryId + "(own child node, parent=" + e.ParentEntryId + ")";
+            if (e.ParentEntryId == entryId && e.ParentNodeKey == nodeKey)
+                return e.EntryId + " " + e.PartName;
+        }
+        return null;
+    }
+
+    /// <summary>An attach-rule array as the characters 0 and 1 (or <c>null</c>).</summary>
+    public static string RulesText(bool[]? rules)
+    {
+        if (rules is null)
+            return "null";
+        var chars = new char[rules.Length];
+        for (var i = 0; i < rules.Length; i++)
+            chars[i] = rules[i] ? '1' : '0';
+        return new string(chars);
+    }
+
+    // ---- legality -----------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Whether <paramref name="held"/> may mate with <paramref name="parentNode"/> of <paramref name="parent"/>: the parent's node must be free (stack nodes
+    /// are exclusive), the held part needs a node to mate with it, and the shared <see cref="AttachmentCompatibility"/> rule must allow the pair.
+    /// </summary>
+    /// <param name="occupied">Whether the parent's node is already mated (<see cref="EditorAssemblyDraft.IsNodeOccupied"/>).</param>
+    public static EditorMateVerdict EvaluateStackMate(PartDefinition held, PartDefinition parent, AttachmentNode parentNode, bool occupied)
+    {
+        if (AttachmentNode.IsSurfaceKey(parentNode.Key))
+            return new EditorMateVerdict(false, "a surface node is not a snap point", default);
+        if (occupied)
+            return new EditorMateVerdict(false, $"{parentNode.Key} of {parent.Name} is already occupied", default);
+        if (!TryGetMatingNode(held.GetAttachmentNodes(), parentNode, out var child))
+            return new EditorMateVerdict(false, $"{held.Name} has no node that mates with {parentNode.Key}", default);
+        if (held.AttachRules is not { Length: 5 } || parent.AttachRules is not { Length: 5 })
+            return new EditorMateVerdict(false, "attach rules are missing", child);
+        var verdict = AttachmentCompatibility.Evaluate(child, held.AttachRules, parentNode, parent.AttachRules);
+        return verdict.IsLegal
+            ? new EditorMateVerdict(true, "", child)
+            : new EditorMateVerdict(false, IllegalReason(verdict, held, child, parent, parentNode), child);
+    }
+
+    /// <summary>The text for a rule verdict that said no: the kind gate (confirmed) or the size classes (a documented guess).</summary>
+    public static string IllegalReason(AttachmentCompatibility verdict, PartDefinition held, AttachmentNode heldNode, PartDefinition parent, AttachmentNode parentNode) =>
+        verdict.Confidence == AttachmentConfidence.Confirmed
+            ? $"attach rules forbid {heldNode.Key} on {parentNode.Key} ({held.Name} {RulesText(held.AttachRules)}, {parent.Name} {RulesText(parent.AttachRules)})"
+            : $"node sizes differ by more than one class ({SizeText(heldNode)} against {SizeText(parentNode)})";
+
+    private static string SizeText(AttachmentNode node) => node.SizeClass is { } s ? s.ToString(CultureInfo.InvariantCulture) : "none";
+
+    /// <summary>
+    /// A read-only report of what the hover would decide for every node of <paramref name="parentEntryId"/> with <paramref name="held"/> in hand, one line per node
+    /// (key, kind, occupied, mating node, verdict, position in the parent's frame). The Unity head's attach diagnosis, here so both heads say the same thing.
+    /// </summary>
+    public static string Diagnose(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId)
+    {
+        if (!draft.TryGetEntry(parentEntryId, out var entry))
+            return "no entry " + parentEntryId + " (entries=" + draft.Entries.Count + ")";
+        if (lookup(entry.PartName) is not { } parent)
+            return "target part not in catalogue: " + entry.PartName;
+        var ci = CultureInfo.InvariantCulture;
+        var sb = new StringBuilder();
+        sb.Append("DiagnoseAttach held=").Append(held.Name).Append(" target=").Append(parentEntryId).Append(' ').Append(entry.PartName)
+          .Append(" entries=").Append(draft.Entries.Count)
+          .Append(" heldRules=").Append(RulesText(held.AttachRules)).Append(" targetRules=").Append(RulesText(parent.AttachRules)).Append('\n');
+        var nodes = parent.GetAttachmentNodes();
+        if (nodes.Count == 0)
+            sb.Append("  (target part has no attach nodes)\n");
+        foreach (var node in nodes)
+        {
+            var surface = AttachmentNode.IsSurfaceKey(node.Key);
+            var occupant = FindOccupant(draft.Entries, entry.EntryId, node.Key);
+            sb.Append("  ").Append(node.Key).Append(surface ? " surface" : " stack").Append(" occupied=").Append(occupant ?? (surface ? "n/a" : "no"));
+            if (surface)
+            {
+                sb.Append(" skipped=surface-node\n");
+                continue;
+            }
+            var verdict = EvaluateStackMate(held, parent, node, occupant is not null);
+            sb.Append(" mate=").Append(verdict.ChildNode.Key ?? "NONE").Append(" legal=").Append(verdict.IsLegal ? "yes" : "NO");
+            if (!verdict.IsLegal && occupant is null)
+                sb.Append(" (").Append(verdict.Reason).Append(')');
+            sb.Append(string.Format(ci, " local=({0:F3},{1:F3},{2:F3})", node.PosX, node.PosY, node.PosZ));
+            sb.Append(" wouldSnap=").Append(verdict.IsLegal ? "yes" : "NO").Append('\n');
+        }
+        sb.Append("  note: hover also needs the held node within ").Append(SnapDistanceMetres.ToString("F1", ci)).Append(" m of the target node (not evaluated here)\n");
+        return sb.ToString();
+    }
+
+    // ---- stack snap ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The stack node the held part would snap to. Parents are searched in draft order and the first with a candidate wins. On one parent the nearest free,
+    /// mating node whose mate (the held part's own node, at its place for the current free rotation) lies within <see cref="SnapDistanceMetres"/> is chosen,
+    /// then the rule is run on that pair alone: an illegal nearest node means no candidate on that parent, never the next-nearest.
+    /// </summary>
+    /// <param name="draft">The draft (occupancy).</param>
+    /// <param name="lookup">The catalogue by part name.</param>
+    /// <param name="poseOf">The pose a head draws an entry at, in the assembly frame (null skips the entry, as an entry with nothing drawn is skipped).</param>
+    /// <param name="held">The held part.</param>
+    /// <param name="ghostPosition">Where the ghost is before the snap.</param>
+    /// <param name="ghostRotation">The ghost's rotation before the snap (the free rotation).</param>
+    public static EditorStackCandidate? FindStackCandidate(
+        EditorAssemblyDraft draft,
+        Func<string, PartDefinition?> lookup,
+        Func<string, Pose?> poseOf,
+        PartDefinition held,
+        Vec3 ghostPosition,
+        Quat ghostRotation)
+    {
+        var heldNodes = held.GetAttachmentNodes();
+        foreach (var entry in draft.Entries)
+        {
+            if (poseOf(entry.EntryId) is not { } parentPose || lookup(entry.PartName) is not { } parent)
+                continue;
+            var parentNodes = parent.GetAttachmentNodes();
+            if (parentNodes.Count == 0)
+                continue;
+
+            AttachmentNode? nearest = null;
+            var nearestChild = default(AttachmentNode);
+            var nearestDistSq = double.MaxValue;
+            foreach (var parentNode in parentNodes)
+            {
+                if (AttachmentNode.IsSurfaceKey(parentNode.Key) || draft.IsNodeOccupied(entry.EntryId, parentNode.Key))
+                    continue;
+                if (!TryGetMatingNode(heldNodes, parentNode, out var childNode))
+                    continue;
+                var parentNodeWorld = parentPose.TransformPoint(Position(parentNode));
+                var childNodeGuess = ghostPosition + ghostRotation.Rotate(Position(childNode));
+                var distSq = (parentNodeWorld - childNodeGuess).SqrMagnitude;
+                if (distSq < nearestDistSq && distSq <= SnapDistanceMetres * SnapDistanceMetres)
+                {
+                    nearestDistSq = distSq;
+                    nearest = parentNode;
+                    nearestChild = childNode;
+                }
+            }
+            if (nearest is not { } chosen)
+                continue;
+            var verdict = EvaluateStackMate(held, parent, chosen, occupied: false);
+            if (!verdict.IsLegal)
+                continue;
+            return new EditorStackCandidate(entry.EntryId, chosen, nearestChild, System.Math.Sqrt(nearestDistSq));
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The pose of the held part with <paramref name="childNode"/> on <paramref name="parentNode"/> of a parent at <paramref name="parentPose"/>: the held node's
+    /// direction is turned onto the opposite of the parent node's (the smallest rotation from <paramref name="currentRotation"/>), then the nodes coincide.
+    /// </summary>
+    public static Pose StackGhostPose(Pose parentPose, AttachmentNode parentNode, AttachmentNode childNode, Quat currentRotation)
+    {
+        var parentDir = parentPose.Rotation.Rotate(Direction(parentNode)).Normalized;
+        var rotation = AlignNodeToDirection(currentRotation, Direction(childNode).Normalized, -parentDir);
+        var parentNodeWorld = parentPose.TransformPoint(Position(parentNode));
+        return new Pose(parentNodeWorld - rotation.Rotate(Position(childNode)), rotation);
+    }
+
+    /// <summary>The smallest rotation that takes <paramref name="nodeLocalDirection"/> under <paramref name="current"/> onto <paramref name="targetDirection"/>.</summary>
+    public static Quat AlignNodeToDirection(Quat current, Vec3 nodeLocalDirection, Vec3 targetDirection)
+    {
+        var currentDir = current.Rotate(nodeLocalDirection);
+        if (currentDir.SqrMagnitude < 1e-8 || targetDirection.SqrMagnitude < 1e-8)
+            return current;
+        return (FromToRotation(currentDir.Normalized, targetDirection.Normalized) * current).Normalized;
+    }
+
+    /// <summary>Shortest-arc rotation of unit vector <paramref name="from"/> onto unit vector <paramref name="to"/>.</summary>
+    public static Quat FromToRotation(Vec3 from, Vec3 to)
+    {
+        var dot = Vec3.Dot(from, to);
+        if (dot > 1.0 - 1e-9)
+            return Quat.Identity;
+        if (dot < -1.0 + 1e-9)
+        {
+            var axis = Vec3.Cross(Vec3.UnitX, from);
+            if (axis.SqrMagnitude < 1e-12)
+                axis = Vec3.Cross(Vec3.UnitY, from);
+            return Quat.FromAxisAngle(axis, System.Math.PI);
+        }
+        var cross = Vec3.Cross(from, to);
+        return new Quat(cross.X, cross.Y, cross.Z, 1.0 + dot).Normalized;
+    }
+
+    // ---- rotation steps -----------------------------------------------------------------------------------------------------
+
+    /// <summary>The angle of a rotation step: 90 degrees, 180 with the flip modifier.</summary>
+    public static double StepDegrees(bool flip) => flip ? RotationFlipDegrees : RotationStepDegrees;
+
+    /// <summary>The axis a step turns about: W/S the frame's X, A/D its Z, Q/E its Y (the signs of the positive keys).</summary>
+    public static Vec3 StepAxis(EditorRotationStep step) => step switch
+    {
+        EditorRotationStep.XPositive or EditorRotationStep.XNegative => Vec3.UnitX,
+        EditorRotationStep.ZPositive or EditorRotationStep.ZNegative => Vec3.UnitZ,
+        _ => Vec3.UnitY,
+    };
+
+    /// <summary>Whether a step turns the negative way.</summary>
+    public static bool StepIsNegative(EditorRotationStep step) =>
+        step is EditorRotationStep.XNegative or EditorRotationStep.ZNegative or EditorRotationStep.YNegative;
+
+    /// <summary>The in-hand rotation after a step about the frame's axes (applied on top of what was turned before).</summary>
+    public static Quat Rotate(Quat inHand, EditorRotationStep step, bool flip)
+    {
+        var angle = StepDegrees(flip) * (StepIsNegative(step) ? -1.0 : 1.0) * System.Math.PI / 180.0;
+        return (Quat.FromAxisAngle(StepAxis(step), angle) * inHand).Normalized;
+    }
+
+    // ---- commit -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A surface mount's stored pose: the ghost's pose measured against the parent's <i>drawn</i> pose and carried onto the parent's <i>stored</i> one. A head's
+    /// drawn frame may be shifted from the stored one (a rendered frame re-origined on the centre of mass moves whenever a part is added); the shift is a
+    /// translation applied to every part, so the ghost's displacement from the drawn parent cancels it exactly. Rotation passes through.
+    /// </summary>
+    public static Pose SurfacePoseRelativeToParent(Pose storedParent, Pose drawnParent, Pose ghost) =>
+        new(storedParent.Position + (ghost.Position - drawnParent.Position), ghost.Rotation);
+
+    /// <summary>
+    /// Puts the held part (and its picked-up branch and its symmetry copies) on the draft. A held root goes back as the root; a candidate attaches (a stack mate
+    /// is recomputed from the two nodes, never taken from the ghost; a surface mount keeps where the player aimed); none is a free placement. Copies and
+    /// descendants that cannot be placed are skipped and said in <see cref="EditorCommitResult.Warnings"/>.
+    /// </summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="lookup">The catalogue by part name.</param>
+    /// <param name="hand">What is held.</param>
+    /// <param name="candidate">The hover candidate, or null for a free placement.</param>
+    /// <param name="ghostPose">The ghost's pose in the assembly frame.</param>
+    /// <param name="drawnParentPose">The pose a head draws the candidate's parent at (assembly frame), or null when it draws at the stored poses.</param>
+    /// <param name="hangarUp">The assembly-frame direction that is up in the hangar.</param>
+    /// <param name="drawnPoseOf">The pose a head draws any entry at, for the copies' preview-consistent hover only; the commit itself uses stored poses. May be null.</param>
+    public static EditorCommitResult Commit(
+        EditorAssemblyDraft draft,
+        Func<string, PartDefinition?> lookup,
+        EditorInHand hand,
+        EditorCandidate? candidate,
+        Pose ghostPose,
+        Pose? drawnParentPose,
+        Vec3 hangarUp,
+        Func<string, Pose?>? drawnPoseOf = null)
+    {
+        var warnings = new List<string>();
+        var subtree = hand.Subtree is { Count: > 0 } ? hand.Subtree : null;
+        var mass = subtree?[0].MassTonnes;
+
+        string newRootId;
+        if (hand.WasRoot)
+        {
+            newRootId = draft.InsertRoot(hand.Part.Name, ghostPose, mass);
+        }
+        else if (candidate is not null)
+        {
+            Pose pose;
+            if (candidate.Surface)
+            {
+                pose = drawnParentPose is { } drawn && draft.TryGetEntry(candidate.ParentEntryId, out var storedParent)
+                    ? SurfacePoseRelativeToParent(storedParent.AssemblyPose, drawn, ghostPose)
+                    : ghostPose;
+            }
+            else if (draft.TryGetEntry(candidate.ParentEntryId, out var parentEntry))
+            {
+                pose = EditorAssemblyDraft.ComputeChildPose(parentEntry.AssemblyPose, candidate.ParentNode, candidate.ChildNode);
+            }
+            else
+            {
+                pose = ghostPose;
+            }
+            newRootId = draft.AttachAt(candidate.ParentEntryId, candidate.ParentNode, hand.Part.Name, candidate.ChildNode, pose, mass);
+        }
+        else
+        {
+            newRootId = draft.PlaceFree(hand.Part.Name, ghostPose, mass);
+        }
+
+        Dictionary<string, string>? primaryMap = null;
+        if (subtree is not null)
+            primaryMap = CommitSubtreeOnto(draft, lookup, subtree, newRootId, warnings);
+
+        var landed = CommitSymmetryCopies(draft, lookup, hand, candidate, newRootId, ghostPose, primaryMap, hangarUp, drawnPoseOf, warnings);
+
+        // Re-placing creates fresh entries: carry each picked-up part's launch settings over (fanned out to the copies just committed).
+        if (primaryMap is not null && subtree is not null)
+        {
+            foreach (var old in subtree)
+            {
+                if (old.LaunchSettings is { } settings && !settings.IsEmpty && primaryMap.TryGetValue(old.EntryId, out var newId))
+                    draft.SetLaunchSettings(newId, settings);
+            }
+        }
+
+        return new EditorCommitResult(newRootId, landed, warnings);
+    }
+
+    /// <summary>
+    /// Re-attaches a branch's descendants under <paramref name="newRootId"/>, each keeping its pose relative to its parent from before the pick-up
+    /// (new = newParent composed with oldParent inverse composed with oldChild, from the stored poses). A surface child cannot be re-mated node to node: the
+    /// parent's generic surface node gives every radial child the same pose. Returns old entry id to new entry id.
+    /// </summary>
+    public static Dictionary<string, string> CommitSubtreeOnto(
+        EditorAssemblyDraft draft,
+        Func<string, PartDefinition?> lookup,
+        IReadOnlyList<EditorAssemblyDraftEntry> subtree,
+        string newRootId,
+        List<string> warnings)
+    {
+        var idMap = new Dictionary<string, string>();
+        if (subtree.Count == 0)
+            return idMap;
+        idMap[subtree[0].EntryId] = newRootId;
+        if (subtree.Count <= 1)
+            return idMap;
+
+        var byId = new Dictionary<string, EditorAssemblyDraftEntry>(StringComparer.Ordinal);
+        foreach (var e in subtree)
+            byId[e.EntryId] = e;
+        var pending = new List<EditorAssemblyDraftEntry>();
+        for (var i = 1; i < subtree.Count; i++)
+            pending.Add(subtree[i]);
+
+        var progressed = true;
+        while (progressed && pending.Count > 0)
+        {
+            progressed = false;
+            for (var i = pending.Count - 1; i >= 0; i--)
+            {
+                var e = pending[i];
+                if (e.ParentEntryId is null || !idMap.TryGetValue(e.ParentEntryId, out var newParentId))
+                    continue;
+                if (!byId.TryGetValue(e.ParentEntryId, out var oldParent)
+                    || !TryGetNode(lookup, oldParent.PartName, e.ParentNodeKey, out var parentNode)
+                    || !TryGetNode(lookup, e.PartName, e.ChildNodeKey, out var childNode))
+                {
+                    warnings.Add($"could not re-attach descendant '{e.PartName}'");
+                    pending.RemoveAt(i);
+                    continue;
+                }
+                Pose pose;
+                if (draft.TryGetEntry(newParentId, out var newParent))
+                    pose = newParent.AssemblyPose.Compose(oldParent.AssemblyPose.Inverse.Compose(e.AssemblyPose));
+                else
+                    pose = e.AssemblyPose;
+                idMap[e.EntryId] = draft.AttachAt(newParentId, parentNode, e.PartName, childNode, pose, e.MassTonnes);
+                pending.RemoveAt(i);
+                progressed = true;
+            }
+        }
+        if (pending.Count > 0)
+            warnings.Add($"{pending.Count} descendant(s) could not be re-attached");
+        return idMap;
+    }
+
+    private static bool TryGetNode(Func<string, PartDefinition?> lookup, string partName, string? nodeKey, out AttachmentNode node)
+    {
+        node = default;
+        if (string.IsNullOrEmpty(partName) || string.IsNullOrEmpty(nodeKey) || lookup(partName) is not { } part)
+            return false;
+        foreach (var n in part.GetAttachmentNodes())
+        {
+            if (string.Equals(n.Key, nodeKey, StringComparison.Ordinal))
+            {
+                node = n;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<string> CommitSymmetryCopies(
+        EditorAssemblyDraft draft,
+        Func<string, PartDefinition?> lookup,
+        EditorInHand hand,
+        EditorCandidate? candidate,
+        string primaryId,
+        Pose primaryPose,
+        Dictionary<string, string>? primaryMap,
+        Vec3 hangarUp,
+        Func<string, Pose?>? drawnPoseOf,
+        List<string> warnings)
+    {
+        var landed = new List<string> { primaryId };
+        if (candidate is null || hand.WasRoot)
+            return landed;
+        var subtree = hand.Subtree is { Count: > 0 } ? hand.Subtree : null;
+        var copyMaps = new List<Dictionary<string, string>>();
+        if (primaryMap is { Count: > 0 })
+            copyMaps.Add(primaryMap);
+
+        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf);
+        if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)
+            warnings.Add($"no symmetry copies for count {draft.RadialCount} method {draft.ToolMethod} on {candidate.ParentEntryId}");
+
+        for (var i = 0; i < copies.Count; i++)
+        {
+            var destParentId = copies[i].DestParentId;
+            var destNode = candidate.ParentNode;
+            var destChild = candidate.ChildNode;
+
+            // A surface mount's copies mate the way the primary did, on the destination's own surface node when it has one.
+            if (draft.RadialCount > 1 && candidate.Surface
+                && TryGetSurfaceNode(hand.Part.GetAttachmentNodes(), out var surfaceChild)
+                && draft.TryGetEntry(destParentId, out var destEntry)
+                && lookup(destEntry.PartName) is { } destPart
+                && AttachmentCompatibility.AcceptsSurfaceAttachments(destPart.AttachRules))
+            {
+                destChild = surfaceChild;
+                if (TryGetSurfaceNode(destPart.GetAttachmentNodes(), out var surfaceParent))
+                    destNode = surfaceParent;
+            }
+
+            if (draft.IsNodeOccupied(destParentId, destNode.Key))
+            {
+                warnings.Add($"skipped copy {i}: node '{destNode.Key}' on '{destParentId}' is occupied");
+                continue;
+            }
+            if (!AttachLegal(draft, lookup, hand.Part, destParentId, destNode, destChild))
+            {
+                warnings.Add($"skipped copy {i}: attach is illegal for node '{destNode.Key}' on '{destParentId}'");
+                continue;
+            }
+
+            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose);
+            var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes);
+            landed.Add(id);
+            if (subtree is { Count: > 1 })
+                copyMaps.Add(CommitSubtreeOnto(draft, lookup, subtree, id, warnings));
+        }
+
+        if (landed.Count >= 2)
+            draft.FormGroup(landed);
+
+        // The same descendant on every copy is one symmetric set too.
+        if (subtree is not null && copyMaps.Count >= 2)
+        {
+            for (var i = 1; i < subtree.Count; i++)
+            {
+                var layer = new List<string>();
+                foreach (var map in copyMaps)
+                {
+                    if (map.TryGetValue(subtree[i].EntryId, out var mapped))
+                        layer.Add(mapped);
+                }
+                if (layer.Count >= 2)
+                    draft.FormGroup(layer);
+            }
+        }
+        return landed;
+    }
+
+    private static bool AttachLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId, AttachmentNode parentNode, AttachmentNode childNode)
+    {
+        if (!draft.TryGetEntry(parentEntryId, out var parentEntry) || lookup(parentEntry.PartName) is not { } parent)
+            return false;
+        if (held.AttachRules is not { Length: 5 } || parent.AttachRules is not { Length: 5 })
+            return false;
+        return AttachmentCompatibility.Evaluate(childNode, held.AttachRules, parentNode, parent.AttachRules).IsLegal;
+    }
+}

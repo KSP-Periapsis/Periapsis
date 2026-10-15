@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+namespace Periapsis.Data.Parts;
+
+/// <summary>
+/// The catalogue panel's rules (plan 274), shared by the Unity and Godot heads: which category a part is listed under, the fixed section order, the
+/// catch-all, the search, and the order within a category. The display name is the head's (it needs the localisation dictionary), passed in as a function.
+/// Section order is docs/10-presentation-layer.md section 1.6.
+/// </summary>
+public static class PartCatalogueQuery
+{
+    /// <summary>The fixed category order; a part whose category is not here (or has none) is listed under <see cref="CatchAllCategory"/>, last.</summary>
+    public static readonly IReadOnlyList<string> FixedCategories = new[]
+    {
+        "Aero", "FuelTank", "Engine", "Utility", "Structural", "Pods", "Coupling", "Electrical", "Science", "Ground", "Cargo", "Thermal",
+        "Payload", "Communication", "Control",
+    };
+
+    /// <summary>The section for a part with no category or an unknown one.</summary>
+    public const string CatchAllCategory = "Other";
+
+    // "Propulsion" is not a genuine separate section: every part carrying it in the reference install is fuel-tank-like (folder Parts/FuelTank/*, or in one
+    // case a nose cone with a LiquidFuel resource and no engine module), so it folds into FuelTank (function over skin, docs/10 section 1.6).
+    private static readonly IReadOnlyDictionary<string, string> Aliases = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Propulsion"] = "FuelTank",
+    };
+
+    /// <summary>The section a part is listed under.</summary>
+    public static string CategoryOf(PartDefinition part)
+    {
+        var category = part.Category;
+        if (string.IsNullOrEmpty(category))
+            return CatchAllCategory;
+        if (Aliases.TryGetValue(category, out var aliased))
+            category = aliased;
+        foreach (var fixedCategory in FixedCategories)
+        {
+            if (string.Equals(fixedCategory, category, StringComparison.Ordinal))
+                return fixedCategory;
+        }
+        return CatchAllCategory;
+    }
+
+    /// <summary>Parts grouped by section, each section's parts sorted by display name (ordinal, case-insensitive), then by part name for a tie.</summary>
+    public static IReadOnlyDictionary<string, IReadOnlyList<PartDefinition>> GroupByCategory(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName)
+    {
+        var groups = new Dictionary<string, List<PartDefinition>>(StringComparer.Ordinal);
+        foreach (var part in parts)
+        {
+            var key = CategoryOf(part);
+            if (!groups.TryGetValue(key, out var list))
+                groups[key] = list = new List<PartDefinition>();
+            list.Add(part);
+        }
+        var result = new Dictionary<string, IReadOnlyList<PartDefinition>>(StringComparer.Ordinal);
+        foreach (var (key, list) in groups)
+            result[key] = Sort(list, displayName);
+        return result;
+    }
+
+    /// <summary>The sections that have parts, in the fixed order with the catch-all last (the category bar's buttons).</summary>
+    public static IReadOnlyList<string> CategoriesWithParts(IEnumerable<PartDefinition> parts)
+    {
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in parts)
+            present.Add(CategoryOf(part));
+        var ordered = new List<string>();
+        foreach (var category in FixedCategories)
+        {
+            if (present.Contains(category))
+                ordered.Add(category);
+        }
+        if (present.Contains(CatchAllCategory))
+            ordered.Add(CatchAllCategory);
+        return ordered;
+    }
+
+    /// <summary>Sorts by display name (ordinal, case-insensitive), then by part name, so the order never depends on the input's.</summary>
+    public static IReadOnlyList<PartDefinition> Sort(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName)
+    {
+        var list = new List<PartDefinition>(parts);
+        list.Sort((a, b) =>
+        {
+            var c = string.Compare(displayName(a), displayName(b), StringComparison.OrdinalIgnoreCase);
+            return c != 0 ? c : string.CompareOrdinal(a.Name, b.Name);
+        });
+        return list;
+    }
+
+    /// <summary>
+    /// The parts a search shows: every term (split on whitespace) must appear, case-insensitively, in the display name, the part name or the category. An empty
+    /// search keeps all. With <paramref name="category"/> only that section's parts are kept.
+    /// </summary>
+    public static IReadOnlyList<PartDefinition> Filter(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName, string? search = null, string? category = null)
+    {
+        var terms = string.IsNullOrWhiteSpace(search)
+            ? Array.Empty<string>()
+            : search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<PartDefinition>();
+        foreach (var part in parts)
+        {
+            if (category is not null && !string.Equals(CategoryOf(part), category, StringComparison.Ordinal))
+                continue;
+            if (terms.Length > 0)
+            {
+                var haystack = displayName(part) + "\n" + part.Name + "\n" + CategoryOf(part);
+                var all = true;
+                foreach (var term in terms)
+                {
+                    if (haystack.IndexOf(term, StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        all = false;
+                        break;
+                    }
+                }
+                if (!all)
+                    continue;
+            }
+            kept.Add(part);
+        }
+        return Sort(kept, displayName);
+    }
+}

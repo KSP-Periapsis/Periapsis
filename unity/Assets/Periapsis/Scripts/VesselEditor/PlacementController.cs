@@ -218,11 +218,11 @@ namespace Periapsis.UnityIntegration
                 {
                     _rightPressArmed = true;
                     _rightDragged = false;
-                    _rightPressScreenPos = mouse.position.ReadValue();
+                    _rightPressScreenPos = CursorPosition(mouse);
                 }
                 else if (_rightPressArmed && mouse.rightButton.isPressed)
                 {
-                    var move = mouse.position.ReadValue() - _rightPressScreenPos;
+                    var move = CursorPosition(mouse) - _rightPressScreenPos;
                     if (move.sqrMagnitude > RightClickSlopPixels * RightClickSlopPixels)
                         _rightDragged = true;
                 }
@@ -380,24 +380,21 @@ namespace Periapsis.UnityIntegration
             // stack part un-snappable (017d hit it once via Clear(); a picked-up tank with three
             // radial decouplers could not go back on its decoupler). Symmetry for a stack attach
             // is decided in CollectSymmetryCopies instead.
-            var previewRenderer = PreviewRenderer;
-            if (!_inHandWasRoot && previewRenderer != null)
+            if (!_inHandWasRoot && PreviewRenderer != null)
             {
-                for (int parentIndex = 0; parentIndex < previewRenderer.Instances.Count; parentIndex++)
+                // The shared rule (EditorPlacement): the nearest free, mating, legal stack node within snap distance, on the first parent that has one.
+                var ghostAssembly = UnityWorldToAssemblyPose(ghostPos, CurrentFreeRotation());
+                var found = EditorPlacement.FindStackCandidate(
+                    _controller.Draft, TryGetPart, InstanceAssemblyPose, _inHandPart, ghostAssembly.Position, ghostAssembly.Rotation);
+                if (found is { } stack)
                 {
-                    var parentInstance = previewRenderer.Instances[parentIndex];
-                    if (parentInstance == null)
-                        continue;
-
-                    EvaluateCandidate(parentIndex, ghostPos);
-
-                    if (_hasCandidate)
-                    {
-                        ComputeGhostPose(ghostPos, out var snappedPos, out var snappedRot);
-                        ghostPos = snappedPos;
-                        ghostRot = snappedRot;
-                        break;
-                    }
+                    _candidateParentNode = stack.ParentNode;
+                    _candidateChildNode = stack.ChildNode;
+                    _candidateParentEntryId = stack.ParentEntryId;
+                    _hasCandidate = true;
+                    ComputeGhostPose(ghostPos, out var snappedPos, out var snappedRot);
+                    ghostPos = snappedPos;
+                    ghostRot = snappedRot;
                 }
             }
 
@@ -415,98 +412,8 @@ namespace Periapsis.UnityIntegration
             UpdateSymmetryGhosts();
         }
 
-        private void EvaluateCandidate(int parentIndex, Vector3 ghostWorldPos)
-        {
-            var entries = _controller.Draft.Entries;
-            if (parentIndex < 0 || parentIndex >= entries.Count)
-                return;
-
-            var parentEntry = entries[parentIndex];
-            if (!_catalogueUI.TryGetPartByName(parentEntry.PartName, out var parentPart) || parentPart == null)
-                return;
-
-            var previewRenderer = PreviewRenderer;
-            if (previewRenderer == null || parentIndex >= previewRenderer.Instances.Count)
-                return;
-            var parentInstance = previewRenderer.Instances[parentIndex];
-            if (parentInstance == null)
-                return;
-
-            var parentNodes = parentPart.GetAttachmentNodes();
-            if (parentNodes.Count == 0)
-                return;
-
-            // Find the nearest parent node to the in-hand part's OWN prospective mating node —
-            // not to the ghost's raw cursor-derived position. The ghost currently sits at
-            // ghostWorldPos with the current free rotation (its pre-snap pose for this frame), so a
-            // child node's current world position is approximated by offsetting from there by
-            // that node's own local offset, rotated. Comparing cursor position directly to
-            // target nodes judged proximity by wherever the mouse ray happened to land rather
-            // than by where the held part's own node actually is.
-            const float snapDistance = 0.5f; // Only snap if the child node is within this distance of a node
-            const float snapDistanceSq = snapDistance * snapDistance;
-
-            AttachmentNode? nearestParentNode = null;
-            var nearestChildNode = default(AttachmentNode);
-            var nearestDistSq = float.MaxValue;
-
-            foreach (var parentNode in parentNodes)
-            {
-                // node_attach is not a snap disc — surface mounting is handled separately.
-                if (AttachmentNode.IsSurfaceKey(parentNode.Key))
-                    continue;
-
-                // Already-mated stack nodes are not legal snap targets.
-                if (_controller.Draft.IsNodeOccupied(parentEntry.EntryId, parentNode.Key))
-                    continue;
-
-                if (!TryGetMatingNode(_inHandPart, parentNode, out var childNode))
-                    continue;
-
-                var candidateParentNodeWorldPos = parentInstance.transform.TransformPoint(NodeLocalPosition(parentNode));
-                var childNodeWorldPosGuess = ghostWorldPos + CurrentFreeRotation() * NodeLocalPosition(childNode);
-                var distSq = (candidateParentNodeWorldPos - childNodeWorldPosGuess).sqrMagnitude;
-
-                if (distSq < nearestDistSq && distSq <= snapDistanceSq)
-                {
-                    nearestDistSq = distSq;
-                    nearestParentNode = parentNode;
-                    nearestChildNode = childNode;
-                }
-            }
-
-            if (nearestParentNode == null)
-            {
-                _hasCandidate = false;
-                return;
-            }
-
-
-            var compatibility = AttachmentCompatibility.Evaluate(
-                inHandNode: nearestChildNode,
-                inHandAttachRules: _inHandPart.AttachRules,
-                placedNode: nearestParentNode.Value,
-                placedAttachRules: parentPart.AttachRules);
-
-            if (!compatibility.IsLegal)
-            {
-                _hasCandidate = false;
-                return;
-            }
-
-            // Success — snap to this node
-            _candidateParentNode = nearestParentNode.Value;
-            _candidateChildNode = nearestChildNode;
-            _candidateParentEntryId = parentEntry.EntryId;
-            _hasCandidate = true;
-
-            // Compute ghost pose so child node aligns with parent node
-            ComputeGhostPose(ghostWorldPos, out var ghostPos, out var ghostRot);
-            _inHandClone.transform.SetPositionAndRotation(ghostPos, ghostRot);
-        }
-
         /// <summary>
-        /// Plan 134: read-only report of what <see cref="EvaluateCandidate"/> would decide for every node of
+        /// Plan 134: read-only report of what <see cref="EditorPlacement.FindStackCandidate"/> would decide for every node of
         /// the entry <paramref name="targetEntryId"/> with <paramref name="partName"/> in hand. Takes the
         /// catalogue definition directly, so no ghost, no mouse and no state change. One line per node:
         /// key, kind, occupied (and by which entry), mating node, compatibility verdict, world position.
@@ -601,29 +508,11 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
-        private static string RulesText(bool[] rules)
-        {
-            if (rules == null) return "null";
-            var chars = new char[rules.Length];
-            for (var i = 0; i < rules.Length; i++)
-                chars[i] = rules[i] ? '1' : '0';
-            return new string(chars);
-        }
+        private static string RulesText(bool[] rules) => EditorPlacement.RulesText(rules);
 
         /// <summary>Describes which draft entry holds <paramref name="nodeKey"/> of <paramref name="entryId"/>, or null.</summary>
-        private static string FindOccupant(IReadOnlyList<EditorAssemblyDraftEntry> entries, string entryId, string nodeKey)
-        {
-            if (AttachmentNode.IsSurfaceKey(nodeKey))
-                return null;
-            foreach (var e in entries)
-            {
-                if (e.EntryId == entryId && e.ChildNodeKey == nodeKey)
-                    return e.EntryId + "(own child node, parent=" + e.ParentEntryId + ")";
-                if (e.ParentEntryId == entryId && e.ParentNodeKey == nodeKey)
-                    return e.EntryId + " " + e.PartName;
-            }
-            return null;
-        }
+        private static string FindOccupant(IReadOnlyList<EditorAssemblyDraftEntry> entries, string entryId, string nodeKey) =>
+            EditorPlacement.FindOccupant(entries, entryId, nodeKey);
 
         /// <summary>
         /// Compute a free-floating ghost position when not snapped to a candidate node.
@@ -663,7 +552,7 @@ namespace Periapsis.UnityIntegration
             var mouse = Mouse.current;
             if (mouse != null)
             {
-                var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
+                var ray = camera.ScreenPointToRay(CursorPosition(mouse));
                 if (editorPlane.Raycast(ray, out var dist))
                 {
                     return ray.GetPoint(dist);
@@ -704,125 +593,66 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Compute the ghost's world-space pose by mating nodes directly against the parent's
-        /// *rendered* Unity transform, using each node's raw local position/direction exactly as
-        /// <see cref="NodeLocalPosition"/>/<see cref="NodeLocalDirection"/> decode them.
-        ///
-        /// This is deliberately <i>not</i> routed through <see cref="EditorAssemblyDraft.ComputeChildPose"/>
-        /// (assembly space) plus <see cref="CraftAssembly.AssemblyToBodyPose"/> (assembly→body via
-        /// quaternion conjugation, not composition): a node's local position/direction are never
-        /// themselves reinterpreted through that same change of basis, so mating in assembly
-        /// space and converting the *result* forward does not reproduce the same pose as mating
-        /// directly in body space against the parent's already-rendered transform — confirmed by
-        /// direct calculation (a parent node at assembly-local (0,1,0) rendered at body position
-        /// (0,1,0), but a child mated in assembly space and then converted rendered its own
-        /// mating node at (0,-1,2) — not touching). Mating here, entirely within body space using
-        /// the parent's real rendered transform, is self-consistent by construction: the result
-        /// is exactly what every other already-rendered part's node position already means.
-        /// <see cref="CommitPlacement"/> converts this same rendered pose back to an assembly
-        /// pose for storage via <c>CraftAssembly.BodyToAssemblyPose</c>, rather than recomputing
-        /// anything — so hover and commit cannot disagree.
+        /// The ghost's world pose for the current candidate, from the shared placement rules in the assembly frame
+        /// (<see cref="EditorPlacement.StackGhostPose"/>, <see cref="EditorSurfaceAttach.GhostPose"/>), against the parent as the
+        /// hangar draws it, then carried back into the world through the presentation root. The commit stores a stack mate from
+        /// the two nodes (<see cref="EditorAssemblyDraft.ComputeChildPose"/>) and a surface mount relative to the stored parent
+        /// pose, so hover and commit cannot disagree.
         /// </summary>
         private void ComputeGhostPose(
             Vector3 surfaceHitPos,
             out Vector3 ghostWorldPos,
             out Quaternion ghostWorldRot)
         {
-            var previewRenderer = PreviewRenderer;
-            if (previewRenderer == null)
+            var parentPoseOrNull = InstanceAssemblyPose(_candidateParentEntryId);
+            if (!parentPoseOrNull.HasValue)
             {
                 ghostWorldPos = surfaceHitPos;
                 ghostWorldRot = Quaternion.identity;
                 return;
             }
+            var parentPose = parentPoseOrNull.Value;
 
-            var entries = _controller.Draft.Entries;
-            var parentIdx = -1;
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (entries[i].EntryId == _candidateParentEntryId)
-                {
-                    parentIdx = i;
-                    break;
-                }
-            }
-
-            var parentTransform = parentIdx >= 0 && parentIdx < previewRenderer.Instances.Count
-                ? previewRenderer.Instances[parentIdx]?.transform
-                : null;
-            if (parentTransform == null)
-            {
-                ghostWorldPos = surfaceHitPos;
-                ghostWorldRot = Quaternion.identity;
-                return;
-            }
-
-            var childLocal = NodeLocalPosition(_candidateChildNode);
-            var childLocalDir = NodeLocalDirection(_candidateChildNode).normalized;
-
-            var currentRot = CurrentFreeRotation();
-
+            SimPose pose;
             if (_surfaceAttach)
             {
-                var normal = _surfaceHitNormal.sqrMagnitude > 1e-8f
-                    ? _surfaceHitNormal.normalized
-                    : Vector3.up;
-                // Plan 057: detect whether the mesh extends along or against the node_attach
-                // direction. Parts whose mesh lies along +node_attach (chutes, sensors, batteries)
-                // need node_attach aligned with +normal so the mesh points outward. Parts whose
-                // mesh lies against node_attach (decouplers, fins, solar panels, struts) need
-                // the original -normal alignment. Measured by the renderer bounds centroid
-                // computed in the ghost clone's local space (world-space AABBs shift with rotation).
-                var targetDir = -normal;
-                if (_inHandClone != null)
-                {
-                    var localBounds = new Bounds();
-                    var hasBounds = false;
-                    foreach (var r in _inHandClone.GetComponentsInChildren<Renderer>())
-                    {
-                        // Only the in-hand part's own visible meshes: hidden renderers (e.g. a
-                        // stowed canopy) and a picked-up subtree's extra clones would skew it.
-                        if (!r.enabled || IsUnderExtraClone(r.transform))
-                            continue;
-                        var meshLocal = TransformAABBToLocal(r.transform, _inHandClone.transform, r.localBounds);
-                        if (!hasBounds) { localBounds = meshLocal; hasBounds = true; }
-                        else localBounds.Encapsulate(meshLocal);
-                    }
-                    if (hasBounds && localBounds.center.sqrMagnitude > 1e-8f)
-                    {
-                        var dot = Vector3.Dot(localBounds.center.normalized, childLocalDir);
-                        if (dot > 0)
-                            targetDir = normal;
-                    }
-                }
-                // The pose is rebuilt from scratch each frame so nothing drifts: the node
-                // direction goes onto targetDir, and the part's own up (projected off the node
-                // axis) goes onto the parent's axis projected into the surface plane. Moving round
-                // a pod or tank then only changes heading, never tilt. Q/E roll about the surface
-                // normal (_surfaceRoll) and W/A/S/D tilt in the surface frame (_surfaceTilt); the
-                // world-axis _inHandRotation does not apply here.
-                var partRef = Vector3.ProjectOnPlane(Vector3.up, childLocalDir);
-                if (partRef.sqrMagnitude < 1e-6f)
-                    partRef = Vector3.ProjectOnPlane(Vector3.forward, childLocalDir);
-                var worldRef = Vector3.ProjectOnPlane(parentTransform.up, targetDir);
-                if (worldRef.sqrMagnitude < 1e-6f)
-                    worldRef = Vector3.ProjectOnPlane(parentTransform.forward, targetDir);
-                var baseRot = Quaternion.LookRotation(targetDir, worldRef)
-                    * Quaternion.Inverse(Quaternion.LookRotation(childLocalDir, partRef));
-                var surfaceFrame = Quaternion.LookRotation(normal, worldRef.sqrMagnitude > 1e-6f
-                    ? Vector3.ProjectOnPlane(worldRef, normal)
-                    : Vector3.ProjectOnPlane(parentTransform.forward, normal));
-                var tilt = surfaceFrame * _surfaceTilt * Quaternion.Inverse(surfaceFrame);
-                ghostWorldRot = Quaternion.AngleAxis(_surfaceRoll, normal) * tilt * baseRot;
-                ghostWorldPos = _surfaceHitPoint - ghostWorldRot * childLocal;
-                return;
+                var hit = new EditorSurfaceHit(PointToAssembly(_surfaceHitPoint), DirectionToAssembly(_surfaceHitNormal));
+                var tilt = new Quat(_surfaceTilt.x, _surfaceTilt.y, _surfaceTilt.z, _surfaceTilt.w);
+                pose = EditorSurfaceAttach.GhostPose(parentPose, hit, _candidateChildNode, InHandMeshCentreLocal(), _surfaceRoll, tilt);
+            }
+            else
+            {
+                var current = UnityWorldToAssemblyPose(Vector3.zero, CurrentFreeRotation()).Rotation;
+                pose = EditorPlacement.StackGhostPose(parentPose, _candidateParentNode, _candidateChildNode, current);
             }
 
-            var parentNodeWorldPos = parentTransform.TransformPoint(NodeLocalPosition(_candidateParentNode));
-            var parentDir = parentTransform.TransformDirection(NodeLocalDirection(_candidateParentNode)).normalized;
+            AssemblyPoseToWorld(pose, out ghostWorldPos, out ghostWorldRot);
+        }
 
-            ghostWorldRot = AlignNodeToWorldDir(currentRot, childLocalDir, -parentDir);
-            ghostWorldPos = parentNodeWorldPos - ghostWorldRot * childLocal;
+        /// <summary>
+        /// The centre of the in-hand part's own visible meshes in its local frame, or null with none: it tells the surface rule
+        /// whether the mesh extends along or against the part's node (a part's world bounds shift with rotation, so the
+        /// corners are measured in the ghost clone's local space). Hidden renderers and a picked-up subtree's extra clones
+        /// would skew it.
+        /// </summary>
+        private Vec3? InHandMeshCentreLocal()
+        {
+            if (_inHandClone == null)
+                return null;
+            var localBounds = new Bounds();
+            var hasBounds = false;
+            foreach (var r in _inHandClone.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled || IsUnderExtraClone(r.transform))
+                    continue;
+                var meshLocal = TransformAABBToLocal(r.transform, _inHandClone.transform, r.localBounds);
+                if (!hasBounds) { localBounds = meshLocal; hasBounds = true; }
+                else localBounds.Encapsulate(meshLocal);
+            }
+            if (!hasBounds)
+                return null;
+            var c = localBounds.center;
+            return new Vec3(c.x, c.y, c.z);
         }
 
         private Quaternion CurrentFreeRotation()
@@ -830,19 +660,57 @@ namespace Periapsis.UnityIntegration
             return _inHandRotation * _inHandBaseRotation;
         }
 
-        /// <summary>
-        /// Smallest rotation that takes <paramref name="nodeLocalDir"/> under
-        /// <paramref name="currentRot"/> onto <paramref name="targetWorldDir"/>.
-        /// </summary>
-        private static Quaternion AlignNodeToWorldDir(
-            Quaternion currentRot,
-            Vector3 nodeLocalDir,
-            Vector3 targetWorldDir)
+        private PartDefinition TryGetPart(string partName) =>
+            _catalogueUI != null && _catalogueUI.TryGetPartByName(partName, out var part) ? part : null;
+
+        /// <summary>The pose the hangar draws entry <paramref name="entryId"/> at, in the assembly frame, or null with no instance.</summary>
+        private SimPose? InstanceAssemblyPose(string entryId)
         {
-            var currentDir = currentRot * nodeLocalDir;
-            if (currentDir.sqrMagnitude < 1e-8f || targetWorldDir.sqrMagnitude < 1e-8f)
-                return currentRot;
-            return Quaternion.FromToRotation(currentDir.normalized, targetWorldDir.normalized) * currentRot;
+            var t = FindInstanceTransform(entryId);
+            return t == null ? (SimPose?)null : UnityWorldToAssemblyPose(t.position, t.rotation);
+        }
+
+        private Vec3 PointToAssembly(Vector3 world)
+        {
+            var root = AssemblyRoot;
+            var p = root != null ? root.InverseTransformPoint(world) : world;
+            return new Vec3(p.x, p.y, p.z);
+        }
+
+        private Vec3 DirectionToAssembly(Vector3 world)
+        {
+            var root = AssemblyRoot;
+            var d = root != null ? root.InverseTransformDirection(world) : world;
+            return new Vec3(d.x, d.y, d.z);
+        }
+
+        private Vector3 PointToWorld(Vec3 assembly)
+        {
+            var local = new Vector3((float)assembly.X, (float)assembly.Y, (float)assembly.Z);
+            var root = AssemblyRoot;
+            return root != null ? root.TransformPoint(local) : local;
+        }
+
+        private Vector3 DirectionToWorld(Vec3 assembly)
+        {
+            var local = new Vector3((float)assembly.X, (float)assembly.Y, (float)assembly.Z);
+            var root = AssemblyRoot;
+            return root != null ? root.TransformDirection(local) : local;
+        }
+
+        private void AssemblyPoseToWorld(SimPose assembly, out Vector3 position, out Quaternion rotation)
+        {
+            var localPos = new Vector3((float)assembly.Position.X, (float)assembly.Position.Y, (float)assembly.Position.Z);
+            var localRot = new Quaternion((float)assembly.Rotation.X, (float)assembly.Rotation.Y, (float)assembly.Rotation.Z, (float)assembly.Rotation.W);
+            var root = AssemblyRoot;
+            if (root == null)
+            {
+                position = localPos;
+                rotation = localRot;
+                return;
+            }
+            position = root.TransformPoint(localPos);
+            rotation = root.rotation * localRot;
         }
 
         private bool IsUnderExtraClone(Transform t)
@@ -884,9 +752,10 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Raycast the cursor against placed-part colliders. A hit on a part that has
-        /// <c>node_attach</c> (side-mount allowed) mates with the in-hand part's own
-        /// <c>node_attach</c>, if it has one — anywhere on the collider, not at a disc.
+        /// Raycast the cursor against placed-part colliders. A hit on a part that accepts surface mounts, with a held part that has
+        /// <c>node_attach</c>, is a surface candidate anywhere on the collider, not at a disc. Legality and the hit refinement
+        /// (the drawn mesh's point and normal, the meridian snap, squaring to the parent's axis) are the shared rules in
+        /// <see cref="EditorSurfaceAttach"/>; the ray and the mesh probe stay here.
         /// </summary>
         private void EvaluateSurfaceCandidate(Camera camera)
         {
@@ -895,10 +764,10 @@ namespace Periapsis.UnityIntegration
                 return;
             if (IsPointerOverCatalogue(mouse))
                 return;
-            if (!TryGetSurfaceNode(_inHandPart, out var childNode))
+            if (!TryGetSurfaceNode(_inHandPart, out _))
                 return;
 
-            var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
+            var ray = camera.ScreenPointToRay(CursorPosition(mouse));
             if (!TryRaycastSurfaceHit(ray, out var hit))
                 return;
 
@@ -913,36 +782,11 @@ namespace Periapsis.UnityIntegration
             var parentEntry = entries[parentIndex];
             if (!_catalogueUI.TryGetPartByName(parentEntry.PartName, out var parentPart) || parentPart == null)
                 return;
-            // Plan 057: target accepts surface attachments when position 3 is true
-            // (pod-like parts with no node_attach can now receive surface mounts).
-            if (!AttachmentCompatibility.AcceptsSurfaceAttachments(parentPart.AttachRules))
+            if (!EditorSurfaceAttach.EvaluateMount(_inHandPart, parentPart, out var childNode, out var parentNode, out _))
                 return;
-            // If the target has its own node_attach, use the full Evaluate path (existing behaviour).
-            // Otherwise, the target side is already decided by AcceptsSurfaceAttachments (position 3).
-            // We only need to check the in-hand surface gate (position 1). A synthetic node_attach
-            // would wrongly trigger the placed-side position 1 gate, which the pod fails (pos1=0).
-            var hasTargetSurfaceNode = TryGetSurfaceNode(parentPart, out var parentNode);
-            if (hasTargetSurfaceNode)
-            {
-                var compatibility = AttachmentCompatibility.Evaluate(
-                    inHandNode: childNode,
-                    inHandAttachRules: _inHandPart.AttachRules,
-                    placedNode: parentNode,
-                    placedAttachRules: parentPart.AttachRules);
-                if (!compatibility.IsLegal)
-                    return;
-            }
-            else
-            {
-                // No target node_attach: check only the in-hand surface gate (position 1).
-                if (_inHandPart.AttachRules == null || _inHandPart.AttachRules.Length < 5 || !_inHandPart.AttachRules[1])
-                    return;
-            }
 
             _candidateParentEntryId = parentEntry.EntryId;
-            _candidateParentNode = hasTargetSurfaceNode
-                ? parentNode
-                : new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null);
+            _candidateParentNode = parentNode;
             _candidateChildNode = childNode;
             var hitPoint = hit.point;
             var hitNormal = hit.normal.sqrMagnitude > 1e-8f ? hit.normal.normalized : Vector3.up;
@@ -950,32 +794,30 @@ namespace Periapsis.UnityIntegration
             var parentRoot = preview != null && parentIndex < preview.Instances.Count && preview.Instances[parentIndex] != null
                 ? preview.Instances[parentIndex].transform
                 : null;
-            // Plan 057: the collider is a coarse stand-in (the pod's is a cylinder, its mesh a
-            // cone), so the attach point and normal come from the rendered mesh when the same
-            // ray hits it. The in-hand part then lies flat on the visible surface.
-            if (parentRoot != null && TryRaycastRenderMesh(parentRoot, ray, out var meshPoint, out var meshNormal))
+            var parentPoseOrNull = InstanceAssemblyPose(parentEntry.EntryId);
+            if (parentRoot != null && parentPoseOrNull.HasValue)
             {
-                hitPoint = meshPoint;
-                hitNormal = meshNormal;
-            }
-            if (SurfaceSnapActiveThisFrame() && parentRoot != null)
-            {
-                SnapSurfaceHitToOctant(parentRoot, ref hitPoint, ref hitNormal);
-                // The octant snap returns a purely radial normal; re-probe the mesh inward along
-                // it so a sloped surface keeps its slope at the snapped angle.
-                var probe = new Ray(hitPoint + hitNormal * 5f, -hitNormal);
-                if (TryRaycastRenderMesh(parentRoot, probe, out var snapPoint, out var snapNormal))
+                // The collider is a coarse stand-in (the pod's is a cylinder, its mesh a cone), so the rule asks this head for the
+                // drawn mesh under the same ray, and again inward along a snapped normal.
+                bool Probe(Vec3 origin, Vec3 direction, out Vec3 point, out Vec3 normal)
                 {
-                    hitPoint = snapPoint;
-                    hitNormal = snapNormal;
+                    if (TryRaycastRenderMesh(parentRoot, new Ray(PointToWorld(origin), DirectionToWorld(direction)), out var worldPoint, out var worldNormal))
+                    {
+                        point = PointToAssembly(worldPoint);
+                        normal = DirectionToAssembly(worldNormal);
+                        return true;
+                    }
+                    point = default;
+                    normal = default;
+                    return false;
                 }
+
+                var resolved = EditorSurfaceAttach.Resolve(
+                    parentPoseOrNull.Value, PointToAssembly(hitPoint), DirectionToAssembly(hitNormal),
+                    PointToAssembly(ray.origin), DirectionToAssembly(ray.direction), SurfaceSnapActiveThisFrame(), Probe);
+                hitPoint = PointToWorld(resolved.Point);
+                hitNormal = DirectionToWorld(resolved.Normal);
             }
-            // Square the part to the parent's axis: a faceted mesh's triangle normal is off the true
-            // outward direction by up to half a facet, which tilted surface parts (a panel on a tank
-            // lay a few degrees askew — owner, 2026-10-08). Snapped or not, it is applied last so a
-            // re-probed facet normal cannot bring the tilt back.
-            if (parentRoot != null)
-                SquareNormalToAxis(parentRoot, hitPoint, ref hitNormal);
 
             _surfaceHitPoint = hitPoint;
             _surfaceHitNormal = hitNormal;
@@ -1062,79 +904,10 @@ namespace Periapsis.UnityIntegration
             return true;
         }
 
-        /// <summary>
-        /// Replace the normal's heading around <paramref name="parent"/>'s axis (its local up, the stack
-        /// axis) with the true radial direction from that axis out to <paramref name="point"/>, keeping
-        /// the normal's slope along the axis. On a cylinder side this is exactly square to the radius; on
-        /// an end cap the normal stays along the axis; on a cone the part still lies against the slope.
-        /// </summary>
-        private static void SquareNormalToAxis(Transform parent, Vector3 point, ref Vector3 normal)
-        {
-            var axis = parent.up;
-            var fromAxis = point - parent.position;
-            var radial = fromAxis - axis * Vector3.Dot(fromAxis, axis);
-            if (radial.sqrMagnitude < 1e-8f)
-                return; // on the axis (centre of an end cap): no heading to correct
-            var axial = Vector3.Dot(normal, axis);
-            var heading = normal - axis * axial;
-            if (heading.sqrMagnitude < 1e-8f)
-                return; // the normal runs along the axis (an end cap): already square
-            // Only a facet-sized error is corrected. A flat face (a plate, a wing) can point well away
-            // from the axis-radial direction, and forcing it there would tilt the part instead.
-            if (Vector3.Angle(heading, radial) > SquareToAxisMaxDegrees)
-                return;
-            var horizontal = Mathf.Sqrt(Mathf.Max(0f, 1f - axial * axial));
-            normal = (radial.normalized * horizontal + axis * axial).normalized;
-        }
-
-        /// <summary>
-        /// Largest heading error <see cref="SquareNormalToAxis"/> corrects, in degrees: covers the
-        /// facet error of a cylinder with 15 or more sides (±12°) and leaves flat faces alone. [H] our choice.
-        /// </summary>
-        public static float SquareToAxisMaxDegrees = 12f;
-
-        private static void SnapSurfaceHitToOctant(Transform parent, ref Vector3 point, ref Vector3 normal)
-        {
-            if (parent == null)
-                return;
-            var snapped = EditorSymmetry.SnapAroundCylinder(
-                new Vec3(point.x, point.y, point.z),
-                new Vec3(parent.position.x, parent.position.y, parent.position.z),
-                new Vec3(parent.up.x, parent.up.y, parent.up.z),
-                new Vec3(parent.right.x, parent.right.y, parent.right.z),
-                8);
-            point = new Vector3((float)snapped.Position.X, (float)snapped.Position.Y, (float)snapped.Position.Z);
-            var radial = snapped.Radial;
-            if (radial.SqrMagnitude > 1e-16)
-            {
-                // Plan 057: keep the collider normal's slope along the part axis (a cone's
-                // surface tilts), only its heading snaps. CORRECTION: this used to replace the
-                // normal with the pure radial, so a radial part on the pod's cone stood upright
-                // instead of lying against the slope.
-                var radialDir = new Vector3((float)radial.X, (float)radial.Y, (float)radial.Z).normalized;
-                var axis = parent.up;
-                var axial = Vector3.Dot(normal, axis);
-                var horizontal = Mathf.Sqrt(Mathf.Max(0f, 1f - axial * axial));
-                normal = (radialDir * horizontal + axis * axial).normalized;
-            }
-        }
-
         private static bool TryGetSurfaceNode(PartDefinition part, out AttachmentNode node)
         {
             node = default;
-            if (part == null)
-                return false;
-            var nodes = part.GetAttachmentNodes();
-            for (var i = 0; i < nodes.Count; i++)
-            {
-                if (AttachmentNode.IsSurfaceKey(nodes[i].Key))
-                {
-                    node = nodes[i];
-                    return true;
-                }
-            }
-
-            return false;
+            return part != null && EditorPlacement.TryGetSurfaceNode(part.GetAttachmentNodes(), out node);
         }
 
         /// <summary>
@@ -1303,163 +1076,66 @@ namespace Periapsis.UnityIntegration
             return -1;
         }
 
-        /// <summary>
-        /// Pick the in-hand part's own node to mate with <paramref name="parentNode"/>
-        /// (task doc Block 6 step 4). A stack parent node mates with whichever in-hand stack
-        /// node's own local direction is most anti-aligned (most negative dot product) with the
-        /// parent node's own local direction — both compared in each part's own unrotated local
-        /// frame, so no world transform is needed for this comparison. A single in-hand stack
-        /// node is used directly with no comparison; zero in-hand stack nodes means this
-        /// candidate cannot be mated by this part. A surface (<c>node_attach</c>) parent node
-        /// mates with the in-hand part's own <c>node_attach</c>, if it has one.
-        /// </summary>
-        private static bool TryGetMatingNode(PartDefinition inHandPart, AttachmentNode parentNode, out AttachmentNode childNode)
+        /// <summary>The in-hand part's node that mates with <paramref name="parentNode"/> (the shared rule).</summary>
+        private static bool TryGetMatingNode(PartDefinition inHandPart, AttachmentNode parentNode, out AttachmentNode childNode) =>
+            EditorPlacement.TryGetMatingNode(inHandPart.GetAttachmentNodes(), parentNode, out childNode);
+
+        // ── Harness seam (plan 274 block 0) ───────────────────────────────────────────
+        // Lets PeriapsisHarness drive the same pipeline a player's cursor does (candidate search,
+        // ghost pose, commit with symmetry) with a scripted screen position, no mouse needed.
+        // It changes no behaviour while _harnessCursor is null.
+        private Vector2? _harnessCursor;
+
+        private Vector2 CursorPosition(Mouse mouse) =>
+            _harnessCursor ?? mouse.position.ReadValue();
+
+        /// <summary>Harness: picks <paramref name="partName"/> from the catalogue as a row click does.</summary>
+        public string HarnessBeginPlace(string partName)
         {
-            childNode = default;
-            var nodes = inHandPart.GetAttachmentNodes();
-            var parentIsStack = parentNode.Key.StartsWith("node_stack_", System.StringComparison.Ordinal);
+            if (_catalogueUI == null || !_catalogueUI.TryGetPartByName(partName, out var part) || part == null)
+                return "part not in catalogue: " + partName;
+            HandlePartSelected(part);
+            return _state == State.Placing ? "placing " + partName : "placed root " + partName;
+        }
 
-            if (parentIsStack)
-            {
-                AttachmentNode? single = null;
-                var stackCount = 0;
-                foreach (var n in nodes)
-                {
-                    if (!n.Key.StartsWith("node_stack_", System.StringComparison.Ordinal))
-                        continue;
-                    stackCount++;
-                    if (stackCount == 1)
-                        single = n;
-                }
+        /// <summary>Harness: the scripted cursor in screen pixels; null gives the real mouse back.</summary>
+        public void HarnessSetCursor(Vector2? screen) => _harnessCursor = screen;
 
-                if (stackCount == 0)
-                    return false;
+        /// <summary>Harness: one hover step (what Update does each frame while placing); reports the candidate.</summary>
+        public string HarnessHover()
+        {
+            if (_state != State.Placing) return "not placing";
+            UpdateCandidateAndFollowCursor();
+            return "candidate=" + _hasCandidate + " surface=" + _surfaceAttach + " parent=" + _candidateParentEntryId
+                + " parentNode=" + (_hasCandidate ? _candidateParentNode.Key : "-")
+                + " childNode=" + (_hasCandidate ? _candidateChildNode.Key : "-");
+        }
 
-                if (stackCount == 1)
-                {
-                    childNode = single.Value;
-                    return true;
-                }
-
-                var parentDir = NodeLocalDirection(parentNode).normalized;
-                var bestDot = float.MaxValue;
-                var found = false;
-                foreach (var n in nodes)
-                {
-                    if (!n.Key.StartsWith("node_stack_", System.StringComparison.Ordinal))
-                        continue;
-                    var dot = Vector3.Dot(NodeLocalDirection(n).normalized, parentDir);
-                    if (dot < bestDot)
-                    {
-                        bestDot = dot;
-                        childNode = n;
-                        found = true;
-                    }
-                }
-
-                return found;
-            }
-
-            // Surface node: mate with the in-hand part's own node_attach, if any.
-            foreach (var n in nodes)
-            {
-                if (string.Equals(n.Key, "node_attach", System.StringComparison.Ordinal))
-                {
-                    childNode = n;
-                    return true;
-                }
-            }
-
-            return false;
+        /// <summary>Harness: the click that commits the in-hand part.</summary>
+        public string HarnessCommit()
+        {
+            if (_state != State.Placing) return "not placing";
+            CommitPlacement();
+            return "entries=" + _controller.Draft.Entries.Count;
         }
 
         private void CommitPlacement()
         {
             Debug.Log($"[Periapsis.Placement] CommitPlacement: _hasCandidate={_hasCandidate} part={_inHandPart?.Name}");
 
-            // Store the pose the ghost is *currently displaying*, not a fresh recomputation.
-            var assemblyPose = UnityTransformToAssemblyPose(_inHandClone.transform);
-
-            string newRootId;
-            if (_inHandWasRoot)
-            {
-                newRootId = _controller.Draft.InsertRoot(
-                    _inHandPart.Name,
-                    assemblyPose,
-                    _inHandSubtree != null && _inHandSubtree.Length > 0 ? _inHandSubtree[0].MassTonnes : null);
-                Debug.Log($"[Periapsis.Placement] Re-placed root '{_inHandPart.Name}'");
-            }
-            else if (_hasCandidate)
-            {
-                // A stack attach is fully determined by the two nodes, so recompute it from the
-                // node geometry rather than from the ghost's raw transform: the ghost can drift
-                // from the mathematically correct node-aligned pose because the rendered frame is
-                // CoM-relative and shifts whenever a part is added, which used to land an engine
-                // slightly inside a longer fuel tank.
-                //
-                // A SURFACE attach is not. Its whole point is that the player chooses *where* on
-                // the hull the part goes, and ComputeChildPose cannot express that: it mates node
-                // to node, and a parent's node_attach is one single fixed point on the part
-                // (fuelTank's is 0.625, 0, 0 — its equator). Routing surface attaches through it
-                // dropped every part on that one spot no matter where the ghost was aimed, which
-                // is the "it jumps when I let go" the hangar has had all along — measured on a
-                // roverWheel1 aimed up the side of a fuelTank: it committed to the tank's own
-                // node_attach every time, mid-height, wheel node offset and all.
-                SimPose computedPose;
-                if (_surfaceAttach)
-                {
-                    computedPose = GhostPoseRelativeToParent(_candidateParentEntryId, assemblyPose);
-                }
-                else if (_controller.Draft.TryGetEntry(_candidateParentEntryId, out var parentEntry))
-                {
-                    computedPose = EditorAssemblyDraft.ComputeChildPose(
-                        parentEntry.AssemblyPose, _candidateParentNode, _candidateChildNode);
-                }
-                else
-                {
-                    computedPose = assemblyPose;
-                }
-
-                newRootId = _controller.Draft.AttachAt(
-                    parentEntryId: _candidateParentEntryId,
-                    parentNode: _candidateParentNode,
-                    childPartName: _inHandPart.Name,
-                    childNode: _candidateChildNode,
-                    childAssemblyPose: computedPose,
-                    childMassTonnes: _inHandSubtree != null && _inHandSubtree.Length > 0
-                        ? _inHandSubtree[0].MassTonnes
-                        : null);
-
-                Debug.Log($"[Periapsis.Placement] Attach OK — draft now has {_controller.Draft.Entries.Count} entries");
-            }
-            else
-            {
-                // Free placement: part is not connected to the root tree.
-                // It sits on the canvas as a semi-transparent "parked" part.
-                newRootId = _controller.Draft.PlaceFree(
-                    _inHandPart.Name,
-                    assemblyPose,
-                    _inHandSubtree != null && _inHandSubtree.Length > 0 ? _inHandSubtree[0].MassTonnes : null);
-                Debug.Log($"[Periapsis.Placement] Free placement of '{_inHandPart.Name}' (not connected to root)");
-            }
-
-            Dictionary<string, string> primaryIdMap = null;
-            if (_inHandSubtree != null && _inHandSubtree.Length > 0)
-                primaryIdMap = CommitSubtreeDescendants(newRootId);
-
-            CommitSymmetryCopies(newRootId, assemblyPose, primaryIdMap);
-
-            // Plan 075: re-placing creates fresh entries, so carry each picked-up part's launch
-            // settings over. SetLaunchSettings fans out to the symmetry copies just committed.
-            if (primaryIdMap != null && _inHandSubtree != null)
-            {
-                foreach (var old in _inHandSubtree)
-                {
-                    if (old.LaunchSettings is { } ls && !ls.IsEmpty
-                        && primaryIdMap.TryGetValue(old.EntryId, out var newId))
-                        _controller.Draft.SetLaunchSettings(newId, ls);
-                }
-            }
+            // The pose the ghost is *currently displaying*, in the assembly frame. What is stored from it (a stack mate from the two
+            // nodes, a surface mount relative to the stored parent, copies from the stored poses) is the shared EditorPlacement rule.
+            var ghostPose = UnityTransformToAssemblyPose(_inHandClone.transform);
+            var hand = new EditorInHand(_inHandPart, _inHandSubtree, _inHandWasRoot);
+            var candidate = _hasCandidate && !_inHandWasRoot
+                ? new EditorCandidate(_candidateParentEntryId, _candidateParentNode, _candidateChildNode, _surfaceAttach)
+                : null;
+            var drawnParent = candidate != null && _surfaceAttach ? InstanceAssemblyPose(_candidateParentEntryId) : null;
+            var result = EditorPlacement.Commit(
+                _controller.Draft, TryGetPart, hand, candidate, ghostPose, drawnParent, AssemblyUp, InstanceAssemblyPose);
+            foreach (var warning in result.Warnings)
+                Debug.LogWarning("[Periapsis.Placement] " + warning);
+            Debug.Log($"[Periapsis.Placement] Placed '{_inHandPart.Name}' x{result.LandedRoots.Count} — draft now has {_controller.Draft.Entries.Count} entries");
 
             ReleaseInHandClone();
             _hasCandidate = false;
@@ -1525,7 +1201,7 @@ namespace Periapsis.UnityIntegration
 
         private bool IsPointerOverCatalogue(Mouse mouse)
         {
-            return _catalogueUI != null && _catalogueUI.ContainsScreenPoint(mouse.position.ReadValue());
+            return _catalogueUI != null && _catalogueUI.ContainsScreenPoint(CursorPosition(mouse));
         }
 
         private readonly List<RaycastResult> _uiRaycastHits = new List<RaycastResult>();
@@ -1540,7 +1216,7 @@ namespace Periapsis.UnityIntegration
                 return false;
             var eventData = new PointerEventData(EventSystem.current)
             {
-                position = mouse.position.ReadValue()
+                position = CursorPosition(mouse)
             };
             _uiRaycastHits.Clear();
             EventSystem.current.RaycastAll(eventData, _uiRaycastHits);
@@ -1570,7 +1246,7 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
+            var ray = camera.ScreenPointToRay(CursorPosition(mouse));
             if (OffsetGizmo != null && OffsetGizmo.TryBeginHandleDrag(ray))
             {
                 return;
@@ -1652,7 +1328,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void HandleIdleRightClick(Mouse mouse)
         {
-            OpenPartWindowAt(mouse.position.ReadValue());
+            OpenPartWindowAt(CursorPosition(mouse));
         }
 
         /// <summary>
@@ -1698,7 +1374,7 @@ namespace Periapsis.UnityIntegration
             if (camera == null || mouse == null)
                 return;
 
-            var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
+            var ray = camera.ScreenPointToRay(CursorPosition(mouse));
 
             if (TryRaycastSurfaceHit(ray, out var hit))
             {
@@ -1774,7 +1450,7 @@ namespace Periapsis.UnityIntegration
             if (camera == null || mouse == null)
                 return;
 
-            var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
+            var ray = camera.ScreenPointToRay(CursorPosition(mouse));
             if (!TryRaycastSurfaceHit(ray, out var hit))
                 return;
 
@@ -1898,103 +1574,6 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        /// <summary>
-        /// Re-attach in-hand descendants using each extra clone's *current Unity pose*
-        /// (body space → assembly), matching what the user saw parented under the ghost.
-        /// Rebasing original assembly poses disagrees once a radial offset is run through
-        /// <see cref="CraftAssembly.BodyToAssemblyPose"/>'s conjugation.
-        /// </summary>
-        private Dictionary<string, string> CommitSubtreeDescendants(string newRootId)
-        {
-            return CommitSubtreeOnto(newRootId, _inHandExtraClones);
-        }
-
-        private Dictionary<string, string> CommitSubtreeOnto(
-            string newRootId,
-            IList<GameObject> descendantClones)
-        {
-            var idMap = new Dictionary<string, string>();
-            if (_inHandSubtree == null || _inHandSubtree.Length == 0)
-                return idMap;
-
-            idMap[_inHandSubtree[0].EntryId] = newRootId;
-            if (_inHandSubtree.Length <= 1)
-                return idMap;
-
-            var pending = new List<EditorAssemblyDraftEntry>(_inHandSubtree.Length - 1);
-            for (var i = 1; i < _inHandSubtree.Length; i++)
-                pending.Add(_inHandSubtree[i]);
-
-            var progressed = true;
-            while (progressed && pending.Count > 0)
-            {
-                progressed = false;
-                for (var i = pending.Count - 1; i >= 0; i--)
-                {
-                    var e = pending[i];
-                    if (e.ParentEntryId == null || !idMap.ContainsKey(e.ParentEntryId))
-                        continue;
-
-                    var parentPartName = PartNameInSubtree(e.ParentEntryId);
-                    if (parentPartName == null
-                        || !TryGetNode(parentPartName, e.ParentNodeKey, out var parentNode)
-                        || !TryGetNode(e.PartName, e.ChildNodeKey, out var childNode))
-                    {
-                        Debug.LogWarning(
-                            $"[Periapsis.Placement] Could not re-attach duplicated descendant '{e.PartName}'");
-                        pending.RemoveAt(i);
-                        continue;
-                    }
-
-                    // Keep the descendant's pose relative to its parent from before the pick-up:
-                    // new = newParent ∘ (oldParent⁻¹ ∘ oldChild), from the stored assembly poses
-                    // (not the clone's Unity transform, which is in the CoM-rebased render frame
-                    // and drifts as parts are added).
-                    // CORRECTION: this used ComputeChildPose(newParent, parentNode, childNode).
-                    // That is right for stack nodes (fixed points) but a surface-attached child
-                    // uses the parent's generic srf node, so every radial child got the same pose:
-                    // three radial decouplers on a picked-up tank came back stacked on one side.
-                    var newParentId = idMap[e.ParentEntryId];
-                    SimPose childAssemblyPose;
-                    if (_controller.Draft.TryGetEntry(newParentId, out var newParentEntry)
-                        && TryGetPoseInSubtree(e.ParentEntryId, out var oldParentPose))
-                    {
-                        var relative = oldParentPose.Inverse.Compose(e.AssemblyPose);
-                        childAssemblyPose = newParentEntry.AssemblyPose.Compose(relative);
-                    }
-                    else if (_controller.Draft.TryGetEntry(newParentId, out newParentEntry))
-                    {
-                        childAssemblyPose = EditorAssemblyDraft.ComputeChildPose(
-                            newParentEntry.AssemblyPose, parentNode, childNode);
-                    }
-                    else
-                    {
-                        var extra = FindCloneIn(descendantClones, e.EntryId);
-                        childAssemblyPose = extra != null
-                            ? UnityTransformToAssemblyPose(extra.transform)
-                            : e.AssemblyPose;
-                    }
-
-                    var newId = _controller.Draft.AttachAt(
-                        parentEntryId: newParentId,
-                        parentNode: parentNode,
-                        childPartName: e.PartName,
-                        childNode: childNode,
-                        childAssemblyPose: childAssemblyPose,
-                        childMassTonnes: e.MassTonnes);
-
-                    idMap[e.EntryId] = newId;
-                    pending.RemoveAt(i);
-                    progressed = true;
-                }
-            }
-
-            if (pending.Count > 0)
-                Debug.LogWarning($"[Periapsis.Placement] {pending.Count} duplicated descendant(s) could not be re-attached");
-
-            return idMap;
-        }
-
         private GameObject FindExtraClone(string entryId)
         {
             return FindCloneIn(_inHandExtraClones, entryId);
@@ -2065,32 +1644,6 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private SimPose UnityTransformToAssemblyPose(Transform t) =>
             UnityWorldToAssemblyPose(t.position, t.rotation);
-
-        /// <summary>
-        /// The in-hand ghost's pose expressed in the draft's own assembly coordinates, measured
-        /// against <paramref name="parentEntryId"/>'s stored pose.
-        /// <para>
-        /// A world position cannot be converted to a stored assembly position on its own: the
-        /// rendered frame is re-origined on the assembly's centre of mass
-        /// (<c>SimPresentationAdapter</c>), which moves every time a part is added, so the two
-        /// frames differ by an offset that is not knowable from the ghost alone. That offset is a
-        /// pure translation applied equally to every part, so measuring the ghost's displacement
-        /// from a part whose stored pose *is* known cancels it exactly, whatever the CoM happens
-        /// to be. Rotation is unaffected by a translation and passes through as-is.
-        /// </para>
-        /// </summary>
-        private SimPose GhostPoseRelativeToParent(string parentEntryId, SimPose ghostAssemblyPose)
-        {
-            var parentT = FindInstanceTransform(parentEntryId);
-            if (parentT == null
-                || _controller == null
-                || !_controller.Draft.TryGetEntry(parentEntryId, out var parentEntry))
-                return ghostAssemblyPose;
-
-            var parentRendered = UnityWorldToAssemblyPose(parentT.position, parentT.rotation);
-            var delta = ghostAssemblyPose.Position - parentRendered.Position;
-            return new SimPose(parentEntry.AssemblyPose.Position + delta, ghostAssemblyPose.Rotation);
-        }
 
         /// <summary>See <see cref="UnityTransformToAssemblyPose"/> — same reasoning, reverse direction.</summary>
         private void ApplyAssemblyPoseToTransform(SimPose assembly, Transform t)
@@ -2172,109 +1725,13 @@ namespace Periapsis.UnityIntegration
             if (_controller == null || !_hasCandidate || _inHandClone == null)
                 return copies;
 
-            var draft = _controller.Draft;
-            if (draft.RadialCount <= 1 || string.IsNullOrEmpty(_candidateParentEntryId))
-                return copies;
-
-            var members = draft.GetGroupMembers(_candidateParentEntryId);
-            if (members.Count >= 2)
-            {
-                // On a grouped parent: only 1× (handled above) or the same N
-                // as the group — copy the tree onto each sibling. Other counts
-                // are not allowed (no fan around that one parent).
-                if (draft.RadialCount != members.Count)
-                    return copies;
-                CollectSiblingTreeCopies(draft, members, copies);
-                return copies;
-            }
-
-            // A stack attach onto a single (ungrouped) parent is one part: there is nowhere to
-            // fan copies to around one stack node. Only surface attaches fan out.
-            if (!_surfaceAttach)
-                return copies;
-
+            // The shared rule (EditorSymmetryCopies): siblings of a symmetric parent, or the ring/twin about a single parent's axis,
+            // computed in the assembly frame from the poses the hangar draws.
             var primary = UnityTransformToAssemblyPose(_inHandClone.transform);
-            var parentT = FindInstanceTransform(_candidateParentEntryId);
-            if (parentT != null)
-            {
-                CollectUnityOrbitCopies(parentT, draft, copies);
-                return copies;
-            }
-
-            if (!draft.TryGetEntry(_candidateParentEntryId, out var parent))
-                return copies;
-            // EditorSymmetry.ImagesAbout/RadialOpposite ring copies about the pivot's own
-            // local +Y — which is the mesh's native stack axis exactly as it's rendered
-            // (Unity world == assembly space, per UnityTransformToAssemblyPose's own
-            // correction note: parts load with native model axes, stack along +Y, placed
-            // at identity rotation). EditorSymmetry's own unit tests confirm this by
-            // calling it with raw, unconverted poses. Wrapping this call in
-            // CraftAssembly.BodyToAssemblyPose/AssemblyToBodyPose — the *real*
-            // assembly-to-vessel-body change of basis, a genuine 90°-about-X remap
-            // (CraftAssembly.AssemblyToBodyBasis) — fed it a pose rotated 90° from what it
-            // actually expects, which is exactly the "still rotates 90 degrees" and
-            // "copy spins instead of sliding along the curve" symptoms this was chasing:
-            // fore/aft movement bled into the girth computation once the cylinder axis
-            // itself was off by that same 90°. No conversion is needed at all — pass the
-            // already-assembly-space poses straight through.
-            var images = EditorSymmetry.ImagesAbout(
-                primary,
-                parent.AssemblyPose,
-                draft.ToolMethod,
-                draft.RadialCount,
-                AssemblyUp);
-            for (var i = 1; i < images.Count; i++)
-            {
-                copies.Add(new PendingSymmetryCopy
-                {
-                    Pose = images[i],
-                    DestParentId = _candidateParentEntryId
-                });
-            }
-
+            foreach (var copy in EditorSymmetryCopies.Collect(
+                         _controller.Draft, _candidateParentEntryId, _surfaceAttach, primary, AssemblyUp, InstanceAssemblyPose))
+                copies.Add(new PendingSymmetryCopy { Pose = copy.Pose, DestParentId = copy.DestParentId });
             return copies;
-        }
-
-        private void CollectSiblingTreeCopies(
-            EditorAssemblyDraft draft,
-            IReadOnlyList<EditorAssemblyDraftEntry> members,
-            List<PendingSymmetryCopy> copies)
-        {
-            if (!draft.TryGetEntry(_candidateParentEntryId, out var fromEntry))
-                return;
-
-            var fromT = FindInstanceTransform(_candidateParentEntryId);
-            var primaryPos = _inHandClone.transform.position;
-            var primaryRot = _inHandClone.transform.rotation;
-
-            for (var i = 0; i < members.Count; i++)
-            {
-                var member = members[i];
-                if (member.EntryId == _candidateParentEntryId)
-                    continue;
-
-                var toT = FindInstanceTransform(member.EntryId);
-                SimPose pose;
-                if (fromT != null && toT != null)
-                {
-                    var pos = toT.TransformPoint(fromT.InverseTransformPoint(primaryPos));
-                    var rot = toT.rotation * Quaternion.Inverse(fromT.rotation) * primaryRot;
-                    pose = UnityWorldToAssemblyPose(pos, rot);
-                }
-                else
-                {
-                    pose = EditorSymmetry.MapByParent(
-                        fromEntry.AssemblyPose,
-                        member.AssemblyPose,
-                        UnityTransformToAssemblyPose(_inHandClone.transform));
-                }
-
-                copies.Add(new PendingSymmetryCopy
-                {
-                    Pose = pose,
-                    DestParentId = member.EntryId
-                });
-            }
         }
 
         private Transform FindInstanceTransform(string entryId)
@@ -2294,69 +1751,6 @@ namespace Periapsis.UnityIntegration
             }
 
             return null;
-        }
-
-        private void CollectUnityOrbitCopies(Transform parentT, EditorAssemblyDraft draft, List<PendingSymmetryCopy> copies)
-        {
-            var pivot = parentT.position;
-            var cylinder = parentT.up;
-            if (cylinder.sqrMagnitude < 1e-8f)
-                cylinder = Vector3.up;
-            cylinder.Normalize();
-
-            var primaryPos = _inHandClone.transform.position;
-            var primaryRot = _inHandClone.transform.rotation;
-
-            if (draft.ToolMethod == EditorSymmetryMethod.Radial)
-            {
-                // Calls the same canonical sim function CommitSymmetryCopies
-                // recomputes from, instead of a second, hand-rolled reimplementation
-                // in Unity space — the exact "preview and commit can silently
-                // disagree" trap that made the committed pose land somewhere other
-                // than what this preview ghost showed. Everything here stays in the
-                // assembly frame, which is what PendingSymmetryCopy.Pose holds.
-                var primaryAssembly = UnityTransformToAssemblyPose(_inHandClone.transform);
-                var parentAssembly = UnityWorldToAssemblyPose(parentT.position, parentT.rotation);
-                var copyAssembly = EditorSymmetry.RadialOpposite(
-                    parentAssembly, primaryAssembly, AssemblyUp);
-                if ((copyAssembly.Position - primaryAssembly.Position).SqrMagnitude < 1e-8)
-                    return;
-                copies.Add(new PendingSymmetryCopy
-                {
-                    Pose = copyAssembly,
-                    DestParentId = _candidateParentEntryId
-                });
-                return;
-            }
-
-            var n = draft.RadialCount;
-            for (var k = 1; k < n; k++)
-            {
-                var angle = -360f * k / n;
-                Vector3 pos;
-                Quaternion rot;
-                OrbitUnity(pivot, cylinder, angle, primaryPos, primaryRot, out pos, out rot);
-                copies.Add(new PendingSymmetryCopy
-                {
-                    Pose = UnityWorldToAssemblyPose(pos, rot),
-                    DestParentId = _candidateParentEntryId,
-                    AngleDegrees = angle
-                });
-            }
-        }
-
-        private static void OrbitUnity(
-            Vector3 pivot,
-            Vector3 axis,
-            float angleDegrees,
-            Vector3 pos,
-            Quaternion rot,
-            out Vector3 newPos,
-            out Quaternion newRot)
-        {
-            var q = Quaternion.AngleAxis(angleDegrees, axis);
-            newPos = q * (pos - pivot) + pivot;
-            newRot = q * rot;
         }
 
         /// <summary>See <see cref="UnityTransformToAssemblyPose"/>'s doc comment.</summary>
@@ -2486,259 +1880,6 @@ namespace Periapsis.UnityIntegration
             else
                 Destroy(tree.Root);
             tree.Root = null;
-        }
-
-        private void CommitSymmetryCopies(
-            string primaryId,
-            SimPose primaryPose,
-            Dictionary<string, string> primaryIdMap)
-        {
-            if (_inHandPart == null || _controller == null)
-                return;
-
-            var draft = _controller.Draft;
-            var landedRoots = new List<string> { primaryId };
-            var copyMaps = new List<Dictionary<string, string>>();
-            if (primaryIdMap != null && primaryIdMap.Count > 0)
-                copyMaps.Add(primaryIdMap);
-
-            var copies = CollectSymmetryCopies();
-            // A stack attach onto an ungrouped parent legitimately has no copies.
-            if (draft.RadialCount > 1 && _surfaceAttach && copies.Count == 0)
-            {
-                Debug.LogWarning(
-                    $"[Periapsis.Placement] CommitSymmetryCopies: CollectSymmetryCopies() "
-                    + $"returned 0 copies for RadialCount={draft.RadialCount} "
-                    + $"ToolMethod={draft.ToolMethod} hasCandidate={_hasCandidate} "
-                    + $"candidateParent={_candidateParentEntryId}");
-            }
-
-            for (var i = 0; i < copies.Count; i++)
-            {
-                var tree = i < _symmetryGhosts.Count ? _symmetryGhosts[i] : null;
-
-                var destParentId = copies[i].DestParentId;
-                if (string.IsNullOrEmpty(destParentId) && _hasCandidate)
-                    destParentId = _candidateParentEntryId;
-
-                var destNode = _candidateParentNode;
-                var destChild = _candidateChildNode;
-
-                if (destParentId == null)
-                {
-                    Debug.LogWarning("[Periapsis.Placement] CommitSymmetryCopies: skipped copy "
-                        + i + " — destParentId is null");
-                    continue;
-                }
-
-                // Copies mate the way the primary did: surface nodes only for a surface attach.
-                // A stack attach onto a symmetric set keeps the primary's stack nodes.
-                // Plan 057: dest parent needs no node_attach — position 3 suffices.
-                if (draft.RadialCount > 1
-                    && _surfaceAttach
-                    && TryGetSurfaceNode(_inHandPart, out var surfChild)
-                    && draft.TryGetEntry(destParentId, out var destParentEntry)
-                    && _catalogueUI != null
-                    && _catalogueUI.TryGetPartByName(destParentEntry.PartName, out var destParentPart)
-                    && destParentPart != null
-                    && AttachmentCompatibility.AcceptsSurfaceAttachments(destParentPart.AttachRules))
-                {
-                    destChild = surfChild;
-                    if (TryGetSurfaceNode(destParentPart, out var surfParent))
-                        destNode = surfParent;
-                    // else: destNode stays as _candidateParentNode (the primary's node,
-                    // which is "node_attach" — IsNodeOccupied always returns false for it).
-                }
-
-                if (draft.IsNodeOccupied(destParentId, destNode.Key))
-                {
-                    Debug.LogWarning("[Periapsis.Placement] CommitSymmetryCopies: skipped copy "
-                        + i + " — node '" + destNode.Key + "' on '" + destParentId + "' already occupied");
-                    continue;
-                }
-                if (!TrySymmetryAttachLegal(destParentId, destNode, destChild))
-                {
-                    Debug.LogWarning("[Periapsis.Placement] CommitSymmetryCopies: skipped copy "
-                        + i + " — attach illegal for node '" + destNode.Key + "' on '" + destParentId + "'");
-                    continue;
-                }
-
-                // Compute the copy's pose from the canonical sim symmetry operator
-                // (EditorSymmetry.ImagesAbout) rather than reapplying the preview's
-                // world-space-computed angle around a hardcoded assembly +Y axis.
-                //
-                // CollectUnityOrbitCopies (preview) measures its flip/orbit angle about
-                // the parent's REAL rendered Unity "up" — which only equals assembly +Y
-                // when the parent itself happens to sit at identity rotation. Reapplying
-                // that same numeric angle here, but rotated around a hardcoded (0,1,0),
-                // silently disagrees whenever it doesn't — landing the copy inside the
-                // hull instead of where the ghost showed it (measured directly: two
-                // roverWheel1 copies on a Prospector-Rover-style chassis landed almost
-                // entirely inside the fuselage's own bounding box instead of spread to
-                // its sides). docs/plans/017b-editor-symmetry.md's own risk table already
-                // calls out "wrong axis on a lying-down parent" as a High risk for this
-                // exact reason. ImagesAbout already detects the real cylinder axis the
-                // same way CollectSymmetryCopies's own no-live-parentT fallback trusts it
-                // to (see the comment there) — asking it again here for the commit means
-                // commit cannot diverge from that, the same "hover and commit cannot
-                // disagree" guarantee ComputeGhostPose's own doc comment states for the
-                // single-part attach case.
-                //
-                // Scoped to the ungrouped single-pivot case (plain Mirror/Radial orbit
-                // around one parent) — a grouped destination means these copies came from
-                // CollectSiblingTreeCopies instead, a different operation (map onto each
-                // sibling's own pose), which this recompute does not model and must not
-                // touch.
-                SimPose copyPose;
-                if (draft.GetGroupMembers(destParentId).Count < 2
-                    && draft.TryGetEntry(destParentId, out var parentForPose)
-                    && draft.TryGetEntry(primaryId, out var primaryEntry))
-                {
-                    // No AssemblyToBodyPose/BodyToAssemblyPose wrapping — ImagesAbout
-                    // takes rendered/assembly-space poses directly (see the comment on
-                    // the equivalent call in CollectSymmetryCopies's fallback branch).
-                    var images = EditorSymmetry.ImagesAbout(
-                        primaryEntry.AssemblyPose,
-                        parentForPose.AssemblyPose,
-                        draft.ToolMethod,
-                        draft.RadialCount,
-                        AssemblyUp);
-                    copyPose = images.Count > i + 1
-                        ? images[i + 1]
-                        : primaryEntry.AssemblyPose;
-                }
-                else if (draft.TryGetEntry(_candidateParentEntryId, out var fromParentEntry)
-                         && draft.TryGetEntry(destParentId, out var toParentEntry)
-                         && draft.TryGetEntry(primaryId, out var primaryStored))
-                {
-                    // Grouped destination (the parent is itself one of a symmetry set, e.g.
-                    // side tanks on a mirrored pair of radial decouplers): carry the primary's
-                    // STORED pose from its parent onto this sibling parent, in pure assembly
-                    // space. This used to read the ghost's rendered transform through
-                    // UnityTransformToAssemblyPose, which is only right when the preview frame
-                    // equals the assembly frame. When they differ (CoM re-origining), the copy
-                    // was saved shifted by that offset: 4.85 m up on a 2x side-tank pair. The
-                    // primary itself never had this problem, because GhostPoseRelativeToParent
-                    // cancels the offset. Same idea here, without touching the preview at all.
-                    copyPose = EditorSymmetry.MapByParent(
-                        fromParentEntry.AssemblyPose, toParentEntry.AssemblyPose, primaryStored.AssemblyPose);
-                }
-                else
-                {
-                    copyPose = tree != null && tree.Root != null
-                        ? UnityTransformToAssemblyPose(tree.Root.transform)
-                        : copies[i].Pose;
-                }
-
-                var id = draft.AttachAt(
-                    destParentId,
-                    destNode,
-                    _inHandPart.Name,
-                    destChild,
-                    copyPose,
-                    childMassTonnes: _inHandSubtree != null && _inHandSubtree.Length > 0
-                        ? _inHandSubtree[0].MassTonnes
-                        : (double?)null);
-                landedRoots.Add(id);
-
-                if (_inHandSubtree != null && _inHandSubtree.Length > 1)
-                {
-                    var descendants = tree != null
-                        ? (IList<GameObject>)tree.Descendants
-                        : (IList<GameObject>)new List<GameObject>();
-                    copyMaps.Add(CommitSubtreeOnto(id, descendants));
-                }
-            }
-
-            if (landedRoots.Count >= 2)
-                draft.FormGroup(landedRoots);
-
-            if (_inHandSubtree == null || copyMaps.Count < 2)
-                return;
-
-            for (var i = 1; i < _inHandSubtree.Length; i++)
-            {
-                var oldId = _inHandSubtree[i].EntryId;
-                var layer = new List<string>();
-                for (var m = 0; m < copyMaps.Count; m++)
-                {
-                    string mapped;
-                    if (copyMaps[m] != null && copyMaps[m].TryGetValue(oldId, out mapped))
-                        layer.Add(mapped);
-                }
-
-                if (layer.Count >= 2)
-                    draft.FormGroup(layer);
-            }
-        }
-
-        private bool TrySymmetryAttachLegal(string parentEntryId, AttachmentNode parentNode, AttachmentNode childNode)
-        {
-            if (_catalogueUI == null || _inHandPart == null)
-                return true;
-            if (!_controller.Draft.TryGetEntry(parentEntryId, out var parentEntry))
-                return false;
-            if (!_catalogueUI.TryGetPartByName(parentEntry.PartName, out var parentPart) || parentPart == null)
-                return false;
-
-            var result = AttachmentCompatibility.Evaluate(
-                childNode,
-                _inHandPart.AttachRules,
-                parentNode,
-                parentPart.AttachRules);
-            return result.IsLegal;
-        }
-
-        private bool TryGetPoseInSubtree(string entryId, out SimPose pose)
-        {
-            if (_inHandSubtree != null)
-            {
-                for (var i = 0; i < _inHandSubtree.Length; i++)
-                {
-                    if (_inHandSubtree[i].EntryId == entryId)
-                    {
-                        pose = _inHandSubtree[i].AssemblyPose;
-                        return true;
-                    }
-                }
-            }
-
-            pose = default;
-            return false;
-        }
-
-        private string PartNameInSubtree(string entryId)
-        {
-            if (_inHandSubtree == null)
-                return null;
-            for (var i = 0; i < _inHandSubtree.Length; i++)
-            {
-                if (_inHandSubtree[i].EntryId == entryId)
-                    return _inHandSubtree[i].PartName;
-            }
-
-            return null;
-        }
-
-        private bool TryGetNode(string partName, string nodeKey, out AttachmentNode node)
-        {
-            node = default;
-            if (string.IsNullOrEmpty(partName) || string.IsNullOrEmpty(nodeKey))
-                return false;
-            if (!_catalogueUI.TryGetPartByName(partName, out var part) || part == null)
-                return false;
-
-            var nodes = part.GetAttachmentNodes();
-            for (var i = 0; i < nodes.Count; i++)
-            {
-                if (string.Equals(nodes[i].Key, nodeKey, System.StringComparison.Ordinal))
-                {
-                    node = nodes[i];
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private void RestoreTaken(IReadOnlyList<EditorAssemblyDraftEntry> taken, bool asRoot = false)

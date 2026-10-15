@@ -18,12 +18,21 @@ public sealed class MeshRayCast
     /// Nearest hit of the ray (world space) against the meshes: the hit point and the mesh it is on. False when nothing is hit.
     /// </summary>
     public bool TryCast(IEnumerable<MeshInstance3D> meshes, Vector3 originWorld, Vector3 directionWorld, out Vector3 hitWorld,
-        out MeshInstance3D? hitMesh)
+        out MeshInstance3D? hitMesh) =>
+        TryCast(meshes, originWorld, directionWorld, out hitWorld, out hitMesh, out _);
+
+    /// <summary>
+    /// As <see cref="TryCast(IEnumerable{MeshInstance3D}, Vector3, Vector3, out Vector3, out MeshInstance3D?)"/>, and the hit triangle's geometric normal in world space
+    /// (the cross of two edges, turned by the mesh's basis, unit length, turned to face the ray's origin). The vessel editor's surface mounts lie on it (plan 274).
+    /// </summary>
+    public bool TryCast(IEnumerable<MeshInstance3D> meshes, Vector3 originWorld, Vector3 directionWorld, out Vector3 hitWorld,
+        out MeshInstance3D? hitMesh, out Vector3 normalWorld)
     {
         var direction = directionWorld.Normalized();
         var best = double.PositiveInfinity;
         hitWorld = default;
         hitMesh = null;
+        normalWorld = default;
         foreach (var instance in meshes)
         {
             if (instance.Mesh is not { } mesh || !instance.IsVisibleInTree())
@@ -48,9 +57,17 @@ public sealed class MeshRayCast
                 var distance = (world - originWorld).Length();
                 if (distance < best)
                 {
+                    var n = (faces[i + 1] - faces[i]).Cross(faces[i + 2] - faces[i]);
+                    var worldNormal = toWorld.Basis * n;
+                    if (worldNormal.LengthSquared() < 1e-24)
+                        continue;
+                    worldNormal = worldNormal.Normalized();
+                    if (worldNormal.Dot(direction) > 0)
+                        worldNormal = -worldNormal;
                     best = distance;
                     hitWorld = world;
                     hitMesh = instance;
+                    normalWorld = worldNormal;
                 }
             }
         }

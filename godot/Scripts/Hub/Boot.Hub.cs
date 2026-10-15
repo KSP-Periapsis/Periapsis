@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using Godot;
 using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
@@ -27,6 +30,8 @@ public partial class Boot
     private SettingsWindow? _settingsWindow;
     private KeyBindings _bindings = new(null);
     private GameFolder? _gameFolder;
+    private readonly Dictionary<CraftFacility, VesselEditor> _editors = new();
+    private VesselEditor? _editor;
 
     /// <summary>The shared player-preferences file; set by <see cref="BootFlow"/> (a boot started any other way opens its own).</summary>
     public SettingsService? Settings { get; set; }
@@ -72,6 +77,12 @@ public partial class Boot
 
     /// <summary>True once the home body's terrain has built every chunk the camera asks for (the hub's first seconds draw it a little at a time).</summary>
     public bool TerrainSettled => _boot is not null && _bodies?.TerrainFor(_boot.BodyId) is { IsSettled: true };
+
+    /// <summary>The rendered vessel (the harness counts its part nodes).</summary>
+    public VesselNodes? Vessel => _vessel;
+
+    /// <summary>The vessel editor shown over the hub (plan 274), or null.</summary>
+    public VesselEditor? ActiveEditor => _editor;
 
     /// <summary>The craft file the last hub launch picked, or null.</summary>
     public string? LastLaunchedCraft { get; private set; }
@@ -207,7 +218,7 @@ public partial class Boot
                     _map.Toggle();
                 break;
             case HubClickKind.OpenVesselEditor:
-                _hub!.View.ShowNotice(HubFacilityRules.EditorNotice(nodeName));
+                OpenEditor(click.Facility);
                 break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");
@@ -236,6 +247,62 @@ public partial class Boot
         _craftPicker.Cancelled += CloseCraftPicker;
         _modalLayer!.AddChild(_craftPicker);
         _hub!.SetInputEnabled(false);
+    }
+
+    // ---- the vessel editor (plan 274) ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Opens the vessel editor of a building over the hub: the hub's overlay and facility clicks step aside, the editor's own camera and panels take the screen. The editor
+    /// is built the first time a building is opened and keeps its draft while the hub is shown again.
+    /// </summary>
+    public VesselEditor? OpenEditor(CraftFacility facility)
+    {
+        if (_editor is not null || !_hubActive || _boot?.PartCatalogue is not { } catalogue)
+            return _editor;
+        if (!_editors.TryGetValue(facility, out var editor))
+        {
+            var slug = ActiveGameSlug;
+            var folder = GameFolderOrOpen();
+            var sceneFacility = facility == CraftFacility.Sph ? EditorFacility.SPH : EditorFacility.VAB;
+            editor = new VesselEditor(
+                sceneFacility, catalogue, Path.Combine(_installRoot, "GameData"), _session!.Localization, () => _bindings,
+                () => slug is null ? null : facility == CraftFacility.Sph ? folder.ShipsSphPath(slug) : folder.ShipsVabPath(slug),
+                () => slug is null ? null : folder.EditorPath(slug),
+                () => CraftFor(facility));
+            editor.ReturnRequested += CloseEditor;
+            editor.LaunchRequested += path => LaunchFromEditor(editor, path);
+            _editors[facility] = editor;
+            AddChild(editor);
+        }
+        _editor = editor;
+        _hub!.View.Visible = false;
+        _hub.SetInputEnabled(false);
+        _camera!.InputEnabled = false;
+        editor.Enter();
+        GD.Print($"[Periapsis.Godot] vessel editor opened: {facility}, {editor.Draft.Entries.Count} part(s) in the draft");
+        return editor;
+    }
+
+    /// <summary>Gives the screen back to the hub; the editor keeps its draft.</summary>
+    public void CloseEditor()
+    {
+        if (_editor is null)
+            return;
+        _editor.Leave();
+        _editor = null;
+        _camera!.InputEnabled = true;
+        _camera.MakeCurrent();
+        _hub!.View.Visible = true;
+        _hub.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
+        GD.Print("[Periapsis.Godot] vessel editor closed: back at the hub");
+    }
+
+    /// <summary>The editor's Launch: the editor steps aside and the launch file is spawned at the building's site as a pick in the craft picker is.</summary>
+    private void LaunchFromEditor(VesselEditor editor, string path)
+    {
+        var facility = editor.Facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab;
+        CloseEditor();
+        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), editor.LaunchSite);
     }
 
     private void CloseCraftPicker()

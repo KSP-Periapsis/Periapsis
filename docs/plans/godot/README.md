@@ -194,6 +194,8 @@ placement and symmetry rules into `sim/Craft` first, as in step 1.
 **Done when.** A craft built in Godot saves to a `.craft` that the Unity editor opens identically, and the reverse.
 Likely split into 2–3 plans.
 
+**Progress. Part A done** ([plan 274](../274-godot-editor-core.md)): placement, surface-attach, symmetry-copy and commit rules in `sim/Craft` (`EditorPlacement`, `EditorSurfaceAttach`, `EditorSymmetryCopies`, `EditorCraftFiles`) and the catalogue rules in `data/Parts/PartCatalogueQuery`, with the Unity `PlacementController` and `PartCatalogueUI` repointed (a scripted build before and after saves the same `.craft`); a Godot editor in the hub (catalogue, ghost with node snap and surface attach, symmetry bar, rotate, pick-off and copy, save, load, launch). A craft built in Godot by synthetic input equals the one the Unity editor's pipeline builds (largest pose difference 1.9e-5), and each head opens the other's file (numbers in the plan 274 Outcome). Left: part B, [plan 275](../backlog/godot-editor-staging-crew.md) (staging editor and crew), and part C, [plan 276](../backlog/godot-editor-gizmo-windows-interiors.md) (offset and rotate gizmo, editor part windows, building interiors).
+
 ---
 
 ## 8. Effects and atmosphere

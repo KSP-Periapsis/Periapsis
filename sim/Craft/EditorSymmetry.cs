@@ -285,7 +285,7 @@ public static class EditorSymmetry
         toParent.Compose(fromParent.Inverse).Compose(subject);
 
     /// <summary>Quaternion whose columns are the images of +X, +Y, +Z.</summary>
-    private static Quat FromBasis(Vec3 x, Vec3 y, Vec3 z)
+    internal static Quat FromBasis(Vec3 x, Vec3 y, Vec3 z)
     {
         var trace = x.X + y.Y + z.Z;
         if (trace > 0)

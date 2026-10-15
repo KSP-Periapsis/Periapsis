@@ -310,6 +310,16 @@ public static class UiTheme
     public const float SettingsKeyWidth = 120f;
     public const float SettingsButtonWidth = 96f;
     /// <summary>The flight menu pill (Space Centre, Settings) sits this far from the left edge: right of the status readout.</summary>
+    /// <summary>The vessel editor's panels (plan 274): the catalogue on the left, the top bar, the symmetry bar and the status line.</summary>
+    public const float EditorCatalogueWidth = 300f;
+    public const float EditorCatalogueTop = 62f;
+    public const float EditorRowHeight = 28f;
+    public const float EditorTopBarTop = 12f;
+    public const float EditorNameFieldWidth = 200f;
+    public const float EditorButtonWidth = 104f;
+    public const float EditorSymmetryBottom = 52f;
+    public const float EditorStatusBottom = 14f;
+
     public const float FlightMenuLeft = 206f;
     /// <summary>The hub's title pill, and how far under the cursor the facility label opens.</summary>
     public const float HubLabelOffset = 18f;
