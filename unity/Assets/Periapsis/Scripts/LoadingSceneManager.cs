@@ -1389,11 +1389,11 @@ namespace Periapsis.UnityIntegration
         private static List<string> CollectTextureNames()
         {
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var kv in BodyRenderer.BodyTextureNames)
+            foreach (var kv in BodyTextureNames.All)
             {
                 if (kv.Key == 1) continue;
-                foreach (var n in kv.Value.diffuse) names.Add(n);
-                foreach (var n in kv.Value.normal) names.Add(n);
+                foreach (var n in kv.Value.Diffuse) names.Add(n);
+                foreach (var n in kv.Value.Normal) names.Add(n);
             }
             return new List<string>(names);
         }

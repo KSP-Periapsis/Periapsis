@@ -60,6 +60,12 @@ diagnostics logic.
 `FlightSessionBootstrap`; crew manifest/roster → `sim/Crew`. Add a climb rate to `FlightHudSnapshot` so neither
 head derives it. Fix the probe-fallback world-clock stall (`known-bugs.md`) while in `StepPowered`.
 
+**Progress.** Plan 259 moved the model-path resolver (`data/Parts/PartModelPathResolver`), the body texture names
+(`data/Scene/BodyTextureNames`), the throttle/attitude/translate/warp rules (`sim/Presentation/FlightInputRules`) and
+the HUD climb rate (`FlightHudSnapshot.VerticalSpeedMetresPerSecond`), and fixed the probe-fallback clock stall. Plan 260
+covers the rest of the audit: resume, the second runway path, crew manifest and roster, spawn and hub decisions,
+diagnostics, the pad contact rule, and the asymmetric-craft visual proof.
+
 **Done when.** `godot/Scripts/` holds no rule a headless run would also need; both heads call the moved code;
 Unity pad, runway and resume behave as before (harness numbers recorded before and after). Also prove the lateral
 side visually, which plan 258 left open: a close-up of an asymmetric craft in both heads from the same viewpoint.

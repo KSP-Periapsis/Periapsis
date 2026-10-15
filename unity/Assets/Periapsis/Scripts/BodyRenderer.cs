@@ -505,37 +505,6 @@ namespace Periapsis.UnityIntegration
             _camera = GetComponent<SolarSystemCamera>();
         }
 
-        /// <summary>
-        /// Map body IDs to candidate texture names (diffuse + normal map) in the reference install.
-        /// Keys are integer IDs from <see cref="StockBodyConfigGenerator.BodyIdByName"/>.
-        /// Normal map names from docs/14 §7.12 — the second scaled-space texture per body.
-        /// Bodies without a normal map (Sun, Ike) have an empty normal array.
-        /// </summary>
-        internal static readonly Dictionary<int, (string[] diffuse, string[] normal)> BodyTextureNames = new()
-        {
-            // The star (id=1) — no surface texture, keep procedural
-            // Inner planets
-            { 2, (new[] { "moho01" },          new[] { "moho02" }) },
-            { 3, (new[] { "Eve2_00" },         new[] { "Eve2_01" }) },
-            { 4, (new[] { "evemoon100" },      new[] { "evemoon101" }) },
-            // Home body system
-            { 5, (new[] { "KerbinScaledSpace300" }, new[] { "KerbinScaledSpace301" }) },
-            { 6, (new[] { "NewMunSurfaceMapDiffuse" }, System.Array.Empty<string>()) },
-            { 7, (new[] { "NewMunSurfaceMap00" }, new[] { "NormalMap" }) },
-            // Outer planets
-            { 8, (new[] { "Duna [Albedo]" },   new[] { "Duna5_01" }) },
-            { 9, (new[] { "desertplanetmoon00" }, System.Array.Empty<string>()) },
-            { 10, (new[] { "dwarfplanet100" }, new[] { "dwarfplanet101" }) },
-            { 11, (new[] { "CloudPattern_low" }, new[] { "CloudPattern_NRM" }) },
-            // Gas giant's moons
-            { 12, (new[] { "newoceanmoon00" }, new[] { "newoceanmoon01" }) },
-            { 13, (new[] { "gp1icemoon00" },   new[] { "gp1icemoon01" }) },
-            { 14, (new[] { "rockyMoon00" },    new[] { "rockyMoon01" }) },
-            { 15, (new[] { "gp1minormoon100" }, new[] { "gp1minormoon101" }) },
-            { 16, (new[] { "gp1minormoon200" }, new[] { "gp1minormoon201" }) },
-            { 17, (new[] { "snowydwarfplanet00" }, new[] { "snowydwarfplanet01" }) },
-        };
-
         void LateUpdate()
         {
             if (_host?.Session?.World == null) return;
@@ -864,15 +833,15 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void ApplyTextures(Material mat, int bodyId, bool isSun)
         {
-            if (!isSun && BodyTextureNames.TryGetValue(bodyId, out var entry))
+            if (!isSun && BodyTextureNames.TryGet(bodyId, out var entry))
             {
-                var diffuse = BodyTextureLoader.TryLoadFirst(entry.diffuse);
+                var diffuse = BodyTextureLoader.TryLoadFirst(entry.Diffuse);
                 if (diffuse != null)
                     mat.SetTexture("_MainTex", diffuse);
 
-                if (entry.normal.Length > 0)
+                if (entry.Normal.Count > 0)
                 {
-                    var normal = BodyTextureLoader.TryLoadFirst(entry.normal);
+                    var normal = BodyTextureLoader.TryLoadFirst(entry.Normal);
                     if (normal != null)
                     {
                         mat.SetTexture("_BumpMap", normal);

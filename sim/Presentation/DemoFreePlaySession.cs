@@ -2138,6 +2138,16 @@ public sealed partial class DemoFreePlaySession
             surfaceSpeed = (relState.Velocity - surfaceVel).Magnitude;
         }
 
+        // Plan 259: climb rate, the radial component of the surface-relative velocity (positive up). A body that does not
+        // turn has no surface motion to subtract.
+        var surfaceRelativeVelocity = body.RotationPeriod.HasValue
+            ? relState.Velocity - BodyFixedFrame.SurfaceVelocity(relState.Position, body.RotationPeriod.Value)
+            : relState.Velocity;
+        var radialDistance = relState.Position.Magnitude;
+        var verticalSpeed = radialDistance > 0
+            ? Vec3.Dot(surfaceRelativeVelocity, relState.Position) / radialDistance
+            : 0.0;
+
         // Check if a directional hold is available (any mode except Current can produce a quaternion).
         var orbitalBasisDef = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
         var progradeDef = NavReference.ProgradeDefined(
@@ -2229,6 +2239,7 @@ public sealed partial class DemoFreePlaySession
             RadarAltitudeMetres = radarM,
             SeaLevelAltitudeMetres = aslM,
             SurfaceSpeedMetresPerSecond = surfaceSpeed,
+            VerticalSpeedMetresPerSecond = verticalSpeed,
             OrbitalSpeedMetresPerSecond = orbitalSpeed,
             TargetRelativeSpeedMetresPerSecond = targetRelSpeed,
             TargetDistanceMetres = targetDistance,
@@ -4679,6 +4690,9 @@ public sealed partial class DemoFreePlaySession
                     extraAcceleration: Vec3.Zero,
                     World.BodyVelocities,
                     tryRailsHandoffWhenCoasting: allowHandoff);
+                // Plan 259: the world clock is written only by the rails advance. Without this the probe fallback's
+                // physics UT ran while World.UniversalTime stood still. The primary is skipped, as in the main branch.
+                AdvanceRailsWithGround(new HashSet<int> { PrimaryVesselIndex }, deltaTime, RailsMaxStep);
                 ApplySurfaceHold(utBefore);
                 CommitFlightToWorld();
                 return;

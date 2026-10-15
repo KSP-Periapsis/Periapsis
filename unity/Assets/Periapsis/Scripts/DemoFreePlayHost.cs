@@ -1177,30 +1177,38 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var throttle = prev.Throttle;
-            var dt = Time.deltaTime;
-            if (keyboard[InputBindings.Flight.ThrottleUp].isPressed)
-                throttle += throttleRampPerSecond * dt;
-            if (keyboard[InputBindings.Flight.ThrottleDown].isPressed)
-                throttle -= throttleRampPerSecond * dt;
-            if (keyboard[InputBindings.Flight.ThrottleMax].wasPressedThisFrame)
-                throttle = 1;
-            if (keyboard[InputBindings.Flight.ThrottleCut].wasPressedThisFrame)
-                throttle = 0;
-            if (throttle < 0) throttle = 0;
-            if (throttle > 1) throttle = 1;
-
-            var rate = attitudeRateDegrees * Mathf.Deg2Rad;
-            // Defaults (remappable): W = nose down (positive pitch about +right), S = nose up.
-            var pitch = 0.0;
-            if (keyboard[InputBindings.Flight.PitchNoseDown].isPressed) pitch += rate;
-            if (keyboard[InputBindings.Flight.PitchNoseUp].isPressed) pitch -= rate;
-            var yaw = 0.0;
-            if (keyboard[InputBindings.Flight.YawPositive].isPressed) yaw += rate;
-            if (keyboard[InputBindings.Flight.YawNegative].isPressed) yaw -= rate;
-            var roll = 0.0;
-            if (keyboard[InputBindings.Flight.RollPositive].isPressed) roll += rate;
-            if (keyboard[InputBindings.Flight.RollNegative].isPressed) roll -= rate;
+            // Plan 259: throttle ramp, attitude rates and translate axes come from the shared rules; this head only maps
+            // its keys. Defaults (remappable): W = nose down (positive pitch about +right), S = nose up. Warp keys are
+            // handled by HandleWarpKeys, independent of craft focus, so they are not part of this frame.
+            var input = FlightInputRules.Evaluate(
+                new FlightInputFrame
+                {
+                    ThrottleUpHeld = keyboard[InputBindings.Flight.ThrottleUp].isPressed,
+                    ThrottleDownHeld = keyboard[InputBindings.Flight.ThrottleDown].isPressed,
+                    ThrottleMaxPressed = keyboard[InputBindings.Flight.ThrottleMax].wasPressedThisFrame,
+                    ThrottleCutPressed = keyboard[InputBindings.Flight.ThrottleCut].wasPressedThisFrame,
+                    PitchNoseDownHeld = keyboard[InputBindings.Flight.PitchNoseDown].isPressed,
+                    PitchNoseUpHeld = keyboard[InputBindings.Flight.PitchNoseUp].isPressed,
+                    YawPositiveHeld = keyboard[InputBindings.Flight.YawPositive].isPressed,
+                    YawNegativeHeld = keyboard[InputBindings.Flight.YawNegative].isPressed,
+                    RollPositiveHeld = keyboard[InputBindings.Flight.RollPositive].isPressed,
+                    RollNegativeHeld = keyboard[InputBindings.Flight.RollNegative].isPressed,
+                    TranslateRightPositiveHeld = keyboard[InputBindings.Flight.TranslateRightPositive].isPressed,
+                    TranslateRightNegativeHeld = keyboard[InputBindings.Flight.TranslateRightNegative].isPressed,
+                    TranslateUpPositiveHeld = keyboard[InputBindings.Flight.TranslateUpPositive].isPressed,
+                    TranslateUpNegativeHeld = keyboard[InputBindings.Flight.TranslateUpNegative].isPressed,
+                    TranslateForwardPositiveHeld = keyboard[InputBindings.Flight.TranslateForwardPositive].isPressed,
+                    TranslateForwardNegativeHeld = keyboard[InputBindings.Flight.TranslateForwardNegative].isPressed,
+                    DeltaTime = Time.deltaTime,
+                    PreviousThrottle = prev.Throttle,
+                    CurrentWarp = timeScale,
+                },
+                attitudeRateDegrees * Mathf.Deg2Rad,
+                throttleRampPerSecond);
+            var throttle = input.Throttle;
+            var pitch = input.PitchRate;
+            var yaw = input.YawRate;
+            var roll = input.RollRate;
 
             // R toggles RCS, T toggles stability assist — both mirroring the original's default
             // bindings (remappable), and both off at spawn. Without SAS the wheels only act on axes
@@ -1277,15 +1285,9 @@ namespace Periapsis.UnityIntegration
                     Session.CycleTarget();
             }
 
-            var translateRight = 0.0;
-            if (keyboard[InputBindings.Flight.TranslateRightPositive].isPressed) translateRight += 1.0;
-            if (keyboard[InputBindings.Flight.TranslateRightNegative].isPressed) translateRight -= 1.0;
-            var translateUp = 0.0;
-            if (keyboard[InputBindings.Flight.TranslateUpPositive].isPressed) translateUp += 1.0;
-            if (keyboard[InputBindings.Flight.TranslateUpNegative].isPressed) translateUp -= 1.0;
-            var translateForward = 0.0;
-            if (keyboard[InputBindings.Flight.TranslateForwardPositive].isPressed) translateForward += 1.0;
-            if (keyboard[InputBindings.Flight.TranslateForwardNegative].isPressed) translateForward -= 1.0;
+            var translateRight = input.TranslateRight;
+            var translateUp = input.TranslateUp;
+            var translateForward = input.TranslateForward;
             PeriapsisHarness.ApplyTranslateOverrides(ref translateRight, ref translateUp, ref translateForward);
 
             // Plan 039f: wheel brake. No change to how pitch/yaw/roll are gathered above — they are
@@ -1326,18 +1328,7 @@ namespace Periapsis.UnityIntegration
             var reset = Pressed(keyboard, InputBindings.Flight.WarpReset) || Pressed(keyboard, InputBindings.Flight.WarpResetAlt);
             if (!up && !down && !reset) return;
 
-            if (reset)
-            {
-                timeScale = 1f;
-                return;
-            }
-
-            var i = TimeWarp.StepIndex(timeScale);
-            if (up)
-                i = Mathf.Min(TimeWarp.Steps.Length - 1, i + 1);
-            if (down)
-                i = Mathf.Max(0, i - 1);
-            timeScale = (float)TimeWarp.Steps[i];
+            timeScale = (float)FlightInputRules.NextWarp(timeScale, up, down, reset);
         }
 
         static bool Pressed(Keyboard keyboard, Key key)

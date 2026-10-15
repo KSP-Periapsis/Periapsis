@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Scene;
 using UnityEngine;
 
 namespace Periapsis.UnityIntegration
@@ -426,7 +427,7 @@ namespace Periapsis.UnityIntegration
                 BodyTextureLoader.EnsureCatalog(installRoot);
 
                 // Get texture names for the home body (body ID 5)
-                if (!BodyRenderer.BodyTextureNames.TryGetValue(5, out var textureNames))
+                if (!BodyTextureNames.TryGet(5, out var textureNames))
                 {
                     Debug.LogWarning("[Periapsis] MenuBackdrop: No texture names for home body (id=5)");
                     ApplyFallbackMaterial();
@@ -434,12 +435,12 @@ namespace Periapsis.UnityIntegration
                 }
 
                 // Try to load diffuse texture
-                var diffuseTexture = BodyTextureLoader.TryLoadFirst(textureNames.diffuse);
+                var diffuseTexture = BodyTextureLoader.TryLoadFirst(textureNames.Diffuse);
 
                 if (diffuseTexture == null)
                 {
                     // Log warning naming every candidate texture tried
-                    var attemptedNames = string.Join(", ", textureNames.diffuse);
+                    var attemptedNames = string.Join(", ", textureNames.Diffuse);
                     Debug.LogWarning(
                         $"[Periapsis] MenuBackdrop: Failed to load home body diffuse texture. " +
                         $"Tried: {attemptedNames} from install root: {installRoot}");
@@ -449,9 +450,9 @@ namespace Periapsis.UnityIntegration
 
                 // Try to load normal map if available
                 Texture2D normalTexture = null;
-                if (textureNames.normal.Length > 0)
+                if (textureNames.Normal.Count > 0)
                 {
-                    normalTexture = BodyTextureLoader.TryLoadFirst(textureNames.normal);
+                    normalTexture = BodyTextureLoader.TryLoadFirst(textureNames.Normal);
                 }
 
                 ApplyTexturedMaterial(diffuseTexture, normalTexture);

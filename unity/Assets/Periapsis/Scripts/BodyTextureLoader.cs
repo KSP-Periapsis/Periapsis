@@ -97,7 +97,7 @@ namespace Periapsis.UnityIntegration
         /// Try to load a body texture by trying multiple name candidates in order.
         /// Returns the first successful match.
         /// </summary>
-        public static Texture2D? TryLoadFirst(params string[] candidateNames)
+        public static Texture2D? TryLoadFirst(IEnumerable<string> candidateNames)
         {
             foreach (var name in candidateNames)
             {

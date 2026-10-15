@@ -29,6 +29,12 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Speed relative to the body surface in m/s (body rotation subtracted).</summary>
     public double SurfaceSpeedMetresPerSecond { get; init; }
 
+    /// <summary>
+    /// Climb rate in m/s, positive up: the component of the surface-relative velocity along the radius (plan 259).
+    /// Zero on the pad; negative while falling.
+    /// </summary>
+    public double VerticalSpeedMetresPerSecond { get; init; }
+
     /// <summary>Inertial orbital speed in m/s.</summary>
     public double OrbitalSpeedMetresPerSecond { get; init; }
 

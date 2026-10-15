@@ -135,14 +135,7 @@ public sealed class Harness
         }
 
         var radar = _session.TryGetPrimaryAltitudes(out var r, out _) ? r : double.NaN;
-        var verticalSpeed = double.NaN;
-        if (_session.PrimaryPhysics is { } ph)
-        {
-            var rr = ph.Position;
-            var rLength = Math.Sqrt(rr.X * rr.X + rr.Y * rr.Y + rr.Z * rr.Z);
-            if (rLength > 0)
-                verticalSpeed = (rr.X * ph.Velocity.X + rr.Y * ph.Velocity.Y + rr.Z * ph.Velocity.Z) / rLength;
-        }
+        var verticalSpeed = _session.BuildFlightHudSnapshot() is { } hud ? hud.VerticalSpeedMetresPerSecond : double.NaN;
 
         var sorted = _frameMs.OrderBy(x => x).ToList();
         var mean = _frameMs.Count > 0 ? _frameMs.Average() : double.NaN;

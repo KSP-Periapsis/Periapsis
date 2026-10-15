@@ -52,7 +52,7 @@ Arguments after `--`:
 
 Open the project in the editor with `"$GODOT_BIN" --path godot --editor`.
 
-Keys are fixed for now (`Scripts/FlightInput.cs`, copied from the Unity defaults): Shift/Ctrl throttle,
+Keys are fixed for now (`Scripts/FlightInput.cs`, the Unity defaults; the rules behind them are the shared `sim/Presentation/FlightInputRules`): Shift/Ctrl throttle,
 Z/X full/cut, Space stage, W/S pitch, A/D yaw, Q/E roll, T SAS, R RCS, IJKLHN translate, B brake,
 `,`/`.` warp down/up, `/` warp reset. Mouse drag orbits the camera, wheel zooms.
 

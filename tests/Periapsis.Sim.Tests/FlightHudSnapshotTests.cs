@@ -306,4 +306,35 @@ public class FlightHudSnapshotTests
         Assert.True(System.Math.Abs(cross.Y + forward.Y) < 1e-6);
         Assert.True(System.Math.Abs(cross.Z + forward.Z) < 1e-6);
     }
+
+    [Fact]
+    public void Snapshot_vertical_speed_is_zero_for_a_craft_standing_on_the_pad()
+    {
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
+
+        var s = session.BuildFlightHudSnapshot()!.Value;
+
+        Assert.InRange(s.VerticalSpeedMetresPerSecond, -0.01, 0.01);
+    }
+
+    [Fact]
+    public void Snapshot_vertical_speed_is_the_radial_component_of_the_velocity_on_a_body_that_does_not_turn()
+    {
+        var session = TestCraftHelper.CreateSession(bodyId: 2, altitudeAboveSurface: 200_000);
+        session.TryGetPrimaryRelativeState(out var state, out _);
+        var radius = state.Position.Magnitude;
+
+        // Radial direction (0.6, 0.8, 0) and velocity (10, 20, 5): 0.6 * 10 + 0.8 * 20 + 0 * 5 = 22 m/s up, written by hand.
+        var position = new Vec3(0.6 * radius, 0.8 * radius, 0);
+        session.SetPrimaryPhysics(new Periapsis.Sim.Physics.PhysicsState(2, position, new Vec3(10, 20, 5), session.UniversalTime, 1000));
+        Assert.Null(session.World.Bodies.First(b => b.Id == 2).RotationPeriod);
+
+        var s = session.BuildFlightHudSnapshot()!.Value;
+        Assert.InRange(s.VerticalSpeedMetresPerSecond, 22.0 - 1e-6, 22.0 + 1e-6);
+
+        // Pure descent: velocity straight at the centre.
+        session.SetPrimaryPhysics(new Periapsis.Sim.Physics.PhysicsState(2, position, new Vec3(-6, -8, 0), session.UniversalTime, 1000));
+        var falling = session.BuildFlightHudSnapshot()!.Value;
+        Assert.InRange(falling.VerticalSpeedMetresPerSecond, -10.0 - 1e-6, -10.0 + 1e-6);
+    }
 }

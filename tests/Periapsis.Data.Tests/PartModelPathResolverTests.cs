@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.IO;
+using System.Linq;
+using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Data.Tests;
+
+/// <summary>
+/// Tests for <see cref="PartModelPathResolver"/> (plan 259). Install-backed tests return early without the install.
+/// Their expected paths were written by hand from the stock folder listing and the part's config text, not produced by
+/// the resolver. Stock has no part with a PART-level <c>model</c> key and none that needs the <c>_v2</c> fallback, so
+/// those branches run on a throwaway GameData tree.
+/// </summary>
+public class PartModelPathResolverTests : IDisposable
+{
+    private readonly string _temp = Path.Combine(Path.GetTempPath(), "periapsis-model-path-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_temp))
+            Directory.Delete(_temp, recursive: true);
+    }
+
+    private static ConfigNode Part(string body) =>
+        ConfigParser.Parse("PART\n{\n" + body + "\n}\n").File!.Nodes.Single();
+
+    private string Touch(params string[] segments)
+    {
+        var path = Path.Combine(new[] { _temp }.Concat(segments).ToArray());
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, new byte[] { 0 });
+        return path;
+    }
+
+    private string GameData => Path.Combine(_temp, "GameData");
+
+    // ----- Synthetic tree: branches stock does not exercise -----
+
+    [Fact]
+    public void Direct_model_key_is_gamedata_rooted_and_gets_mu_appended()
+    {
+        var expected = Touch("GameData", "Mod", "Parts", "Thing.mu");
+        var part = Part("name = a\nmodel = Mod/Parts/Thing");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+        Assert.Equal("Mod/Parts/Thing", r.Value.Reference);
+        Assert.Equal(PartModelSource.Named, r.Value.Source);
+    }
+
+    [Fact]
+    public void Direct_model_key_wins_over_MODEL_node_and_mesh()
+    {
+        var expected = Touch("GameData", "A", "direct.mu");
+        Touch("GameData", "B", "inner.mu");
+        Touch("GameData", "Mod", "legacy.mu");
+        var part = Part("name = a\nmodel = A/direct\nMODEL\n{\nmodel = B/inner\n}\nmesh = legacy.mu");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+    }
+
+    [Fact]
+    public void MODEL_node_wins_over_mesh_and_first_MODEL_with_a_model_key_is_used()
+    {
+        var expected = Touch("GameData", "B", "second.mu");
+        Touch("GameData", "Mod", "legacy.mu");
+        var part = Part("name = a\nMODEL\n{\nscale = 1,1,1\n}\nMODEL\n{\nmodel = B/second\n}\nMODEL\n{\nmodel = B/third\n}\nmesh = legacy.mu");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+        Assert.Equal("B/second", r.Value.Reference);
+    }
+
+    [Fact]
+    public void Mesh_key_is_relative_to_the_config_folder()
+    {
+        var expected = Touch("GameData", "Mod", "Part", "shape.mu");
+        var part = Part("name = a\nmesh = shape.mu");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod", "Part"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+        Assert.Equal(PartModelSource.Named, r.Value.Source);
+    }
+
+    [Fact]
+    public void Mesh_key_without_extension_gets_mu_appended()
+    {
+        var expected = Touch("GameData", "Mod", "Part", "shape.mu");
+        var part = Part("name = a\nmesh = shape");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod", "Part"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+    }
+
+    [Fact]
+    public void Model_key_falls_back_to_v2_folder_and_file()
+    {
+        var expected = Touch("GameData", "Mod", "Cap_v2", "Cap_v2.mu");
+        var part = Part("name = a\nMODEL\n{\nmodel = Mod/Cap/Cap\n}");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+        Assert.Equal(PartModelSource.V2Fallback, r.Value.Source);
+    }
+
+    [Fact]
+    public void Mesh_key_falls_back_to_v2_folder_and_file_keeping_the_extension()
+    {
+        var expected = Touch("GameData", "Mod", "Cap_v2", "body_v2.mu");
+        var part = Part("name = a\nmesh = body.mu");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod", "Cap"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+        Assert.Equal(PartModelSource.V2Fallback, r.Value.Source);
+    }
+
+    [Fact]
+    public void Mesh_key_falls_back_to_the_single_mu_in_the_config_folder()
+    {
+        var expected = Touch("GameData", "Mod", "Part", "only.mu");
+        Touch("GameData", "Mod", "Part", "texture.dds");
+        var part = Part("name = a\nmesh = missing.mu");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod", "Part"), GameData);
+
+        Assert.Equal(expected, r!.Value.Path);
+        Assert.Equal(PartModelSource.SingleMuFallback, r.Value.Source);
+    }
+
+    [Fact]
+    public void Mesh_key_with_two_mu_files_and_no_match_returns_the_named_path()
+    {
+        Touch("GameData", "Mod", "Part", "one.mu");
+        Touch("GameData", "Mod", "Part", "two.mu");
+        var part = Part("name = a\nmesh = missing.mu");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod", "Part"), GameData);
+
+        Assert.Equal(Path.Combine(GameData, "Mod", "Part", "missing.mu"), r!.Value.Path);
+        Assert.Equal(PartModelSource.Named, r.Value.Source);
+    }
+
+    [Fact]
+    public void Model_key_with_nothing_on_disk_returns_the_named_path()
+    {
+        Directory.CreateDirectory(GameData);
+        var part = Part("name = a\nmodel = Mod/Gone");
+
+        var r = PartModelPathResolver.Resolve(part, GameData, GameData);
+
+        Assert.Equal(Path.Combine(GameData, "Mod", "Gone.mu"), r!.Value.Path);
+        Assert.Equal(PartModelSource.Named, r.Value.Source);
+    }
+
+    [Fact]
+    public void Part_without_a_model_reference_resolves_to_null()
+    {
+        Assert.Null(PartModelPathResolver.Resolve(Part("name = a\nMODEL\n{\nscale = 1,1,1\n}"), GameData, GameData));
+    }
+
+    [Fact]
+    public void FindPartNode_searches_nested_nodes_by_name()
+    {
+        var file = ConfigParser.Parse("OUTER\n{\nPART\n{\nname = x\n}\nINNER\n{\nPART\n{\nname = y\nmesh = y.mu\n}\n}\n}\n").File!;
+
+        var found = PartModelPathResolver.FindPartNode(file.Nodes, "y");
+
+        Assert.Equal("y.mu", found!.GetValues("mesh")[0]);
+        Assert.Null(PartModelPathResolver.FindPartNode(file.Nodes, "z"));
+    }
+
+    // ----- Real install: one stock part per branch, expected paths from the folder listing -----
+
+    private static PartModelResolution? ResolveStock(string gameData, string cfgRelative, string partName)
+    {
+        var cfg = Path.Combine(gameData, cfgRelative);
+        Assert.True(File.Exists(cfg), cfg);
+        var file = ConfigParser.Parse(File.ReadAllText(cfg)).File!;
+        var node = PartModelPathResolver.FindPartNode(file.Nodes, partName);
+        Assert.NotNull(node);
+        return PartModelPathResolver.Resolve(node!, Path.GetDirectoryName(cfg)!, gameData);
+    }
+
+    [Fact]
+    public void Stock_MODEL_node_part_resolves_to_the_listed_file()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gd = Path.Combine(root, "GameData");
+
+        // Squad/Parts/Command/mk1pod_v2/mk1Pod_v2.cfg: MODEL { model = Squad/Parts/Command/mk1pod_v2/Mk1Pod_v2 }
+        var r = ResolveStock(gd, Path.Combine("Squad", "Parts", "Command", "mk1pod_v2", "mk1Pod_v2.cfg"), "mk1pod_v2");
+
+        Assert.Equal(Path.Combine(gd, "Squad", "Parts", "Command", "mk1pod_v2", "Mk1Pod_v2.mu"), r!.Value.Path);
+        Assert.Equal(PartModelSource.Named, r.Value.Source);
+        Assert.True(File.Exists(r.Value.Path));
+    }
+
+    [Fact]
+    public void Stock_MODEL_node_part_with_a_shared_assets_folder_resolves_there()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gd = Path.Combine(root, "GameData");
+
+        // Squad/Parts/Coupling/Decoupler_0.cfg: MODEL { model = Squad/Parts/Coupling/Assets/Decoupler_0 }
+        var r = ResolveStock(gd, Path.Combine("Squad", "Parts", "Coupling", "Decoupler_0.cfg"), "Decoupler_0");
+
+        Assert.Equal(Path.Combine(gd, "Squad", "Parts", "Coupling", "Assets", "Decoupler_0.mu"), r!.Value.Path);
+        Assert.True(File.Exists(r.Value.Path));
+    }
+
+    [Fact]
+    public void Stock_mesh_key_part_resolves_beside_its_config()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gd = Path.Combine(root, "GameData");
+
+        // Squad/Parts/Aero/aerodynamicNoseCone/aerodynamicNoseCone.cfg: mesh = aerodynamicNoseCone.mu
+        var r = ResolveStock(gd, Path.Combine("Squad", "Parts", "Aero", "aerodynamicNoseCone", "aerodynamicNoseCone.cfg"), "noseCone");
+
+        Assert.Equal(Path.Combine(gd, "Squad", "Parts", "Aero", "aerodynamicNoseCone", "aerodynamicNoseCone.mu"), r!.Value.Path);
+        Assert.Equal(PartModelSource.Named, r.Value.Source);
+    }
+
+    [Fact]
+    public void Stock_mesh_key_that_does_not_resolve_uses_the_single_mu_in_its_folder()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gd = Path.Combine(root, "GameData");
+
+        // Squad/Parts/Command/MpoProbe/MpoProbe.cfg: mesh = MPO_Probe.mu, but the folder holds only MpoProbe.mu
+        var r = ResolveStock(gd, Path.Combine("Squad", "Parts", "Command", "MpoProbe", "MpoProbe.cfg"), "MpoProbe");
+
+        Assert.Equal(Path.Combine(gd, "Squad", "Parts", "Command", "MpoProbe", "MpoProbe.mu"), r!.Value.Path);
+        Assert.Equal(PartModelSource.SingleMuFallback, r.Value.Source);
+        Assert.Equal("MPO_Probe.mu", r.Value.Reference);
+    }
+
+    [Fact]
+    public void Stock_prebuilt_part_without_a_model_resolves_to_null()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gd = Path.Combine(root, "GameData");
+
+        Assert.Null(ResolveStock(gd, Path.Combine("Squad", "Parts", "Prebuilt", "flag.cfg"), "flag"));
+    }
+
+    [Fact]
+    public void Every_stock_part_that_names_a_model_resolves_to_an_existing_file_except_the_removed_v1_models()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null) return;
+        var gd = Path.Combine(root, "GameData");
+
+        var total = 0;
+        var noModel = 0;
+        var existing = 0;
+        var missing = new System.Collections.Generic.List<string>();
+        foreach (var cfg in Directory.GetFiles(gd, "*.cfg", SearchOption.AllDirectories))
+        {
+            var file = ConfigParser.Parse(File.ReadAllText(cfg)).File;
+            if (file is null) continue;
+            foreach (var node in file.Nodes.Where(n => n.Name == PartDefinition.NodeName))
+            {
+                total++;
+                var r = PartModelPathResolver.Resolve(node, Path.GetDirectoryName(cfg)!, gd);
+                if (r is null) noModel++;
+                else if (File.Exists(r.Value.Path)) existing++;
+                else missing.Add(node.GetValues("name").FirstOrDefault() + " (" + Path.GetRelativePath(gd, cfg) + ")");
+            }
+        }
+
+        // Measured on this install: 565 parts, 15 name no model (the EVA kerbals and the flag), 7 name a model the
+        // install no longer holds (all under Squad/zDeprecated, the v1 parts), 543 resolve to an existing file.
+        Assert.Equal(total, noModel + existing + missing.Count);
+        Assert.All(missing, m => Assert.Contains("zDeprecated", m));
+        Assert.Equal(15, noModel);
+        Assert.Equal(7, missing.Count);
+        Assert.Equal(543, existing);
+    }
+}

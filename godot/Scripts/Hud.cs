@@ -7,8 +7,7 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// One text panel: altitude, surface speed, vertical speed, throttle, stage, UT and warp. Numbers come from
-/// <c>FlightHudSnapshot</c>; the vertical speed is derived from the altitude over simulated time, because the snapshot does
-/// not carry it.
+/// <c>FlightHudSnapshot</c>, including the vertical speed (plan 259).
 /// </summary>
 public partial class Hud : CanvasLayer
 {

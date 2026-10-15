@@ -13,31 +13,10 @@ namespace Periapsis.GodotHead;
 /// One sphere per celestial body in the snapshot. Position is the camera-local snapshot position mapped through
 /// <see cref="GodotFrames.Position(Periapsis.Sim.Math.Float3)"/>. Rotation is the body's spin about its polar axis (sim +Z,
 /// which is Godot +Y), so the sphere's own Y axis is the polar axis. Colour maps come from the install's
-/// <c>KSP_x64_Data</c> through <see cref="BodyTextureCatalog"/>, using the same names the Unity head uses.
+/// <c>KSP_x64_Data</c> through <see cref="BodyTextureCatalog"/>, using the shared <see cref="BodyTextureNames"/> table.
 /// </summary>
 public sealed class BodyNodes
 {
-    /// <summary>Body id → diffuse texture names (first one found wins). Copied from the Unity head's table (BodyRenderer).</summary>
-    private static readonly Dictionary<int, string[]> BodyDiffuseNames = new()
-    {
-        { 2, new[] { "moho01" } },
-        { 3, new[] { "Eve2_00" } },
-        { 4, new[] { "evemoon100" } },
-        { 5, new[] { "KerbinScaledSpace300" } },
-        { 6, new[] { "NewMunSurfaceMapDiffuse" } },
-        { 7, new[] { "NewMunSurfaceMap00" } },
-        { 8, new[] { "Duna [Albedo]" } },
-        { 9, new[] { "desertplanetmoon00" } },
-        { 10, new[] { "dwarfplanet100" } },
-        { 11, new[] { "CloudPattern_low" } },
-        { 12, new[] { "newoceanmoon00" } },
-        { 13, new[] { "gp1icemoon00" } },
-        { 14, new[] { "rockyMoon00" } },
-        { 15, new[] { "gp1minormoon100" } },
-        { 16, new[] { "gp1minormoon200" } },
-        { 17, new[] { "snowydwarfplanet00" } },
-    };
-
     /// <summary>Body id of the star in stock content: unlit, emissive, no surface texture.</summary>
     private const int StarId = 1;
 
@@ -91,7 +70,7 @@ public sealed class BodyNodes
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             material.AlbedoColor = new Color(1.0f, 0.93f, 0.7f);
         }
-        else if (BodyDiffuseNames.TryGetValue(body.Id, out var names) && LoadFirst(names) is { } texture)
+        else if (BodyTextureNames.TryGet(body.Id, out var names) && LoadFirst(names.Diffuse) is { } texture)
         {
             material.AlbedoTexture = texture;
             material.AlbedoColor = Colors.White;
@@ -107,7 +86,7 @@ public sealed class BodyNodes
         return node;
     }
 
-    private ImageTexture? LoadFirst(string[] names)
+    private ImageTexture? LoadFirst(IEnumerable<string> names)
     {
         foreach (var name in names)
         {

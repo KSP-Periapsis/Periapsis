@@ -132,9 +132,9 @@ presentation. Each should move to `sim/`/`data/`; tracked in `godot/README.md` s
 | `DemoFreePlayHost.LaunchManifestByPartId`, `UseGameRosterForLaunch` | Crew manifest and roster rules | `sim/Crew` |
 | `DemoFreePlayHost.HandleCrewInput`, `AutosaveFlight`, `WorldState` writes, `EnterSpaceCenterMode` | App state and crew rules | `sim/Presentation` |
 | `DemoFreePlayHost` (Start) | Craft mass/thrust/TWR and torque-balance diagnostics, flight log rows | `sim/Presentation` diagnostics |
-| `PartLoader.ExtractModelPath` → copied as `godot/Scripts/VesselNodes.PartModelPath` | Part model path resolution, `_v2` and single-`.mu` fallbacks | `data/Parts` |
-| `BodyRenderer.BodyTextureNames` → copied as `godot/Scripts/BodyNodes.BodyDiffuseNames` | Body colour-map name table | `data/Scene` |
-| `DemoFreePlayHost.ApplyFlightInput` → copied into `godot/Scripts/FlightInput.cs` | Throttle ramp, attitude rate (45°/s), warp stepping | `sim/Presentation` flight-input rules |
+| `PartLoader.ExtractModelPath` → copied as `godot/Scripts/VesselNodes.PartModelPath` | Part model path resolution, `_v2` and single-`.mu` fallbacks | `data/Parts` — **moved, plan 259** (`PartModelPathResolver`) |
+| `BodyRenderer.BodyTextureNames` → copied as `godot/Scripts/BodyNodes.BodyDiffuseNames` | Body colour-map name table | `data/Scene` — **moved, plan 259** (`BodyTextureNames`) |
+| `DemoFreePlayHost.ApplyFlightInput` → copied into `godot/Scripts/FlightInput.cs` | Throttle ramp, attitude rate (45°/s), warp stepping | `sim/Presentation` flight-input rules — **moved, plan 259** (`FlightInputRules`); crew, gear, dock, cheats and dev keys stay for plan 260 |
 | Pad contact height | Unity calibrates via surface co-rotation (`SurfaceFrameTheta`); the Godot head from the vessel's lowest point | Decide one rule in `sim/Presentation` |
 
 Not game logic, staying in Unity: `PlaceKscAnchor`, `SiteHeadingCorrectionDegrees`, KSC anchor rotation.

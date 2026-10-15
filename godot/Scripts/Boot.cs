@@ -38,9 +38,6 @@ public partial class Boot : Node3D
 
     private double _utReportTimer;
     private double _elapsed;
-    private double _simSeconds;
-    private double _lastAltitude = double.NaN;
-    private double _lastAltitudeSimSeconds;
     private double _frameTimeSum;
     private double _frameTimeMax;
     private int _frameCount;
@@ -190,7 +187,6 @@ public partial class Boot : Node3D
         try
         {
             _session.Step(delta * warp, warp);
-            _simSeconds += delta * warp;
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -332,7 +328,6 @@ public partial class Boot : Node3D
             _harness!.DriveBeforeStep();
             _session!.Step(Harness.FixedStepSeconds, 1.0);
             _harness.Advance();
-            _simSeconds += Harness.FixedStepSeconds; // the HUD's vertical speed is derived from this clock
 
             var frame = _session.CaptureFrame();
             PoseNodes(frame);
@@ -361,18 +356,10 @@ public partial class Boot : Node3D
         var snapshot = _session.BuildFlightHudSnapshot();
         if (snapshot is not { } hud) return;
 
-        // Vertical speed from the altitude change over simulated time (the snapshot carries no climb rate).
-        var vertical = 0.0;
-        if (!double.IsNaN(_lastAltitude) && _simSeconds > _lastAltitudeSimSeconds)
-            vertical = (hud.RadarAltitudeMetres - _lastAltitude) / (_simSeconds - _lastAltitudeSimSeconds);
-        _lastAltitude = hud.RadarAltitudeMetres;
-        _lastAltitudeSimSeconds = _simSeconds;
-
-        // World UT stalls during a one-vessel physics flight (docs/plans/known-bugs.md, top entry). The snapshot exposes no physics UT, so this is World UT.
         _hud.Refresh(new HudValues(
             hud.RadarAltitudeMetres,
             hud.SurfaceSpeedMetresPerSecond,
-            vertical,
+            hud.VerticalSpeedMetresPerSecond,
             hud.Throttle,
             _session.CurrentStage,
             _session.UniversalTime,

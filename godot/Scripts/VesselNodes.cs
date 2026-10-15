@@ -163,7 +163,7 @@ public sealed class VesselNodes
     {
         if (_catalogue is not null && _catalogue.TryGet(partName, out var def) && def is not null)
         {
-            var path = PartModelPath.Resolve(def, _gameDataDirectory);
+            var path = _gameDataDirectory is null ? null : PartModelPathResolver.Resolve(def, _gameDataDirectory)?.Path;
             if (path is not null && File.Exists(path))
             {
                 try
@@ -232,100 +232,5 @@ public sealed class VesselNodes
             foreach (var deeper in AllMeshInstances(child))
                 yield return deeper;
         }
-    }
-}
-
-/// <summary>
-/// Where a part's <c>.mu</c> model lives, following the Unity <c>PartLoader.ExtractModelPath</c> rules: a PART-level
-/// <c>model</c> key (GameData-rooted, no extension), else a <c>model</c> key inside a MODEL node, else the legacy <c>mesh</c>
-/// key (relative to the part's config directory). The <c>_v2</c> and single-file fallbacks are kept.
-/// </summary>
-public static class PartModelPath
-{
-    public static string? Resolve(PartDefinition def, string? gameDataDirectory)
-    {
-        var node = def.SourceNode;
-        if (node.Name != PartDefinition.NodeName)
-            node = FindPartNode(node) ?? node;
-
-        string? modelRef = null;
-        var isMeshKey = false;
-        var direct = node.GetValues("model");
-        if (direct.Count > 0 && !string.IsNullOrEmpty(direct[0]))
-            modelRef = direct[0];
-
-        if (modelRef is null)
-        {
-            foreach (var child in node.Nodes)
-            {
-                if (child.Name != "MODEL")
-                    continue;
-                var inner = child.GetValues("model");
-                if (inner.Count > 0 && !string.IsNullOrEmpty(inner[0]))
-                {
-                    modelRef = inner[0];
-                    break;
-                }
-            }
-        }
-
-        if (modelRef is null)
-        {
-            var mesh = node.GetValues("mesh");
-            if (mesh.Count > 0 && !string.IsNullOrEmpty(mesh[0]))
-            {
-                modelRef = mesh[0];
-                isMeshKey = true;
-            }
-        }
-
-        if (modelRef is null)
-            return null;
-
-        var relative = modelRef.Replace('/', Path.DirectorySeparatorChar);
-        if (isMeshKey)
-        {
-            var configDir = def.ConfigDirectory ?? gameDataDirectory ?? string.Empty;
-            var full = Path.Combine(configDir, relative);
-            if (Path.GetExtension(relative).Length == 0)
-                full += ".mu";
-            if (File.Exists(full))
-                return full;
-
-            var dir = Path.GetDirectoryName(full) ?? configDir;
-            var parent = Path.GetDirectoryName(dir) ?? dir;
-            var folder = Path.GetFileName(dir);
-            var v2 = Path.Combine(parent, folder + "_v2", Path.GetFileNameWithoutExtension(full) + "_v2" + Path.GetExtension(full));
-            if (File.Exists(v2))
-                return v2;
-
-            var single = Directory.Exists(configDir) ? Directory.GetFiles(configDir, "*.mu") : Array.Empty<string>();
-            return single.Length == 1 ? single[0] : full;
-        }
-
-        if (gameDataDirectory is null)
-            return null;
-        var model = Path.Combine(gameDataDirectory, relative + ".mu");
-        if (File.Exists(model))
-            return model;
-
-        var modelDir = Path.GetDirectoryName(model) ?? gameDataDirectory;
-        var modelParent = Path.GetDirectoryName(modelDir) ?? modelDir;
-        var modelFolder = Path.GetFileName(modelDir);
-        var modelV2 = Path.Combine(modelParent, modelFolder + "_v2", Path.GetFileNameWithoutExtension(model) + "_v2.mu");
-        return File.Exists(modelV2) ? modelV2 : model;
-    }
-
-    private static ConfigNode? FindPartNode(ConfigNode node)
-    {
-        if (node.Name == PartDefinition.NodeName)
-            return node;
-        foreach (var child in node.Nodes)
-        {
-            var found = FindPartNode(child);
-            if (found is not null)
-                return found;
-        }
-        return null;
     }
 }

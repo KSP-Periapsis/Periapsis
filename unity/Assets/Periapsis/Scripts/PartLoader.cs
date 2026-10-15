@@ -974,150 +974,33 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Extract the model path from a PART config node.
-        /// Recursively searches for the PART node with matching name (PART nodes
-        /// can be nested inside other nodes), then reads its "model" or "mesh" key.
-        /// 
-        /// Model resolution rules (from docs/03-texture-pipeline.md):
-        /// - "model" key: GameData-rooted, forward slashes, no extension → append .mu
-        /// - "mesh" key: filename relative to config file directory, already has extension
+        /// Extract the model path from a PART config node: finds the PART node by name (nested nodes included) and
+        /// resolves its <c>.mu</c> file with the shared rules in <see cref="PartModelPathResolver"/>, which does no
+        /// logging, so the warnings and the reference/fallback log lines are written here.
         /// </summary>
         private static string ExtractModelPath(ConfigFile configFile, string partName, string gameDataPath, string configPath)
         {
-            var partNode = FindPartNode(configFile.Nodes, partName);
+            var partNode = PartModelPathResolver.FindPartNode(configFile.Nodes, partName);
             if (partNode == null)
             {
                 Debug.LogWarning($"[Periapsis] PART node not found for '{partName}' (searched recursively)");
                 return null;
             }
 
-            string modelRef = null;
-            bool isMeshKey = false;
-
-            // 1. Direct "model" key on PART node (GameData-rooted, no extension)
-            var directModel = partNode.GetValues("model");
-            if (directModel.Count > 0 && !string.IsNullOrEmpty(directModel[0]))
-                modelRef = directModel[0];
-
-            // 2. "model" key inside MODEL child node(s) (GameData-rooted, no extension)
-            if (modelRef == null)
-            {
-                foreach (var child in partNode.Nodes)
-                {
-                    if (child.Name != "MODEL")
-                        continue;
-                    var innerModel = child.GetValues("model");
-                    if (innerModel.Count > 0 && !string.IsNullOrEmpty(innerModel[0]))
-                    {
-                        modelRef = innerModel[0];
-                        break;
-                    }
-                }
-            }
-
-            // 3. Legacy "mesh" key (relative to config directory, has extension)
-            if (modelRef == null)
-            {
-                var meshVals = partNode.GetValues("mesh");
-                if (meshVals.Count > 0 && !string.IsNullOrEmpty(meshVals[0]))
-                {
-                    modelRef = meshVals[0];
-                    isMeshKey = true;
-                }
-            }
-
-            if (string.IsNullOrEmpty(modelRef))
+            var resolution = PartModelPathResolver.Resolve(partNode, System.IO.Path.GetDirectoryName(configPath), gameDataPath);
+            if (resolution == null)
             {
                 Debug.LogWarning($"[Periapsis] PART '{partName}' has no model/mesh reference");
                 return null;
             }
 
-            Debug.Log($"[Periapsis] Part '{partName}' model reference: '{modelRef}'");
-
-            // Convert to absolute path
-            var relativePath = modelRef.Replace('/', System.IO.Path.DirectorySeparatorChar);
-            
-            if (isMeshKey)
-            {
-                // mesh key: relative to config file directory
-                var configDir = System.IO.Path.GetDirectoryName(configPath);
-                var fullPath = System.IO.Path.Combine(configDir, relativePath);
-                // If no extension, append .mu
-                if (string.IsNullOrEmpty(System.IO.Path.GetExtension(relativePath)))
-                    fullPath += ".mu";
-                
-                // If file doesn't exist, try appending _v2 to both folder and filename
-                if (!System.IO.File.Exists(fullPath))
-                {
-                    var dir = System.IO.Path.GetDirectoryName(fullPath);
-                    var parentDir = System.IO.Path.GetDirectoryName(dir);
-                    var folderName = System.IO.Path.GetFileName(dir);
-                    var fileNameWithoutExt = System.IO.Path.GetFileNameWithoutExtension(fullPath);
-                    var ext = System.IO.Path.GetExtension(fullPath);
-                    var v2Path = System.IO.Path.Combine(parentDir, folderName + "_v2", fileNameWithoutExt + "_v2" + ext);
-                    if (System.IO.File.Exists(v2Path))
-                    {
-                        Debug.Log($"[Periapsis] Part '{partName}' model not found, using _v2 folder+file: {v2Path}");
-                        return v2Path;
-                    }
-
-                    // docs/21 §2.3: when mesh= does not resolve and the part's directory holds
-                    // exactly one .mu, load that (14 of 14 stock parts).
-                    var configDir2 = System.IO.Path.GetDirectoryName(configPath);
-                    var mus = System.IO.Directory.GetFiles(configDir2, "*.mu");
-                    if (mus.Length == 1)
-                    {
-                        Debug.Log($"[Periapsis] Part '{partName}' mesh '{modelRef}' not found, using single .mu in directory: {mus[0]}");
-                        return mus[0];
-                    }
-                }
-
-                return fullPath;
-            }
-            else
-            {
-                // model key: GameData-rooted, no extension → append .mu
-                var fullPath = System.IO.Path.Combine(gameDataPath, relativePath + ".mu");
-
-                // If file doesn't exist, try appending _v2 to both folder and filename
-                if (!System.IO.File.Exists(fullPath))
-                {
-                    var dir = System.IO.Path.GetDirectoryName(fullPath);
-                    var parentDir = System.IO.Path.GetDirectoryName(dir);
-                    var folderName = System.IO.Path.GetFileName(dir);
-                    var fileNameWithoutExt = System.IO.Path.GetFileNameWithoutExtension(fullPath);
-                    var v2Path = System.IO.Path.Combine(parentDir, folderName + "_v2", fileNameWithoutExt + "_v2.mu");
-                    if (System.IO.File.Exists(v2Path))
-                    {
-                        Debug.Log($"[Periapsis] Part '{partName}' model not found, using _v2 folder+file: {v2Path}");
-                        return v2Path;
-                    }
-                }
-                
-                return fullPath;
-            }
-        }
-
-        /// <summary>
-        /// Recursively search for a PART node with the given name.
-        /// PART nodes can be nested inside other nodes in KSP config files.
-        /// </summary>
-        private static ConfigNode FindPartNode(IEnumerable<ConfigNode> nodes, string partName)
-        {
-            foreach (var node in nodes)
-            {
-                if (node.Name == "PART")
-                {
-                    var nameVals = node.GetValues("name");
-                    if (nameVals.Count > 0 && nameVals[0] == partName)
-                        return node;
-                }
-                // Recurse into child nodes
-                var found = FindPartNode(node.Nodes, partName);
-                if (found != null)
-                    return found;
-            }
-            return null;
+            var found = resolution.Value;
+            Debug.Log($"[Periapsis] Part '{partName}' model reference: '{found.Reference}'");
+            if (found.Source == PartModelSource.V2Fallback)
+                Debug.Log($"[Periapsis] Part '{partName}' model not found, using _v2 folder+file: {found.Path}");
+            else if (found.Source == PartModelSource.SingleMuFallback)
+                Debug.Log($"[Periapsis] Part '{partName}' mesh '{found.Reference}' not found, using single .mu in directory: {found.Path}");
+            return found.Path;
         }
     }
 }
