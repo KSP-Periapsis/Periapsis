@@ -59,3 +59,12 @@ styles other than liquid fuel and oxidizer were not captured.
 - **Vacuum plume too dim:** the wide vacuum bloom spreads the same light, so vacuum brightness is now ×2.2 at 0 atm,
   falling to ×1 at 1 atm (was ×0.55).
 
+## Follow-up: plan 251 (2026-10-15, owner review) — three pressure regimes
+
+- **Sea level (1 atm):** under-expanded. Shock diamonds, and the column swells into rounded cells between them (vertex
+  bulge up to +40 %, peaking halfway between diamonds, fading along the plume). The tube now has 60 rings so the cells
+  curve.
+- **Around 0.3 atm (`StraightPressureAtm`):** a straight column, no diamonds (spread 1.08).
+- **Below:** blooms outward to 3.5× in vacuum. Diamonds fade in only above 0.3 atm.
+- Harness: `CapturePlumeRegimes(tag)`.
+

@@ -62,6 +62,13 @@ Shader "Periapsis/EnginePlume"
                 v2f o;
                 // The mesh is a unit tube along -Y; widen it towards the tail (uv.y = 1), curving out like a plume.
                 float flare = lerp(1.0, _Spread, sqrt(saturate(v.uv.y)));
+                // Sea-level cells (owner review): the plume leaves the nozzle under-expanded, swells, and is pinched back
+                // at each shock diamond, so between diamonds it bulges into rounded cells. Diamonds sit where
+                // cos(along * count * 2 pi) = 1 (the fragment's bands), so the bulge peaks halfway between them.
+                float cellPhase = v.uv.y * _DiamondCount;
+                float cell = sin(frac(cellPhase) * 3.14159265);
+                float cellFade = saturate(1.0 - v.uv.y * 1.4);
+                flare *= 1.0 + 0.4 * saturate(_Diamonds / 1.5) * cell * cell * cellFade;
                 v.vertex.xz *= flare;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = v.uv;

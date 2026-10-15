@@ -9901,6 +9901,65 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 251: the largest plume of the controlled craft alone (layer 31, own camera, other plumes hidden), side by
+        /// side at 1, 0.3 and 0 atm on sky-like backgrounds: the sea-level cells and diamonds, the straight column, the
+        /// vacuum bloom. Writes Temp/captures/plume-regimes-{tag}.png.
+        /// </summary>
+        public static string CapturePlumeRegimes(string tag)
+        {
+            var plumes = Object.FindObjectsByType<EngineExhaustEffect>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            if (plumes.Length == 0) return "no plumes";
+            var p = plumes[0];
+            foreach (var q in plumes) if (q.NozzleRadiusMetres > p.NozzleRadiusMetres) p = q;
+            var atms = new[] { 1.0, 0.3, 0.0 };
+            const int w = 384, h = 768;
+            var sheet = new Texture2D(w * atms.Length, h, TextureFormat.RGB24, false);
+            var layers = new int[plumes.Length];
+            for (var i = 0; i < plumes.Length; i++) { layers[i] = plumes[i].gameObject.layer; plumes[i].gameObject.layer = 31; }
+            foreach (var q in plumes) if (q != p) q.GetComponent<Renderer>().enabled = false;
+            p.UpdateEffect(1f, true, 0.0);
+            var b0 = p.GetComponent<Renderer>().bounds;
+            var size = b0.extents.magnitude * 2.2f;
+            for (var k = 0; k < atms.Length; k++)
+            {
+                p.UpdateEffect(1f, true, atms[k]);
+                var go = new GameObject("HarnessPlumeRegimeCam") { hideFlags = HideFlags.HideAndDontSave };
+                var cam = go.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = Color.Lerp(new Color(0.01f, 0.01f, 0.02f), new Color(0.35f, 0.5f, 0.7f), (float)atms[k]);
+                cam.cullingMask = 1 << 31;
+                cam.fieldOfView = 30f;
+                cam.transform.position = b0.center + Vector3.Cross(p.transform.up, Vector3.forward).normalized * size;
+                cam.transform.LookAt(b0.center, p.transform.up);
+                cam.nearClipPlane = size * 0.01f;
+                cam.farClipPlane = size * 10f;
+                var rt = new RenderTexture(w, h, 24);
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                tex.Apply();
+                RenderTexture.active = null;
+                cam.targetTexture = null;
+                sheet.SetPixels(k * w, 0, w, h, tex.GetPixels());
+                Object.DestroyImmediate(tex);
+                Object.DestroyImmediate(go);
+                rt.Release();
+                Object.DestroyImmediate(rt);
+            }
+            foreach (var q in plumes) q.GetComponent<Renderer>().enabled = true;
+            for (var i = 0; i < plumes.Length; i++) plumes[i].gameObject.layer = layers[i];
+            sheet.Apply();
+            var dirPath = System.IO.Path.Combine(Application.dataPath, "..", "Temp", "captures");
+            if (!System.IO.Directory.Exists(dirPath)) System.IO.Directory.CreateDirectory(dirPath);
+            var path = System.IO.Path.Combine(dirPath, "plume-regimes-" + tag + ".png");
+            System.IO.File.WriteAllBytes(path, sheet.EncodeToPNG());
+            Object.DestroyImmediate(sheet);
+            return path;
+        }
+
+        /// <summary>
         /// Plan 241: forces every engine plume on with <paramref name="throttle"/> at <paramref name="pressureAtm"/> and
         /// renders the vessel from the side, framed on its plumes, in the same call (so the sim does not need to burn).
         /// The next frame's normal update puts the plumes back. Writes Temp/captures/plume-{tag}.png; returns the path

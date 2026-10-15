@@ -63,8 +63,11 @@ namespace Periapsis.UnityIntegration
 
         private void OnDisable() { Active.Remove(this); }
 
+        /// <summary>Ambient pressure, atm, at which the plume is a straight column (no diamonds, no bloom). Project choice.</summary>
+        private const float StraightPressureAtm = 0.3f;
+
         private const int Segments = 24;
-        private const int Rings = 12;
+        private const int Rings = 60; // enough for the rounded sea-level cells between diamonds (plan 251)
         private static Mesh _sharedTube;
 
         private Transform _visual;
@@ -141,7 +144,11 @@ namespace Periapsis.UnityIntegration
 
             // Dense air squeezes the plume; vacuum lets it fan out. 0 = vacuum, 1 = sea level and above.
             var p = Mathf.Clamp01((float)ambientPressureAtm);
-            var spread = Mathf.Lerp(3.5f, 1.25f, Mathf.Sqrt(p));      // tail radius / nozzle radius
+            // Three regimes (owner review, plan 251): at sea level the exhaust is under-expanded, so it forms shock
+            // diamonds with rounded cells between them; around StraightPressureAtm it leaves the bell as a straight
+            // column with no diamonds; below that it blooms outward, widest in vacuum.
+            var spread = Mathf.Lerp(3.5f, 1.08f, Mathf.SmoothStep(0f, 1f, p / StraightPressureAtm)); // tail / nozzle radius
+            var diamondPressure = Mathf.SmoothStep(0f, 1f, (p - StraightPressureAtm) / (1f - StraightPressureAtm));
             var length = Mathf.Lerp(18f, 24f, p) * _nozzleRadius * (0.4f + 0.6f * throttle);
             var r = _nozzleRadius;
             LastThrottle = throttle;
@@ -158,7 +165,7 @@ namespace Periapsis.UnityIntegration
             var flicker = 1f + 0.04f * Mathf.Sin(Time.time * 37f) + 0.03f * Mathf.Sin(Time.time * 23f);
             var vacuumFade = Mathf.Lerp(2.2f, 1f, Mathf.Sqrt(p)); // the wide vacuum bloom spreads the same light: brighten it to read against space
             _material.SetFloat(IntensityId, BaseIntensity(_style) * throttle * flicker * vacuumFade);
-            _material.SetFloat(DiamondsId, DiamondStrength(_style) * p);
+            _material.SetFloat(DiamondsId, DiamondStrength(_style) * diamondPressure);
         }
 
         private static readonly int IntensityId = Shader.PropertyToID("_Intensity");
