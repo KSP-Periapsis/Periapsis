@@ -39,7 +39,9 @@ namespace Periapsis.GodotHead;
 /// space, while its root is a proper rotation built with <c>LookRotation</c>. That makes the root's local X the negative of
 /// the body X (docs/23 §1.2, open [H]). The Godot root is the conjugation <c>M·R·M⁻¹</c> with no X flip, so a
 /// part on body +X stays on +X. An asymmetric craft is the test that says which head is right.</para>
-/// <para>Part poses are the snapshot's; no gimbal, wheel, deploy or plume animation is applied yet (the milestone table).</para>
+/// <para>Part poses are the snapshot's. Gimbal nozzles and wheels (steer, spin, suspension) are posed each frame by
+/// <see cref="PartPoseNodes"/> from the shared <see cref="PartPoseRules"/>, and launch clamp towers are unfolded to the ground by
+/// <see cref="LaunchClampNodes"/> (plan 264). Deploy, plume, chute, light and heat animation are not applied yet (plan 265).</para>
 /// </remarks>
 public sealed class VesselNodes
 {
@@ -51,6 +53,9 @@ public sealed class VesselNodes
     private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _placeholderLogged = new(StringComparer.Ordinal);
     private readonly List<Node3D> _partNodes = new();
+    private readonly List<PartPoseNodes?> _partPoses = new();
+    private readonly List<LaunchClampNodes?> _clamps = new();
+    private readonly List<PartDefinition?> _definitions = new();
     private const string ProbeLayout = "probe";
     private string? _layout;
 
@@ -59,6 +64,24 @@ public sealed class VesselNodes
 
     /// <summary>The part nodes, in the snapshot's part order (empty for the probe fallback).</summary>
     public IReadOnlyList<Node3D> PartNodes => _partNodes;
+
+    /// <summary>The posed transforms of each part, in the snapshot's part order (null for a part with nothing to pose).</summary>
+    public IReadOnlyList<PartPoseNodes?> PartPoses => _partPoses;
+
+    /// <summary>The catalogue definition of the part at a snapshot index, or null (placeholder parts).</summary>
+    public PartDefinition? PartDefinitionAt(int index) => index >= 0 && index < _definitions.Count ? _definitions[index] : null;
+
+    /// <summary>The launch clamp of each part, in the snapshot's part order (null for a part that is not a clamp).</summary>
+    public IReadOnlyList<LaunchClampNodes?> Clamps => _clamps;
+
+    /// <summary>
+    /// First surface below an origin along a direction, in the Godot world (the drawn facility surfaces), for the clamp towers; null
+    /// until the head can answer. Set by <see cref="Boot"/> once the space centre exists.
+    /// </summary>
+    public Func<Vector3, Vector3, Vector3?>? GroundProbe { get; set; }
+
+    /// <summary>Radial up at the vessel's site in the Godot world, for the clamp towers; null until the head can answer.</summary>
+    public Func<Vector3>? UpProvider { get; set; }
 
     /// <summary>
     /// Lowest point of the built vessel along the body's up axis, in metres relative to the root (negative: below the centre of
@@ -122,10 +145,25 @@ public sealed class VesselNodes
             _partNodes[i].Transform = new Transform3D(
                 new Basis(GodotFrames.Rotation(q)),
                 GodotFrames.Position(part.VesselBodyLocalPosition));
+            PosePart(i, part, vessel);
         }
 
         if (rebuilt)
             LowestPointMetres = MeasureLowestPoint();
+    }
+
+    /// <summary>Gimbal, wheel and clamp poses of one part for this frame.</summary>
+    private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel)
+    {
+        if (index < _partPoses.Count && _partPoses[index] is { } poses)
+        {
+            // The deflection is vessel-wide, so only engines that are burning swivel (plan 046); the rest get zero, which is the rest pose.
+            var burning = part.EngineRunning;
+            poses.ApplyGimbal(burning ? vessel.GimbalPitchRadians : 0.0, burning ? vessel.GimbalYawRadians : 0.0);
+            poses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
+        }
+        if (index < _clamps.Count && _clamps[index] is { } clamp && GroundProbe is { } probe && UpProvider is { } up)
+            clamp.Unfold(up(), probe);
     }
 
     private void ClearChildren()
@@ -136,6 +174,9 @@ public sealed class VesselNodes
             child.Free();
         }
         _partNodes.Clear();
+        _partPoses.Clear();
+        _clamps.Clear();
+        _definitions.Clear();
     }
 
     private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts)
@@ -148,6 +189,18 @@ public sealed class VesselNodes
             Root.AddChild(holder);
             holder.AddChild(InstancePart(part.PartName));
             _partNodes.Add(holder);
+            if (_catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
+            {
+                _definitions.Add(def);
+                _partPoses.Add(PartPoseNodes.Capture(holder, def));
+                _clamps.Add(LaunchClampNodes.Capture(holder, def));
+            }
+            else
+            {
+                _definitions.Add(null);
+                _partPoses.Add(null);
+                _clamps.Add(null);
+            }
         }
     }
 
@@ -172,7 +225,8 @@ public sealed class VesselNodes
                 try
                 {
                     var model = MuMeshExtractor.ExtractFile(path);
-                    return _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale);
+                    var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
+                    return _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root);
                 }
                 catch (Exception ex)
                 {

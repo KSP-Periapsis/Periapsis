@@ -21,7 +21,7 @@ namespace Periapsis.GodotHead;
 /// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
 /// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
-/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) with <c>-out &lt;dir&gt;</c> (default the
+/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) or <c>-harness gimbal</c> or <c>-harness wheels</c> (plan 264; wheels with <c>-site runway</c>) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
 /// </remarks>
 public partial class Boot : Node3D
@@ -57,6 +57,7 @@ public partial class Boot : Node3D
     private bool _harnessFailed;
     private TerrainCheck? _terrainCheck;
     private SiteCheck? _siteCheck;
+    private PartStateCheck? _partCheck;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
     private bool _siteTried;
@@ -103,9 +104,10 @@ public partial class Boot : Node3D
         var harnessScenario = harness?.ToLowerInvariant();
         if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
-            && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario)
+            && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
+            && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site or contacts, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal or wheels, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -195,6 +197,10 @@ public partial class Boot : Node3D
         _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         _ground = new PadGround(this);
+        // Plan 264: the clamp towers unfold against the drawn facility surfaces, along the pad's radial up.
+        _vessel.GroundProbe = (origin, direction) =>
+            _siteNodes is { } site && site.TryRayCast(origin, direction, out var hit, out _) ? hit : null;
+        _vessel.UpProvider = SiteUp;
         try
         {
             // No facility data in the install (or one that does not parse): the flat PadGround plane stays.
@@ -210,6 +216,8 @@ public partial class Boot : Node3D
         _hud = new Hud();
         AddChild(_hud);
         _input = new FlightInput(_session, Log);
+        if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
+            _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
         if (harnessScenario is not null)
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
@@ -269,6 +277,14 @@ public partial class Boot : Node3D
             GetTree().Quit(0);
         }
     }
+
+    /// <summary>
+    /// Radial up at the space centre in the Godot world: the site node's model +Y (its children live in the import space, where Unity +Y is
+    /// (0, 0, -1)). Zero until the site exists. Used instead of <see cref="PadGround.UpNormal"/>, which is calibrated from the vessel's first pose
+    /// and points about 166 degrees off the site's up at the runway (measured, plan 264).
+    /// </summary>
+    private Vector3 SiteUp() =>
+        _siteNodes is { } site ? (site.SiteRoot.GlobalBasis * new Vector3(0, 0, -1)).Normalized() : Vector3.Zero;
 
     /// <summary>
     /// Plan 089 / 263: a craft launched at a site is held at its spawn point until the site's collision is built, as the Unity host does.
@@ -473,12 +489,19 @@ public partial class Boot : Node3D
 
             var frame = _session.CaptureFrame();
             PoseNodes(frame);
+            _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
             UpdateHud(1.0);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
 
             if (_harness.Finished)
             {
                 _lastHarnessFrame = frame;
+                if (_partCheck is not null && _camera is not null)
+                {
+                    // Plan 264: a close shot of the part state under test, placed after the last pose.
+                    _partCheck.PlaceShotCamera(_camera);
+                    _camera.UpdateOrbit(Vector3.Zero);
+                }
                 if (_harness.Scenario == Harness.TerrainScenario)
                     BeginTerrainCheck();
                 else if (_harness.Scenario == Harness.SiteScenario)
@@ -529,8 +552,8 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true })
+            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report());
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true })
             _harnessFailed = true;
     }
 

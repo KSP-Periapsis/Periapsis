@@ -17,6 +17,15 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Godot `PadGround.UpNormal` points about 166 deg off the site's up on the runway — [measured 2026-10-15, plan 264]
+
+With `-site runway`, `PadGround.UpNormal` read (0.264, -0.0009, 0.965) in the Godot world while the site node's up (its basis applied to (0, 0, -1))
+read (-0.507, -0.0017, -0.862) and the vessel root's +Y read (-0.460, -0.0017, -0.888): the dot product of `UpNormal` with the site's up is -0.97. At the pad
+the two agree (the clamp towers and the pad camera are right). Effects seen: the harness camera (which takes its up from `UpNormal`) looks at the plane from
+under the ground in the runway shots, and the old `contacts` screenshot shows the plane buried. Plan 264 sidesteps it for its own code (`Boot.SiteUp`, the site
+node's up, drives the clamp unfold and the part-state check); `PadGround` and `OrbitCamera.SetUp` still use `UpNormal`. Not diagnosed. Suspect: `PadGround.Calibrate`
+takes the vessel's first pose, and on the runway that pose (or the body spin angle it pairs with) is not the one the site is built for.
+
 ### Runway roll: wheels report `terrain` as their surface after ~700–780 m — [measured 2026-10-15, plan 263, both heads]
 
 In a 20 s full-throttle `Aeris 4A` roll from End09, the wheel contact surface switches from the runway slab to `terrain`

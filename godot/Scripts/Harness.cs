@@ -26,7 +26,8 @@ namespace Periapsis.GodotHead;
 /// terrain measurements of <see cref="TerrainCheck"/>) and <c>site</c> (plan 262: 3 s idle at <c>-site pad</c> or <c>-site runway</c>, then the
 /// facility measurements of <see cref="SiteCheck"/>) and <c>contacts</c> (plan 263: 2 s idle at <c>-site pad</c> or <c>-site runway</c> with the
 /// contact and wheel-load readout of that moment; on the runway the run goes on, full throttle, for 20 s more and the report adds how far the
-/// craft is from the runway centreline and its heading). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
+/// craft is from the runway centreline and its heading) and <c>gimbal</c> and <c>wheels</c> (plan 264: the part-state measurements of <see cref="PartStateCheck"/>;
+/// <c>pad-idle</c> also reports the launch clamp feet). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
 /// <para>The gravity check compares two directions toward the primary body centre: the snapshot's camera-local vector (mapped
 /// through <see cref="GodotFrames.Direction(Float3)"/>) and the vector between the rendered Godot nodes. The second one is
 /// what the viewer sees, so an error in the render seam shows up in it.</para>
@@ -39,6 +40,12 @@ public sealed class Harness
     public const string TerrainScenario = "terrain";
     public const string SiteScenario = "site";
     public const string ContactsScenario = "contacts";
+    public const string GimbalScenario = "gimbal";
+    public const string WheelsScenario = "wheels";
+    /// <summary>Plan 264: when the wheels scenario starts its roll (the settle time), and how long it rolls.</summary>
+    public const double WheelsSettleSeconds = 2.0;
+    public const double WheelsRollSeconds = 8.0;
+    public const double GimbalSeconds = 6.0;
     public const double ContactsSettleSeconds = 2.0;
     private readonly double _settleSeconds;
     public const double ContactsRollSeconds = 20.0;
@@ -76,7 +83,7 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
+        _endSeconds = scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
             : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
@@ -86,6 +93,9 @@ public sealed class Harness
 
     /// <summary>The scenario name.</summary>
     public string Scenario => _scenario;
+
+    /// <summary>For the wheels scenario: when the roll starts.</summary>
+    public double RollStartSeconds => WheelsSettleSeconds;
 
     /// <summary>True once the scenario time is reached.</summary>
     public bool Finished => _simSeconds >= _endSeconds - 1e-9;
@@ -120,6 +130,26 @@ public sealed class Harness
             var lightEngines = !_stageRequested;
             _stageRequested = true;
             _session.SetControls(new FlightControls(1.0, _session.CurrentControls.Attitude, StageRequested: lightEngines));
+            return;
+        }
+        if (_scenario == GimbalScenario || _scenario == WheelsScenario)
+        {
+            // Plan 264. gimbal: full throttle, stage at 1 s, pitch held (the nose-up key through the shared input rules, as Boot's
+            // FlightInput does it). wheels: after the settle, full throttle with one stage request and yaw held (the steering key).
+            var rolling = _scenario == GimbalScenario || _simSeconds >= WheelsSettleSeconds - 1e-9;
+            if (!rolling) return;
+            var stageNow = !_stageRequested && (_scenario == WheelsScenario || _simSeconds >= LaunchStageAtSeconds);
+            if (stageNow) _stageRequested = true;
+            var keys = FlightInputRules.Evaluate(new FlightInputFrame
+            {
+                PitchNoseUpHeld = _scenario == GimbalScenario,
+                YawPositiveHeld = _scenario == WheelsScenario,
+                DeltaTime = FixedStepSeconds,
+                PreviousThrottle = LaunchThrottle,
+                CurrentWarp = 1.0,
+            });
+            var held = _session.CurrentControls;
+            _session.SetControls(new FlightControls(LaunchThrottle, held.Attitude, keys.PitchRate, keys.YawRate, keys.RollRate, StageRequested: stageNow));
             return;
         }
         if (_scenario != LaunchScenario) return;
@@ -224,9 +254,10 @@ public sealed class Harness
     /// <param name="vessel">The rendered vessel, for the asymmetric scenario's part nodes.</param>
     /// <param name="terrain">The terrain scenario's report object (<see cref="TerrainCheck.Report"/>), or null.</param>
     /// <param name="site">The site scenario's report object (<see cref="SiteCheck.Report"/>), or null.</param>
+    /// <param name="partState">The gimbal, wheels or pad-idle clamp report (<see cref="PartStateCheck.Report"/>), or null.</param>
     public void WriteReport(
         RenderFrameSnapshot frame, int bodyId, Node3D? bodyNode, Node3D vesselRoot, string? resolvedCraft,
-        Camera3D? camera = null, VesselNodes? vessel = null, object? terrain = null, object? site = null)
+        Camera3D? camera = null, VesselNodes? vessel = null, object? terrain = null, object? site = null, object? partState = null)
     {
         double? gravityAngle = null;
         Vector3? snapshotDown = null;
@@ -296,6 +327,7 @@ public sealed class Harness
             terrain,
             site,
             contacts,
+            partState,
         };
 
         Directory.CreateDirectory(_outDir);

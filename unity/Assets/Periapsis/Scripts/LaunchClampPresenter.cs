@@ -39,19 +39,19 @@ namespace Periapsis.UnityIntegration
         // ── Tuning ([H] / our choice) ─────────────────────────────────────────────
 
         /// <summary>How far the grey anchor box's top stands above the ground (m). Our choice.</summary>
-        public static float ClampAnchorProtrusionMetres = 0.1f;
+        public static float ClampAnchorProtrusionMetres = (float)LaunchClampRule.AnchorProtrusionMetres;
 
         /// <summary>Shortest truss scale along its length. Our choice; keeps a clamp mounted at ground level visible.</summary>
-        public static float ClampMinTowerScale = 0.05f;
+        public static float ClampMinTowerScale = (float)LaunchClampRule.MinTowerScale;
 
         /// <summary>Stored length of the truss mesh along its local -Y (m), from the install's mesh bounds (docs/21 §3.6).</summary>
-        public const float TowerMeshLengthMetres = 2.54f;
+        public const float TowerMeshLengthMetres = (float)LaunchClampRule.TowerMeshLengthMetres;
 
         /// <summary>How far above H the ground probe starts (m). Our choice.</summary>
-        public const float GroundProbeStartMetres = 50f;
+        public const float GroundProbeStartMetres = (float)LaunchClampRule.GroundProbeStartMetres;
 
         /// <summary>Ground probe length (m). Our choice.</summary>
-        public const float GroundProbeLengthMetres = 500f;
+        public const float GroundProbeLengthMetres = (float)LaunchClampRule.GroundProbeLengthMetres;
 
         // ── State ─────────────────────────────────────────────────────────────────
 
@@ -156,7 +156,7 @@ namespace Periapsis.UnityIntegration
             }
             if (_released && _releaseTime < _clip.Duration)
             {
-                _releaseTime = System.Math.Min(_clip.Duration, _releaseTime + deltaSeconds);
+                _releaseTime = LaunchClampRule.AdvanceReleaseTime(_releaseTime, deltaSeconds, _clip.Duration);
                 SampleClip(_releaseTime);
             }
         }
@@ -190,7 +190,7 @@ namespace Periapsis.UnityIntegration
             // Truss: turned about its own origin (which does not move it), local Y on radial up, and scaled so
             // the mesh hangs from the head down to ground.
             var length = Vector3.Distance(head, ground);
-            var scale = System.Math.Max(ClampMinTowerScale, length / TowerMeshLengthMetres);
+            var scale = LaunchClampRule.TowerScale(length, ClampMinTowerScale, TowerMeshLengthMetres);
             _truss.rotation = Quaternion.FromToRotation(_truss.up, up) * _truss.rotation;
             var ls = _truss.localScale;
             _truss.localScale = new Vector3(ls.x, (float)scale, ls.z);

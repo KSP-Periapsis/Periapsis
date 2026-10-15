@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// One launch clamp's tower, unfolded to the ground (plan 264). The unfold rule is the Unity head's <c>LaunchClampPresenter.Unfold</c>
+/// over the same shared numbers (<see cref="LaunchClampRule"/>): head H is the truss node's own origin; ground G is the first drawn
+/// surface below H along radial down; the anchor is set upright with its box top just above G; the truss is turned about its own origin so
+/// its local up is radial up, and stretched along its length so its mesh reaches G. The release clip is not played here: this head does not
+/// spawn a ground fixture when the clamps are released (a staged clamp leaves the part list and its node is rebuilt away).
+/// </summary>
+/// <remarks>
+/// A model node's imported basis is F·R·F⁻¹, so the Unity "local up" (+Y) of a node is <c>basis * F·(0,1,0)</c> = <c>basis * (0,0,-1)</c> in the
+/// parent space, and a scale along the Unity local Y is a scale along the Godot local Z (the permutation M makes). Both facts are exact for
+/// any node, see <see cref="GodotFrames.ModelNodeTransform"/>.
+/// </remarks>
+public sealed class LaunchClampNodes
+{
+    private readonly Node3D _anchor;
+    private readonly Node3D _truss;
+    private readonly string _label;
+
+    /// <summary>Last head, ground and truss scale used by the unfold (for the harness readout). Godot world space.</summary>
+    public Vector3 HeadWorld { get; private set; }
+    public Vector3 GroundWorld { get; private set; }
+    public double TrussScale { get; private set; }
+    public bool HasUnfolded { get; private set; }
+    public Node3D Anchor => _anchor;
+    public Node3D Truss => _truss;
+    public string Label => _label;
+
+    private LaunchClampNodes(Node3D anchor, Node3D truss, string label)
+    {
+        _anchor = anchor;
+        _truss = truss;
+        _label = label;
+    }
+
+    /// <summary>The clamp's anchor and truss under a freshly built part, or null when the part is not a clamp or a node is missing.</summary>
+    public static LaunchClampNodes? Capture(Node3D holder, PartDefinition definition)
+    {
+        if (!LaunchClampData.TryParse(definition, out var entry) || entry.AnchorName is null || entry.TowerStretchName is null)
+            return null;
+        if (holder.FindChild(entry.AnchorName, true, false) is not Node3D anchor
+            || holder.FindChild(entry.TowerStretchName, true, false) is not Node3D truss)
+            return null;
+        return new LaunchClampNodes(anchor, truss, definition.Name);
+    }
+
+    /// <summary>
+    /// Every frame while attached (the first frames can come before the vessel has its final pose). <paramref name="up"/> is radial up in
+    /// the Godot world; <paramref name="groundProbe"/> returns the first surface hit from an origin along a direction (world space).
+    /// </summary>
+    public void Unfold(Vector3 up, Func<Vector3, Vector3, Vector3?> groundProbe)
+    {
+        if (up.LengthSquared() < 1e-6)
+            return;
+        up = up.Normalized();
+
+        var head = _truss.GlobalPosition;
+        var origin = head + up * LaunchClampRule.GroundProbeStartMetres;
+        if (groundProbe(origin, -up) is not { } ground)
+            return;
+
+        // Anchor: upright (its model up on radial up, yaw kept), box top at ground + protrusion.
+        var anchorGlobal = _anchor.GlobalTransform;
+        anchorGlobal.Basis = FromTo(ModelUp(_anchor), up) * anchorGlobal.Basis;
+        _anchor.GlobalTransform = anchorGlobal;
+        var topLocal = AnchorTopModelY();
+        var topWorld = _anchor.GlobalTransform * (GodotFrames.ModelBasis * new Vector3(0, topLocal, 0));
+        var targetTop = ground + up * LaunchClampRule.AnchorProtrusionMetres;
+        _anchor.GlobalPosition += targetTop - topWorld;
+
+        // Truss: turned about its own origin, model Y on radial up, stretched so the mesh hangs from the head down to ground.
+        var length = head.DistanceTo(ground);
+        var scale = LaunchClampRule.TowerScale(length);
+        var trussGlobal = _truss.GlobalTransform;
+        trussGlobal.Basis = FromTo(ModelUp(_truss), up) * trussGlobal.Basis;
+        _truss.GlobalTransform = trussGlobal;
+        // Unity sets localScale.y to the scale; that is the Godot local Z column.
+        var local = _truss.Transform;
+        var basis = local.Basis;
+        basis.Z = basis.Z.Normalized() * scale;
+        _truss.Transform = new Transform3D(basis, local.Origin);
+
+        HeadWorld = head;
+        GroundWorld = ground;
+        TrussScale = scale;
+        HasUnfolded = true;
+    }
+
+    /// <summary>The node's Unity local up (+Y) as a unit world direction: its basis applied to F·(0,1,0).</summary>
+    private static Vector3 ModelUp(Node3D node) =>
+        (node.GlobalBasis * GodotFrames.ModelBasis * Vector3.Up).Normalized();
+
+    /// <summary>The model-space Y of the anchor's own mesh top (meshes not under the truss), in the anchor's local units. Our measure of the box.</summary>
+    private double AnchorTopModelY()
+    {
+        var top = double.NegativeInfinity;
+        var toAnchor = _anchor.GlobalTransform.AffineInverse();
+        foreach (var mesh in Meshes(_anchor))
+        {
+            if (IsUnder(mesh, _truss))
+                continue;
+            var box = mesh.Mesh.GetAabb();
+            var m = toAnchor * mesh.GlobalTransform;
+            for (var k = 0; k < 8; k++)
+            {
+                var corner = new Vector3(
+                    (k & 1) != 0 ? box.End.X : box.Position.X,
+                    (k & 2) != 0 ? box.End.Y : box.Position.Y,
+                    (k & 4) != 0 ? box.End.Z : box.Position.Z);
+                // Mesh space is F·v, so the model's Y is minus the Godot local Z.
+                var y = -(m * corner).Z;
+                if (y > top)
+                    top = y;
+            }
+        }
+        return double.IsNegativeInfinity(top) ? 0.0 : top;
+    }
+
+    private static IEnumerable<MeshInstance3D> Meshes(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D mi && mi.Mesh is not null)
+                yield return mi;
+            foreach (var deeper in Meshes(child))
+                yield return deeper;
+        }
+    }
+
+    private static bool IsUnder(Node node, Node ancestor)
+    {
+        for (var p = node; p is not null; p = p.GetParent())
+        {
+            if (p == ancestor)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The smallest rotation taking direction <paramref name="from"/> to <paramref name="to"/> (both unit).</summary>
+    public static Basis FromTo(Vector3 from, Vector3 to)
+    {
+        var axis = from.Cross(to);
+        var sin = axis.Length();
+        var cos = from.Dot(to);
+        if (sin < 1e-12)
+        {
+            if (cos > 0)
+                return Basis.Identity;
+            var perpendicular = Math.Abs(from.X) < 0.9 ? Vector3.Right : Vector3.Up;
+            return new Basis(from.Cross(perpendicular).Normalized(), Math.PI);
+        }
+        return new Basis(axis / sin, Math.Atan2(sin, cos));
+    }
+}

@@ -1,0 +1,457 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The part-state measurements of the harness scenarios <c>gimbal</c>, <c>wheels</c> and the launch clamp check of <c>pad-idle</c>
+/// (plan 264). Each reads the posed nodes back into the model's own Unity-authored axes (F⁻¹·Δ·F, the inverse of the import map) and
+/// compares them with numbers that come from the snapshot or the drawn surfaces, not from the posing code's own output.
+/// </summary>
+public sealed class PartStateCheck
+{
+    public const double GimbalToleranceDegrees = 0.1;
+    public const double SteerToleranceDegrees = 0.1;
+    public const double GearGapToleranceMetres = 0.1;
+    public const double ClampFootToleranceMetres = 0.1;
+
+    private readonly string _scenario;
+    private readonly VesselNodes _vessel;
+    private readonly Func<SpaceCentreNodes?> _site;
+    private readonly DemoFreePlaySession _session;
+    private readonly Func<Vector3> _up;
+
+    // Gimbal.
+    private double _gimbalMaxMeasuredDeg, _gimbalMaxAngleErrDeg, _gimbalMaxOrientationErrDeg, _gimbalMaxCommandDeg;
+    private int _gimbalSamples, _gimbalNodeCount;
+
+    // Wheels.
+    private double _steerMaxErrDeg, _steerMaxSeenDeg, _spinMaxErrDeg;
+    private int _wheelSamples, _steerWheelCount, _spinWheelCount;
+    private readonly Dictionary<int, double> _spinAdvance = new();
+    private readonly Dictionary<int, double> _spinDistance = new();
+    private readonly Dictionary<int, double> _spinPrevious = new();
+    private Vec3? _positionStart;
+    private Vec3? _positionPrevious;
+    private double _rollStartSeconds = double.NaN;
+    private readonly Dictionary<int, double> _spinNow = new();
+    private Vec3 _positionNow;
+    private Dictionary<string, object?>? _gearGap;
+
+    public bool Failed { get; private set; }
+
+    public PartStateCheck(string scenario, VesselNodes vessel, Func<SpaceCentreNodes?> site, DemoFreePlaySession session, Func<Vector3> up)
+    {
+        _scenario = scenario;
+        _vessel = vessel;
+        _site = site;
+        _session = session;
+        _up = up;
+    }
+
+    /// <summary>One frame after the nodes were posed from <paramref name="frame"/>.</summary>
+    /// <param name="simSeconds">Scenario time.</param>
+    /// <param name="rollStartSeconds">For the wheels scenario: when the roll starts (the settle time).</param>
+    public void Sample(RenderFrameSnapshot frame, double simSeconds, double rollStartSeconds)
+    {
+        if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
+            return;
+        var vessel = frame.Vessels[0];
+        if (_scenario == Harness.GimbalScenario)
+            SampleGimbal(parts, vessel);
+        else if (_scenario == Harness.WheelsScenario)
+            SampleWheels(parts, simSeconds, rollStartSeconds);
+    }
+
+    // ---- model-space readback ----------------------------------------------------------------------------------------------
+
+    /// <summary>The rotation a node has gained over its rest, in the model's own axes: F⁻¹·(rest⁻¹·now)·F.</summary>
+    private static Quaternion ModelDelta(Transform3D rest, Transform3D now)
+    {
+        var f = GodotFrames.ModelBasis;
+        var delta = rest.Basis.Orthonormalized().Inverse() * now.Basis.Orthonormalized();
+        return (f.Inverse() * delta * f).GetRotationQuaternion().Normalized();
+    }
+
+    private static double AngleDeg(Quaternion q) => q.GetAngle() * 180.0 / Math.PI;
+
+    private static double Wrap(double radians)
+    {
+        var a = radians % (2 * Math.PI);
+        if (a > Math.PI) a -= 2 * Math.PI;
+        if (a <= -Math.PI) a += 2 * Math.PI;
+        return a;
+    }
+
+    // ---- gimbal ------------------------------------------------------------------------------------------------------------
+
+    private void SampleGimbal(IReadOnlyList<RenderPartSnapshot> parts, RenderVesselSnapshot vessel)
+    {
+        var burning = 0;
+        for (var i = 0; i < parts.Count && i < _vessel.PartPoses.Count; i++)
+        {
+            if (_vessel.PartPoses[i] is not { } poses || poses.GimbalNodes.Count == 0 || !parts[i].EngineRunning)
+                continue;
+            burning++;
+            var definition = _vessel.PartDefinitionAt(i);
+            if (definition is null || !Periapsis.Data.Parts.EnginePartData.TryParseGimbal(definition, out var specs))
+                continue;
+            foreach (var posed in poses.GimbalNodes)
+            {
+                var spec = specs.First(s => s.GimbalTransformName == posed.ModelName);
+                // Expected: the snapshot's deflection clamped to this nozzle's range, as a turn about model Y after one about model X,
+                // built here with Godot quaternions (not through the sim rule).
+                var range = spec.GimbalRangeDegrees * Math.PI / 180.0;
+                var pitch = Math.Clamp(vessel.GimbalPitchRadians, -range, range);
+                var yaw = Math.Clamp(vessel.GimbalYawRadians, -range, range);
+                var expected = new Quaternion(Vector3.Up, yaw) * new Quaternion(Vector3.Right, pitch);
+                var measured = ModelDelta(posed.Rest, posed.Node.Transform);
+                var angleErr = Math.Abs(AngleDeg(measured) - AngleDeg(expected));
+                var orientationErr = AngleDeg((measured.Inverse() * expected).Normalized());
+                _gimbalMaxMeasuredDeg = Math.Max(_gimbalMaxMeasuredDeg, AngleDeg(measured));
+                _gimbalMaxCommandDeg = Math.Max(_gimbalMaxCommandDeg, Math.Max(Math.Abs(vessel.GimbalPitchRadians), Math.Abs(vessel.GimbalYawRadians)) * 180.0 / Math.PI);
+                _gimbalMaxAngleErrDeg = Math.Max(_gimbalMaxAngleErrDeg, angleErr);
+                _gimbalMaxOrientationErrDeg = Math.Max(_gimbalMaxOrientationErrDeg, orientationErr);
+                _gimbalSamples++;
+            }
+        }
+        _gimbalNodeCount = Math.Max(_gimbalNodeCount, burning);
+    }
+
+    // ---- wheels ------------------------------------------------------------------------------------------------------------
+
+    private void SampleWheels(IReadOnlyList<RenderPartSnapshot> parts, double simSeconds, double rollStartSeconds)
+    {
+        if (double.IsNaN(_rollStartSeconds))
+            _rollStartSeconds = rollStartSeconds;
+        var rolling = simSeconds >= _rollStartSeconds - 1e-9;
+        if (_gearGap is null && simSeconds >= _rollStartSeconds - 2.0 * Harness.FixedStepSeconds)
+            _gearGap = MeasureGearGap();
+
+        _steerWheelCount = 0;
+        _spinWheelCount = 0;
+        for (var i = 0; i < parts.Count && i < _vessel.PartPoses.Count; i++)
+        {
+            if (_vessel.PartPoses[i] is not { Wheel: not null } poses)
+                continue;
+            var part = parts[i];
+            if (poses.Steering is { } steer)
+            {
+                var measured = ModelDelta(steer.Rest, steer.Node.Transform);
+                // Pure turn about model Y: angle = 2 atan2(y, w), signed.
+                var measuredDeg = 2.0 * Math.Atan2(measured.Y, measured.W) * 180.0 / Math.PI;
+                var expectedDeg = part.WheelSteeringAngleRadians * 180.0 / Math.PI;
+                var err = Math.Abs(Wrap((measuredDeg - expectedDeg) * Math.PI / 180.0)) * 180.0 / Math.PI;
+                _steerMaxErrDeg = Math.Max(_steerMaxErrDeg, err);
+                _steerMaxSeenDeg = Math.Max(_steerMaxSeenDeg, Math.Abs(expectedDeg));
+                _steerWheelCount++;
+            }
+            if (poses.Spin is { } spin)
+            {
+                var measured = ModelDelta(spin.Rest, spin.Node.Transform);
+                var measuredRad = 2.0 * Math.Atan2(measured.X, measured.W);
+                var err = Math.Abs(Wrap(measuredRad - part.WheelSpinAngleRadians)) * 180.0 / Math.PI;
+                _spinMaxErrDeg = Math.Max(_spinMaxErrDeg, err);
+                _spinNow[i] = part.WheelSpinAngleRadians;
+                _spinWheelCount++;
+            }
+            _wheelSamples++;
+        }
+
+        if (_session.TryPrimaryPhys(out var phys, out var body))
+        {
+            var theta = body.RotationAngleAt(_session.UniversalTime);
+            _positionNow = BodyFixedFrame.FromInertial(phys.Position, theta);
+            if (rolling && _positionStart is null)
+                _positionStart = _positionNow;
+            // A wheel's spin advances only while it is in contact (the sim's rule), so the distance it is compared with is the distance
+            // the vessel moved in the frames where that wheel's spin changed.
+            if (rolling && _positionPrevious is { } before)
+            {
+                var step = (_positionNow - before).Magnitude;
+                foreach (var (index, spin) in _spinNow)
+                {
+                    if (_spinPrevious.TryGetValue(index, out var last) && Math.Abs(spin - last) > 1e-9)
+                    {
+                        _spinAdvance[index] = _spinAdvance.GetValueOrDefault(index) + Math.Abs(spin - last);
+                        _spinDistance[index] = _spinDistance.GetValueOrDefault(index) + step;
+                    }
+                }
+            }
+            _positionPrevious = _positionNow;
+            foreach (var (index, spin) in _spinNow)
+                _spinPrevious[index] = spin;
+        }
+    }
+
+    /// <summary>Lowest rendered vertex of the vessel against the runway surface under it (positive: above the surface).</summary>
+    private Dictionary<string, object?> MeasureGearGap()
+    {
+        var up = _up();
+        var lowest = Vector3.Zero;
+        var lowestHeight = double.PositiveInfinity;
+        Node? lowestNode = null;
+        var rootHeight = _vessel.Root.GlobalPosition.Dot(up);
+        var perPart = new Dictionary<string, double>();
+        foreach (var mesh in AllMeshes(_vessel.Root))
+        {
+            var toWorld = mesh.GlobalTransform;
+            foreach (var v in mesh.Mesh.GetFaces())
+            {
+                var w = toWorld * v;
+                var h = w.Dot(up);
+                var owner = PartNameOf(mesh) ?? "?";
+                if (!perPart.TryGetValue(owner, out var low) || h - rootHeight < low)
+                    perPart[owner] = h - rootHeight;
+                if (h < lowestHeight)
+                {
+                    lowestHeight = h;
+                    lowest = w;
+                    lowestNode = mesh;
+                }
+            }
+        }
+        var wheelDiag = new List<object>();
+        if (_session.CaptureFrame().Vessels[0].Parts is { } snapParts)
+        {
+            for (var i = 0; i < snapParts.Count && i < _vessel.PartPoses.Count; i++)
+            {
+                if (_vessel.PartPoses[i] is not { Wheel: not null } poses)
+                    continue;
+                var low = double.PositiveInfinity;
+                var lowName = "";
+                foreach (var mesh in AllMeshes(_vessel.PartNodes[i]))
+                    foreach (var v in mesh.Mesh.GetFaces())
+                    {
+                        var hv = (mesh.GlobalTransform * v).Dot(up) - rootHeight;
+                        if (hv < low)
+                        {
+                            low = hv;
+                            lowName = mesh.GetPath().ToString();
+                        }
+                    }
+                wheelDiag.Add(new
+                {
+                    index = i,
+                    deployFraction = snapParts[i].DeployFraction,
+                    compressionMetres = Math.Round(snapParts[i].WheelCompressionMetres, 4),
+                    partOriginBelowRootMetres = Math.Round(_vessel.PartNodes[i].GlobalPosition.Dot(up) - rootHeight, 4),
+                    lowestMeshVertexBelowRootMetres = Math.Round(low, 4),
+                    lowestMesh = lowName,
+                    radiusMetres = poses.Wheel!.RadiusMetres,
+                });
+            }
+        }
+        var site = _site();
+        Vector3 hit = default;
+        MeshInstance3D? hitMesh = null;
+        var found = site is not null && lowestNode is not null && site.TryRayCast(lowest + up * 3.0, -up, out hit, out hitMesh, "Runway");
+        double? gap = found ? (lowest - hit).Dot(up) : null;
+        var within = gap is { } g && Math.Abs(g) < GearGapToleranceMetres;
+        Failed |= !within;
+        return new Dictionary<string, object?>
+        {
+            ["gapMetres"] = gap is { } gm ? Math.Round(gm, 4) : null,
+            ["toleranceMetres"] = GearGapToleranceMetres,
+            ["within"] = within,
+            ["lowestVertexPart"] = lowestNode is null ? null : PartNameOf(lowestNode),
+            ["surfaceObject"] = hitMesh?.GetParent()?.Name.ToString(),
+            ["wheelParts"] = wheelDiag,
+            ["lowestPerPartMetresBelowRoot"] = perPart.OrderBy(kv => kv.Value).Take(8).ToDictionary(kv => kv.Key, kv => (object?)Math.Round(kv.Value, 3)),
+        };
+    }
+
+    private string? PartNameOf(Node node)
+    {
+        while (node.GetParent() is { } parent && parent != _vessel.Root)
+            node = parent;
+        var index = node is Node3D holder ? _vessel.PartNodes.ToList().IndexOf(holder) : -1;
+        return index >= 0 ? _vessel.PartDefinitionAt(index)?.Name ?? node.Name : node.Name;
+    }
+
+    // ---- clamps ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Each launch clamp's foot (the lowest vertex of its truss meshes) against the first drawn surface under it.
+    /// </summary>
+    public object MeasureClamps()
+    {
+        var up = _up();
+        var site = _site();
+        var rows = new List<object>();
+        for (var i = 0; i < _vessel.Clamps.Count; i++)
+        {
+            if (_vessel.Clamps[i] is not { } clamp)
+                continue;
+            var foot = Vector3.Zero;
+            var footHeight = double.PositiveInfinity;
+            foreach (var mesh in AllMeshes(clamp.Truss))
+            {
+                foreach (var v in mesh.Mesh.GetFaces())
+                {
+                    var w = mesh.GlobalTransform * v;
+                    var h = w.Dot(up);
+                    if (h < footHeight)
+                    {
+                        footHeight = h;
+                        foot = w;
+                    }
+                }
+            }
+            Vector3 hit = default;
+            MeshInstance3D? surface = null;
+            var found = site is not null && !double.IsPositiveInfinity(footHeight) && site.TryRayCast(foot + up * 1.0, -up, out hit, out surface);
+            double? gap = found ? (foot - hit).Dot(up) : null;
+            var within = clamp.HasUnfolded && gap is { } g && Math.Abs(g) < ClampFootToleranceMetres;
+            Failed |= !within;
+            rows.Add(new
+            {
+                part = clamp.Label,
+                index = i,
+                unfolded = clamp.HasUnfolded,
+                trussScale = Math.Round(clamp.TrussScale, 4),
+                headAboveGroundMetres = Math.Round((clamp.HeadWorld - clamp.GroundWorld).Dot(up), 4),
+                footAboveSurfaceMetres = gap is { } gm ? Math.Round(gm, 4) : (double?)null,
+                surfaceObject = surface?.GetParent()?.Name.ToString(),
+                toleranceMetres = ClampFootToleranceMetres,
+                within,
+            });
+        }
+        Failed |= rows.Count == 0;
+        return new { clampCount = rows.Count, clamps = rows };
+    }
+
+    // ---- report ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The scenario's JSON object.</summary>
+    public object? Report()
+    {
+        switch (_scenario)
+        {
+            case Harness.GimbalScenario:
+            {
+                var within = _gimbalSamples > 0 && _gimbalMaxMeasuredDeg > 0.5
+                    && _gimbalMaxAngleErrDeg < GimbalToleranceDegrees && _gimbalMaxOrientationErrDeg < GimbalToleranceDegrees;
+                Failed |= !within;
+                return new
+                {
+                    samples = _gimbalSamples,
+                    burningEngines = _gimbalNodeCount,
+                    maxCommandDegrees = Math.Round(_gimbalMaxCommandDeg, 4),
+                    maxNodeAngleFromRestDegrees = Math.Round(_gimbalMaxMeasuredDeg, 4),
+                    maxAngleErrorDegrees = Math.Round(_gimbalMaxAngleErrDeg, 5),
+                    maxOrientationErrorDegrees = Math.Round(_gimbalMaxOrientationErrDeg, 5),
+                    toleranceDegrees = GimbalToleranceDegrees,
+                    within,
+                };
+            }
+            case Harness.WheelsScenario:
+            {
+                var distance = _positionStart is { } start ? (_positionNow - start).Magnitude : double.NaN;
+                var spinRows = new List<object>();
+                var spinOk = _spinAdvance.Count > 0;
+                foreach (var (index, advance) in _spinAdvance)
+                {
+                    var radius = _vessel.PartPoses[index]?.Wheel?.RadiusMetres ?? double.NaN;
+                    var expected = _spinDistance[index] / radius;
+                    var ratio = advance / expected;
+                    spinOk &= Math.Abs(ratio - 1.0) < 0.1;
+                    spinRows.Add(new
+                    {
+                        partIndex = index,
+                        radiusMetres = radius,
+                        spinAdvanceRadiansAbs = Math.Round(advance, 3),
+                        inContactDistanceOverRadiusRadians = Math.Round(expected, 3),
+                        ratio = Math.Round(ratio, 4),
+                    });
+                }
+                var steerOk = _steerWheelCount > 0 && _steerMaxErrDeg < SteerToleranceDegrees && _steerMaxSeenDeg > 1.0;
+                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees;
+                return new
+                {
+                    samples = _wheelSamples,
+                    steeringWheels = _steerWheelCount,
+                    spinWheels = _spinWheelCount,
+                    maxSteerSeenDegrees = Math.Round(_steerMaxSeenDeg, 4),
+                    maxSteerErrorDegrees = Math.Round(_steerMaxErrDeg, 5),
+                    steerWithin = steerOk,
+                    maxSpinNodeVsSnapshotErrorDegrees = Math.Round(_spinMaxErrDeg, 5),
+                    rollDistanceMetres = Math.Round(distance, 3),
+                    spin = spinRows,
+                    spinWithin = spinOk,
+                    gearGap = _gearGap,
+                };
+            }
+            default:
+                return MeasureClamps();
+        }
+    }
+
+    // ---- screenshot camera ---------------------------------------------------------------------------------------------------
+
+    /// <summary>Places the shot camera for the scenario (call before the camera's last pose).</summary>
+    public void PlaceShotCamera(OrbitCamera camera)
+    {
+        var up = _up().Normalized();
+        // Surface north is the projection of the pole (Godot +Y) onto the tangent plane; east = north x up (as Boot's camera heading).
+        var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+        var side = north;
+        var back = north.Cross(up).Normalized() * -1.0;
+        switch (_scenario)
+        {
+            case Harness.GimbalScenario:
+            {
+                var engines = EngineNodes();
+                if (engines.Count == 0) return;
+                var target = engines.Aggregate(Vector3.Zero, (a, n) => a + n.GlobalPosition) / engines.Count;
+                camera.SetFreeView(target + side * 9.0 + back * 4.0 - up * 1.0, target + up * 1.5, up);
+                break;
+            }
+            case Harness.WheelsScenario:
+            {
+                var wheels = _vessel.PartPoses.Select((p, i) => (p, i)).Where(t => t.p?.Wheel is not null).Select(t => _vessel.PartNodes[t.i]).ToList();
+                if (wheels.Count == 0) return;
+                var target = wheels.Aggregate(Vector3.Zero, (a, n) => a + n.GlobalPosition) / wheels.Count;
+                camera.SetFreeView(target + side * 12.0 + up * 2.5 + back * 3.0, target, up);
+                break;
+            }
+            default:
+            {
+                var clamp = _vessel.Clamps.FirstOrDefault(c => c is not null);
+                if (clamp is null) return;
+                var target = clamp.Truss.GlobalPosition - up * 1.2;
+                camera.SetFreeView(target + side * 9.0 + back * 3.0 + up * 3.0, target, up);
+                break;
+            }
+        }
+    }
+
+    private List<Node3D> EngineNodes()
+    {
+        var list = new List<Node3D>();
+        for (var i = 0; i < _vessel.PartPoses.Count; i++)
+        {
+            if (_vessel.PartPoses[i] is { GimbalNodes.Count: > 0 } poses)
+                list.AddRange(poses.GimbalNodes.Select(p => p.Node));
+        }
+        return list;
+    }
+
+    private static IEnumerable<MeshInstance3D> AllMeshes(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D mi && mi.Mesh is not null)
+                yield return mi;
+            foreach (var deeper in AllMeshes(child))
+                yield return deeper;
+        }
+    }
+}

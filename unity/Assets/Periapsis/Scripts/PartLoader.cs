@@ -234,9 +234,10 @@ namespace Periapsis.UnityIntegration
 
             if (model.RootObject != null)
             {
-                BuildObjectHierarchy(go, model.RootObject, materials, true, model,
+                // Plan 236 / 264: the wheel collider object's pose is neutralised by the shared data rule.
+                var rootObject = partDef != null ? WheelColliderPose.Neutralise(model.RootObject, partDef) : model.RootObject;
+                BuildObjectHierarchy(go, rootObject, materials, true, model,
                     partDef != null ? ModuleLightSpec.TryRead(partDef) : null);
-                NeutraliseWheelColliderPose(go, partDef);
             }
             else
             {
@@ -466,39 +467,6 @@ namespace Periapsis.UnityIntegration
             light.cullingMask = ~0;
             light.shadows = LightShadows.None;
             light.enabled = false;
-        }
-
-        /// <summary>
-        /// Plan 236 [H]: in every stock gear model with a separate wheel collider (GearSmall, GearLarge, GearFree and one
-        /// rover wheel) the whole visible model is a child of the object named by <c>wheelColliderTransformName</c>, and
-        /// that object sits well off the part origin (GearSmall 0.93 m down, GearLarge 1.75 m). The reference draws the
-        /// gear flush in its bay, so the collider transform is read as a physics anchor whose pose must not carry the
-        /// model: it gets an identity local pose. Wheel physics does not use this transform.
-        /// </summary>
-        private static void NeutraliseWheelColliderPose(GameObject partRoot, PartDefinition partDef)
-        {
-            if (partRoot == null || partDef == null) return;
-            foreach (var module in partDef.SourceNode.Nodes)
-            {
-                if (!string.Equals(module.Name, "MODULE", System.StringComparison.Ordinal)) continue;
-                var values = module.GetValues("wheelColliderTransformName");
-                if (values.Count == 0 || string.IsNullOrWhiteSpace(values[0])) continue;
-                var t = FindDeep(partRoot.transform, values[0].Trim());
-                if (t == null) continue;
-                t.localPosition = Vector3.zero;
-                t.localRotation = Quaternion.identity;
-            }
-        }
-
-        private static Transform FindDeep(Transform t, string name)
-        {
-            if (t.name == name) return t;
-            foreach (Transform c in t)
-            {
-                var hit = FindDeep(c, name);
-                if (hit != null) return hit;
-            }
-            return null;
         }
 
         /// <summary>

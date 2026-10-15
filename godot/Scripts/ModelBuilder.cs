@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Model;
+using Periapsis.Data.Parts;
 
 namespace Periapsis.GodotHead;
 
@@ -23,7 +24,8 @@ public sealed class ModelBuilder
     /// <param name="model">The extracted model.</param>
     /// <param name="modelDirectory">Directory holding the model's textures.</param>
     /// <param name="modelScale">The part definition's model scale (Unity <c>partDef.ModelScale</c>).</param>
-    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale)
+    /// <param name="rootObject">The object tree to build instead of <c>model.RootObject</c> (the part's tree after <see cref="WheelColliderPose.Neutralise"/>).</param>
+    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null)
     {
         var materials = new Dictionary<int, StandardMaterial3D>();
         var clone = new Node3D { Name = "clone" };
@@ -35,7 +37,7 @@ public sealed class ModelBuilder
             : Quaternion.Identity;
         clone.Transform = GodotFrames.ModelNodeTransform(Vector3.Zero, rotation, scale);
 
-        if (model.RootObject is { } root)
+        if ((rootObject ?? model.RootObject) is { } root)
         {
             AddMeshes(clone, root.Meshes, root.MaterialIndices, model, modelDirectory, materials);
             foreach (var child in root.Children)

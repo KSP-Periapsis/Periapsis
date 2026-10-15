@@ -89,6 +89,21 @@ public static class GodotFrames
     }
 
     /// <summary>
+    /// A pose delta that <c>sim/Presentation/PartPoseRules</c> gives in a model's own Unity-authored local axes (<c>rest * delta</c>),
+    /// as the Godot basis to compose after the imported node's rest basis (plan 264). A node's imported basis is F·R·F⁻¹ (see
+    /// <see cref="ModelNodeTransform"/>), so the delta is F·D·F⁻¹: the same rotation conjugated by the reflecting import map, which
+    /// reflects the axis and negates the angle, and keeps the delta a proper rotation (det F is −1 twice).
+    /// </summary>
+    public static Basis ModelRotationDelta(Quaternion unityDelta)
+    {
+        var f = ModelBasis;
+        return f * new Basis(unityDelta) * f.Inverse();
+    }
+
+    /// <summary>A translation delta in a model's Unity-authored local axes (a strut's travel), in the imported node's parent space: F·d.</summary>
+    public static Vector3 ModelTranslationDelta(Vector3 unityDelta) => ModelBasis * unityDelta;
+
+    /// <summary>
     /// Float-only tangent conversion for vertex buffers (Godot's tangent array is float[]). xyzw in place: F applied to xyz,
     /// and w flips once. Pure negation and permutation, so no Godot component is cast. Equals <see cref="MeshTangent"/>
     /// followed by <see cref="Direction(Vec3)"/>'s map on xyz.
@@ -256,6 +271,31 @@ public static class GodotFrames
             }
             passed++;
         }
+
+        // 13. Part pose delta (plan 264): a +30 degree turn about model +X. The Unity pose moves a model vertex v to
+        // (x, y cos a - z sin a, y sin a + z cos a) (hand formula for a turn about +X); the Godot node, whose mesh holds F·v and
+        // whose own basis got F·D·F⁻¹ on top of its rest, must put the vertex where F puts the Unity result.
+        var angle = System.Math.PI / 6.0;
+        var delta = new Quaternion(Vector3.Right, angle);
+        var deltaBasis = ModelRotationDelta(delta);
+        foreach (var v in new[] { new Vector3(0.3, 1.2, -0.7), new Vector3(-1, 0.2, 0.5), new Vector3(0, 1, 0) })
+        {
+            var unityMoved = new Vector3(
+                v.X,
+                v.Y * System.Math.Cos(angle) - v.Z * System.Math.Sin(angle),
+                v.Y * System.Math.Sin(angle) + v.Z * System.Math.Cos(angle));
+            Require((deltaBasis * ModelPoint(v) - ModelPoint(unityMoved)).Length() < 1e-9, "pose delta must land a vertex where the Unity pose puts it");
+            passed++;
+        }
+        // Independent sign check: model +Y (stack axis) turned +30 degrees about model +X leans toward model +Z; in Godot the
+        // stack axis is (0,0,-1) and model +Z is (0,1,0), so the vertex moves from (0,0,-1) toward (0,sin,-cos).
+        Require((deltaBasis * ModelPoint(Vector3.Up) - new Vector3(0, System.Math.Sin(angle), -System.Math.Cos(angle))).Length() < 1e-9,
+            "stack axis must lean toward model +Z, which is Godot +Y");
+        passed++;
+        // The delta is a proper rotation and the translation delta follows F.
+        Require(System.Math.Abs(deltaBasis.Determinant() - 1.0) < 1e-9, "pose delta must be a proper rotation");
+        Require((ModelTranslationDelta(new Vector3(0, -1, 0)) - new Vector3(0, 0, 1)).Length() < 1e-9, "model -Y travel must be Godot +Z");
+        passed += 2;
 
         return passed;
     }

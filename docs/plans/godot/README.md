@@ -35,7 +35,7 @@ plugins load, pull the spike forward for that step.
 |---|---|---|---|
 | 1 | Finish the seam: shared logic out of Unity — **done with deferrals (plans 259, 260)**: crew input to step 9, autosave/quicksave to step 6, pad contact height to step 2 | Every later step would otherwise copy Unity code | M |
 | 2 | Terrain and the real space centre — **done (plans 261, 262, 263)** | Nothing near the ground is meaningful on a flat plane | L |
-| 3 | Part state on screen | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
+| 3 | Part state on screen — **part A done (plan 264)**: gimbals, wheels, launch clamps; chutes, deploys, linked meshes, variants, lights, heat tint are plan 265 | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
 | 4 | Flight UI kit and core flight UI | Navball, staging stack, part windows; flying blind without them | L |
 | 5 | Map view and manoeuvres | Orbits are the game | L |
 | 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |
@@ -119,6 +119,28 @@ for the look; part windows are the target style), then the navball, staging stac
 
 **Done when.** A launch-to-orbit can be flown from the keyboard and screen alone; navball markers match the
 snapshot's prograde and target directions numerically; UI scale and theme change in one place.
+
+**Look (owner's direction, 2026-10-15).** Layout may follow the Unity head; the visual style is new and belongs in the
+Godot kit's theme, not in each screen. Reference images are kept locally (git-excluded) in `ux-reference/`; the style in words:
+
+**The references are AI-generated: take the style, not the content.** They contain slop — the navball repeats its pitch
+numbers and shows the heading tab twice (top and bottom), labels and values are invented, tick spacing is irregular. Every
+instrument shows what the sim gives, once, with correct scales (one heading readout; a pitch ladder with each value once per
+side, evenly spaced; real units and formatting). When the image and correctness disagree, correctness wins.
+
+- **Palette and material.** Dark translucent panels (near-black blue-grey, ~80 % opaque) with thin cyan/teal outlines and a
+  soft cyan glow on the active or selected element. Text white/light grey; labels small caps-style, values right-aligned.
+- **Navball.** Ball inside a circular dark bezel with a cyan ring and tick marks; heading readout in one pill-shaped tab (`090°`). Sky half teal, ground half dark blue; pitch ladder in light lines with numbers both sides; a yellow
+  wings/horizon marker and diamond for the vessel. Flanking readouts at the lower corners as caption plus big value
+  ("SURFACE VELOCITY / 1,850 m/s", "VERTICAL VELOCITY"). A mode chip ("MANEUVER" with an icon) on the right, joined by a line.
+- **Tool rail.** A vertical rounded pill of icon-over-label buttons (Resources, Manoeuvre, Transfer, Docking, Crew, Vessels),
+  monochrome light icons, compact spacing.
+- **Staging stack.** One rounded card per stage: title "Stage N" and "dV 1400m/s" on the left, part icons in rounded square
+  tiles to the right, wrapping to a second row. The active stage card has the cyan outline and glow; others are plain dark.
+- **Time-warp bar.** A slim horizontal pill: menu icon, divider, step-back / play / fast-forward / step-forward glyphs (current
+  rate highlighted cyan), then "TIMEWARP" and a chevron.
+- **Resources.** One row per resource: coloured icon, caption (SOLID FUEL, LIQUID FUEL, OXIDIZER, ELECTRIC CHARGE), value on the
+  right, and a thin bar beneath tinted per resource (orange, cyan, grey, green).
 
 ---
 

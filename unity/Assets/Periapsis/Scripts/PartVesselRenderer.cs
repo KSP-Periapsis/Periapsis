@@ -1195,23 +1195,14 @@ namespace Periapsis.UnityIntegration
             if (!EnginePartData.TryParseGimbal(partDef, out var gimbals))
                 return;
 
-            // Convert from radians to degrees
-            var pitchDegrees = (float)(gimbalPitchRadians * 180.0 / System.Math.PI);
-            var yawDegrees = (float)(gimbalYawRadians * 180.0 / System.Math.PI);
-
-            foreach (var gimbal in gimbals)
+            // Plan 264: the clamp to each nozzle's range and the Euler composition are the shared rule in
+            // sim/Presentation; this method only finds the transforms and composes onto their rest rotation.
+            foreach (var delta in PartPoseRules.Gimbal(gimbals, gimbalPitchRadians, gimbalYawRadians))
             {
-                if (string.IsNullOrEmpty(gimbal.GimbalTransformName))
-                    continue;
-
-                var gimbalTransform = FindChildInHierarchy(clone.transform, gimbal.GimbalTransformName);
+                var gimbal = delta;
+                var gimbalTransform = FindChildInHierarchy(clone.transform, gimbal.TransformName);
                 if (gimbalTransform == null)
                     continue;
-
-                // Clamp to this part's gimbal range
-                var range = (float)gimbal.GimbalRangeDegrees;
-                var clampedPitch = Mathf.Clamp(pitchDegrees, -range, range);
-                var clampedYaw = Mathf.Clamp(yawDegrees, -range, range);
 
                 // Block 14: compose onto the model's authored rest pose instead of replacing it
                 // outright — the pre-Block-14 bug assumed every gimbal transform's rest rotation
@@ -1220,13 +1211,13 @@ namespace Periapsis.UnityIntegration
                 // only if no rest rotation was captured for this transform — should be rare.
                 var restRotation = Quaternion.identity;
                 if (gimbalRestRotations != null
-                    && gimbalRestRotations.TryGetValue(RestKey(partDef.Name, gimbal.GimbalTransformName), out var cachedRest))
+                    && gimbalRestRotations.TryGetValue(RestKey(partDef.Name, gimbal.TransformName), out var cachedRest))
                 {
                     restRotation = cachedRest;
                 }
 
                 // Apply local rotation: pitch about X, yaw about Y, composed onto rest pose
-                gimbalTransform.localRotation = restRotation * Quaternion.Euler(clampedPitch, clampedYaw, 0f);
+                gimbalTransform.localRotation = restRotation * ToUnity(gimbal.Rotation);
             }
         }
 
@@ -1251,15 +1242,15 @@ namespace Periapsis.UnityIntegration
             if (!WheelPartData.TryParseWheel(partDef, out var wheel))
                 return;
 
-            var steeringDegrees = (float)(steeringAngleRadians * 180.0 / System.Math.PI);
-            var spinDegrees = (float)(spinAngleRadians * 180.0 / System.Math.PI);
+            // Plan 264: angles, axes and the suspension stroke clamp are the shared rule in sim/Presentation.
+            var pose = PartPoseRules.Wheel(wheel, steeringAngleRadians, spinAngleRadians, compressionMetres);
 
             // Steering hinge: turn about its own local up axis, composed onto its authored rest
             // pose — never replaced outright (the exact trap 024's gimbal work hit first; see
             // ApplyGimbalAnimation's own remarks).
-            if (!string.IsNullOrEmpty(wheel.SteeringTransformName))
+            if (pose.SteeringTransformName != null)
             {
-                var steeringTransform = FindChildInHierarchy(clone.transform, wheel.SteeringTransformName);
+                var steeringTransform = FindChildInHierarchy(clone.transform, pose.SteeringTransformName);
                 if (steeringTransform != null)
                 {
                     var restRotation = Quaternion.identity;
@@ -1269,14 +1260,14 @@ namespace Periapsis.UnityIntegration
                     if (deploy != null && deploy.TryGetPosed(steeringTransform, out _, out var posedSteer))
                         restRotation = posedSteer;
 
-                    steeringTransform.localRotation = restRotation * Quaternion.Euler(0f, steeringDegrees, 0f);
+                    steeringTransform.localRotation = restRotation * ToUnity(pose.SteeringRotation);
                 }
             }
 
             // Spin axle: roll about its own local right axis, composed onto rest.
-            if (!string.IsNullOrEmpty(wheel.WheelName))
+            if (pose.SpinTransformName != null)
             {
-                var spinTransform = FindChildInHierarchy(clone.transform, wheel.WheelName);
+                var spinTransform = FindChildInHierarchy(clone.transform, pose.SpinTransformName);
                 if (spinTransform != null)
                 {
                     var restRotation = Quaternion.identity;
@@ -1286,16 +1277,16 @@ namespace Periapsis.UnityIntegration
                     if (deploy != null && deploy.TryGetPosed(spinTransform, out _, out var posedSpin))
                         restRotation = posedSpin;
 
-                    spinTransform.localRotation = restRotation * Quaternion.Euler(spinDegrees, 0f, 0f);
+                    spinTransform.localRotation = restRotation * ToUnity(pose.SpinRotation);
                 }
             }
 
             // Suspension strut: translate along its own local travel axis, composed onto (added
             // to) its rest position — a translation, not a rotation, unlike the two transforms
             // above.
-            if (!string.IsNullOrEmpty(wheel.SuspensionTransformName))
+            if (pose.SuspensionTransformName != null)
             {
-                var suspensionTransform = FindChildInHierarchy(clone.transform, wheel.SuspensionTransformName);
+                var suspensionTransform = FindChildInHierarchy(clone.transform, pose.SuspensionTransformName);
                 if (suspensionTransform != null)
                 {
                     var restPosition = Vector3.zero;
@@ -1305,7 +1296,7 @@ namespace Periapsis.UnityIntegration
                     if (deploy != null && deploy.TryGetPosed(suspensionTransform, out var posedSusp, out _))
                         restPosition = posedSusp;
 
-                    var travelMetres = Mathf.Clamp((float)compressionMetres, 0f, (float)wheel.SuspensionDistanceMetres);
+                    var travelMetres = (float)pose.SuspensionTravelMetres;
                     // Plan 074: a strut the deploy clip slides compresses back along that stroke,
                     // never past its stowed end (docs/21 §3.5). Otherwise the generic local −Y.
                     // Plan 141: the sim's compression is vessel metres, localPosition is the strut parent's
@@ -1483,6 +1474,10 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static string RestKey(string partName, string transformName) =>
             partName + "/" + transformName;
+
+        /// <summary>A sim rotation delta (<see cref="PartPoseRules"/>) as the Unity quaternion with the same components.</summary>
+        private static Quaternion ToUnity(Periapsis.Sim.Math.Quat q) =>
+            new Quaternion((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
 
         private static Transform FindChildRecursiveStatic(Transform parent, string name)
         {
