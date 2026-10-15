@@ -33,7 +33,7 @@ plugins load, pull the spike forward for that step.
 
 | # | Step | Why here | Size |
 |---|---|---|---|
-| 1 | Finish the seam: shared logic out of Unity | Every later step would otherwise copy Unity code | M |
+| 1 | Finish the seam: shared logic out of Unity — **done with deferrals (plans 259, 260)**: crew input to step 9, autosave/quicksave to step 6, pad contact height to step 2 | Every later step would otherwise copy Unity code | M |
 | 2 | Terrain and the real space centre | Nothing near the ground is meaningful on a flat plane | L |
 | 3 | Part state on screen | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
 | 4 | Flight UI kit and core flight UI | Navball, staging stack, part windows; flying blind without them | L |

@@ -298,54 +298,17 @@ namespace Periapsis.UnityIntegration
                 {
                     try
                     {
-                        var loadedWorld = Periapsis.Sim.World.World.FromFlightSave(
-                            persistentText,
-                            Session.World.Bodies,
-                            Session.World.BodyPositions,
-                            Session.World.BodyVelocities);
+                        // Plan 260: the resume steps and their order live in FlightResume.
+                        var resumed = FlightResume.Apply(Session, persistentText);
 
                         // Log any skipped vessels due to unknown references
-                        if (loadedWorld.SkippedUnknownRef != null && loadedWorld.SkippedUnknownRef.Count > 0)
+                        if (resumed.SkippedUnknownRef.Count > 0)
                         {
-                            Debug.LogWarning($"[Periapsis] Resume: {loadedWorld.SkippedUnknownRef.Count} vessel(s) " +
+                            Debug.LogWarning($"[Periapsis] Resume: {resumed.SkippedUnknownRef.Count} vessel(s) " +
                                            $"skipped due to unknown body references:");
-                            foreach (var skipped in loadedWorld.SkippedUnknownRef)
+                            foreach (var skipped in resumed.SkippedUnknownRef)
                                 Debug.LogWarning($"[Periapsis]   - {skipped}");
                         }
-
-                        // Clear the default vessels from the newly created session
-                        while (Session.World.Vessels.Count > 0)
-                            Session.World.RemoveVessel(Session.World.Vessels.Count - 1);
-
-                        // Load all vessels from the saved world
-                        foreach (var loadedVessel in loadedWorld.Vessels)
-                        {
-                            // The whole record is forwarded, so every field the save round-trips
-                            // reaches the player: OnRails (block 5), and since 051 the lit engines,
-                            // chute states and manoeuvre plan. A field-by-field copy here silently
-                            // dropped whichever fields it forgot, and the save itself was correct.
-                            Session.World.AddVessel(loadedVessel);
-                        }
-
-                        // Plan 071a: the roster travels with the save.
-                        Session.World.SetRoster(loadedWorld.Roster);
-
-                        // Set the mission clock to the save's UT. SetUniversalTime is the right call
-                        // here precisely because it "does not re-propagate vessels": the loaded
-                        // vessels already carry the orbital elements they had at the save epoch, so
-                        // they are correct where they stand.
-                        //
-                        // AdvanceRails must NOT be used for this, even though it also moves the
-                        // clock. It Kepler-propagates every rails vessel by deltaTime and syncs
-                        // their UTs to the new clock — so seeding the clock with
-                        // (savedUt - freshUt) would advance the just-loaded vessels by the entire
-                        // save UT and silently restore them to the wrong positions. That failure
-                        // looks like a working resume, which is what makes it expensive.
-                        Session.World.SetUniversalTime(loadedWorld.UniversalTime);
-
-                        // Lit engines and the manoeuvre plan came back on the vessel records; the
-                        // session's own thruster and plan are rebuilt from them (051).
-                        Session.ApplyLoadedVesselState();
 
                         // Remember which game and save point we resumed from.
                         WorldState.ActiveGameSlug = gameSlug;
@@ -388,23 +351,9 @@ namespace Periapsis.UnityIntegration
             WorldState.CurrentMode = isSpaceCenter ? WorldMode.SpaceCenter : WorldMode.Flight;
             // #endregion
 
-            // Diagnostic: log craft mass/thrust/TWR to verify unit conversions
-            if (Session.VesselCount > 0)
-            {
-                var inv = Session.PrimaryInventory;
-                var thrust = Session.ThrustForceNewtons;
-                var twr = Session.InitialTWR;
-                var dryMass = inv?.DryMassKg ?? 0;
-                var totalMass = inv?.TotalMassKg ?? 0;
-                Debug.Log($"[Periapsis] Craft diag: dryMass={dryMass:F2}kg totalMass={totalMass:F2}kg " +
-                          $"thrust={thrust:F1}N TWR={twr:F4} tanks={inv?.Tanks?.Count ?? 0}");
-                if (inv != null)
-                {
-                    foreach (var tank in inv.Tanks)
-                        Debug.Log($"[Periapsis]   tank: {tank.Definition.Name} amount={tank.Amount:F1} " +
-                                  $"density={tank.Definition.DensityKgPerUnit:F4} mass={tank.ContentsMassKg:F2}kg");
-                }
-            }
+            // Diagnostic: log craft mass/thrust/TWR to verify unit conversions (text from sim, plan 260)
+            foreach (var line in SessionDiagnostics.CraftSummaryLines(Session))
+                Debug.Log(line);
 
             // #region 022a Only auto-focus when a vessel exists (Space Center has none).
             // Auto-focus the primary vessel so the camera starts on the craft,
@@ -649,41 +598,24 @@ namespace Periapsis.UnityIntegration
         {
             if (Session == null)
                 return;
-            var manifest = LaunchManifestByPartId();
+            var byIndex = EditorLaunchHandoff.CrewManifestByPartIndex;
             EditorLaunchHandoff.CrewManifestByPartIndex = null;
-            var roster = Session.Roster.Clone();
             var slug = WorldState.ActiveGameSlug;
+            string text = null;
             try
             {
-                var text = string.IsNullOrEmpty(slug)
+                text = string.IsNullOrEmpty(slug)
                     ? null
                     : GameSaveService.GetGameFolder().ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.PersistentName);
-                if (!string.IsNullOrEmpty(text))
-                    roster = Periapsis.Sim.World.World.FromFlightSave(
-                        text, Session.World.Bodies, Session.World.BodyPositions, Session.World.BodyVelocities).Roster.Clone();
             }
             catch (System.Exception e)
             {
                 Debug.LogWarning("[Periapsis] Launch crew: could not read the game's roster, using the default: " + e.Message);
             }
-            if (manifest != null || !string.IsNullOrEmpty(slug))
-                Session.UseRosterForLaunch(roster, manifest);
-        }
-
-        /// <summary>The editor's manifest (by part index) as craft part ids of the launched vessel, or null.</summary>
-        private System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>> LaunchManifestByPartId()
-        {
-            var byIndex = EditorLaunchHandoff.CrewManifestByPartIndex;
-            var parts = Session.World.Vessels.Count > 0 ? Session.World.Vessels[0].AssemblyParts : null;
-            if (byIndex == null || parts == null)
-                return null;
-            var manifest = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.IReadOnlyList<string>>();
-            foreach (var kv in byIndex)
-            {
-                if (kv.Key >= 0 && kv.Key < parts.Count)
-                    manifest[parts[kv.Key].PartInstanceId] = kv.Value;
-            }
-            return manifest;
+            // The manifest mapping, the roster choice and the "apply only with a manifest or a game" rule are in sim (plan 260).
+            var warning = Session.UseGameRosterForLaunch(byIndex, slug, text);
+            if (warning != null)
+                Debug.LogWarning(warning);
         }
 
         private string _lastPrimaryKey;
@@ -1374,64 +1306,7 @@ namespace Periapsis.UnityIntegration
         /// to press a key, which is worth the one extra method.
         /// </para>
         /// </summary>
-        public string DescribeTorqueBalance()
-        {
-            if (Session == null)
-                return "[Periapsis] no session (not in flight?)";
-
-            var c = Session.CurrentControls;
-            var omega = Session.AngularVelocity;
-            var sb = new System.Text.StringBuilder();
-            sb.AppendLine("[Periapsis] ==== torque balance (body frame: X=pitch Y=yaw Z=roll) ====");
-            sb.AppendLine($"  assist={Session.StabilityAssistEnabled} rcs={Session.RcsEnabled} " +
-                          $"hold={Session.StabilityHoldMode} dynamics={Session.AttitudeDynamicsActive} " +
-                          $"landed={Session.IsLanded}");
-            sb.AppendLine($"  stick pitch={c.PitchRate:F4} yaw={c.YawRate:F4} roll={c.RollRate:F4} " +
-                          $"throttle={c.Throttle:F2}");
-            sb.AppendLine($"  omega=({omega.X:F5}, {omega.Y:F5}, {omega.Z:F5}) rad/s  |{omega.Magnitude:F5}|");
-            sb.AppendLine($"  I={Session.MomentOfInertiaAboutCom:F0} kg.m2");
-
-            var frame = LastFrame;
-            var found = false;
-            if (frame != null)
-            {
-                foreach (var v in frame.Vessels)
-                {
-                    if (v.Index != DemoFreePlaySession.PrimaryVesselIndex || v.ForceSnapshot == null)
-                        continue;
-                    found = true;
-                    var f = v.ForceSnapshot.Value;
-
-                    var thrustForce = f.ThrustAcceleration.SqrMagnitude > 0
-                        ? f.ThrustAcceleration.Normalized * f.ThrustMagnitudeNewtons
-                        : Periapsis.Sim.Math.Vec3.Zero;
-
-                    var thrustM = Periapsis.Sim.Math.Vec3.Cross(f.ThrustApplicationPointBodyFrame, thrustForce);
-                    var dragM = Periapsis.Sim.Math.Vec3.Cross(f.DragApplicationPointBodyFrame, f.DragForce);
-                    var liftM = Periapsis.Sim.Math.Vec3.Cross(f.LiftApplicationPointBodyFrame, f.LiftForce);
-
-                    sb.AppendLine($"  thrust {f.ThrustMagnitudeNewtons:F0} N at " +
-                                  $"({f.ThrustApplicationPointBodyFrame.X:F4}, {f.ThrustApplicationPointBodyFrame.Y:F4}, {f.ThrustApplicationPointBodyFrame.Z:F4})");
-                    sb.AppendLine($"  drag   {f.DragMagnitudeNewtons:F0} N at " +
-                                  $"({f.DragApplicationPointBodyFrame.X:F4}, {f.DragApplicationPointBodyFrame.Y:F4}, {f.DragApplicationPointBodyFrame.Z:F4})");
-                    sb.AppendLine($"  lift   {f.LiftMagnitudeNewtons:F0} N at " +
-                                  $"({f.LiftApplicationPointBodyFrame.X:F4}, {f.LiftApplicationPointBodyFrame.Y:F4}, {f.LiftApplicationPointBodyFrame.Z:F4})");
-                    sb.AppendLine($"  MOMENT thrust=({thrustM.X:F1}, {thrustM.Y:F1}, {thrustM.Z:F1}) |{thrustM.Magnitude:F1}|");
-                    sb.AppendLine($"  MOMENT drag  =({dragM.X:F1}, {dragM.Y:F1}, {dragM.Z:F1}) |{dragM.Magnitude:F1}|");
-                    sb.AppendLine($"  MOMENT lift  =({liftM.X:F1}, {liftM.Y:F1}, {liftM.Z:F1}) |{liftM.Magnitude:F1}|");
-                    sb.AppendLine($"  CONTROL wheels=({f.ReactionWheelTorque.X:F1}, {f.ReactionWheelTorque.Y:F1}, {f.ReactionWheelTorque.Z:F1}) |{f.ReactionWheelTorque.Magnitude:F1}|");
-                    sb.AppendLine($"  CONTROL gimbal=({f.GimbalTorque.X:F1}, {f.GimbalTorque.Y:F1}, {f.GimbalTorque.Z:F1}) |{f.GimbalTorque.Magnitude:F1}|");
-                    sb.AppendLine($"  CONTROL rcs   =({f.RcsTorque.X:F1}, {f.RcsTorque.Y:F1}, {f.RcsTorque.Z:F1}) |{f.RcsTorque.Magnitude:F1}|");
-                    sb.AppendLine($"  gimbal deflection pitch={v.GimbalPitchRadians:F5} yaw={v.GimbalYawRadians:F5} rad");
-                    break;
-                }
-            }
-
-            if (!found)
-                sb.AppendLine("  (no force snapshot for the primary vessel this frame)");
-
-            return sb.ToString();
-        }
+        public string DescribeTorqueBalance() => SessionDiagnostics.DescribeTorqueBalance(Session, LastFrame);
 
         // ---- per-frame flight data recorder -------------------------------------------------
         //
@@ -1695,21 +1570,16 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            Periapsis.Sim.Math.Vec3? surfaceSpawn = null;
-            Periapsis.Sim.Math.Vec3? surfaceNose = null;
-            if (site == LaunchSite.Runway && TryResolveRunwaySpawn(out var runwayPos, out var runwayNoseDir))
-            {
-                surfaceSpawn = runwayPos;
-                surfaceNose = runwayNoseDir;
-            }
-            else if (site == LaunchSite.Runway)
+            // Plan 260: the runway resolution and the pad fallback are in sim.
+            var spawn = Session.TrySpawnCraftAtSite(
+                path, _partCatalogue, _resourceDensities,
+                site == LaunchSite.Runway ? SpawnSite.Runway : SpawnSite.Pad);
+            if (spawn.RunwayFellBack)
             {
                 Debug.LogWarning("[Periapsis] SpawnVesselFromPath: runway requested but could not be "
                                  + "resolved — falling back to the pad.");
             }
-
-            if (!Session.TrySpawnCraftOnSurface(
-                    path, _partCatalogue, _resourceDensities, surfaceSpawn, surfaceNose))
+            if (!spawn.Spawned)
             {
                 Debug.LogWarning("[Periapsis] SpawnVesselFromPath: CraftSpawn.ToSurface failed for " + path);
                 return;
@@ -1717,8 +1587,7 @@ namespace Periapsis.UnityIntegration
 
             _vesselSpawned = true;
             WorldState.SelectedCraftPath = path;
-            WorldState.LastLaunchSite = surfaceSpawn is not null ? LaunchSite.Runway : LaunchSite.Pad;
-            Session.PrimaryLaunchSite = WorldState.LastLaunchSite.ToString();
+            WorldState.LastLaunchSite = spawn.Site == SpawnSite.Runway ? LaunchSite.Runway : LaunchSite.Pad;
             Debug.Log($"[Periapsis] Spawned craft from {path} to {WorldState.LastLaunchSite} "
                      + $"({Session.VesselCount} vessel(s))");
             LeaveSpaceCenterForFlight();
@@ -1730,37 +1599,6 @@ namespace Periapsis.UnityIntegration
                 solarCam.distance = (float)SolarSystemCamera.PadLaunchOrbitMetres;
                 solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex, keepOrbitDistance: true);
             }
-        }
-
-        /// <summary>
-        /// Runway spawn position/nose for the CURRENT session's pad body, computed exactly the way
-        /// <see cref="Start"/> computes <c>runwaySpawn</c>/<c>runwayNose</c> for the initial launch —
-        /// duplicated rather than shared because Start's copy runs before Session exists (it feeds
-        /// Create), while this one runs against an already-live Session and reads the body straight
-        /// off <c>Session.World.Bodies</c> instead of re-parsing the stock config text.
-        /// </summary>
-        private bool TryResolveRunwaySpawn(
-            out Periapsis.Sim.Math.Vec3 spawn, out Periapsis.Sim.Math.Vec3 nose)
-        {
-            spawn = default;
-            nose = default;
-            if (Session == null)
-                return false;
-
-            Periapsis.Sim.Bodies.BodyRecord? body = null;
-            foreach (var b in Session.World.Bodies)
-            {
-                if (b.Id != Session.PadBodyId) continue;
-                body = b;
-                break;
-            }
-            if (body is not { } bodyRecord || bodyRecord.EquatorialRadius is not > 0)
-                return false;
-
-            spawn = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(
-                bodyRecord, BodyHeightMapLoader.GetElevationSampler());
-            nose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(spawn);
-            return true;
         }
 
         /// <summary>
@@ -1962,20 +1800,10 @@ namespace Periapsis.UnityIntegration
 
         private static string ResolveDockingPairCraftPath()
         {
-            // Plan 060: check the active game's Ships/VAB first.
+            // Plan 060: check the active game's Ships/VAB first. Plan 260: the choice is OrbitalSpawnCraft.Resolve.
             var slug = WorldState.ActiveGameSlug;
-            if (!string.IsNullOrEmpty(slug))
-            {
-                var folder = GameSaveService.GetGameFolder();
-                var gameDock = System.IO.Path.Combine(folder.ShipsVabPath(slug), "dock.craft");
-                if (System.IO.File.Exists(gameDock))
-                    return gameDock;
-            }
-
-            var selected = WorldState.SelectedCraftPath;
-            if (!string.IsNullOrEmpty(selected) && System.IO.File.Exists(selected))
-                return selected;
-            return null;
+            var vab = string.IsNullOrEmpty(slug) ? null : GameSaveService.GetGameFolder().ShipsVabPath(slug);
+            return OrbitalSpawnCraft.Resolve(vab, WorldState.SelectedCraftPath);
         }
 
         private void ExitHubCamera()

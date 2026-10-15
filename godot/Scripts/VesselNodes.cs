@@ -57,6 +57,9 @@ public sealed class VesselNodes
     /// <summary>The vessel root (body frame origin = centre of mass).</summary>
     public Node3D Root { get; }
 
+    /// <summary>The part nodes, in the snapshot's part order (empty for the probe fallback).</summary>
+    public IReadOnlyList<Node3D> PartNodes => _partNodes;
+
     /// <summary>
     /// Lowest point of the built vessel along the body's up axis, in metres relative to the root (negative: below the centre of
     /// mass). Measured from the rendered geometry once the parts are posed. NaN until the first update.

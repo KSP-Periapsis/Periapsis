@@ -18,7 +18,7 @@ namespace Periapsis.GodotHead;
 /// Arguments: <c>-install &lt;path&gt;</c> (else the <see cref="ContentRootSettingsStore"/> file), <c>-craft &lt;path&gt;</c>,
 /// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
-/// Harness (plan 258 block 6): <c>-harness pad-idle</c> or <c>-harness launch</c> with <c>-out &lt;dir&gt;</c> (default the
+/// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c> or <c>-harness asymmetric</c> (plan 260) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
 /// </remarks>
 public partial class Boot : Node3D
@@ -77,9 +77,10 @@ public partial class Boot : Node3D
         }
 
         var harnessScenario = harness?.ToLowerInvariant();
-        if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario)
+        if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
+            && harnessScenario != Harness.AsymmetricScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle or launch, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch or asymmetric, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -87,6 +88,9 @@ public partial class Boot : Node3D
         if (ReadArg(args, "-cam-heading") is { } heading
             && double.TryParse(heading, NumberStyles.Float, CultureInfo.InvariantCulture, out var headingDegrees))
             _camHeadingDegrees = headingDegrees;
+        // The asymmetric scenario needs a known viewpoint: from the north unless told otherwise.
+        if (harnessScenario == Harness.AsymmetricScenario)
+            _camHeadingDegrees ??= 0.0;
 
         _shotPath = ReadArg(args, "-shot");
         if (ReadArg(args, "-shot-after") is { } shotAfter
@@ -132,6 +136,9 @@ public partial class Boot : Node3D
                 Warn = msg => GD.PushWarning(msg),
             });
             _session = _boot.Session;
+            // Plan 260: the same craft summary the Unity host logs, from sim.
+            foreach (var line in SessionDiagnostics.CraftSummaryLines(_session))
+                GD.Print(line);
             GD.Print($"[Periapsis.Godot] install={roots.InstallRoot} craft={_boot.ResolvedCraftPath ?? "(probe)"} "
                 + $"site={site} body={_boot.BodyId} UT={_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
         }
@@ -337,7 +344,8 @@ public partial class Boot : Node3D
             if (_harness.Finished)
             {
                 _harnessReported = true;
-                _harness.WriteReport(frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath);
+                _harness.WriteReport(
+                    frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel);
             }
         }
         catch (Exception ex)

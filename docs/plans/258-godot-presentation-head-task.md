@@ -104,7 +104,7 @@ Read `docs/plans/258-godot-presentation-head.md` for full architectural context.
 - [x] `-harness selftest` passes
 - [x] `-harness pad-idle`: vessel stays on the pad; altitude change < 0.5 m over 10 s; screenshot shows body, pad, vessel
 - [x] `-harness launch`: vertical speed > 0 at 30 s; nose-up in screenshot; gravity angle < 1°
-- [ ] Asymmetric craft: radial part on the same side in Godot and Unity screenshots from the same viewpoint
+- [ ] Asymmetric craft: radial part on the same side in Godot and Unity screenshots from the same viewpoint (Godot half done in plan 260; Unity capture not run there)
 - [x] No inside-out parts with back-face culling on (Kerbal X pad and launch screenshots)
 - [x] Unity and Godot `launch` JSON agree on altitude and vertical speed at 30 s within one physics step
 - [x] No `UnityEngine` or `Godot` types under `sim/` or `data/`
@@ -126,15 +126,15 @@ presentation. Each should move to `sim/`/`data/`; tracked in `godot/README.md` s
 
 | Where | What | Move to |
 |---|---|---|
-| `DemoFreePlayHost.TryResolveRunwaySpawn`, `SpawnVesselFromPath` | A second runway resolution path, duplicating `FlightSessionBootstrap` | Delete in favour of the bootstrap |
-| `DemoFreePlayHost.Start` (resume branch) | Loading vessels from a save, clearing and re-adding them, setting UT, `ApplyLoadedVesselState` | `sim/Save` or the bootstrap |
-| `DemoFreePlayHost.SpawnOrbital`, `ResolveDockingPairCraftPath`, `ExitHubCamera` | Spawn and hub decisions | `sim/Presentation` |
-| `DemoFreePlayHost.LaunchManifestByPartId`, `UseGameRosterForLaunch` | Crew manifest and roster rules | `sim/Crew` |
-| `DemoFreePlayHost.HandleCrewInput`, `AutosaveFlight`, `WorldState` writes, `EnterSpaceCenterMode` | App state and crew rules | `sim/Presentation` |
-| `DemoFreePlayHost` (Start) | Craft mass/thrust/TWR and torque-balance diagnostics, flight log rows | `sim/Presentation` diagnostics |
+| `DemoFreePlayHost.TryResolveRunwaySpawn`, `SpawnVesselFromPath` | A second runway resolution path, duplicating `FlightSessionBootstrap` | Delete in favour of the bootstrap — **moved, plan 260** (`DemoFreePlaySession.TrySpawnCraftAtSite`; the host copy is deleted) |
+| `DemoFreePlayHost.Start` (resume branch) | Loading vessels from a save, clearing and re-adding them, setting UT, `ApplyLoadedVesselState` | `sim/Save` or the bootstrap — **moved, plan 260** (`FlightResume.Apply`) |
+| `DemoFreePlayHost.SpawnOrbital`, `ResolveDockingPairCraftPath`, `ExitHubCamera` | Spawn and hub decisions | `sim/Presentation` — craft choice **moved, plan 260** (`OrbitalSpawnCraft.Resolve`); `ExitHubCamera` is camera/scene and stays in Unity; the "resume of a save with no vessel enters the hub" test is one line left in `Start` |
+| `DemoFreePlayHost.LaunchManifestByPartId`, `UseGameRosterForLaunch` | Crew manifest and roster rules | `sim/Crew` — **moved, plan 260** (`LaunchCrew`, `DemoFreePlaySession.UseGameRosterForLaunch`); the host keeps the file read |
+| `DemoFreePlayHost.HandleCrewInput`, `AutosaveFlight`, `WorldState` writes, `EnterSpaceCenterMode` | App state and crew rules | `sim/Presentation` — **deferred**: `HandleCrewInput` to roadmap step 9 (EVA), `AutosaveFlight`/quicksave to step 6 (saves), `EnterSpaceCenterMode` stays (camera/scene) |
+| `DemoFreePlayHost` (Start) | Craft mass/thrust/TWR and torque-balance diagnostics, flight log rows | `sim/Presentation` diagnostics — summary and torque text **moved, plan 260** (`SessionDiagnostics`); the CSV flight-log rows stay in Unity |
 | `PartLoader.ExtractModelPath` → copied as `godot/Scripts/VesselNodes.PartModelPath` | Part model path resolution, `_v2` and single-`.mu` fallbacks | `data/Parts` — **moved, plan 259** (`PartModelPathResolver`) |
 | `BodyRenderer.BodyTextureNames` → copied as `godot/Scripts/BodyNodes.BodyDiffuseNames` | Body colour-map name table | `data/Scene` — **moved, plan 259** (`BodyTextureNames`) |
 | `DemoFreePlayHost.ApplyFlightInput` → copied into `godot/Scripts/FlightInput.cs` | Throttle ramp, attitude rate (45°/s), warp stepping | `sim/Presentation` flight-input rules — **moved, plan 259** (`FlightInputRules`); crew, gear, dock, cheats and dev keys stay for plan 260 |
-| Pad contact height | Unity calibrates via surface co-rotation (`SurfaceFrameTheta`); the Godot head from the vessel's lowest point | Decide one rule in `sim/Presentation` |
+| Pad contact height | Unity calibrates via surface co-rotation (`SurfaceFrameTheta`); the Godot head from the vessel's lowest point | Decide one rule in `sim/Presentation` — **deferred to roadmap step 2** (terrain and facilities) |
 
 Not game logic, staying in Unity: `PlaceKscAnchor`, `SiteHeadingCorrectionDegrees`, KSC anchor rotation.

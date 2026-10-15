@@ -84,6 +84,28 @@ public sealed partial class DemoFreePlaySession
         FillLaunchCrew();
     }
 
+    /// <summary>
+    /// Plan 071a/260: seat the launched craft from the active game's roster. The editor's manifest (by part index) is mapped onto
+    /// the primary vessel's part ids; the roster is the game's persistent save when it has one, else the session's own. Applied
+    /// only when there is a manifest or an active game (<see cref="LaunchCrew.ShouldApply"/>).
+    /// </summary>
+    /// <param name="manifestByPartIndex">The editor's manifest, or null.</param>
+    /// <param name="activeGameSlug">The active game, or null/empty for none.</param>
+    /// <param name="persistentSaveText">The game's persistent save text, or null when it has none or could not be read.</param>
+    /// <returns>A warning to log when the saved roster could not be read (the default was used), else null.</returns>
+    public string? UseGameRosterForLaunch(
+        IReadOnlyDictionary<int, IReadOnlyList<string>>? manifestByPartIndex,
+        string? activeGameSlug,
+        string? persistentSaveText)
+    {
+        var parts = World.Vessels.Count > 0 ? World.Vessels[0].AssemblyParts : null;
+        var manifest = LaunchCrew.ManifestByPartId(manifestByPartIndex, parts);
+        var choice = LaunchCrew.ChooseRoster(Roster, persistentSaveText, World.Bodies, World.BodyPositions, World.BodyVelocities);
+        if (LaunchCrew.ShouldApply(manifest, activeGameSlug))
+            UseRosterForLaunch(choice.Roster, manifest);
+        return choice.Warning;
+    }
+
     /// <summary>Everyone aboard the primary vessel, by part id, in seat order (empty when nobody is aboard).</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> PrimaryCrew =>
         World.Vessels.Count > PrimaryVesselIndex && World.Vessels[PrimaryVesselIndex].Crew is { } crew

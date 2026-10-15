@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Config;
+using SimWorld = Periapsis.Sim.World.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>What <see cref="FlightResume.Apply"/> found in the save.</summary>
+/// <param name="VesselCount">Vessels the session holds after the resume.</param>
+/// <param name="UniversalTime">The session's UT after the resume (the save's UT).</param>
+/// <param name="SkippedUnknownRef">Names of saved vessels left out because their body is not in the session's catalogue.</param>
+/// <param name="HoldsNoVessel">True when the session holds no vessel afterwards (a save taken in the space centre): the host re-enters the hub.</param>
+public sealed record FlightResumeResult(
+    int VesselCount,
+    double UniversalTime,
+    IReadOnlyList<string> SkippedUnknownRef,
+    bool HoldsNoVessel);
+
+/// <summary>
+/// Resuming a saved flight into a freshly created session (plan 260, moved out of the Unity host's start-up with the steps
+/// and their order unchanged). Exceptions from the parse propagate, so the host's error handling is unchanged.
+/// </summary>
+public static class FlightResume
+{
+    /// <summary>
+    /// Replaces the session's vessels with the save's, sets the roster and the mission clock to the save's UT, and rebuilds the
+    /// session state from the loaded records.
+    /// </summary>
+    /// <param name="session">A session created for a resume (any vessel it has is dropped).</param>
+    /// <param name="persistentSaveText">The save point's flight-state text; must be non-empty.</param>
+    /// <exception cref="ArgumentException">The text is null or empty.</exception>
+    public static FlightResumeResult Apply(DemoFreePlaySession session, string persistentSaveText)
+    {
+        Guard.ThrowIfNull(session);
+        if (string.IsNullOrEmpty(persistentSaveText))
+            throw new ArgumentException("A save text is required.", nameof(persistentSaveText));
+
+        var loadedWorld = SimWorld.FromFlightSave(
+            persistentSaveText,
+            session.World.Bodies,
+            session.World.BodyPositions,
+            session.World.BodyVelocities);
+
+        // Clear the default vessels from the newly created session
+        while (session.World.Vessels.Count > 0)
+            session.World.RemoveVessel(session.World.Vessels.Count - 1);
+
+        // Load all vessels from the saved world. The whole record is forwarded, so every field the save round-trips
+        // reaches the player: OnRails (block 5), and since 051 the lit engines, chute states and manoeuvre plan. A
+        // field-by-field copy here silently dropped whichever fields it forgot, and the save itself was correct.
+        foreach (var loadedVessel in loadedWorld.Vessels)
+            session.World.AddVessel(loadedVessel);
+
+        // Plan 071a: the roster travels with the save.
+        session.World.SetRoster(loadedWorld.Roster);
+
+        // Set the mission clock to the save's UT. SetUniversalTime is the right call here precisely because it "does not
+        // re-propagate vessels": the loaded vessels already carry the orbital elements they had at the save epoch, so they
+        // are correct where they stand.
+        //
+        // AdvanceRails must NOT be used for this, even though it also moves the clock. It Kepler-propagates every rails
+        // vessel by deltaTime and syncs their UTs to the new clock - so seeding the clock with (savedUt - freshUt) would
+        // advance the just-loaded vessels by the entire save UT and silently restore them to the wrong positions. That
+        // failure looks like a working resume, which is what makes it expensive.
+        session.World.SetUniversalTime(loadedWorld.UniversalTime);
+
+        // Lit engines and the manoeuvre plan came back on the vessel records; the session's own thruster and plan are
+        // rebuilt from them (051).
+        session.ApplyLoadedVesselState();
+
+        return new FlightResumeResult(
+            session.World.Vessels.Count,
+            session.World.UniversalTime,
+            loadedWorld.SkippedUnknownRef ?? Array.Empty<string>(),
+            session.VesselCount == 0);
+    }
+}

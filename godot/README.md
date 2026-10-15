@@ -66,8 +66,9 @@ and `harness-<scenario>.png`:
 | `selftest` | Frame-conversion checks only (`GodotFrames.SelfTest`), no window needed (`--headless` is fine) |
 | `pad-idle` | 10 s on the pad, no input; altitude must not drift |
 | `launch` | Full throttle, stage at 1 s, run to 30 s |
+| `asymmetric` | 2 s on the pad from a fixed heading (default 0, from the north), for a craft with an off-centre radial part (e.g. `Ships/VAB/Orbiter One.craft`); the JSON `asymmetric` object compares the part's rendered screen side with the side the sim body-frame position predicts |
 
-`pad-idle` and `launch` need a window, because they take screenshots.
+`pad-idle`, `launch` and `asymmetric` need a window, because they take screenshots.
 
 ## Axes
 

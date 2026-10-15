@@ -18,8 +18,9 @@ namespace Periapsis.GodotHead;
 /// does (no fake key events), then writes <c>harness-&lt;scenario&gt;.json</c>. The PNG is written by <see cref="Boot"/>.
 /// </summary>
 /// <remarks>
-/// Scenarios: <c>pad-idle</c> (10 s, no controls set at all) and <c>launch</c> (throttle 1.0 from t = 0, one stage request
-/// at t = 1 s, 30 s). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
+/// Scenarios: <c>pad-idle</c> (10 s, no controls set at all), <c>launch</c> (throttle 1.0 from t = 0, one stage request
+/// at t = 1 s, 30 s) and <c>asymmetric</c> (plan 260: 2 s idle on the pad with a craft that has an off-centre radial part, plus
+/// the left/right check of that part, see <see cref="AsymmetricCheck"/>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
 /// <para>The gravity check compares two directions toward the primary body centre: the snapshot's camera-local vector (mapped
 /// through <see cref="GodotFrames.Direction(Float3)"/>) and the vector between the rendered Godot nodes. The second one is
 /// what the viewer sees, so an error in the render seam shows up in it.</para>
@@ -28,6 +29,7 @@ public sealed class Harness
 {
     public const string PadIdleScenario = "pad-idle";
     public const string LaunchScenario = "launch";
+    public const string AsymmetricScenario = "asymmetric";
     public const double FixedStepSeconds = 1.0 / 60.0;
 
     private const double LaunchThrottle = 1.0;
@@ -53,7 +55,7 @@ public sealed class Harness
     public Harness(string scenario, DemoFreePlaySession session, string craftLabel, string outDir, Action<string> log)
     {
         _scenario = scenario;
-        _endSeconds = scenario == LaunchScenario ? 30.0 : 10.0;
+        _endSeconds = scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
         _outDir = outDir;
@@ -109,7 +111,11 @@ public sealed class Harness
     /// <param name="bodyNode">Rendered node of the home body, or null.</param>
     /// <param name="vesselRoot">Rendered vessel root.</param>
     /// <param name="resolvedCraft">Craft path the bootstrap resolved, or null.</param>
-    public void WriteReport(RenderFrameSnapshot frame, int bodyId, Node3D? bodyNode, Node3D vesselRoot, string? resolvedCraft)
+    /// <param name="camera">The camera, for the asymmetric scenario's screen positions.</param>
+    /// <param name="vessel">The rendered vessel, for the asymmetric scenario's part nodes.</param>
+    public void WriteReport(
+        RenderFrameSnapshot frame, int bodyId, Node3D? bodyNode, Node3D vesselRoot, string? resolvedCraft,
+        Camera3D? camera = null, VesselNodes? vessel = null)
     {
         double? gravityAngle = null;
         Vector3? snapshotDown = null;
@@ -142,6 +148,10 @@ public sealed class Harness
         var max = _frameMs.Count > 0 ? _frameMs.Max() : double.NaN;
         var p95 = sorted.Count > 0 ? sorted[(int)Math.Min(sorted.Count - 1, Math.Floor(sorted.Count * 0.95))] : double.NaN;
 
+        var asymmetric = _scenario == AsymmetricScenario && camera is not null && vessel is not null
+            ? AsymmetricCheck.Measure(frame, camera, vessel)
+            : null;
+
         var report = new
         {
             scenario = _scenario,
@@ -165,6 +175,7 @@ public sealed class Harness
             gravityAngleDeg = gravityAngle is { } ga ? Round(ga) : (double?)null,
             gravitySnapshotDown = snapshotDown is { } sd ? new[] { Round(sd.X), Round(sd.Y), Round(sd.Z) } : null,
             gravityNodeDown = nodeDown is { } nd ? new[] { Round(nd.X), Round(nd.Y), Round(nd.Z) } : null,
+            asymmetric,
         };
 
         Directory.CreateDirectory(_outDir);
@@ -172,6 +183,12 @@ public sealed class Harness
         File.WriteAllText(OutputPath("json"), json + "\n");
         _log($"[Periapsis.Godot] harness {_scenario}: UT {report.utEndWorld} s, altitude {report.altitudeEndMetres} m, "
             + $"vertical {report.verticalSpeedEndMetresPerSecond} m/s, gravity {report.gravityAngleDeg} deg -> {OutputPath("json")}");
+        if (asymmetric is not null)
+        {
+            _log($"[Periapsis.Godot] asymmetric: part {asymmetric.PartName} body X {asymmetric.BodyPosition[0]} m; expected side "
+                + $"{asymmetric.ExpectedSide}, rendered side {asymmetric.RenderedSide}, screen x {asymmetric.PartScreenX} vs vessel "
+                + $"{asymmetric.VesselScreenX}; agree {asymmetric.Agree}");
+        }
     }
 
     private static int PartCount(RenderFrameSnapshot frame) =>
