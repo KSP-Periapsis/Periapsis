@@ -156,7 +156,7 @@ namespace Periapsis.UnityIntegration
             _material.SetFloat(SpreadId, spread);
 
             var flicker = 1f + 0.04f * Mathf.Sin(Time.time * 37f) + 0.03f * Mathf.Sin(Time.time * 23f);
-            var vacuumFade = Mathf.Lerp(0.55f, 1f, p);
+            var vacuumFade = Mathf.Lerp(2.2f, 1f, Mathf.Sqrt(p)); // the wide vacuum bloom spreads the same light: brighten it to read against space
             _material.SetFloat(IntensityId, BaseIntensity(_style) * throttle * flicker * vacuumFade);
             _material.SetFloat(DiamondsId, DiamondStrength(_style) * p);
         }
@@ -226,11 +226,11 @@ namespace Periapsis.UnityIntegration
         {
             switch (style)
             {
-                case PlumeStyle.Solid: return 1.6f;
+                case PlumeStyle.Solid: return 0.5f;
                 case PlumeStyle.Ion: return 0.5f;
                 case PlumeStyle.Monopropellant: return 0.35f;
                 case PlumeStyle.AirBreathing: return 0.25f;
-                default: return 0.8f;
+                default: return 0.22f;
             }
         }
 

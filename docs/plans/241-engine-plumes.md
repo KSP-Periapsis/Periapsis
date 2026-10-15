@@ -49,3 +49,13 @@ engine, no particles), runs on every platform, and needs nothing from the instal
 Known gap: on the pad the plume passes through the ground instead of spreading along it (logged in `known-bugs.md`).
 Not checked: a live burn through the sim (the update path from `EngineRunning` is unchanged from the placeholder);
 styles other than liquid fuel and oxidizer were not captured.
+
+## Follow-up: plan 250 (2026-10-15, owner review)
+
+- **Black streaks** along plume edges: `pow()` of values rounded just below zero gave NaN, which the blend wrote as
+  black. Every `pow` input is now saturated and the output clamped; an isolated plume render has 0 near-black pixels.
+- **Too bright / hard-edged:** base intensity lowered (liquid 0.22, solid 0.5), and the brightness fades to zero where the
+  view grazes the tube, so the plume reads as glowing gas rather than a lit cone.
+- **Vacuum plume too dim:** the wide vacuum bloom spreads the same light, so vacuum brightness is now ×2.2 at 0 atm,
+  falling to ×1 at 1 atm (was ×0.55).
+

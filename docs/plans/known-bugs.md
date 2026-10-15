@@ -96,11 +96,9 @@ part origin), against a reference reading such as each surface's lift at one AoA
 - Parts with several thrust transforms (twin nozzles) still show one plume, at the first (`FindThrustTransform`).
 - The pressure that shapes every plume is the primary vessel's (`PrimaryAmbientPressureAtm`).
 
-### Smoke: time warp ignored; streaks across plumes — [verified, 2026-10-14, plan 242]
+### Smoke: time warp ignored — [verified, 2026-10-14, plan 242]
 
 - Smoke runs on Unity time, so at time warp it does not speed up.
-- Thin dark vertical streaks cross the plumes in side captures (seen in plans 241 and 242). Additive plumes cannot
-  darken, so something is drawn in front; not investigated.
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 

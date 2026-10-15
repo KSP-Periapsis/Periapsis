@@ -90,19 +90,24 @@ Shader "Periapsis/EnginePlume"
             {
                 float along = saturate(i.uv.y);
                 // Seen face-on the tube shows its middle: the core. Seen edge-on it shows its rim: thin and faint.
-                float core = pow(i.facing, 0.6);
+                float core = pow(saturate(i.facing), 0.6);
                 // Fade along the plume, with a hot zone right at the nozzle.
-                float fade = pow(1.0 - along, 1.6);
+                float fade = pow(saturate(1.0 - along), 1.6);
                 float hot = exp(-along * 10.0);
                 // Flicker: two octaves of noise scrolled downstream.
                 float2 p = float2(i.uv.x * 6.0, along * 4.0 - _Time.y * _NoiseSpeed);
                 float n = 0.65 + 0.35 * (0.6 * ValueNoise(p) + 0.4 * ValueNoise(p * 2.3 + 7.1));
                 // Shock diamonds: bright bands that fade along the plume.
                 float bands = 0.5 + 0.5 * cos(along * _DiamondCount * 6.2831853);
-                float diamonds = 1.0 + _Diamonds * pow(bands, 6.0) * (1.0 - along);
+                float diamonds = 1.0 + _Diamonds * pow(saturate(bands), 6.0) * (1.0 - along);
                 float3 colour = lerp(_EdgeColor.rgb, _CoreColor.rgb, saturate(core + hot));
-                float brightness = _Intensity * (fade * (0.35 + 0.65 * core) * n * diamonds + hot * 1.5 * core);
-                return fixed4(colour * brightness, 1.0);
+                // Soft silhouette: fade to nothing where the view grazes the tube, so the plume reads as glowing gas, not a
+                // lit cone (owner review of plan 241).
+                float edge = smoothstep(0.0, 0.45, saturate(i.facing));
+                float brightness = _Intensity * edge * (fade * (0.35 + 0.65 * core) * n * diamonds + hot * 1.5 * core);
+                // Every pow() input is saturated and the output clamped: pow() of a value rounded just below zero is NaN, which
+                // the blend writes as black (the dark streaks along plume edges, owner review of plan 241).
+                return fixed4(max(colour * brightness, 0.0), 1.0);
             }
             ENDCG
         }
