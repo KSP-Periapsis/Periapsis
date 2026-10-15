@@ -25,10 +25,12 @@ public sealed class ModelBuilder
     /// <param name="modelDirectory">Directory holding the model's textures.</param>
     /// <param name="modelScale">The part definition's model scale (Unity <c>partDef.ModelScale</c>).</param>
     /// <param name="rootObject">The object tree to build instead of <c>model.RootObject</c> (the part's tree after <see cref="WheelColliderPose.Neutralise"/>).</param>
-    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null)
+    /// <param name="buildInactive">Build the objects the file marks inactive too, hidden (plan 265: a part variant can show one).</param>
+    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false)
     {
         var materials = new Dictionary<int, StandardMaterial3D>();
         var clone = new Node3D { Name = "clone" };
+        clone.SetMeta(ModelNodeNameMeta, (rootObject ?? model.RootObject)?.Name ?? "clone");
 
         var scale = model.RootScale is { Length: >= 3 } rs ? new Vector3(rs[0], rs[1], rs[2]) : Vector3.One;
         scale *= modelScale;
@@ -40,8 +42,9 @@ public sealed class ModelBuilder
         if ((rootObject ?? model.RootObject) is { } root)
         {
             AddMeshes(clone, root.Meshes, root.MaterialIndices, model, modelDirectory, materials);
+            AddLight(clone, root);
             foreach (var child in root.Children)
-                AddNode(clone, child, model, modelDirectory, materials);
+                AddNode(clone, child, model, modelDirectory, materials, buildInactive);
         }
         else
         {
@@ -51,12 +54,13 @@ public sealed class ModelBuilder
     }
 
     private void AddNode(Node3D parent, ObjectNode node, ModelExtract model, string dir,
-        Dictionary<int, StandardMaterial3D> materials)
+        Dictionary<int, StandardMaterial3D> materials, bool buildInactive)
     {
-        if (!node.IsActive)
+        if (!node.IsActive && !buildInactive)
             return;
 
-        var n = new Node3D { Name = string.IsNullOrEmpty(node.Name) ? "object" : node.Name };
+        var n = new Node3D { Name = string.IsNullOrEmpty(node.Name) ? "object" : node.Name, Visible = node.IsActive };
+        n.SetMeta(ModelNodeNameMeta, node.Name ?? "");
         n.Transform = GodotFrames.ModelNodeTransform(
             new Vector3(node.Position[0], node.Position[1], node.Position[2]),
             new Quaternion(node.Rotation[0], node.Rotation[1], node.Rotation[2], node.Rotation[3]),
@@ -64,9 +68,34 @@ public sealed class ModelBuilder
         parent.AddChild(n);
 
         AddMeshes(n, node.Meshes, node.MaterialIndices, model, dir, materials);
+        AddLight(n, node);
         foreach (var child in node.Children)
-            AddNode(n, child, model, dir, materials);
+            AddNode(n, child, model, dir, materials, buildInactive);
     }
+
+    /// <summary>
+    /// The light a model object carries (plan 265), built switched off like the Unity head's part loader builds its lights: a part's
+    /// light presenter turns on the ones of a <c>ModuleLight</c> part. Spot (0) and point (2) lights only. The Unity light shines
+    /// along the object's +Z, Godot's along its −Z, so the light node looks along model +Z, which the import map sends to Godot +Y.
+    /// </summary>
+    private static void AddLight(Node3D parent, ObjectNode node)
+    {
+        if (node.Light is not { } data || data.Type is not (0 or 2))
+            return;
+        Light3D light = data.Type == 0
+            ? new SpotLight3D { SpotRange = data.Range, SpotAngle = Mathf.Clamp(data.SpotAngle * 0.5f, 1f, 89f) }
+            : new OmniLight3D { OmniRange = data.Range };
+        light.Name = PartLightNodes.LightNodeName;
+        light.LightColor = new Color(data.ColorR, data.ColorG, data.ColorB);
+        light.LightEnergy = data.Intensity;
+        light.ShadowEnabled = false;
+        light.Visible = false;
+        light.Basis = Basis.LookingAt(GodotFrames.ModelTranslationDelta(new Vector3(0, 0, 1)), new Vector3(0, 0, 1));
+        parent.AddChild(light);
+    }
+
+    /// <summary>The metadata key holding an object's name as the model file gave it (Godot renames siblings that share a name).</summary>
+    public const string ModelNodeNameMeta = "mu_name";
 
     private void AddMeshes(Node3D parent, IReadOnlyList<MeshData> meshes, IReadOnlyList<int>? materialIndices,
         ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials)

@@ -32,8 +32,17 @@ public sealed class PartPoseNodes
     public Posed? Suspension => _suspension;
     public WheelSpec? Wheel => _wheel;
 
-    /// <summary>Hook for plan 265: a deploy animation that has posed a transform returns its rest here. Always empty for now.</summary>
+    /// <summary>
+    /// Plan 265: a deploy animation that has posed a transform returns its clip-posed transform here (<see cref="DeployNodes.PosedRest"/>), and
+    /// the wheel offsets compose onto it instead of the stored rest pose, as in the Unity head (docs/21 section 3.5).
+    /// </summary>
     public Func<Node3D, Transform3D?>? DeployPosedRest { get; set; }
+
+    /// <summary>
+    /// Plan 265: the stroke a deploy clip slides a strut along, in the strut parent's model axes, when it slides it at least 1 cm
+    /// (<see cref="DeployNodes.StrokeOf"/>). The suspension then compresses back along it, never past its stowed end.
+    /// </summary>
+    public Func<Node3D, Periapsis.Sim.Math.Vec3?>? DeployStroke { get; set; }
 
     private PartPoseNodes(IReadOnlyList<GimbalSpec>? gimbals, WheelSpec? wheel)
     {
@@ -108,12 +117,18 @@ public sealed class PartPoseNodes
             // The strut moves along its local -Y by the compression in vessel metres. localPosition is in the strut parent's units,
             // which carry the part's rescale and the model's own scale, so convert along the direction of travel (the Unity head's
             // MetresPerLocalUnit): the length, in the world, of the parent's image of one local unit.
-            var travelDirection = GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0));
+            // A strut the deploy clip slides compresses back along that stroke, never past its stowed end (docs/21 section 3.5);
+            // otherwise along the model's -Y.
+            var stroke = DeployStroke?.Invoke(strut.Node);
+            var strokeModel = stroke is { } st ? new Vector3(st.X, st.Y, st.Z) : (Vector3?)null;
+            var travelDirection = GodotFrames.ModelTranslationDelta(strokeModel is { } sm ? -sm.Normalized() : new Vector3(0, -1, 0));
             var parent = strut.Node.GetParentOrNull<Node3D>();
             var metresPerUnit = parent is null ? 1.0 : (parent.GlobalBasis * travelDirection).Length();
             if (metresPerUnit < 1e-6)
                 metresPerUnit = 1.0;
             var travel = pose.SuspensionTravelMetres / metresPerUnit;
+            if (strokeModel is { } stroked)
+                travel = Math.Min(travel, stroked.Length());
             strut.Node.Transform = new Transform3D(rest.Basis, rest.Origin + travelDirection * travel);
         }
     }

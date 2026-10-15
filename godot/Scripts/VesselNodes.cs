@@ -41,7 +41,10 @@ namespace Periapsis.GodotHead;
 /// part on body +X stays on +X. An asymmetric craft is the test that says which head is right.</para>
 /// <para>Part poses are the snapshot's. Gimbal nozzles and wheels (steer, spin, suspension) are posed each frame by
 /// <see cref="PartPoseNodes"/> from the shared <see cref="PartPoseRules"/>, and launch clamp towers are unfolded to the ground by
-/// <see cref="LaunchClampNodes"/> (plan 264). Deploy, plume, chute, light and heat animation are not applied yet (plan 265).</para>
+/// <see cref="LaunchClampNodes"/> (plan 264). Plan 265 adds the rest of a part's state: deploy animation and sun tracking
+/// (<see cref="DeployNodes"/>), chute canopies (<see cref="ChuteNodes"/>), linked meshes (<see cref="LinkedMeshNodes"/>), the shroud and variant
+/// objects (<see cref="PartVisibility"/>), part lights (<see cref="PartLightNodes"/>) and the reentry heat tint (<see cref="PartHeatNodes"/>).
+/// Plumes are not applied yet.</para>
 /// </remarks>
 public sealed class VesselNodes
 {
@@ -56,6 +59,12 @@ public sealed class VesselNodes
     private readonly List<PartPoseNodes?> _partPoses = new();
     private readonly List<LaunchClampNodes?> _clamps = new();
     private readonly List<PartDefinition?> _definitions = new();
+    private readonly List<DeployNodes?> _deploys = new();
+    private readonly List<ChuteNodes?> _chutes = new();
+    private readonly List<LinkedMeshNodes?> _linked = new();
+    private readonly List<PartLightNodes?> _lights = new();
+    private readonly List<PartHeatNodes?> _heat = new();
+    private readonly Dictionary<string, ModelExtract> _modelExtracts = new(StringComparer.Ordinal);
     private const string ProbeLayout = "probe";
     private string? _layout;
 
@@ -70,6 +79,49 @@ public sealed class VesselNodes
 
     /// <summary>The catalogue definition of the part at a snapshot index, or null (placeholder parts).</summary>
     public PartDefinition? PartDefinitionAt(int index) => index >= 0 && index < _definitions.Count ? _definitions[index] : null;
+
+    /// <summary>The deploy animation of each part, in the snapshot's part order (null for a part with none).</summary>
+    public IReadOnlyList<DeployNodes?> Deploys => _deploys;
+
+    /// <summary>The chute canopy of each part, in the snapshot's part order (null for a part with none).</summary>
+    public IReadOnlyList<ChuteNodes?> Chutes => _chutes;
+
+    /// <summary>The linked mesh of each part, in the snapshot's part order (null for a part with none).</summary>
+    public IReadOnlyList<LinkedMeshNodes?> LinkedMeshes => _linked;
+
+    /// <summary>The lights of each part, in the snapshot's part order (null for a part without a <c>ModuleLight</c>).</summary>
+    public IReadOnlyList<PartLightNodes?> Lights => _lights;
+
+    /// <summary>The heat tint of each part, in the snapshot's part order (null for a placeholder part).</summary>
+    public IReadOnlyList<PartHeatNodes?> HeatTints => _heat;
+
+    /// <summary>The part model's clone node under the holder of the part at an index.</summary>
+    public Node3D? CloneAt(int index) =>
+        index >= 0 && index < _partNodes.Count && _partNodes[index].GetChildCount() > 0 ? _partNodes[index].GetChild(0) as Node3D : null;
+
+    /// <summary>
+    /// The direction a panel faces in the body frame (the session's tracking turn), by part instance id, or null. Set by <see cref="Boot"/>.
+    /// The pivot then turns to it at once, like the Unity head, so the picture matches the electric charge the sim computes.
+    /// </summary>
+    public Func<string, Periapsis.Sim.Math.Vec3?>? SolarFacingBody { get; set; }
+
+    /// <summary>Whether the light of a part is on, by part instance id. Set by <see cref="Boot"/>.</summary>
+    public Func<string, bool>? LightOn { get; set; }
+
+    /// <summary>The temperature over the limit of each part that has one, by part instance id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
+    public Func<IReadOnlyDictionary<string, double>?>? HeatRatios { get; set; }
+
+    /// <summary>Harness: false makes the panels seek the sun at the tracking rate instead of turning to the session's facing at once.</summary>
+    public bool UseSimFacing { get; set; } = true;
+
+    /// <summary>Harness: when set, every part shows the tint of this temperature ratio instead of the session's.</summary>
+    public double? ForcedHeatRatio { get; set; }
+
+    /// <summary>Harness: when set, the canopies trail along this airflow (Godot world) at <see cref="AirspeedOverride"/> instead of the snapshot's.</summary>
+    public Vector3? AirflowOverride { get; set; }
+
+    /// <summary>Harness: the airspeed that goes with <see cref="AirflowOverride"/>.</summary>
+    public double AirspeedOverride { get; set; }
 
     /// <summary>The launch clamp of each part, in the snapshot's part order (null for a part that is not a clamp).</summary>
     public IReadOnlyList<LaunchClampNodes?> Clamps => _clamps;
@@ -101,7 +153,9 @@ public sealed class VesselNodes
     }
 
     /// <summary>Poses the root and every part for this frame, rebuilding the parts when the layout changes.</summary>
-    public void Update(RenderVesselSnapshot vessel)
+    /// <param name="vessel">The vessel's snapshot.</param>
+    /// <param name="deltaSeconds">Frame time, for the sun tracking rate and the canopy smoothing.</param>
+    public void Update(RenderVesselSnapshot vessel, double deltaSeconds = 1.0 / 60.0)
     {
         if (vessel.Parts is not { Count: > 0 } parts)
         {
@@ -138,6 +192,7 @@ public sealed class VesselNodes
             GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
             GodotFrames.Position(vessel.CameraLocalPosition));
 
+        var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
         for (var i = 0; i < parts.Count && i < _partNodes.Count; i++)
         {
             var part = parts[i];
@@ -145,23 +200,57 @@ public sealed class VesselNodes
             _partNodes[i].Transform = new Transform3D(
                 new Basis(GodotFrames.Rotation(q)),
                 GodotFrames.Position(part.VesselBodyLocalPosition));
-            PosePart(i, part, vessel);
+            PosePart(i, part, vessel, deltaSeconds, heatRatios);
         }
 
         if (rebuilt)
             LowestPointMetres = MeasureLowestPoint();
     }
 
-    /// <summary>Gimbal, wheel and clamp poses of one part for this frame.</summary>
-    private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel)
+    /// <summary>Gimbal, deploy, wheel, chute, light, heat and clamp state of one part for this frame, in the Unity head's order.</summary>
+    private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel, double deltaSeconds, IReadOnlyDictionary<string, double>? heatRatios)
     {
         if (index < _partPoses.Count && _partPoses[index] is { } poses)
         {
             // The deflection is vessel-wide, so only engines that are burning swivel (plan 046); the rest get zero, which is the rest pose.
             var burning = part.EngineRunning;
             poses.ApplyGimbal(burning ? vessel.GimbalPitchRadians : 0.0, burning ? vessel.GimbalYawRadians : 0.0);
-            poses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
         }
+
+        // Plan 265: the deploy pose first; the wheel offsets compose onto it (docs/21 section 3.5).
+        if (index < _deploys.Count && _deploys[index] is { } deploy)
+        {
+            Vector3? sunWorld = vessel.CameraLocalSunDirection is { } sun ? GodotFrames.Direction(sun) : null;
+            deploy.SimFacingWorld = null;
+            if (UseSimFacing && deploy.TracksSun && part.PartInstanceId is { } id && SolarFacingBody?.Invoke(id) is { } facing)
+                deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.Direction(facing)).Normalized();
+            deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
+        }
+        if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)
+            wheelPoses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
+
+        if (index < _lights.Count && _lights[index] is { } lights)
+            lights.Apply(part.PartInstanceId is { } lightId && LightOn?.Invoke(lightId) == true);
+
+        if (index < _heat.Count && _heat[index] is { } heat)
+        {
+            var ratio = ForcedHeatRatio
+                ?? (heatRatios is not null && part.PartInstanceId is { } heatId && heatRatios.TryGetValue(heatId, out var r) ? r : 0.0);
+            heat.Apply(ratio);
+        }
+
+        if (index < _chutes.Count && _chutes[index] is { } chute)
+        {
+            Vector3? flow = AirflowOverride;
+            var airspeed = AirspeedOverride;
+            if (flow is null && vessel.CameraLocalAirflow is { } airflow)
+            {
+                flow = GodotFrames.Direction(airflow);
+                airspeed = vessel.AirspeedMetresPerSecond;
+            }
+            chute.Apply(part.Parachute, flow, airspeed, deltaSeconds);
+        }
+
         if (index < _clamps.Count && _clamps[index] is { } clamp && GroundProbe is { } probe && UpProvider is { } up)
             clamp.Unfold(up(), probe);
     }
@@ -177,6 +266,11 @@ public sealed class VesselNodes
         _partPoses.Clear();
         _clamps.Clear();
         _definitions.Clear();
+        _deploys.Clear();
+        _chutes.Clear();
+        _linked.Clear();
+        _lights.Clear();
+        _heat.Clear();
     }
 
     private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts)
@@ -187,22 +281,56 @@ public sealed class VesselNodes
         {
             var holder = new Node3D { Name = part.PartName };
             Root.AddChild(holder);
-            holder.AddChild(InstancePart(part.PartName));
+            var clone = InstancePart(part.PartName);
+            holder.AddChild(clone);
             _partNodes.Add(holder);
             if (_catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
             {
                 _definitions.Add(def);
-                _partPoses.Add(PartPoseNodes.Capture(holder, def));
+                var poses = PartPoseNodes.Capture(holder, def);
+                _partPoses.Add(poses);
                 _clamps.Add(LaunchClampNodes.Capture(holder, def));
+
+                // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
+                // the deploy pose, chute, light and heat are posed each frame.
+                _modelExtracts.TryGetValue(part.PartName, out var model);
+                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow);
+                var linked = LinkedMeshNodes.Capture(clone, def);
+                linked?.Apply(part.LinkedMesh);
+                _linked.Add(linked);
+                var deploy = DeployNodes.Capture(clone, def, model, DefaultDeployFraction(def));
+                _deploys.Add(deploy);
+                if (poses is not null && deploy is not null)
+                {
+                    poses.DeployPosedRest = deploy.PosedRest;
+                    poses.DeployStroke = deploy.StrokeOf;
+                }
+                _chutes.Add(ChuteNodes.Capture(clone, def, model));
+                _lights.Add(PartLightNodes.Capture(holder, def));
+                _heat.Add(PartHeatNodes.Capture(holder));
             }
             else
             {
                 _definitions.Add(null);
                 _partPoses.Add(null);
                 _clamps.Add(null);
+                _deploys.Add(null);
+                _chutes.Add(null);
+                _linked.Add(null);
+                _lights.Add(null);
+                _heat.Add(null);
             }
         }
     }
+
+    /// <summary>
+    /// The fraction a deployable part shows when the sim carries no deploy state for it: the session's launch default (wheeled gear
+    /// extended, legs, panels, antennas and radiators retracted), the same call the Unity renderer makes.
+    /// </summary>
+    private static double DefaultDeployFraction(PartDefinition definition) =>
+        WheelPartData.TryParseWheel(definition, out var wheel) && CraftDeployStates.IsDeployableWheel(wheel)
+            ? CraftDeployStates.LaunchDefault(wheel).FractionTowardExtended
+            : 0.0;
 
     /// <summary>A fresh copy of the part's model (shares meshes and materials with the template).</summary>
     private Node3D InstancePart(string partName)
@@ -225,8 +353,10 @@ public sealed class VesselNodes
                 try
                 {
                     var model = MuMeshExtractor.ExtractFile(path);
+                    _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    return _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root);
+                    // A part variant can show an object the file marks inactive, so those are built too (hidden) for such a part.
+                    return _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null);
                 }
                 catch (Exception ex)
                 {
@@ -284,7 +414,7 @@ public sealed class VesselNodes
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D mi && mi.Mesh is not null)
+            if (child is MeshInstance3D mi && mi.Mesh is not null && mi.IsVisibleInTree())
                 yield return mi;
             foreach (var deeper in AllMeshInstances(child))
                 yield return deeper;

@@ -3,6 +3,7 @@
 using Periapsis.Data.Model;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Curves;
+using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -68,4 +69,40 @@ public readonly record struct ChuteCanopyPose(
     public static (double X, double Y, double Z) SampleScale(
         AnimationClip clip, string targetName, double fraction, (double X, double Y, double Z) restScale)
         => ClipPose.SampleScale(clip, targetName, fraction, restScale);
+
+    /// <summary>Below this airspeed the canopy holds its last direction (m/s).</summary>
+    public const double HoldBelowAirspeed = 1.0;
+
+    /// <summary>Airflow smoothing rate, 1/s (exponential).</summary>
+    public const double TurnRate = 4.0;
+
+    /// <summary>
+    /// The direction the open canopy trails (plan 054, moved here by plan 265): the surface-relative airflow, smoothed by an
+    /// exponential slerp, held below <see cref="HoldBelowAirspeed"/>. Null until the first usable airflow.
+    /// </summary>
+    /// <param name="previous">The trail direction of the last frame, or null.</param>
+    /// <param name="airflow">Direction the air moves past the vessel (any frame, the result stays in it), or null.</param>
+    /// <param name="airspeed">Surface-relative airspeed, m/s.</param>
+    /// <param name="deltaTime">Frame time, s.</param>
+    public static Vec3? TrailDirection(Vec3? previous, Vec3? airflow, double airspeed, double deltaTime)
+    {
+        if (airflow is not { } raw || airspeed < HoldBelowAirspeed || raw.SqrMagnitude <= 1e-6)
+            return previous;
+        var flow = raw.Normalized;
+        if (previous is not { } last)
+            return flow;
+        var k = 1.0 - System.Math.Exp(-TurnRate * System.Math.Max(0.0, deltaTime));
+        return Slerp(last, flow, k).Normalized;
+    }
+
+    /// <summary>Spherical interpolation of two unit vectors.</summary>
+    public static Vec3 Slerp(Vec3 a, Vec3 b, double t)
+    {
+        var dot = System.Math.Clamp(Vec3.Dot(a, b), -1.0, 1.0);
+        var omega = System.Math.Acos(dot);
+        if (omega < 1e-6)
+            return b;
+        var s = System.Math.Sin(omega);
+        return (a * System.Math.Sin((1.0 - t) * omega) + b * System.Math.Sin(t * omega)) / s;
+    }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Presentation;
 using UnityEngine;
 
 namespace Periapsis.UnityIntegration
@@ -19,9 +20,9 @@ namespace Periapsis.UnityIntegration
         private static readonly int TemperatureColorId = Shader.PropertyToID("_TemperatureColor");
 
         /// <summary>Below this fraction of the limit the part shows no tint.</summary>
-        public const float ThresholdRatio = 0.5f;
+        public const float ThresholdRatio = HeatTint.ThresholdRatio;
 
-        public const float MaxAlpha = 0.8f;
+        public const float MaxAlpha = HeatTint.MaxAlpha;
 
         private Renderer[] _renderers;
         private MaterialPropertyBlock _block;
@@ -33,13 +34,8 @@ namespace Periapsis.UnityIntegration
         /// <summary>The tint for a temperature ratio (kelvin over limit).</summary>
         public static Color TintFor(double ratio)
         {
-            var t = Mathf.Clamp01((float)((ratio - ThresholdRatio) / (1.0 - ThresholdRatio)));
-            if (t <= 0f) return new Color(0, 0, 0, 0);
-            var dull = new Color(0.55f, 0.08f, 0.02f);
-            var hot = new Color(1.0f, 0.45f, 0.10f);
-            var c = Color.Lerp(dull, hot, t);
-            c.a = MaxAlpha * t;
-            return c;
+            var c = HeatTint.TintFor(ratio);
+            return new Color(c.R, c.G, c.B, c.A);
         }
 
         public static PartHeatTint Attach(GameObject part)

@@ -35,7 +35,7 @@ plugins load, pull the spike forward for that step.
 |---|---|---|---|
 | 1 | Finish the seam: shared logic out of Unity — **done with deferrals (plans 259, 260)**: crew input to step 9, autosave/quicksave to step 6, pad contact height to step 2 | Every later step would otherwise copy Unity code | M |
 | 2 | Terrain and the real space centre — **done (plans 261, 262, 263)** | Nothing near the ground is meaningful on a flat plane | L |
-| 3 | Part state on screen — **part A done (plan 264)**: gimbals, wheels, launch clamps; chutes, deploys, linked meshes, variants, lights, heat tint are plan 265 | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
+| 3 | Part state on screen — **done (plans 264, 265)**: gimbals, wheels, launch clamps (264); deploy animations and sun tracking, chute canopies, linked meshes, shroud and variant objects, part lights, heat tint (265) | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
 | 4 | Flight UI kit and core flight UI | Navball, staging stack, part windows; flying blind without them | L |
 | 5 | Map view and manoeuvres | Orbits are the game | L |
 | 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |

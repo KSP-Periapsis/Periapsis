@@ -124,6 +124,29 @@ public static class PartVariantsData
         return dict;
     }
 
+    /// <summary>
+    /// Plan 265 (moved out of the Unity renderer, plan 209): the child objects a part shows or hides for a variant. Each
+    /// <c>GAMEOBJECTS</c> entry of the selected variant (the saved name, else the default) is <c>child = true|false</c>. An entry that shows
+    /// an object in <paramref name="shroudNames"/> is dropped: the shroud rule has already decided that object (it still needs
+    /// something underneath), while a variant that hides it always wins. Names the model does not contain are the head's to skip.
+    /// </summary>
+    /// <param name="entry">The part's variants.</param>
+    /// <param name="variantName">The selected variant's name, or null for the default.</param>
+    /// <param name="shroudNames">Names of the engine shroud objects (jettison transforms); null or empty for none.</param>
+    public static IReadOnlyList<KeyValuePair<string, bool>> VisibleObjects(
+        PartVariantsEntry entry, string? variantName, ICollection<string>? shroudNames)
+    {
+        Guard.ThrowIfNull(entry);
+        var result = new List<KeyValuePair<string, bool>>();
+        foreach (var pair in entry.Variants[entry.Resolve(variantName)].GameObjects)
+        {
+            if (pair.Value && shroudNames is not null && shroudNames.Contains(pair.Key))
+                continue;
+            result.Add(pair);
+        }
+        return result;
+    }
+
     /// <summary>The <c>selectedVariant</c> a craft part saved in its <c>ModulePartVariants</c> block, or null (block or key absent).</summary>
     public static string? SavedSelection(CraftPart craftPart)
     {

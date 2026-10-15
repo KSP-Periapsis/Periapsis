@@ -38,7 +38,7 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Our choice for the panel tracking rate (rad/s) when the cfg names none. [H]
         /// </summary>
-        public static double DefaultPanelTrackingRate = 0.5;
+        public static double DefaultPanelTrackingRate = SunTracking.DefaultPanelTrackingRate;
 
         /// <summary>
         /// The pivot's local axis tracking turns about. Not in the data: [H], chosen from the
@@ -277,15 +277,13 @@ namespace Periapsis.UnityIntegration
             var rest = RestPoses();
             var a = ClipPose.SampleAll(_clip, 0.0, rest, out _);
             var b = ClipPose.SampleAll(_clip, _clip.Duration, rest, out _);
-            var deployedAtEnd = _spec.DeployedPosition >= 0.5;
             for (var i = 0; i < _targets.Count; i++)
             {
                 var t = _targets[i];
                 if (!a.TryGetValue(t.TargetPath, out var pa) || !b.TryGetValue(t.TargetPath, out var pb))
                     continue;
-                var d = new Vector3((float)(pb.Position.X - pa.Position.X), (float)(pb.Position.Y - pa.Position.Y),
-                    (float)(pb.Position.Z - pa.Position.Z));
-                t.Stroke = deployedAtEnd ? d : -d;
+                var d = ClipTargets.Stroke(pa.Position, pb.Position, _spec.DeployedPosition);
+                t.Stroke = new Vector3((float)d.X, (float)d.Y, (float)d.Z);
                 _targets[i] = t;
             }
         }
@@ -325,9 +323,7 @@ namespace Periapsis.UnityIntegration
         private void SampleClip(double fraction)
         {
             // Map fraction to clip time. deployedPosition = 0 reverses the mapping (docs/21 §3.3).
-            var clipTime = _spec.DeployedPosition >= 0.5
-                ? fraction * _clip.Duration
-                : (1.0 - fraction) * _clip.Duration;
+            var clipTime = ClipTargets.ClipTime(_spec.DeployedPosition, fraction, _clip.Duration);
 
             var sampled = ClipPose.SampleAll(_clip, clipTime, RestPoses(), out _);
 
@@ -374,16 +370,16 @@ namespace Periapsis.UnityIntegration
                 sunWorld = SimFacingWorld;
             if (extended && sunWorld is Vector3 sun && sun.sqrMagnitude > 1e-12f)
             {
-                // The angle about the pivot axis that brings the facing axis closest to the sun,
-                // measured in the pivot's clip-posed frame (tracking angle zero).
+                // The angle about the pivot axis that brings the facing axis closest to the sun, measured in the
+                // pivot's clip-posed frame (tracking angle zero): the shared rule, fed the sun in the parent's axes.
                 var parentRot = _pivot.parent != null ? _pivot.parent.rotation : Quaternion.identity;
-                var baseRot = parentRot * _pivotClipRotation;
-                var sunLocal = Quaternion.Inverse(baseRot) * sun.normalized;
-                var axis = TrackingAxisLocal.normalized;
-                var sunPlane = sunLocal - Vector3.Dot(sunLocal, axis) * axis;
-                var facePlane = FacingAxisLocal - Vector3.Dot(FacingAxisLocal, axis) * axis;
-                if (sunPlane.sqrMagnitude > 1e-8f && facePlane.sqrMagnitude > 1e-8f)
-                    target = Vector3.SignedAngle(facePlane, sunPlane, axis) * Mathf.Deg2Rad;
+                var sunInParent = Quaternion.Inverse(parentRot) * sun.normalized;
+                var angle = SunTracking.TargetAngle(
+                    ToSim(sunInParent),
+                    new Periapsis.Sim.Math.Quat(_pivotClipRotation.x, _pivotClipRotation.y, _pivotClipRotation.z, _pivotClipRotation.w),
+                    ToSim(TrackingAxisLocal), ToSim(FacingAxisLocal));
+                if (angle.HasValue)
+                    target = angle.Value;
             }
             _trackTarget = target;
 
@@ -391,22 +387,14 @@ namespace Periapsis.UnityIntegration
                 ? double.MaxValue
                 : (_spec.TrackingSpeed > 0 ? _spec.TrackingSpeed : DefaultPanelTrackingRate) * TrackingRateScale;
             var maxStep = rate * deltaTime;
-            var delta = WrapPi(target - _trackAngle);
-            if (System.Math.Abs(delta) < 1e-6 && _trackAngle == target)
+            if (System.Math.Abs(SunTracking.WrapPi(target - _trackAngle)) < 1e-6 && _trackAngle == target)
                 return;
-            _trackAngle = System.Math.Abs(delta) <= maxStep
-                ? target
-                : WrapPi(_trackAngle + System.Math.Sign(delta) * maxStep);
+            _trackAngle = SunTracking.StepToward(_trackAngle, target, maxStep);
 
             _pivot.localRotation = _pivotClipRotation * Quaternion.AngleAxis((float)(_trackAngle * Mathf.Rad2Deg), TrackingAxisLocal);
         }
 
-        private static double WrapPi(double a)
-        {
-            while (a > System.Math.PI) a -= 2 * System.Math.PI;
-            while (a < -System.Math.PI) a += 2 * System.Math.PI;
-            return a;
-        }
+        private static Periapsis.Sim.Math.Vec3 ToSim(Vector3 v) => new Periapsis.Sim.Math.Vec3(v.x, v.y, v.z);
 
         /// <summary>
         /// True once each time the pose settles at a new end (fraction 0 or 1), including the first
@@ -448,7 +436,7 @@ namespace Periapsis.UnityIntegration
             if (_pivot == null || !(sunWorld is Vector3 sun) || sun.sqrMagnitude < 1e-12f)
                 return double.NaN;
             var face = _pivot.TransformDirection(FacingAxisLocal);
-            return Vector3.Angle(face, sun);
+            return SunTracking.ErrorDegrees(ToSim(face), ToSim(sun));
         }
 
         /// <summary>Harness readout: each animated transform's local pose against the sampler's value.</summary>
@@ -479,84 +467,24 @@ namespace Periapsis.UnityIntegration
 
         // ── Resolution helpers ───────────────────────────────────────────────────
 
-        /// <summary>
-        /// Resolve the chunk owner's hierarchy path (root name first) inside the clone. The clone
-        /// root may or may not be the model's root object, so try both.
-        /// </summary>
-        private static Transform ResolveOwner(Transform cloneRoot, string ownerPath)
+        /// <summary>The shared resolution rule (<see cref="ClipTargets"/>) over Unity transforms.</summary>
+        private readonly struct TransformTree : IClipTree<Transform>
         {
-            if (string.IsNullOrEmpty(ownerPath))
-                return cloneRoot;
-            var slash = ownerPath.IndexOf('/');
-            var rootName = slash < 0 ? ownerPath : ownerPath.Substring(0, slash);
-            var rest = slash < 0 ? "" : ownerPath.Substring(slash + 1);
-
-            // Clone root is the model root.
-            var hit = ResolveTarget(cloneRoot, rest);
-            if (hit != null && (rest.Length > 0 || cloneRoot.name == rootName || cloneRoot.name.StartsWith(rootName)))
-                return hit;
-            // Model root is somewhere below the clone root.
-            var modelRoot = FindDeep(cloneRoot, rootName);
-            if (modelRoot != null)
-            {
-                hit = ResolveTarget(modelRoot, rest);
-                if (hit != null) return hit;
-            }
-            // Last resort: the owner's leaf name.
-            return FindDeepByLeaf(cloneRoot, ownerPath) ?? cloneRoot;
+            public string NameOf(Transform node) => node.name;
+            public int ChildCount(Transform node) => node.childCount;
+            public Transform ChildAt(Transform node, int index) => node.GetChild(index);
         }
 
-        private static Transform ResolveTarget(Transform anchor, string path)
-        {
-            if (string.IsNullOrEmpty(path))
-                return anchor;
+        private static Transform ResolveOwner(Transform cloneRoot, string ownerPath) =>
+            ClipTargets.ResolveOwner(new TransformTree(), cloneRoot, ownerPath);
 
-            var parts = path.Split('/');
-            var current = anchor;
-            for (var i = 0; i < parts.Length; i++)
-            {
-                if (string.IsNullOrEmpty(parts[i]))
-                    continue;
-                Transform child = null;
-                for (var c = 0; c < current.childCount; c++)
-                {
-                    if (current.GetChild(c).name == parts[i])
-                    {
-                        child = current.GetChild(c);
-                        break;
-                    }
-                }
-                if (child == null)
-                    return null;
-                current = child;
-            }
-            return current;
-        }
+        private static Transform ResolveTarget(Transform anchor, string path) =>
+            ClipTargets.ResolveTarget(new TransformTree(), anchor, path);
 
-        private static Transform FindDeepByLeaf(Transform root, string path)
-        {
-            var leaf = path;
-            var slash = path.LastIndexOf('/');
-            if (slash >= 0)
-                leaf = path.Substring(slash + 1);
-            if (string.IsNullOrEmpty(leaf))
-                return null;
-            return FindDeep(root, leaf);
-        }
+        private static Transform FindDeepByLeaf(Transform root, string path) =>
+            ClipTargets.FindDeepByLeaf(new TransformTree(), root, path);
 
-        internal static Transform FindDeep(Transform root, string name)
-        {
-            if (root == null || string.IsNullOrEmpty(name))
-                return null;
-            if (root.name == name)
-                return root;
-            for (var i = 0; i < root.childCount; i++)
-            {
-                var hit = FindDeep(root.GetChild(i), name);
-                if (hit != null)
-                    return hit;
-            }
-            return null;
-        }
+        internal static Transform FindDeep(Transform root, string name) =>
+            ClipTargets.FindDeep(new TransformTree(), root, name);
     }
 }

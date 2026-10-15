@@ -100,6 +100,37 @@ public static class GodotFrames
         return f * new Basis(unityDelta) * f.Inverse();
     }
 
+    /// <summary>A node's Godot local basis read back into the model's own Unity-authored axes: F⁻¹·B·F (the inverse of <see cref="ModelNodeTransform"/>'s conjugation).</summary>
+    public static Basis ToModelBasis(Basis godotLocal)
+    {
+        var f = ModelBasis;
+        return f.Inverse() * godotLocal * f;
+    }
+
+    /// <summary>A Godot local vector or point of a model node read back into the model's own axes: F⁻¹·v.</summary>
+    public static Vector3 ToModelVector(Vector3 godotLocal) => ModelBasis.Inverse() * godotLocal;
+
+    /// <summary>
+    /// A node transform built by <see cref="ModelNodeTransform"/> read back as the Unity local TRS it came from (plan 265): position
+    /// F⁻¹·o, rotation and scale from the model-axes basis R·S (columns are scale times the rotated axes, so the rotation is the
+    /// normalised columns). Exact for any node of a model tree whose own scale is a diagonal in its authored axes.
+    /// </summary>
+    public static (Vector3 Position, Quaternion Rotation, Vector3 Scale) ToModelTrs(Transform3D godotLocal)
+    {
+        var b = ToModelBasis(godotLocal.Basis);
+        var sx = b.X.Length();
+        var sy = b.Y.Length();
+        var sz = b.Z.Length();
+        var rotation = new Basis(b.X / sx, b.Y / sy, b.Z / sz);
+        if (rotation.Determinant() < 0)
+        {
+            // A negative scale on one axis (a mirrored child): fold the sign into X so the rotation stays proper.
+            sx = -sx;
+            rotation = new Basis(b.X / sx, b.Y / sy, b.Z / sz);
+        }
+        return (ToModelVector(godotLocal.Origin), rotation.GetRotationQuaternion().Normalized(), new Vector3(sx, sy, sz));
+    }
+
     /// <summary>A translation delta in a model's Unity-authored local axes (a strut's travel), in the imported node's parent space: F·d.</summary>
     public static Vector3 ModelTranslationDelta(Vector3 unityDelta) => ModelBasis * unityDelta;
 
@@ -296,6 +327,16 @@ public static class GodotFrames
         Require(System.Math.Abs(deltaBasis.Determinant() - 1.0) < 1e-9, "pose delta must be a proper rotation");
         Require((ModelTranslationDelta(new Vector3(0, -1, 0)) - new Vector3(0, 0, 1)).Length() < 1e-9, "model -Y travel must be Godot +Z");
         passed += 2;
+
+        // 14. A model node transform read back as its Unity TRS (plan 265): position, rotation and scale round-trip.
+        var trsRot = new Quaternion(new Vector3(0.3, 1, -0.5).Normalized(), 0.8);
+        var trsScale = new Vector3(0.5, 2.0, 1.5);
+        var trsPos = new Vector3(0.2, -1.0, 0.7);
+        var (rp, rr, rs) = ToModelTrs(ModelNodeTransform(trsPos, trsRot, trsScale));
+        Require((rp - trsPos).Length() < 1e-9, "TRS position must round-trip");
+        Require((rs - trsScale).Length() < 1e-9, "TRS scale must round-trip");
+        Require(System.Math.Abs(System.Math.Abs(rr.Dot(trsRot)) - 1.0) < 1e-9, "TRS rotation must round-trip");
+        passed += 3;
 
         return passed;
     }

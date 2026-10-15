@@ -18,7 +18,7 @@ namespace Periapsis.GodotHead;
 /// </summary>
 /// <remarks>
 /// Arguments: <c>-install &lt;path&gt;</c> (else the <see cref="ContentRootSettingsStore"/> file), <c>-craft &lt;path&gt;</c>,
-/// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
+/// <c>-site pad|runway|orbit</c> (default pad; orbit is a circular orbit, for the plan 265 deploy scenario), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
 /// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
 /// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) or <c>-harness gimbal</c> or <c>-harness wheels</c> (plan 264; wheels with <c>-site runway</c>) with <c>-out &lt;dir&gt;</c> (default the
@@ -58,6 +58,8 @@ public partial class Boot : Node3D
     private TerrainCheck? _terrainCheck;
     private SiteCheck? _siteCheck;
     private PartStateCheck? _partCheck;
+    private AnimationCheck? _animCheck;
+    private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
     private bool _siteTried;
@@ -105,9 +107,11 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
-            && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario)
+            && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
+            && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
+            && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal or wheels, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants or heat, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -146,9 +150,9 @@ public partial class Boot : Node3D
         // Same default as the Unity host (DemoFreePlayHost.craftPath), relative to the install root.
         var craft = ReadArg(args, "-craft") ?? DefaultCraftPath;
         var site = (ReadArg(args, "-site") ?? "pad").ToLowerInvariant();
-        if (site != "pad" && site != "runway")
+        if (site != "pad" && site != "runway" && site != "orbit")
         {
-            GD.PushError($"-site must be 'pad' or 'runway', got '{site}'.");
+            GD.PushError($"-site must be 'pad', 'runway' or 'orbit', got '{site}'.");
             GetTree().Quit(1);
             return;
         }
@@ -218,6 +222,24 @@ public partial class Boot : Node3D
         _input = new FlightInput(_session, Log);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
             _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
+        if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
+            _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir);
+        // Plan 265: the session facts the part animations read.
+        _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
+        _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
+        _vessel.HeatRatios = () =>
+        {
+            var thermal = _session.ThermalReadouts;
+            if (thermal.Count == 0)
+                return null;
+            var map = new System.Collections.Generic.Dictionary<string, double>(thermal.Count, StringComparer.Ordinal);
+            foreach (var readout in thermal)
+            {
+                if (readout.InstanceId is not null)
+                    map[readout.InstanceId] = readout.Ratio;
+            }
+            return map;
+        };
         if (harnessScenario is not null)
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
@@ -250,7 +272,7 @@ public partial class Boot : Node3D
         }
 
         var frame = _session.CaptureFrame();
-        PoseNodes(frame);
+        PoseNodes(frame, delta);
         UpdateHud(warp);
 
         var frameMs = (Time.GetTicksUsec() - frameStart) / 1000.0;
@@ -305,7 +327,7 @@ public partial class Boot : Node3D
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
-    private void PoseNodes(RenderFrameSnapshot frame)
+    private void PoseNodes(RenderFrameSnapshot frame, double deltaSeconds = Harness.FixedStepSeconds)
     {
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         var home = frame.Bodies.Count > 0 ? FindBody(frame, _boot!.BodyId) : null;
@@ -314,9 +336,12 @@ public partial class Boot : Node3D
         {
             // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
             var primary = frame.Vessels[0];
-            _vessel.Update(primary);
+            _vessel.Update(primary, deltaSeconds);
             if (home is { } body)
             {
+                var bc = body.CameraLocalPosition;
+                var vc = primary.CameraLocalPosition;
+                _radialUp = GodotFrames.Direction(new Periapsis.Sim.Math.Float3(vc.X - bc.X, vc.Y - bc.Y, vc.Z - bc.Z)).Normalized();
                 if (!_ground.IsCalibrated)
                     _ground.Calibrate(body, primary, _vessel.LowestPointMetres, body.RotationAngle);
                 _ground.Update(body);
@@ -484,12 +509,16 @@ public partial class Boot : Node3D
                 return;
             }
             _harness!.DriveBeforeStep();
+            _animCheck?.DriveBeforeStep(_harness.SimSeconds);
             _session!.Step(Harness.FixedStepSeconds, 1.0);
             _harness.Advance();
+            _animCheck?.DriveAfterStep(_harness.SimSeconds);
 
             var frame = _session.CaptureFrame();
             PoseNodes(frame);
             _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
+            if (_camera is not null)
+                _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
             UpdateHud(1.0);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
 
@@ -500,6 +529,11 @@ public partial class Boot : Node3D
                 {
                     // Plan 264: a close shot of the part state under test, placed after the last pose.
                     _partCheck.PlaceShotCamera(_camera);
+                    _camera.UpdateOrbit(Vector3.Zero);
+                }
+                if (_animCheck is not null && _camera is not null)
+                {
+                    _animCheck.PlaceShotCamera(_camera);
                     _camera.UpdateOrbit(Vector3.Zero);
                 }
                 if (_harness.Scenario == Harness.TerrainScenario)
@@ -552,8 +586,8 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true })
+            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame));
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true })
             _harnessFailed = true;
     }
 

@@ -45,7 +45,7 @@ Arguments after `--`:
 |---|---|
 | `-install <path>` | Reference install root. Falls back to the path saved by the Unity head's settings |
 | `-craft <path>` | Craft file. Without it the session uses the probe fallback |
-| `-site pad\|runway` | Launch site (default pad). For `-harness site` it is also the site measured |
+| `-site pad\|runway\|orbit` | Launch site (default pad); `orbit` is a circular orbit 100 km up (the `deploy` scenario). For `-harness site` it is also the site measured |
 | `-run <seconds>` | Quit after this much real time |
 | `-shot <file.png>` / `-shot-after <seconds>` | Save one screenshot |
 | `-harness <scenario>` | Run a scripted scenario and quit (below) |
@@ -80,10 +80,15 @@ and `harness-<scenario>.png`:
 
 | `gimbal` | Kerbal X, 6 s (plan 264): full throttle, stage at 1 s, nose-up held through the shared input rules. For every burning engine's gimbal node the angle from its rest pose, read back into the model's own axes, against the snapshot's deflection clamped to that nozzle's range (built here with Godot quaternions, not through the rule): held to 0.1 deg in angle and in orientation. JSON `partState`; `harness-gimbal.png` is a close shot of the engines. Exit code 1 outside |
 | `wheels` | Aeris 4A, run with `-site runway` (plan 264): 2 s settle, then full throttle, one stage request and yaw held for 8 s. JSON `partState`: `gearGap` (lowest rendered vertex of the vessel against the runway surface under it at the end of the settle, held to 0.1 m; the lowest vertex per part and the wheel parts are listed), steering (node angle against `WheelSteeringAngleRadians`, held to 0.1 deg, the largest angle seen must exceed 1 deg), spin (node against snapshot, and the snapshot's spin advance against the distance rolled in the frames where that wheel was in contact divided by its radius, held to 10 %). `harness-wheels.png` is a close shot of the gear. Exit code 1 outside |
+| `deploy` | Plan 265, run with `-site orbit` (no load on the gear): at 1 s the gear is retracted (`ToggleGear`) and every other deployable is deployed, at 2 s the lights of `ModuleLight` parts go on, at 8 s the gear goes down and the lights off again, at 9 s each sun-tracking panel is turned 1 rad away from the sun and left to seek it, 14 s in all. JSON `partState`: for every settled end (deploy fraction exactly 0 or 1) every node the clip drives read back into the model's own axes against the pose the clip's raw end keys give (held to 1e-5 model units, 0.01 deg, and the two ends must differ), the light nodes against `IsLightOn`, and for a tracking panel the angle between the facing axis and the sun: with the session's facing driving the pivot, and after the turn-away with the sun alone (the error must come back to the floor of a one-axis pivot, the angle between the sun and the pivot axis's normal plane, plus 1 deg). `harness-deploy-retracted.png` (gear up) and `harness-deploy.png` (gear down, or the deployed panels). Use a craft with gear (`Aeris 4A`) and one with a sun-tracking panel (`Viewmatic Survey Satellite`) |
+| `chute` | Plan 265, Kerbal X on the pad: the chute phases are forced after each step (a chute that is open on the pad is cut by the sim's own rule at the next step): packed, semi-deploying, semi-deployed, deploying, cut, deployed; the canopy then trails along a forced airflow. JSON `partState`: cap and canopy visibility against `ChuteCanopyPose`, canopy scale (model axes) against `ChuteCanopyPose.SampleScale` and, at the end of each clip, the clip's last key values, and the angle between the canopy's long axis and the airflow (held to 1 deg). It is not a real descent. `harness-chute.png` |
+| `linked` | Plan 265, Kerbal X on the pad: each fuel line's far end against its target anchor, against the link position of the craft file (the clone's frame at `PARTDATA pos`), the line's origin against the part origin, and the line length against the hand value `|pos|` times the part's model scale; all held to 1 cm. `harness-linked.png` |
+| `variants` | Plan 265, Kerbal X on the pad: for each part with variant objects, every `GAMEOBJECTS` entry of the part's selected variant read straight from the part's config against the node's visibility (a shown shroud follows the shroud rule, `HasStackChildBelow`). `harness-variants.png` |
+| `heat` | Plan 265, Kerbal X on the pad: the tint is forced to temperature ratios 0, 0.5, 0.75 and 1.0 on every part; each part's tint and overlay colour against the hand ramp (nothing up to 0.5, then (0.55, 0.08, 0.02) to (1.0, 0.45, 0.10) with alpha 0.8 at 1) and the overlay on every mesh exactly when the tint is on. `harness-heat-cool.png` (ratio 0) and `harness-heat.png` (ratio 1.0) |
 
 `pad-idle` also measures the launch clamps (plan 264): each clamp's foot (the lowest vertex of its truss) against the first drawn surface under it, held to 0.1 m, and `harness-pad-idle.png` is a close shot of a clamp tower.
 
-`pad-idle`, `launch`, `asymmetric`, `terrain`, `site`, `contacts`, `gimbal` and `wheels` need a window, because they take screenshots. Every report also carries `facilityProbeMeanMs` and `facilityProbeMaxMs`, the wall time of the session's probe per step.
+`pad-idle`, `launch`, `asymmetric`, `terrain`, `site`, `contacts`, `gimbal`, `wheels`, `deploy`, `chute`, `linked`, `variants` and `heat` need a window, because they take screenshots. Every report also carries `facilityProbeMeanMs` and `facilityProbeMaxMs`, the wall time of the session's probe per step.
 
 ## Facility collision (plan 263)
 
@@ -103,8 +108,18 @@ about Y, spin about X, suspension travel along -Y clamped to the stroke) and `si
 `Scripts/PartPoseNodes.cs` captures each node's rest transform at build and composes the delta onto it every frame through
 `GodotFrames.ModelRotationDelta` (F·D·F⁻¹, the delta conjugated by the import map; self-tested, check 13 of `selftest`).
 `Scripts/LaunchClampNodes.cs` unfolds a clamp as the Unity presenter does, against the drawn facility surfaces (`SpaceCentreNodes.TryRayCast`) along the
-site's up. Deploy animation is not applied yet (plan 265; `PartPoseNodes.DeployPosedRest` is the hook), and a released clamp is not spawned as a
-fixture. `data/Parts/WheelColliderPose` is the wheel collider rule both heads share (plan 236): without it every gear hangs 0.93 m too low.
+site's up. A released clamp is not spawned as a fixture.
+
+## Part animation (plan 265)
+
+The rest of a part's state is posed from the snapshot by one small class per concern: `Scripts/DeployNodes.cs` (deploy clips and sun tracking; the clip is sampled on `sim/Presentation/ClipPose`, the target
+resolution, clip time and stroke are `sim/Presentation/ClipTargets`, the tracking angle and rate are `sim/Presentation/SunTracking`, both over the shared `IClipTree` that
+`GodotClipTree` implements on the built nodes), `ChuteNodes.cs` (cap, canopy scale and trail, `ChuteCanopyPose`), `LinkedMeshNodes.cs` (fuel lines and struts, `LinkedMeshPose`),
+`PartVisibility.cs` (the engine shroud rule, then the variant objects of `PartVariantsData.VisibleObjects`), `PartLightNodes.cs` (lights are built switched off by `ModelBuilder` and the ones of a
+`ModuleLight` part follow `IsLightOn`) and `PartHeatNodes.cs` (an additive overlay material on every mesh of the part, colour `HeatTint.TintFor`). Results are model-space TRS and reach the nodes through
+`GodotFrames.ModelNodeTransform` (`GodotFrames.ToModelTrs` reads a node back; self-test check 14). `ModelBuilder` records each object's name in node metadata (Godot renames siblings that share a name),
+builds the objects the file marks inactive hidden for a part with variants, and builds a light node for every spot or point light of a model. The wheels compose onto the deploy pose
+(`PartPoseNodes.DeployPosedRest`) and their strut compresses back along the clip's stroke. Not done: plumes, fairings and cargo bay occlusion, the shader-level look of the heat glow (the tint is an overlay, not `_TemperatureColor`). `data/Parts/WheelColliderPose` is the wheel collider rule both heads share (plan 236): without it every gear hangs 0.93 m too low.
 `PadGround.UpNormal` points about 166 degrees off the site's up on the runway, so head code that needs the up of the site uses the site node (`Boot.SiteUp`); logged in `docs/plans/known-bugs.md`.
 
 ## Terrain

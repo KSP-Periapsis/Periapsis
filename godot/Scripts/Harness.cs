@@ -27,7 +27,7 @@ namespace Periapsis.GodotHead;
 /// facility measurements of <see cref="SiteCheck"/>) and <c>contacts</c> (plan 263: 2 s idle at <c>-site pad</c> or <c>-site runway</c> with the
 /// contact and wheel-load readout of that moment; on the runway the run goes on, full throttle, for 20 s more and the report adds how far the
 /// craft is from the runway centreline and its heading) and <c>gimbal</c> and <c>wheels</c> (plan 264: the part-state measurements of <see cref="PartStateCheck"/>;
-/// <c>pad-idle</c> also reports the launch clamp feet). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
+/// <c>pad-idle</c> also reports the launch clamp feet) and <c>deploy</c>, <c>chute</c>, <c>linked</c>, <c>variants</c> and <c>heat</c> (plan 265: the part-animation measurements of <see cref="AnimationCheck"/>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
 /// <para>The gravity check compares two directions toward the primary body centre: the snapshot's camera-local vector (mapped
 /// through <see cref="GodotFrames.Direction(Float3)"/>) and the vector between the rendered Godot nodes. The second one is
 /// what the viewer sees, so an error in the render seam shows up in it.</para>
@@ -42,6 +42,17 @@ public sealed class Harness
     public const string ContactsScenario = "contacts";
     public const string GimbalScenario = "gimbal";
     public const string WheelsScenario = "wheels";
+    public const string DeployScenario = "deploy";
+    public const string ChuteScenario = "chute";
+    public const string LinkedScenario = "linked";
+    public const string VariantsScenario = "variants";
+    public const string HeatScenario = "heat";
+    /// <summary>Plan 265: how long each part-animation scenario runs (the deploy one covers a retract and an extend of the gear, and the panels' 5 s).</summary>
+    public const double DeploySeconds = 14.0;
+    public const double ChuteSeconds = 3.6;
+    public const double LinkedSeconds = 1.0;
+    public const double VariantsSeconds = 1.0;
+    public const double HeatSeconds = 1.8;
     /// <summary>Plan 264: when the wheels scenario starts its roll (the settle time), and how long it rolls.</summary>
     public const double WheelsSettleSeconds = 2.0;
     public const double WheelsRollSeconds = 8.0;
@@ -83,7 +94,8 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
+        _endSeconds = scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
+            : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
             : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
@@ -254,7 +266,7 @@ public sealed class Harness
     /// <param name="vessel">The rendered vessel, for the asymmetric scenario's part nodes.</param>
     /// <param name="terrain">The terrain scenario's report object (<see cref="TerrainCheck.Report"/>), or null.</param>
     /// <param name="site">The site scenario's report object (<see cref="SiteCheck.Report"/>), or null.</param>
-    /// <param name="partState">The gimbal, wheels or pad-idle clamp report (<see cref="PartStateCheck.Report"/>), or null.</param>
+    /// <param name="partState">The gimbal, wheels or pad-idle clamp report (<see cref="PartStateCheck.Report"/>) or the part-animation report (<see cref="AnimationCheck.Report"/>), or null.</param>
     public void WriteReport(
         RenderFrameSnapshot frame, int bodyId, Node3D? bodyNode, Node3D vesselRoot, string? resolvedCraft,
         Camera3D? camera = null, VesselNodes? vessel = null, object? terrain = null, object? site = null, object? partState = null)

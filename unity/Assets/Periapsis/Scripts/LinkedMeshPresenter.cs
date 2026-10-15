@@ -3,6 +3,7 @@
 using UnityEngine;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -21,18 +22,13 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public sealed class LinkedMeshPresenter : MonoBehaviour
     {
-        /// <summary>A line shorter than this (metres) is a zero-length strut: its mesh collapses to nothing.</summary>
-        private const float ZeroLength = 1e-3f;
-
         private Transform _line;
         private Transform _mainAnchor;
         private Transform _targetAnchor;
         private Transform _anchorCap;
         private Vector3 _linePos, _lineScale, _mainPos, _targetPos;
         private Quaternion _lineRot, _targetRot;
-        private int _axis;
-        private float _axisSign = 1f;
-        private float _farDistance;
+        private LinkedLineAxis _lineAxis;
         private bool _ready;
 
         /// <summary>
@@ -102,16 +98,11 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var extent = new Vector3(
-                (max.x - min.x) * Mathf.Abs(_lineScale.x),
-                (max.y - min.y) * Mathf.Abs(_lineScale.y),
-                (max.z - min.z) * Mathf.Abs(_lineScale.z));
-            _axis = extent.x >= extent.y && extent.x >= extent.z ? 0 : extent.y >= extent.z ? 1 : 2;
-            var lo = min[_axis];
-            var hi = max[_axis];
-            _axisSign = Mathf.Abs(hi) >= Mathf.Abs(lo) ? 1f : -1f;
-            _farDistance = Mathf.Max(Mathf.Abs(lo), Mathf.Abs(hi));
-            _ready = _farDistance > 1e-6f && Mathf.Abs(_lineScale[_axis]) > 1e-9f;
+            // The long axis and reach come from the shared rule (plan 265).
+            var axis = LinkedMeshPose.LongAxis(ToSim(min), ToSim(max), ToSim(_lineScale));
+            if (axis.HasValue)
+                _lineAxis = axis.Value;
+            _ready = axis.HasValue;
         }
 
         private void Apply(LinkedMeshAttachment? link)
@@ -145,31 +136,25 @@ namespace Periapsis.UnityIntegration
             var targetParentRel = RelativeTo(_targetAnchor.parent, root);
             _targetAnchor.localPosition = targetParentRel.inverse.MultiplyPoint3x4(end);
             var q = new Quaternion((float)l.Rotation.X, (float)l.Rotation.Y, (float)l.Rotation.Z, (float)l.Rotation.W);
-            _targetAnchor.localRotation = Quaternion.Inverse(targetParentRel.rotation) * q;
+            var qt = LinkedMeshPose.TargetAnchorRotation(ToSim(targetParentRel.rotation), ToSim(q));
+            _targetAnchor.localRotation = new Quaternion((float)qt.X, (float)qt.Y, (float)qt.Z, (float)qt.W);
 
             // Line: from the origin to pos, stretched so its far end meets pos.
             var lineParentRel = RelativeTo(_line.parent, root);
             var from = lineParentRel.inverse.MultiplyPoint3x4(start);
             var to = lineParentRel.inverse.MultiplyPoint3x4(end);
-            var span = to - from;
-            var length = span.magnitude;
-            var scale = _lineScale;
-            if (length < ZeroLength)
-            {
-                scale[_axis] = _lineScale[_axis] * 1e-4f;
-                _line.localPosition = from;
-                _line.localScale = scale;
-                return;
-            }
-
-            var axisLocal = Vector3.zero;
-            axisLocal[_axis] = _axisSign;
-            var restAxis = _lineRot * axisLocal;
-            _line.localRotation = Quaternion.FromToRotation(restAxis, span / length) * _lineRot;
-            _line.localPosition = from;
-            scale[_axis] = _lineScale[_axis] * length / (_farDistance * Mathf.Abs(_lineScale[_axis]));
-            _line.localScale = scale;
+            // The turn and stretch are the shared rule; the transforms here only carry the numbers.
+            var pose = LinkedMeshPose.Line(ToSim(from), ToSim(to), ToSim(_lineRot), ToSim(_lineScale), _lineAxis);
+            _line.localPosition = ToUnity(pose.Position);
+            _line.localRotation = new Quaternion((float)pose.Rotation.X, (float)pose.Rotation.Y, (float)pose.Rotation.Z, (float)pose.Rotation.W);
+            _line.localScale = ToUnity(pose.Scale);
         }
+
+        private static Periapsis.Sim.Math.Vec3 ToSim(Vector3 v) => new Periapsis.Sim.Math.Vec3(v.x, v.y, v.z);
+
+        private static Periapsis.Sim.Math.Quat ToSim(Quaternion q) => new Periapsis.Sim.Math.Quat(q.x, q.y, q.z, q.w);
+
+        private static Vector3 ToUnity(Periapsis.Sim.Math.Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
         /// <summary>
         /// Harness (plan 237): the line's world length (its origin to its far end) and the gap between its far end and the
@@ -182,7 +167,7 @@ namespace Periapsis.UnityIntegration
             if (!_ready)
                 return false;
             var axisLocal = Vector3.zero;
-            axisLocal[_axis] = _axisSign * _farDistance;
+            axisLocal[_lineAxis.Axis] = (float)(_lineAxis.Sign * _lineAxis.FarDistance);
             var far = _line.TransformPoint(axisLocal);
             lineLength = Vector3.Distance(_line.position, far);
             gapToTarget = Vector3.Distance(far, _targetAnchor.position);

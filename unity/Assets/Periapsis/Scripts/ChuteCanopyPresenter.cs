@@ -18,12 +18,6 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public sealed class ChuteCanopyPresenter : MonoBehaviour
     {
-        /// <summary>Below this airspeed the canopy holds its last direction (m/s).</summary>
-        private const float HoldBelowAirspeed = 1.0f;
-
-        /// <summary>Airflow smoothing rate, 1/s (exponential).</summary>
-        private const float TurnRate = 4.0f;
-
         private Transform _cap;
         private Transform _canopy;
         private ModelClip _semi;
@@ -109,19 +103,15 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void Orient(Vector3? airflowWorld, double airspeed, float deltaTime)
         {
-            if (airflowWorld is Vector3 flow && airspeed >= HoldBelowAirspeed && flow.sqrMagnitude > 1e-6f)
+            // The smoothed trail direction is the shared rule (plan 265); the turn onto it stays here.
+            var trail = ChuteCanopyPose.TrailDirection(
+                _haveTrail ? new Periapsis.Sim.Math.Vec3(_trailDirection.x, _trailDirection.y, _trailDirection.z) : (Periapsis.Sim.Math.Vec3?)null,
+                airflowWorld is Vector3 flow ? new Periapsis.Sim.Math.Vec3(flow.x, flow.y, flow.z) : (Periapsis.Sim.Math.Vec3?)null,
+                airspeed, deltaTime);
+            if (trail is Periapsis.Sim.Math.Vec3 t)
             {
-                flow.Normalize();
-                if (!_haveTrail)
-                {
-                    _trailDirection = flow;
-                    _haveTrail = true;
-                }
-                else
-                {
-                    var k = 1f - Mathf.Exp(-TurnRate * Mathf.Max(0f, deltaTime));
-                    _trailDirection = Vector3.Slerp(_trailDirection, flow, k).normalized;
-                }
+                _trailDirection = new Vector3((float)t.X, (float)t.Y, (float)t.Z);
+                _haveTrail = true;
             }
 
             var parent = _canopy.parent;

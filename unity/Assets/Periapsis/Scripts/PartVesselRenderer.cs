@@ -1159,19 +1159,17 @@ namespace Periapsis.UnityIntegration
             var variants = PartVariantsData.ReadPart(partDef);
             if (variants == null)
                 return 0;
-            var index = variants.Resolve(variantName);
             var shroudNames = new HashSet<string>(System.StringComparer.Ordinal);
             if (EnginePartData.TryParseJettison(partDef, out var jettisons))
                 foreach (var jettison in jettisons)
                     foreach (var name in jettison.JettisonNames)
                         shroudNames.Add(name);
             var changed = 0;
-            foreach (var pair in variants.Variants[index].GameObjects)
+            // Plan 265: which objects the variant shows or hides is the shared rule in data/Parts.
+            foreach (var pair in PartVariantsData.VisibleObjects(variants, variantName, shroudNames))
             {
                 var child = FindChildInHierarchy(clone.transform, pair.Key);
                 if (child == null)
-                    continue;
-                if (pair.Value && shroudNames.Contains(pair.Key))
                     continue;
                 child.gameObject.SetActive(pair.Value);
                 changed++;
