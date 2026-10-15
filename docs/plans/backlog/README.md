@@ -12,7 +12,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state (remaining sets blocked on `questions.md`) |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
-| [`facility-tiers`](facility-tiers.md) | Space-centre facilities at their upgrade tier |
 | [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |
 | [`terrain-procedural-detail`](terrain-procedural-detail.md) | Terrain relief on top of the elevation map (mountains to real height) |
 | [`animated-crew`](animated-crew.md) | Crew figures move |

@@ -9901,6 +9901,17 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 252: sets the active game's space-centre tier (1-3), saves it in game.json and rebuilds the site. Check the
+        /// rebuild with <see cref="DescribeSiteBuild"/> a few frames later (warm when the LoadingScene prewarmed every tier).
+        /// </summary>
+        public static string SetFacilityTier(int tier)
+        {
+            var sc = Object.FindFirstObjectByType<SpaceCenterController>();
+            if (sc == null) return "no space centre";
+            return sc.SetFacilityTier(tier) ?? ("tier " + tier + " set; site rebuilding");
+        }
+
+        /// <summary>
         /// Plan 251: the largest plume of the controlled craft alone (layer 31, own camera, other plumes hidden), side by
         /// side at 1, 0.3 and 0 atm on sky-like backgrounds: the sea-level cells and diamonds, the straight column, the
         /// vacuum bloom. Writes Temp/captures/plume-regimes-{tag}.png.

@@ -191,6 +191,10 @@ namespace Periapsis.UnityIntegration
             if (!_host.KscAnchorPlaced)
                 return;
 
+            // Plan 252: the game's tier first. The pad-marker anchoring below and the build in OnAnchorReady must use
+            // the same tier, or the site sits at one tier's marker height while showing another tier's pad.
+            facilityTier = ActiveGameFacilityTier(facilityTier);
+
             var contentService = FindFirstObjectByType<ContentRootService>();
             var installRoot = contentService?.Roots?.InstallRoot;
             if (installRoot != null)
@@ -328,10 +332,9 @@ namespace Periapsis.UnityIntegration
         };
 
         /// <summary>
-        /// Which upgrade tier to build (1-3). Umbrella decision 9: tier is a parameter, not a
-        /// career/upgrade system. Defaulted to the top tier for now — during this stage of
-        /// development the most fully-built geometry is the most useful thing to look at; a
-        /// real save-driven tier selection is future work, not this milestone's job.
+        /// Which upgrade tier to build (1-3). Plan 252: read from the active game's <c>game.json</c>
+        /// (<see cref="Periapsis.Sim.Save.GameInfo.FacilityTier"/>) when the site is built; this serialized value is only
+        /// the fallback when no game is active.
         /// </summary>
         [SerializeField]
         [Range(1, 3)]
@@ -1049,6 +1052,42 @@ namespace Periapsis.UnityIntegration
         private void OnNotImplementedClicked(string displayName)
         {
             _ui?.ShowNotice(displayName + " is not implemented yet.");
+        }
+
+        /// <summary>Plan 252: the active game's facility tier, or <paramref name="fallback"/> when no game can be read.</summary>
+        public static int ActiveGameFacilityTier(int fallback)
+        {
+            try
+            {
+                var slug = WorldState.ActiveGameSlug;
+                if (string.IsNullOrEmpty(slug)) return fallback;
+                var game = GameSaveService.GetGameFolder().TryGetGame(slug);
+                return game != null ? game.Info.ClampedFacilityTier : fallback;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Periapsis] SC: could not read the game's facility tier: " + ex.Message);
+                return fallback;
+            }
+        }
+
+        /// <summary>
+        /// Plan 252: sets the active game's facility tier, saves it to <c>game.json</c>, and rebuilds the site at that tier.
+        /// Returns null, or why not.
+        /// </summary>
+        public string SetFacilityTier(int tier)
+        {
+            if (tier < Periapsis.Sim.Save.GameInfo.MinFacilityTier || tier > Periapsis.Sim.Save.GameInfo.MaxFacilityTier)
+                return "tier must be 1-3";
+            var slug = GameSaveService.EnsureActiveGame();
+            var folder = GameSaveService.GetGameFolder();
+            var game = folder.TryGetGame(slug);
+            if (game == null) return "no active game";
+            game.Info.FacilityTier = tier;
+            folder.WriteGameInfo(slug, game.Info);
+            facilityTier = tier;
+            DestroySite(); // TryAttachSiteRoot rebuilds on the next Update
+            return null;
         }
 
         /// <summary>Destroy all site children and release references.</summary>

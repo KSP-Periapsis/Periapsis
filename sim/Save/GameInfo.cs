@@ -31,6 +31,20 @@ public sealed class GameInfo
     [JsonProperty("lastSavePoint")]
     public string LastSavePoint { get; set; }
 
+    /// <summary>
+    /// Upgrade tier (1-3) the space centre is built at for this game (plan 252, docs/17). Games written before the field
+    /// existed read the default, 3, which is what every game showed until then.
+    /// </summary>
+    [JsonProperty("facilityTier")]
+    public int FacilityTier { get; set; } = MaxFacilityTier;
+
+    /// <summary>Lowest and highest upgrade tier in the data (docs/17: every facility node has exactly three).</summary>
+    public const int MinFacilityTier = 1, MaxFacilityTier = 3;
+
+    /// <summary><see cref="FacilityTier"/> clamped to the valid range, for a hand-edited or damaged file.</summary>
+    [JsonIgnore]
+    public int ClampedFacilityTier => System.Math.Clamp(FacilityTier, MinFacilityTier, MaxFacilityTier);
+
     public GameInfo()
     {
         Name = "Untitled";

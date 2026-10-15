@@ -731,6 +731,8 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
       (`SmokePool`, one draw) in a body-fixed metre space; trails verified live, cloud and crash not yet captured.
 - [x] **Source-file headers (plan 243).** SPDX/copyright header on all 856 in-scope source files (808 added),
       `SourceHeaderTests` enforces it; `NOTICE` lists bundled third-party content.
+- [x] **Facility tiers per game (plan 252).** `game.json` `facilityTier`, the site and the pad marker built at it; the last
+      game's tier is prewarmed (5.9 s), other tiers build cold (5.2 s).
 - [ ] Particle shaders.
 - [ ] Long tail (four are ordinary Unity built-ins).
 - [ ] Wire the four **gameplay-state** properties from sim/editor state. **Two of four (plan 216):** `_Opacity` from the

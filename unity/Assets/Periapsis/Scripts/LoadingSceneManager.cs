@@ -844,6 +844,7 @@ namespace Periapsis.UnityIntegration
             // is visually identical to one built progressively — and a mixed warm/cold attach keeps
             // the remaining cold tints in sequence.
             var units = new List<PrewarmedUnit>();
+            var prewarmTier = PrewarmFacilityTier(); // plan 252
             var frameStopwatch = Stopwatch.StartNew();
             var built = 0;
             foreach (var node in SpaceCenterController.PadFirstOrder(catalogue.Nodes))
@@ -875,15 +876,24 @@ namespace Periapsis.UnityIntegration
                 }
 
                 SetTicker($"Reading facility: {node.Name}");
-                var tierParsed = FacilityDataLoader.ExtractTierPrefab(node.Tiers.Tier3);
-                if (tierParsed.RootNode == null)
+                // Plan 252: the tier of the most recently played game (3 when there is none). Prewarming all
+                // three tiers took the facility phase from about 3-6 s to 13.6 s; a game at another tier still
+                // builds, cold. Templates are keyed by the tier prefab.
+                var tint = SpaceCenterController.StructureTint(built, connector: false);
+                var anyTier = false;
+                var chosenRef = prewarmTier == 1 ? node.Tiers.Tier1 : prewarmTier == 2 ? node.Tiers.Tier2 : node.Tiers.Tier3;
+                foreach (var tierRef in new[] { chosenRef })
                 {
-                    Debug.LogWarning($"[Loading] '{node.Name}' tier-3 prefab did not resolve — skipped.");
-                    continue;
+                    var tierParsed = FacilityDataLoader.ExtractTierPrefab(tierRef);
+                    if (tierParsed.RootNode == null)
+                    {
+                        Debug.LogWarning($"[Loading] '{node.Name}' tier prefab (pathId={tierRef.PathId}) did not resolve — skipped.");
+                        continue;
+                    }
+                    units.Add(new PrewarmedUnit(node, tierParsed, PrewarmKind.Facility, tint));
+                    anyTier = true;
                 }
-                units.Add(new PrewarmedUnit(node, tierParsed, PrewarmKind.Facility,
-                    SpaceCenterController.StructureTint(built, connector: false)));
-                built++;
+                if (anyTier) built++;
             }
 
             if (units.Count == 0)
@@ -991,6 +1001,21 @@ namespace Periapsis.UnityIntegration
         }
 
         private enum PrewarmKind { Facility, ConnectorPiece }
+
+        /// <summary>Plan 252: the facility tier of the most recently played game, or 3 with no game.</summary>
+        private static int PrewarmFacilityTier()
+        {
+            try
+            {
+                foreach (var game in GameSaveService.GetGameFolder().EnumerateGames())
+                    return game.Info.ClampedFacilityTier; // newest-last-played first
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Loading] Could not read the last game's facility tier: " + ex.Message);
+            }
+            return Periapsis.Sim.Save.GameInfo.MaxFacilityTier;
+        }
 
         /// <summary>One prewarm unit: a tier-3 facility or a single connector piece, in site build order.</summary>
         private sealed class PrewarmedUnit
