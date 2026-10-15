@@ -85,8 +85,7 @@ namespace Periapsis.UnityIntegration.Tools
                         var toStart = BurnStart(node, duration) - now;
                         // Two lines, the burn bar's own form: "T-<to burn start> (<burn length>)".
                         rows[i].Text.text = (i + 1) + ".  " + dv.ToString("F2") + " m/s"
-                            + "\n" + (toStart > 0 ? "T-" + FlightToolFormat.Duration(toStart) : "burn now")
-                            + (duration.HasValue ? "  (" + FlightToolFormat.Duration(duration.Value) + ")" : "");
+                            + "\n" + BurnInfo.StartAndDurationText(toStart, duration);
                         SetSelected(rows[i].Select, i == plan.SelectedIndex);
                     }
 
@@ -108,10 +107,7 @@ namespace Periapsis.UnityIntegration.Tools
             };
         }
 
-        private static double DeltaV(ManoeuvreNode node) => Math.Sqrt(
-            node.DeltaVPrograde * node.DeltaVPrograde
-            + node.DeltaVNormal * node.DeltaVNormal
-            + node.DeltaVRadial * node.DeltaVRadial);
+        private static double DeltaV(ManoeuvreNode node) => ManoeuvreEditing.DeltaVMagnitude(node);
 
         /// <summary>Burn start: the node time less half the burn (as the burn bar counts down).</summary>
         private static double BurnStart(ManoeuvreNode node, double? duration) =>

@@ -673,6 +673,9 @@ namespace Periapsis.UnityIntegration
         /// <summary>
         /// Find the closest point on a segment (across all its point lists: Current, Next, Transfer)
         /// to the given ray. Returns (ut, screenDistance) or null if nothing is close enough.
+        /// The geometry (closest edge by the angle it subtends at the ray origin, the time interpolated
+        /// along the edge) is the shared <see cref="ManoeuvreEditing.TryClosestOnPath"/>; only the
+        /// projection to the screen is done here.
         /// </summary>
         private (double ut, float screenDist, Vector3 world)? FindClosestPointOnSegment(
             ForwardOrbitPath.Result segment,
@@ -698,6 +701,9 @@ namespace Periapsis.UnityIntegration
                 segment.Transfer
             };
 
+            var rayOrigin = new Vec3(ray.origin.x, ray.origin.y, ray.origin.z);
+            var rayDirection = new Vec3(ray.direction.x, ray.direction.y, ray.direction.z);
+
             (double ut, float screenDist, Vector3 world)? best = null;
 
             foreach (var points in pointLists)
@@ -705,90 +711,29 @@ namespace Periapsis.UnityIntegration
                 if (points == null || points.Count < 2)
                     continue;
 
-                for (int i = 0; i < points.Count - 1; i++)
-                {
-                    var p0 = points[i];
-                    var p1 = points[i + 1];
+                // One attractor per list (the orbit, the patch and the transfer arc each have their own).
+                var bodyInertial = DisplayScale.ResolveBodyInertial(points[0].AttractorId, _host.Session.World);
+                if (!ManoeuvreEditing.TryClosestOnPath(
+                        points, bodyInertial,
+                        p =>
+                        {
+                            var d = DisplayScale.SimToDisplay(p - origin);
+                            return new Vec3(d.x, d.y, d.z);
+                        },
+                        rayOrigin, rayDirection, out var hit))
+                    continue;
 
-                    var hit = FindClosestPointOnSegmentEdge(p0, p1, ray, mouseScreenPos, origin);
-                    if (hit == null)
-                        continue;
+                var world = new Vector3((float)hit.Position.X, (float)hit.Position.Y, (float)hit.Position.Z);
+                var screenPoint = _unityCamera.WorldToScreenPoint(world);
+                if (screenPoint.z <= 0f)
+                    continue; // Behind camera
 
-                    var (ut, screenDist, world) = hit.Value;
-                    if (best == null || screenDist < best.Value.screenDist)
-                    {
-                        best = (ut, screenDist, world);
-                    }
-                }
+                var screenDist = ((Vector2)screenPoint - mouseScreenPos).magnitude;
+                if (best == null || screenDist < best.Value.screenDist)
+                    best = (hit.Ut, screenDist, world);
             }
 
             return best;
-        }
-
-        /// <summary>
-        /// Find the closest point on a line segment (edge) to the given ray.
-        /// Returns (ut, screenDistance) or null if the closest approach is too far.
-        /// </summary>
-        private (double ut, float screenDist, Vector3 world)? FindClosestPointOnSegmentEdge(
-            ForwardOrbitPath.Point p0,
-            ForwardOrbitPath.Point p1,
-            Ray ray,
-            Vector2 mouseScreenPos,
-            Vec3 origin)
-        {
-            if (_unityCamera == null || p0.AttractorId != p1.AttractorId)
-                return null;
-
-            var bodyInertial = DisplayScale.ResolveBodyInertial(p0.AttractorId, _host.Session.World);
-
-            var worldP0 = DisplayScale.SimToDisplay(
-                p0.Relative + bodyInertial - origin);
-            var worldP1 = DisplayScale.SimToDisplay(
-                p1.Relative + bodyInertial - origin);
-
-            // Find closest point on the segment to the ray
-            var closestWorldPoint = ClosestPointOnLineSegmentToRay(
-                (Vector3)worldP0, (Vector3)worldP1, ray, out var t);
-
-            // Check screen-space distance
-            var screenPoint = _unityCamera.WorldToScreenPoint(closestWorldPoint);
-            if (screenPoint.z <= 0f)
-                return null; // Behind camera
-
-            var screenDist = ((Vector2)screenPoint - mouseScreenPos).magnitude;
-
-            // Interpolate UT along the segment. Kept in double: UT runs to millions of
-            // seconds, where float carries barely one-second resolution.
-            var ut = p0.Ut + (p1.Ut - p0.Ut) * t;
-
-            return (ut, screenDist, closestWorldPoint);
-        }
-
-        /// <summary>
-        /// Find the closest point on a line segment AB to a ray origin.
-        /// Returns the 3D world point and sets t to the parametric distance along AB (0-1).
-        /// </summary>
-        private Vector3 ClosestPointOnLineSegmentToRay(
-            Vector3 a,
-            Vector3 b,
-            Ray ray,
-            out float t)
-        {
-            var ab = b - a;
-            var ar = ray.origin - a;
-
-            // Project ray origin onto line AB
-            var abLen2 = Vector3.Dot(ab, ab);
-            if (abLen2 < 0.001f)
-            {
-                t = 0f;
-                return a;
-            }
-
-            t = Vector3.Dot(ar, ab) / abLen2;
-            t = Mathf.Clamp01(t);
-
-            return a + t * ab;
         }
     }
 }

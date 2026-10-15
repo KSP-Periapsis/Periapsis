@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Map;
+
+/// <summary>
+/// Placing and retiming manoeuvre nodes in the map (plan 270), the counterpart of the Unity <c>ManoeuvreNodeInteraction</c>. The gestures are Unity's:
+/// <list type="bullet">
+/// <item><description>left click on an orbit line: a new node there (the time comes from the shared <see cref="ManoeuvreEditing.TryClosestOnPath"/> on the sampled path, the node
+/// is created by <see cref="DemoFreePlaySession.TryAddManoeuvreNodeAtUt"/> and selected); while the pointer is near a line a preview dot shows where a click would put it;</description></item>
+/// <item><description>left click on a node's dot: select it; a left drag that starts on a node's dot retimes it along its own pre-burn path (the path with that node's index in
+/// <see cref="OrbitLineSet.PickPaths"/>), a right press or Escape puts it back;</description></item>
+/// <item><description>right click on a node's dot: select it and ask for the context menu.</description></item>
+/// </list>
+/// A line counts as near within <see cref="UiTheme.MapLinePickPixels"/> of the pointer on screen, a dot within <see cref="UiTheme.MapNodePickPixels"/>. The pointer is a ray from the
+/// map camera; the path is mapped to the map's scaled Godot space point by point, and the closest edge is the one that subtends the least angle at the camera.
+/// </summary>
+public sealed class ManoeuvreEditor
+{
+    private static readonly Func<Vec3, Vec3> ToMapSpace = v =>
+    {
+        var g = GodotFrames.Position(v) * MapView.MapScale;
+        return new Vec3(g.X, g.Y, g.Z);
+    };
+
+    private readonly MapView _map;
+    private readonly DemoFreePlaySession _session;
+    private readonly Action<string> _log;
+    private bool _leftArmed;
+    private bool _leftDragged;
+    private bool _suppressClick;
+    private Vector2 _leftPress;
+    private int _grabbed = -1;
+    private bool _rightArmed;
+    private bool _rightDragged;
+    private Vector2 _rightPress;
+    private Vector2 _mouse;
+    private bool _haveMouse;
+    private int _retimeIndex = -1;
+    private double _preDragUt;
+    private bool _leftHeld;
+
+    public ManoeuvreEditor(MapView map, DemoFreePlaySession session, Action<string> log)
+    {
+        _map = map;
+        _session = session;
+        _log = log;
+    }
+
+    /// <summary>A node was placed by a click (the host opens the manoeuvre panel).</summary>
+    public event Action? NodePlaced;
+
+    /// <summary>A right click on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
+    public event Action<int, Vector2>? ContextMenuRequested;
+
+    /// <summary>True while a node is being dragged along its path.</summary>
+    public bool Retiming => _retimeIndex >= 0;
+
+    /// <summary>The index of the node being retimed, or -1.</summary>
+    public int RetimeIndex => _retimeIndex;
+
+    /// <summary>Where a click would place a node: the screen position of the point on the line, or null when no line is near the pointer.</summary>
+    public Vector2? PreviewScreen { get; private set; }
+
+    /// <summary>The time at the preview point, or null.</summary>
+    public double? PreviewUt { get; private set; }
+
+    /// <summary>The last placement or retime refusal ("Node UT is in the past.", ...), or null.</summary>
+    public string? LastRefusal { get; private set; }
+
+    // ---- picking --------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The node whose dot is nearest to a screen position within the pick distance, or -1.</summary>
+    public int PickNode(Vector2 screen)
+    {
+        var best = -1;
+        double bestDistance = UiTheme.Px(UiTheme.MapNodePickPixels);
+        foreach (var marker in _map.LastSet.NodeMarkers)
+        {
+            if (!_map.Markers.Screen.TryGetValue(NodeKey(marker.Index), out var at))
+                continue;
+            var d = at.DistanceTo(screen);
+            if (d <= bestDistance)
+            {
+                bestDistance = d;
+                best = marker.Index;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>The key of a node's dot in <see cref="MapMarkers"/>.</summary>
+    public static string NodeKey(int index) => "node" + index;
+
+    /// <summary>
+    /// The point of the sampled paths nearest the pointer on screen, within the pick distance: the path's index (0 the vessel's own, i + 1 the planned orbit after node i), the hit,
+    /// and the pointer's distance to it in pixels. <paramref name="onlyIndex"/> limits it to one path index (a retime), -1 for all.
+    /// </summary>
+    public bool TryFindOnLines(Vector2 screen, int onlyIndex, out int pathIndex, out PathHit hit, out double pixels)
+    {
+        pathIndex = -1;
+        hit = default;
+        pixels = double.MaxValue;
+        var camera = _map.Camera;
+        var origin = camera.ProjectRayOrigin(screen);
+        var direction = camera.ProjectRayNormal(screen);
+        var rayOrigin = new Vec3(origin.X, origin.Y, origin.Z);
+        var rayDirection = new Vec3(direction.X, direction.Y, direction.Z);
+        var limit = UiTheme.Px(UiTheme.MapLinePickPixels);
+        var found = false;
+        foreach (var path in _map.LastSet.PickPaths)
+        {
+            if (onlyIndex >= 0 && path.Index != onlyIndex)
+                continue;
+            if (!ManoeuvreEditing.TryClosestOnPath(path.Points, path.Centre, ToMapSpace, rayOrigin, rayDirection, out var candidate))
+                continue;
+            var world = new Vector3(candidate.Position.X, candidate.Position.Y, candidate.Position.Z);
+            if (camera.IsPositionBehind(world))
+                continue;
+            var distance = camera.UnprojectPosition(world).DistanceTo(screen);
+            if (distance > limit || distance >= pixels)
+                continue;
+            pixels = distance;
+            hit = candidate;
+            pathIndex = path.Index;
+            found = true;
+        }
+        return found;
+    }
+
+    /// <summary>The screen position of a path hit.</summary>
+    public Vector2 ScreenOf(in PathHit hit) =>
+        _map.Camera.UnprojectPosition(new Vector3(hit.Position.X, hit.Position.Y, hit.Position.Z));
+
+    // ---- gestures -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A left press. True when it grabbed a node's dot (so the camera does not start a drag).</summary>
+    public bool OnLeftPress(Vector2 position)
+    {
+        _mouse = position;
+        _haveMouse = true;
+        _leftArmed = true;
+        _leftHeld = true;
+        _leftDragged = false;
+        _leftPress = position;
+        _grabbed = PickNode(position);
+        return _grabbed >= 0;
+    }
+
+    /// <summary>The pointer moved.</summary>
+    public void OnMotion(Vector2 position)
+    {
+        _mouse = position;
+        _haveMouse = true;
+        if (_rightArmed && position.DistanceTo(_rightPress) > UiTheme.Px(UiTheme.MapClickSlopPixels))
+            _rightDragged = true;
+        if (!_leftArmed)
+            return;
+        if (!_leftDragged && position.DistanceTo(_leftPress) > UiTheme.Px(UiTheme.MapClickSlopPixels))
+        {
+            _leftDragged = true;
+            // Only a drag that began on a node's dot retimes it.
+            if (_grabbed >= 0 && !Retiming)
+            {
+                _session.SelectManoeuvreNodeIndex(_grabbed);
+                if (_session.ManoeuvrePlan.SelectedNode is { } node)
+                {
+                    _retimeIndex = _session.ManoeuvrePlan.SelectedIndex;
+                    _preDragUt = node.UniversalTime;
+                }
+            }
+        }
+        if (Retiming)
+            Retime(position);
+    }
+
+    /// <summary>A left release: a click on a dot selects, a click on a line places a node, the end of a drag lets go.</summary>
+    public void OnLeftRelease(Vector2 position)
+    {
+        _mouse = position;
+        _haveMouse = true;
+        var wasRetime = Retiming;
+        _retimeIndex = -1;
+        var click = _leftArmed && !_leftDragged;
+        var suppressed = _suppressClick;
+        _leftArmed = false;
+        _leftHeld = false;
+        _leftDragged = false;
+        _suppressClick = false;
+        var grabbed = _grabbed;
+        _grabbed = -1;
+        if (!click || wasRetime || suppressed)
+            return;
+        if (grabbed >= 0)
+        {
+            _session.SelectManoeuvreNodeIndex(grabbed);
+            return;
+        }
+        Place(position);
+    }
+
+    /// <summary>Marks the click in progress as not a placement (it was the second click of a double click that focused a body).</summary>
+    public void SuppressClick() => _suppressClick = true;
+
+    /// <summary>A right press: while retiming it cancels the drag, else it arms a context-menu click.</summary>
+    public void OnRightPress(Vector2 position)
+    {
+        _mouse = position;
+        _haveMouse = true;
+        if (Retiming)
+        {
+            CancelRetime();
+            return;
+        }
+        _rightArmed = true;
+        _rightDragged = false;
+        _rightPress = position;
+    }
+
+    /// <summary>A right release: a click on a node's dot selects it and asks for the menu.</summary>
+    public void OnRightRelease(Vector2 position)
+    {
+        var click = _rightArmed && !_rightDragged;
+        _rightArmed = false;
+        _rightDragged = false;
+        if (!click)
+            return;
+        var index = PickNode(position);
+        if (index < 0)
+            return;
+        _session.SelectManoeuvreNodeIndex(index);
+        ContextMenuRequested?.Invoke(index, position);
+    }
+
+    /// <summary>Puts a node being retimed back at the time it had when the drag began.</summary>
+    public void CancelRetime()
+    {
+        if (!Retiming)
+            return;
+        _session.SetManoeuvreNodeTime(_preDragUt);
+        _retimeIndex = -1;
+        _leftArmed = false;
+    }
+
+    private void Place(Vector2 position)
+    {
+        if (!TryFindOnLines(position, -1, out _, out var hit, out _))
+            return;
+        if (_session.TryAddManoeuvreNodeAtUt(hit.Ut, out var reason))
+        {
+            LastRefusal = null;
+            NodePlaced?.Invoke();
+        }
+        else
+        {
+            LastRefusal = reason;
+            _log("[Periapsis.Godot] manoeuvre node not placed: " + reason);
+        }
+    }
+
+    private void Retime(Vector2 position)
+    {
+        // The path the node starts from: index i is the pre-burn orbit of node i (0 the vessel's own).
+        if (!TryFindOnLines(position, _retimeIndex, out _, out var hit, out _))
+            return;
+        _session.SetManoeuvreNodeTime(ManoeuvreEditing.ClampRetimeUt(hit.Ut, _session.UniversalTime));
+        // The plan keeps its nodes sorted by time; the selection follows the moved node.
+        _retimeIndex = _session.ManoeuvrePlan.SelectedIndex;
+    }
+
+    /// <summary>
+    /// Once per frame after the map updated: the preview dot while the pointer is over a line and nothing else has the pointer (no drag, no press, not over a dot).
+    /// </summary>
+    /// <param name="pointerOverUi">True when a UI control is under the pointer.</param>
+    public void Update(bool pointerOverUi)
+    {
+        PreviewScreen = null;
+        PreviewUt = null;
+        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0)
+            return;
+        if (TryFindOnLines(_mouse, -1, out _, out var hit, out _))
+        {
+            PreviewScreen = ScreenOf(hit);
+            PreviewUt = hit.Ut;
+        }
+    }
+
+    /// <summary>The pointer position as the editor last saw it.</summary>
+    public Vector2 Mouse => _mouse;
+
+    /// <summary>True while the left button is held after a press the editor saw.</summary>
+    public bool LeftHeld => _leftHeld;
+}

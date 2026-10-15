@@ -52,7 +52,8 @@ public sealed partial class MapMarkers : Control
     /// <param name="text">Label text; empty for a dot alone.</param>
     /// <param name="dot">Draw the dot.</param>
     /// <param name="pill">Draw the label as a kit pill (else plain text).</param>
-    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill)
+    /// <param name="dotPixels">The dot's diameter in unscaled pixels (default <see cref="UiTheme.MapDotSize"/>).</param>
+    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null)
     {
         if (camera.IsPositionBehind(world))
             return;
@@ -60,6 +61,15 @@ public sealed partial class MapMarkers : Control
         var size = GetViewportRect().Size;
         if (screen.X < -50 || screen.Y < -50 || screen.X > size.X + 50 || screen.Y > size.Y + 50)
             return;
+        PlaceAt(key, screen, color, text, dot, pill, dotPixels);
+    }
+
+    /// <summary>Places a dot alone at a screen position (the preview of where a click would put a node).</summary>
+    public void PlaceScreen(string key, Vector2 screen, Color color, float dotPixels) =>
+        PlaceAt(key, screen, color, "", dot: true, pill: false, dotPixels);
+
+    private void PlaceAt(string key, Vector2 screen, Color color, string text, bool dot, bool pill, float? dotPixels)
+    {
 
         if (!_items.TryGetValue(key, out var item))
         {
@@ -69,7 +79,7 @@ public sealed partial class MapMarkers : Control
         item.Used = true;
         Screen[key] = screen;
         Texts[key] = text;
-        var dotSize = UiTheme.Px(UiTheme.MapDotSize);
+        var dotSize = UiTheme.Px(dotPixels ?? UiTheme.MapDotSize);
         if (item.Dot is { } d)
         {
             d.Visible = true;

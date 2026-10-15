@@ -72,6 +72,7 @@ public partial class Boot : Node3D
     private MessagesCheck? _messagesCheck;
     private AscentCheck? _ascentCheck;
     private Map.MapCheck? _mapCheck;
+    private Map.ManoeuvreCheck? _manoeuvreCheck;
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
@@ -125,9 +126,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
-            && harnessScenario != Harness.MapScenario)
+            && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent or map, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map or manoeuvre, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -261,6 +262,8 @@ public partial class Boot : Node3D
             if (!shown)
                 _camera.MakeCurrent();
         };
+        // Plan 270: a node placed by a click on an orbit line opens the manoeuvre panel (as the Unity gizmo appears with a selection).
+        _map.NodePlaced += () => _hud.ShowManoeuvre(true);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
             _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
         if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
@@ -273,6 +276,8 @@ public partial class Boot : Node3D
             _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.MapScenario)
             _mapCheck = new Map.MapCheck(_session, _map, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (harnessScenario == Harness.ManoeuvreScenario)
+            _manoeuvreCheck = new Map.ManoeuvreCheck(_session, _map, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.NavballScenario)
             _navCheck = new NavballCheck(_session, _hud, site, () => _harness!.FinishNow(), outDir);
         if (harnessScenario == Harness.StagingScenario)
@@ -576,9 +581,10 @@ public partial class Boot : Node3D
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
             // gave; every other scenario at 1.
-            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? 1.0;
+            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? 1.0;
             _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
@@ -598,6 +604,7 @@ public partial class Boot : Node3D
             _warpCheck?.Sample(_harness.SimSeconds);
             _resourcesCheck?.Sample(_harness.SimSeconds);
             _mapCheck?.Sample(_harness.SimSeconds);
+            _manoeuvreCheck?.Sample(_harness.SimSeconds);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
 
             if (_harness.Finished)
@@ -665,10 +672,10 @@ public partial class Boot : Node3D
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
             _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
-                ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report());
+                ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
         if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
-            || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true })
+            || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;
     }
 

@@ -7,20 +7,23 @@ using Godot;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The tool rail (plan 267): a vertical pill of icon-over-label buttons. Resources opens its panel; the others (Manoeuvre, Transfer, Docking,
-/// Crew, Vessels) are drawn disabled with a tooltip naming the roadmap step that brings them (<c>docs/plans/godot/README.md</c>).
+/// The tool rail (plan 267): a vertical pill of icon-over-label buttons. Resources opens its panel, and (plan 270) Manoeuvre opens the manoeuvre panel; the others
+/// (Transfer, Docking, Crew, Vessels) are drawn disabled with a tooltip naming the roadmap step that brings them (<c>docs/plans/godot/README.md</c>).
 /// </summary>
 public sealed partial class ToolRail : VBoxContainer
 {
-    /// <summary>The id of the one tool that works in this step.</summary>
+    /// <summary>The id of the resources tool.</summary>
     public const string ResourcesId = "resources";
+
+    /// <summary>The id of the manoeuvre tool (plan 270).</summary>
+    public const string ManoeuvreId = "manoeuvre";
 
     private readonly record struct Tool(string Id, string Label, string Icon, string Tooltip, bool Enabled);
 
     private static readonly Tool[] Tools =
     {
         new(ResourcesId, "Resources", ToolIcons.Resources, "Resources: fuel and charge on board", true),
-        new("manoeuvre", "Manoeuvre", ToolIcons.Manoeuvre, "Manoeuvre: arrives with roadmap step 5 (map view and manoeuvres)", false),
+        new(ManoeuvreId, "Manoeuvre", ToolIcons.Manoeuvre, "Manoeuvre: the plan's nodes and their delta-v (place a node by clicking the orbit in the map, M)", true),
         new("transfer", "Transfer", ToolIcons.Transfer, "Transfer: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
         new("docking", "Docking", ToolIcons.Docking, "Docking: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
         new("crew", "Crew", ToolIcons.Crew, "Crew: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),

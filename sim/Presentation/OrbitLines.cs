@@ -35,6 +35,15 @@ public enum OrbitLineKind
 
     /// <summary>A transfer arc about the parent body after leaving a sphere of influence.</summary>
     Escape,
+
+    /// <summary>Plan 270: the planned orbit after a manoeuvre node (one per node, <see cref="OrbitLine.OwnerId"/> is the node index).</summary>
+    GhostCurrent,
+
+    /// <summary>Plan 270: the planned patch about the body a planned orbit enters (one per node).</summary>
+    GhostPatch,
+
+    /// <summary>Plan 270: the planned transfer arc about the parent body after leaving a sphere of influence (one per node).</summary>
+    GhostTransfer,
 }
 
 /// <summary>Periapsis or apoapsis.</summary>
@@ -85,6 +94,39 @@ public sealed class OrbitLineSet
     public OrbitLodTier Tier { get; internal set; }
     public List<OrbitLine> Lines { get; } = new();
     public List<OrbitMarker> Markers { get; } = new();
+
+    /// <summary>Plan 270: one marker per manoeuvre node of the query's plan (empty without a plan).</summary>
+    public List<ManoeuvreNodeMarker> NodeMarkers { get; } = new();
+
+    /// <summary>Plan 270: the sampled paths a node can be placed on or retimed along, for <see cref="ManoeuvreEditing.TryClosestOnPath"/>.</summary>
+    public List<PickPath> PickPaths { get; } = new();
+}
+
+/// <summary>
+/// Plan 270: where a manoeuvre node is and which way its burn points. <see cref="Position"/> is inertial metres from the set's origin; <see cref="BurnDirection"/>
+/// is a unit inertial vector (the node's Δv in the orbital frame at its own epoch) or null when the Δv is zero or the frame is undefined.
+/// </summary>
+public readonly record struct ManoeuvreNodeMarker(int Index, bool Selected, Vec3 Position, Vec3? BurnDirection, double DeltaVMagnitude);
+
+/// <summary>
+/// Plan 270: a sampled path with its UTs, for picking. <see cref="Index"/> is the path a node starts from: 0 is the vessel's own path, i + 1 the planned
+/// orbit after node i (so the path node i is on, and is retimed along, is the one with index i). The points are attractor-relative; <see cref="Centre"/> is
+/// the attractor's position in inertial metres from the set's origin. One index can have up to three entries (the orbit, a patch, a transfer arc).
+/// </summary>
+public sealed class PickPath
+{
+    internal PickPath(int index, IReadOnlyList<ForwardOrbitPath.Point> points, Vec3 centre, bool loop)
+    {
+        Index = index;
+        Points = points;
+        Centre = centre;
+        Loop = loop;
+    }
+
+    public int Index { get; }
+    public IReadOnlyList<ForwardOrbitPath.Point> Points { get; }
+    public Vec3 Centre { get; }
+    public bool Loop { get; }
 }
 
 /// <summary>Everything <see cref="OrbitLines.Sample"/> needs besides the world.</summary>
@@ -125,6 +167,9 @@ public struct OrbitLineQuery
 
     /// <summary>Camera-to-craft distance below which the craft's own path is hidden (default 400 m).</summary>
     public double CraftOrbitHideMetres;
+
+    /// <summary>Plan 270: the manoeuvre plan whose planned orbits, node markers and burn directions are sampled; null for none.</summary>
+    public ManoeuvrePlan? Plan;
 
     public static OrbitLineQuery Default => new()
     {
@@ -478,6 +523,197 @@ public sealed class OrbitLines
             dict.Remove(key);
     }
 
+    // ---- Manoeuvre planning (plan 270; was in the Unity head's OrbitLineRenderer) ----------------------------------------------------
+
+    /// <summary>A planned-orbit preview younger than this is served as it is, whatever the plan did not change (the path keeps up with the vessel).</summary>
+    public const double GhostRefreshSeconds = 0.25;
+
+    /// <summary>Minimum seconds between two preview rebuilds while the plan changes (a Δv handle drag, a burn): 200 ms is not told from continuous.</summary>
+    public const double GhostLaunchThrottleSeconds = 0.2;
+
+    /// <summary>Samples per planned segment.</summary>
+    public const int GhostSamplesPerSegment = 200;
+
+    /// <summary>
+    /// Content hash of the plan: every node's burn epoch and all three Δv components. Any edit changes it, which is what forces the preview to be rebuilt
+    /// (it used to key on the vessel and the node count alone, so editing a Δv never refreshed the line).
+    /// </summary>
+    public static int ComputePlanHash(ManoeuvrePlan plan)
+    {
+        unchecked
+        {
+            var h = 17;
+            var nodes = plan.Nodes;
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var n = nodes[i];
+                h = h * 31 + n.UniversalTime.GetHashCode();
+                h = h * 31 + n.DeltaVPrograde.GetHashCode();
+                h = h * 31 + n.DeltaVNormal.GetHashCode();
+                h = h * 31 + n.DeltaVRadial.GetHashCode();
+            }
+            return h;
+        }
+    }
+
+    /// <summary>
+    /// Whether a cached planned-orbit preview is still good: it exists (a failed build counts, so it is not retried every frame), it was built for this vessel,
+    /// node count and plan content, and it is younger than <see cref="GhostRefreshSeconds"/>.
+    /// </summary>
+    public static bool GhostCacheValid(
+        bool haveResult, int cachedVessel, int vessel, int cachedNodeCount, int nodeCount, int cachedHash, int hash, double ageSeconds) =>
+        haveResult
+        && cachedVessel == vessel
+        && cachedNodeCount == nodeCount
+        && cachedHash == hash
+        && ageSeconds >= 0.0
+        && ageSeconds < GhostRefreshSeconds;
+
+    /// <summary>
+    /// The position a path has at <paramref name="nodeUt"/>, interpolated between the two samples either side (the first or last sample when the time is outside
+    /// the path); <see cref="Vec3.Zero"/> for a path of fewer than two points. Same frame as the points.
+    /// </summary>
+    public static Vec3 NodePosition(IReadOnlyList<ForwardOrbitPath.Point> points, double nodeUt)
+    {
+        if (points is null || points.Count < 2 || nodeUt < 0)
+            return Vec3.Zero;
+        var idx = StartIndex(points, nodeUt);
+        if (idx <= 0)
+            return points[0].Relative;
+        if (idx >= points.Count)
+            return points[points.Count - 1].Relative;
+        var p0 = points[idx - 1];
+        var p1 = points[idx];
+        var span = p1.Ut - p0.Ut;
+        var t = span > 1e-9 ? (nodeUt - p0.Ut) / span : 0.0;
+        t = System.Math.Max(0.0, System.Math.Min(1.0, t));
+        return new Vec3(
+            p0.Relative.X + (p1.Relative.X - p0.Relative.X) * t,
+            p0.Relative.Y + (p1.Relative.Y - p0.Relative.Y) * t,
+            p0.Relative.Z + (p1.Relative.Z - p0.Relative.Z) * t);
+    }
+
+    /// <summary>Planned-orbit rebuilds so far (a coasting, unedited plan should not add to it).</summary>
+    public int GhostRebuilds { get; private set; }
+
+    private IReadOnlyList<ForwardOrbitPath.Result>? _ghostSegments;
+    private OrbitalBasis?[]? _ghostBases;
+    private bool _ghostHaveResult;
+    private int _ghostVessel = -1, _ghostNodeCount = -1, _ghostHash;
+    private double _ghostCalcSeconds = double.NegativeInfinity, _ghostLaunchSeconds = double.NegativeInfinity;
+
+    private void ResetGhost()
+    {
+        _ghostSegments = null;
+        _ghostBases = null;
+        _ghostHaveResult = false;
+        _ghostNodeCount = -1;
+        _ghostCalcSeconds = double.NegativeInfinity;
+        _ghostLaunchSeconds = double.NegativeInfinity;
+    }
+
+    private void RefreshGhost(SimWorld world, ManoeuvrePlan plan, int index, RailsVessel vessel, double nowSeconds)
+    {
+        var hash = ComputePlanHash(plan);
+        if (GhostCacheValid(_ghostHaveResult, _ghostVessel, index, _ghostNodeCount, plan.Count, _ghostHash, hash, nowSeconds - _ghostCalcSeconds))
+            return;
+        // While the plan keeps changing do not rebuild more often than the throttle; the old segments stay on screen unless the node count changed
+        // (the markers would then index past the new plan).
+        if (_ghostHaveResult && _ghostSegments is not null && _ghostNodeCount == plan.Count && _ghostVessel == index
+            && nowSeconds - _ghostLaunchSeconds < GhostLaunchThrottleSeconds)
+            return;
+        if (_ghostNodeCount != plan.Count)
+            _ghostSegments = null;
+
+        GhostRebuilds++;
+        try
+        {
+            _ghostSegments = plan.GetChainedSegments(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, GhostSamplesPerSegment);
+            _ghostBases = plan.GetAllNodeBasesAtEpoch(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities);
+        }
+        catch (ArgumentException)
+        {
+            _ghostSegments = null;
+            _ghostBases = null;
+        }
+        _ghostHaveResult = true;
+        _ghostVessel = index;
+        _ghostNodeCount = plan.Count;
+        _ghostHash = hash;
+        _ghostCalcSeconds = nowSeconds;
+        _ghostLaunchSeconds = nowSeconds;
+    }
+
+    private static Vec3 Centre(SimWorld world, int bodyId) =>
+        world.BodyPositions.TryGetValue(bodyId, out var c) ? c : Vec3.Zero;
+
+    private void SampleManoeuvres(SimWorld world, in OrbitLineQuery query, int index, OrbitLineSet set)
+    {
+        var plan = query.Plan;
+        if (plan is null || plan.Count == 0 || query.VesselLandedOrCrashed)
+        {
+            ResetGhost();
+            return;
+        }
+        var vessel = world.Vessels[index].Vessel;
+        RefreshGhost(world, plan, index, vessel, query.NowSeconds);
+        var segments = _ghostSegments;
+        if (segments is null || segments.Count == 0)
+            return;
+
+        var ut = world.UniversalTime;
+        var count = System.Math.Min(segments.Count, plan.Count);
+        for (var i = 0; i < count; i++)
+        {
+            var segment = segments[i];
+            if (segment is null || segment.Current.Count < 2)
+                continue;
+            var attractor = segment.Current[0].AttractorId;
+            var centre = Centre(world, attractor);
+
+            var main = Line(OrbitLineKind.GhostCurrent, i);
+            FillPath(main, segment.Current, attractor, centre, query.Origin, ut, segment.Loop);
+            if (main.Count >= 2)
+                set.Lines.Add(main);
+            set.PickPaths.Add(new PickPath(i + 1, segment.Current, centre - query.Origin, segment.Loop));
+
+            if (segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
+            {
+                // About the next body where it will be at the crossing (the same anchoring as the vessel's own patch).
+                var crossing = segment.Current[segment.Current.Count - 1].Relative;
+                var nextCentre = centre + crossing - segment.Next[0].Relative;
+                var patch = Line(OrbitLineKind.GhostPatch, i);
+                FillPath(patch, segment.Next, nextId, nextCentre, query.Origin, ut, loop: false);
+                if (patch.Count >= 2)
+                    set.Lines.Add(patch);
+                set.PickPaths.Add(new PickPath(i + 1, segment.Next, nextCentre - query.Origin, false));
+            }
+
+            if (segment.Transfer.Count >= 2 && segment.TransferAttractorId is int transferId)
+            {
+                var transferCentre = Centre(world, transferId);
+                var transfer = Line(OrbitLineKind.GhostTransfer, i);
+                FillPath(transfer, segment.Transfer, transferId, transferCentre, query.Origin, ut, loop: false);
+                if (transfer.Count >= 2)
+                    set.Lines.Add(transfer);
+                set.PickPaths.Add(new PickPath(i + 1, segment.Transfer, transferCentre - query.Origin, false));
+            }
+
+            // The node: where the planned orbit starts, and the direction of its burn in the frame at its own epoch.
+            var node = plan.Nodes[i];
+            var position = centre + NodePosition(segment.Current, node.UniversalTime) - query.Origin;
+            Vec3? direction = null;
+            var dvMagnitude = ManoeuvreEditing.DeltaVMagnitude(node);
+            if (_ghostBases is { } bases && i < bases.Length && bases[i] is { } basis)
+            {
+                var inertial = basis.ToInertial(node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial);
+                if (inertial.Magnitude > 1e-6)
+                    direction = inertial / inertial.Magnitude;
+            }
+            set.NodeMarkers.Add(new ManoeuvreNodeMarker(i, i == plan.SelectedIndex, position, direction, dvMagnitude));
+        }
+    }
+
     // ---- The whole set (the Godot head) ----------------------------------------------------------------------------------------------
 
     private static BodyRecord? Find(IReadOnlyList<BodyRecord> bodies, int id)
@@ -541,6 +777,8 @@ public sealed class OrbitLines
         var set = reuse ?? new OrbitLineSet();
         set.Lines.Clear();
         set.Markers.Clear();
+        set.NodeMarkers.Clear();
+        set.PickPaths.Clear();
         set.Origin = query.Origin;
         var closeMultiple = query.CloseMultiplier > 0 ? query.CloseMultiplier : DefaultCloseMultiplier;
         var soiMultiple = query.SoiMultiplier > 0 ? query.SoiMultiplier : DefaultSoiMultiplier;
@@ -575,6 +813,11 @@ public sealed class OrbitLines
         {
             vesselKeep.Add(index);
             SampleVessel(world, query, tier, index, set);
+            SampleManoeuvres(world, query, index, set);
+        }
+        else
+        {
+            ResetGhost();
         }
         RemoveVesselPathsExcept(vesselKeep);
         return set;
@@ -601,6 +844,7 @@ public sealed class OrbitLines
         FillPath(current, path.Current, vessel.DominantBodyId, centre, query.Origin, ut, path.Loop);
         if (current.Count >= 2)
             set.Lines.Add(current);
+        set.PickPaths.Add(new PickPath(0, path.Current, centre - query.Origin, path.Loop));
 
         if (path.Next.Count >= 2 && path.NextBodyId is int nextId)
         {
@@ -612,6 +856,7 @@ public sealed class OrbitLines
             FillPath(patch, path.Next, nextId, nextCentre, query.Origin, ut, loop: false);
             if (patch.Count >= 2)
                 set.Lines.Add(patch);
+            set.PickPaths.Add(new PickPath(0, path.Next, nextCentre - query.Origin, false));
         }
 
         if (path.Transfer.Count >= 2 && path.TransferAttractorId is int transferId)
@@ -621,6 +866,7 @@ public sealed class OrbitLines
             FillPath(escape, path.Transfer, transferId, transferCentre, query.Origin, ut, loop: false);
             if (escape.Count >= 2)
                 set.Lines.Add(escape);
+            set.PickPaths.Add(new PickPath(0, path.Transfer, transferCentre - query.Origin, false));
         }
 
         if (Find(world.Bodies, vessel.DominantBodyId) is BodyRecord attractor && attractor.Mu > 0)

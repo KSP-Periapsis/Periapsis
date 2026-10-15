@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Sim.Vessel;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>How a burn-bar line is tinted (the head maps each to its colour).</summary>
+public enum BurnBarTone
+{
+    /// <summary>The countdown or burn progress.</summary>
+    Normal,
+
+    /// <summary>"> STAGE": the stage flying the burn cannot supply the Δv.</summary>
+    Staging,
+
+    /// <summary>"SHORT 120 m/s": the node needs more Δv than the whole craft has.</summary>
+    Short,
+}
+
+/// <summary>One text line of the burn bar with its tone.</summary>
+public readonly record struct BurnBarLine(string Text, BurnBarTone Tone);
+
+/// <summary>
+/// Burn timing and the burn bar's text (plan 270; was in the Unity <c>FlightHud</c> and <c>ManoeuvreTool</c>): time to the node, the burn start (centred on the node),
+/// the rocket-equation duration of a burn for a thrust, mass and Isp, and the burn bar's lines. The session's own estimate (per-stage, from the flight analysis) reaches the
+/// bar through <see cref="FlightHudSnapshot"/>; this is the rule the head and the tests share for what is derived from it.
+/// </summary>
+public static class BurnInfo
+{
+    /// <summary>Standard gravity used for Isp, m/s² (the sim's own constant).</summary>
+    public const double StandardGravity = Periapsis.Sim.Resources.SimpleThruster.StandardGravity;
+
+    /// <summary>Seconds from <paramref name="ut"/> to the node (negative once passed).</summary>
+    public static double TimeToNode(in ManoeuvreNode node, double ut) => node.UniversalTime - ut;
+
+    /// <summary>Seconds from <paramref name="ut"/> to the burn's start, which is centred on the node: <c>t_node - duration / 2</c> (negative once it began).</summary>
+    public static double TimeToBurnStart(in ManoeuvreNode node, double durationSeconds, double ut) =>
+        BurnEstimate.BurnStartUniversalTime(node.UniversalTime, durationSeconds) - ut;
+
+    /// <summary>
+    /// Full-throttle burn time for a Δv by the rocket equation: <c>t = (m0 / mdot) (1 - exp(-dv / ve))</c> with <c>mdot = F / (Isp g0)</c> and <c>ve = Isp g0</c>.
+    /// Zero for no Δv, thrust, mass or Isp.
+    /// </summary>
+    public static double RocketEquationDuration(double thrustNewtons, double massKg, double ispSeconds, double deltaVMetresPerSecond)
+    {
+        if (deltaVMetresPerSecond < 1e-12 || thrustNewtons <= 0.0 || massKg <= 0.0 || ispSeconds <= 0.0)
+            return 0.0;
+        var ve = ispSeconds * StandardGravity;
+        var mdot = thrustNewtons / ve;
+        return massKg / mdot * (1.0 - System.Math.Exp(-deltaVMetresPerSecond / ve));
+    }
+
+    /// <summary>The second line of a manoeuvre list row: "T-3m 05s  (12s)", "burn now  (12s)" once the start is reached, without the duration when it is unknown.</summary>
+    public static string StartAndDurationText(double secondsToBurnStart, double? durationSeconds) =>
+        (secondsToBurnStart > 0.0 ? "T-" + HudText.FormatSpan(secondsToBurnStart) : "burn now")
+        + (durationSeconds.HasValue ? "  (" + HudText.FormatSpan(durationSeconds.Value) + ")" : "");
+}
+
+/// <summary>
+/// The burn bar's model (plan 270; the Unity <c>FlightHud.UpdateBurnBar</c> rule): visible while a node is selected; three bands as fractions of the node's Δv (the active
+/// stage's share, what later stages must supply, and the shortfall against the whole craft); and its lines (short and staging cues, then the countdown and burn time, or
+/// the burn's progress). It keeps the split of the bands fixed during a burn (taken when the burn starts and again when a stage fires or the node grows), because the
+/// remaining Δv is integrated from thrust while the stage's Δv comes from the rocket equation, so the two never fall by exactly the same amount.
+/// </summary>
+public sealed class BurnBarModel
+{
+    private bool _splitFrozen;
+    private double _laterDv, _shortDv, _prevActiveDv, _prevRemainingDv;
+    private readonly List<BurnBarLine> _lines = new();
+
+    /// <summary>True while a node is selected (the bar is drawn).</summary>
+    public bool Visible { get; private set; }
+
+    /// <summary>True while the burn is under way (the bands then cover the Δv still to fly).</summary>
+    public bool Burning { get; private set; }
+
+    /// <summary>Active stage's share of the node's Δv, 0 to 1 (the bottom band).</summary>
+    public double ActiveFraction { get; private set; }
+
+    /// <summary>What later stages must supply, as a fraction (the band above the active one).</summary>
+    public double LaterFraction { get; private set; }
+
+    /// <summary>The shortfall against the whole craft, as a fraction (the top band).</summary>
+    public double ShortFraction { get; private set; }
+
+    /// <summary>The text lines, top to bottom: the short cue, the staging cue, then the countdown or progress.</summary>
+    public IReadOnlyList<BurnBarLine> Lines => _lines;
+
+    /// <summary>The lines joined with newlines (for a head that shows plain text).</summary>
+    public string Text
+    {
+        get
+        {
+            var parts = new string[_lines.Count];
+            for (var i = 0; i < parts.Length; i++)
+                parts[i] = _lines[i].Text;
+            return string.Join("\n", parts);
+        }
+    }
+
+    /// <summary>Recomputes the bands and lines from one HUD snapshot.</summary>
+    public void Update(in FlightHudSnapshot snapshot)
+    {
+        _lines.Clear();
+        Visible = snapshot.ManoeuvreNodeRemainingDeltaV.HasValue;
+        if (!Visible)
+        {
+            Burning = false;
+            ActiveFraction = LaterFraction = ShortFraction = 0.0;
+            return;
+        }
+
+        var nodeDv = snapshot.ManoeuvreNodeRemainingDeltaV!.Value;
+        var activeDv = snapshot.BurnActiveStageDeltaV;
+        var totalDv = snapshot.CraftTotalDeltaV;
+
+        // 100 % is the node's full Δv; during a burn the bands cover only the Δv still to fly, so the bar shrinks as the burn progresses.
+        var scaleDv = nodeDv;
+        var fullDv = nodeDv;
+        var burning = snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
+            && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0;
+        Burning = burning;
+        if (!burning)
+            _splitFrozen = false;
+        else
+        {
+            scaleDv = snapshot.BurnRemainingDeltaV!.Value;
+            fullDv = snapshot.BurnOriginalDeltaV!.Value;
+        }
+
+        double active, later, shortage;
+        if (totalDv <= 0)
+        {
+            // No analysis or no activated engines: an empty bar, not a red one (that would disagree with the hidden SHORT line).
+            active = later = shortage = 0.0;
+        }
+        else if (burning && fullDv > 0)
+        {
+            if (!_splitFrozen || activeDv > _prevActiveDv + 1.0 || scaleDv > _prevRemainingDv + 0.5)
+            {
+                var laterDv = System.Math.Max(0, scaleDv - activeDv);
+                _shortDv = System.Math.Min(laterDv, System.Math.Max(0, scaleDv - totalDv));
+                _laterDv = laterDv;
+                _splitFrozen = true;
+            }
+            _prevActiveDv = activeDv;
+            _prevRemainingDv = scaleDv;
+
+            var blue = System.Math.Min(activeDv, System.Math.Max(0, scaleDv - _laterDv));
+            var amber = System.Math.Min(scaleDv - blue, _laterDv - _shortDv);
+            var red = System.Math.Max(0, scaleDv - blue - amber);
+            active = System.Math.Min(1, blue / fullDv);
+            later = System.Math.Max(0, amber / fullDv);
+            shortage = System.Math.Max(0, red / fullDv);
+        }
+        else
+        {
+            active = fullDv > 0 ? System.Math.Min(1, System.Math.Min(scaleDv, activeDv) / fullDv) : 0.0;
+            later = fullDv > 0 ? System.Math.Max(0, (System.Math.Min(scaleDv, totalDv) - System.Math.Min(scaleDv, activeDv)) / fullDv) : 0.0;
+            shortage = fullDv > 0 ? System.Math.Max(0, (scaleDv - totalDv) / fullDv) : 0.0;
+        }
+        ActiveFraction = active;
+        LaterFraction = later;
+        ShortFraction = shortage;
+
+        // The countdown or the progress.
+        var inv = CultureInfo.InvariantCulture;
+        string[] main;
+        if (burning)
+        {
+            // The estimate is recomputed from the node's remaining Δv, so while burning the duration is the burn time still to go.
+            var dvText = string.Format(inv, "{0:F0} / {1:F0} m/s", snapshot.BurnRemainingDeltaV!.Value, snapshot.BurnOriginalDeltaV!.Value);
+            main = snapshot.BurnDurationSeconds.HasValue
+                ? new[] { "BURN " + HudText.FormatDuration(snapshot.BurnDurationSeconds.Value), dvText }
+                : new[] { dvText };
+        }
+        else if (snapshot.BurnDurationSeconds.HasValue && snapshot.BurnCountdownSeconds.HasValue)
+        {
+            var countdown = snapshot.BurnCountdownSeconds.Value;
+            var duration = "(" + HudText.FormatDuration(snapshot.BurnDurationSeconds.Value) + ")";
+            main = countdown > 0
+                ? new[] { "T-" + HudText.FormatDuration(countdown), duration }
+                : new[] { "BURN", duration };
+        }
+        else
+        {
+            main = new[] { string.Format(inv, "{0:F0} m/s", nodeDv) };
+        }
+
+        // The cues above it: the stage flying the burn cannot supply it, and a node bigger than the whole craft.
+        if (totalDv > 0 && nodeDv > totalDv)
+            _lines.Add(new BurnBarLine(string.Format(inv, "SHORT {0:0} m/s", nodeDv - totalDv), BurnBarTone.Short));
+        if (snapshot.BurnStagingRequired)
+            _lines.Add(new BurnBarLine("> STAGE", BurnBarTone.Staging));
+        foreach (var line in main)
+            _lines.Add(new BurnBarLine(line, BurnBarTone.Normal));
+    }
+}

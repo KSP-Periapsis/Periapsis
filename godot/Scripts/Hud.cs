@@ -12,7 +12,7 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The flight HUD (plan 266): one theme (<see cref="UiTheme"/> through <see cref="UiKit.BuildTheme"/>) over the navball instrument and the
 /// flight readouts. Replaces the plan 258 text label. Everything it shows comes from <see cref="FlightHudSnapshot"/>. Plan 267 adds the stage stack,
-/// the time-warp bar, the tool rail and the resources panel the rail opens. Plan 268 adds the part windows, the flight messages and the heat indicator.
+/// the time-warp bar, the tool rail and the resources panel the rail opens. Plan 268 adds the part windows, the flight messages and the heat indicator. Plan 270 adds the manoeuvre panel the rail opens and the burn bar.
 /// </summary>
 public partial class Hud : CanvasLayer
 {
@@ -49,6 +49,15 @@ public partial class Hud : CanvasLayer
 
     /// <summary>The overheat indicator (plan 268); null until the node is in the tree.</summary>
     public HeatIndicatorView? Heat { get; private set; }
+
+    /// <summary>The manoeuvre panel (plan 270); null until the node is in the tree.</summary>
+    public ManoeuvrePanel? Manoeuvre { get; private set; }
+
+    /// <summary>The burn bar (plan 270); null until the node is in the tree.</summary>
+    public BurnBar? Burn { get; private set; }
+
+    /// <summary>True while the manoeuvre panel is open.</summary>
+    public bool ManoeuvreOpen => Manoeuvre is { Visible: true };
 
     /// <summary>True while the resources panel is open.</summary>
     public bool ResourcesOpen => Resources is { Visible: true };
@@ -91,12 +100,19 @@ public partial class Hud : CanvasLayer
         {
             if (id == ToolRail.ResourcesId)
                 ToggleResources();
+            else if (id == ToolRail.ManoeuvreId)
+                ShowManoeuvre(!ManoeuvreOpen);
         });
         root.AddChild(Rail);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
         Messages = new FlightMessages();
         root.AddChild(Messages);
+        // Plan 270: the manoeuvre panel the rail opens, and the burn bar left of the navball (it shows while a node is selected).
+        Manoeuvre = new ManoeuvrePanel(_session);
+        root.AddChild(Manoeuvre);
+        Burn = new BurnBar();
+        root.AddChild(Burn);
         // Last, so the windows are drawn over everything else.
         Windows = new PartWindows(_session, _log);
         root.AddChild(Windows);
@@ -107,6 +123,8 @@ public partial class Hud : CanvasLayer
         Rail.Resized += Place;
         Resources.Resized += Place;
         Heat.Resized += Place;
+        Manoeuvre.Resized += Place;
+        Burn.Resized += Place;
         CallDeferred(nameof(Place));
     }
 
@@ -120,6 +138,17 @@ public partial class Hud : CanvasLayer
             Windows.Visible = !map;
     }
 
+    /// <summary>Opens or closes the manoeuvre panel (the rail's Manoeuvre button, and a node placed in the map).</summary>
+    public void ShowManoeuvre(bool open)
+    {
+        if (Manoeuvre is null || Rail is null)
+            return;
+        Manoeuvre.Visible = open;
+        Rail.SetOpen(ToolRail.ManoeuvreId, open);
+        if (!open)
+            Manoeuvre.CancelDrag();
+    }
+
     /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
     public void ToggleResources()
     {
@@ -131,7 +160,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Heat is null || Messages is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -148,6 +177,9 @@ public partial class Hud : CanvasLayer
         // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
         Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
         Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, UiTheme.Px(UiTheme.HeatTop));
+        // Plan 270: the manoeuvre panel at the left, right of the hold-button column; the burn bar left of the navball, on its bottom edge.
+        Manoeuvre.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), UiTheme.Px(UiTheme.ManoeuvrePanelTop));
+        Burn.Position = new Vector2(Navball.Position.X - gap - Burn.Size.X, Navball.Position.Y + Navball.Size.Y - Burn.Size.Y);
     }
 
     /// <summary>Counts time for the parts that age on their own (the messages' hold and fade, the part windows' refresh).</summary>
@@ -156,6 +188,7 @@ public partial class Hud : CanvasLayer
     {
         Messages?.Tick(deltaSeconds);
         Windows?.Tick(deltaSeconds);
+        Manoeuvre?.Tick(deltaSeconds);
     }
 
     /// <summary>Refreshes every instrument from one snapshot.</summary>
@@ -171,6 +204,7 @@ public partial class Hud : CanvasLayer
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
         Stack?.Refresh(snapshot.StageStack);
         WarpBar?.Refresh(warp, refusedWarp);
+        Burn?.Refresh(snapshot);
         if (resources is not null && Resources is { Visible: true })
             Resources.Refresh(resources, universalTime);
     }

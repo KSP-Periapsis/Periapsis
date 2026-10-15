@@ -8834,6 +8834,105 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Plan 270 parity: the Godot <c>manoeuvre</c> scenario's burn, flown the same way on the Unity session. Needs a launched craft
+        /// already in a circular orbit (<see cref="PlaceInCircularOrbit"/>, 100 km). Adds a node <paramref name="nodeOffsetSeconds"/> ahead
+        /// with <paramref name="prograde"/> m/s prograde, then the player's law: assist on, Manoeuvre hold, stage; wait for the nose to be
+        /// within 1 degree of the burn direction; warp up the ladder (a twelfth of the countdown); full throttle when the countdown reaches
+        /// zero; throttle down at 60 m/s left (1/s ramp); cut when the node is gone. Steps the session itself at 1/60 s (the host loop does
+        /// not run during the call). Returns planned and final apoapsis/periapsis altitudes.
+        /// </summary>
+        public static string ParityManoeuvreBurn(double nodeOffsetSeconds, double prograde)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            if (session == null) return "no session";
+            const double dt = 1.0 / 60.0;
+            var plan = session.ManoeuvrePlan;
+            while (plan.Count > 0) { plan.SelectIndex(0); session.RemoveSelectedManoeuvre(); }
+            if (!session.TryAddManoeuvreNodeAtUt(session.UniversalTime + nodeOffsetSeconds, out var reason))
+                return "node failed: " + reason;
+            session.SetManoeuvreNodeDeltaV(prograde, 0, 0);
+            var node = plan.Nodes[0];
+
+            // The sim's own post-burn orbit, for the planned numbers.
+            var world = session.World;
+            var vessel = world.Vessels[0].Vessel;
+            var body = default(Sim.Bodies.BodyRecord);
+            foreach (var b in world.Bodies) if (b.Id == vessel.DominantBodyId) body = b;
+            var post = Sim.Vessel.RailsPropagator.PreviewManoeuvre(vessel, world.Bodies, world.BodyPositions, node, 10.0, world.BodyVelocities);
+            var radius = body.EquatorialRadius ?? 0.0;
+            var plannedAp = post.Elements.SemiMajorAxis * (1 + post.Elements.Eccentricity) - radius;
+            var plannedPe = post.Elements.SemiMajorAxis * (1 - post.Elements.Eccentricity) - radius;
+
+            session.StabilityAssistEnabled = true;
+            session.StabilityHoldMode = Sim.Physics.StabilityHoldMode.Manoeuvre;
+            var throttle = 0.0;
+            var warp = 1.0;
+            var phase = 0; // 0 stage, 1 align, 2 coast, 3 burn, 4 settle
+            var aligned = 0.0;
+            double startUt = double.NaN, cutUt = double.NaN, minRemaining = 1e9, settle = 0;
+            var staged = false;
+            var log = new StringBuilder();
+            for (var i = 0; i < 400000; i++)
+            {
+                var snap = session.BuildFlightHudSnapshot();
+                if (snap == null) return "no snapshot at step " + i;
+                var stage = false;
+                if (phase == 0)
+                {
+                    if (!staged) { stage = true; staged = true; phase = 1; log.AppendLine("stage " + session.CurrentStage + " at UT " + session.UniversalTime.ToString("F1")); }
+                }
+                else if (phase == 1)
+                {
+                    var nr = snap.Value.NavReference;
+                    var ok = false;
+                    if (nr.ManoeuvreDirection is Sim.Math.Vec3 d)
+                    {
+                        var cos = Sim.Math.Vec3.Dot(nr.VesselForward.Normalized, d.Normalized);
+                        ok = System.Math.Acos(System.Math.Max(-1, System.Math.Min(1, cos))) * 180 / System.Math.PI <= 1.0;
+                    }
+                    aligned = ok ? aligned + dt : 0;
+                    if (aligned >= 1.0) { phase = 2; log.AppendLine("aligned at UT " + session.UniversalTime.ToString("F1")); }
+                }
+                else if (phase == 2)
+                {
+                    var countdown = snap.Value.BurnCountdownSeconds ?? 0.0;
+                    var limit = countdown / 12.0;
+                    var best = 1.0;
+                    foreach (var rate in Sim.Time.TimeWarp.Steps)
+                        if (rate <= limit && rate <= 100.0 && session.ClampWarpRate(rate) >= rate - 1e-9) best = rate;
+                    warp = best;
+                    if (countdown <= 0.0) { phase = 3; warp = 1.0; throttle = 1.0; startUt = session.UniversalTime; log.AppendLine("throttle up at UT " + startUt.ToString("F1")); }
+                }
+                else if (phase == 3)
+                {
+                    var rem = snap.Value.BurnRemainingDeltaV ?? snap.Value.ManoeuvreNodeRemainingDeltaV;
+                    if (rem.HasValue) minRemaining = System.Math.Min(minRemaining, rem.Value);
+                    if (snap.Value.ManoeuvreNodeCount == 0 || (rem.HasValue && rem.Value <= 0.5))
+                    {
+                        throttle = 0; cutUt = session.UniversalTime; phase = 4;
+                    }
+                    else if (rem.HasValue && rem.Value <= 60.0 && throttle > 0.15)
+                        throttle = System.Math.Max(0.0, throttle - dt);
+                }
+                else
+                {
+                    settle += dt;
+                    if (settle >= 1.0) break;
+                }
+                var c = session.CurrentControls;
+                session.SetControls(new Sim.Physics.FlightControls(throttle, c.Attitude, 0, 0, 0, StageRequested: stage));
+                session.Step(dt * warp, warp);
+            }
+            var hud = session.BuildFlightHudSnapshot();
+            return "node UT offset " + nodeOffsetSeconds.ToString("F3") + ", dv " + prograde + "; planned Ap " + plannedAp.ToString("F1") + " Pe " + plannedPe.ToString("F1")
+                + "; final Ap " + (hud.HasValue && hud.Value.ApoapsisAltitudeMetres.HasValue ? hud.Value.ApoapsisAltitudeMetres.Value.ToString("F1") : "-")
+                + " Pe " + (hud.HasValue ? hud.Value.PeriapsisAltitudeMetres.ToString("F1") : "-")
+                + "; burn start UT " + startUt.ToString("F1") + " cut UT " + cutUt.ToString("F1") + " (" + (cutUt - startUt).ToString("F1") + " s), min remaining " + minRemaining.ToString("F2")
+                + ", nodes left " + plan.Count + "\n" + log;
+        }
+
         /// <summary>Plan 077: add a manoeuvre node a quarter period ahead with this prograde dv.</summary>
         public static string AddManoeuvreNode(double prograde)
         {

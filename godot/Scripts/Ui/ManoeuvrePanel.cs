@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Vessel;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The manoeuvre panel (plan 270), the counterpart of the Unity Δv gizmo (<c>ManoeuvreDeltaVPanel</c>) and the Manoeuvre tool (<c>ManoeuvreTool</c>): the plan's nodes
+/// as rows (time to burn start, Δv, burn length; a click selects, × deletes) and, for the selected node, three axis rows with a handle at either end and the
+/// value between them, the node's time, the total Δv, previous/next and delete. A handle is a spring-loaded throttle: held out it keeps winding the axis on, further out
+/// faster (<see cref="ManoeuvreEditing.DragRate"/>, integrated each <see cref="Tick"/>, so a held-still handle keeps working); a click steps it
+/// (<see cref="ManoeuvreEditing.ClickDelta"/>, Shift coarse, Ctrl fine). The axes are signed and not clamped: pulling a handle back past zero is a retrograde burn.
+/// Escape or a right press abandons a drag and restores the Δv it started from. Rules, texts and constants are the shared ones; the Unity panel calls the same code.
+/// </summary>
+public sealed partial class ManoeuvrePanel : PanelContainer
+{
+    private sealed class NodeRow
+    {
+        public Control Root = null!;
+        public Button Select = null!;
+        public Label Text = null!;
+        public Button Delete = null!;
+    }
+
+    private readonly DemoFreePlaySession _session;
+    private readonly Label _title;
+    private readonly Label _hint;
+    private readonly VBoxContainer _rows;
+    private readonly VBoxContainer _editor;
+    private readonly Label[] _values = new Label[3];
+    private readonly DeltaVHandle[][] _handles = { new DeltaVHandle[2], new DeltaVHandle[2], new DeltaVHandle[2] };
+    private readonly Label _time;
+    private readonly Label _total;
+    private readonly List<NodeRow> _list = new();
+    private readonly double[] _captured = new double[3];
+    private double _accumulated;
+    private DeltaVHandle? _active;
+
+    public ManoeuvrePanel(DemoFreePlaySession session)
+    {
+        _session = session;
+        Name = "ManoeuvrePanel";
+        MouseFilter = MouseFilterEnum.Stop; // a click on the panel must not reach the 3D view or the map
+        Visible = false;
+        AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
+        CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvrePanelWidth), 0);
+
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+
+        var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var previous = PreviousButton = UiKit.IconButton(null, "<", "Previous node");
+        previous.Name = "Previous";
+        previous.Pressed += () => Step(-1);
+        var next = NextButton = UiKit.IconButton(null, ">", "Next node");
+        next.Name = "Next";
+        next.Pressed += () => Step(+1);
+        _title = UiKit.Text("MANOEUVRE", UiTheme.FontHeading, UiTheme.Accent);
+        _title.HorizontalAlignment = HorizontalAlignment.Center;
+        _title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        header.AddChild(previous);
+        header.AddChild(_title);
+        header.AddChild(next);
+        column.AddChild(header);
+
+        _hint = UiKit.Text("No manoeuvre node. Press M and click the orbit line.", UiTheme.FontCaption, UiTheme.TextDim);
+        _hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _hint.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvrePanelWidth - 2 * UiTheme.PanelPadding), 0);
+        column.AddChild(_hint);
+
+        _rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        column.AddChild(_rows);
+
+        _editor = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _editor.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _editor.AddChild(UiKit.HorizontalDivider());
+        var colours = new[] { UiTheme.DeltaVPrograde, UiTheme.DeltaVNormal, UiTheme.DeltaVRadial };
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            line.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            var minus = new DeltaVHandle(axis, -1, "-", colours[axis]) { Name = "Minus" + ManoeuvreEditing.AxisNames[axis] };
+            var plus = new DeltaVHandle(axis, +1, "+", colours[axis]) { Name = "Plus" + ManoeuvreEditing.AxisNames[axis] };
+            _handles[axis][0] = minus;
+            _handles[axis][1] = plus;
+            foreach (var handle in new[] { minus, plus })
+            {
+                handle.DragBegan += OnDragBegan;
+                handle.DragEnded += OnDragEnded;
+                handle.DragCancelled += OnDragCancelled;
+                handle.Clicked += OnClicked;
+            }
+            var name = UiKit.Text(ManoeuvreEditing.AxisNames[axis], UiTheme.FontBody, colours[axis]);
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            _values[axis] = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
+            _values[axis].HorizontalAlignment = HorizontalAlignment.Right;
+            _values[axis].CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvreValueWidth), 0);
+            line.AddChild(minus);
+            line.AddChild(name);
+            line.AddChild(_values[axis]);
+            line.AddChild(plus);
+            _editor.AddChild(line);
+        }
+        _time = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
+        _total = UiKit.Text("", UiTheme.FontBody, UiTheme.Good);
+        _editor.AddChild(_time);
+        _editor.AddChild(_total);
+        var delete = UiKit.ActionButton("Delete node", "Remove the selected node from the plan");
+        delete.Name = "Delete";
+        UiKit.SetButtonLook(delete, UiKit.ButtonLook.Idle);
+        delete.AddThemeColorOverride("font_color", UiTheme.Danger);
+        delete.AddThemeColorOverride("font_hover_color", UiTheme.Danger);
+        delete.Pressed += () =>
+        {
+            CancelDrag();
+            _session.RemoveSelectedManoeuvre();
+        };
+        _editor.AddChild(delete);
+        column.AddChild(_editor);
+        AddChild(column);
+    }
+
+    /// <summary>True while a handle is being dragged.</summary>
+    public bool IsDragging => _active is not null;
+
+    /// <summary>The handle of an axis (0 prograde, 1 normal, 2 radial) in a direction (-1 or +1); the harness presses it.</summary>
+    public DeltaVHandle Handle(int component, int sign) => _handles[component][sign > 0 ? 1 : 0];
+
+    /// <summary>The title now ("delta-v   node 2/3", or "MANOEUVRE" with no node).</summary>
+    public string TitleText => _title.Text;
+
+    /// <summary>The value text of an axis now.</summary>
+    public string ValueText(int component) => _values[component].Text;
+
+    /// <summary>The total line now.</summary>
+    public string TotalText => _total.Text;
+
+    /// <summary>The time line now.</summary>
+    public string TimeText => _time.Text;
+
+    /// <summary>The text of a node's row (two lines), or null.</summary>
+    public string? RowText(int index) => index >= 0 && index < _list.Count ? _list[index].Text.Text : null;
+
+    /// <summary>The row's select button (the harness clicks it).</summary>
+    public Button? RowSelect(int index) => index >= 0 && index < _list.Count ? _list[index].Select : null;
+
+    /// <summary>The number of rows drawn.</summary>
+    public int RowCount => _list.Count;
+
+    /// <summary>True while the editor part (the axis rows) is shown.</summary>
+    public bool EditorShown => _editor.Visible;
+
+    /// <summary>The previous-node and next-node buttons (the harness presses them).</summary>
+    public Button PreviousButton { get; }
+
+    public Button NextButton { get; }
+
+    private void Step(int direction)
+    {
+        CancelDrag();
+        if (direction > 0)
+            _session.ManoeuvrePlan.SelectNext();
+        else
+            _session.ManoeuvrePlan.SelectPrevious();
+    }
+
+    // ---- handles --------------------------------------------------------------------------------------------------------------
+
+    private double Current(int component) =>
+        _session.ManoeuvrePlan.SelectedNode is { } node ? ManoeuvreEditing.Component(node, component) : 0.0;
+
+    private void OnDragBegan(DeltaVHandle handle)
+    {
+        if (_session.ManoeuvrePlan.SelectedNode is not { } node)
+            return;
+        for (var i = 0; i < 3; i++)
+            _captured[i] = ManoeuvreEditing.Component(node, i);
+        _accumulated = 0.0;
+        _active = handle;
+    }
+
+    private void OnDragEnded(DeltaVHandle handle)
+    {
+        if (_active == handle)
+            _active = null;
+    }
+
+    private void OnDragCancelled(DeltaVHandle handle)
+    {
+        if (_active == handle)
+        {
+            _active = null;
+            _session.SetManoeuvreNodeDeltaV(_captured[0], _captured[1], _captured[2]);
+        }
+    }
+
+    private void OnClicked(DeltaVHandle handle, bool shift, bool ctrl)
+    {
+        if (_session.ManoeuvrePlan.SelectedNode is not { } node)
+            return;
+        var pro = ManoeuvreEditing.Component(node, 0);
+        var nrm = ManoeuvreEditing.Component(node, 1);
+        var rad = ManoeuvreEditing.Component(node, 2);
+        var delta = ManoeuvreEditing.ClickDelta(handle.Sign, shift, ctrl);
+        _session.SetManoeuvreNodeDeltaV(
+            handle.Component == 0 ? pro + delta : pro,
+            handle.Component == 1 ? nrm + delta : nrm,
+            handle.Component == 2 ? rad + delta : rad);
+    }
+
+    /// <summary>Abandons a drag in progress and restores the Δv it started from.</summary>
+    public void CancelDrag()
+    {
+        if (_active is null)
+            return;
+        var handle = _active;
+        _active = null;
+        handle.Reset();
+        _session.SetManoeuvreNodeDeltaV(_captured[0], _captured[1], _captured[2]);
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (_active is not null && @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        {
+            CancelDrag();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    // ---- per frame ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Integrates a held handle for <paramref name="deltaSeconds"/> and refreshes the rows and readouts. Call once per frame.</summary>
+    /// <param name="deltaSeconds">Frame time in seconds (the harness passes its fixed step).</param>
+    public void Tick(double deltaSeconds)
+    {
+        var plan = _session.ManoeuvrePlan;
+        if (_active is not null)
+        {
+            if (plan.SelectedNode is null)
+            {
+                CancelDrag();
+            }
+            else
+            {
+                // A held handle keeps winding on, so this is integrated here, not on pointer movement.
+                _accumulated = ManoeuvreEditing.DragAdvance(_accumulated, _active.Pull, _active.Sign, deltaSeconds);
+                var value = _captured[_active.Component] + _accumulated;
+                _session.SetManoeuvreNodeDeltaV(
+                    _active.Component == 0 ? value : _captured[0],
+                    _active.Component == 1 ? value : _captured[1],
+                    _active.Component == 2 ? value : _captured[2]);
+            }
+        }
+        if (!Visible)
+            return;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        var plan = _session.ManoeuvrePlan;
+        var ut = _session.UniversalTime;
+        var hintVisible = plan.Count == 0;
+        var layoutChanged = _hint.Visible != hintVisible || _list.Count != plan.Count || _editor.Visible != plan.SelectedNode.HasValue;
+        _hint.Visible = hintVisible;
+
+        if (_list.Count != plan.Count)
+            Rebuild(plan.Count);
+        for (var i = 0; i < _list.Count; i++)
+        {
+            var node = plan.Nodes[i];
+            var dv = ManoeuvreEditing.DeltaVMagnitude(node);
+            var duration = _session.EstimateBurnDurationSeconds(dv);
+            var toStart = BurnInfo.TimeToBurnStart(node, duration ?? 0.0, ut);
+            _list[i].Text.Text = (i + 1) + ".  " + dv.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " m/s\n"
+                + BurnInfo.StartAndDurationText(toStart, duration);
+            UiKit.SetButtonLook(_list[i].Select, i == plan.SelectedIndex ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        }
+
+        var selected = plan.SelectedNode;
+        _editor.Visible = selected.HasValue;
+        // A container grows to fit its children but does not shrink by itself: give the panel its minimum size again when its rows changed.
+        if (layoutChanged)
+            ResetSize();
+        if (selected is not { } sel)
+        {
+            _title.Text = "MANOEUVRE";
+            return;
+        }
+        _title.Text = ManoeuvreEditing.TitleText(plan.SelectedIndex, plan.Count);
+        for (var axis = 0; axis < 3; axis++)
+            _values[axis].Text = ManoeuvreEditing.ValueText(ManoeuvreEditing.Component(sel, axis));
+        _time.Text = "node in " + HudText.FormatSpan(BurnInfo.TimeToNode(sel, ut));
+        _total.Text = ManoeuvreEditing.TotalText(ManoeuvreEditing.DeltaVMagnitude(sel));
+    }
+
+    private void Rebuild(int count)
+    {
+        CancelDrag();
+        foreach (var row in _list)
+        {
+            _rows.RemoveChild(row.Root);
+            row.Root.QueueFree();
+        }
+        _list.Clear();
+        for (var i = 0; i < count; i++)
+        {
+            var index = i;
+            var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            line.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            var select = new Button
+            {
+                Name = "Node" + i,
+                CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.NodeRowHeight)),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                FocusMode = FocusModeEnum.None,
+                ClipText = true,
+                TooltipText = "Select this node",
+            };
+            var text = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
+            text.MouseFilter = MouseFilterEnum.Ignore;
+            text.SetAnchorsPreset(LayoutPreset.FullRect);
+            text.OffsetLeft = UiTheme.Px(UiTheme.Gap);
+            text.VerticalAlignment = VerticalAlignment.Center;
+            select.AddChild(text);
+            select.Pressed += () => _session.SelectManoeuvreNodeIndex(index);
+            var delete = UiKit.IconButton(null, "x", "Delete this node");
+            delete.Name = "Delete" + i;
+            delete.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ButtonWidth), UiTheme.Px(UiTheme.NodeRowHeight));
+            delete.AddThemeColorOverride("font_color", UiTheme.Danger);
+            delete.AddThemeColorOverride("font_hover_color", UiTheme.Danger);
+            delete.Pressed += () =>
+            {
+                CancelDrag();
+                _session.SelectManoeuvreNodeIndex(index);
+                _session.RemoveSelectedManoeuvre();
+            };
+            line.AddChild(select);
+            line.AddChild(delete);
+            _rows.AddChild(line);
+            _list.Add(new NodeRow { Root = line, Select = select, Text = text, Delete = delete });
+        }
+    }
+}

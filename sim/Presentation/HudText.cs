@@ -126,6 +126,16 @@ public static class HudText
         return m.ToString(Inv) + ":" + s.ToString("00.0", Inv);
     }
 
+    /// <summary>A span of time as "42s", "3m 05s", "2h 10m" or "4d 3h" (whole units, the largest two): the manoeuvre list's countdowns, which can be hours away.</summary>
+    public static string FormatSpan(double seconds)
+    {
+        if (seconds < 0) seconds = 0;
+        if (seconds < 60) return seconds.ToString("F0", Inv) + "s";
+        if (seconds < 3600) return ((int)(seconds / 60)).ToString(Inv) + "m " + ((int)(seconds % 60)).ToString("D2", Inv) + "s";
+        if (seconds < 86400) return ((int)(seconds / 3600)).ToString(Inv) + "h " + ((int)(seconds % 3600 / 60)).ToString("D2", Inv) + "m";
+        return ((int)(seconds / 86400)).ToString(Inv) + "d " + ((int)(seconds % 86400 / 3600)).ToString(Inv) + "h";
+    }
+
     /// <summary>"warp 10x rails" or "warp 3x": the rate, then " rails" when the rate is above the physics limit (<see cref="Periapsis.Sim.Time.TimeWarp.AllowsPhysics"/>).</summary>
     public static string WarpLabel(double rate) =>
         string.Format(Inv, "warp {0:F0}x{1}", rate, Periapsis.Sim.Time.TimeWarp.AllowsPhysics(rate) ? "" : " rails");

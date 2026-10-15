@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using TMPro;
+using Periapsis.Sim.Presentation;
 using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
@@ -27,27 +28,10 @@ namespace Periapsis.UnityIntegration
     /// </summary>
     public class ManoeuvreDeltaVPanel : MonoBehaviour
     {
-        // ── Tunables ───────────────────────────────────────────────────
-
-        /// <summary>
-        /// Base rate: m/s of Δv added per second, per pixel the handle is pulled out.
-        /// The handle is a throttle, not a slider — see <see cref="HandleDragUpdate"/>.
-        /// </summary>
-        public float dragRatePerPixelPerSecond = 2.0f;
-
-        /// <summary>
-        /// Pixels of pull at which the rate has doubled. Smaller means it winds up faster.
-        /// </summary>
-        public float dragAccelPixels = 150f;
-
-        /// <summary>Δv applied by a single click on a handle.</summary>
-        public float clickStep = 5f;
-
-        /// <summary>Multiplier applied to a click step while Shift is held.</summary>
-        public float coarseMultiplier = 20f;
-
-        /// <summary>Multiplier applied to a click step while Ctrl is held.</summary>
-        public float fineMultiplier = 0.1f;
+        // ── Rules ──────────────────────────────────────────────────────
+        // The drag-to-rate law (a handle is a spring-loaded throttle), the click steps
+        // (5 m/s, Shift coarse, Ctrl fine) and the texts are ManoeuvreEditing's (plan 270),
+        // shared with the Godot head.
 
         // ── State ──────────────────────────────────────────────────────
 
@@ -67,7 +51,7 @@ namespace Periapsis.UnityIntegration
         private const string FlightHudCanvasName = "FlightHudCanvas";
 
         /// <summary>Axis labels, indexed by component (0 prograde, 1 normal, 2 radial).</summary>
-        private static readonly string[] AxisNames = { "prograde", "normal", "radial" };
+        private static readonly string[] AxisNames = ManoeuvreEditing.AxisNames;
 
         // ── Lifecycle ──────────────────────────────────────────────────
 
@@ -387,8 +371,7 @@ namespace Periapsis.UnityIntegration
             var node = selected.Value;
 
             if (_titleText != null)
-                _titleText.text = string.Format("delta-v   node {0}/{1}",
-                    plan.SelectedIndex + 1, plan.Count);
+                _titleText.text = ManoeuvreEditing.TitleText(plan.SelectedIndex, plan.Count);
 
             SetReadout(0, node.DeltaVPrograde);
             SetReadout(1, node.DeltaVNormal);
@@ -396,11 +379,7 @@ namespace Periapsis.UnityIntegration
 
             if (_totalText != null)
             {
-                var total = System.Math.Sqrt(
-                    node.DeltaVPrograde * node.DeltaVPrograde
-                    + node.DeltaVNormal * node.DeltaVNormal
-                    + node.DeltaVRadial * node.DeltaVRadial);
-                _totalText.text = string.Format("total  {0:F1} m/s", total);
+                _totalText.text = ManoeuvreEditing.TotalText(ManoeuvreEditing.DeltaVMagnitude(node));
             }
 
             // A held-still handle must keep winding on, so integrate here rather than in
@@ -436,7 +415,7 @@ namespace Periapsis.UnityIntegration
         {
             var t = _axisReadouts[index];
             if (t != null)
-                t.text = string.Format("{0,-9} {1,8:+0.0;-0.0;0.0}", AxisNames[index], value);
+                t.text = string.Format("{0,-9} {1,8}", AxisNames[index], ManoeuvreEditing.ValueText(value));
         }
 
         // ── Handle callbacks ───────────────────────────────────────────
@@ -492,12 +471,9 @@ namespace Periapsis.UnityIntegration
         private void IntegrateDrag(DeltaVHandle handle, float dt)
         {
             // Rate grows with pull, so the far end of the gesture winds on much faster than
-            // the near end: rate = pull * base * (1 + |pull| / accel).
+            // the near end (ManoeuvreEditing.DragRate).
             var pull = handle.pull;
-            var rate = pull * dragRatePerPixelPerSecond
-                * (1f + Mathf.Abs(pull) / Mathf.Max(1f, dragAccelPixels));
-
-            handle.accumulated += rate * dt * handle.sign;
+            handle.accumulated = ManoeuvreEditing.DragAdvance(handle.accumulated, pull, handle.sign, dt);
 
             var captured = handle.component == 0 ? handle.capturedPro
                 : handle.component == 1 ? handle.capturedNrm
@@ -521,20 +497,14 @@ namespace Periapsis.UnityIntegration
                 return;
 
             var keyboard = Keyboard.current;
-            var step = clickStep;
-            if (keyboard != null)
-            {
-                if (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed)
-                    step *= coarseMultiplier;
-                else if (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed)
-                    step *= fineMultiplier;
-            }
+            var shift = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            var ctrl = keyboard != null && (keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed);
 
             var current = handle.component == 0 ? dv.Value.pro
                 : handle.component == 1 ? dv.Value.nrm
                 : dv.Value.rad;
 
-            WriteAxis(handle.component, current + step * handle.sign, handle);
+            WriteAxis(handle.component, current + ManoeuvreEditing.ClickDelta(handle.sign, shift, ctrl), handle);
         }
 
         /// <summary>

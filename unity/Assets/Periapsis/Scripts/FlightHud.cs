@@ -63,14 +63,8 @@ namespace Periapsis.UnityIntegration
         private TextMeshProUGUI _burnBarStagingLabel;
         private TextMeshProUGUI _stageTotalDvLabel;
 
-        // Burn-bar split between the active stage (blue) and what later stages must supply (orange,
-        // red when even they fall short). Frozen while a burn runs, so only the blue band shrinks as
-        // fuel is burned; re-split on a staging event or a node edit. See UpdateBurnBar.
-        private bool _burnSplitFrozen;
-        private double _burnLaterDv;
-        private double _burnShortDv;
-        private double _burnPrevActiveDv;
-        private double _burnPrevRemainingDv;
+        // The burn bar's bands, split (frozen while a burn runs) and lines are shared with the Godot head (plan 270).
+        private readonly BurnBarModel _burnBar = new BurnBarModel();
 
         private bool _built;
 
@@ -832,77 +826,15 @@ namespace Periapsis.UnityIntegration
             if (_burnBarPanel == null)
                 return;
 
-            var hasNode = snapshot.ManoeuvreNodeRemainingDeltaV.HasValue;
-            _burnBarPanel.SetActive(hasNode);
-            if (!hasNode)
+            // The bands, the held split during a burn and the lines are BurnBarModel's (plan 270), shared with the Godot head.
+            _burnBar.Update(snapshot);
+            _burnBarPanel.SetActive(_burnBar.Visible);
+            if (!_burnBar.Visible)
                 return;
 
-            var nodeDv = snapshot.ManoeuvreNodeRemainingDeltaV.Value;
-            var activeDv = snapshot.BurnActiveStageDeltaV;
-            var totalDv = snapshot.CraftTotalDeltaV;
-
-            // The bar is scaled so 100% is the node's full Δv. During a burn the bands cover only
-            // the Δv still to fly, so the bar shrinks as the burn progresses.
-            var scaleDv = nodeDv;
-            var fullDv = nodeDv;
-            var burning = snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
-                && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0;
-            if (!burning)
-                _burnSplitFrozen = false;
-            if (snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
-                && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0)
-            {
-                scaleDv = snapshot.BurnRemainingDeltaV.Value;
-                fullDv = snapshot.BurnOriginalDeltaV.Value;
-            }
-
-            // Compute band fractions relative to the node Δv (plan 061 §D).
-            // When totalDv is 0 (no analysis / no activated engines), show an empty bar —
-            // don't fill it all red, which would disagree with the hidden SHORT label.
-            float activeFrac, laterFrac, shortFrac;
-            if (totalDv <= 0)
-            {
-                activeFrac = 0f;
-                laterFrac = 0f;
-                shortFrac = 0f;
-            }
-            else if (burning && fullDv > 0)
-            {
-                // The live split (remaining node Δv minus the active stage's Δv) drifts as the burn
-                // eats fuel, because the remaining node Δv is integrated from thrust while the stage
-                // Δv comes from the rocket equation, so the two never fall by exactly the same amount
-                // and the amber band shrank along with the blue one. Take the split once, when the
-                // burn starts, and again whenever it genuinely changes (a stage fires, so the active
-                // Δv jumps up, or the node grows); in between the later-stage share stays fixed and
-                // the active band alone absorbs the burn.
-                if (!_burnSplitFrozen
-                    || activeDv > _burnPrevActiveDv + 1.0
-                    || scaleDv > _burnPrevRemainingDv + 0.5)
-                {
-                    var later = System.Math.Max(0, scaleDv - activeDv);
-                    var shortDv = System.Math.Min(later, System.Math.Max(0, scaleDv - totalDv));
-                    _burnLaterDv = later;
-                    _burnShortDv = shortDv;
-                    _burnSplitFrozen = true;
-                }
-
-                _burnPrevActiveDv = activeDv;
-                _burnPrevRemainingDv = scaleDv;
-
-                var blue = System.Math.Min(activeDv, System.Math.Max(0, scaleDv - _burnLaterDv));
-                var amber = System.Math.Min(scaleDv - blue, _burnLaterDv - _burnShortDv);
-                var red = System.Math.Max(0, scaleDv - blue - amber);
-                activeFrac = (float)System.Math.Min(1, blue / fullDv);
-                laterFrac = (float)System.Math.Max(0, amber / fullDv);
-                shortFrac = (float)System.Math.Max(0, red / fullDv);
-            }
-            else
-            {
-                activeFrac = fullDv > 0 ? (float)System.Math.Min(1, System.Math.Min(scaleDv, activeDv) / fullDv) : 0f;
-                laterFrac = fullDv > 0 ? (float)System.Math.Max(0,
-                    (System.Math.Min(scaleDv, totalDv) - System.Math.Min(scaleDv, activeDv)) / fullDv) : 0f;
-                shortFrac = fullDv > 0 ? (float)System.Math.Max(0, (scaleDv - totalDv) / fullDv) : 0f;
-            }
+            var activeFrac = (float)_burnBar.ActiveFraction;
+            var laterFrac = (float)_burnBar.LaterFraction;
+            var shortFrac = (float)_burnBar.ShortFraction;
 
             // Active band: bottom to activeFrac
             var fillRect = _burnBarFill.GetComponent<RectTransform>();
@@ -918,48 +850,31 @@ namespace Periapsis.UnityIntegration
             redRect.anchorMin = new Vector2(0f, activeFrac + laterFrac);
             redRect.anchorMax = new Vector2(1f, activeFrac + laterFrac + shortFrac);
 
-            if (snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
-                && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0)
-            {
-                _burnBarFill.color = UiTheme.Accent;
-                // The estimate is recomputed from the node's remaining Δv, so while burning the
-                // duration is the burn time still to go: the countdown keeps running instead of
-                // disappearing when the burn starts.
-                var dvText = $"{snapshot.BurnRemainingDeltaV.Value:F0} / {snapshot.BurnOriginalDeltaV.Value:F0} m/s";
-                _burnBarLabel.text = snapshot.BurnDurationSeconds.HasValue
-                    ? $"BURN {HudText.FormatDuration(snapshot.BurnDurationSeconds.Value)}\n{dvText}"
-                    : dvText;
-            }
-            else if (snapshot.BurnDurationSeconds.HasValue && snapshot.BurnCountdownSeconds.HasValue)
-            {
-                var countdown = snapshot.BurnCountdownSeconds.Value;
-                var duration = snapshot.BurnDurationSeconds.Value;
-                // Same blue as during the burn: the bands show the plan (active stage, later
-                // stages, shortfall) before the burn, so the active band must not be recoloured
-                // gray/green here or the bar reads as uncoloured until the engine lights.
-                _burnBarFill.color = UiTheme.Accent;
+            // Same blue before and during the burn: the bands show the plan (active stage, later stages,
+            // shortfall) before the burn, so the active band must not be recoloured gray/green here.
+            _burnBarFill.color = UiTheme.Accent;
 
-                if (countdown > 0)
-                    _burnBarLabel.text = $"T-{HudText.FormatDuration(countdown)}\n({HudText.FormatDuration(duration)})";
-                else
-                    _burnBarLabel.text = $"BURN\n({HudText.FormatDuration(duration)})";
-            }
-            else
+            // The lines, top to bottom: the short and staging cues (smaller, tinted), then the countdown or progress.
+            var text = new System.Text.StringBuilder();
+            foreach (var line in _burnBar.Lines)
             {
-                _burnBarLabel.text = $"{nodeDv:F0} m/s";
+                if (text.Length > 0)
+                    text.Append('\n');
+                switch (line.Tone)
+                {
+                    case BurnBarTone.Staging:
+                        text.Append("<size=13.5><color=#FF9933>").Append(line.Text).Append("</color></size>");
+                        break;
+                    case BurnBarTone.Short:
+                        text.Append("<size=13.5><color=#CC3333>").Append(line.Text).Append("</color></size>");
+                        break;
+                    default:
+                        text.Append(line.Text);
+                        break;
+                }
             }
-
-            // Staging cue
-            if (snapshot.BurnStagingRequired)
-                _burnBarLabel.text = "<size=13.5><color=#FF9933>> STAGE</color></size>\n" + _burnBarLabel.text;
-
-            // SHORT when the node exceeds total craft Δv (plan 061 §D). A line of the same
-            // bottom-aligned label, like the staging cue above: the separate staging label sits at a
-            // fixed offset and overprinted the countdown.
+            _burnBarLabel.text = text.ToString();
             _burnBarStagingLabel.text = "";
-            if (totalDv > 0 && nodeDv > totalDv)
-                _burnBarLabel.text = $"<size=13.5><color=#CC3333>SHORT {nodeDv - totalDv:0} m/s</color></size>\n"
-                    + _burnBarLabel.text;
         }
 
         private static TextMeshProUGUI CreateManoeuvreLabel(Transform parent, string name, string content,

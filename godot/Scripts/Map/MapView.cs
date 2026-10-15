@@ -23,6 +23,8 @@ namespace Periapsis.GodotHead.Map;
 /// the camera distance, so a far moon is still a dot) with the flight scene's colour-map materials. The orbit lines and Ap/Pe markers come from the shared
 /// <see cref="OrbitLines"/>; <see cref="OrbitLineNodes"/> draws the lines, <see cref="MapMarkers"/> the dots and labels. The HUD stays, as it does in the
 /// Unity map view; only the part windows go (they belong to the vessel the map is not showing).
+/// <para>Plan 270 adds the manoeuvre nodes: the planned orbit of every node (ghost lines), the nodes' dots and burn arrows come from the same shared <see cref="OrbitLines"/> sample
+/// (the query's plan); <see cref="ManoeuvreEditor"/> places a node by a click on a line, selects and retimes it by its dot, and opens <see cref="NodeContextMenu"/> on a right click.</para>
 /// </remarks>
 public sealed partial class MapView : Node3D
 {
@@ -42,6 +44,9 @@ public sealed partial class MapView : Node3D
     private MapCamera _camera = null!;
     private OrbitLineNodes _lineNodes = null!;
     private MapMarkers _markers = null!;
+    private ManoeuvreOverlay _arrows = null!;
+    private NodeContextMenu _menu = null!;
+    private ManoeuvreEditor _editor = null!;
     private DirectionalLight3D _light = null!;
     private CanvasLayer _canvas = null!;
     private Control _overlay = null!;
@@ -55,6 +60,9 @@ public sealed partial class MapView : Node3D
 
     private const int StarFallbackFocus = -1;
 
+    /// <summary>The burn arrow's direction is where a step this fraction of the camera distance along the burn lands, on screen (geometry only; the arrow's length is the theme's).</summary>
+    private const double ArrowProbeFraction = 0.02;
+
     public MapView(DemoFreePlaySession session, BodyNodes bodies, Action<string> log)
     {
         _session = session;
@@ -67,6 +75,9 @@ public sealed partial class MapView : Node3D
 
     /// <summary>Raised after the map is shown or hidden; the host switches the flight camera, picker and HUD.</summary>
     public event Action<bool>? ActiveChanged;
+
+    /// <summary>Raised when a click on an orbit line placed a manoeuvre node (the host opens the manoeuvre panel).</summary>
+    public event Action? NodePlaced;
 
     /// <summary>The focused body, or -1 while a vessel or nothing is focused.</summary>
     public int FocusBodyId { get; private set; } = -1;
@@ -85,11 +96,23 @@ public sealed partial class MapView : Node3D
     public OrbitLineNodes LineNodes => _lineNodes;
     public MapMarkers Markers => _markers;
 
+    /// <summary>Placing, selecting and retiming manoeuvre nodes (plan 270).</summary>
+    public ManoeuvreEditor Editor => _editor;
+
+    /// <summary>The context menu of a node (plan 270).</summary>
+    public NodeContextMenu Menu => _menu;
+
+    /// <summary>The burn arrows drawn over the map (plan 270).</summary>
+    public ManoeuvreOverlay Arrows => _arrows;
+
     /// <summary>Screen position of every body's sphere centre at the last update, by body id.</summary>
     public IReadOnlyDictionary<int, Vector2> BodyScreen => _bodyScreen;
 
     /// <summary>The sampler's cache statistics: vessel path rebuilds that were not a cache hit.</summary>
     public int VesselCacheMisses => _lines.VesselCacheMisses;
+
+    /// <summary>Planned-orbit rebuilds so far (plan 270; a coasting, unedited plan should not add to it).</summary>
+    public int GhostRebuilds => _lines.GhostRebuilds;
 
     public override void _Ready()
     {
@@ -105,10 +128,19 @@ public sealed partial class MapView : Node3D
         _canvas = new CanvasLayer { Layer = 0, Visible = false };
         _overlay = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _arrows = new ManoeuvreOverlay();
+        _overlay.AddChild(_arrows);
         _markers = new MapMarkers();
         _overlay.AddChild(_markers);
         _caption = UiKit.Pill("", UiTheme.FontBody, active: true);
         _overlay.AddChild(_caption.Pill);
+        _menu = new NodeContextMenu();
+        _menu.DeleteChosen += () => _session.RemoveSelectedManoeuvre();
+        _menu.ExecuteChosen += () => _session.ExecuteSelectedManoeuvre();
+        _overlay.AddChild(_menu);
+        _editor = new ManoeuvreEditor(this, _session, _log);
+        _editor.ContextMenuRequested += (_, position) => _menu.OpenAt(position);
+        _editor.NodePlaced += () => NodePlaced?.Invoke();
         _canvas.AddChild(_overlay);
         AddChild(_canvas);
         Visible = false;
@@ -144,6 +176,11 @@ public sealed partial class MapView : Node3D
         Active = active;
         Visible = active;
         _canvas.Visible = active;
+        if (!active)
+        {
+            _editor.CancelRetime();
+            _menu.Close();
+        }
         if (active)
             _camera.MakeCurrent();
         ActiveChanged?.Invoke(active);
@@ -270,6 +307,13 @@ public sealed partial class MapView : Node3D
                 CycleFocus(key.ShiftPressed ? -1 : +1);
                 GetViewport().SetInputAsHandled();
             }
+            else if (Active && key.Keycode == Key.Escape && (_editor.Retiming || _menu.Visible))
+            {
+                // Escape abandons a retime (the node goes back) or closes the menu.
+                _editor.CancelRetime();
+                _menu.Close();
+                GetViewport().SetInputAsHandled();
+            }
             return;
         }
         if (!Active)
@@ -277,9 +321,24 @@ public sealed partial class MapView : Node3D
         switch (@event)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
-                _dragging = button.Pressed;
                 if (button.Pressed)
+                {
+                    _menu.Close();
+                    // A press on a node's dot belongs to the editor (select, retime); the camera turns only for a press elsewhere.
+                    _dragging = !_editor.OnLeftPress(button.Position);
                     OnLeftPressed(button.Position);
+                }
+                else
+                {
+                    _dragging = false;
+                    _editor.OnLeftRelease(button.Position);
+                }
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right } right:
+                if (right.Pressed)
+                    _editor.OnRightPress(right.Position);
+                else
+                    _editor.OnRightRelease(right.Position);
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
                 Zoom(+1);
@@ -287,8 +346,10 @@ public sealed partial class MapView : Node3D
             case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }:
                 Zoom(-1);
                 break;
-            case InputEventMouseMotion motion when _dragging:
-                _camera.Drag(motion.Relative);
+            case InputEventMouseMotion motion:
+                _editor.OnMotion(motion.Position);
+                if (_dragging)
+                    _camera.Drag(motion.Relative);
                 break;
         }
     }
@@ -299,7 +360,9 @@ public sealed partial class MapView : Node3D
         if ((now - _lastClickMs) / 1000.0 <= UiTheme.MapDoubleClickSeconds
             && position.DistanceTo(_lastClickPosition) <= UiTheme.MapDoubleClickPixels)
         {
-            FocusAt(position);
+            // The second click of a double click that focuses something is not also a click on a line.
+            if (FocusAt(position))
+                _editor.SuppressClick();
             _lastClickMs = 0;
         }
         else
@@ -368,6 +431,7 @@ public sealed partial class MapView : Node3D
         query.VesselLandedOrCrashed = _session.IsLanded || _session.IsCrashed;
         query.Burning = _session.IsThrusting;
         query.NowSeconds = Time.GetTicksMsec() / 1000.0;
+        query.Plan = _session.ManoeuvrePlan;
         _lines.Sample(world, query, _set);
 
         var viewportSize = GetViewport().GetVisibleRect().Size;
@@ -452,11 +516,41 @@ public sealed partial class MapView : Node3D
             _markers.Place("body" + body.Id, entry.Root.Position, _camera, focused ? UiTheme.Accent : UiTheme.TextDim,
                 body.Name ?? ("Body " + body.Id), dot: false, pill: false);
         }
+        UpdateManoeuvres();
         _markers.End();
 
         _caption.Label.Text = "MAP   " + FocusName(world);
         _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
         _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
+    }
+
+    /// <summary>
+    /// The nodes' dots and labels, their burn arrows, and the preview dot (plan 270). A dot is blue, the selected node's green; the arrow is the node's burn in the orbital frame at its
+    /// own epoch projected to the screen, a fixed number of pixels long. Called between the markers' begin and end.
+    /// </summary>
+    private void UpdateManoeuvres()
+    {
+        _arrows.Begin();
+        foreach (var node in _set.NodeMarkers)
+        {
+            var position = MapPosition(node.Position);
+            var colour = node.Selected ? UiTheme.MapNodeSelected : UiTheme.MapNode;
+            _markers.Place(ManoeuvreEditor.NodeKey(node.Index), position, _camera, colour,
+                (node.Index + 1) + "  " + node.DeltaVMagnitude.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " m/s",
+                dot: true, pill: false, dotPixels: UiTheme.MapNodeDotSize);
+            if (node.BurnDirection is { } direction && !_camera.IsPositionBehind(position))
+            {
+                // The burn's direction on screen: where a short step along it lands, relative to the node.
+                var step = GodotFrames.Direction(direction).Normalized() * (_camera.OrbitMetres * MapCameraRules.MapDisplayFactor * ArrowProbeFraction);
+                var to = position + step;
+                if (!_camera.IsPositionBehind(to))
+                    _arrows.Add(_camera.UnprojectPosition(position), _camera.UnprojectPosition(to) - _camera.UnprojectPosition(position));
+            }
+        }
+        _editor.Update(GetViewport().GuiGetHoveredControl() is not null);
+        if (_editor.PreviewScreen is { } preview)
+            _markers.PlaceScreen("preview", preview, UiTheme.MapNodePreview, UiTheme.MapNodePreviewDotSize);
+        _arrows.End();
     }
 
     private string FocusName(Periapsis.Sim.World.World world)

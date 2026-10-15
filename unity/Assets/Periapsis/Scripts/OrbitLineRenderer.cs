@@ -155,7 +155,7 @@ namespace Periapsis.UnityIntegration
         /// every tick, which would otherwise launch a new async chain computation continuously.
         /// 200 ms is visually indistinguishable from per-frame for a slowly-shrinking ghost orbit.
         /// </summary>
-        private const float PreviewLaunchThrottle = 0.2f;
+        private const float PreviewLaunchThrottle = (float)OrbitLines.GhostLaunchThrottleSeconds;
 
         private readonly List<ForwardOrbitPath.Result> _pickablePaths = new List<ForwardOrbitPath.Result>();
         private Vec3 _lastRenderOrigin;
@@ -191,7 +191,7 @@ namespace Periapsis.UnityIntegration
         public Vec3 LastRenderOrigin { get { return _lastRenderOrigin; } }
 
         /// <summary>Seconds before the preview is recomputed even if the plan has not changed.</summary>
-        private const float PreviewRefreshSeconds = 0.25f;
+        private const float PreviewRefreshSeconds = (float)OrbitLines.GhostRefreshSeconds;
 
         /// <summary>Minimum seconds between vessel orbit path rebuilds (~20 Hz).
         /// During a burn the elements change every frame; recomputing the full
@@ -343,13 +343,11 @@ namespace Periapsis.UnityIntegration
             // recomputed, and even a 16 km/s prograde burn drew the unchanged path. The hash
             // covers every node's epoch and all three components, and the timer additionally
             // refreshes so the path keeps up with the vessel as it moves along its orbit.
-            var planHash = ComputePlanHash(plan);
+            var planHash = OrbitLines.ComputePlanHash(plan);
             var age = UnityEngine.Time.realtimeSinceStartup - _lastPreviewCalcTime;
-            bool cacheValid = _cachedChainedSegments != null
-                && _cachedVesselIndex == vesselIndex
-                && _cachedNodeCount == plan.Count
-                && _cachedPlanHash == planHash
-                && age >= 0f && age < PreviewRefreshSeconds;
+            bool cacheValid = OrbitLines.GhostCacheValid(
+                _cachedChainedSegments != null, _cachedVesselIndex, vesselIndex,
+                _cachedNodeCount, plan.Count, _cachedPlanHash, planHash, age);
 
             if (!cacheValid && _previewTask == null)
             {
@@ -418,27 +416,7 @@ namespace Periapsis.UnityIntegration
             UpdateNodeMarkersAndArrows(plan, _cachedGhostInertial, vessel, world, origin);
         }
 
-        /// <summary>
-        /// Content hash of the plan: every node's burn epoch and all three Δv components.
-        /// Any edit changes it, which is what forces the preview to be recomputed.
-        /// </summary>
-        private static int ComputePlanHash(Sim.Vessel.ManoeuvrePlan plan)
-        {
-            unchecked
-            {
-                var h = 17;
-                var nodes = plan.Nodes;
-                for (int i = 0; i < nodes.Count; i++)
-                {
-                    var n = nodes[i];
-                    h = h * 31 + n.UniversalTime.GetHashCode();
-                    h = h * 31 + n.DeltaVPrograde.GetHashCode();
-                    h = h * 31 + n.DeltaVNormal.GetHashCode();
-                    h = h * 31 + n.DeltaVRadial.GetHashCode();
-                }
-                return h;
-            }
-        }
+        // The plan's content hash, the cache rule and the node position on a segment are OrbitLines' (plan 270).
 
         // ── Manoeuvre node rendering ──
 
@@ -710,50 +688,6 @@ namespace Periapsis.UnityIntegration
                     arrowMarker.SetActive(false);
                 }
             }
-        }
-
-        /// <summary>
-        /// Find the position of a node on its segment by interpolating the sample points.
-        /// Returns the inertial position of the node, or zero if not found.
-        /// </summary>
-        private Vec3 FindNodePositionOnSegment(
-            ForwardOrbitPath.Result segment,
-            double nodeUt,
-            int attractorId,
-            Sim.World.World world,
-            Vec3 origin)
-        {
-            if (segment == null || segment.Current.Count < 2 || nodeUt < 0)
-                return Vec3.Zero;
-
-            var pts = segment.Current;
-            int idx = FindSampleIndexAtUt(pts, nodeUt);
-            Vec3 relPos;
-
-            if (idx <= 0)
-            {
-                relPos = pts[0].Relative;
-            }
-            else if (idx >= pts.Count)
-            {
-                relPos = pts[pts.Count - 1].Relative;
-            }
-            else
-            {
-                var p0 = pts[idx - 1];
-                var p1 = pts[idx];
-                var span = p1.Ut - p0.Ut;
-                var t = span > 1e-9 ? (nodeUt - p0.Ut) / span : 0.0;
-                t = System.Math.Max(0.0, System.Math.Min(1.0, t));
-                relPos = new Vec3(
-                    p0.Relative.X + (p1.Relative.X - p0.Relative.X) * t,
-                    p0.Relative.Y + (p1.Relative.Y - p0.Relative.Y) * t,
-                    p0.Relative.Z + (p1.Relative.Z - p0.Relative.Z) * t);
-            }
-
-            // Convert to inertial
-            var parent = DisplayScale.ResolveBodyInertial(attractorId, world);
-            return parent + relPos;
         }
 
         /// <summary>
@@ -1577,32 +1511,12 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Inertial variant of <see cref="FindNodePositionOnSegment"/>: points already
-        /// carry the body position, so the returned value is directly an inertial position
+        /// The position of a node on its segment (<see cref="OrbitLines.NodePosition"/>). The points
+        /// already carry the body position, so the returned value is directly an inertial position
         /// — no need to add the (possibly drifted) current body position.
         /// </summary>
         private static Vec3 FindNodePositionOnSegmentInertial(
             ForwardOrbitPath.Point[] pts,
-            double nodeUt)
-        {
-            if (pts == null || pts.Length < 2 || nodeUt < 0)
-                return Vec3.Zero;
-
-            int idx = FindSampleIndexAtUt(pts, nodeUt);
-            if (idx <= 0)
-                return pts[0].Relative;
-            if (idx >= pts.Length)
-                return pts[pts.Length - 1].Relative;
-
-            var p0 = pts[idx - 1];
-            var p1 = pts[idx];
-            var span = p1.Ut - p0.Ut;
-            var t = span > 1e-9 ? (nodeUt - p0.Ut) / span : 0.0;
-            t = System.Math.Max(0.0, System.Math.Min(1.0, t));
-            return new Vec3(
-                p0.Relative.X + (p1.Relative.X - p0.Relative.X) * t,
-                p0.Relative.Y + (p1.Relative.Y - p0.Relative.Y) * t,
-                p0.Relative.Z + (p1.Relative.Z - p0.Relative.Z) * t);
-        }
+            double nodeUt) => OrbitLines.NodePosition(pts, nodeUt);
     }
 }

@@ -238,6 +238,56 @@ public static class UiTheme
     /// <summary>The focus caption's left edge: right of the hold-button column.</summary>
     public const float MapCaptionLeft = 100f;
 
+    // ---- manoeuvres (plan 270) ----
+
+    /// <summary>The planned orbit after a node, the patch it enters and its transfer arc (the Unity head's cyans).</summary>
+    public static Color MapGhost { get; } = new(0.0f, 1.0f, 1.0f, 0.80f);
+    public static Color MapGhostPatch { get; } = new(0.0f, 0.7f, 0.7f, 0.60f);
+    public static Color MapGhostTransfer { get; } = new(0.5f, 1.0f, 1.0f, 0.70f);
+    /// <summary>A node's dot: unselected blue, the selected one green; the burn arrow orange; the preview dot where a click would put a node.</summary>
+    public static Color MapNode { get; } = new(0.2f, 0.5f, 1.0f);
+    public static Color MapNodeSelected { get; } = new(0.0f, 1.0f, 0.0f);
+    public static Color MapBurnArrow { get; } = new(1.0f, 0.7f, 0.0f);
+    public static Color MapNodePreview { get; } = new(1.0f, 1.0f, 1.0f, 0.55f);
+    /// <summary>The Δv axes: prograde, normal, radial.</summary>
+    public static Color DeltaVPrograde { get; } = new(0.35f, 0.8f, 1.0f);
+    public static Color DeltaVNormal { get; } = new(0.75f, 0.5f, 1.0f);
+    public static Color DeltaVRadial { get; } = new(1.0f, 0.8f, 0.3f);
+    /// <summary>The burn bar's bands: the active stage, what later stages supply, the shortfall.</summary>
+    public static Color BurnActive => Accent;
+    public static Color BurnLater => Warning;
+    public static Color BurnShort => Danger;
+    /// <summary>Diameter of a node's dot and of the preview dot, in pixels.</summary>
+    public const float MapNodeDotSize = 12f;
+    public const float MapNodePreviewDotSize = 7f;
+    /// <summary>How near, in pixels, the pointer must be to a node's dot to pick it, and to an orbit line to place a node on it.</summary>
+    public const float MapNodePickPixels = 14f;
+    public const float MapLinePickPixels = 30f;
+    /// <summary>How far the pointer may move, in pixels, for a press to still be a click (and not the start of a drag).</summary>
+    public const float MapClickSlopPixels = 7.5f;
+    /// <summary>The burn arrow's length and width on screen, in pixels, and its head's size.</summary>
+    public const float MapBurnArrowLength = 44f;
+    public const float MapBurnArrowWidth = 2.5f;
+    public const float MapBurnArrowHead = 9f;
+    public const float ManoeuvrePanelWidth = 310f;
+    public const float ManoeuvrePanelTop = 130f;
+    public const float DeltaVHandleWidth = 44f;
+    public const float DeltaVHandleHeight = 32f;
+    /// <summary>How far a handle must be pulled, in pixels, before the press is a drag and not a click.</summary>
+    public const float DeltaVDragSlopPixels = 5f;
+    public const float NodeRowHeight = 44f;
+    public const float ContextMenuWidth = 150f;
+    /// <summary>How far the context menu opens right of and below the click, in pixels.</summary>
+    public const float ContextMenuOffset = 12f;
+    /// <summary>The width of a Δv axis's value readout, and the half-angle of the burn arrow's head in radians.</summary>
+    public const float ManoeuvreValueWidth = 64f;
+    public const float MapBurnArrowHeadAngle = 0.45f;
+    public const float BurnBarWidth = 27f;
+    public const float BurnBarHeight = 240f;
+    public const float BurnBarTextWidth = 124f;
+    /// <summary>Gap between the navball and the burn bar (to its left), in pixels.</summary>
+    public const float BurnBarGap = 12f;
+
     // ---- text ----
 
     public const int FontCaption = 11;

@@ -48,6 +48,9 @@ public sealed class OrbitLineNodes
             OrbitLineKind.Body => UiTheme.MapBodyOrbit,
             OrbitLineKind.Vessel => UiTheme.MapVesselOrbit,
             OrbitLineKind.Patch => UiTheme.MapPatch,
+            OrbitLineKind.GhostCurrent => UiTheme.MapGhost,
+            OrbitLineKind.GhostPatch => UiTheme.MapGhostPatch,
+            OrbitLineKind.GhostTransfer => UiTheme.MapGhostTransfer,
             _ => UiTheme.MapEscape,
         };
         if (line.Dimmed)
