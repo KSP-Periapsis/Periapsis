@@ -4,7 +4,7 @@
 
 ## Goal
 
-Each game keeps its own space-centre tier (1-3, `docs/17`), and the site is built at that tier, warm, at every tier.
+Each game keeps its own space-centre tier (1-3, `docs/17`), and the site is built at that tier; the most recently played game's tier is warm.
 
 ## What changed
 

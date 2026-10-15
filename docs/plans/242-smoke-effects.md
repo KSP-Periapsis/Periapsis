@@ -42,4 +42,4 @@ the pad, and crashes smoke.
 | Crash smoke | Seen (follow-up): a light plane dropped from 300 m onto the runway (impact 174 m/s, 36 of 40 parts lost) leaves a dark cloud over the wreck, about 800 puffs. Follow-up (plan 249): puffs gained a buoyancy term (crash 4-6 m/s², launch cloud 1.5), and the crash smoke now rises as a dark column of several tens of metres |
 | Tests | Data 815/815, Sim 2,389/2,389 (no sim change in this plan) |
 
-Not followed: time warp (puffs run on Unity time). Logged with the unverified items in `known-bugs.md`.
+Time warp: since plan 253 puffs age and drift at the warp rate (frozen while paused, capped at 1 s of smoke per frame). Logged with the unverified items in `known-bugs.md`.

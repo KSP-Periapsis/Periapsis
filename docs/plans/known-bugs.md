@@ -96,10 +96,6 @@ part origin), against a reference reading such as each surface's lift at one AoA
 - Parts with several thrust transforms (twin nozzles) still show one plume, at the first (`FindThrustTransform`).
 - The pressure that shapes every plume is the primary vessel's (`PrimaryAmbientPressureAtm`).
 
-### Smoke: time warp ignored — [verified, 2026-10-14, plan 242]
-
-- Smoke runs on Unity time, so at time warp it does not speed up.
-
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live

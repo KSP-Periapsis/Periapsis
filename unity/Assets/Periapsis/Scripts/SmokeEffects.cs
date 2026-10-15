@@ -65,7 +65,11 @@ namespace Periapsis.UnityIntegration
             KeepMetreScale(bodyRoot);
             UpdateLight();
 
-            var dt = Time.deltaTime;
+            // Plan 253: smoke lives in sim time, so it ages and drifts at the warp rate (at 4x a trail is a quarter as long
+            // in real seconds). Paused: nothing moves.
+            var warp = SettingsUI.IsPaused ? 0f : Mathf.Max(0f, _host.timeScale);
+            // Capped at 1 s of smoke per frame: a big warp step must not emit or age thousands of puffs at once.
+            var dt = Mathf.Min(Time.deltaTime * warp, 1f);
             if (dt <= 0f) return;
             var pressure = (float)session.PrimaryAmbientPressureAtm;
             EmitEngineSmoke(dt, pressure);
