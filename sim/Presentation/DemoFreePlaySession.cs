@@ -3044,6 +3044,10 @@ public sealed partial class DemoFreePlaySession
         // Plan 234: the flight record and its end event, once per step after everything has moved.
         if (deltaTime > 0)
             UpdateFlightRecord(deltaTime, warpRate);
+        // Plan 263: with a collision world attached, measure facility contact against the pose this step produced; the session applies it at
+        // the head of the next step (the order the Unity head's probe keeps: measure after Step, apply before the next).
+        if (deltaTime > 0)
+            RunFacilityProbe(deltaTime, warpRate);
     }
 
     private void StepCore(double deltaTime, double warpRate)

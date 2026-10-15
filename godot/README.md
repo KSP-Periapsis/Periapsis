@@ -50,8 +50,11 @@ Arguments after `--`:
 | `-shot <file.png>` / `-shot-after <seconds>` | Save one screenshot |
 | `-harness <scenario>` | Run a scripted scenario and quit (below) |
 | `-out <dir>` | Where harness output goes (default: Godot user data dir) |
+| `-settle <seconds>` | For `-harness contacts`: how long the craft idles before the readout and (on the runway) the roll starts (default 2) |
 
 Open the project in the editor with `"$GODOT_BIN" --path godot --editor`.
+
+A launched craft is held at its spawn point until the space centre's collision is built (up to 180 s; the Unity host waits 20 s), then the session runs the facility contact probe after every step (plan 263, below).
 
 Keys are fixed for now (`Scripts/FlightInput.cs`, the Unity defaults; the rules behind them are the shared `sim/Presentation/FlightInputRules`): Shift/Ctrl throttle,
 Z/X full/cut, Space stage, W/S pitch, A/D yaw, Q/E roll, T SAS, R RCS, IJKLHN translate, B brake,
@@ -71,9 +74,21 @@ and `harness-<scenario>.png`:
 
 | `terrain` | 3 s on the pad, then the terrain measurements (plan 261): `terrain-west.png` (pad, looking west), 180 steady frame times, `terrain-high.png` (20 km up and 20 km east), and a ray cast down through the drawn triangles at three sampler points (site centre, a hill off the flatten, sea floor) against `BodyElevationSampler`. The JSON `terrain` object has expected, measured, diff and tolerance per point; the exit code is 1 if one is outside its tolerance |
 
-| `site` | 3 s idle at `-site pad` or `-site runway` (plan 262), then waits for the space centre to finish building and measures it. JSON `site` object: `deck` (the point that must stand on the surface under the craft against the drawn surface, by ray cast: on the pad the sim's rest point, on the runway the lowest vertex; held to 0.1 m) and `runway` (the drawn `End09` marker against `ResolveRunwayBodyFixedPosition`, east/north held to 5 m; the `End09` to `End27` heading held to 090 deg +- 0.5). Writes `site-pad.png` (pad, assembly building behind) or `site-runway.png` (the plane on the strip). Exit code 1 if a held value is outside. As of plan 262 both deck checks are outside: the pad point is 0.12 m above the deck (the install's own marker), and the Aeris 4A's gear hangs 0.93 m below the runway until plan 263 adds contact |
+| `site` | 3 s idle at `-site pad` or `-site runway` (plan 262), then waits for the space centre to finish building and measures it. JSON `site` object: `deck` (the point that must stand on the surface under the craft against the drawn surface, by ray cast: on the pad the sim's rest point, on the runway the lowest vertex; held to 0.1 m) and `runway` (the drawn `End09` marker against `ResolveRunwayBodyFixedPosition`, east/north held to 5 m; the `End09` to `End27` heading held to 090 deg +- 0.5). Writes `site-pad.png` (pad, assembly building behind) or `site-runway.png` (the plane on the strip). Exit code 1 if a held value is outside. Both deck checks are still outside after plan 263: the pad point is 0.12 m above the deck (the install's own marker), and the Aeris 4A's gear mesh hangs 0.97 m below the runway because the head draws wheels without suspension posing (roadmap step 3) |
 
-`pad-idle`, `launch`, `asymmetric`, `terrain` and `site` need a window, because they take screenshots.
+| `contacts` | `-site pad` or `-site runway` (plan 263): waits for the facility collision, idles `-settle` seconds (default 2), then writes the contact and wheel-load readout (`SessionDiagnostics.DescribeContacts`, the same text the Unity harness's `DescribeContactParity` prints: contact radius, vessel radius, per-wheel load and the surface it stands on). On the runway the run then goes on for 20 s at full throttle with one stage request; the JSON `contacts` object has `settled`, `end` (the same readout, plus the offset from the End09-End27 centreline, the nose and velocity headings, the ground speed) and a one-second `trace` |
+
+`pad-idle`, `launch`, `asymmetric`, `terrain`, `site` and `contacts` need a window, because they take screenshots. Every report also carries `facilityProbeMeanMs` and `facilityProbeMaxMs`, the wall time of the session's probe per step.
+
+## Facility collision (plan 263)
+
+The head has no physics engine for the facilities. `SpaceCentreNodes` hands each extracted facility tree to
+`sim/Collision/FacilityCollisionWorldBuilder`, which builds the colliders the Unity head builds (the set and the ground tags come
+from `data/Scene/FacilityCollisionClassification`, one call for both heads) into a body-fixed triangle world with a BVH
+(`FacilityCollisionWorld`). When the whole roster is built `Boot` attaches it with `DemoFreePlaySession.AttachFacilityCollision`; from
+then on `Step` runs `FacilityContactProbe` (the Unity probe's algorithm: wheel rays with a lead ray, hull-point rays, swept collision
+spheres, the support cast) and reports to the session as the Unity probe does. Capsule colliders are tessellated; there are no sphere
+colliders in the install.
 
 ## Terrain
 

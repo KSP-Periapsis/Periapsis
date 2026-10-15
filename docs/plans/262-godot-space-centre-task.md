@@ -41,7 +41,7 @@ Branch `262-godot-space-centre` is checked out. Stay inside this repo except for
 - [x] Site frame derived from geodetic directions, with tests against independent values
 - [x] Unity-vs-site-frame numbers reported (or MCP unreachable stated)
 - [x] Facility order/tier/action rules only in `data/Scene`
-- [x] Godot shows facilities; deck gap < 0.1 m; runway threshold and heading agree with the sim (numbers)
+- [ ] Godot shows facilities (done); deck gap < 0.1 m (NOT met: pad 0.1208 m, Aeris 0.927 m, see Outcome); runway threshold and heading agree with the sim (numbers)
 - [x] Screenshots viewed and described
 - [x] `dotnet test` green; plugins synced; Unity offline compile OK; Godot build clean; Godot `launch` unchanged
 - [x] Docs updated

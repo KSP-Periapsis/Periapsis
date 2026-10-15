@@ -216,8 +216,12 @@ public sealed class RoofWheels115Tests
     // Nose (body +Z) along local up (+X): standing on its wheels.
     private static readonly Quat Upright = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2);
 
-    private static DemoFreePlaySession CreateRover(double heightAboveTerrain) =>
+    internal static DemoFreePlaySession CreateRover(double heightAboveTerrain) =>
         Create(RoverParts, RoverCraft, heightAboveTerrain, Upright);
+
+    /// <summary>A legless capsule standing upright (plan 263 reuses this fixture: it has hull points).</summary>
+    internal static DemoFreePlaySession CreateCapsule(double heightAboveTerrain) =>
+        Create(CapsuleParts, CapsuleCraft, heightAboveTerrain, Upright);
 
     private const string LowBodyCore = """
 

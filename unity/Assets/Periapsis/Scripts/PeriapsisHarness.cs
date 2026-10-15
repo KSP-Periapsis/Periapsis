@@ -1998,6 +1998,55 @@ namespace Periapsis.UnityIntegration
         public static string DriveRunwayReport() =>
             _runwayDrive != null ? _runwayDrive.Report() : "no runway drive this session";
 
+        // ── Plan 263: the engine-free facility probe next to PhysX ─────────────────────────────
+
+        private static FacilityShadowRecorder _shadow;
+
+        /// <summary>
+        /// Plan 263: builds the engine-free facility collision world in this session (a few seconds) and runs the sim contact probe beside
+        /// the PhysX probe on each of the next <paramref name="frames"/> live frames, without reporting. Returns at once; read the
+        /// per-field differences with <see cref="FacilityShadowRunReport"/>. Needs a launched craft and a built site.
+        /// </summary>
+        public static string FacilityShadowRun(int frames = 300)
+        {
+            if (_shadow != null)
+                Object.Destroy(_shadow.gameObject);
+            _shadow = new GameObject("HarnessFacilityShadow").AddComponent<FacilityShadowRecorder>();
+            return _shadow.Begin(frames);
+        }
+
+        /// <summary>Plan 263: takes the runway reading once, <paramref name="seconds"/> game seconds from now (read it in <see cref="FacilityShadowRunReport"/>).</summary>
+        public static string FacilityShadowCaptureRunway(float seconds)
+        {
+            if (_shadow == null)
+                return "no shadow run";
+            _shadow.CaptureRunwayIn(seconds);
+            return $"runway reading in {seconds:F1} s";
+        }
+
+        /// <summary>Plan 263: the craft's place on the runway (along, lateral offset from the centreline, headings), the numbers the Godot contacts scenario reports. Needs <see cref="FacilityShadowRun"/> first (it builds the site frame).</summary>
+        public static string FacilityShadowRunwayReading()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            return _shadow != null && host != null && host.Session != null ? _shadow.RunwayReading(host.Session) : "no shadow run or no session";
+        }
+
+        /// <summary>Plan 263: the per-field comparison of the sim probe against the PhysX probe so far (see <see cref="FacilityShadowRun"/>).</summary>
+        public static string FacilityShadowRunReport() =>
+            _shadow != null ? _shadow.Report() : "no shadow run this session";
+
+        /// <summary>
+        /// Plan 263: the contact and wheel-load readout both heads compare, from <c>SessionDiagnostics.DescribeContacts</c> (the same text the
+        /// Godot harness writes), so the numbers can be set side by side.
+        /// </summary>
+        public static string DescribeContactParity()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            return host != null && host.Session != null
+                ? Periapsis.Sim.Presentation.SessionDiagnostics.DescribeContacts(host.Session)
+                : "no session";
+        }
+
         /// <summary>Per-frame recorder for <see cref="DriveRunway"/>; samples after the host's step.</summary>
         private sealed class RunwayDriveRecorder : MonoBehaviour
         {

@@ -21,7 +21,7 @@ namespace Periapsis.GodotHead;
 /// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
 /// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
-/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) with <c>-out &lt;dir&gt;</c> (default the
+/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
 /// </remarks>
 public partial class Boot : Node3D
@@ -60,6 +60,14 @@ public partial class Boot : Node3D
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
     private bool _siteTried;
+    private bool _collisionAttached;
+    private double _siteWaitSeconds;
+
+    /// <summary>
+    /// Longest a launched craft is held at its spawn point while the space centre's collision builds (the Unity host waits 20 s; the Godot
+    /// build is slower, it extracts every facility on the main thread).
+    /// </summary>
+    private const double MaxSiteCollisionWaitSeconds = 180.0;
     private string _siteName = "pad";
 
     /// <summary>The facility tier built (the Unity head reads it from the active game, default 3).</summary>
@@ -95,9 +103,9 @@ public partial class Boot : Node3D
         var harnessScenario = harness?.ToLowerInvariant();
         if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
-            && harnessScenario != Harness.SiteScenario)
+            && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain or site, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site or contacts, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -203,7 +211,9 @@ public partial class Boot : Node3D
         AddChild(_hud);
         _input = new FlightInput(_session, Log);
         if (harnessScenario is not null)
-            _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log);
+            _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, site,
+                ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
+                    ? settleSeconds : Harness.ContactsSettleSeconds);
     }
 
     public override void _Process(double delta)
@@ -211,7 +221,7 @@ public partial class Boot : Node3D
         if (_session is null || _session.Frozen) return;
         if (_harness is not null)
         {
-            RunHarnessFrame();
+            RunHarnessFrame(delta);
             return;
         }
         if (_input is null) return;
@@ -223,7 +233,8 @@ public partial class Boot : Node3D
         var warp = _input.Warp;
         try
         {
-            _session.Step(delta * warp, warp);
+            if (!WaitingForSite(delta))
+                _session.Step(delta * warp, warp);
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -257,6 +268,24 @@ public partial class Boot : Node3D
                 + $"{(_frameCount > 0 ? _frameTimeSum / _frameCount : 0):F2} ms, max {_frameTimeMax:F2} ms");
             GetTree().Quit(0);
         }
+    }
+
+    /// <summary>
+    /// Plan 089 / 263: a craft launched at a site is held at its spawn point until the site's collision is built, as the Unity host does.
+    /// Stepped through the build it would fall onto the terrain under the runway and meet the slab's collider from inside. False once the
+    /// collision is attached, when there is no facility data (the flat plane stays), when the space centre could not be created, or after
+    /// <see cref="MaxSiteCollisionWaitSeconds"/>.
+    /// </summary>
+    private bool WaitingForSite(double realDeltaSeconds)
+    {
+        if (_facilitySource is null || _session is null || _session.FacilityCollisionReady || !_session.SpawnedOnPad)
+            return false;
+        if (_siteTried && _siteNodes is null)
+            return false;
+        if (_siteWaitSeconds >= MaxSiteCollisionWaitSeconds)
+            return false;
+        _siteWaitSeconds += realDeltaSeconds;
+        return true;
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
@@ -315,6 +344,9 @@ public partial class Boot : Node3D
                 var siteFrame = SpaceCentreSiteFrame.Create(
                     new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.X, marker.Y, marker.Z));
                 _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, FacilityTier, msg => GD.Print(msg));
+                if (_harness is not null && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End09", out var end09)
+                    && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End27", out var end27))
+                    _harness.ConfigureRunway(siteFrame, (end09.X, end09.Y, end09.Z), (end27.X, end27.Y, end27.Z));
             }
             catch (Exception ex)
             {
@@ -326,6 +358,14 @@ public partial class Boot : Node3D
         _siteNodes.Step();
         if (_siteNodes.PadBuilt)
             _ground?.Hide();
+        if (_siteNodes.Done && !_collisionAttached)
+        {
+            // Plan 263: the collision world is complete; from the next step the session runs the facility probe against it.
+            _collisionAttached = true;
+            _session.AttachFacilityCollision(_siteNodes.CollisionWorld);
+            GD.Print($"[Periapsis.Godot] facility collision attached: {_siteNodes.CollisionWorld.Shapes.Count} shapes, "
+                + $"{_siteNodes.CollisionWorld.TriangleCount} triangles, waited {_siteWaitSeconds:F1} s");
+        }
     }
 
     /// <summary>
@@ -376,7 +416,7 @@ public partial class Boot : Node3D
     }
 
     /// <summary>One step of the harness (fixed sim step, no player input), then the report and the stop condition.</summary>
-    private void RunHarnessFrame()
+    private void RunHarnessFrame(double delta)
     {
         if (_harnessReported)
         {
@@ -418,6 +458,14 @@ public partial class Boot : Node3D
             {
                 _harness!.Begin(_session!.CaptureFrame());
                 _harnessBegun = true;
+            }
+            if (WaitingForSite(delta))
+            {
+                // The craft is held until the collision is built: no step, and the scenario clock does not run.
+                var held = _session!.CaptureFrame();
+                PoseNodes(held);
+                UpdateHud(1.0);
+                return;
             }
             _harness!.DriveBeforeStep();
             _session!.Step(Harness.FixedStepSeconds, 1.0);

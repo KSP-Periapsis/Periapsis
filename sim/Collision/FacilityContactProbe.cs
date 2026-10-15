@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.Sim.Collision;
+
+/// <summary>What one probe measurement found, before it is reported to the session.</summary>
+public sealed class FacilityProbeResult
+{
+    /// <summary>Why the measurement stopped before finding anything, or null when it ran through. A skip reports nothing.</summary>
+    public string? SkipReason { get; init; }
+
+    /// <summary>The site surface under each contact element (null entry: measured, nothing there); null when there are no elements.</summary>
+    public IReadOnlyList<ContactSurfaceHit?>? SiteHits { get; init; }
+
+    /// <summary>The highest roof a wheel or leg stands on, or null.</summary>
+    public ContactSurfaceHit? RoofPlane { get; init; }
+
+    /// <summary>The surface under each hull point; null when there are no hull points.</summary>
+    public IReadOnlyList<ContactSurfaceHit?>? HullHits { get; init; }
+
+    /// <summary>The swept-sphere contacts against structures.</summary>
+    public IReadOnlyList<ObstacleContact> Contacts { get; init; } = Array.Empty<ObstacleContact>();
+
+    /// <summary>The body-fixed radius of the surface under the lowest sphere (a structure that is not ground or a roof), or null.</summary>
+    public double? SupportRadius { get; init; }
+
+    /// <summary>What the support cast found, as text (diagnostic).</summary>
+    public string Support { get; init; } = "";
+
+    /// <summary>The collider the sweep struck, or null when it swept clear (diagnostic).</summary>
+    public string? SweepHit { get; init; }
+
+    /// <summary>The facility names touched this measurement, in build order.</summary>
+    public IReadOnlyList<string> TouchedFacilities { get; init; } = Array.Empty<string>();
+
+    /// <summary>Wall time of the wheel and hull ray queries, milliseconds.</summary>
+    public double RaycastMilliseconds { get; init; }
+}
+
+/// <summary>
+/// The facility contact probe on the engine-free collision world (plan 263): the Unity head's per-frame swept check (plans 044, 069,
+/// 099, 115, 149, 213) moved here, with the same tunables, the same order and the same guards, with only the cast primitive
+/// replaced. One measurement does, in order: the wheel and leg surface rays (with a lead ray), the hull points' down rays, the
+/// swept collision spheres from the last clear pose, the support cast under the lowest sphere, and the touched-facility list.
+/// </summary>
+/// <remarks>
+/// <para>The world is body-fixed, so the display-frame conversions the Unity probe does (floating origin, view mode, collider
+/// anchor) do not exist here. The guards that exist only because a head poses its colliders (world scale, "site not posed for this
+/// clock yet") do not either: the world is never posed.</para>
+/// <para>Call <see cref="Measure"/> after the session's step, then <see cref="Report"/> (or <see cref="MeasureAndReport"/>). A shadow
+/// run can measure without reporting: the probe's own state (last clear pose) advances either way.</para>
+/// </remarks>
+public sealed class FacilityContactProbe
+{
+    /// <summary>Extra radius added to each sphere for skin-width tolerance (metres).</summary>
+    public double SkinWidthMetres { get; set; } = 0.05;
+
+    /// <summary>How far below the lowest sphere centre the support cast extends (metres).</summary>
+    public double SupportCastExtraMetres { get; set; } = 5.0;
+
+    /// <summary>Radius of the support-query cast sphere (metres). Small to avoid catching walls.</summary>
+    public double SupportCastRadiusMetres { get; set; } = 0.5;
+
+    /// <summary>Minimum dot(hitNormal, localUp) for a support or ray hit to count: rejects vertical faces.</summary>
+    public double SupportMinNormalDotUp { get; set; } = 0.5;
+
+    /// <summary>If the vessel moves more than this between clear frames, the last-clear pose is re-seeded (metres).</summary>
+    public double TeleportThresholdMetres { get; set; } = 50.0;
+
+    /// <summary>A hull point or the lowest sphere counts as touching a facility surface within this distance of it (metres).</summary>
+    public double TouchToleranceMetres { get; set; } = 0.25;
+
+    /// <summary>How far above each element's anchor its surface ray starts (metres), so an anchor already below a slab top still sees it.</summary>
+    public double ContactRayLiftMetres { get; set; } = 1.0;
+
+    /// <summary>Extra length past travel + radius for each element's surface ray (metres).</summary>
+    public double ContactRayMarginMetres { get; set; } = 0.5;
+
+    /// <summary>How far below each hull point its downward surface ray reaches past the lift (metres).</summary>
+    public double HullRayReachMetres { get; set; } = 3.0;
+
+    private readonly FacilityCollisionWorld _world;
+    private readonly HashSet<int> _roofShapes = new();
+    private readonly List<(int Roster, string Name)> _touched = new();
+    private Vec3? _lastClearBodyFixed;
+    private Quat? _lastClearAttitude;
+
+    public FacilityContactProbe(FacilityCollisionWorld world) => _world = world;
+
+    /// <summary>The world the probe measures against.</summary>
+    public FacilityCollisionWorld World => _world;
+
+    /// <summary>Why the last measurement stopped before reporting, or null when it ran through.</summary>
+    public string? LastSkipReason { get; private set; }
+
+    /// <summary>The last support cast, as text.</summary>
+    public string LastSupport { get; private set; } = "";
+
+    /// <summary>The collider the last sweep struck, or null.</summary>
+    public string? LastSweepHit { get; private set; }
+
+    /// <summary>Forgets the last clear pose (after a respawn or scene change).</summary>
+    public void Reset()
+    {
+        _lastClearBodyFixed = null;
+        _lastClearAttitude = null;
+        _roofShapes.Clear();
+    }
+
+    /// <summary>Measures and reports to the session, in the order the Unity probe reports.</summary>
+    /// <param name="frameDeltaSeconds">The frame time, which sets the lead ray's look-ahead (at least 0.02 s is used).</param>
+    public FacilityProbeResult MeasureAndReport(DemoFreePlaySession session, double frameDeltaSeconds)
+    {
+        var result = Measure(session, frameDeltaSeconds);
+        Report(session, result);
+        return result;
+    }
+
+    /// <summary>Hands a measurement to the session: the same calls, in the same order, as the Unity probe. A skipped measurement reports nothing.</summary>
+    public static void Report(DemoFreePlaySession session, FacilityProbeResult result)
+    {
+        if (result.SkipReason is not null)
+            return;
+        if (result.SiteHits is not null)
+        {
+            session.ReportContactSurfaceHits(result.SiteHits);
+            session.ReportRoofPlane(result.RoofPlane);
+        }
+        else
+            session.ReportRoofPlane(null);
+        if (result.HullHits is not null)
+            session.ReportHullSurfaceHits(result.HullHits);
+        session.ReportFacilityContacts(result.Contacts, collisionReady: true);
+        session.ReportSupportingSurface(result.SupportRadius);
+        session.ReportFacilityTouch(result.TouchedFacilities);
+    }
+
+    /// <summary>Measures the primary vessel against the world. Does not report; it only advances the probe's own last-clear pose.</summary>
+    public FacilityProbeResult Measure(DemoFreePlaySession session, double frameDeltaSeconds)
+    {
+        var spheres = session.GetFacilityCollisionSpheres(); // plan 068: wheels and legs use the contact probe
+        if (spheres is null || spheres.Count == 0)
+            return Skip("no spheres");
+        if (!session.TryPrimaryPhys(out var phys, out var body))
+            return Skip("no primary physics");
+
+        var theta = body.RotationAngleAt(session.UniversalTime);
+        // Plan 099: sphere offsets are rotated in the body-fixed frame, so the inertial attitude does not swing them about the spin axis.
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+        var current = BodyFixedFrame.FromInertial(phys.Position, theta);
+
+        // Seed the last-clear pose on the first frame, and re-seed after a teleport.
+        if (_lastClearBodyFixed is null)
+        {
+            _lastClearBodyFixed = current;
+            _lastClearAttitude = attitude;
+        }
+        if ((current - _lastClearBodyFixed.Value).Magnitude > TeleportThresholdMetres)
+        {
+            _lastClearBodyFixed = current;
+            _lastClearAttitude = attitude;
+        }
+        var lastClearPos = _lastClearBodyFixed.Value;
+        var lastClearAtt = _lastClearAttitude!.Value;
+
+        _touched.Clear();
+
+        // Plan 115: the wheel rays go first, so the roofs they stand on are known before the sweep and the support cast treat them as ground.
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var (siteHits, roofPlane) = QueryContactSurfaces(session, phys, body, frameDeltaSeconds);
+        // Plan 149: then the hull points' own rays, which add the roofs they stand on to the same set.
+        var hullHits = QueryHullSurfaces(session, phys, body);
+        var rayMs = stopwatch.Elapsed.TotalMilliseconds;
+
+        string? sweepHit = null;
+        var contacts = new List<ObstacleContact>();
+        var allClear = true;
+        foreach (var sphere in spheres)
+        {
+            // CentreBodyMetres is ASSEMBLY frame despite its name: convert before the attitude, as every sim reader does (plan 089).
+            var assembly = CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres);
+            var currentCentre = current + attitude.Rotate(assembly);
+            var clearCentre = lastClearPos + lastClearAtt.Rotate(assembly);
+            var radius = sphere.RadiusMetres + SkinWidthMetres;
+
+            var delta = currentCentre - clearCentre;
+            var sweepDistance = delta.Magnitude;
+            if (sweepDistance < 1e-6)
+                continue;
+            var sweepDir = delta / sweepDistance;
+
+            if (!_world.TrySphereCast(clearCentre, radius, sweepDir, sweepDistance, out var hit))
+                continue;
+            var shape = _world.Shapes[hit.ShapeIndex];
+            if (shape.IsGround || _roofShapes.Contains(hit.ShapeIndex))
+                continue;
+
+            allClear = false;
+            NoteTouch(shape);
+            sweepHit = $"{shape.Name} (part {sphere.PartInstanceId})";
+
+            var centreAtImpact = clearCentre + sweepDir * hit.Distance;
+            // Depth the current pose sits past the impact pose, along the outward normal: positive when the craft has moved into the surface.
+            var pushBack = Vec3.Dot(centreAtImpact - currentCentre, hit.Normal);
+            if (pushBack < 0)
+                pushBack = 0;
+            contacts.Add(new ObstacleContact(
+                PointBodyFixed: hit.Point,
+                NormalBodyFixed: hit.Normal.Normalized,
+                OverlapDepth: pushBack,
+                PartInstanceId: sphere.PartInstanceId));
+        }
+
+        if (allClear)
+        {
+            _lastClearBodyFixed = current;
+            _lastClearAttitude = attitude;
+        }
+
+        LastSweepHit = sweepHit;
+        LastSkipReason = null;
+        var support = QuerySupportSurface(session, spheres, attitude, out var supportText);
+        LastSupport = supportText;
+
+        return new FacilityProbeResult
+        {
+            SiteHits = siteHits,
+            RoofPlane = roofPlane,
+            HullHits = hullHits,
+            Contacts = contacts,
+            SupportRadius = support,
+            Support = supportText,
+            SweepHit = sweepHit,
+            TouchedFacilities = _touched.OrderBy(t => t.Roster).Select(t => t.Name).ToList(),
+            RaycastMilliseconds = rayMs,
+        };
+    }
+
+    private FacilityProbeResult Skip(string reason)
+    {
+        LastSkipReason = reason;
+        return new FacilityProbeResult { SkipReason = reason };
+    }
+
+    private void NoteTouch(CollisionShape shape)
+    {
+        if (shape.FacilityName is not null)
+            _touched.Add((shape.FacilityRosterIndex, shape.FacilityName));
+    }
+
+    /// <summary>
+    /// Plan 069: for each wheel or leg, cast along its suspension axis from its anchor and from a point one frame of ground travel ahead
+    /// (the lead ray, so a step up is seen before the wheel reaches its face), against upward-facing surfaces only, and keep the nearer hit.
+    /// A hit on a shape that is not ground is a roof (plan 115); the highest one is the roof plane.
+    /// </summary>
+    private (IReadOnlyList<ContactSurfaceHit?>? Hits, ContactSurfaceHit? Roof) QueryContactSurfaces(
+        DemoFreePlaySession session, PhysicsState phys, Bodies.BodyRecord body, double frameDeltaSeconds)
+    {
+        _roofShapes.Clear();
+        var elements = session.ContactReadouts;
+        if (elements.Count == 0)
+            return (null, null);
+
+        var theta = body.RotationAngleAt(session.UniversalTime);
+        var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+        var up = com.Normalized;
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+        var groundVelocity = BodyFixedFrame.FromInertial(
+            phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta);
+        var lead = (groundVelocity - up * Vec3.Dot(groundVelocity, up)) * System.Math.Max(frameDeltaSeconds, 0.02);
+
+        var hits = new ContactSurfaceHit?[elements.Count];
+        ContactSurfaceHit? roofPlane = null;
+        var roofRadius = double.MinValue;
+        for (var i = 0; i < elements.Count; i++)
+        {
+            var e = elements[i];
+            var anchor = com + attitude.Rotate(e.AnchorVesselFrame);
+            var axis = attitude.Rotate(e.AxisVesselFrame).Normalized;
+            var length = ContactRayLiftMetres + (e.TravelMetres + e.RadiusMetres) + ContactRayMarginMetres;
+
+            CollisionHit? best = null;
+            foreach (var origin in new[] { anchor, anchor + lead })
+            {
+                var from = origin - axis * ContactRayLiftMetres;
+                if (_world.TryRaycast(from, axis, length, out var hit, SupportMinNormalDotUp)
+                    && (best is null || hit.Distance < best.Value.Distance))
+                    best = hit;
+            }
+
+            if (best is not { } b)
+                continue;
+            var shape = _world.Shapes[b.ShapeIndex];
+            hits[i] = new ContactSurfaceHit(b.Point, b.Normal.Normalized, shape.Name);
+            if (e.InContact)
+                NoteTouch(shape);
+            // Plan 115: a hit on a shape that is not ground is a roof. The highest one is the plane the session treats as ground for the
+            // hull points and the rigid-rest gate.
+            if (!shape.IsGround)
+            {
+                _roofShapes.Add(b.ShapeIndex);
+                if (b.Point.Magnitude > roofRadius)
+                {
+                    roofRadius = b.Point.Magnitude;
+                    roofPlane = hits[i];
+                }
+            }
+        }
+        return (hits, roofPlane);
+    }
+
+    /// <summary>
+    /// Plan 149: for each hull point, cast straight down (body-fixed radial) from <see cref="ContactRayLiftMetres"/> above it and keep the
+    /// nearest upward-facing hit, so a craft's belly resting on a building top is seen by the hull contact path. A hit on a shape that is not
+    /// ground is a roof and joins the roof set. Null when there are no hull points or the vessel is at the body centre.
+    /// </summary>
+    private IReadOnlyList<ContactSurfaceHit?>? QueryHullSurfaces(DemoFreePlaySession session, PhysicsState phys, Bodies.BodyRecord body)
+    {
+        var points = session.HullPointsVesselFrame;
+        if (points.Count == 0)
+            return null;
+        var theta = body.RotationAngleAt(session.UniversalTime);
+        var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+        if (com.Magnitude < 1e-9)
+            return null;
+        var up = com.Normalized;
+        var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+        var length = ContactRayLiftMetres + HullRayReachMetres;
+
+        var hits = new ContactSurfaceHit?[points.Count];
+        for (var i = 0; i < points.Count; i++)
+        {
+            var point = com + attitude.Rotate(points[i]);
+            var from = point + up * ContactRayLiftMetres;
+            if (!_world.TryRaycast(from, -up, length, out var hit, SupportMinNormalDotUp))
+                continue;
+            var shape = _world.Shapes[hit.ShapeIndex];
+            if (hit.Distance <= ContactRayLiftMetres + TouchToleranceMetres)
+                NoteTouch(shape);
+            var roof = !shape.IsGround;
+            if (roof)
+                _roofShapes.Add(hit.ShapeIndex);
+            hits[i] = new ContactSurfaceHit(hit.Point, hit.Normal.Normalized, shape.Name, roof);
+        }
+        return hits;
+    }
+
+    /// <summary>
+    /// Plan 044: a sphere cast straight down from the lowest collision sphere's centre. The structure it finds (not ground, not a roof a wheel
+    /// stands on, facing up) is the supporting surface; its body-fixed radius is reported. Null: nothing, or a filtered hit.
+    /// </summary>
+    private double? QuerySupportSurface(
+        DemoFreePlaySession session, IReadOnlyList<CollisionSphere> spheres, Quat attitude, out string text)
+    {
+        if (!session.TryPrimaryPhys(out var phys, out var body))
+        {
+            text = "null (path 1)";
+            return null;
+        }
+        var theta = body.RotationAngleAt(session.UniversalTime);
+        var pos = BodyFixedFrame.FromInertial(phys.Position, theta);
+        if (pos.Magnitude < 1e-9)
+        {
+            text = "null (path 2)";
+            return null;
+        }
+        var localUp = pos.Normalized;
+
+        var lowestProjection = double.MaxValue;
+        var lowestCentre = Vec3.Zero;
+        var lowestRadius = 0.0;
+        foreach (var sphere in spheres)
+        {
+            var centre = pos + attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
+            var projection = Vec3.Dot(centre, localUp);
+            if (projection < lowestProjection)
+            {
+                lowestProjection = projection;
+                lowestCentre = centre;
+                lowestRadius = sphere.RadiusMetres + SkinWidthMetres;
+            }
+        }
+
+        var castDistance = lowestRadius + SupportCastExtraMetres;
+        if (!_world.TrySphereCast(lowestCentre, SupportCastRadiusMetres, -localUp, castDistance, out var hit))
+        {
+            text = "none";
+            return null;
+        }
+
+        var shape = _world.Shapes[hit.ShapeIndex];
+        // Plan 213: the hit is touching when the cast sphere's surface is within the tolerance of the lowest sphere's.
+        if (hit.Distance + SupportCastRadiusMetres <= lowestRadius + TouchToleranceMetres)
+            NoteTouch(shape);
+        if (shape.IsGround || _roofShapes.Contains(hit.ShapeIndex))
+        {
+            text = "null (path 3)";
+            return null;
+        }
+        if (Vec3.Dot(hit.Normal, localUp) < SupportMinNormalDotUp)
+        {
+            text = "null (path 4)";
+            return null;
+        }
+        var radius = hit.Point.Magnitude;
+        text = $"{shape.Name} r={radius:F3}";
+        return radius;
+    }
+}

@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Text;
 using Periapsis.Data.Config;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Presentation;
@@ -38,6 +39,47 @@ public static class SessionDiagnostics
                           $"density={tank.Definition.DensityKgPerUnit:F4} mass={tank.ContentsMassKg:F2}kg");
         }
         return lines;
+    }
+
+    /// <summary>
+    /// The contact and wheel-load readout both heads compare (plan 263): the contact radius and vessel radius, the loaded count, then one
+    /// line per suspension element (kind, contact, compression against travel, load, slip, the surface it stands on) and the total load
+    /// against the weight. Reads only session data, so the Unity harness and the Godot harness print the same numbers.
+    /// </summary>
+    public static string DescribeContacts(DemoFreePlaySession session)
+    {
+        Guard.ThrowIfNull(session);
+        if (!session.TryPrimaryPhys(out var phys, out var body))
+            return "no session / no primary physics";
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var contacts = session.ContactReadouts;
+        var summary = session.LastContactSummary;
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Format(inv, "facility ready {0}; resting surface {1:F3} m; loaded {2}/{3}; hull points {4}, in contact {5}",
+            session.FacilityCollisionReady, session.RestingFacilitySurfaceRadiusMetres, summary.LoadedContactCount, contacts.Count,
+            session.HullPointCount, session.HullPointsInContact));
+        if (session.TryGetPrimaryContactRadius(out var contact))
+            sb.AppendLine(string.Format(inv, "contact radius {0:F3} m", contact));
+        var theta = body.RotationAngleAt(session.UniversalTime);
+        var radius = BodyFixedFrame.FromInertial(phys.Position, theta).Magnitude;
+        sb.AppendLine(string.Format(inv, "vessel radius {0:F3} m", radius));
+
+        var totalLoad = 0.0;
+        foreach (var c in contacts)
+        {
+            totalLoad += c.LoadNewtons;
+            var pct = c.TravelMetres > 0 ? c.CompressionMetres / c.TravelMetres * 100 : 0;
+            sb.AppendLine(string.Format(inv,
+                "  {0,-28} {1,-9} contact={2} comp {3:F1}/{4:F0} mm ({5:F1}%) load {6:F0} N slip {7:F3} m/s{8} on {9}",
+                c.PartId, c.Kind, c.InContact ? "yes" : "no", c.CompressionMetres * 1000, c.TravelMetres * 1000, pct, c.LoadNewtons,
+                c.SlipSpeedMetresPerSecond, c.BottomedOut ? " BOTTOMED" : "", c.SurfaceSource));
+        }
+        if (phys.Position.SqrMagnitude > 0)
+        {
+            var weight = phys.Mass * body.Mu / phys.Position.SqrMagnitude;
+            sb.AppendLine(string.Format(inv, "total load {0:F0} N vs weight {1:F0} N (mass {2:F0} kg)", totalLoad, weight, phys.Mass));
+        }
+        return sb.ToString();
     }
 
     /// <summary>

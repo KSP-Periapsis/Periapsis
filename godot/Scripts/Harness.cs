@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Godot;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
@@ -22,7 +24,9 @@ namespace Periapsis.GodotHead;
 /// at t = 1 s, 30 s) and <c>asymmetric</c> (plan 260: 2 s idle on the pad with a craft that has an off-centre radial part, plus
 /// the left/right check of that part, see <see cref="AsymmetricCheck"/>) and <c>terrain</c> (plan 261: 3 s idle on the pad, then the
 /// terrain measurements of <see cref="TerrainCheck"/>) and <c>site</c> (plan 262: 3 s idle at <c>-site pad</c> or <c>-site runway</c>, then the
-/// facility measurements of <see cref="SiteCheck"/>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
+/// facility measurements of <see cref="SiteCheck"/>) and <c>contacts</c> (plan 263: 2 s idle at <c>-site pad</c> or <c>-site runway</c> with the
+/// contact and wheel-load readout of that moment; on the runway the run goes on, full throttle, for 20 s more and the report adds how far the
+/// craft is from the runway centreline and its heading). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
 /// <para>The gravity check compares two directions toward the primary body centre: the snapshot's camera-local vector (mapped
 /// through <see cref="GodotFrames.Direction(Float3)"/>) and the vector between the rendered Godot nodes. The second one is
 /// what the viewer sees, so an error in the render seam shows up in it.</para>
@@ -34,6 +38,10 @@ public sealed class Harness
     public const string AsymmetricScenario = "asymmetric";
     public const string TerrainScenario = "terrain";
     public const string SiteScenario = "site";
+    public const string ContactsScenario = "contacts";
+    public const double ContactsSettleSeconds = 2.0;
+    private readonly double _settleSeconds;
+    public const double ContactsRollSeconds = 20.0;
     public const double FixedStepSeconds = 1.0 / 60.0;
 
     private const double LaunchThrottle = 1.0;
@@ -46,6 +54,13 @@ public sealed class Harness
     private readonly string _outDir;
     private readonly Action<string> _log;
     private readonly List<double> _frameMs = new();
+    private readonly List<double> _probeMs = new();
+    private readonly string _site;
+    private SpaceCentreSiteFrame? _runwayFrame;
+    private (double X, double Y, double Z) _end09, _end27;
+    private Dictionary<string, object?>? _settle;
+    private bool _settleTaken;
+    private readonly List<Dictionary<string, object?>> _trace = new();
 
     private double _simSeconds;
     private bool _stageRequested;
@@ -56,10 +71,13 @@ public sealed class Harness
     private int _stageStart;
     private int _partCountStart;
 
-    public Harness(string scenario, DemoFreePlaySession session, string craftLabel, string outDir, Action<string> log)
+    public Harness(string scenario, DemoFreePlaySession session, string craftLabel, string outDir, Action<string> log, string site = "pad", double settleSeconds = ContactsSettleSeconds)
     {
         _scenario = scenario;
-        _endSeconds = scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
+        _site = site;
+        _settleSeconds = settleSeconds;
+        _endSeconds = scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
+            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
         _outDir = outDir;
@@ -96,6 +114,14 @@ public sealed class Harness
     /// </summary>
     public void DriveBeforeStep()
     {
+        if (_scenario == ContactsScenario && _site == "runway" && _simSeconds >= _settleSeconds - 1e-9)
+        {
+            // Full throttle down the strip after the settle, one stage request to light the engines; no steering.
+            var lightEngines = !_stageRequested;
+            _stageRequested = true;
+            _session.SetControls(new FlightControls(1.0, _session.CurrentControls.Attitude, StageRequested: lightEngines));
+            return;
+        }
         if (_scenario != LaunchScenario) return;
         var stage = !_stageRequested && _simSeconds >= LaunchStageAtSeconds;
         if (stage) _stageRequested = true;
@@ -104,7 +130,83 @@ public sealed class Harness
     }
 
     /// <summary>Advances the scenario clock by the fixed step that was just taken.</summary>
-    public void Advance() => _simSeconds += FixedStepSeconds;
+    public void Advance()
+    {
+        _simSeconds += FixedStepSeconds;
+        if (_session.LastFacilityProbeResult is not null)
+            _probeMs.Add(_session.LastFacilityProbeMilliseconds);
+        if (_scenario == ContactsScenario && !_settleTaken && _simSeconds >= _settleSeconds - 1e-9)
+        {
+            _settleTaken = true;
+            _settle = ContactsReading();
+        }
+        // One line per simulated second of the contacts scenario: where the craft is, and what its wheels stand on.
+        if (_scenario == ContactsScenario && System.Math.Abs(_simSeconds - System.Math.Round(_simSeconds)) < FixedStepSeconds * 0.5
+            && ContactsReading() is { } line)
+        {
+            line.Remove("describe");
+            line.Remove("wheelLoadsNewtons");
+            line["wheelSources"] = string.Join(",", _session.ContactReadouts.Select(e => e.SurfaceSource));
+            _trace.Add(line);
+        }
+    }
+
+    /// <summary>Gives the contacts scenario the runway's centreline: the site frame and the End09 and End27 marker offsets (site-local).</summary>
+    public void ConfigureRunway(SpaceCentreSiteFrame frame, (double X, double Y, double Z) end09, (double X, double Y, double Z) end27)
+    {
+        _runwayFrame = frame;
+        _end09 = end09;
+        _end27 = end27;
+    }
+
+    /// <summary>The contact and wheel-load readout now: the shared describe text and the numbers it carries.</summary>
+    private Dictionary<string, object?> ContactsReading()
+    {
+        var reading = new Dictionary<string, object?>
+        {
+            ["seconds"] = Round(_simSeconds),
+            ["facilityCollisionReady"] = _session.FacilityCollisionReady,
+            ["describe"] = SessionDiagnostics.DescribeContacts(_session),
+        };
+        if (_session.TryGetPrimaryContactRadius(out var contactRadius))
+            reading["contactRadiusMetres"] = Round(contactRadius, 4);
+        reading["restingSurfaceRadiusMetres"] = Round(_session.RestingFacilitySurfaceRadiusMetres, 4);
+        var elements = _session.ContactReadouts;
+        reading["loadedCount"] = _session.LastContactSummary.LoadedContactCount;
+        reading["elementCount"] = elements.Count;
+        reading["wheelLoadsNewtons"] = elements.Select(e => new { part = e.PartId, kind = e.Kind.ToString(), inContact = e.InContact, loadNewtons = Round(e.LoadNewtons, 1), source = e.SurfaceSource }).ToList();
+        reading["totalLoadNewtons"] = Round(elements.Sum(e => e.LoadNewtons), 1);
+        if (_session.TryPrimaryPhys(out var phys, out var body))
+        {
+            var theta = body.RotationAngleAt(_session.UniversalTime);
+            var com = BodyFixedFrame.FromInertial(phys.Position, theta);
+            reading["vesselRadiusMetres"] = Round(com.Magnitude, 4);
+            reading["weightNewtons"] = Round(phys.Mass * body.Mu / phys.Position.SqrMagnitude, 1);
+            reading["landed"] = _session.IsLanded;
+            reading["crashed"] = _session.IsCrashed;
+            if (_runwayFrame is { } frame)
+            {
+                var a = frame.LocalToBodyFixed(_end09);
+                var b = frame.LocalToBodyFixed(_end27);
+                var pa = new Vec3(a.X, a.Y, a.Z);
+                var pb = new Vec3(b.X, b.Y, b.Z);
+                var up = com.Normalized;
+                var along = pb - pa;
+                along = (along - up * Vec3.Dot(along, up)).Normalized;
+                var left = Vec3.Cross(up, along);
+                reading["lateralOffsetFromCentrelineMetres"] = Round(Vec3.Dot(com - pa, left), 3);
+                reading["distanceAlongRunwayFromEnd09Metres"] = Round(Vec3.Dot(com - pa, along), 2);
+                var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * _session.EffectiveAttitude).Normalized;
+                var nose = attitude.Rotate(Vec3.UnitZ);
+                reading["noseHeadingDegrees"] = Round(frame.HeadingDegrees(new Periapsis.Data.Geometry.Vec3d(nose.X, nose.Y, nose.Z)), 3);
+                var v = BodyFixedFrame.FromInertial(phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta);
+                reading["groundSpeedMetresPerSecond"] = Round(v.Magnitude, 3);
+                if (v.Magnitude > 0.5)
+                    reading["velocityHeadingDegrees"] = Round(frame.HeadingDegrees(new Periapsis.Data.Geometry.Vec3d(v.X, v.Y, v.Z)), 3);
+            }
+        }
+        return reading;
+    }
 
     /// <summary>Wall-clock time of one harness frame, in milliseconds.</summary>
     public void RecordFrame(double milliseconds) => _frameMs.Add(milliseconds);
@@ -161,6 +263,10 @@ public sealed class Harness
             ? AsymmetricCheck.Measure(frame, camera, vessel)
             : null;
 
+        var contacts = _scenario == ContactsScenario
+            ? new Dictionary<string, object?> { ["settled"] = _settle, ["end"] = ContactsReading(), ["trace"] = _trace }
+            : null;
+
         var report = new
         {
             scenario = _scenario,
@@ -184,9 +290,12 @@ public sealed class Harness
             gravityAngleDeg = gravityAngle is { } ga ? Round(ga) : (double?)null,
             gravitySnapshotDown = snapshotDown is { } sd ? new[] { Round(sd.X), Round(sd.Y), Round(sd.Z) } : null,
             gravityNodeDown = nodeDown is { } nd ? new[] { Round(nd.X), Round(nd.Y), Round(nd.Z) } : null,
+            facilityProbeMeanMs = _probeMs.Count > 0 ? Round(_probeMs.Average(), 4) : (double?)null,
+            facilityProbeMaxMs = _probeMs.Count > 0 ? Round(_probeMs.Max(), 4) : (double?)null,
             asymmetric,
             terrain,
             site,
+            contacts,
         };
 
         Directory.CreateDirectory(_outDir);

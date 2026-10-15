@@ -5,6 +5,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Data.Model;
+using Periapsis.Data.Scene;
 
 namespace Periapsis.UnityIntegration
 {
@@ -75,58 +76,13 @@ namespace Periapsis.UnityIntegration
             return identity != null && !string.IsNullOrEmpty(identity.FacilityName) ? identity : null;
         }
 
-        /// <summary>
-        /// Whether an authored collision node is a ground plane. Deliberately narrow: only nodes that
-        /// <em>are</em> ground, not everything sitting on it. <c>ramp</c>, <c>shoulder</c>, <c>pad</c>
-        /// and <c>launch</c> are NOT ground — they were in the probe's old filter and excluding them
-        /// is what made pad structures non-collidable.
-        ///
-        /// <para>Plan 069 adds two families, chosen from a census of every site collision node (plan
-        /// 069 Outcome): the runway's slabs (<c>End09_Mesh</c>, <c>End27_Mesh</c>,
-        /// <c>Section1_Mesh</c>..<c>Section4_Mesh</c>) and the flat ground fillers between facilities
-        /// (<c>*filler*</c>, every one 100 % up-facing). Both are drivable ground; their edges were
-        /// being hit as walls. The runway's lights and every building stay obstacles.</para>
-        /// </summary>
-        private static bool IsGroundSurfaceNode(string nodeName)
-        {
-            if (string.IsNullOrEmpty(nodeName))
-                return false;
-            var n = nodeName.ToLowerInvariant();
-            return n.Contains("ground") || n.Contains("grounds") || n.Contains("crawlerway")
-                || n.Contains("filler") || IsRunwaySlabNode(n);
-        }
+        // Plan 263: which nodes give collision and which are ground (name family, paved-slab box shape) is decided by
+        // FacilityCollisionClassification in data/Scene, so this builder and the engine-free collision world agree on the set.
 
-        /// <summary>
-        /// Plan 069: a box primitive that is a paved slab, by shape: its thinnest side is within a
-        /// degree of the facility's up, at most <see cref="GroundSlabMaxThicknessMetres"/> thick, and
-        /// its footprint is at least <see cref="GroundSlabMinFootprintSquareMetres"/>. The census found
-        /// exactly one of 147 site boxes that qualifies, the runway's 0.5 m x 33,542 m^2 slab; the next
-        /// largest footprint is under 200 m^2. Its edge was struck at 26.7 m/s 1235 m down the strip.
-        /// </summary>
-        /// <param name="up">The facility's up, in the same (world) frame as <paramref name="rotation"/>:
-        /// the site is tilted to the body's surface, so world <c>Vector3.up</c> is not it.</param>
-        private static bool IsGroundSlabBox(Quaternion rotation, Vector3 scaledSize, Vector3 up)
-        {
-            var axes = new[] { rotation * Vector3.right, rotation * Vector3.up, rotation * Vector3.forward };
-            var k = 0;
-            for (var i = 1; i < 3; i++)
-                if (Mathf.Abs(Vector3.Dot(axes[i], up)) > Mathf.Abs(Vector3.Dot(axes[k], up)))
-                    k = i;
-            if (Mathf.Abs(Vector3.Dot(axes[k], up)) < 0.9998f || scaledSize[k] > GroundSlabMaxThicknessMetres)
-                return false;
-            var footprint = 1f;
-            for (var i = 0; i < 3; i++)
-                if (i != k)
-                    footprint *= scaledSize[i];
-            return footprint >= GroundSlabMinFootprintSquareMetres;
-        }
-
-        private const float GroundSlabMaxThicknessMetres = 1f;
-        private const float GroundSlabMinFootprintSquareMetres = 1000f;
-
-        /// <summary>A runway slab node: <c>end09_mesh</c>, <c>end27_mesh</c>, <c>section&lt;N&gt;_mesh</c> (lower case).</summary>
-        private static bool IsRunwaySlabNode(string lower) =>
-            System.Text.RegularExpressions.Regex.IsMatch(lower, @"^(end\d\d|section\d+)_mesh$");
+        private static bool IsGroundSlabBox(Quaternion rotation, Vector3 scaledSize, Vector3 up) =>
+            FacilityCollisionClassification.IsGroundSlabBox(
+                new SceneQuaternion(rotation.x, rotation.y, rotation.z, rotation.w),
+                (scaledSize.x, scaledSize.y, scaledSize.z), (up.x, up.y, up.z));
 
         /// <summary>
         /// Build collision geometry for a facility's ObjectNode tree, as children of
@@ -178,27 +134,10 @@ namespace Periapsis.UnityIntegration
                 worldXform = parentWorldXform * localXform;
             }
 
-            // Create colliders from authored collision geometry:
-            // 1. Tag 25 meshes (IsCollision flag) — collision-only meshes from .mu files
-            // 2. Nodes with HasMeshCollider — base game authored a MeshCollider on this node
-            //    (may also have a MeshRenderer, e.g. VAB main building)
-            // Do NOT create colliders from visual meshes without authored collision — that
-            // produces incorrect collision for things like fx_flare, occlusion proxies, etc.
-            var collisionMeshes = new List<MeshData>();
-            for (int i = 0; i < node.Meshes.Count; i++)
-            {
-                if (node.Meshes[i].IsCollision)
-                    collisionMeshes.Add(node.Meshes[i]);
-            }
-
-            // If no tag 25 meshes but the node has an authored MeshCollider, use the visual
-            // meshes for the collision collider. This covers buildings like the VAB main body
-            // where the base game put a MeshCollider on the rendered mesh.
-            if (collisionMeshes.Count == 0 && node.HasMeshCollider && node.Meshes.Count > 0)
-            {
-                for (int i = 0; i < node.Meshes.Count; i++)
-                    collisionMeshes.Add(node.Meshes[i]);
-            }
+            // Plan 263: the collider set a node gives (authored collision meshes, the mesh-collider node's visual meshes, the
+            // primitives) and the name-based ground test come from FacilityCollisionClassification.
+            var collision = FacilityCollisionClassification.Classify(node);
+            var collisionMeshes = collision.Meshes;
 
             if (collisionMeshes.Count > 0)
             {
@@ -211,7 +150,7 @@ namespace Periapsis.UnityIntegration
                 childGo.transform.rotation = worldXform.rotation;
                 childGo.transform.localScale = ExtractScale(worldXform);
                 childGo.layer = CollisionLayer >= 0 ? CollisionLayer : 0;
-                if (IsGroundSurfaceNode(node.Name))
+                if (collision.GroundByName)
                     childGo.AddComponent<FacilityGroundSurface>();
 
                 var unityMesh = ConvertToUnityMesh(collisionMeshes, $"col_{node.Name}");
@@ -226,7 +165,7 @@ namespace Periapsis.UnityIntegration
 
             // Primitive colliders from the base game (BoxCollider, SphereCollider, CapsuleCollider).
             // Coordinates are in the owning GameObject's local space (§7.21.3) — copy unchanged.
-            if (node.BoxCollider is { } box)
+            if (collision.Box is { } box)
             {
                 var childGo = new GameObject($"col_box_{node.Name}");
                 childGo.transform.SetParent(collisionParent, false);
@@ -237,7 +176,7 @@ namespace Periapsis.UnityIntegration
                 childGo.transform.localScale = scale;
                 childGo.layer = CollisionLayer >= 0 ? CollisionLayer : 0;
                 var boxSize = new Vector3(Mathf.Abs(box.SizeX), Mathf.Abs(box.SizeY), Mathf.Abs(box.SizeZ));
-                if (IsGroundSurfaceNode(node.Name) || IsGroundSlabBox(childGo.transform.rotation, Vector3.Scale(boxSize, scale), collisionParent.up))
+                if (collision.GroundByName || IsGroundSlabBox(childGo.transform.rotation, Vector3.Scale(boxSize, scale), collisionParent.up))
                     childGo.AddComponent<FacilityGroundSurface>();
                 var bc = childGo.AddComponent<BoxCollider>();
                 // §7.21.2: accept negative size, use absolute value.
@@ -248,7 +187,7 @@ namespace Periapsis.UnityIntegration
                 authored++;
             }
 
-            if (node.SphereCollider is { } sphere)
+            if (collision.Sphere is { } sphere)
             {
                 var childGo = new GameObject($"col_sphere_{node.Name}");
                 childGo.transform.SetParent(collisionParent, false);
@@ -256,7 +195,7 @@ namespace Periapsis.UnityIntegration
                 childGo.transform.rotation = worldXform.rotation;
                 childGo.transform.localScale = ExtractScale(worldXform);
                 childGo.layer = CollisionLayer >= 0 ? CollisionLayer : 0;
-                if (IsGroundSurfaceNode(node.Name))
+                if (collision.GroundByName)
                     childGo.AddComponent<FacilityGroundSurface>();
                 var sc = childGo.AddComponent<SphereCollider>();
                 sc.radius = sphere.Radius;
@@ -266,7 +205,7 @@ namespace Periapsis.UnityIntegration
                 authored++;
             }
 
-            if (node.CapsuleCollider is { } capsule)
+            if (collision.Capsule is { } capsule)
             {
                 var childGo = new GameObject($"col_capsule_{node.Name}");
                 childGo.transform.SetParent(collisionParent, false);
@@ -274,7 +213,7 @@ namespace Periapsis.UnityIntegration
                 childGo.transform.rotation = worldXform.rotation;
                 childGo.transform.localScale = ExtractScale(worldXform);
                 childGo.layer = CollisionLayer >= 0 ? CollisionLayer : 0;
-                if (IsGroundSurfaceNode(node.Name))
+                if (collision.GroundByName)
                     childGo.AddComponent<FacilityGroundSurface>();
                 var cc = childGo.AddComponent<CapsuleCollider>();
                 cc.radius = capsule.Radius;
@@ -303,7 +242,7 @@ namespace Periapsis.UnityIntegration
                 m.GetColumn(2).magnitude);
         }
 
-        private static Mesh ConvertToUnityMesh(List<MeshData> meshes, string name)
+        private static Mesh ConvertToUnityMesh(IReadOnlyList<MeshData> meshes, string name)
         {
             if (meshes == null || meshes.Count == 0)
                 return null;

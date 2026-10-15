@@ -228,6 +228,7 @@ namespace Periapsis.UnityIntegration
             if (logThisFrame && contacts.Count > 0)
                 Debug.Log($"[Periapsis] Probe: reporting {contacts.Count} swept contacts to session.");
             session.ReportFacilityContacts(contacts, collisionReady: true);
+            LastContacts = contacts;
 
             LastSkipReason = null;
             QuerySupportSurface(session, spheres, attitude, referencePos, logThisFrame);
@@ -290,6 +291,24 @@ namespace Periapsis.UnityIntegration
         /// <summary>The facility collider the last sweep struck, or null when it swept clear (plan 069 diagnostic).</summary>
         public string LastSweepHit { get; private set; }
 
+        // Plan 263: what the last measurement reported to the session, kept so the shadow run can compare it with the engine-free probe's
+        // result for the same frame (PeriapsisHarness). Diagnostics only; nothing reads them in the game.
+
+        /// <summary>The site surface reported under each contact element on the last frame, or null when there were no elements.</summary>
+        public ContactSurfaceHit?[] LastSiteHits { get; private set; }
+
+        /// <summary>The roof plane reported on the last frame, or null.</summary>
+        public ContactSurfaceHit? LastRoofPlane { get; private set; }
+
+        /// <summary>The hull-point surfaces reported on the last frame, or null when there were no hull points.</summary>
+        public ContactSurfaceHit?[] LastHullHits { get; private set; }
+
+        /// <summary>The swept contacts reported on the last frame.</summary>
+        public IReadOnlyList<ObstacleContact> LastContacts { get; private set; } = new List<ObstacleContact>();
+
+        /// <summary>The supporting-surface radius reported on the last frame, or null.</summary>
+        public double? LastSupportRadius { get; private set; }
+
         /// <summary>Plan 099 diagnostic: the last swept hit of the session, kept until the next one (not reset per frame).</summary>
         public string LastSweepHitRecord { get; private set; }
 
@@ -309,6 +328,8 @@ namespace Periapsis.UnityIntegration
             if (elements.Count == 0)
             {
                 session.ReportRoofPlane(null);
+                LastSiteHits = null;
+                LastRoofPlane = null;
                 return;
             }
             var start = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -364,6 +385,8 @@ namespace Periapsis.UnityIntegration
 
             session.ReportContactSurfaceHits(hits);
             session.ReportRoofPlane(roofPlane);
+            LastSiteHits = hits;
+            LastRoofPlane = roofPlane;
             LastContactRaycastMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
                                              System.Diagnostics.Stopwatch.Frequency;
         }
@@ -382,11 +405,17 @@ namespace Periapsis.UnityIntegration
         {
             var points = session.HullPointsVesselFrame;
             if (points.Count == 0)
+            {
+                LastHullHits = null;
                 return;
+            }
             var theta = body.RotationAngleAt(session.UniversalTime);
             var comBodyFixed = BodyFixedFrame.FromInertial(phys.Position, theta);
             if (comBodyFixed.Magnitude < 1e-9)
+            {
+                LastHullHits = null;
                 return;
+            }
             var up = comBodyFixed.Normalized;
             var attitudeBodyFixed = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
             var mask = FacilityCollisionBuilder.CollisionLayerMask;
@@ -409,6 +438,7 @@ namespace Periapsis.UnityIntegration
                     WorldToBodyFixed(hit.point), WorldDirectionToBodyFixed(hit.normal).Normalized, hit.collider.name, roof);
             }
             session.ReportHullSurfaceHits(hits);
+            LastHullHits = hits;
         }
 
         /// <summary>
@@ -445,6 +475,7 @@ namespace Periapsis.UnityIntegration
             {
                 LastSupport = "null (path 1)";
                 session.ReportSupportingSurface(null);
+                LastSupportRadius = null;
                 return;
             }
 
@@ -454,6 +485,7 @@ namespace Periapsis.UnityIntegration
             {
                 LastSupport = "null (path 2)";
                 session.ReportSupportingSurface(null);
+                LastSupportRadius = null;
                 return;
             }
 
@@ -493,6 +525,7 @@ namespace Periapsis.UnityIntegration
                 {
                     LastSupport = "null (path 3)";
                     session.ReportSupportingSurface(null);
+                LastSupportRadius = null;
                     return;
                 }
 
@@ -501,6 +534,7 @@ namespace Periapsis.UnityIntegration
                 {
                     LastSupport = "null (path 4)";
                     session.ReportSupportingSurface(null);
+                LastSupportRadius = null;
                     return;
                 }
 
@@ -512,11 +546,13 @@ namespace Periapsis.UnityIntegration
 
                 LastSupport = hit.collider.name + " r=" + supportRadius.ToString("F3");
                 session.ReportSupportingSurface(supportRadius);
+                LastSupportRadius = supportRadius;
             }
             else
             {
                 LastSupport = "none";
                 session.ReportSupportingSurface(null);
+                LastSupportRadius = null;
             }
         }
 

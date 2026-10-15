@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Periapsis.Data.Scene;
+using Periapsis.Sim.Collision;
 
 namespace Periapsis.GodotHead;
 
@@ -21,6 +22,9 @@ namespace Periapsis.GodotHead;
 /// <c>A</c> is a proper rotation.</para>
 /// <para><b>Build.</b> Roster nodes in <see cref="FacilitySelection.PadFirstOrder"/> at the chosen tier, one at a time:
 /// extraction (not splittable, a few tens to ~300 ms for the largest) and then the node tree under a per-frame budget.</para>
+/// <para><b>Collision (plan 263).</b> Each extracted tree also goes into the engine-free collision world
+/// (<see cref="FacilityCollisionWorldBuilder"/>), built in body-fixed numbers from the same site frame, so contact needs no Godot physics.
+/// <see cref="CollisionWorld"/> is complete when <see cref="Done"/> is.</para>
 /// </remarks>
 public sealed class SpaceCentreNodes
 {
@@ -36,6 +40,11 @@ public sealed class SpaceCentreNodes
     private FacilityTreeBuild? _tree;
     private FacilityNode? _current;
     private readonly MeshRayCast _rayCast = new();
+    private readonly FacilityCollisionWorldBuilder _collisionBuilder;
+    private int _collisionIndex;
+
+    /// <summary>The facility collision world built from the extracted trees (complete once <see cref="Done"/>).</summary>
+    public FacilityCollisionWorld CollisionWorld { get; } = new();
 
     /// <summary>The site node (child of the body's spin root).</summary>
     public Node3D SiteRoot { get; }
@@ -61,6 +70,7 @@ public sealed class SpaceCentreNodes
         _tier = tier;
         _log = log;
         Frame = frame;
+        _collisionBuilder = new FacilityCollisionWorldBuilder(CollisionWorld, frame);
         _textures = new FacilityTextures(source.DataDirectory, log);
         _pending = new Queue<FacilityNode>(FacilitySelection.PadFirstOrder(source.Catalogue.Nodes));
         FacilityCount = _pending.Count;
@@ -164,6 +174,10 @@ public sealed class SpaceCentreNodes
             }
 
             var name = node.Tiers is null ? $"{node.Name}_{result.RootNode.Name}" : node.Name;
+            var collision = _collisionBuilder.AddRosterNode(node, _collisionIndex++, result.RootNode);
+            if (collision.Authored > 0)
+                _log($"[Periapsis.Godot] collision for '{name}': {collision.Authored} authored "
+                    + $"({collision.Meshes} mesh, {collision.Boxes} box, {collision.Capsules} capsule), {collision.GroundShapes} ground, {collision.Triangles} triangles");
             var holder = new Node3D { Name = name, Transform = placement };
             SiteRoot.AddChild(holder);
             _holders[name] = holder;

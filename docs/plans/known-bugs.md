@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Runway roll: wheels report `terrain` as their surface after ~700–780 m — [measured 2026-10-15, plan 263, both heads]
+
+In a 20 s full-throttle `Aeris 4A` roll from End09, the wheel contact surface switches from the runway slab to `terrain`
+after about 700–780 m, in Unity (PhysX probe) and Godot (sim probe) alike, while the plane is still on the 2,428 m strip.
+Not investigated. Suspects: the runway's slab colliders do not cover the whole strip, or the lead ray / ground filter
+prefers the terrain contact once the slab top dips below the terrain surface.
+
 ### Unity space-centre anchor is tilted 0.029 deg against true east/north — [measured 2026-10-15, plan 262]
 
 `DemoFreePlayHost.PlaceKscAnchor` builds the site's heading from the mesh X axis (tangent = up x mesh right), then yaws it 90 deg
