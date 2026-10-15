@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
 using Godot;
 
 namespace Periapsis.GodotHead.Ui;
@@ -373,6 +374,59 @@ public static class UiKit
         };
         button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         return button;
+    }
+
+    /// <summary>
+    /// A row of toggle buttons of which exactly one is selected (a segmented control): the settings screen's choice between a few values. Pressing one
+    /// selects it and calls <paramref name="chosen"/> with its index; <see cref="SetSegment"/> moves the selection without a call.
+    /// </summary>
+    public static HBoxContainer Segmented(IReadOnlyList<string> labels, int selected, System.Action<int> chosen)
+    {
+        var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var index = i;
+            var button = new Button
+            {
+                Text = labels[i],
+                CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)),
+                FocusMode = Control.FocusModeEnum.None,
+            };
+            button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+            button.Pressed += () =>
+            {
+                SetSegment(row, index);
+                chosen(index);
+            };
+            row.AddChild(button);
+        }
+        SetSegment(row, selected);
+        return row;
+    }
+
+    /// <summary>A settings row: <paramref name="caption"/> on the left (a fixed column), <paramref name="control"/> on the right.</summary>
+    public static HBoxContainer FormRow(string caption, Control control)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)) };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        var label = Text(caption, UiTheme.FontBody);
+        label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsCaptionWidth), 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+        control.SizeFlagsHorizontal |= Control.SizeFlags.ExpandFill;
+        row.AddChild(control);
+        return row;
+    }
+
+    /// <summary>Selects one button of a <see cref="Segmented"/> row (no call).</summary>
+    public static void SetSegment(HBoxContainer row, int selected)
+    {
+        for (var i = 0; i < row.GetChildCount(); i++)
+        {
+            if (row.GetChild(i) is Button button)
+                SetButtonLook(button, i == selected ? ButtonLook.Active : ButtonLook.Idle);
+        }
     }
 
     /// <summary>A section heading in a window: small, dim, upper case.</summary>

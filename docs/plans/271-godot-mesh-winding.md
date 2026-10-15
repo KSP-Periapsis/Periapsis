@@ -25,6 +25,6 @@ right-handed cross of a front face points outward), so it passed. Boxy facilitie
 
 - Godot `selftest` 41/41. `launch` unchanged (3895.4942 m, 264.8431 m/s). `pad-idle`, `gimbal`, `asymmetric`, `terrain`,
   `wheels`, `contacts` pass. `site` still fails only its known pad-deck gap (0.1208 m, plan 262).
-- `partwindow`: 35/36. Title-bar drag moved (40, 25.1) for a (40, 30) drag. Not confirmed: probably the window now opens over
-  a different part near the screen edge and is clamped. Recorded in `known-bugs.md`.
+- `partwindow`: 35/36. Title-bar drag moved (40, 25.1) for a (40, 30) drag. Resolved in plan 273's review: the run lacked the documented `--resolution 1600x900`;
+  at 1152x648 the window clamps to the bottom edge (it failed the same way at plan 270). Not a winding effect.
 - Screenshots: Kerbal X tanks solid and textured; pad deck and facilities lit from the right side.

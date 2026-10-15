@@ -323,6 +323,16 @@ namespace Periapsis.UnityIntegration
             var actionId = _listeningActionId;
             // Read the label before the binding changes anything about how it is resolved.
             var keyName = DescribeKey(pressed);
+            // Plan 273: the shared rule says whether another action of the same context is already on the key. The binding still applies; the note says so.
+            RebindResult rebind = null;
+            try
+            {
+                rebind = ControlsRules.Rebind(GameSettingsStore.Load().Controls, actionId, pressed.ToString());
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[Periapsis.SettingsPaneUI] Conflict check error: {ex.Message}");
+            }
             try
             {
                 // SetKey persists immediately, so there is no separate Save step and nothing to
@@ -339,7 +349,11 @@ namespace Periapsis.UnityIntegration
 
             Debug.Log($"[Periapsis.SettingsPaneUI] Bound '{actionId}' to {keyName}.");
             CancelListening();
-            SetControlsNote($"'{keyName}' bound and saved.", UiTheme.Good);
+            var conflictNote = rebind == null ? null : ControlsRules.ConflictMessage(rebind, keyName);
+            if (conflictNote != null)
+                SetControlsNote($"'{keyName}' bound and saved. {conflictNote}", UiTheme.Warning);
+            else
+                SetControlsNote($"'{keyName}' bound and saved.", UiTheme.Good);
         }
 
         void OnDisable()
@@ -1291,16 +1305,7 @@ namespace Periapsis.UnityIntegration
         /// Human-readable byte size. Invariant culture throughout, so a comma-decimal locale cannot
         /// turn "1.08 GB" into "1,08 GB".
         /// </summary>
-        private static string FormatBytes(long bytes)
-        {
-            if (bytes < 1024L)
-                return string.Format(CultureInfo.InvariantCulture, "{0} B", bytes);
-            if (bytes < 1024L * 1024L)
-                return string.Format(CultureInfo.InvariantCulture, "{0:0} KB", bytes / 1024.0);
-            if (bytes < 1024L * 1024L * 1024L)
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB", bytes / (1024.0 * 1024.0));
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.00} GB", bytes / (1024.0 * 1024.0 * 1024.0));
-        }
+        private static string FormatBytes(long bytes) => SettingsFormat.FormatBytes(bytes);
 
         private void OnClearCache()
         {
@@ -1447,25 +1452,20 @@ namespace Periapsis.UnityIntegration
             sliderElement.flexibleWidth = 0;
         }
 
+        // Plan 273: the slider mapping and the label are shared rules (GraphicsSettings, SettingsFormat), so every head's slider agrees.
         private static float ShadowDistanceToSlider(double metres)
         {
-            double range = GraphicsSettings.MaxShadowDistanceMetres - GraphicsSettings.MinShadowDistanceMetres;
-            double t = (GraphicsSettings.ClampShadowDistance(metres) - GraphicsSettings.MinShadowDistanceMetres) / range;
-            return (float)System.Math.Sqrt(t);
+            return (float)GraphicsSettings.ShadowDistanceToSlider(metres);
         }
 
         private static double SliderToShadowDistance(float value)
         {
-            double range = GraphicsSettings.MaxShadowDistanceMetres - GraphicsSettings.MinShadowDistanceMetres;
-            double t = Mathf.Clamp01(value);
-            double metres = GraphicsSettings.MinShadowDistanceMetres + range * t * t;
-            // Round to 10 m so the label and the stored value read cleanly.
-            return GraphicsSettings.ClampShadowDistance(System.Math.Round(metres / 10.0) * 10.0);
+            return GraphicsSettings.SliderToShadowDistance(value);
         }
 
         private static string FormatShadowDistance(float sliderValue)
         {
-            return SliderToShadowDistance(sliderValue).ToString("0", CultureInfo.InvariantCulture) + " m";
+            return SettingsFormat.FormatShadowDistance(SliderToShadowDistance(sliderValue));
         }
 
         private void OnShadowQualityChanged(int index)

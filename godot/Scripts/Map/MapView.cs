@@ -73,6 +73,9 @@ public sealed partial class MapView : Node3D
     /// <summary>True while the map is shown.</summary>
     public bool Active { get; private set; }
 
+    /// <summary>The keys of the map toggle and the focus cycle (plan 273: the shared bindings; M and Tab unless the player rebound them).</summary>
+    public KeyBindings Bindings { get; set; } = new(null);
+
     /// <summary>Raised after the map is shown or hidden; the host switches the flight camera, picker and HUD.</summary>
     public event Action<bool>? ActiveChanged;
 
@@ -297,12 +300,12 @@ public sealed partial class MapView : Node3D
     {
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
-            if (key.Keycode == Key.M)
+            if (key.Keycode == Bindings.Resolve("camera.toggle_map"))
             {
                 Toggle();
                 GetViewport().SetInputAsHandled();
             }
-            else if (Active && key.Keycode == Key.Tab)
+            else if (Active && key.Keycode == Bindings.Resolve("camera.cycle_focus"))
             {
                 CycleFocus(key.ShiftPressed ? -1 : +1);
                 GetViewport().SetInputAsHandled();

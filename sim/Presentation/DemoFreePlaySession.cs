@@ -2873,6 +2873,10 @@ public sealed partial class DemoFreePlaySession
         _flight = _flight.WithAttitude(seededAttitudeState);
         _attitude = seededAttitudeState;
         _controls = new FlightControls(0, seededAttitude);
+        // Plan 273: the stability hold the craft before kept is an attitude in that craft's frame; left in place it turns this craft toward it
+        // (the same rule as SetPrimaryAttitude). The next step seats a new hold on the attitude seeded here.
+        _holdAttitude = null;
+        DirectionalHoldResolved = false;
         Frozen = false;
         // Plan 095: the pad rest clearance is a box measurement at the seeded attitude, so it can only be read now.
         if (onPadDeck)

@@ -9,7 +9,7 @@ using Periapsis.Sim.Save;
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// F5 quicksave and F9 quickload (plan 272), the Godot counterpart of the Unity host's <c>HandleQuicksave</c> / <c>HandleQuickload</c>: F5 writes the
+/// F5 quicksave and F9 quickload (plan 272; the keys are the shared bindings since plan 273), the Godot counterpart of the Unity host's <c>HandleQuicksave</c> / <c>HandleQuickload</c>: F5 writes the
 /// save point <see cref="GameFolder.QuicksaveName"/> of the active game through the shared <see cref="FlightSavePoint"/> (so the Unity head loads it),
 /// F9 asks <see cref="BootFlow"/> to rebuild the flight from it, as the Unity head reloads its scene.
 /// </summary>
@@ -21,7 +21,7 @@ public sealed class QuickSave
     private readonly Action<string> _message;
     private readonly Action<string, string> _requestLoad;
     private readonly Action<string> _log;
-    private readonly Dictionary<Key, bool> _previous = new();
+    private readonly Dictionary<string, bool> _previous = new();
 
     /// <param name="folder">The saves root the games live in.</param>
     /// <param name="activeGame">The slug of the game the flight belongs to, or null (F5 then uses the sandbox game).</param>
@@ -52,13 +52,35 @@ public sealed class QuickSave
     /// <summary>The slug of the game the flight belongs to; null until the first F5 creates or finds the sandbox game.</summary>
     public string? ActiveGame { get; private set; }
 
-    /// <summary>Reads F5 and F9 (one edge each per frame). Call once per frame.</summary>
+    /// <summary>The keys of the quicksave and quickload actions (plan 273: the shared bindings; F5 and F9 unless the player rebound them).</summary>
+    public KeyBindings Bindings { get; set; } = new(null);
+
+    /// <summary>Reads the quicksave and quickload keys (one edge each per frame). Call once per frame.</summary>
     public void Poll()
     {
-        if (Edge(Key.F5))
+        if (Edge("flight.quicksave"))
             Save();
-        if (Edge(Key.F9))
+        if (Edge("flight.quickload"))
             Load();
+    }
+
+    /// <summary>
+    /// Writes the game's <see cref="GameFolder.PersistentName"/> save point (what the Unity host's autosave writes), into the active game only. False, and nothing
+    /// written, when the flight belongs to no game (a run started from the command line): this head never invents a game to save into (plan 273).
+    /// </summary>
+    /// <param name="reason">Said in the log.</param>
+    public bool Autosave(string reason)
+    {
+        if (string.IsNullOrEmpty(ActiveGame) || _session() is not { } session)
+            return false;
+        var error = FlightSavePoint.Write(_folder, ActiveGame, GameFolder.PersistentName, session, "Flight", _camera());
+        if (error is not null)
+        {
+            _log($"[Periapsis.Godot] Autosave ({reason}) failed: {error}");
+            return false;
+        }
+        _log($"[Periapsis.Godot] Autosaved ({reason}) to game '{ActiveGame}' at UT {session.UniversalTime:F1}");
+        return true;
     }
 
     /// <summary>The F5 action. True when the save point was written.</summary>
@@ -93,12 +115,13 @@ public sealed class QuickSave
         return true;
     }
 
-    /// <summary>True on the frame a key goes down. Call once per key per frame.</summary>
-    private bool Edge(Key key)
+    /// <summary>True on the frame an action's key goes down. Call once per action per frame.</summary>
+    private bool Edge(string actionId)
     {
-        var now = Input.IsKeyPressed(key);
-        _previous.TryGetValue(key, out var was);
-        _previous[key] = now;
+        var key = Bindings.Resolve(actionId);
+        var now = key != Key.None && Input.IsKeyPressed(key);
+        _previous.TryGetValue(actionId, out var was);
+        _previous[actionId] = now;
         return now && !was;
     }
 }

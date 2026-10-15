@@ -14,12 +14,16 @@ namespace Periapsis.GodotHead;
 /// <see cref="PathPicker"/> (the folder is remembered in the shared content-root settings, the file the Unity head reads too), a valid one to the
 /// <see cref="StartMenu"/>, and a menu choice to a <see cref="Boot"/> (flight) built from a <see cref="BootRequest"/>. Any launch argument
 /// (<c>-install</c>, <c>-craft</c>, <c>-harness</c>, <c>-site</c>, <c>-shot</c>, <c>-run</c>) skips the menu and boots straight into flight as before, so the
-/// harness scenarios keep working. <c>-harness boot</c> runs <see cref="BootCheck"/> over the flow itself.
+/// harness scenarios keep working. <c>-harness boot</c> runs <see cref="BootCheck"/> over the flow itself. Plan 273: a new game enters the space-centre hub
+/// (<see cref="BootRequest.SpaceCentre"/>), the flow opens the shared settings file (<see cref="SettingsService"/>) and applies its window options and UI scale,
+/// <c>-harness hub</c> and <c>-harness settings</c> run <see cref="HubCheck"/> and <see cref="SettingsCheck"/> over the flow, and the hub's settings window can send the
+/// player back to the install folder picker.
 /// </summary>
 /// <remarks>
-/// <c>-content-settings &lt;file&gt;</c> replaces the content-root settings file (default: the shared per-user file, or <c>PERIAPSIS_CONTENT_ROOT_SETTINGS</c>) and
-/// <c>-saves &lt;dir&gt;</c> the saves root (default: the per-OS saves folder, or <c>PERIAPSIS_SAVES_ROOT</c>). Tests and harness runs always pass both so the
-/// player's own settings and games are not touched; <see cref="BootCheck"/> refuses to run without them.
+/// <c>-saves &lt;dir&gt;</c> the saves root (default: the per-OS saves folder, or <c>PERIAPSIS_SAVES_ROOT</c>), <c>-game-settings &lt;file&gt;</c> the player-preferences
+/// file (default: the per-user file, or <c>PERIAPSIS_GAME_SETTINGS</c>; a harness run with neither uses a file in its output folder) and <c>-cache &lt;dir&gt;</c> the derived cache
+/// the settings window shows. Tests and harness runs always pass them so the player's own settings, games and cache are not touched; the flow checks refuse to run
+/// without the first two.
 /// </remarks>
 public partial class BootFlow : Node
 {
@@ -34,7 +38,9 @@ public partial class BootFlow : Node
     private Boot? _boot;
     private BootRequest? _pending;
     private bool _menuMode;
-    private BootCheck? _check;
+    private IBootFlowCheck? _check;
+    private SettingsService _settings = null!;
+    private GodotCachePath _cachePath = null!;
 
     /// <summary>The screen shown now (the picker or the menu), or null in flight.</summary>
     public Control? Screen => _screen;
@@ -45,6 +51,12 @@ public partial class BootFlow : Node
     /// <summary>The saves root games are listed from and written to.</summary>
     public string SavesRoot => _savesRoot;
 
+    /// <summary>The shared player-preferences file (plan 273).</summary>
+    public SettingsService Settings => _settings;
+
+    /// <summary>The install folder in use ("" before the picker was confirmed).</summary>
+    public string InstallRoot => _installRoot;
+
     public override void _Ready()
     {
         AddChild(_layer);
@@ -52,7 +64,12 @@ public partial class BootFlow : Node
         _settingsPath = ReadArg("-content-settings");
         _savesRoot = SavesLocation.ResolveForCurrentOs(ReadArg("-saves"));
         var harness = ReadArg("-harness");
-        var bootHarness = string.Equals(harness, BootCheck.Scenario, StringComparison.OrdinalIgnoreCase);
+        // Plan 273: the settings file, with the harness rule (a scripted run never reads or writes the player's own file), applied to the window now and on every change.
+        _settings = SettingsService.Open(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+        _cachePath = new GodotCachePath(ReadArg("-cache"));
+        ApplyDisplay();
+        _settings.Changed += ApplyDisplay;
+        var bootHarness = IsFlowScenario(harness);
         if (!bootHarness && HasDirectArgument())
         {
             // The command line decides, as before plan 272: straight into flight, no menu.
@@ -63,13 +80,14 @@ public partial class BootFlow : Node
         _menuMode = true;
         if (bootHarness)
         {
-            _check = BootCheck.Create(this, _args);
-            if (_check is null)
+            var check = CreateCheck(harness!);
+            if (check is null)
             {
                 GetTree().Quit(2);
                 return;
             }
-            AddChild(_check);
+            _check = (IBootFlowCheck)check;
+            AddChild(check);
         }
         Route();
     }
@@ -102,6 +120,9 @@ public partial class BootFlow : Node
         _boot = new Boot
         {
             Request = request,
+            Settings = _settings,
+            CachePath = _cachePath,
+            ChangeInstall = _menuMode ? () => Callable.From(ChangeInstallFromFlight).CallDeferred() : null,
             EnterRequested = next =>
             {
                 _pending = next;
@@ -119,6 +140,34 @@ public partial class BootFlow : Node
             _pending = null;
             StartFlight(next);
         }
+    }
+
+    private void ChangeInstallFromFlight()
+    {
+        if (_boot is not null)
+        {
+            RemoveChild(_boot);
+            _boot.QueueFree();
+            _boot = null;
+        }
+        ShowPicker(_installRoot);
+    }
+
+    private void ApplyDisplay() => DisplayApplier.Apply(GetWindow(), _settings.Graphics, _settings.UiScale);
+
+    /// <summary>True for the scenarios that drive the boot flow itself (<c>boot</c>, <c>hub</c>, <c>settings</c>): the flight they start runs as a player's would.</summary>
+    public static bool IsFlowScenario(string? harness) =>
+        string.Equals(harness, BootCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, HubCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase);
+
+    private Node? CreateCheck(string harness)
+    {
+        if (string.Equals(harness, HubCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return HubCheck.Create(this, _args);
+        if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return SettingsCheck.Create(this, _args);
+        return BootCheck.Create(this, _args);
     }
 
     private void BackToMenu(string reason)
@@ -160,7 +209,8 @@ public partial class BootFlow : Node
             var slug = folder.CreateGame(name);
             folder.TouchLastPlayed(slug);
             GD.Print($"[Periapsis.Godot] new game '{name}' created, slug {slug}");
-            StartFlight(new BootRequest(_installRoot, _savesRoot, slug, null, DefaultNewGameCraft(_installRoot)));
+            // Plan 273: a new game starts at the space-centre hub, where a craft is picked and launched.
+            StartFlight(new BootRequest(_installRoot, _savesRoot, slug, null, null, SpaceCentre: true));
         };
         menu.ResumeRequested += (slug, point) =>
         {
@@ -187,8 +237,8 @@ public partial class BootFlow : Node
     }
 
     /// <summary>
-    /// The craft a new game launches until the space-centre hub and the craft picker arrive (plan 273): the install's <c>Ships/VAB/Kerbal X.craft</c>,
-    /// else the first craft of that folder, else null (the boot's own default).
+    /// A default craft of the install (the harnesses that skip the picker use it): the install's <c>Ships/VAB/Kerbal X.craft</c>, else the first craft of that
+    /// folder, else null (the boot's own default). A new game no longer launches it: since plan 273 it starts at the hub.
     /// </summary>
     public static string? DefaultNewGameCraft(string installRoot)
     {

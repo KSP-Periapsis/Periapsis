@@ -96,6 +96,26 @@ public sealed class SpaceCentreNodes
     /// <summary>The holder node of a built facility (by roster name; a connector is <c>node_piece</c>), or null.</summary>
     public Node3D? Facility(string name) => _holders.TryGetValue(name, out var holder) ? holder : null;
 
+    /// <summary>
+    /// The roster name of the facility a drawn node belongs to (the holder it sits under), or null. A connector piece is <c>node_piece</c>, as in
+    /// <see cref="Facility"/> (plan 273: the hub maps a ray hit to the facility it clicked).
+    /// </summary>
+    public string? FacilityOf(Node? node)
+    {
+        for (var current = node; current is not null; current = current.GetParent())
+        {
+            foreach (var pair in _holders)
+            {
+                if (ReferenceEquals(pair.Value, current))
+                    return pair.Key;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The names of the facilities built so far (the harness lists them).</summary>
+    public IReadOnlyCollection<string> BuiltFacilityNames => _holders.Keys;
+
     /// <summary>Builds for up to the frame budget. Call once per frame until <see cref="Done"/>.</summary>
     public void Step()
     {

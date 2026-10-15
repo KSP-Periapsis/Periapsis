@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.IO;
+using Periapsis.Data.Settings;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The Godot head's access to the shared settings file (plan 273): one loaded <see cref="GameSettingsFile"/>, changes written through
+/// <see cref="GameSettingsStore"/> (so the Unity head reads them), and an event for the screens that apply them. Every change re-reads the file first, so a category
+/// another head changed meanwhile, or a key this build does not know, is carried across (the store's <c>With…</c> copies; plan 273).
+/// </summary>
+/// <remarks>
+/// <b>Which file.</b> A path given on the command line (<c>-game-settings</c>), else the <c>PERIAPSIS_GAME_SETTINGS</c> environment variable (the store's own
+/// override), else, in a normal run, the player's per-user file. A harness run never falls through to the player's file: with neither given it uses
+/// <c>game-settings.json</c> in its output folder, so a scripted run cannot read or change the owner's settings.
+/// </remarks>
+public sealed class SettingsService
+{
+    private readonly string _path;
+
+    private SettingsService(string path)
+    {
+        _path = path;
+        Current = GameSettingsStore.Load(_path);
+    }
+
+    /// <summary>The settings file in use (absolute).</summary>
+    public string Path => _path;
+
+    /// <summary>The settings as last read or written.</summary>
+    public GameSettingsFile Current { get; private set; }
+
+    /// <summary>Raised after a change was written (and after <see cref="Reload"/>).</summary>
+    public event Action? Changed;
+
+    /// <summary>
+    /// Opens the settings file by the rule in the class remarks.
+    /// </summary>
+    /// <param name="explicitPath">The <c>-game-settings</c> argument, or null.</param>
+    /// <param name="harnessOutputDirectory">When the run is a harness run, its output folder; null in a normal run.</param>
+    public static SettingsService Open(string? explicitPath, string? harnessOutputDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(explicitPath)
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(GameSettingsStore.EnvSettingsPath))
+            && harnessOutputDirectory is not null)
+        {
+            explicitPath = System.IO.Path.Combine(harnessOutputDirectory, GameSettingsStore.FileName);
+        }
+        return new SettingsService(GameSettingsStore.ResolveSettingsPath(explicitPath));
+    }
+
+    /// <summary>Re-reads the file.</summary>
+    public void Reload()
+    {
+        Current = GameSettingsStore.Load(_path);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Reads the file, applies <paramref name="change"/> to it, writes the result and raises <see cref="Changed"/>.</summary>
+    public void Update(Func<GameSettingsFile, GameSettingsFile> change)
+    {
+        var updated = change(GameSettingsStore.Load(_path));
+        GameSettingsStore.Save(updated, _path);
+        Current = updated;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The key bindings of the current controls.</summary>
+    public KeyBindings Bindings() => new(Current.Controls);
+
+    /// <summary>The Godot head's own graphics options.</summary>
+    public GodotGraphicsSettings Graphics => GodotGraphicsSettings.FromHead(Current.HeadSection(GodotGraphicsSettings.HeadName));
+
+    /// <summary>The shared UI scale (1 when the player never set one).</summary>
+    public double UiScale => Current.Ui?.UiScale ?? UiSettings.DefaultUiScale;
+
+    /// <summary>Stores the Godot head's graphics options.</summary>
+    public void SetGraphics(GodotGraphicsSettings graphics) =>
+        Update(file => file.WithHead(GodotGraphicsSettings.HeadName, graphics.ToHead(file.HeadSection(GodotGraphicsSettings.HeadName))));
+
+    /// <summary>Stores the shared UI scale, keeping the rest of the UI category (the tool the Unity head last had open).</summary>
+    public void SetUiScale(double scale) =>
+        Update(file => file.WithUi(new UiSettings
+        {
+            OpenFlightToolId = file.Ui?.OpenFlightToolId,
+            UiScale = scale,
+        }));
+
+    /// <summary>Stores one rebinding through the shared rule; returns its result (the caller shows a conflict or a refusal).</summary>
+    public RebindResult Rebind(string actionId, string keyName)
+    {
+        var result = ControlsRules.Rebind(Current.Controls, actionId, keyName);
+        if (result.Status == RebindStatus.Applied)
+            Update(file => file.WithControls(ControlsRules.Rebind(file.Controls, actionId, keyName).Controls));
+        return result;
+    }
+
+    /// <summary>Drops every binding override.</summary>
+    public void ResetControls() => Update(file => file.WithControls(null));
+}

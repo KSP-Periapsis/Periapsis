@@ -1,0 +1,454 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>hub</c> scenario (plan 273): plays the space-centre hub through the same members a player's clicks reach. A new game is created in the start menu and enters the hub; the pad is
+/// hovered and clicked at its projected position (a real mouse event pushed into the viewport); the craft picker opens and Kerbal X is picked (it must stand landed on the pad, one vessel); the
+/// flight menu's Space Centre button saves the game and returns to the hub; a click on the pad then resumes the flight; back in the hub the runway is found on screen and clicked, the picker
+/// lists the hangar's craft and Aeris 4A is picked (it must stand on the runway with the nose on 090 degrees, within 1 degree). Writes <c>harness-hub.json</c> and
+/// <c>hub-overview.png</c>, <c>hub-hover.png</c>, <c>hub-picker.png</c>, <c>hub-pad-flight.png</c>, <c>hub-return.png</c>, <c>hub-runway-picker.png</c>, <c>hub-runway-flight.png</c>.
+/// Arguments: <c>-install &lt;dir&gt;</c>, <c>-saves &lt;dir&gt;</c> and <c>-content-settings &lt;file&gt;</c> (all required: the scenario never touches the player's saves or settings; the settings
+/// file is written with the install so the picker is skipped), <c>-out &lt;dir&gt;</c>. Exit 1 on a failed check.
+/// </summary>
+public sealed partial class HubCheck : Node, IBootFlowCheck
+{
+    public const string Scenario = "hub";
+
+    private const int SettleFrames = 6;
+    private const double HubTimeoutSeconds = 420.0;
+    private const double SettleSeconds = 4.0;
+    private const string GameName = "Hub harness game";
+    private const string PadCraft = "Kerbal X";
+    private const string RunwayCraft = "Aeris 4A";
+
+    private enum Step
+    {
+        WaitMenu, WaitHub, Overview, LowShot, Overview2, Hover, ClickPad, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, Finished,
+    }
+
+    private BootFlow _flow = null!;
+    private string _outDir = "";
+    private StartMenu? _menu;
+    private Step _step = Step.WaitMenu;
+    private int _frames;
+    private double _seconds;
+    private double _stepSeconds;
+    private readonly Dictionary<string, object?> _report = new();
+    private readonly List<string> _failures = new();
+    private readonly List<double> _pickMs = new();
+    private int _yawIndex;
+    private Vector2 _runwayPoint;
+    private Vector2 _padPoint;
+    private DateTime _gameStartedUtc;
+
+    /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
+    public static HubCheck? Create(BootFlow flow, string[] args)
+    {
+        var install = FlowCheckInput.Arg(args, "-install");
+        var settings = FlowCheckInput.Arg(args, "-content-settings");
+        var saves = FlowCheckInput.Arg(args, "-saves");
+        if (string.IsNullOrWhiteSpace(install) || string.IsNullOrWhiteSpace(settings) || string.IsNullOrWhiteSpace(saves))
+        {
+            GD.PushError("-harness hub needs -install <dir>, -saves <dir> and -content-settings <file>: it never runs against the player's own settings or games.");
+            return null;
+        }
+        if (!InstallValidator.Validate(install).IsValid)
+        {
+            GD.PushError($"-install '{install}' is not a valid install folder.");
+            return null;
+        }
+        var check = new HubCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
+        Directory.CreateDirectory(check._outDir);
+        Directory.CreateDirectory(saves);
+        // The install is remembered in the (temp) settings file, so the flow goes straight to the menu.
+        ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
+        check._report["savesRoot"] = Path.GetFullPath(saves);
+        check._report["contentSettingsFile"] = Path.GetFullPath(settings);
+        return check;
+    }
+
+    public void OnScreen(Control screen)
+    {
+        if (screen is StartMenu menu && _step == Step.WaitMenu)
+        {
+            _menu = menu;
+            _frames = 0;
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        try
+        {
+            Tick(delta);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[Periapsis.Godot] hub scenario step {_step} failed: {ex}");
+            Fail($"step {_step} threw {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void Tick(double delta)
+    {
+        _frames++;
+        _seconds += delta;
+        _stepSeconds += delta;
+        var flight = _flow.Flight;
+        switch (_step)
+        {
+            case Step.WaitMenu when _menu is not null && _frames >= SettleFrames:
+                _report["gameSettingsFile"] = _flow.Settings.Path;
+                _gameStartedUtc = DateTime.UtcNow;
+                _menu.CreateGame(GameName);
+                Next(Step.WaitHub);
+                break;
+            case Step.WaitHub:
+                if (flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
+                    OnHubReady(flight);
+                else if (_stepSeconds > HubTimeoutSeconds)
+                    Fail("the hub did not come up (site not built) in time");
+                break;
+            case Step.Overview when _frames >= SettleFrames:
+                Shot("hub-overview.png");
+                // A second framing, low and near, for the screenshots (the harness's camera moves are the player's own: distance, pitch and yaw of the orbit).
+                flight!.FlightCamera!.Distance = 380.0;
+                flight.FlightCamera.PitchDegrees = 9.0;
+                flight.FlightCamera.YawDegrees = 200.0;
+                Next(Step.LowShot);
+                break;
+            case Step.LowShot when _frames >= SettleFrames:
+                Shot("hub-low.png");
+                flight!.Hub!.FrameSite();
+                _frames = 0;
+                _step = Step.Overview2;
+                break;
+            case Step.Overview2 when _frames >= SettleFrames:
+                _padPoint = FindFacilityPoint(flight!, "LaunchPad", out var padHow);
+                _report["padClickPoint"] = new[] { _padPoint.X, _padPoint.Y };
+                _report["padClickFoundBy"] = padHow;
+                Motion(_padPoint);
+                Next(Step.Hover);
+                break;
+            case Step.Hover when _frames >= 3:
+                OnHover(flight!);
+                break;
+            case Step.ClickPad when _frames >= 2:
+                OnPickerOpen(flight!, "pad", "pad");
+                break;
+            case Step.PickKerbal when _frames >= SettleFrames:
+                Shot("hub-picker.png");
+                flight!.OpenCraftPickerWindow?.ButtonFor(PadCraft)?.EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.WaitPadFlight);
+                break;
+            case Step.WaitPadFlight:
+                if (_stepSeconds >= SettleSeconds)
+                    OnPadFlight(flight!);
+                break;
+            case Step.ReturnToHub when _frames >= 2:
+                OnReturned(flight!);
+                break;
+            case Step.ClickPadResume when _frames >= 3:
+                OnPadResume(flight!);
+                break;
+            case Step.ReturnAgain when _frames >= 3:
+                if (flight!.HubActive)
+                    BeginRunwaySearch(flight);
+                break;
+            case Step.FindRunway when _frames >= 3:
+                OnRunwaySearch(flight!);
+                break;
+            case Step.ClickRunway when _frames >= 2:
+                OnPickerOpen(flight!, "runway", "runway");
+                break;
+            case Step.PickAeris when _frames >= SettleFrames:
+                Shot("hub-runway-picker.png");
+                flight!.OpenCraftPickerWindow?.ButtonFor(RunwayCraft)?.EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.WaitRunwayFlight);
+                break;
+            case Step.WaitRunwayFlight:
+                if (_stepSeconds >= SettleSeconds)
+                    OnRunwayFlight(flight!);
+                break;
+        }
+    }
+
+    // ---- steps -------------------------------------------------------------------------------------------------------------------
+
+    private void OnHubReady(Boot flight)
+    {
+        var session = flight.Session!;
+        var site = flight.Site!;
+        _report["hubReadySeconds"] = Math.Round(_stepSeconds, 1);
+        _report["hubActive"] = flight.HubActive;
+        _report["hubVessels"] = session.VesselCount;
+        _report["hubSessionFrozen"] = session.Frozen;
+        _report["facilitiesBuilt"] = site.FacilitiesBuilt;
+        _report["facilityCount"] = site.FacilityCount;
+        _report["facilityNames"] = site.BuiltFacilityNames.OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        _report["activeGame"] = flight.ActiveGameSlug;
+        _report["titleLine"] = flight.Hub!.View.StatusText;
+        Check(flight.HubActive && session.VesselCount == 0 && session.Frozen, "a new game must enter the hub with no vessel and a frozen session");
+        Check(!flight.FlightHud!.Visible, "the flight HUD is hidden in the hub");
+        Next(Step.Overview);
+    }
+
+    private void OnHover(Boot flight)
+    {
+        var picker = flight.Hub!.Picker;
+        _report["hoverFacility"] = picker.Hovered;
+        _report["hoverLabel"] = flight.Hub.View.HoverLabel is { } label ? new[] { label.Name, label.Hint } : null;
+        _report["hoverGlowMeshes"] = picker.GlowCount;
+        _pickMs.Add(picker.LastPickMilliseconds);
+        Check(picker.Hovered == "LaunchPad", $"hovering the pad's projected point must hover 'LaunchPad', got '{picker.Hovered}'");
+        Check(picker.GlowCount > 0, "the hovered facility must glow");
+        Shot("hub-hover.png");
+        Click(_padPoint);
+        Next(Step.ClickPad);
+    }
+
+    private void OnPickerOpen(Boot flight, string key, string site)
+    {
+        var picker = flight.OpenCraftPickerWindow;
+        _report[key + "PickerOpen"] = picker is not null;
+        _report[key + "PickerTitle"] = picker?.Title;
+        _report[key + "PickerCraft"] = picker?.ListedNames.ToArray();
+        Check(picker is not null, $"a click on the {site} must open the craft picker");
+        var wanted = key == "pad" ? PadCraft : RunwayCraft;
+        Check(picker?.ListedNames.Contains(wanted) == true, $"the {site}'s picker must list '{wanted}'");
+        if (picker is null)
+        {
+            Finish();
+            return;
+        }
+        Next(key == "pad" ? Step.PickKerbal : Step.PickAeris);
+    }
+
+    private void OnPadFlight(Boot flight)
+    {
+        var session = flight.Session!;
+        var hud = session.BuildFlightHudSnapshot();
+        _report["padFlight"] = DescribeFlight(flight, hud);
+        Check(!flight.HubActive, "picking a craft must leave the hub");
+        Check(session.VesselCount == 1, $"Kerbal X must be the one vessel, got {session.VesselCount}");
+        Check(session.IsLanded, "Kerbal X must stand landed on the pad");
+        Check(session.PrimaryLaunchSite == "Pad", $"the launch site must be the pad, got '{session.PrimaryLaunchSite}'");
+        Check(hud is { } h && Math.Abs(h.SurfaceSpeedMetresPerSecond) < 1.0, "Kerbal X must be at rest on the pad");
+        _report["padCraftLaunched"] = Path.GetFileNameWithoutExtension(flight.LastLaunchedCraft ?? "");
+        Shot("hub-pad-flight.png");
+        // The flight menu's Space Centre button: saves the game, then the hub with the flight kept.
+        flight.FlightHud!.Menu!.SpaceCentreButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Next(Step.ReturnToHub);
+    }
+
+    private void OnReturned(Boot flight)
+    {
+        var session = flight.Session!;
+        var slug = flight.ActiveGameSlug;
+        var folder = new GameFolder(_flow.SavesRoot);
+        var persistent = slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName);
+        var points = slug is null ? Array.Empty<string>() : folder.ListSavePoints(slug).Select(p => p.Name).ToArray();
+        _report["returnHubActive"] = flight.HubActive;
+        _report["returnVessels"] = session.VesselCount;
+        _report["returnFrozen"] = session.Frozen;
+        _report["autosavedPersistentBytes"] = persistent?.Length ?? 0;
+        _report["savePointsAfterReturn"] = points;
+        _report["resumeButtonVisible"] = flight.Hub!.View.ResumeButton.Visible;
+        Check(flight.HubActive && session.Frozen && session.VesselCount == 1, "Space Centre must freeze the flight behind the hub and keep its vessel");
+        Check(!string.IsNullOrEmpty(persistent), "Space Centre must autosave the persistent save point into the active game");
+        Check(persistent?.Contains("Kerbal X", StringComparison.Ordinal) == true || (persistent?.Contains("VESSEL", StringComparison.Ordinal) ?? false), "the autosave must hold the vessel");
+        Check(flight.Hub.View.ResumeButton.Visible, "the hub must offer Resume flight while a vessel is kept");
+        Shot("hub-return.png");
+        // A click on the pad, with a vessel in the world, goes on with the flight (the Unity head's rule).
+        _padPoint = FindFacilityPoint(flight, "LaunchPad", out _);
+        Click(_padPoint);
+        Next(Step.ClickPadResume);
+    }
+
+    private void OnPadResume(Boot flight)
+    {
+        var session = flight.Session!;
+        _report["resumeViaPad"] = new Dictionary<string, object?> { ["hubActive"] = flight.HubActive, ["frozen"] = session.Frozen, ["vessels"] = session.VesselCount };
+        Check(!flight.HubActive && !session.Frozen && session.VesselCount == 1, "a pad click with a vessel in the world must resume the flight");
+        flight.FlightHud!.Menu!.SpaceCentreButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Next(Step.ReturnAgain);
+    }
+
+    private void BeginRunwaySearch(Boot flight)
+    {
+        // The runway is some kilometres from the pad: the camera goes out and turns until a point of the runway is on screen.
+        _yawIndex = 0;
+        flight.FlightCamera!.Distance = 2800.0;
+        flight.FlightCamera.PitchDegrees = 40.0;
+        flight.FlightCamera.YawDegrees = 0.0;
+        Next(Step.FindRunway);
+    }
+
+    private void OnRunwaySearch(Boot flight)
+    {
+        var point = FindFacilityPoint(flight, "Runway", out var how, gridOnly: true);
+        if (point.X >= 0)
+        {
+            _runwayPoint = point;
+            _report["runwayClickPoint"] = new[] { point.X, point.Y };
+            _report["runwayClickFoundBy"] = how;
+            _report["runwayCameraYawDegrees"] = flight.FlightCamera!.YawDegrees;
+            Shot("hub-runway-view.png");
+            Click(point);
+            Next(Step.ClickRunway);
+            return;
+        }
+        _yawIndex++;
+        if (_yawIndex >= 12)
+        {
+            Fail("the runway could not be found on screen from any camera yaw");
+            return;
+        }
+        flight.FlightCamera!.YawDegrees = _yawIndex * 30.0;
+        _frames = 0;
+    }
+
+    private void OnRunwayFlight(Boot flight)
+    {
+        var session = flight.Session!;
+        var hud = session.BuildFlightHudSnapshot();
+        // The craft's heading as the runway scenario of plan 263 measures it: the assembly +Z axis against the site's north and east (it points at the tail of a plane, so the
+        // nose is the opposite way), and the HUD's own number, which is the control point's forward and is reported beside it.
+        var heading = double.NaN;
+        if (session.TryPrimaryPhys(out _, out var body) && flight.Site is { } site)
+        {
+            var theta = body.RotationAngleAt(session.UniversalTime);
+            var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * session.EffectiveAttitude).Normalized;
+            var tail = attitude.Rotate(Vec3.UnitZ);
+            var tailHeading = site.Frame.HeadingDegrees(new Periapsis.Data.Geometry.Vec3d(tail.X, tail.Y, tail.Z));
+            _report["runwayTailAxisHeadingDegrees"] = tailHeading;
+            heading = (tailHeading + 180.0) % 360.0;
+        }
+        var error = Math.Abs(((heading - 90.0 + 540.0) % 360.0) - 180.0);
+        _report["runwayFlight"] = DescribeFlight(flight, hud);
+        _report["runwayHudHeadingDegrees"] = hud?.HeadingDegrees;
+        _report["runwayHeadingDegrees"] = heading;
+        _report["runwayHeadingErrorDegrees"] = error;
+        _report["runwayCraftLaunched"] = Path.GetFileNameWithoutExtension(flight.LastLaunchedCraft ?? "");
+        Check(!flight.HubActive, "picking a craft must leave the hub");
+        Check(session.VesselCount == 1, $"Aeris 4A must be the one vessel, got {session.VesselCount}");
+        Check(session.PrimaryLaunchSite == "Runway", $"the launch site must be the runway, got '{session.PrimaryLaunchSite}'");
+        Check(session.IsLanded, "Aeris 4A must stand on the runway");
+        Check(error <= 1.0, $"Aeris 4A's heading must be 090 degrees within 1, got {heading:F2} (error {error:F2})");
+        Shot("hub-runway-flight.png");
+        Finish();
+    }
+
+    // ---- finding pixels and pushing input ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A screen point that picks the facility: the projection of its holder's origin when that picks it, else the point of a grid over the screen nearest the centre of
+    /// all the points that do (<paramref name="gridOnly"/> skips the projection). (-1, -1) when no point does.
+    /// </summary>
+    private Vector2 FindFacilityPoint(Boot flight, string facility, out string how, bool gridOnly = false)
+    {
+        var picker = flight.Hub!.Picker;
+        var camera = flight.FlightCamera!;
+        var site = flight.Site!;
+        if (!gridOnly && site.Facility(facility) is { } holder && !camera.IsPositionBehind(holder.GlobalPosition))
+        {
+            var projected = camera.UnprojectPosition(holder.GlobalPosition);
+            var hit = picker.PickAt(projected);
+            _pickMs.Add(picker.LastPickMilliseconds);
+            if (hit?.Name == facility)
+            {
+                how = "projected origin";
+                return projected;
+            }
+        }
+        var size = flight.GetViewport().GetVisibleRect().Size;
+        var points = new List<Vector2>();
+        for (var y = 24f; y < size.Y - 24f; y += 12f)
+        {
+            for (var x = 24f; x < size.X - 24f; x += 12f)
+            {
+                var at = new Vector2(x, y);
+                if (picker.PickAt(at)?.Name == facility)
+                    points.Add(at);
+                _pickMs.Add(picker.LastPickMilliseconds);
+            }
+        }
+        how = "screen grid";
+        if (points.Count == 0)
+            return new Vector2(-1, -1);
+        var centre = new Vector2(points.Average(p => p.X), points.Average(p => p.Y));
+        return points.OrderBy(p => p.DistanceSquaredTo(centre)).First();
+    }
+
+    private void Motion(Vector2 at) => FlowCheckInput.Motion(GetViewport(), at);
+
+    private void Click(Vector2 at) => FlowCheckInput.Click(GetViewport(), at);
+
+    private void Shot(string name) => _flow.SaveShot(Path.Combine(_outDir, name));
+
+    private static Dictionary<string, object?> DescribeFlight(Boot flight, FlightHudSnapshot? hud)
+    {
+        var session = flight.Session!;
+        return new Dictionary<string, object?>
+        {
+            ["vessels"] = session.VesselCount,
+            ["landed"] = session.IsLanded,
+            ["launchSite"] = session.PrimaryLaunchSite,
+            ["ut"] = session.UniversalTime,
+            ["frozen"] = session.Frozen,
+            ["surfaceSpeedMetresPerSecond"] = hud?.SurfaceSpeedMetresPerSecond,
+            ["headingDegrees"] = hud?.HeadingDegrees,
+            ["pitchDegrees"] = hud?.PitchDegrees,
+        };
+    }
+
+    // ---- bookkeeping -------------------------------------------------------------------------------------------------------------
+
+    private void Next(Step step)
+    {
+        _step = step;
+        _frames = 0;
+        _stepSeconds = 0;
+    }
+
+    private void Check(bool ok, string what)
+    {
+        if (!ok)
+            _failures.Add(what);
+    }
+
+    private void Fail(string what)
+    {
+        _failures.Add(what);
+        Finish();
+    }
+
+    private void Finish()
+    {
+        if (_step == Step.Finished)
+            return;
+        _step = Step.Finished;
+        _report["pickMillisecondsMean"] = _pickMs.Count > 0 ? Math.Round(_pickMs.Average(), 3) : null;
+        _report["pickMillisecondsMax"] = _pickMs.Count > 0 ? Math.Round(_pickMs.Max(), 3) : null;
+        _report["picks"] = _pickMs.Count;
+        _report["totalSeconds"] = Math.Round(_seconds, 1);
+        _report["failures"] = _failures.ToArray();
+        _report["passed"] = _failures.Count == 0;
+        File.WriteAllText(Path.Combine(_outDir, "harness-hub.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"[Periapsis.Godot] hub scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+}

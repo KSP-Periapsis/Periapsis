@@ -14,12 +14,12 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The <c>boot</c> scenario (plan 272): drives the boot flow through the same members a click reaches, a frame apart so the screens render, and writes
 /// <c>harness-boot.json</c> plus <c>boot-picker.png</c>, <c>boot-picker-invalid.png</c>, <c>boot-picker-valid.png</c>, <c>boot-menu.png</c>, <c>boot-load.png</c> and
-/// <c>boot-flight.png</c>. Arguments: <c>-content-settings &lt;file&gt;</c> (a file that does not exist yet, so no install is remembered) and <c>-saves &lt;dir&gt;</c>
+/// <c>boot-flight.png</c> (plan 273: after New Game the picture is the space-centre hub, with no vessel). Arguments: <c>-content-settings &lt;file&gt;</c> (a file that does not exist yet, so no install is remembered) and <c>-saves &lt;dir&gt;</c>
 /// (both required: the scenario refuses to run against the player's own settings and games), <c>-pick-install &lt;dir&gt;</c> (the folder entered in the picker),
 /// <c>-out &lt;dir&gt;</c>, and either <c>-boot-load &lt;game slug&gt;/&lt;save point&gt;</c> (enter that save through the menu; nothing is seeded) or nothing (two games are
 /// seeded, the Load page is read, and New Game is pressed).
 /// </summary>
-public sealed partial class BootCheck : Node
+public sealed partial class BootCheck : Node, IBootFlowCheck
 {
     public const string Scenario = "boot";
 
@@ -225,17 +225,19 @@ public sealed partial class BootCheck : Node
         var now = QuickSaveExpectation.Capture(session);
         _report["flightUt"] = now.UniversalTime;
         _report["flightVessels"] = now.VesselCount;
-        _report["flightPosition"] = new[] { now.X, now.Y, now.Z };
+        _report["flightPosition"] = now.VesselCount > 0 ? new[] { now.X, now.Y, now.Z } : null;
         if (flight.Restored is { } restored)
         {
             _report["restoredUt"] = restored.UniversalTime;
             _report["restoredVessels"] = restored.VesselCount;
-            _report["restoredPosition"] = new[] { restored.X, restored.Y, restored.Z };
+            _report["restoredPosition"] = restored.VesselCount > 0 ? new[] { restored.X, restored.Y, restored.Z } : null;
         }
         _report["enteredVia"] = _bootLoad is null ? "new game" : "load " + _bootLoad;
+        // Plan 273: a new game starts at the space-centre hub (no vessel); a loaded save with a vessel is a flight.
+        _report["enteredHub"] = flight.HubActive;
         _report["gamesOnDisk"] = new GameFolder(_flow.SavesRoot).EnumerateGames().Select(g => g.Info.Name).ToArray();
         _flow.SaveShot(Path.Combine(_outDir, "boot-flight.png"));
-        Finish(now.VesselCount < 1);
+        Finish(_bootLoad is null ? !(flight.HubActive && now.VesselCount == 0) : now.VesselCount < 1 && !flight.HubActive);
     }
 
     private void Finish(bool failed)

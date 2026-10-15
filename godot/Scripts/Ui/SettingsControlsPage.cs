@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Settings;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The settings window's Controls page (plan 273): the key of every flight and camera action of the shared <see cref="InputActionCatalog"/>, a Remap button on each
+/// action the catalogue allows, and Reset to defaults. Remap listens for the next key (Escape cancels, a modifier alone binds on release); the key goes
+/// through <see cref="ControlsRules.Rebind"/> (a frozen action, an unknown key and Escape are refused, another action of the context on the same key is
+/// reported) and is written to the shared file, so the Unity head reads it. The contexts of features this head does not have yet (the editor, crew, the part viewer)
+/// are not listed; the file keeps their bindings.
+/// </summary>
+public sealed partial class SettingsControlsPage : VBoxContainer
+{
+    private static readonly string[] Contexts = { InputActionCatalog.ContextFlight, InputActionCatalog.ContextCamera };
+
+    private sealed class Row
+    {
+        public InputActionDefinition Definition = null!;
+        public Button Key = null!;
+        public Button? Remap;
+    }
+
+    private readonly SettingsService _settings;
+    private readonly Dictionary<string, Row> _rows = new(StringComparer.Ordinal);
+    private readonly Label _note = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+    private Button _reset = null!;
+    private bool _confirmReset;
+    private string? _listening;
+    private string? _pendingModifier;
+
+    public SettingsControlsPage(SettingsService settings) => _settings = settings;
+
+    /// <summary>The action being rebound now, or null.</summary>
+    public string? Listening => _listening;
+
+    /// <summary>The line under the list: a result, a conflict or a refusal.</summary>
+    public string NoteText => _note.Text;
+
+    /// <summary>The Remap button of an action (the harness presses it), or null for a frozen or unlisted one.</summary>
+    public Button? RemapButtonFor(string actionId) => _rows.GetValueOrDefault(actionId)?.Remap;
+
+    /// <summary>The text of an action's key button: the key as shown (or <c>Press a key...</c> while it listens).</summary>
+    public string KeyTextFor(string actionId) => _rows.TryGetValue(actionId, out var row) ? row.Key.Text : "";
+
+    /// <summary>The number of action rows.</summary>
+    public int RowCount => _rows.Count;
+
+    public override void _Ready()
+    {
+        AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        foreach (var context in Contexts)
+        {
+            AddChild(UiKit.Section(ContextTitle(context)));
+            foreach (var action in InputActionCatalog.ByContext(context))
+            {
+                if (action.IsDeveloperAction)
+                    continue;
+                AddChild(BuildRow(action));
+            }
+        }
+        _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        AddChild(UiKit.HorizontalDivider());
+        _reset = UiKit.ActionButton("Reset to defaults");
+        _reset.Name = "ResetControls";
+        _reset.Pressed += OnResetPressed;
+        AddChild(_reset);
+        AddChild(_note);
+        _settings.Changed += Refresh;
+        Refresh();
+    }
+
+    public override void _ExitTree() => _settings.Changed -= Refresh;
+
+    /// <summary>Starts or cancels listening for a new key for an action (what the Remap button does).</summary>
+    public void ToggleListening(string actionId)
+    {
+        CancelConfirm();
+        if (!_rows.TryGetValue(actionId, out var row) || row.Remap is null)
+            return;
+        var wasThis = _listening == actionId;
+        _listening = wasThis ? null : actionId;
+        _pendingModifier = null;
+        SetNote(wasThis ? "" : $"Press the new key for {row.Definition.DisplayName}. Escape cancels.", false);
+        Refresh();
+    }
+
+    /// <summary>Binds the listening action to a neutral key name (what a captured key does). Returns the result, or null when nothing was listening.</summary>
+    public RebindResult? BindListening(string keyName)
+    {
+        if (_listening is not { } actionId)
+            return null;
+        _listening = null;
+        _pendingModifier = null;
+        var result = _settings.Rebind(actionId, keyName);
+        var shown = KeyMap.Display(result.KeyName ?? keyName);
+        switch (result.Status)
+        {
+            case RebindStatus.Applied:
+                var conflict = ControlsRules.ConflictMessage(result, shown);
+                SetNote(conflict is null ? $"{shown} bound and saved." : $"{shown} bound and saved. {conflict}", conflict is not null);
+                break;
+            case RebindStatus.ReservedKey:
+                SetNote("Escape cannot be bound: it cancels the rebinding.", true);
+                break;
+            case RebindStatus.UnknownKey:
+                SetNote("That key cannot be bound.", true);
+                break;
+            default:
+                SetNote("That action cannot be rebound.", true);
+                break;
+        }
+        Refresh();
+        return result;
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (_listening is null || @event is not InputEventKey key)
+            return;
+        // While listening every key belongs to the rebinding: nothing else (the map, the throttle) hears it.
+        GetViewport().SetInputAsHandled();
+        if (key.Pressed)
+        {
+            if (key.Echo)
+                return;
+            if (key.Keycode == Key.Escape)
+            {
+                _listening = null;
+                _pendingModifier = null;
+                SetNote("Rebinding cancelled.", false);
+                Refresh();
+                return;
+            }
+            var name = KeyMap.NeutralNameOf(key);
+            if (name is null)
+            {
+                SetNote("That key cannot be bound.", true);
+                return;
+            }
+            if (KeyNameCatalog.IsModifier(name))
+            {
+                // A modifier alone binds when it is let go, so holding Shift to press another key binds the other key.
+                _pendingModifier = name;
+                return;
+            }
+            BindListening(name);
+        }
+        else if (_pendingModifier is { } modifier && KeyNameCatalog.IsModifier(KeyMap.NeutralNameOf(key)))
+        {
+            BindListening(modifier);
+        }
+    }
+
+    private Control BuildRow(InputActionDefinition action)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)) };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var name = UiKit.Text(action.DisplayName, UiTheme.FontBody);
+        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        name.TooltipText = action.NotRemappableReason ?? action.Id;
+        row.AddChild(name);
+
+        var keyButton = new Button
+        {
+            Name = "Key_" + action.Id,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsKeyWidth), 0),
+            FocusMode = FocusModeEnum.None,
+            Disabled = true,
+        };
+        keyButton.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+        row.AddChild(keyButton);
+
+        Button? remap = null;
+        if (action.Remappable)
+        {
+            remap = new Button
+            {
+                Name = "Remap_" + action.Id,
+                Text = "Remap",
+                CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), 0),
+                FocusMode = FocusModeEnum.None,
+            };
+            remap.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+            var id = action.Id;
+            remap.Pressed += () => ToggleListening(id);
+            row.AddChild(remap);
+        }
+        else
+        {
+            var frozen = UiKit.Text("Fixed", UiTheme.FontCaption, UiTheme.TextDim);
+            frozen.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), 0);
+            frozen.HorizontalAlignment = HorizontalAlignment.Center;
+            frozen.VerticalAlignment = VerticalAlignment.Center;
+            row.AddChild(frozen);
+        }
+        _rows[action.Id] = new Row { Definition = action, Key = keyButton, Remap = remap };
+        return row;
+    }
+
+    private void Refresh()
+    {
+        var controls = _settings.Current.Controls;
+        foreach (var row in _rows.Values)
+        {
+            var id = row.Definition.Id;
+            var listening = _listening == id;
+            var keyName = ControlsRules.EffectiveKeyName(controls, id) ?? "";
+            row.Key.Text = listening ? "Press a key..." : KeyMap.Display(keyName);
+            UiKit.SetButtonLook(row.Key, listening ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Disabled);
+            row.Key.MouseFilter = MouseFilterEnum.Ignore;
+            row.Key.AddThemeColorOverride("font_disabled_color", controls is not null && controls.IsRemapped(id) ? UiTheme.Accent : UiTheme.Text);
+            if (row.Remap is { } remap)
+                remap.Text = listening ? "Cancel" : "Remap";
+        }
+        _reset.Text = _confirmReset ? "Press again to reset every binding" : "Reset to defaults";
+    }
+
+    private void OnResetPressed()
+    {
+        if (!_confirmReset)
+        {
+            _confirmReset = true;
+            _listening = null;
+            Refresh();
+            return;
+        }
+        _confirmReset = false;
+        _settings.ResetControls();
+        SetNote("All bindings are back to their defaults.", false);
+    }
+
+    private void CancelConfirm()
+    {
+        if (_confirmReset)
+        {
+            _confirmReset = false;
+            Refresh();
+        }
+    }
+
+    private void SetNote(string text, bool warning)
+    {
+        _note.Text = text;
+        _note.AddThemeColorOverride("font_color", warning ? UiTheme.Warning : UiTheme.TextDim);
+    }
+
+    private static string ContextTitle(string context) => context switch
+    {
+        InputActionCatalog.ContextFlight => "Flight",
+        InputActionCatalog.ContextCamera => "Camera and map",
+        _ => context,
+    };
+}

@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using Godot;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The space-centre hub's front (plan 273): the part of the hub that is the player's. It owns the <see cref="HubView"/> (title pill, cursor label, notices) and the
+/// <see cref="FacilityPicker"/> (hover and click on the drawn facilities), frames the camera on the site (the Unity hub's 676 m, 30 degrees, orbit about the pad),
+/// and turns a click into the shared <see cref="HubFacilityRules"/> outcome, which the boot node carries out. What the hub shows is the site
+/// <see cref="Boot"/> builds under the home body (plan 262) with the session frozen; this class never touches the session.
+/// </summary>
+public sealed partial class HubController : Node
+{
+    /// <summary>The Unity hub's default orbit distance in metres (<c>HubCameraOrbit.DefaultDistance</c>) and pitch in degrees.</summary>
+    public const double DefaultDistanceMetres = 676.0;
+    public const double DefaultPitchDegrees = 30.0;
+
+    /// <summary>The yaw the hub opens at, in degrees (the zero of this head's orbit camera): the pad with the assembly buildings behind it.</summary>
+    public const double DefaultYawDegrees = 300.0;
+
+    /// <summary>How near and far the hub camera may go: the whole space centre, from a building's wall to the runway's far end.</summary>
+    public const double MinDistanceMetres = 30.0;
+    public const double MaxDistanceMetres = 4500.0;
+
+    /// <summary>How high above the pad the camera looks, in metres (the Unity hub's look-at height).</summary>
+    public const double LookHeightMetres = 10.0;
+
+    private readonly OrbitCamera _camera;
+    private readonly Func<SpaceCentreNodes?> _site;
+    private readonly Func<bool> _vesselInWorld;
+    private bool _active;
+
+    public HubController(OrbitCamera camera, Func<SpaceCentreNodes?> site, Func<bool> vesselInWorld)
+    {
+        _camera = camera;
+        _site = site;
+        _vesselInWorld = vesselInWorld;
+        View = new HubView { Visible = false };
+        Picker = new FacilityPicker(camera, site, vesselInWorld) { Enabled = false };
+    }
+
+    /// <summary>The overlay.</summary>
+    public HubView View { get; }
+
+    /// <summary>The facility picker.</summary>
+    public FacilityPicker Picker { get; }
+
+    /// <summary>True while the hub is shown and its camera and clicks are live.</summary>
+    public bool Active => _active;
+
+    /// <summary>Raised when a click-target facility was clicked: its roster name and what the shared rule makes of the click.</summary>
+    public event Action<string, HubClick>? FacilityClicked;
+
+    public override void _Ready()
+    {
+        AddChild(View);
+        AddChild(Picker);
+        Picker.Clicked += (name, _) => FacilityClicked?.Invoke(name, HubFacilityRules.Resolve(name, _vesselInWorld()));
+    }
+
+    /// <summary>Shows the hub: the title, the camera framing the site, the picker live.</summary>
+    /// <param name="gameName">The active game's name for the title line (empty for a run with no game).</param>
+    public void Enter(string gameName)
+    {
+        _active = true;
+        View.Visible = true;
+        View.SetGame(gameName);
+        View.SetResumeVisible(_vesselInWorld());
+        _camera.MinDistanceMetres = MinDistanceMetres;
+        _camera.MaxDistanceMetres = MaxDistanceMetres;
+        FrameSite();
+        Picker.Enabled = true;
+    }
+
+    /// <summary>Hides the hub and gives the camera back to a flight.</summary>
+    public void Leave()
+    {
+        _active = false;
+        View.Visible = false;
+        Picker.Enabled = false;
+        Picker.ClearHover();
+        View.SetHover(null, "", Vector2.Zero);
+        _camera.MinDistanceMetres = 3.0;
+        _camera.MaxDistanceMetres = 2000.0;
+    }
+
+    /// <summary>The camera at the hub's default framing of the site.</summary>
+    public void FrameSite()
+    {
+        _camera.Distance = DefaultDistanceMetres;
+        _camera.PitchDegrees = DefaultPitchDegrees;
+        _camera.YawDegrees = DefaultYawDegrees;
+    }
+
+    /// <summary>Stops the facilities taking the mouse while a window (the craft picker, the settings) is over the hub.</summary>
+    public void SetInputEnabled(bool enabled)
+    {
+        Picker.Enabled = enabled && _active;
+        if (!enabled)
+            View.SetHover(null, "", Vector2.Zero);
+    }
+
+    /// <summary>The line a hover shows under a facility's name.</summary>
+    public static string HintFor(HubClick click) => click.Kind switch
+    {
+        HubClickKind.OpenCraftPicker => "Click to pick a craft",
+        HubClickKind.ResumeFlight => "Click to go on with the flight",
+        HubClickKind.EnterTrackingStation => "Click to open the map",
+        HubClickKind.OpenVesselEditor => "Vessel editor (not in this head yet)",
+        _ => "Not implemented yet",
+    };
+
+    /// <summary>Counts <paramref name="deltaSeconds"/> of time and refreshes what follows the scene (the status line, the cursor label).</summary>
+    public void Tick(double deltaSeconds)
+    {
+        if (!_active)
+            return;
+        View.Tick(deltaSeconds);
+        var site = _site();
+        View.SetStatus(site is null
+            ? "Waiting for the home body"
+            : site.Done ? "" : $"Building the site: {site.FacilitiesBuilt} of {site.FacilityCount}");
+        if (Picker.Hovered is { } name)
+        {
+            var click = HubFacilityRules.Resolve(name, _vesselInWorld());
+            View.SetHover(HubFacilityRules.DisplayName(name), HintFor(click), Picker.CursorPosition);
+        }
+        else
+        {
+            View.SetHover(null, "", Vector2.Zero);
+        }
+        View.SetResumeVisible(_vesselInWorld());
+    }
+}

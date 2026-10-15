@@ -56,6 +56,15 @@ public partial class Hud : CanvasLayer
     /// <summary>The burn bar (plan 270); null until the node is in the tree.</summary>
     public BurnBar? Burn { get; private set; }
 
+    /// <summary>The flight menu (plan 273): Space Centre and Settings; null until the node is in the tree.</summary>
+    public FlightMenu? Menu { get; private set; }
+
+    /// <summary>Raised when the flight menu's Space Centre button is pressed (the boot node saves and enters the hub).</summary>
+    public event Action? SpaceCentreRequested;
+
+    /// <summary>Raised when the flight menu's Settings button is pressed.</summary>
+    public event Action? SettingsRequested;
+
     /// <summary>True while the manoeuvre panel is open.</summary>
     public bool ManoeuvreOpen => Manoeuvre is { Visible: true };
 
@@ -106,6 +115,8 @@ public partial class Hud : CanvasLayer
         root.AddChild(Rail);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
+        Menu = new FlightMenu(() => SpaceCentreRequested?.Invoke(), () => SettingsRequested?.Invoke());
+        root.AddChild(Menu);
         Messages = new FlightMessages();
         root.AddChild(Messages);
         // Plan 270: the manoeuvre panel the rail opens, and the burn bar left of the navball (it shows while a node is selected).
@@ -123,6 +134,7 @@ public partial class Hud : CanvasLayer
         Rail.Resized += Place;
         Resources.Resized += Place;
         Heat.Resized += Place;
+        Menu.Resized += Place;
         Manoeuvre.Resized += Place;
         Burn.Resized += Place;
         CallDeferred(nameof(Place));
@@ -160,7 +172,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null || Menu is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -177,6 +189,8 @@ public partial class Hud : CanvasLayer
         // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
         Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
         Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, UiTheme.Px(UiTheme.HeatTop));
+        // Plan 273: the flight menu at the top, right of the status readout.
+        Menu.Position = new Vector2(UiTheme.Px(UiTheme.FlightMenuLeft), margin);
         // Plan 270: the manoeuvre panel at the left, right of the hold-button column; the burn bar left of the navball, on its bottom edge.
         Manoeuvre.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), UiTheme.Px(UiTheme.ManoeuvrePanelTop));
         Burn.Position = new Vector2(Navball.Position.X - gap - Burn.Size.X, Navball.Position.Y + Navball.Size.Y - Burn.Size.Y);

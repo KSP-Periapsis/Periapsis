@@ -292,6 +292,33 @@ public static class UiTheme
     /// <summary>Gap between the navball and the burn bar (to its left), in pixels.</summary>
     public const float BurnBarGap = 12f;
 
+    // ---- hub, craft picker, settings (plan 273) ----
+
+    /// <summary>The craft picker's panel width, and the height of its list before it scrolls.</summary>
+    public const float PickerWidth = 520f;
+    public const float PickerListHeight = 300f;
+    /// <summary>What the picker needs besides its list: the title, the line, the dividers, Cancel and the panel's padding.</summary>
+    public const float PickerChrome = 190f;
+    /// <summary>The settings window's width and the height of the page below its tabs.</summary>
+    public const float SettingsWidth = 700f;
+    public const float SettingsPageHeight = 380f;
+    /// <summary>What the settings window needs besides its page: the header, the tabs, the dividers and the panel's padding.</summary>
+    public const float SettingsChrome = 120f;
+    /// <summary>A settings row: a caption on the left, the control on the right.</summary>
+    public const float SettingsRowHeight = 30f;
+    public const float SettingsCaptionWidth = 230f;
+    public const float SettingsKeyWidth = 120f;
+    public const float SettingsButtonWidth = 96f;
+    /// <summary>The flight menu pill (Space Centre, Settings) sits this far from the left edge: right of the status readout.</summary>
+    public const float FlightMenuLeft = 206f;
+    /// <summary>The hub's title pill, and how far under the cursor the facility label opens.</summary>
+    public const float HubLabelOffset = 18f;
+    public const float HubNoticeBottom = 56f;
+    /// <summary>The tint a hovered facility is drawn with: the accent, additive (the part highlight's look).</summary>
+    public static Color FacilityHighlight => new(Accent.R, Accent.G, Accent.B, 0.22f);
+    /// <summary>The dim behind a modal window.</summary>
+    public static Color ModalDim { get; } = new(0.0f, 0.0f, 0.0f, 0.45f);
+
     // ---- text ----
 
     /// <summary>The start menu's title (plan 272).</summary>

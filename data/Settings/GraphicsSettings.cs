@@ -133,6 +133,26 @@ public sealed class GraphicsSettings
         return Math.Min(MaxShadowDistanceMetres, Math.Max(MinShadowDistanceMetres, metres));
     }
 
+    /// <summary>
+    /// Where a 0..1 slider sits for a shadow distance (plan 273: the rule moved here from the Unity settings pane so every head's slider agrees). The slider
+    /// is square-root spaced, so the short distances the player cares about get most of the track: the inverse of <see cref="SliderToShadowDistance"/>.
+    /// </summary>
+    public static double ShadowDistanceToSlider(double metres)
+    {
+        var range = MaxShadowDistanceMetres - MinShadowDistanceMetres;
+        var t = (ClampShadowDistance(metres) - MinShadowDistanceMetres) / range;
+        return Math.Sqrt(t);
+    }
+
+    /// <summary>The shadow distance a 0..1 slider position means, rounded to 10 m so the label and the stored value read cleanly.</summary>
+    public static double SliderToShadowDistance(double slider)
+    {
+        var range = MaxShadowDistanceMetres - MinShadowDistanceMetres;
+        var t = Math.Min(1.0, Math.Max(0.0, slider));
+        var metres = MinShadowDistanceMetres + range * t * t;
+        return ClampShadowDistance(Math.Round(metres / 10.0) * 10.0);
+    }
+
     /// <summary>True once a resolution has actually been chosen.</summary>
     public bool HasResolution => ResolutionWidth > 0 && ResolutionHeight > 0;
 

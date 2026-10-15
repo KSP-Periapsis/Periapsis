@@ -7,6 +7,35 @@ namespace Periapsis.Data.Settings;
 /// </summary>
 public sealed class UiSettings
 {
+    /// <summary>The UI scale of a player who has never chosen one: the reference size.</summary>
+    public const double DefaultUiScale = 1.0;
+
+    /// <summary>Lower clamp of <see cref="UiScale"/>.</summary>
+    public const double MinUiScale = 0.75;
+
+    /// <summary>Upper clamp of <see cref="UiScale"/>.</summary>
+    public const double MaxUiScale = 2.0;
+
+    /// <summary>
+    /// The size of the whole UI as a factor of the reference (1 = as designed), shared by every head that has a scalable UI (plan 273: the Godot head applies it
+    /// to its windows and HUD). Always inside <see cref="MinUiScale"/>..<see cref="MaxUiScale"/>; a non-finite value is the default.
+    /// </summary>
+    public double UiScale
+    {
+        get => _uiScale;
+        set => _uiScale = ClampUiScale(value);
+    }
+
+    private double _uiScale = DefaultUiScale;
+
+    /// <summary>Clamps a scale into the supported range; NaN or infinity give the default.</summary>
+    public static double ClampUiScale(double scale)
+    {
+        if (double.IsNaN(scale) || double.IsInfinity(scale))
+            return DefaultUiScale;
+        return Math.Min(MaxUiScale, Math.Max(MinUiScale, scale));
+    }
+
     /// <summary>
     /// The id of the tool that was last open (docked) in the flight tool rail, or null if none.
     /// Persisted so the same tool reopens on the next flight.

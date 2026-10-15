@@ -10,6 +10,7 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using Periapsis.Data.Craft;
 using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
@@ -141,32 +142,22 @@ namespace Periapsis.UnityIntegration
             foreach (Transform child in _contentTransform)
                 Destroy(child.gameObject);
 
-            // Plan 060: list from the active game's Ships/VAB/ folder.
+            // Plan 060: list from the active game's Ships/VAB/ folder. Plan 273: the list and its order are the shared CraftList rule (newest first); the
+            // pad's picker here still reads the game's vehicle-assembly folder only, as before.
             var craftDir = GameSaveService.GetGameFolder().ShipsVabPath(GameSaveService.EnsureActiveGame());
+            var entries = CraftList.ForFacility(
+                CraftList.Compose(new CraftFolders(craftDir, null, null, null)), CraftFacility.Vab);
 
-            // If directory doesn't exist, show "No saved craft" message.
-            if (!Directory.Exists(craftDir))
+            // If the directory does not exist or holds no craft, show the "No saved craft" message.
+            if (entries.Count == 0)
             {
                 ShowEmptyMessage();
                 return;
             }
 
-            var craftFiles = Directory.GetFiles(craftDir, "*.craft");
-
-            if (craftFiles.Length == 0)
+            foreach (var entry in entries)
             {
-                ShowEmptyMessage();
-                return;
-            }
-
-            // Sort by last-write time, newest first.
-            var sortedFiles = craftFiles
-                .OrderByDescending(f => File.GetLastWriteTime(f))
-                .ToList();
-
-            foreach (var craftPath in sortedFiles)
-            {
-                CreateCraftButton(craftPath);
+                CreateCraftButton(entry.Path);
             }
         }
 

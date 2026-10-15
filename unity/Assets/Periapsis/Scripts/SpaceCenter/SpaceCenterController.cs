@@ -969,7 +969,10 @@ namespace Periapsis.UnityIntegration
         private void OnPadClicked()
         {
             _ui?.HideNoCraftMessage();
-            if (_host != null && _host.Session != null && _host.Session.VesselCount > 0)
+            // Plan 273: what a pad click asks for is the shared hub rule (resume a flight in progress, else the craft picker).
+            var click = Periapsis.Sim.Presentation.HubFacilityRules.Resolve(
+                FacilitySelection.LaunchPadNodeName, _host != null && _host.Session != null && _host.Session.VesselCount > 0);
+            if (click.Kind == Periapsis.Sim.Presentation.HubClickKind.ResumeFlight)
             {
                 _host.ResumeFlightFromHub();
                 return;

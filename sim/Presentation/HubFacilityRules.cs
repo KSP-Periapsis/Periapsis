@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>What a click on a facility in the space-centre hub asks the head to do.</summary>
+public enum HubClickKind
+{
+    /// <summary>Nothing: the building is not a click target.</summary>
+    None,
+
+    /// <summary>Leave the hub and go on with the flight in progress (the pad, when a vessel is in the world).</summary>
+    ResumeFlight,
+
+    /// <summary>Open the craft picker for <see cref="HubClick.Facility"/>'s craft; the pick launches at <see cref="HubClick.Site"/>.</summary>
+    OpenCraftPicker,
+
+    /// <summary>Open the vessel editor of <see cref="HubClick.Facility"/> (roadmap step 7 in the Godot head).</summary>
+    OpenVesselEditor,
+
+    /// <summary>The tracking station: the map over the vessel in flight.</summary>
+    EnterTrackingStation,
+
+    /// <summary>Show <see cref="HubClick.Notice"/>.</summary>
+    ShowNotice,
+}
+
+/// <summary>What a hub click resolves to.</summary>
+/// <param name="Kind">The request.</param>
+/// <param name="Facility">The craft folder the picker lists, or the editor opened (meaningful for the two kinds that name a building).</param>
+/// <param name="Site">The surface site a picked craft is launched at (meaningful for <see cref="HubClickKind.OpenCraftPicker"/>).</param>
+/// <param name="Notice">The line to show (<see cref="HubClickKind.ShowNotice"/>), else null.</param>
+public readonly record struct HubClick(HubClickKind Kind, CraftFacility Facility, SpawnSite Site, string? Notice);
+
+/// <summary>
+/// The click rules of the space-centre hub (plan 273), one place for every head: which facility does what (the shared <see cref="FacilitySelection"/> map
+/// says which are targets; this says what a target asks for), and the facilities' plain names. The pad launches a vehicle-assembly craft on the pad, or goes on
+/// with the flight when a vessel is in the world (the Unity head's behaviour); the runway launches a spaceplane-hangar craft on the runway.
+/// </summary>
+public static class HubFacilityRules
+{
+    /// <summary>The roster name of the runway facility.</summary>
+    public const string RunwayNodeName = "Runway";
+
+    /// <summary>What a click on the roster node named <paramref name="nodeName"/> asks for.</summary>
+    /// <param name="nodeName">The roster node's name (<c>LaunchPad</c>, <c>Runway</c>, …).</param>
+    /// <param name="vesselInWorld">True when the session holds a vessel (the hub was entered from a flight that is kept).</param>
+    public static HubClick Resolve(string nodeName, bool vesselInWorld)
+    {
+        if (nodeName == RunwayNodeName)
+            return new HubClick(HubClickKind.OpenCraftPicker, CraftFacility.Sph, SpawnSite.Runway, null);
+
+        switch (FacilitySelection.ActionFor(nodeName))
+        {
+            case FacilityAction.LaunchPad:
+                return vesselInWorld
+                    ? new HubClick(HubClickKind.ResumeFlight, CraftFacility.Vab, SpawnSite.Pad, null)
+                    : new HubClick(HubClickKind.OpenCraftPicker, CraftFacility.Vab, SpawnSite.Pad, null);
+            case FacilityAction.VesselEditor:
+                return new HubClick(
+                    HubClickKind.OpenVesselEditor,
+                    nodeName == "SpaceplaneHangar" ? CraftFacility.Sph : CraftFacility.Vab,
+                    SpawnSite.Pad,
+                    null);
+            case FacilityAction.TrackingStation:
+                return vesselInWorld
+                    ? new HubClick(HubClickKind.EnterTrackingStation, CraftFacility.Vab, SpawnSite.Pad, null)
+                    : new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, TrackingStationEmptyNotice);
+            case FacilityAction.Notice:
+                return new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, DisplayName(nodeName) + " is not implemented yet.");
+            default:
+                return new HubClick(HubClickKind.None, CraftFacility.Vab, SpawnSite.Pad, null);
+        }
+    }
+
+    /// <summary>The notice of a tracking-station click with nothing in flight.</summary>
+    public const string TrackingStationEmptyNotice = "No vessels in flight. Launch one from the pad or build one in the assembly building.";
+
+    /// <summary>The notice a pick of a vessel-editor click shows in a head that has no editor yet.</summary>
+    public static string EditorNotice(string nodeName) => DisplayName(nodeName) + " (the vessel editor) is not implemented in this head yet.";
+
+    /// <summary>A facility's plain name for a label (the node name when there is no better one).</summary>
+    public static string DisplayName(string nodeName) => nodeName switch
+    {
+        "LaunchPad" => "Launch Pad",
+        "Runway" => "Runway",
+        "VehicleAssemblyBuilding" => "Vehicle Assembly Building",
+        "SpaceplaneHangar" => "Spaceplane Hangar",
+        "TrackingStation" => "Tracking Station",
+        "MissionControl" => "Mission Control",
+        "ResearchAndDevelopment" => "Research and Development",
+        "Administration" => "Administration",
+        "AstronautComplex" => "Astronaut Complex",
+        _ => nodeName,
+    };
+}

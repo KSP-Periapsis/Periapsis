@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+
+namespace Periapsis.Data.Settings;
+
+/// <summary>
+/// The Godot head's own graphics options (plan 273), kept in its <see cref="HeadSettings"/> section (<see cref="HeadName"/>). They are not the Unity head's
+/// <see cref="GraphicsSettings"/>: a Unity resolution list and quality index mean nothing to Godot, and the other way round. Every value is clamped on read, so a
+/// hand-edited file cannot install an option the head cannot apply. Pure data; the head applies them (window mode, vertical sync, antialiasing, sun shadows).
+/// </summary>
+public sealed class GodotGraphicsSettings
+{
+    /// <summary>The key of the Godot head's section in <see cref="GameSettingsFile.Heads"/>.</summary>
+    public const string HeadName = "godot";
+
+    /// <summary>Window mode: a window with decorations (the code is the one of <see cref="GraphicsSettings.FullscreenModeWindowed"/>).</summary>
+    public const int WindowModeWindowed = GraphicsSettings.FullscreenModeWindowed;
+
+    /// <summary>Window mode: exclusive fullscreen.</summary>
+    public const int WindowModeFullscreen = GraphicsSettings.FullscreenModeFullscreen;
+
+    /// <summary>Window mode: a borderless window over the whole screen.</summary>
+    public const int WindowModeBorderless = GraphicsSettings.FullscreenModeBorderless;
+
+    /// <summary>Antialiasing levels the head offers, as the sample count: none, 2x, 4x, 8x.</summary>
+    public static IReadOnlyList<int> MsaaLevels { get; } = new[] { 0, 2, 4, 8 };
+
+    private const string WindowModeKey = "windowMode";
+    private const string VSyncKey = "vsync";
+    private const string MsaaKey = "msaa";
+    private const string ShadowsKey = "shadows";
+
+    /// <summary>One of the <c>WindowMode…</c> codes. Windowed by default (what the head did before it had settings).</summary>
+    public int WindowMode { get; init; } = WindowModeWindowed;
+
+    /// <summary>Vertical sync on or off. On by default.</summary>
+    public bool VSync { get; init; } = true;
+
+    private int _msaa;
+
+    /// <summary>The antialiasing sample count, one of <see cref="MsaaLevels"/> (anything else is the nearest lower level). Off by default.</summary>
+    public int Msaa
+    {
+        get => _msaa;
+        init => _msaa = ClampMsaa(value);
+    }
+
+    /// <summary>Whether the sun casts realtime shadows. Off by default.</summary>
+    public bool Shadows { get; init; }
+
+    /// <summary>The defaults: windowed, vertical sync on, no antialiasing, no shadows.</summary>
+    public static GodotGraphicsSettings CreateDefault() => new();
+
+    /// <summary>The highest of <see cref="MsaaLevels"/> not above <paramref name="samples"/> (0 for anything lower than the first real level).</summary>
+    public static int ClampMsaa(int samples)
+    {
+        var best = 0;
+        foreach (var level in MsaaLevels)
+        {
+            if (level <= samples)
+                best = level;
+        }
+        return best;
+    }
+
+    /// <summary>Reads the section of the Godot head; a missing section, key or unreadable value is its default.</summary>
+    public static GodotGraphicsSettings FromHead(HeadSettings? head)
+    {
+        if (head is null)
+            return CreateDefault();
+        return new GodotGraphicsSettings
+        {
+            WindowMode = ParseWindowMode(head.Get(WindowModeKey)),
+            VSync = ParseBool(head.Get(VSyncKey), true),
+            Msaa = int.TryParse(head.Get(MsaaKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var msaa) ? msaa : 0,
+            Shadows = ParseBool(head.Get(ShadowsKey), false),
+        };
+    }
+
+    /// <summary>
+    /// These options written into <paramref name="head"/> (the head's existing section, so keys a newer build added stay), as the strings the file holds.
+    /// </summary>
+    public HeadSettings ToHead(HeadSettings? head)
+    {
+        var result = head ?? HeadSettings.Empty;
+        return result
+            .With(WindowModeKey, WindowMode.ToString(CultureInfo.InvariantCulture))
+            .With(VSyncKey, VSync ? "true" : "false")
+            .With(MsaaKey, Msaa.ToString(CultureInfo.InvariantCulture))
+            .With(ShadowsKey, Shadows ? "true" : "false");
+    }
+
+    private static int ParseWindowMode(string? text) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var mode)
+        && mode is WindowModeWindowed or WindowModeFullscreen or WindowModeBorderless
+            ? mode
+            : WindowModeWindowed;
+
+    private static bool ParseBool(string? text, bool fallback) =>
+        bool.TryParse(text, out var value) ? value : fallback;
+}

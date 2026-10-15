@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Globalization;
+using Godot;
+using Periapsis.Data.Craft;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The space-centre hub, the craft picker, the settings window and the way between the hub and a flight (plan 273), the part of <see cref="Boot"/> that is about
+/// <em>which scene the player is in</em>. The hub is the flight scene with the session frozen: the site of plan 262 under the home body, a camera orbiting the pad,
+/// and <see cref="HubController"/> over it. A click on the pad or the runway opens the <see cref="CraftPicker"/>; a pick is spawned through the shared
+/// <see cref="DemoFreePlaySession.TrySpawnCraftAtSite"/> (plan 260) and the session is unfrozen, as the Unity host's <c>SpawnVesselFromPath</c> does. The flight menu's
+/// Space Centre button saves the game (the <c>persistent</c> save point of the <em>active game only</em>) and freezes the session again with its vessels kept.
+/// </summary>
+public partial class Boot
+{
+    private HubController? _hub;
+    private bool _hubActive;
+    private CanvasLayer? _modalLayer;
+    private CraftPicker? _craftPicker;
+    private SettingsWindow? _settingsWindow;
+    private KeyBindings _bindings = new(null);
+    private GameFolder? _gameFolder;
+
+    /// <summary>The shared player-preferences file; set by <see cref="BootFlow"/> (a boot started any other way opens its own).</summary>
+    public SettingsService? Settings { get; set; }
+
+    /// <summary>The cache folder the settings window shows; set by <see cref="BootFlow"/>.</summary>
+    public GodotCachePath? CachePath { get; set; }
+
+    /// <summary>Raised to leave for the install folder picker (the settings window's button); null hides the button.</summary>
+    public Action? ChangeInstall { get; set; }
+
+    /// <summary>True while the hub is shown (the session is frozen, the site is on screen).</summary>
+    public bool HubActive => _hubActive;
+
+    /// <summary>The hub's front, or null before the node is ready.</summary>
+    public HubController? Hub => _hub;
+
+    /// <summary>The craft picker open over the hub, or null.</summary>
+    public CraftPicker? OpenCraftPickerWindow => _craftPicker;
+
+    /// <summary>The settings window, or null while it is closed.</summary>
+    public SettingsWindow? OpenSettingsWindow => _settingsWindow;
+
+    /// <summary>The space-centre site built so far (the harness projects facilities through it), or null.</summary>
+    public SpaceCentreNodes? Site => _siteNodes;
+
+    /// <summary>The orbit camera.</summary>
+    public OrbitCamera? FlightCamera => _camera;
+
+    /// <summary>The flight HUD.</summary>
+    public Hud? FlightHud => _hud;
+
+    /// <summary>The flight input (the harness reads the keys it was given).</summary>
+    public FlightInput? FlightKeys => _input;
+
+    /// <summary>The active game's slug, or null when the flight belongs to none (a run started from the command line).</summary>
+    public string? ActiveGameSlug => _quick?.ActiveGame ?? Request?.GameSlug;
+
+    /// <summary>Whether the sun casts shadows now (the Graphics page's option).</summary>
+    public bool SunShadows => _sun?.Shadows ?? false;
+
+    /// <summary>Launches a craft from the hub at a site, as a pick in the craft picker does (the harness uses it where the picker is not under test).</summary>
+    public void LaunchCraft(CraftListEntry entry, SpawnSite site) => LaunchFromHub(entry, site);
+
+    /// <summary>True once the home body's terrain has built every chunk the camera asks for (the hub's first seconds draw it a little at a time).</summary>
+    public bool TerrainSettled => _boot is not null && _bodies?.TerrainFor(_boot.BodyId) is { IsSettled: true };
+
+    /// <summary>The craft file the last hub launch picked, or null.</summary>
+    public string? LastLaunchedCraft { get; private set; }
+
+    /// <summary>The settings, opened here when the boot flow did not give one.</summary>
+    private SettingsService SettingsOrOpen() =>
+        Settings ??= SettingsService.Open(null, null);
+
+    /// <summary>Builds the hub's front, wires the HUD's flight menu and the settings, and reads the bindings. Called once the HUD, camera and map exist.</summary>
+    private void BuildHub()
+    {
+        var settings = SettingsOrOpen();
+        _bindings = settings.Bindings();
+        _input!.Bindings = _bindings;
+        _quick!.Bindings = _bindings;
+        _map!.Bindings = _bindings;
+        _sun!.Shadows = settings.Graphics.Shadows;
+        settings.Changed += OnSettingsChanged;
+
+        _modalLayer = new CanvasLayer { Layer = 30 };
+        AddChild(_modalLayer);
+        _hub = new HubController(_camera!, () => _siteNodes, () => _session!.VesselCount > 0);
+        AddChild(_hub);
+        _hub.FacilityClicked += OnHubClick;
+        _hub.View.ResumeRequested += ResumeFlightFromHub;
+        _hub.View.SettingsRequested += OpenSettings;
+        _hud!.SpaceCentreRequested += ReturnToHub;
+        _hud.SettingsRequested += OpenSettings;
+    }
+
+    public override void _ExitTree()
+    {
+        if (Settings is not null)
+            Settings.Changed -= OnSettingsChanged;
+    }
+
+    private void OnSettingsChanged()
+    {
+        if (Settings is null)
+            return;
+        _bindings = Settings.Bindings();
+        if (_input is not null)
+            _input.Bindings = _bindings;
+        if (_quick is not null)
+            _quick.Bindings = _bindings;
+        if (_map is not null)
+            _map.Bindings = _bindings;
+        if (_sun is not null)
+            _sun.Shadows = Settings.Graphics.Shadows;
+    }
+
+    // ---- entering and leaving the hub -------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Shows the hub: the session is frozen with its vessels kept, the HUD and the vessel windows step aside, the camera frames the site. The flight is only a frozen
+    /// state behind the hub, so nothing is torn down.
+    /// </summary>
+    private void EnterHub()
+    {
+        _hubActive = true;
+        _session!.Frozen = true;
+        if (_map is { Active: true })
+            _map.Toggle();
+        // The map's M key and the part picker belong to the flight.
+        _map?.SetProcessUnhandledInput(false);
+        if (_picker is not null)
+            _picker.Enabled = false;
+        if (_hud is not null)
+            _hud.Visible = false;
+        // Before a vessel stands on it the flat stand-in plane has no pose; the real pad is the site.
+        _ground?.Hide();
+        if (_session.VesselCount == 0 && _vessel is not null)
+            _vessel.Root.Visible = false;
+        _hub!.Enter(GameDisplayName());
+        _camera!.MakeCurrent();
+        GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    private void LeaveHub()
+    {
+        _hubActive = false;
+        _hub!.Leave();
+        _map?.SetProcessUnhandledInput(true);
+        if (_picker is not null)
+            _picker.Enabled = true;
+        if (_hud is not null)
+            _hud.Visible = true;
+        if (_vessel is not null)
+            _vessel.Root.Visible = true;
+        _camera!.MakeCurrent();
+    }
+
+    /// <summary>The flight menu's Space Centre: saves the game, then freezes the flight behind the hub.</summary>
+    private void ReturnToHub()
+    {
+        if (_hubActive || _session is null || _hub is null)
+            return;
+        CloseSettings();
+        if (_quick is not null && !_quick.Autosave("space centre"))
+            GD.Print("[Periapsis.Godot] space centre: nothing saved (the flight belongs to no game)");
+        EnterHub();
+    }
+
+    /// <summary>Pad click with a vessel in the world: leaves the hub and goes on with the flight.</summary>
+    private void ResumeFlightFromHub()
+    {
+        if (!_hubActive || _session is null || _session.VesselCount == 0)
+            return;
+        CloseCraftPicker();
+        _session.Frozen = false;
+        LeaveHub();
+        GD.Print("[Periapsis.Godot] space centre: flight resumed");
+    }
+
+    // ---- facility clicks, the picker and the launch -----------------------------------------------------------------------------
+
+    private void OnHubClick(string nodeName, HubClick click)
+    {
+        if (_craftPicker is not null || _settingsWindow is not null)
+            return;
+        switch (click.Kind)
+        {
+            case HubClickKind.OpenCraftPicker:
+                OpenCraftPicker(nodeName, click);
+                break;
+            case HubClickKind.ResumeFlight:
+                ResumeFlightFromHub();
+                break;
+            case HubClickKind.EnterTrackingStation:
+                ResumeFlightFromHub();
+                // The Unity tracking station is the map over the vessel, as M does in flight.
+                if (_map is not null && !_map.Active)
+                    _map.Toggle();
+                break;
+            case HubClickKind.OpenVesselEditor:
+                _hub!.View.ShowNotice(HubFacilityRules.EditorNotice(nodeName));
+                break;
+            case HubClickKind.ShowNotice:
+                _hub!.View.ShowNotice(click.Notice ?? "");
+                break;
+        }
+    }
+
+    /// <summary>The craft the picker of a facility lists: the game's and the install's, of the building the facility launches from, in the shared order.</summary>
+    public System.Collections.Generic.IReadOnlyList<CraftListEntry> CraftFor(CraftFacility facility)
+    {
+        var slug = ActiveGameSlug;
+        var gameRoot = slug is null ? null : GameFolderOrOpen().GameDirectoryPath(slug);
+        var folders = CraftFolders.FromRoots(gameRoot, _installRoot);
+        return CraftList.ForFacility(CraftList.Compose(folders), facility);
+    }
+
+    private void OpenCraftPicker(string nodeName, HubClick click)
+    {
+        var entries = CraftFor(click.Facility);
+        var site = click.Site == SpawnSite.Runway ? "runway" : "launch pad";
+        var replaces = _session!.VesselCount > 0
+            ? " The flight in progress was saved when you left it; launching replaces it."
+            : "";
+        _craftPicker = new CraftPicker($"Launch from the {site}", $"{HubFacilityRules.DisplayName(nodeName)}: craft of the {(click.Facility == CraftFacility.Sph ? "spaceplane hangar" : "assembly building")}.{replaces}", entries);
+        _craftPicker.Chosen += entry => LaunchFromHub(entry, click.Site);
+        _craftPicker.Cancelled += CloseCraftPicker;
+        _modalLayer!.AddChild(_craftPicker);
+        _hub!.SetInputEnabled(false);
+    }
+
+    private void CloseCraftPicker()
+    {
+        if (_craftPicker is null)
+            return;
+        _modalLayer!.RemoveChild(_craftPicker);
+        _craftPicker.QueueFree();
+        _craftPicker = null;
+        _hub?.SetInputEnabled(_settingsWindow is null);
+    }
+
+    /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
+    private void LaunchFromHub(CraftListEntry entry, SpawnSite site)
+    {
+        CloseCraftPicker();
+        var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site);
+        if (!result.Spawned)
+        {
+            _hub!.View.ShowNotice($"Could not launch {entry.Name}.");
+            GD.PushWarning($"[Periapsis.Godot] hub launch failed for {entry.Path}");
+            return;
+        }
+        if (result.RunwayFellBack)
+            GD.PushWarning("[Periapsis.Godot] hub launch: the runway could not be resolved; launched from the pad");
+        LastLaunchedCraft = entry.Path;
+        _siteName = result.Site == SpawnSite.Runway ? "runway" : "pad";
+        // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
+        _vessel!.Invalidate();
+        _ground?.Reset();
+        _input?.Reset();
+        _siteWaitSeconds = 0.0;
+        _session.Frozen = false;
+        LeaveHub();
+        _camera!.Distance = 30.0;
+        _camera.PitchDegrees = 14.0;
+        GD.Print($"[Periapsis.Godot] hub launch: {entry.Name} ({(entry.Source == CraftSource.Game ? "game" : "install")}) at the {_siteName}, {_session.VesselCount} vessel(s)");
+    }
+
+    private string GameDisplayName()
+    {
+        var slug = ActiveGameSlug;
+        if (slug is null)
+            return "";
+        return GameFolderOrOpen().TryGetGame(slug)?.Info.Name ?? slug;
+    }
+
+    private GameFolder GameFolderOrOpen() => _gameFolder ??= new GameFolder(_savesRoot);
+
+    // ---- settings ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Opens the settings window over the flight or the hub.</summary>
+    public void OpenSettings()
+    {
+        if (_settingsWindow is not null || _modalLayer is null)
+            return;
+        _settingsWindow = new SettingsWindow(SettingsOrOpen(), _installRoot, ChangeInstall, CachePath ?? new GodotCachePath(null));
+        _settingsWindow.CloseRequested += CloseSettings;
+        _modalLayer.AddChild(_settingsWindow);
+        _hub?.SetInputEnabled(false);
+    }
+
+    /// <summary>Closes the settings window.</summary>
+    public void CloseSettings()
+    {
+        if (_settingsWindow is null)
+            return;
+        _modalLayer!.RemoveChild(_settingsWindow);
+        _settingsWindow.QueueFree();
+        _settingsWindow = null;
+        _hub?.SetInputEnabled(_craftPicker is null);
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        // Escape opens the settings (the map and the manoeuvre panel take it first for their own use; a window that is open takes it itself).
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && _settingsWindow is null && _craftPicker is null)
+        {
+            OpenSettings();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    // ---- the hub's frame --------------------------------------------------------------------------------------------------------
+
+    /// <summary>One frame of the hub: the session stays frozen, the frame is captured about the pad, the scene is posed and the overlay is counted.</summary>
+    private void RunHubFrame(double delta)
+    {
+        _elapsed += delta;
+        _session!.Frozen = true;
+        var frame = _session.CaptureFrame(HubOrigin());
+        PoseHub(frame, delta);
+        _hub!.Tick(delta);
+        CheckShotAndRun();
+    }
+
+    /// <summary>
+    /// The camera origin of the hub: the pad's point in the inertial frame at the session's UT (the home body's position plus the pad spun with the body), so the
+    /// pad is the scene's origin and the body spins under it as time would carry it.
+    /// </summary>
+    private Vec3 HubOrigin()
+    {
+        var session = _session!;
+        var bodies = session.World.BodyPositions;
+        var body = bodies.TryGetValue(session.PadBodyId, out var p) ? p : Vec3.Zero;
+        return body + session.CurrentPadInertialPosition;
+    }
+
+    private void PoseHub(RenderFrameSnapshot frame, double deltaSeconds)
+    {
+        _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
+        UpdateSite();
+        var up = Vector3.Up;
+        if (FindBody(frame, _boot!.BodyId) is { } home)
+        {
+            // The body's centre is below the origin (the pad): radial up is the way from the centre to the origin.
+            var c = home.CameraLocalPosition;
+            up = GodotFrames.Direction(new Float3(-c.X, -c.Y, -c.Z)).Normalized();
+        }
+        if (frame.Vessels.Count > 0 && _vessel is not null)
+            _vessel.Update(frame.Vessels[0], deltaSeconds);
+        // The sun: the star's direction from the pad (the flight takes it from the vessel's snapshot).
+        foreach (var body in frame.Bodies)
+        {
+            if (body.Id != 1)
+                continue;
+            var s = body.CameraLocalPosition;
+            var length = Math.Sqrt((double)s.X * s.X + (double)s.Y * s.Y + (double)s.Z * s.Z);
+            if (length > 0)
+                _sun?.Update(new Float3((float)(s.X / length), (float)(s.Y / length), (float)(s.Z / length)));
+        }
+        _camera!.SetUp(up);
+        _camera.UpdateOrbit(up * (float)HubController.LookHeightMetres);
+    }
+}

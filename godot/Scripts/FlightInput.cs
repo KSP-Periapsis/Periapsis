@@ -34,28 +34,46 @@ public struct FlightKeyState
 }
 
 /// <summary>
-/// Keyboard → <see cref="FlightControls"/>, with the default keys of <c>InputActionCatalog</c> (flight context). Only the key
+/// Keyboard → <see cref="FlightControls"/>, with the keys of the shared controls settings (plan 273: the player's overrides, else the defaults of
+/// <c>InputActionCatalog</c>, through <see cref="KeyBindings"/>). Only the key
 /// reading lives here: the throttle ramp, attitude rates, translate axes and warp ladder come from the shared
 /// <see cref="FlightInputRules"/> (plan 259), the same code the Unity host calls. <see cref="Apply(in FlightKeyState, double)"/> takes the keys
 /// as data, so the harness's ascent flies through the same path (plan 268).
 /// </summary>
 /// <remarks>
-/// Bindings (default key → action): W/S pitch nose down/up, A/D yaw, Q/E roll, Shift/Ctrl throttle up/down, Z max, X cut,
+/// Default bindings (action → key): W/S pitch nose down/up, A/D yaw, Q/E roll, Shift/Ctrl throttle up/down, Z max, X cut,
 /// Space stage, B brake, R toggle RCS, T toggle stability assist, G toggle the landing gear, H/N J/L I/K translate, . , / warp faster/slower/reset.
 /// </remarks>
 public sealed class FlightInput
 {
     private readonly DemoFreePlaySession _session;
     private readonly Action<string> _log;
-    private readonly Dictionary<Key, bool> _previous = new();
+    private readonly Dictionary<string, bool> _previous = new();
+    private KeyBindings _bindings;
     private double _throttle;
     private double _warp = TimeWarp.DefaultRate;
 
-    public FlightInput(DemoFreePlaySession session, Action<string> log)
+    public FlightInput(DemoFreePlaySession session, Action<string> log, KeyBindings? bindings = null)
     {
         _session = session;
         _log = log;
+        _bindings = bindings ?? new KeyBindings(null);
         _throttle = session.CurrentControls.Throttle;
+    }
+
+    /// <summary>The keys read from now on (the settings changed). Held-key memory is kept, so a key already down does not read as pressed again.</summary>
+    public KeyBindings Bindings
+    {
+        get => _bindings;
+        set => _bindings = value;
+    }
+
+    /// <summary>Starts from the session's own throttle and the unwarped rate again (a new flight began in the same session, plan 273).</summary>
+    public void Reset()
+    {
+        _throttle = _session.CurrentControls.Throttle;
+        _warp = TimeWarp.DefaultRate;
+        RefusedRate = null;
     }
 
     /// <summary>The warp rate the next step runs at (already clamped by the session).</summary>
@@ -105,31 +123,31 @@ public sealed class FlightInput
     /// <summary>The keys as they are this frame. Reads every edge key once, so call it once per frame.</summary>
     private FlightKeyState ReadKeyboard() => new()
     {
-        ThrottleUp = Held(Key.Shift),
-        ThrottleDown = Held(Key.Ctrl),
-        ThrottleMax = Edge(Key.Z),
-        ThrottleCut = Edge(Key.X),
-        PitchNoseDown = Held(Key.W),
-        PitchNoseUp = Held(Key.S),
-        YawPositive = Held(Key.D),
-        YawNegative = Held(Key.A),
-        RollPositive = Held(Key.E),
-        RollNegative = Held(Key.Q),
-        TranslateRightPositive = Held(Key.L),
-        TranslateRightNegative = Held(Key.J),
-        TranslateUpPositive = Held(Key.I),
-        TranslateUpNegative = Held(Key.K),
-        TranslateForwardPositive = Held(Key.H),
-        TranslateForwardNegative = Held(Key.N),
-        Brake = Held(Key.B),
+        ThrottleUp = Held("flight.throttle_up"),
+        ThrottleDown = Held("flight.throttle_down"),
+        ThrottleMax = Edge("flight.throttle_max"),
+        ThrottleCut = Edge("flight.throttle_cut"),
+        PitchNoseDown = Held("flight.pitch_nose_down"),
+        PitchNoseUp = Held("flight.pitch_nose_up"),
+        YawPositive = Held("flight.yaw_positive"),
+        YawNegative = Held("flight.yaw_negative"),
+        RollPositive = Held("flight.roll_positive"),
+        RollNegative = Held("flight.roll_negative"),
+        TranslateRightPositive = Held("flight.translate_right_positive"),
+        TranslateRightNegative = Held("flight.translate_right_negative"),
+        TranslateUpPositive = Held("flight.translate_up_positive"),
+        TranslateUpNegative = Held("flight.translate_up_negative"),
+        TranslateForwardPositive = Held("flight.translate_forward_positive"),
+        TranslateForwardNegative = Held("flight.translate_forward_negative"),
+        Brake = Held("flight.brake"),
         // Edge keys are read once per frame each; the warp pair and the reset pair use non-short-circuit | for that.
-        WarpFaster = Edge(Key.Period) | Edge(Key.KpPeriod),
-        WarpSlower = Edge(Key.Comma),
-        WarpReset = Edge(Key.Slash) | Edge(Key.KpDivide),
-        ToggleRcs = Edge(Key.R),
-        ToggleStabilityAssist = Edge(Key.T),
-        Gear = Edge(Key.G),
-        Stage = Edge(Key.Space),
+        WarpFaster = Edge("flight.warp_faster") | Edge("flight.warp_faster_alt"),
+        WarpSlower = Edge("flight.warp_slower"),
+        WarpReset = Edge("flight.warp_reset") | Edge("flight.warp_reset_alt"),
+        ToggleRcs = Edge("flight.toggle_rcs"),
+        ToggleStabilityAssist = Edge("flight.toggle_stability_assist"),
+        Gear = Edge("flight.gear"),
+        Stage = Edge("flight.stage"),
     };
 
     /// <summary>Sets the session's controls and warp from one frame of keys. The keyboard path and the harness both come through here.</summary>
@@ -197,14 +215,15 @@ public sealed class FlightInput
             Brake: keys.Brake ? 1.0 : 0.0));
     }
 
-    private static bool Held(Key key) => Input.IsKeyPressed(key);
+    private bool Held(string actionId) => _bindings.Resolve(actionId) is var key && key != Key.None && Input.IsKeyPressed(key);
 
-    /// <summary>True on the frame a key goes down. Call once per key per frame.</summary>
-    private bool Edge(Key key)
+    /// <summary>True on the frame an action's key goes down. Call once per action per frame (the memory is per action, so two actions on one key both see the press).</summary>
+    private bool Edge(string actionId)
     {
-        var now = Input.IsKeyPressed(key);
-        _previous.TryGetValue(key, out var was);
-        _previous[key] = now;
+        var key = _bindings.Resolve(actionId);
+        var now = key != Key.None && Input.IsKeyPressed(key);
+        _previous.TryGetValue(actionId, out var was);
+        _previous[actionId] = now;
         return now && !was;
     }
 }

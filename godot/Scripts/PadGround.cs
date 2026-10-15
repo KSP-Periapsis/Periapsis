@@ -44,6 +44,9 @@ public sealed class PadGround
     /// </summary>
     public void Hide() => _node.Visible = false;
 
+    /// <summary>Forgets the calibration: the next vessel frame calibrates again (a craft launched from the hub, plan 273, may stand at another site).</summary>
+    public void Reset() => _dir0 = null;
+
     /// <summary>True once the plane has been calibrated against the vessel.</summary>
     public bool IsCalibrated => _dir0 is not null;
 

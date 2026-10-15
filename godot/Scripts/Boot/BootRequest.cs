@@ -13,6 +13,7 @@ namespace Periapsis.GodotHead;
 /// <param name="CraftPath">The craft to launch for a new game; null for the head's default craft.</param>
 /// <param name="StartMessage">A line to show on the HUD when the flight comes up (the quickload's "Quickloaded"), or null.</param>
 /// <param name="Expectation">Set by the quicksave harness across the F9 reload: what the restored session must match.</param>
+/// <param name="SpaceCentre">Plan 273: enter the space-centre hub with no vessel (a new game) instead of launching <paramref name="CraftPath"/>.</param>
 public sealed record BootRequest(
     string InstallRoot,
     string SavesRoot,
@@ -20,4 +21,5 @@ public sealed record BootRequest(
     string? SavePointName,
     string? CraftPath,
     string? StartMessage = null,
-    QuickSaveExpectation? Expectation = null);
+    QuickSaveExpectation? Expectation = null,
+    bool SpaceCentre = false);

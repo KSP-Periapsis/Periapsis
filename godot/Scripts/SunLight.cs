@@ -17,6 +17,13 @@ public sealed class SunLight
         parent.AddChild(_light);
     }
 
+    /// <summary>Whether the sun casts realtime shadows (the Godot head's graphics option, plan 273). Off by default.</summary>
+    public bool Shadows
+    {
+        get => _light.ShadowEnabled;
+        set => _light.ShadowEnabled = value;
+    }
+
     /// <summary>Points the light so its forward (−Z) runs from the sun toward the vessel.</summary>
     /// <param name="sunDirectionCameraLocal">The snapshot's camera-local unit direction toward the sun, or null if unknown.</param>
     public void Update(Float3? sunDirectionCameraLocal)

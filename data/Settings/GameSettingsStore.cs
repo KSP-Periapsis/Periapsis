@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Periapsis.Data.Settings;
 
@@ -84,6 +85,8 @@ public static class GameSettingsStore
                 Graphics = ToModel(dto.Graphics),
                 Controls = ToModel(dto.Controls),
                 Ui = ToModel(dto.Ui),
+                Heads = ToModel(dto.Heads),
+                UnknownKeys = ToUnknownKeys(dto.Unknown),
             };
         }
         catch (JsonException)
@@ -127,6 +130,8 @@ public static class GameSettingsStore
             Graphics = ToDto(settings.Graphics),
             Controls = ToDto(settings.Controls),
             Ui = ToDto(settings.Ui),
+            Heads = ToDto(settings.Heads),
+            Unknown = ToUnknownDto(settings.UnknownKeys),
         };
 
         var json = JsonConvert.SerializeObject(dto, JsonSettings);
@@ -242,6 +247,7 @@ public static class GameSettingsStore
         return new UiSettings
         {
             OpenFlightToolId = dto.OpenFlightToolId,
+            UiScale = dto.UiScale ?? UiSettings.DefaultUiScale,
         };
     }
 
@@ -253,7 +259,62 @@ public static class GameSettingsStore
         return new UiDto
         {
             OpenFlightToolId = model.OpenFlightToolId,
+            // Written only when it differs from the default, so a file nobody scaled keeps the shape it had.
+            UiScale = Math.Abs(model.UiScale - UiSettings.DefaultUiScale) < 1e-9 ? null : model.UiScale,
         };
+    }
+
+    private static IReadOnlyDictionary<string, HeadSettings>? ToModel(Dictionary<string, Dictionary<string, string>?>? dto)
+    {
+        if (dto is null || dto.Count == 0)
+            return null;
+        var heads = new Dictionary<string, HeadSettings>(StringComparer.Ordinal);
+        foreach (var pair in dto)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null)
+                continue;
+            heads[pair.Key.Trim()] = HeadSettings.FromValues(pair.Value);
+        }
+        return heads.Count == 0 ? null : heads;
+    }
+
+    private static Dictionary<string, Dictionary<string, string>?>? ToDto(IReadOnlyDictionary<string, HeadSettings>? model)
+    {
+        if (model is null || model.Count == 0)
+            return null;
+        var heads = new Dictionary<string, Dictionary<string, string>?>(StringComparer.Ordinal);
+        foreach (var pair in model)
+            heads[pair.Key] = new Dictionary<string, string>(pair.Value.Values, StringComparer.Ordinal);
+        return heads;
+    }
+
+    private static IReadOnlyDictionary<string, string>? ToUnknownKeys(Dictionary<string, JToken>? extra)
+    {
+        if (extra is null || extra.Count == 0)
+            return null;
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in extra)
+            map[pair.Key] = pair.Value.ToString(Formatting.None);
+        return map;
+    }
+
+    private static Dictionary<string, JToken>? ToUnknownDto(IReadOnlyDictionary<string, string>? raw)
+    {
+        if (raw is null || raw.Count == 0)
+            return null;
+        var map = new Dictionary<string, JToken>(StringComparer.Ordinal);
+        foreach (var pair in raw)
+        {
+            try
+            {
+                map[pair.Key] = JToken.Parse(pair.Value);
+            }
+            catch (JsonException)
+            {
+                // A value that no longer parses (a hand-damaged file) is dropped rather than failing the save.
+            }
+        }
+        return map.Count == 0 ? null : map;
     }
 
     private static void TryDelete(string path)
@@ -282,6 +343,11 @@ public static class GameSettingsStore
         public GraphicsDto? Graphics { get; set; }
         public ControlsDto? Controls { get; set; }
         public UiDto? Ui { get; set; }
+        public Dictionary<string, Dictionary<string, string>?>? Heads { get; set; }
+
+        /// <summary>Every top-level key this build has no property for (plan 273): carried across a save as it was read.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JToken>? Unknown { get; set; }
     }
 
     private sealed class ControlsDto
@@ -308,5 +374,8 @@ public static class GameSettingsStore
     private sealed class UiDto
     {
         public string? OpenFlightToolId { get; set; }
+
+        /// <summary>Null when the file has no key (the default scale).</summary>
+        public double? UiScale { get; set; }
     }
 }

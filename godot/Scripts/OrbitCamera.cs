@@ -11,9 +11,15 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public partial class OrbitCamera : Camera3D
 {
-    private const double MinDistance = 3.0;
-    private const double MaxDistance = 2000.0;
+    private const double DefaultMinDistance = 3.0;
+    private const double DefaultMaxDistance = 2000.0;
     private const double RadiansPerPixel = 0.005;
+
+    /// <summary>The closest the camera may come, in metres (the hub keeps its own, plan 273).</summary>
+    public double MinDistanceMetres { get; set; } = DefaultMinDistance;
+
+    /// <summary>The furthest the camera may go, in metres (the hub reaches the whole space centre, plan 273).</summary>
+    public double MaxDistanceMetres { get; set; } = DefaultMaxDistance;
 
     private double _yaw = 0.7;
     private double _pitch = 0.25;
@@ -60,7 +66,7 @@ public partial class OrbitCamera : Camera3D
     public double Distance
     {
         get => _distance;
-        set => _distance = Math.Clamp(value, MinDistance, MaxDistance);
+        set => _distance = Math.Clamp(value, MinDistanceMetres, MaxDistanceMetres);
     }
 
     /// <summary>Pitch in degrees above the local horizontal (the pose record's unit).</summary>
@@ -126,10 +132,10 @@ public partial class OrbitCamera : Camera3D
                 _dragging = button.Pressed;
                 break;
             case InputEventMouseButton wheel when wheel.Pressed && wheel.ButtonIndex == MouseButton.WheelUp:
-                _distance = Math.Max(MinDistance, _distance * 0.9);
+                _distance = Math.Max(MinDistanceMetres, _distance * 0.9);
                 break;
             case InputEventMouseButton wheel when wheel.Pressed && wheel.ButtonIndex == MouseButton.WheelDown:
-                _distance = Math.Min(MaxDistance, _distance * 1.1);
+                _distance = Math.Min(MaxDistanceMetres, _distance * 1.1);
                 break;
             case InputEventMouseMotion motion when _dragging:
                 _yaw -= motion.Relative.X * RadiansPerPixel;

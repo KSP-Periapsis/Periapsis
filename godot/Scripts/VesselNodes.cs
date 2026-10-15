@@ -194,6 +194,12 @@ public sealed class VesselNodes
         _parent.AddChild(Root);
     }
 
+    /// <summary>
+    /// Forgets the layout, so the next <see cref="Update"/> rebuilds every part node (a new craft was launched in the same session, plan 273: the same craft
+    /// again must not keep the animation state of the last flight).
+    /// </summary>
+    public void Invalidate() => _layout = null;
+
     /// <summary>Poses the root and every part for this frame, rebuilding the parts when the layout changes.</summary>
     /// <param name="vessel">The vessel's snapshot.</param>
     /// <param name="deltaSeconds">Frame time, for the sun tracking rate and the canopy smoothing.</param>

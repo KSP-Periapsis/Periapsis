@@ -124,8 +124,8 @@ public partial class Boot : Node3D
         var args = OS.GetCmdlineUserArgs();
 
         var harness = ReadArg(args, "-harness");
-        // Plan 272: "boot" is the boot flow's own scenario (BootCheck); the flight it starts runs as a player's would.
-        if (string.Equals(harness, BootCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+        // Plan 272/273: "boot", "hub" and "settings" are the boot flow's own scenarios (BootCheck, HubCheck, SettingsCheck); the flight they start runs as a player's would.
+        if (BootFlow.IsFlowScenario(harness))
             harness = null;
         if (string.Equals(harness, "selftest", StringComparison.OrdinalIgnoreCase))
         {
@@ -216,6 +216,9 @@ public partial class Boot : Node3D
                 return;
             }
         }
+        // Plan 273: a new game enters the space-centre hub with no vessel; a save that holds none does too.
+        var spaceCentre = Request?.SpaceCentre == true;
+        var startInHub = spaceCentre;
         var site = (ReadArg(args, "-site") ?? "pad").ToLowerInvariant();
         if (site != "pad" && site != "runway" && site != "orbit")
         {
@@ -231,8 +234,9 @@ public partial class Boot : Node3D
             {
                 InstallRoot = roots.InstallRoot,
                 CraftPath = craft,
-                RequestRunway = site == "runway",
-                SpawnOnPad = site == "pad",
+                RequestRunway = site == "runway" && !spaceCentre,
+                SpawnOnPad = site == "pad" && !spaceCentre,
+                SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
                 BodyId = FlightSessionBootstrap.HomeBodyId,
                 Log = msg => GD.Print(msg),
@@ -250,10 +254,7 @@ public partial class Boot : Node3D
                     GD.Print($"[Periapsis.Godot] resume: {resumed.VesselCount} vessel(s) at UT {resumed.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} from {Request!.GameSlug}/{resumePoint}");
                     Restored = QuickSaveExpectation.Capture(_session);
                     if (resumed.HoldsNoVessel)
-                    {
-                        Leave("That save holds no vessel (a space-centre save). The space-centre hub comes with plan 273.");
-                        return;
-                    }
+                        startInHub = true;
                 }
                 catch (Exception ex)
                 {
@@ -262,9 +263,12 @@ public partial class Boot : Node3D
                     return;
                 }
             }
-            // Plan 260: the same craft summary the Unity host logs, from sim.
-            foreach (var line in SessionDiagnostics.CraftSummaryLines(_session))
-                GD.Print(line);
+            // Plan 260: the same craft summary the Unity host logs, from sim (a hub has no craft to summarise).
+            if (!startInHub)
+            {
+                foreach (var line in SessionDiagnostics.CraftSummaryLines(_session))
+                    GD.Print(line);
+            }
             GD.Print($"[Periapsis.Godot] install={roots.InstallRoot} craft={_boot.ResolvedCraftPath ?? "(probe)"} "
                 + $"site={site} body={_boot.BodyId} UT={_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
         }
@@ -321,7 +325,7 @@ public partial class Boot : Node3D
                 _session.StabilityHoldMode = mode;
         }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate), _session);
         AddChild(_hud);
-        _input = new FlightInput(_session, Log) { Message = text => _hud?.Messages?.Show(text) };
+        _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
         _picker = new PartPicker(_camera, _vessel);
         AddChild(_picker);
@@ -344,6 +348,8 @@ public partial class Boot : Node3D
             savesFolder, Request?.GameSlug, () => _session,
             () => _camera is { } camera ? new FlightCameraPose(camera.Distance, (float)camera.PitchDegrees, (float)camera.YawDegrees) : null,
             text => _hud?.Messages?.Show(text), (slug, point) => RequestEnter(slug, point), Log);
+        // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
+        BuildHub();
         if (quickScenario)
             _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log);
         if (Request?.StartMessage is { } startMessage)
@@ -390,11 +396,19 @@ public partial class Boot : Node3D
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
                     ? settleSeconds : Harness.ContactsSettleSeconds);
+        if (startInHub)
+            EnterHub();
     }
 
     public override void _Process(double delta)
     {
-        if (_session is null || _session.Frozen) return;
+        if (_session is null) return;
+        if (_hubActive)
+        {
+            RunHubFrame(delta);
+            return;
+        }
+        if (_session.Frozen) return;
         if (_harness is not null)
         {
             RunHarnessFrame(delta);
@@ -406,12 +420,15 @@ public partial class Boot : Node3D
             RunQuickFrame(delta);
             return;
         }
-        _quick?.Poll();
+        if (_settingsWindow is null)
+            _quick?.Poll();
 
         _elapsed += delta;
         var frameStart = Time.GetTicksUsec();
 
-        _input.Apply(delta);
+        // Plan 273: while the settings window is open the keys belong to it (a rebinding is listening), so the flight keeps its last controls.
+        if (_settingsWindow is null)
+            _input.Apply(delta);
         var warp = _input.Warp;
         try
         {
@@ -439,6 +456,12 @@ public partial class Boot : Node3D
             GD.Print($"UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} s");
         }
 
+        CheckShotAndRun();
+    }
+
+    /// <summary>The <c>-shot</c> screenshot after <c>-shot-after</c> seconds and the <c>-run</c> quit, for the flight and the hub alike.</summary>
+    private void CheckShotAndRun()
+    {
         if (_shotPath is not null && !_shotDone && _elapsed >= _shotAfter)
         {
             _shotDone = true;
