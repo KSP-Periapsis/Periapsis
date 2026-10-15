@@ -38,7 +38,41 @@ public static class UiKit
         theme.SetStylebox("pressed", "Button", ButtonStyle(ButtonLook.Active));
         theme.SetStylebox("disabled", "Button", ButtonStyle(ButtonLook.Disabled));
         theme.SetStylebox("focus", "Button", new StyleBoxEmpty());
+        // Plan 268: the slider (the thrust limit): a thin track, the filled part in the accent, a round grabber.
+        var track = new StyleBoxFlat { BgColor = UiTheme.GaugeTrack };
+        SetRadius(track, UiTheme.SliderTrackHeight);
+        SetMargins(track, 0, UiTheme.SliderTrackHeight * 0.5f);
+        var filled = new StyleBoxFlat { BgColor = UiTheme.Accent };
+        SetRadius(filled, UiTheme.SliderTrackHeight);
+        SetMargins(filled, 0, UiTheme.SliderTrackHeight * 0.5f);
+        theme.SetStylebox("slider", "HSlider", track);
+        theme.SetStylebox("grabber_area", "HSlider", filled);
+        theme.SetStylebox("grabber_area_highlight", "HSlider", filled);
+        var grabber = GrabberTexture(UiTheme.Accent);
+        theme.SetIcon("grabber", "HSlider", grabber);
+        theme.SetIcon("grabber_highlight", "HSlider", grabber);
+        theme.SetIcon("grabber_disabled", "HSlider", GrabberTexture(UiTheme.TextDisabled));
         return theme;
+    }
+
+    /// <summary>A filled circle of <see cref="UiTheme.SliderGrabberSize"/> pixels, for the slider's grabber.</summary>
+    private static ImageTexture GrabberTexture(Color color)
+    {
+        var size = Mathf.Max(4, UiTheme.PxI(UiTheme.SliderGrabberSize));
+        var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        var centre = (size - 1) * 0.5f;
+        var radius = size * 0.5f;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var distance = Mathf.Sqrt((x - centre) * (x - centre) + (y - centre) * (y - centre));
+                // One pixel of soft edge, so the circle is not jagged.
+                var alpha = Mathf.Clamp(radius - distance, 0f, 1f);
+                image.SetPixel(x, y, new Color(color.R, color.G, color.B, alpha));
+            }
+        }
+        return ImageTexture.CreateFromImage(image);
     }
 
     /// <summary>The fill, outline and glow of a panel: dark, translucent, thin accent outline; <paramref name="active"/> adds the glow.</summary>
@@ -174,11 +208,17 @@ public static class UiKit
         };
         var back = new StyleBoxFlat { BgColor = UiTheme.GaugeTrack };
         SetRadius(back, UiTheme.BarHeight);
-        var front = new StyleBoxFlat { BgColor = fill ?? UiTheme.Accent };
-        SetRadius(front, UiTheme.BarHeight);
         bar.AddThemeStyleboxOverride("background", back);
-        bar.AddThemeStyleboxOverride("fill", front);
+        bar.AddThemeStyleboxOverride("fill", BarFillStyle(fill ?? UiTheme.Accent));
         return bar;
+    }
+
+    /// <summary>The filled part of a <see cref="Bar"/> in <paramref name="fill"/>; also how a bar is re-tinted.</summary>
+    public static StyleBoxFlat BarFillStyle(Color fill)
+    {
+        var front = new StyleBoxFlat { BgColor = fill };
+        SetRadius(front, UiTheme.BarHeight);
+        return front;
     }
 
     /// <summary>
@@ -267,6 +307,58 @@ public static class UiKit
         button.AddChild(column);
         return (button, glyph);
     }
+
+    /// <summary>The material a hovered part is highlighted with (plan 268): unshaded, additive, in <see cref="UiTheme.PartHighlight"/>.</summary>
+    public static StandardMaterial3D PartHighlightMaterial() => new()
+    {
+        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+        CullMode = BaseMaterial3D.CullModeEnum.Back,
+        AlbedoColor = UiTheme.PartHighlight,
+    };
+
+    /// <summary>A horizontal slider from 0 to 1 in hundredths (the thrust limit), <paramref name="value"/> set without a signal.</summary>
+    public static HSlider Slider(double value)
+    {
+        var slider = new HSlider
+        {
+            MinValue = 0, MaxValue = 1, Step = 0.01,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SliderHeight)),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            FocusMode = Control.FocusModeEnum.None,
+            Scrollable = false,
+        };
+        slider.SetValueNoSignal(value);
+        return slider;
+    }
+
+    /// <summary>A thin horizontal divider line between window sections.</summary>
+    public static ColorRect HorizontalDivider() => new()
+    {
+        Color = UiTheme.Divider,
+        CustomMinimumSize = new Vector2(0, Mathf.Max(1, UiTheme.PxI(UiTheme.OutlineWidth * 0.7f))),
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
+
+    /// <summary>A full-width action button: a text, a tooltip, the kit's button look.</summary>
+    public static Button ActionButton(string text, string tooltip = "")
+    {
+        var button = new Button
+        {
+            Text = text,
+            TooltipText = tooltip,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.ActionButtonHeight)),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            FocusMode = Control.FocusModeEnum.None,
+            ClipText = true,
+        };
+        button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        return button;
+    }
+
+    /// <summary>A section heading in a window: small, dim, upper case.</summary>
+    public static Label Section(string text) => Text(text.ToUpperInvariant(), UiTheme.FontCaption, UiTheme.TextDim);
 
     private static void SetBorder(StyleBoxFlat box, Color color, float width)
     {

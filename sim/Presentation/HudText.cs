@@ -167,4 +167,31 @@ public static class HudText
             return HoldButtonState.Greyed;
         return active ? HoldButtonState.Active : HoldButtonState.Idle;
     }
+
+    // ---- flight messages (plan 268): the texts of the short on-screen messages ----
+
+    /// <summary>How long a flight message stays on screen, in seconds, before it fades.</summary>
+    public const double MessageSeconds = 2.0;
+
+    /// <summary>The message after the gear key is refused: "Gear: no landing legs".</summary>
+    public static string GearMessage(string result) => "Gear: " + result;
+
+    /// <summary>The message after an impact destroyed parts: "Impact 12.5 m/s: Mk1 Pod destroyed" (the sim's own list text after the speed).</summary>
+    public static string ImpactMessage(double speedMetresPerSecond, string destroyedText) =>
+        string.Format(Inv, "Impact {0:F1} m/s: {1}", speedMetresPerSecond, destroyedText);
+
+    /// <summary>The message when people are lost with their part or vessel: "Crew lost: A, B".</summary>
+    public static string CrewLostMessage(System.Collections.Generic.IEnumerable<string> names) => "Crew lost: " + string.Join(", ", names);
+
+    /// <summary>The message after a quicksave that failed.</summary>
+    public static string QuicksaveFailedMessage(string error) => "Quicksave failed: " + error;
+
+    /// <summary>The message after a quicksave.</summary>
+    public const string QuicksavedMessage = "Quicksaved";
+
+    /// <summary>The message after a quickload that has no save to load.</summary>
+    public const string NoQuicksaveMessage = "No quicksave yet";
+
+    /// <summary>The message shown after a quickload has reloaded the scene.</summary>
+    public const string QuickloadedMessage = "Quickloaded";
 }

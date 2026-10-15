@@ -54,6 +54,9 @@ public static class UiTheme
     /// <summary>The accent's glow.</summary>
     public static Color Glow => new(Accent.R, Accent.G, Accent.B, 0.40f);
 
+    /// <summary>The tint a hovered part is drawn with (plan 268): the accent, additive over the part's own materials.</summary>
+    public static Color PartHighlight => new(Accent.R, Accent.G, Accent.B, 0.30f);
+
     /// <summary>The accent at a low fill, for an armed button.</summary>
     public static Color AccentFill => new(Accent.R * 0.35f, Accent.G * 0.35f, Accent.B * 0.35f, 0.92f);
 
@@ -176,6 +179,31 @@ public static class UiTheme
     public const float StackBottomSpace = 70f;
     public const float BorderIdleAlpha = 0.35f;
     public const float BorderHoverAlpha = 0.9f;
+
+    // ---- part windows, messages, heat (plan 268) ----
+
+    public const float WindowWidth = 360f;
+    /// <summary>How far a new part window opens right of and below the click, in pixels.</summary>
+    public const float WindowOpenOffset = 12f;
+    public const float WindowSectionGap = 6f;
+    public const float ActionButtonHeight = 28f;
+    public const float SliderHeight = 18f;
+    public const float SliderTrackHeight = 6f;
+    public const float SliderGrabberSize = 14f;
+    /// <summary>The width of the percent readout beside the thrust slider.</summary>
+    public const float SliderValueWidth = 44f;
+    public const float TitleButtonWidth = 34f;
+    /// <summary>The longest a click may take, in seconds, and the furthest it may move, in pixels, to count as a click and not a camera drag.</summary>
+    public const float ClickSeconds = 0.3f;
+    public const float ClickPixels = 5f;
+    public const float ToastWidth = 330f;
+    /// <summary>Where the message stack starts from the top: below the status readout.</summary>
+    public const float ToastTop = 124f;
+    public const float ToastFadeSeconds = 0.5f;
+    public const float HeatWidth = 300f;
+    /// <summary>Where the heat indicator starts from the top: under the altitude readout.</summary>
+    public const float HeatTop = 114f;
+    public const float HeatBarHeight = 6f;
 
     // ---- text ----
 

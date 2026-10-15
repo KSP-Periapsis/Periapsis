@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using Periapsis.Sim.Craft;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>A resource row of a part window: a tank's amount and capacity.</summary>
+public readonly record struct PartWindowResourceRow(string Name, double Amount, double MaxAmount)
+{
+    /// <summary>Filled fraction, 0 for an empty capacity.</summary>
+    public double Fraction => MaxAmount > 0 ? Amount / MaxAmount : 0.0;
+
+    /// <summary>The row's text, "LiquidFuel: 360.0 / 360.0  (100%)".</summary>
+    public string Text => PartWindowModel.ResourceText(Name, Amount, MaxAmount);
+}
+
+/// <summary>
+/// The deploy toggle: one button naming what a click will do ("Deploy panel", "Retract panel"), with progress while it moves.
+/// <see cref="ActionId"/> is the session action a click runs; null when nothing is left to do.
+/// </summary>
+public readonly record struct PartWindowDeployRow(bool Extended, string Label, bool Enabled, string? DisabledReason, string? ActionId)
+{
+    /// <summary>The button text: the label, with the reason in brackets while disabled.</summary>
+    public string Text => Enabled || string.IsNullOrEmpty(DisabledReason) ? Label : Label + " (" + DisabledReason + ")";
+}
+
+/// <summary>The thrust-limit slider (0 to 1); a change runs <see cref="DemoFreePlaySession.ActionThrustLimit"/>.</summary>
+public readonly record struct PartWindowThrustRow(double Limit)
+{
+    /// <summary>The slider's readout, "50%".</summary>
+    public string Text => PartWindowModel.PercentText(Limit);
+}
+
+/// <summary>A read-only line: a key (its row name) and the text.</summary>
+public readonly record struct PartWindowInfoRow(string Key, string Text);
+
+/// <summary>A plain action button; <see cref="Id"/> is what the session executes.</summary>
+public readonly record struct PartWindowActionRow(string Id, string Label, bool Enabled, string? DisabledReason)
+{
+    /// <summary>The button text: the label, with the reason in brackets while disabled.</summary>
+    public string Text => Enabled ? Label : Label + " (" + DisabledReason + ")";
+}
+
+/// <summary>
+/// What a part action window shows (plan 268), built from the session and independent of any toolkit: the section order, which
+/// rows exist, the texts of the info lines, which actions are buttons and which become the deploy toggle or the thrust slider.
+/// The Unity <c>PartActionWindows</c> and the Godot <c>PartWindow</c> both render this, so the two windows cannot drift apart.
+/// </summary>
+/// <remarks>
+/// Section order (top to bottom): deploy toggle, resources, thrust limit, info lines, crew, action buttons, note. A model holds
+/// no delegates; a click runs <see cref="DemoFreePlaySession.ExecuteAction"/> with the row's id.
+/// </remarks>
+public sealed class PartWindowModel
+{
+    /// <summary>The most part windows open at once.</summary>
+    public const int MaxWindows = 4;
+
+    /// <summary>How often an open window's values are refreshed, in Hz.</summary>
+    public const double RefreshHz = 5.0;
+
+    /// <summary>Deploy and retract actions: they drive the window's single deploy toggle instead of being buttons.</summary>
+    private static readonly HashSet<string> DeployActionIds = new(StringComparer.Ordinal)
+    {
+        DemoFreePlaySession.ActionDeployPanel, DemoFreePlaySession.ActionRetractPanel,
+        DemoFreePlaySession.ActionDeployLeg, DemoFreePlaySession.ActionRetractLeg,
+        DemoFreePlaySession.ActionDeployAntenna, DemoFreePlaySession.ActionRetractAntenna,
+        DemoFreePlaySession.ActionDeployRadiator, DemoFreePlaySession.ActionRetractRadiator,
+        DemoFreePlaySession.ActionDeployDrill, DemoFreePlaySession.ActionRetractDrill,
+        DemoFreePlaySession.ActionExtendLadder, DemoFreePlaySession.ActionRetractLadder,
+        DemoFreePlaySession.ActionToggleGear,
+    };
+
+    /// <summary>The window title: the part's display name.</summary>
+    public string Title { get; init; } = string.Empty;
+
+    /// <summary>The deploy toggle, or null for a part that does not deploy.</summary>
+    public PartWindowDeployRow? Deploy { get; set; }
+
+    /// <summary>One row per tank the part owns.</summary>
+    public List<PartWindowResourceRow> Resources { get; } = new();
+
+    /// <summary>The thrust-limit slider, or null for a part that is not an engine.</summary>
+    public PartWindowThrustRow? Thrust { get; set; }
+
+    /// <summary>Read-only lines: temperature, engine, parachute, sun, power, converters, drill, hibernation.</summary>
+    public List<PartWindowInfoRow> Info { get; } = new();
+
+    /// <summary>The crew in the part.</summary>
+    public List<string> Crew { get; } = new();
+
+    /// <summary>The action buttons, in the session's order.</summary>
+    public List<PartWindowActionRow> Actions { get; } = new();
+
+    /// <summary>A dim footnote, or null.</summary>
+    public string? Note { get; set; }
+
+    /// <summary>Identifies the row layout; two models with equal keys differ only in values, so a view can update in place.</summary>
+    public string StructureKey()
+    {
+        var sb = new StringBuilder();
+        if (Deploy.HasValue) sb.Append("dep|");
+        foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append('|');
+        if (Thrust.HasValue) sb.Append("thr|");
+        foreach (var i in Info) sb.Append("I:").Append(i.Key).Append('|');
+        foreach (var c in Crew) sb.Append("C:").Append(c).Append('|');
+        foreach (var a in Actions)
+            sb.Append("A:").Append(a.Id).Append(':').Append(a.Label).Append(':').Append(a.Enabled).Append(':').Append(a.DisabledReason).Append('|');
+        sb.Append("N:").Append(Note);
+        return sb.ToString();
+    }
+
+    /// <summary>"LiquidFuel: 360.0 / 360.0  (100%)".</summary>
+    public static string ResourceText(string name, double amount, double max) =>
+        string.Format(CultureInfo.InvariantCulture, "{0}: {1:F1} / {2:F1}  ({3:0}%)", name, amount, max, max > 0 ? amount / max * 100.0 : 0.0);
+
+    /// <summary>A fraction as a whole percent, "50%" (ties to even, as the Unity kit rounded).</summary>
+    public static string PercentText(double fraction) =>
+        ((int)System.Math.Round(fraction * 100.0, System.MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture) + "%";
+
+    /// <summary>"Temp: 300 K / 2000 K".</summary>
+    public static string TempText(double kelvin, double limitKelvin) =>
+        string.Format(CultureInfo.InvariantCulture, "Temp: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
+
+    /// <summary>"Engine: 0 / 215 kN [active] [flamed out], 1.50 EC/s": thrust now and at most, then the flags and the charge draw.</summary>
+    public static string EngineText(PartEngineInfo engine) =>
+        string.Format(CultureInfo.InvariantCulture, "Engine: {0:F0} / {1:F0} kN{2}{3}{4}",
+            engine.CurrentThrustNewtons / 1000.0, engine.MaxThrustNewtons / 1000.0,
+            engine.IsActive ? " [active]" : "", engine.IsFlamedOut ? " [flamed out]" : "",
+            engine.ElectricChargePerSecondAtFullThrust > 0
+                ? string.Format(CultureInfo.InvariantCulture, ", {0:0.00} EC/s", engine.ElectricChargePerSecondAtFullThrust)
+                : "");
+
+    /// <summary>The sun line of a panel: "Sun: 85%, 1.20 EC/s", or why it gives nothing.</summary>
+    public static string SunText(SolarPanelExposure e)
+    {
+        if (e.Retracted) return "Sun: 0% (retracted)";
+        if (e.OccluderBodyId.HasValue) return "Sun: eclipsed by " + BodyRoleNames.Of(e.OccluderBodyId.Value);
+        if (e.FacingAway) return "Sun: 0% (facing away)";
+        return string.Format(CultureInfo.InvariantCulture, "Sun: {0:0}%, {1:0.00} EC/s", e.Fraction * 100.0, e.EcPerSecond);
+    }
+
+    /// <summary>"Converter: on, output 100%, 1.20 EC/s" or "Converter: off".</summary>
+    public static string ConverterText(ConverterStatus c) =>
+        !c.On ? "Converter: off"
+            : string.Format(CultureInfo.InvariantCulture, "Converter: on, output {0:0}%, {1:0.00} EC/s", c.Fraction * 100.0, c.EcPerSecond);
+
+    /// <summary>One converter module of a part with several: "off", or "on, 100%, -0.100 Ore/s, +0.050 LiquidFuel/s".</summary>
+    public static string ConversionText(ConversionStatus c)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        if (!c.On) return "off";
+        var sb = new StringBuilder("on, " + (c.Fraction * 100.0).ToString("0", inv) + "%");
+        foreach (var input in c.Inputs)
+            sb.Append(string.Format(inv, ", -{0:0.000} {1}/s", input.PerSecond, input.Resource));
+        foreach (var output in c.Outputs)
+            sb.Append(string.Format(inv, ", +{0:0.000} {1}/s", output.PerSecond, output.Resource));
+        return sb.ToString();
+    }
+
+    /// <summary>The drill line: its state, ore rate, charge draw and abundance.</summary>
+    public static string DrillText(DrillStatus d)
+    {
+        var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.Landed ? "on, not landed" : "running";
+        return string.Format(CultureInfo.InvariantCulture, "{0}, ore {1:0.0000}/s, {2:0.00} EC/s, abundance {3:0.0}%",
+            state, d.OrePerSecond, d.EcPerSecond, d.Abundance * 100.0);
+    }
+
+    /// <summary>The hibernation line: "Hibernation: asleep, 0.00500 EC/s, in warp: on".</summary>
+    public static string HibernationText(HibernationStatus h)
+    {
+        var state = h.Hibernating ? (h.Asleep ? "asleep" : "asleep (warp)") : "awake";
+        return string.Format(CultureInfo.InvariantCulture, "Hibernation: {0}, {1:0.#####} EC/s{2}", state, h.EcPerSecond, h.OnWarp ? ", in warp: on" : "");
+    }
+
+    /// <summary>
+    /// What a click on the deploy toggle will do (the sim's action label, e.g. "Retract panel"), with the movement in brackets while the
+    /// part is moving. With no action left (a panel that cannot retract, once out) the state is shown instead.
+    /// </summary>
+    public static string DeployLabel(DeployState? state, string? actionLabel)
+    {
+        string? moving = null;
+        if (state.HasValue)
+        {
+            var s = state.Value;
+            if (s.Phase == DeployPhase.Extending || s.Phase == DeployPhase.Retracting)
+                moving = s.Phase.ToString().ToLowerInvariant() + " " + ((int)System.Math.Round(s.Progress * 100.0, System.MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture) + "%";
+        }
+        if (!string.IsNullOrEmpty(actionLabel))
+            return moving == null ? actionLabel : actionLabel + " (" + moving + ")";
+        if (!state.HasValue) return "Unknown";
+        return moving ?? state.Value.Phase.ToString();
+    }
+
+    /// <summary>
+    /// The window of a part as the flight view shows it: live values from <paramref name="info"/> and the session, the part's available
+    /// actions sorted into the deploy toggle, the thrust slider and the buttons. Pass a null session for the rows the snapshot alone gives.
+    /// </summary>
+    public static PartWindowModel Build(DemoFreePlaySession? session, PartInfoSnapshot info)
+    {
+        var m = new PartWindowModel { Title = info.DisplayName };
+        foreach (var tank in info.Tanks)
+            m.Resources.Add(new PartWindowResourceRow(tank.ResourceName, tank.Amount, tank.MaxAmount));
+
+        if (info.TemperatureKelvin.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Temp", TempText(info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0)));
+        if (info.Engine.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Engine", EngineText(info.Engine.Value)));
+        if (info.ParachutePhase.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Parachute", "Parachute: " + info.ParachutePhase.Value));
+        m.Crew.AddRange(info.CrewNames);
+
+        if (session is null) return m;
+        var vi = info.VesselIndex;
+        var pid = info.PartInstanceId;
+
+        var exposure = session.GetSolarPanelExposure(vi, pid);
+        if (exposure.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Sun", SunText(exposure.Value)));
+        // Plan 245: the most a reaction wheel or drive motor can draw.
+        var draw = session.GetElectricDrawMax(vi, pid);
+        if (draw.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Power", string.Format(CultureInfo.InvariantCulture, "{0}: up to {1:0.00} EC/s", draw.Value.Kind, draw.Value.MaxEcPerSecond)));
+        var converter = session.GetConverterStatus(vi, pid);
+        if (converter.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Converter", ConverterText(converter.Value)));
+        // Plan 208: one line per converter module of a part with several (the ore processors); a single module (a fuel cell) keeps
+        // the plan 195 line above.
+        var conversions = session.GetConversionStatuses(vi, pid);
+        if (conversions != null && conversions.Count > 1)
+            foreach (var conversion in conversions)
+                m.Info.Add(new PartWindowInfoRow(conversion.Name, ConversionText(conversion)));
+        var drill = session.GetDrillStatus(vi, pid);
+        if (drill.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Drill", DrillText(drill.Value)));
+        var hibernation = session.GetHibernationStatus(vi, pid);
+        if (hibernation.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));
+
+        var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
+        PartAction? deployAction = null;
+        foreach (var action in session.GetAvailableActions(vi, pid))
+        {
+            if (action.ActionId == DemoFreePlaySession.ActionThrustLimit)
+            {
+                m.Thrust = new PartWindowThrustRow(session.GetThrustLimit(vi, pid));
+                continue;
+            }
+            if (DeployActionIds.Contains(action.ActionId))
+            {
+                deployAction = action;
+                deployable = true;
+                continue;
+            }
+            m.Actions.Add(new PartWindowActionRow(action.ActionId, action.Label, action.Enabled, action.DisabledReason));
+        }
+
+        if (deployable)
+        {
+            DeployState? state = null;
+            if (vi >= 0 && vi < session.World.Vessels.Count)
+                state = session.DeployStateOf(session.World.Vessels[vi], pid);
+            var extended = state.HasValue && (state.Value.Phase == DeployPhase.Extended || state.Value.Phase == DeployPhase.Extending);
+            m.Deploy = new PartWindowDeployRow(
+                extended,
+                DeployLabel(state, deployAction?.Label),
+                deployAction.HasValue && deployAction.Value.Enabled,
+                deployAction?.DisabledReason,
+                deployAction?.ActionId);
+        }
+        return m;
+    }
+}

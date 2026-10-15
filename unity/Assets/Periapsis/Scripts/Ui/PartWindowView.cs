@@ -210,8 +210,9 @@ namespace Periapsis.UnityIntegration.Ui
             }
         }
 
+        // The texts are the shared rules (plan 268), so the flight window, the editor window and the Godot head say the same.
         private static string DeployText(PartWindowDeploy d) =>
-            d.Enabled || string.IsNullOrEmpty(d.DisabledReason) ? d.Label : d.Label + " (" + d.DisabledReason + ")";
+            new Periapsis.Sim.Presentation.PartWindowDeployRow(d.Extended, d.Label, d.Enabled, d.DisabledReason, null).Text;
 
         private static void PaintDeploy(Button btn, PartWindowDeploy d)
         {
@@ -227,9 +228,9 @@ namespace Periapsis.UnityIntegration.Ui
         }
 
         private static string ResourceText(string name, double amount, double max) =>
-            string.Format("{0}: {1:F1} / {2:F1}  ({3:0}%)", name, amount, max, max > 0 ? amount / max * 100.0 : 0.0);
+            Periapsis.Sim.Presentation.PartWindowModel.ResourceText(name, amount, max);
 
-        private static string PercentText(float f) => Mathf.RoundToInt(f * 100f) + "%";
+        private static string PercentText(float f) => Periapsis.Sim.Presentation.PartWindowModel.PercentText(f);
 
         private static void Header(Transform content, string name, string text) =>
             UiKit.Label(content, name, text, UiTheme.FontSmall, UiTheme.TextDim, TextAlignmentOptions.MidlineLeft);

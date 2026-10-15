@@ -1,0 +1,591 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The measurements of the harness scenario <c>partwindow</c> (plan 268). Kerbal X on the pad; every click is a synthetic mouse event pushed into the
+/// viewport (motion, press, release), so the real hover, the real GUI routing and the real <see cref="PartPicker"/> run. The script, in order:
+/// hover a fuel tank (the picker names it, the highlight is drawn); click an engine (its window opens, the title is the part's title, the buttons are the
+/// ids and order of <see cref="PartWindowModel"/>); click Activate (the engine is active in the session, and at full throttle it burns); move the thrust
+/// slider to 50 % (the session's thrust limit for that part is 0.5 and the thrust follows); drag the window by its title bar; pin it. Then the pod, a
+/// decoupler and a parachute each get a pinned window (up to <see cref="PartWindowModel.MaxWindows"/>; a fifth click opens nothing and closes nothing),
+/// a click inside a window over the vessel opens nothing (the UI takes it), a click on empty sky leaves pinned windows open and closes an unpinned one,
+/// and the close button closes. A part whose pixels cannot be clicked from the camera is opened through the API instead and says so in the report.
+/// </summary>
+public sealed class PartWindowCheck
+{
+    private readonly DemoFreePlaySession _session;
+    private readonly Hud _hud;
+    private readonly PartPicker _picker;
+    private readonly OrbitCamera _camera;
+    private readonly VesselNodes _vessel;
+    private readonly Func<Vector3> _up;
+    private readonly Action _finish;
+    private readonly Action<string> _saveShot;
+    private readonly string _outDir;
+    private readonly Action<string> _log;
+    private readonly List<Dictionary<string, object?>> _steps = new();
+    private readonly List<(string Name, Func<int> Run)> _script = new();
+    private RenderFrameSnapshot? _frame;
+    private double _throttle;
+    private int _next;
+    private int _wait;
+    private bool _done;
+    private bool _cameraSet;
+    private double _t;
+    private string _engineId = "", _podId = "", _decouplerId = "", _chuteId = "", _tankId = "";
+    private double? _thrustRatioFull, _thrustRatioHalf;
+
+    /// <summary>True when a check failed (the exit code is then 1).</summary>
+    public bool Failed { get; private set; }
+
+    public PartWindowCheck(DemoFreePlaySession session, Hud hud, PartPicker picker, OrbitCamera camera, VesselNodes vessel, Func<Vector3> up,
+        Action finish, Action<string> saveShot, string outDir, Action<string> log)
+    {
+        _session = session;
+        _hud = hud;
+        _picker = picker;
+        _camera = camera;
+        _vessel = vessel;
+        _up = up;
+        _finish = finish;
+        _saveShot = saveShot;
+        _outDir = outDir;
+        _log = log;
+        BuildScript();
+    }
+
+    /// <summary>Sets the controls for the next step: the throttle the script wants, no staging.</summary>
+    public void DriveBeforeStep(double t)
+    {
+        _session.SetControls(new FlightControls(_throttle, _session.CurrentControls.Attitude));
+    }
+
+    /// <summary>Runs the next step of the script when its wait is over. Called after the HUD was refreshed for the frame.</summary>
+    public void Sample(RenderFrameSnapshot frame, double t)
+    {
+        _frame = frame;
+        _t = t;
+        if (_done || t < 0.3)
+            return;
+        if (!_cameraSet)
+        {
+            _cameraSet = true;
+            PlaceCamera();
+            _wait = 4;
+            return;
+        }
+        if (_wait > 0)
+        {
+            _wait--;
+            return;
+        }
+        if (_next >= _script.Count)
+        {
+            _done = true;
+            _finish();
+            return;
+        }
+        var (name, run) = _script[_next++];
+        try
+        {
+            _wait = run();
+        }
+        catch (Exception ex)
+        {
+            Check(name, false, ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private void Check(string name, bool ok, string detail)
+    {
+        _steps.Add(new Dictionary<string, object?> { ["step"] = name, ["ok"] = ok, ["detail"] = detail, ["t"] = Math.Round(_t, 2) });
+        if (!ok)
+        {
+            Failed = true;
+            _log($"[Periapsis.Godot] partwindow: {name} FAILED: {detail}");
+        }
+    }
+
+    // ---- the script ------------------------------------------------------------------------------------------------------------
+
+    private void BuildScript()
+    {
+        _script.Add(("find parts", () =>
+        {
+            _engineId = FirstPart("liquidEngine2", exact: true);
+            _podId = FirstPart("mk1-3pod", exact: true);
+            _decouplerId = FirstPart("radialDecoupler1-2", exact: true);
+            _chuteId = FirstPart("parachuteLarge", exact: true);
+            _tankId = FirstPart("Rockomax", exact: false);
+            Check("find parts", new[] { _engineId, _podId, _decouplerId, _chuteId, _tankId }.All(id => id.Length > 0),
+                $"engine {_engineId}, pod {_podId}, decoupler {_decouplerId}, chute {_chuteId}, tank {_tankId}");
+            return 0;
+        }));
+
+        _script.Add(("hover the tank", () =>
+        {
+            var point = ClickPoint(_tankId);
+            Check("hover the tank: a clear pixel", point is not null, point is { } p ? $"at {p}" : "no clickable pixel");
+            if (point is { } at)
+                Motion(at);
+            return 3;
+        }));
+        _script.Add(("hover result", () =>
+        {
+            Check("hover result", _picker.HoveredPartId == _tankId && _picker.HighlightCount > 0,
+                $"hovered {_picker.HoveredPartId ?? "none"} (expected {_tankId}), highlight meshes {_picker.HighlightCount}");
+            return 3; // the highlight is drawn in the next frames; the shot is taken then
+        }));
+        _script.Add(("hover shot", () =>
+        {
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-hover.png"));
+            return 1;
+        }));
+
+        // Engine: open, title, rows, activate, thrust limit, drag, pin.
+        _script.Add(("click the engine", () => ClickPart(_engineId, "engine")));
+        _script.Add(("engine window", () =>
+        {
+            var window = _hud.Windows!.Find(0, _engineId);
+            if (window is null)
+            {
+                Check("engine window opens", false, $"{_hud.Windows.Windows.Count} windows open");
+                return 0;
+            }
+            var info = _session.GetPartInfo(0, _engineId)!.Value;
+            var model = PartWindowModel.Build(_session, info);
+            Check("engine window: title is the part title", window.Title == info.DisplayName && info.DisplayName.Length > 0, $"'{window.Title}' vs '{info.DisplayName}'");
+            Check("engine window: buttons are the model's, in order", window.ButtonIds.SequenceEqual(model.Actions.Select(a => a.Id)),
+                $"[{string.Join(",", window.ButtonIds)}] vs [{string.Join(",", model.Actions.Select(a => a.Id))}]");
+            Check("engine window: info lines are the model's", window.InfoLines.Select(l => l.Value).SequenceEqual(model.Info.Select(i => i.Text)),
+                string.Join(" | ", window.InfoLines.Select(l => l.Value)));
+            Check("engine window: thrust slider at 100 %", window.ThrustSlider is { } s && Math.Abs(s.Value - 1.0) < 1e-9 && window.ThrustText == "100%",
+                $"{window.ThrustSlider?.Value} {window.ThrustText}");
+            Check("engine is not active before the click", info.Engine is { IsActive: false }, $"IsActive {info.Engine?.IsActive}");
+            return 0;
+        }));
+        _script.Add(("click Activate", () =>
+        {
+            var button = _hud.Windows!.Find(0, _engineId)?.ButtonFor(DemoFreePlaySession.ActionActivatePart);
+            if (button is null)
+            {
+                Check("Activate button exists", false, "none");
+                return 0;
+            }
+            _throttle = 1.0;
+            Click(button.GetGlobalRect().GetCenter());
+            return 3;
+        }));
+        _script.Add(("activate result", () =>
+        {
+            var info = _session.GetPartInfo(0, _engineId)!.Value;
+            Check("Activate: the engine is active in the session", info.Engine is { IsActive: true }, $"IsActive {info.Engine?.IsActive}");
+            var window = _hud.Windows!.Find(0, _engineId);
+            var activate = window?.ButtonFor(DemoFreePlaySession.ActionActivatePart);
+            Check("Activate: the button is now disabled (already active)", activate is { Disabled: true }, $"disabled {activate?.Disabled}");
+            return 75;
+        }));
+        _script.Add(("full thrust", () =>
+        {
+            var engine = _session.GetPartInfo(0, _engineId)!.Value.Engine!.Value;
+            _thrustRatioFull = engine.MaxThrustNewtons > 0 ? engine.CurrentThrustNewtons / engine.MaxThrustNewtons : 0;
+            Check("full throttle: the engine burns", _thrustRatioFull > 0.3, $"thrust {engine.CurrentThrustNewtons / 1000.0:F1} of {engine.MaxThrustNewtons / 1000.0:F1} kN, ratio {_thrustRatioFull:F3}");
+            return 0;
+        }));
+        _script.Add(("thrust slider", () =>
+        {
+            var slider = _hud.Windows!.Find(0, _engineId)?.ThrustSlider;
+            if (slider is null)
+            {
+                Check("thrust slider exists", false, "none");
+                return 0;
+            }
+            slider.Value = 0.5; // the slider's own value_changed handler runs
+            return 90;
+        }));
+        _script.Add(("thrust limit result", () =>
+        {
+            var limit = _session.GetThrustLimit(0, _engineId);
+            var window = _hud.Windows!.Find(0, _engineId);
+            Check("thrust limit 50 %: the session's limit for that part is 0.5", Math.Abs(limit - 0.5) < 1e-9, $"limit {limit}");
+            Check("thrust limit 50 %: the window shows it", window?.ThrustText == "50%" && window.ThrustSlider is { } s && Math.Abs(s.Value - 0.5) < 1e-9, $"{window?.ThrustText}");
+            var engine = _session.GetPartInfo(0, _engineId)!.Value.Engine!.Value;
+            _thrustRatioHalf = engine.MaxThrustNewtons > 0 ? engine.CurrentThrustNewtons / engine.MaxThrustNewtons : 0;
+            Check("thrust limit 50 %: the thrust follows (ratio 0.5 within 0.1)", Math.Abs(_thrustRatioHalf.Value - 0.5) < 0.1, $"ratio {_thrustRatioHalf:F3}");
+            _throttle = 0.0;
+            return 0;
+        }));
+        _script.Add(("drag the window", () =>
+        {
+            var window = _hud.Windows!.Find(0, _engineId);
+            if (window is null)
+                return 0;
+            var before = window.GlobalPosition;
+            var grab = window.TitleBar.GlobalPosition + new Vector2(16, window.TitleBar.Size.Y * 0.5f);
+            var delta = new Vector2(40, 30);
+            Motion(grab);
+            Button(grab, true);
+            Motion(grab + delta, MouseButtonMask.Left);
+            Button(grab + delta, false);
+            var moved = window.GlobalPosition - before;
+            Check("drag by the title bar: the window moved by the drag", (moved - delta).Length() < 1.5, $"moved {moved}, dragged {delta}");
+            return 2;
+        }));
+        _script.Add(("pin the engine window", () => PinWindow(_engineId)));
+
+        // Pod, decoupler, parachute: each opens through a click (or the API when its pixels are out of reach) and is pinned.
+        foreach (var (label, getId) in new (string, Func<string>)[] { ("pod", () => _podId), ("decoupler", () => _decouplerId), ("parachute", () => _chuteId) })
+        {
+            var captured = getId;
+            _script.Add(("click the " + label, () => ClickPart(captured(), label)));
+            _script.Add((label + " window", () =>
+            {
+                var id = captured();
+                var window = _hud.Windows!.Find(0, id);
+                if (window is null)
+                {
+                    Check(label + " window opens", false, $"{_hud.Windows.Windows.Count} windows open");
+                    return 0;
+                }
+                var info = _session.GetPartInfo(0, id)!.Value;
+                var model = PartWindowModel.Build(_session, info);
+                Check(label + " window: title is the part title", window.Title == info.DisplayName, $"'{window.Title}'");
+                Check(label + " window: buttons are the model's", window.ButtonIds.SequenceEqual(model.Actions.Select(a => a.Id)),
+                    $"[{string.Join(",", window.ButtonIds)}]");
+                return 0;
+            }));
+            _script.Add(("pin the " + label, () => PinWindow(captured())));
+        }
+
+        _script.Add(("fifth window", () =>
+        {
+            // Four pinned windows are open: a fifth part click opens nothing and closes nothing (pinned ones stay).
+            var count = _hud.Windows!.Windows.Count;
+            var result = ClickPart(_tankId, "fifth part");
+            _fifthBefore = count;
+            return result;
+        }));
+        _script.Add(("fifth window result", () =>
+        {
+            var count = _hud.Windows!.Windows.Count;
+            Check("the window cap: a fifth part does not open, none closes", _fifthBefore == PartWindowModel.MaxWindows && count == PartWindowModel.MaxWindows && _hud.Windows.Find(0, _tankId) is null,
+                $"{_fifthBefore} windows before, {count} after, tank window {(_hud.Windows.Find(0, _tankId) is null ? "absent" : "present")}");
+            return 0;
+        }));
+
+        // The UI takes a click that lands on a window, even over the vessel.
+        _script.Add(("window over the vessel", () =>
+        {
+            var window = _hud.Windows!.Windows.Count > 0 ? _hud.Windows.Windows[0] : null;
+            if (window is null)
+                return 0;
+            window.MoveTo(RocketCentre() - window.Size * 0.5f);
+            return 3;
+        }));
+        _script.Add(("click through a window", () =>
+        {
+            var window = _hud.Windows!.Windows[0];
+            var rect = window.GetGlobalRect();
+            Vector2? over = null;
+            for (var y = rect.Position.Y + 10; y < rect.End.Y - 10 && over is null; y += 12)
+            {
+                for (var x = rect.Position.X + 10; x < rect.End.X - 10; x += 12)
+                {
+                    if (_picker.PickAt(new Vector2(x, y)) is not null)
+                    {
+                        over = new Vector2(x, y);
+                        break;
+                    }
+                }
+            }
+            var count = _hud.Windows.Windows.Count;
+            if (over is not { } point)
+            {
+                Check("a click inside a window over the vessel opens nothing", false, "no pixel of the window has a part behind it");
+                return 0;
+            }
+            Click(point);
+            Check("a click inside a window over the vessel opens nothing", _hud.Windows.Windows.Count == count && _picker.OverUi(),
+                $"{count} windows before, {_hud.Windows.Windows.Count} after, over UI {_picker.OverUi()}, a part is behind {_picker.PickAt(point)?.Id}");
+            return 1;
+        }));
+
+        _script.Add(("lay the windows out", () =>
+        {
+            // A player drags windows apart; the shot has them side by side to the right of the rocket, over nothing important.
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            double margin = UiTheme.Px(UiTheme.Margin);
+            double x = view.X * 0.32;
+            double y = margin;
+            foreach (var window in _hud.Windows!.Windows)
+            {
+                if (y + window.Size.Y > view.Y - margin)
+                {
+                    x += UiTheme.Px(UiTheme.WindowWidth) + margin;
+                    y = margin;
+                }
+                window.MoveTo(new Vector2(x, y));
+                y += window.Size.Y + margin;
+            }
+            return 3;
+        }));
+        _script.Add(("hover the tank again", () =>
+        {
+            var point = ClickPoint(_tankId);
+            if (point is { } at)
+                Motion(at);
+            return 3;
+        }));
+        _script.Add(("shot", () =>
+        {
+            Check("windows open at the shot", _hud.Windows!.Windows.Count == PartWindowModel.MaxWindows && _picker.HoveredPartId == _tankId,
+                $"{_hud.Windows.Windows.Count} windows, hover {_picker.HoveredPartId ?? "none"}, highlight meshes {_picker.HighlightCount}");
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-open.png"));
+            return 1;
+        }));
+
+        // Pinned windows survive a world click, an unpinned one closes with it, the close button closes.
+        _script.Add(("click empty sky", () =>
+        {
+            var last = _hud.Windows!.Windows[^1];
+            Click(last.PinButton.GetGlobalRect().GetCenter()); // unpin the newest: a real click on its button
+            var unpinned = !last.Pinned;
+            var sky = EmptyPoint();
+            Check("unpin: the button toggles the pin", unpinned, $"pinned {last.Pinned}");
+            _skyBefore = _hud.Windows.Windows.Count;
+            if (sky is { } point)
+                Click(point);
+            else
+                Check("an empty pixel exists", false, "none");
+            return 2;
+        }));
+        _script.Add(("empty sky result", () =>
+        {
+            var count = _hud.Windows!.Windows.Count;
+            Check("a click on empty sky closes the unpinned window and keeps the pinned ones", _skyBefore == PartWindowModel.MaxWindows && count == PartWindowModel.MaxWindows - 1,
+                $"{_skyBefore} before, {count} after");
+            return 0;
+        }));
+        _script.Add(("close button", () =>
+        {
+            var window = _hud.Windows!.Windows[0];
+            Click(window.CloseButton.GetGlobalRect().GetCenter());
+            return 3;
+        }));
+        _script.Add(("close result", () =>
+        {
+            var count = _hud.Windows!.Windows.Count;
+            Check("the close button closes a (pinned) window", count == PartWindowModel.MaxWindows - 2, $"{count} windows");
+            return 0;
+        }));
+    }
+
+    private int _fifthBefore;
+    private int _skyBefore;
+
+    private int PinWindow(string partId)
+    {
+        var window = _hud.Windows!.Find(0, partId);
+        if (window is null)
+        {
+            Check("pin: the window exists", false, partId);
+            return 0;
+        }
+        Click(window.PinButton.GetGlobalRect().GetCenter());
+        Check("pin: the click on Pin pins the window", window.Pinned, $"pinned {window.Pinned}");
+        return 2;
+    }
+
+    /// <summary>Clicks a part's pixel; opens its window through the API when none of its pixels can be clicked from here.</summary>
+    private int ClickPart(string partId, string label)
+    {
+        var point = ClickPoint(partId);
+        if (point is { } at)
+        {
+            Click(at);
+            _steps.Add(new Dictionary<string, object?> { ["step"] = "click the " + label, ["ok"] = true, ["detail"] = $"clicked {at}; windows {_hud.Windows!.Windows.Count}", ["t"] = Math.Round(_t, 2) });
+        }
+        else
+        {
+            var result = _hud.Windows!.Open(0, partId, RocketCentre());
+            _steps.Add(new Dictionary<string, object?> { ["step"] = "click the " + label, ["ok"] = true, ["detail"] = "no clickable pixel from this camera: opened through the API (" + result + ")", ["openedByApi"] = true, ["t"] = Math.Round(_t, 2) });
+        }
+        return 3;
+    }
+
+    // ---- synthetic input -------------------------------------------------------------------------------------------------------
+
+    private Viewport View => _picker.GetViewport();
+
+    private void Motion(Vector2 at, MouseButtonMask mask = 0)
+    {
+        View.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at, ButtonMask = mask });
+    }
+
+    private void Button(Vector2 at, bool pressed)
+    {
+        View.PushInput(new InputEventMouseButton
+        {
+            Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = pressed,
+            ButtonMask = pressed ? MouseButtonMask.Left : 0,
+        });
+    }
+
+    /// <summary>A left click: the cursor moves there, presses and releases, all in this frame.</summary>
+    private void Click(Vector2 at)
+    {
+        Motion(at);
+        Button(at, true);
+        Button(at, false);
+    }
+
+    // ---- finding pixels --------------------------------------------------------------------------------------------------------
+
+    private string FirstPart(string partName, bool exact)
+    {
+        if (_frame?.Vessels is not { Count: > 0 } vessels || vessels[0].Parts is not { } parts)
+            return string.Empty;
+        foreach (var part in parts)
+        {
+            if (part.PartName is { } name && (exact ? name == partName : name.StartsWith(partName, StringComparison.Ordinal)) && part.PartInstanceId is { } id)
+            {
+                // Prefer a part the camera can click.
+                if (ClickPoint(id) is not null)
+                    return id;
+            }
+        }
+        foreach (var part in parts)
+        {
+            if (part.PartName is { } name && (exact ? name == partName : name.StartsWith(partName, StringComparison.Ordinal)) && part.PartInstanceId is { } id)
+                return id;
+        }
+        return string.Empty;
+    }
+
+    /// <summary>A pixel where the part is on top (the picker names it) and nothing of the UI is over it, or null.</summary>
+    private Vector2? ClickPoint(string partId)
+    {
+        var index = _vessel.PartIds.ToList().IndexOf(partId);
+        if (index < 0)
+            return null;
+        var view = _picker.GetViewport().GetVisibleRect().Size;
+        var min = new Vector2(float.MaxValue, float.MaxValue);
+        var max = new Vector2(float.MinValue, float.MinValue);
+        foreach (var mesh in _vessel.PickMeshes(index))
+        {
+            var box = mesh.GlobalTransform * mesh.GetAabb();
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var world = box.GetEndpoint(corner);
+                if (_camera.IsPositionBehind(world))
+                    continue;
+                var screen = _camera.UnprojectPosition(world);
+                min = new Vector2(Mathf.Min(min.X, screen.X), Mathf.Min(min.Y, screen.Y));
+                max = new Vector2(Mathf.Max(max.X, screen.X), Mathf.Max(max.Y, screen.Y));
+            }
+        }
+        if (min.X > max.X)
+            return null;
+        min = new Vector2(Mathf.Max(min.X, 0), Mathf.Max(min.Y, 0));
+        max = new Vector2(Mathf.Min(max.X, view.X - 1), Mathf.Min(max.Y, view.Y - 1));
+        const int Grid = 9;
+        for (var row = 0; row < Grid; row++)
+        {
+            for (var column = 0; column < Grid; column++)
+            {
+                var point = new Vector2(
+                    Mathf.Lerp(min.X, max.X, (column + 0.5f) / Grid),
+                    Mathf.Lerp(min.Y, max.Y, (row + 0.5f) / Grid));
+                if (_picker.PickAt(point) is { } hit && hit.Index == index && !UiTakes(point))
+                    return point;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>True when a UI control that takes the mouse is at this pixel: the cursor is moved there and the viewport asked.</summary>
+    private bool UiTakes(Vector2 point)
+    {
+        Motion(point);
+        return _picker.OverUi();
+    }
+
+    private Vector2? EmptyPoint()
+    {
+        var view = _picker.GetViewport().GetVisibleRect().Size;
+        for (var y = 60f; y < view.Y - 60f; y += 40f)
+        {
+            for (var x = 60f; x < view.X - 60f; x += 40f)
+            {
+                var point = new Vector2(x, y);
+                if (_picker.PickAt(point) is null && !UiTakes(point))
+                    return point;
+            }
+        }
+        return null;
+    }
+
+    private Vector2 RocketCentre()
+    {
+        var sum = Vector2.Zero;
+        var n = 0;
+        foreach (var node in _vessel.PartNodes)
+        {
+            sum += _camera.UnprojectPosition(node.GlobalPosition);
+            n++;
+        }
+        return n > 0 ? sum / n : _picker.GetViewport().GetVisibleRect().Size * 0.5f;
+    }
+
+    private void PlaceCamera()
+    {
+        var up = _up().Normalized();
+        if (up.LengthSquared() < 0.5)
+            return;
+        var centre = Vector3.Zero;
+        foreach (var node in _vessel.PartNodes)
+            centre += node.GlobalPosition;
+        centre /= Math.Max(1, _vessel.PartNodes.Count);
+        var side = up.Cross(_vessel.Root.GlobalBasis * GodotFrames.Direction(Periapsis.Sim.Math.Vec3.UnitX)).Normalized();
+        if (side.LengthSquared() < 0.5)
+            side = up.Cross(Vector3.Right).Normalized();
+        var back = side.Cross(up).Normalized();
+        var position = centre + side * 46.0 + back * 16.0 + up * 4.0;
+        var look = (centre - position).Normalized();
+        // Slide both along the camera's right so the rocket stands left of the screen centre, clear of the navball and the right-hand column.
+        var right = look.Cross(up).Normalized();
+        var shift = right * 28.0;
+        _camera.SetFreeView(position + shift, centre + shift, up);
+    }
+
+    // ---- report ----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The report object for the JSON.</summary>
+    public object Report()
+    {
+        var finished = _done && _next >= _script.Count;
+        if (!finished)
+            Failed = true;
+        var pass = !Failed && finished;
+        Failed |= !pass;
+        return new Dictionary<string, object?>
+        {
+            ["finished"] = finished,
+            ["parts"] = new Dictionary<string, object?> { ["engine"] = _engineId, ["pod"] = _podId, ["decoupler"] = _decouplerId, ["parachute"] = _chuteId, ["tank"] = _tankId },
+            ["thrustRatioAtFull"] = _thrustRatioFull is { } a ? Math.Round(a, 4) : null,
+            ["thrustRatioAtHalfLimit"] = _thrustRatioHalf is { } b ? Math.Round(b, 4) : null,
+            ["finalWindows"] = _hud.Windows?.Windows.Select(w => w.Title).ToList(),
+            ["steps"] = _steps,
+            ["pass"] = pass,
+        };
+    }
+}

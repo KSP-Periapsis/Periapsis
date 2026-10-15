@@ -90,13 +90,11 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>The facility contact probe, driven explicitly after each Session.Step (042b).</summary>
         private VesselCollisionProbe _collisionProbe;
-        private double _lastImpactShownTime;
-        private double _lastDebrisLossShownTime = double.NegativeInfinity;
         private int _flightEndShownSerial;
-        private double _lastOverheatShownTime = double.NegativeInfinity;
-        private int _lastControlMessageSerial;
-        private double _lastCrewLossShownTime = double.NegativeInfinity;
-        private double _lastCrewEventShownTime = double.NegativeInfinity;
+
+        /// <summary>Plan 268: the session's one-shot events (impact, overheat, control, crew, debris) as flight messages, each said once.</summary>
+        private readonly FlightMessageFeed _messageFeed = new FlightMessageFeed();
+        private readonly System.Collections.Generic.List<string> _messageScratch = new System.Collections.Generic.List<string>();
 
         /// <summary>
         /// Surface-align rotation of the anchor expressed in the body-spin frame, so that
@@ -916,57 +914,17 @@ namespace Periapsis.UnityIntegration
             if (_collisionProbe != null && !SettingsUI.IsPaused)
                 _collisionProbe.MeasureAndReport();
 
-            // Plan 062: show a FlightMessage when an impact destroys parts.
-            if (Session.LastImpact is { } impact && impact.Time > _lastImpactShownTime
-                && impact.Destroyed.Count > 0)
-            {
-                _lastImpactShownTime = impact.Time;
-                var msg = string.Format(
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    "Impact {0:F1} m/s: {1}",
-                    impact.Speed, impact.FormattedMessage);
-                FlightMessage.Show(msg);
-            }
-
-            // Plan 070: overheated parts, said once per batch; and the heat line for the hottest part.
-            if (Session.LastOverheat is { } overheat && overheat.Time > _lastOverheatShownTime)
-            {
-                _lastOverheatShownTime = overheat.Time;
-                FlightMessage.Show(overheat.Message);
-            }
-
-            // Plan 121: an unmanned craft without charge cannot be steered or staged; said once per message.
-            if (Session.LastControlMessage is { } controlMessage && controlMessage.Serial > _lastControlMessageSerial)
-            {
-                _lastControlMessageSerial = controlMessage.Serial;
-                FlightMessage.Show(controlMessage.Message);
-            }
+            // Plans 062, 070, 121, 071a/c, 067: impacts, overheated parts, the unmanned-control message, crew events and losses and
+            // debris losses, said once each by the shared feed (plan 268); then the heat line for the hottest part.
+            _messageScratch.Clear();
+            _messageFeed.Poll(Session, _messageScratch);
+            foreach (var message in _messageScratch)
+                FlightMessage.Show(message);
             var thermal = Session.ThermalReadouts;
             if (thermal.Count > 0 && !Session.IsCrashed)
                 HeatIndicator.Set(thermal[0].Title, thermal[0].Kelvin, thermal[0].Ratio);
             else
                 HeatIndicator.Hide();
-
-            // Plan 071c: going outside, boarding and flags, said once each.
-            if (Session.LastCrewEvent is { } crewEvent && crewEvent.Time > _lastCrewEventShownTime)
-            {
-                _lastCrewEventShownTime = crewEvent.Time;
-                FlightMessage.Show(crewEvent.Message);
-            }
-
-            // Plan 071a: people lost with their part or vessel, said once per loss.
-            if (Session.LastCrewLoss is { } crewLoss && crewLoss.Time > _lastCrewLossShownTime)
-            {
-                _lastCrewLossShownTime = crewLoss.Time;
-                FlightMessage.Show("Crew lost: " + string.Join(", ", crewLoss.Names));
-            }
-
-            // Plan 067: debris destroyed by the ground, said once per loss.
-            if (Session.LastDebrisLoss is { } loss && loss.Time > _lastDebrisLossShownTime)
-            {
-                _lastDebrisLossShownTime = loss.Time;
-                FlightMessage.Show(loss.Message);
-            }
 
             // Plan 064: a total wreck is no longer drawn. Plan 234: the flight-end report (below) says what happened
             // and how to get out, replacing the one-line message that used to be shown here.
@@ -1165,7 +1123,7 @@ namespace Periapsis.UnityIntegration
                     DemoFreePlaySession.PrimaryVesselIndex, "", DemoFreePlaySession.ActionToggleGear);
                 if (result != null)
                 {
-                    FlightMessage.Show("Gear: " + result);
+                    FlightMessage.Show(HudText.GearMessage(result));
                     Debug.Log($"[Periapsis] Gear toggle: {result}");
                 }
                 else
@@ -2214,12 +2172,12 @@ namespace Periapsis.UnityIntegration
             var error = GameSaveService.SaveToSlot(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName, this);
             if (error != null)
             {
-                FlightMessage.Show("Quicksave failed: " + error);
+                FlightMessage.Show(HudText.QuicksaveFailedMessage(error));
                 Debug.LogError($"[Periapsis] Quicksave failed: {error}");
             }
             else
             {
-                FlightMessage.Show("Quicksaved");
+                FlightMessage.Show(HudText.QuicksavedMessage);
                 Debug.Log($"[Periapsis] Quicksaved to game '{slug}'");
             }
         }
@@ -2229,7 +2187,7 @@ namespace Periapsis.UnityIntegration
             var slug = WorldState.ActiveGameSlug;
             if (string.IsNullOrEmpty(slug))
             {
-                FlightMessage.Show("No quicksave yet");
+                FlightMessage.Show(HudText.NoQuicksaveMessage);
                 return;
             }
 
@@ -2237,11 +2195,11 @@ namespace Periapsis.UnityIntegration
             var sfsContent = folder.ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
             if (string.IsNullOrEmpty(sfsContent))
             {
-                FlightMessage.Show("No quicksave yet");
+                FlightMessage.Show(HudText.NoQuicksaveMessage);
                 return;
             }
 
-            FlightMessage.ShowAfterSceneLoad("Quickloaded");
+            FlightMessage.ShowAfterSceneLoad(HudText.QuickloadedMessage);
             EditorLaunchHandoff.RequestResume(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
             SceneManager.LoadScene("WorldScene");
         }

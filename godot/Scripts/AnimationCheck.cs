@@ -7,6 +7,7 @@ using Godot;
 using Periapsis.Data.Config;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
 using SimVec3 = Periapsis.Sim.Math.Vec3;
@@ -34,13 +35,15 @@ public sealed class AnimationCheck
     private readonly Func<Vector3> _up;
     private readonly Action<string> _saveShot;
     private readonly string _outDir;
+    private readonly Hud? _hud;
     private readonly List<string> _actions = new();
     private readonly List<string> _notes = new();
 
     public bool Failed { get; private set; }
 
-    public AnimationCheck(string scenario, VesselNodes vessel, DemoFreePlaySession session, Func<Vector3> up, Action<string> saveShot, string outDir)
+    public AnimationCheck(string scenario, VesselNodes vessel, DemoFreePlaySession session, Func<Vector3> up, Action<string> saveShot, string outDir, Hud? hud = null)
     {
+        _hud = hud;
         _scenario = scenario;
         _vessel = vessel;
         _session = session;
@@ -427,8 +430,63 @@ public sealed class AnimationCheck
             _coolShotTaken = true;
             _saveShot(System.IO.Path.Combine(_outDir, "harness-heat-cool.png"));
         }
+        // Plan 268: the amber indicator (a ratio between the thresholds), the red one is the final shot.
+        if (!_warningShotTaken && Math.Abs(ratio - 0.75) < 1e-9 && t >= 1.1)
+        {
+            _warningShotTaken = true;
+            _saveShot(System.IO.Path.Combine(_outDir, "harness-heat-warning.png"));
+        }
         // The last frame of each ratio is the one that stays in the table.
         _heatByRatio[ratio] = Read(ratio);
+        // Plan 268: the overheat indicator as the HUD drew it in the frame before (it is refreshed after this sample, so each ratio's last frame is its own).
+        if (_hud?.Heat is { } indicator)
+            _indicatorByRatio[ratio] = (indicator.Level, indicator.Text, indicator.BarFraction, indicator.Tint);
+    }
+
+    private bool _warningShotTaken;
+    private readonly Dictionary<double, (HeatWarningLevel Level, string? Text, double Bar, Color Tint)> _indicatorByRatio = new();
+
+    /// <summary>The first part with a temperature limit, as the forced readout of the HUD picks it: its title and limit (kelvin).</summary>
+    private (string Title, double Limit)? ForcedPart()
+    {
+        var parts = _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts;
+        if (parts is null)
+            return null;
+        foreach (var part in parts)
+        {
+            if (_session.GetPartInfo(DemoFreePlaySession.PrimaryVesselIndex, part.PartInstanceId) is { TemperatureLimitKelvin: { } limit } info)
+                return (info.DisplayName, limit);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The indicator the HUD must show at a forced ratio, written out by hand: hidden below 0.5, amber (the warning colour) from 0.5, red (the danger colour)
+    /// from 0.8; the line "Heat N %  title K K" with N the ratio in percent and K the ratio of the limit; the bar is the ratio.
+    /// </summary>
+    private (bool Within, object Row) IndicatorRow(double ratio)
+    {
+        var expectedLevel = ratio < 0.5 ? HeatWarningLevel.Hidden : ratio < 0.8 ? HeatWarningLevel.Warning : HeatWarningLevel.Danger;
+        if (!_indicatorByRatio.TryGetValue(ratio, out var shown) || ForcedPart() is not { } part)
+            return (false, new { ratio, within = false, note = "no indicator sample" });
+        string? expectedText = null;
+        if (expectedLevel != HeatWarningLevel.Hidden)
+            expectedText = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Heat {ratio * 100:F0} %  {part.Title} {ratio * part.Limit:F0} K");
+        var expectedTint = expectedLevel == HeatWarningLevel.Danger ? UiTheme.Danger : UiTheme.Warning;
+        var barOk = expectedLevel == HeatWarningLevel.Hidden || Math.Abs(shown.Bar - ratio) < 0.01;
+        var tintOk = expectedLevel == HeatWarningLevel.Hidden || (Math.Abs(shown.Tint.R - expectedTint.R) < 1e-3 && Math.Abs(shown.Tint.G - expectedTint.G) < 1e-3 && Math.Abs(shown.Tint.B - expectedTint.B) < 1e-3);
+        var within = shown.Level == expectedLevel && shown.Text == expectedText && barOk && tintOk;
+        return (within, new
+        {
+            ratio,
+            expectedLevel = expectedLevel.ToString(),
+            shownLevel = shown.Level.ToString(),
+            expectedText,
+            shownText = shown.Text,
+            barFraction = Math.Round(shown.Bar, 4),
+            tintIsDanger = Math.Abs(shown.Tint.G - UiTheme.Danger.G) < 1e-3,
+            within,
+        });
     }
 
     private readonly Dictionary<double, (int Parts, int Tinted, int Overlaid, double MaxColorError, HeatTintColor Expected)> _heatByRatio = new();
@@ -594,11 +652,16 @@ public sealed class AnimationCheck
             expectedRgba = new[] { Math.Round(kv.Value.Expected.R, 4), Math.Round(kv.Value.Expected.G, 4), Math.Round(kv.Value.Expected.B, 4), Math.Round(kv.Value.Expected.A, 4) },
             maxColorError = Math.Round(kv.Value.MaxColorError, 6),
         }).ToList();
-        var within = rows.Count == HeatSchedule.Length && _heatByRatio.Values.All(v => v.Parts > 0 && v.Overlaid == v.Parts && v.MaxColorError < 1e-4)
+        var tintWithin = rows.Count == HeatSchedule.Length && _heatByRatio.Values.All(v => v.Parts > 0 && v.Overlaid == v.Parts && v.MaxColorError < 1e-4)
             && _heatByRatio.Where(kv => kv.Key > 0.5).All(kv => kv.Value.Tinted == kv.Value.Parts)
             && _heatByRatio.Where(kv => kv.Key <= 0.5).All(kv => kv.Value.Tinted == 0);
+        // Plan 268: the overheat indicator at each forced ratio.
+        var indicatorRows = _hud?.Heat is null ? new List<(bool Within, object Row)>() : _heatByRatio.Keys.OrderBy(k => k).Select(IndicatorRow).ToList();
+        var indicator = indicatorRows.Select(r => r.Row).ToList();
+        var indicatorWithin = _hud?.Heat is null || (indicatorRows.Count == HeatSchedule.Length && indicatorRows.All(r => r.Within));
+        var within = tintWithin && indicatorWithin;
         Failed |= !within;
-        return new { rows, within };
+        return new { rows, indicator, tintWithin, indicatorWithin, within };
     }
 
     private object ReportLinked(IReadOnlyList<RenderPartSnapshot> parts)

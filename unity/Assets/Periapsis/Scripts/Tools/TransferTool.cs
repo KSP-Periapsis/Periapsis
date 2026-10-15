@@ -258,27 +258,6 @@ namespace Periapsis.UnityIntegration.Tools
         /// <summary>
         /// Map body id to its role name from docs/06-terminology.md §3.
         /// </summary>
-        internal static string GetBodyRoleName(int bodyId)
-        {
-            switch (bodyId)
-            {
-                case 1: return "the star";
-                case 2: return "the inner scorched world";
-                case 3: return "the veiled world";
-                case 4: return "the veiled world's captured moon";
-                case 5: return "the home body";
-                case 6: return "the home body's major moon";
-                case 7: return "the home body's minor moon";
-                case 8: return "the rust world";
-                case 9: return "the rust world's moon";
-                case 10: return "the lone belt world";
-                case 11: return "the ocean moon";
-                case 12: return "the ice moon";
-                case 13: return "the great moon";
-                case 14: return "the tumbling moon";
-                case 15: return "the polar moon";
-                default: return "body " + bodyId;
-            }
-        }
+        internal static string GetBodyRoleName(int bodyId) => Periapsis.Sim.Presentation.BodyRoleNames.Of(bodyId);
     }
 }

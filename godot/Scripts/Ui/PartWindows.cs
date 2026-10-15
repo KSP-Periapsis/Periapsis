@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The part windows of the flight view (plan 268), the counterpart of the Unity <c>PartActionWindows</c>. It owns the open <see cref="PartWindow"/>s
+/// (at most <see cref="PartWindowModel.MaxWindows"/>, the shared limit), builds each one's model from the live session
+/// (<see cref="PartWindowModel.Build"/>), runs the clicks on its buttons through <see cref="DemoFreePlaySession.ExecuteAction"/> and refreshes every window
+/// at <see cref="PartWindowModel.RefreshHz"/>, but not while the left mouse button is held (a rebuild between press and release would eat the click).
+/// A click in the world (<see cref="HandleWorldClick"/>) closes every unpinned window except the clicked part's, then toggles the clicked part's window.
+/// </summary>
+public sealed partial class PartWindows : Control
+{
+    private readonly DemoFreePlaySession _session;
+    private readonly Action<string> _log;
+    private readonly List<PartWindow> _windows = new();
+    private double _sinceRefresh;
+
+    public PartWindows(DemoFreePlaySession session, Action<string> log)
+    {
+        _session = session;
+        _log = log;
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+
+    /// <summary>The open windows, oldest first.</summary>
+    public IReadOnlyList<PartWindow> Windows => _windows;
+
+    /// <summary>The window of a part, or null.</summary>
+    public PartWindow? Find(int vesselIndex, string partId) =>
+        _windows.Find(w => w.VesselIndex == vesselIndex && w.PartId == partId);
+
+    /// <summary>
+    /// A world click: with a part under it (<paramref name="partId"/> not null) every unpinned window except that part's closes and that part's window
+    /// is toggled; with nothing under it every unpinned window closes. Returns what happened.
+    /// </summary>
+    public string HandleWorldClick(int vesselIndex, string? partId, Vector2 screenPosition)
+    {
+        var closed = 0;
+        foreach (var window in _windows.ToArray())
+        {
+            if (window.Pinned || (partId is not null && window.VesselIndex == vesselIndex && window.PartId == partId))
+                continue;
+            Close(window);
+            closed++;
+        }
+        var result = "closed " + closed + " unpinned";
+        if (partId is not null)
+            result += "; " + Toggle(vesselIndex, partId, screenPosition);
+        return result;
+    }
+
+    /// <summary>Opens the part's window at a position, or closes it when it is open (a pinned one only closes with its close button). Returns what happened.</summary>
+    public string Toggle(int vesselIndex, string partId, Vector2 screenPosition)
+    {
+        if (Find(vesselIndex, partId) is { } existing)
+        {
+            if (existing.Pinned)
+                return "pinned, kept open";
+            Close(existing);
+            return "closed";
+        }
+        return Open(vesselIndex, partId, screenPosition);
+    }
+
+    /// <summary>Opens the window of a part with its top-left corner just right of and below <paramref name="screenPosition"/>. Returns "opened" or why not.</summary>
+    public string Open(int vesselIndex, string partId, Vector2 screenPosition)
+    {
+        if (Find(vesselIndex, partId) is not null)
+            return "already open";
+        if (_session.GetPartInfo(vesselIndex, partId) is not { } info)
+            return "part not found in session";
+        if (_windows.Count >= PartWindowModel.MaxWindows)
+            return "window cap reached";
+
+        var window = new PartWindow(vesselIndex, partId);
+        window.Execute = (actionId, value) => Run(window, actionId, value);
+        window.CloseRequested += Close;
+        window.SetModel(PartWindowModel.Build(_session, info));
+        AddChild(window);
+        _windows.Add(window);
+        window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
+        // The size is known after layout: keep the window on screen then.
+        window.Resized += () => window.MoveTo(window.GlobalPosition);
+        return "opened";
+    }
+
+    /// <summary>Closes a window.</summary>
+    public void Close(PartWindow window)
+    {
+        if (!_windows.Remove(window))
+            return;
+        RemoveChild(window);
+        window.QueueFree();
+    }
+
+    /// <summary>Closes every window.</summary>
+    public void CloseAll()
+    {
+        foreach (var window in _windows.ToArray())
+            Close(window);
+    }
+
+    /// <summary>Rebuilds every window's model from the session now. A part that is gone closes its window.</summary>
+    public void RefreshNow()
+    {
+        foreach (var window in _windows.ToArray())
+        {
+            if (_session.GetPartInfo(window.VesselIndex, window.PartId) is not { } info)
+            {
+                Close(window);
+                continue;
+            }
+            window.SetModel(PartWindowModel.Build(_session, info));
+        }
+        _sinceRefresh = 0;
+    }
+
+    /// <summary>Counts time for the refresh rate. The owner calls it once per frame (the harness with its fixed step).</summary>
+    public void Tick(double deltaSeconds)
+    {
+        _sinceRefresh += deltaSeconds;
+        if (_windows.Count == 0 || _sinceRefresh < 1.0 / PartWindowModel.RefreshHz)
+            return;
+        if (Input.IsMouseButtonPressed(MouseButton.Left))
+            return;
+        RefreshNow();
+    }
+
+    private void Run(PartWindow window, string actionId, double value)
+    {
+        var error = _session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value);
+        if (error is not null)
+            _log("[Periapsis.Godot] Part action " + actionId + ": " + error);
+        RefreshNow(); // show the result now
+    }
+}

@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 #pragma warning disable CS8632
 using UnityEngine;
+using Periapsis.Sim.Presentation;
 using Periapsis.UnityIntegration.Ui;
 
 namespace Periapsis.UnityIntegration
@@ -24,7 +25,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static string _pendingMessage;
 
-        private const float DisplayDuration = 2.0f;
+        private const float DisplayDuration = (float)HudText.MessageSeconds;
 
         void Awake()
         {

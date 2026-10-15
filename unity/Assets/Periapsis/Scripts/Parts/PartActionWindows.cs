@@ -4,6 +4,7 @@ using UnityEngine;
 using Periapsis.Sim.Presentation;
 using Periapsis.UnityIntegration.Ui;
 using TMPro;
+using PartWindowModel = Periapsis.UnityIntegration.Ui.PartWindowModel;
 
 namespace Periapsis.UnityIntegration
 {
@@ -15,10 +16,10 @@ namespace Periapsis.UnityIntegration
     public class PartActionWindows : MonoBehaviour
     {
         /// <summary>Max open windows at once. [H] our choice.</summary>
-        public const int MaxWindows = 4;
+        public const int MaxWindows = Periapsis.Sim.Presentation.PartWindowModel.MaxWindows;
 
         /// <summary>Data refresh rate in Hz. [H] our choice.</summary>
-        public const float DataRefreshHz = 5f;
+        public const float DataRefreshHz = (float)Periapsis.Sim.Presentation.PartWindowModel.RefreshHz;
 
         /// <summary>Right-click time threshold (seconds) for click vs drag. [H] our choice, public.</summary>
         public const float ClickTimeThreshold = 0.3f;
@@ -265,19 +266,6 @@ namespace Periapsis.UnityIntegration
 
         // -- Content: the shared part window (PartWindowView) fed from the live session --
 
-        /// <summary>Deploy/retract actions; they drive the window's single deploy toggle.</summary>
-        private static readonly System.Collections.Generic.HashSet<string> DeployActionIds =
-            new System.Collections.Generic.HashSet<string>
-            {
-                DemoFreePlaySession.ActionDeployPanel, DemoFreePlaySession.ActionRetractPanel,
-                DemoFreePlaySession.ActionDeployLeg, DemoFreePlaySession.ActionRetractLeg,
-                DemoFreePlaySession.ActionDeployAntenna, DemoFreePlaySession.ActionRetractAntenna,
-                DemoFreePlaySession.ActionDeployRadiator, DemoFreePlaySession.ActionRetractRadiator,
-                DemoFreePlaySession.ActionDeployDrill, DemoFreePlaySession.ActionRetractDrill,
-                DemoFreePlaySession.ActionExtendLadder, DemoFreePlaySession.ActionRetractLadder,
-                DemoFreePlaySession.ActionToggleGear,
-            };
-
         private void PopulateContent(UiWindow win, PartInfoSnapshot info)
         {
             // Immediate, so the old and new rows never lay out together for a frame.
@@ -292,95 +280,51 @@ namespace Periapsis.UnityIntegration
         private readonly System.Collections.Generic.Dictionary<UiWindow, string> _structureKeys =
             new System.Collections.Generic.Dictionary<UiWindow, string>();
 
-        /// <summary>The flight view of a part: live values, actions on the session.</summary>
+        /// <summary>
+        /// The flight view of a part: the rows are the shared <see cref="Periapsis.Sim.Presentation.PartWindowModel"/> (plan 268),
+        /// given their click handlers here.
+        /// </summary>
         private PartWindowModel BuildModel(PartInfoSnapshot info)
         {
+            var shared = Periapsis.Sim.Presentation.PartWindowModel.Build(_host != null ? _host.Session : null, info);
             var m = new PartWindowModel();
-            var session = _host != null ? _host.Session : null;
             var vi = info.VesselIndex;
             var pid = info.PartInstanceId;
 
-            foreach (var tank in info.Tanks)
-                m.Resources.Add(new PartWindowResource
-                {
-                    Name = tank.ResourceName, Amount = tank.Amount, MaxAmount = tank.MaxAmount,
-                });
+            foreach (var r in shared.Resources)
+                m.Resources.Add(new PartWindowResource { Name = r.Name, Amount = r.Amount, MaxAmount = r.MaxAmount });
+            foreach (var i in shared.Info)
+                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>(i.Key, i.Text));
+            m.Crew.AddRange(shared.Crew);
 
-            if (info.TemperatureKelvin.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Temp", TempText(info)));
-            if (info.Engine.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Engine", EngineText(info.Engine.Value)));
-            if (info.ParachutePhase.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Parachute", "Parachute: " + info.ParachutePhase.Value));
-            m.Crew.AddRange(info.CrewNames);
-
-            if (session == null) return m;
-            var exposure = session.GetSolarPanelExposure(vi, pid);
-            if (exposure.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Sun", SunText(exposure.Value)));
-            // Plan 245: the most a reaction wheel or drive motor can draw.
-            var draw = session.GetElectricDrawMax(vi, pid);
-            if (draw.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Power", string.Format(
-                    System.Globalization.CultureInfo.InvariantCulture, "{0}: up to {1:0.00} EC/s", draw.Value.Kind, draw.Value.MaxEcPerSecond)));
-            var converter = session.GetConverterStatus(vi, pid);
-            if (converter.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Converter", ConverterText(converter.Value)));
-            // Plan 208: one line per converter module of a part with several (the ore processors); a single module (a fuel cell) keeps
-            // the plan 195 line above.
-            var conversions = session.GetConversionStatuses(vi, pid);
-            if (conversions != null && conversions.Count > 1)
-                foreach (var conversion in conversions)
-                    m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>(conversion.Name, ConversionText(conversion)));
-            var drill = session.GetDrillStatus(vi, pid);
-            if (drill.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Drill", DrillText(drill.Value)));
-            var hibernation = session.GetHibernationStatus(vi, pid);
-            if (hibernation.HasValue)
-                m.Info.Add(new System.Collections.Generic.KeyValuePair<string, string>("Hibernation", HibernationText(hibernation.Value)));
-            var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
-            PartAction? deployAction = null;
-            foreach (var action in session.GetAvailableActions(vi, pid))
+            if (shared.Thrust.HasValue)
             {
-                if (action.ActionId == DemoFreePlaySession.ActionThrustLimit)
+                m.Thrust = new PartWindowThrust
                 {
-                    m.Thrust = new PartWindowThrust
+                    Limit = shared.Thrust.Value.Limit,
+                    Set = v =>
                     {
-                        Limit = session.GetThrustLimit(vi, pid),
-                        Set = v =>
-                        {
-                            if (_host?.Session == null) return;
-                            _host.Session.ExecuteAction(vi, pid, DemoFreePlaySession.ActionThrustLimit, v);
-                        },
-                    };
-                    continue;
-                }
-                if (DeployActionIds.Contains(action.ActionId))
-                {
-                    deployAction = action;
-                    deployable = true;
-                    continue;
-                }
-                var actionId = action.ActionId;
+                        if (_host?.Session == null) return;
+                        _host.Session.ExecuteAction(vi, pid, DemoFreePlaySession.ActionThrustLimit, v);
+                    },
+                };
+            }
+            foreach (var a in shared.Actions)
+            {
+                var actionId = a.Id;
                 m.Actions.Add(new PartWindowAction
                 {
-                    Id = actionId, Label = action.Label, Enabled = action.Enabled, DisabledReason = action.DisabledReason,
+                    Id = actionId, Label = a.Label, Enabled = a.Enabled, DisabledReason = a.DisabledReason,
                     Invoke = () => RunAction(vi, pid, actionId),
                 });
             }
-
-            if (deployable)
+            if (shared.Deploy.HasValue)
             {
-                var state = DeployState(info);
-                var extended = state.HasValue && (state.Value.Phase == Periapsis.Sim.Craft.DeployPhase.Extended
-                    || state.Value.Phase == Periapsis.Sim.Craft.DeployPhase.Extending);
-                var id = deployAction?.ActionId;
+                var d = shared.Deploy.Value;
+                var id = d.ActionId;
                 m.Deploy = new PartWindowDeploy
                 {
-                    Extended = extended,
-                    Label = DeployLabel(state, deployAction?.Label),
-                    Enabled = deployAction.HasValue && deployAction.Value.Enabled,
-                    DisabledReason = deployAction.HasValue ? deployAction.Value.DisabledReason : null,
+                    Extended = d.Extended, Label = d.Label, Enabled = d.Enabled, DisabledReason = d.DisabledReason,
                     Toggle = () => { if (id != null) RunAction(vi, pid, id); },
                 };
             }
@@ -394,90 +338,6 @@ namespace Periapsis.UnityIntegration
             if (err != null)
                 Debug.Log("[Periapsis] Part action " + actionId + ": " + err);
             _lastRefreshTime = 0; // show the result now
-        }
-
-        private static string SunText(Periapsis.Sim.Presentation.SolarPanelExposure e)
-        {
-            if (e.Retracted) return "Sun: 0% (retracted)";
-            if (e.OccluderBodyId.HasValue)
-                return "Sun: eclipsed by " + Tools.TransferTool.GetBodyRoleName(e.OccluderBodyId.Value);
-            if (e.FacingAway) return "Sun: 0% (facing away)";
-            return string.Format(System.Globalization.CultureInfo.InvariantCulture, "Sun: {0:0}%, {1:0.00} EC/s",
-                e.Fraction * 100.0, e.EcPerSecond); // plan 245: the panel's output
-        }
-
-        private static string ConverterText(Periapsis.Sim.Presentation.ConverterStatus c)
-        {
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            if (!c.On) return "Converter: off";
-            return string.Format(inv, "Converter: on, output {0:0}%, {1:0.00} EC/s", c.Fraction * 100.0, c.EcPerSecond);
-        }
-
-        private static string ConversionText(Periapsis.Sim.Presentation.ConversionStatus c)
-        {
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            if (!c.On) return "off";
-            var sb = new System.Text.StringBuilder("on, " + (c.Fraction * 100.0).ToString("0", inv) + "%");
-            foreach (var input in c.Inputs)
-                sb.Append(string.Format(inv, ", -{0:0.000} {1}/s", input.PerSecond, input.Resource));
-            foreach (var output in c.Outputs)
-                sb.Append(string.Format(inv, ", +{0:0.000} {1}/s", output.PerSecond, output.Resource));
-            return sb.ToString();
-        }
-
-        private static string DrillText(Periapsis.Sim.Presentation.DrillStatus d)
-        {
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.Landed ? "on, not landed" : "running";
-            return string.Format(inv, "{0}, ore {1:0.0000}/s, {2:0.00} EC/s, abundance {3:0.0}%",
-                state, d.OrePerSecond, d.EcPerSecond, d.Abundance * 100.0);
-        }
-
-        private static string HibernationText(Periapsis.Sim.Presentation.HibernationStatus h)
-        {
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            var state = h.Hibernating ? (h.Asleep ? "asleep" : "asleep (warp)") : "awake";
-            return string.Format(inv, "Hibernation: {0}, {1:0.#####} EC/s{2}", state, h.EcPerSecond, h.OnWarp ? ", in warp: on" : "");
-        }
-
-        private static string TempText(PartInfoSnapshot info) =>
-            string.Format("Temp: {0:F0} K / {1:F0} K", info.TemperatureKelvin.Value, info.TemperatureLimitKelvin ?? 0);
-
-        private static string EngineText(PartEngineInfo eng) =>
-            string.Format("Engine: {0:F0} / {1:F0} kN{2}{3}{4}",
-                eng.CurrentThrustNewtons / 1000.0, eng.MaxThrustNewtons / 1000.0,
-                eng.IsActive ? " [active]" : "", eng.IsFlamedOut ? " [flamed out]" : "",
-                eng.ElectricChargePerSecondAtFullThrust > 0
-                    ? string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        ", {0:0.00} EC/s", eng.ElectricChargePerSecondAtFullThrust)
-                    : "");
-
-        private Periapsis.Sim.Craft.DeployState? DeployState(PartInfoSnapshot info)
-        {
-            if (_host == null || _host.Session == null) return null;
-            if (info.VesselIndex < 0 || info.VesselIndex >= _host.Session.World.Vessels.Count) return null;
-            return _host.Session.DeployStateOf(_host.Session.World.Vessels[info.VesselIndex], info.PartInstanceId);
-        }
-
-        /// <summary>
-        /// What a click will do (the sim's action label, e.g. "Retract panel"), with the movement in
-        /// brackets while the part is moving. With no action left (a panel that cannot retract, once
-        /// out) the state is shown instead.
-        /// </summary>
-        private static string DeployLabel(Periapsis.Sim.Craft.DeployState? state, string actionLabel)
-        {
-            string moving = null;
-            if (state.HasValue)
-            {
-                var s = state.Value;
-                if (s.Phase == Periapsis.Sim.Craft.DeployPhase.Extending
-                    || s.Phase == Periapsis.Sim.Craft.DeployPhase.Retracting)
-                    moving = s.Phase.ToString().ToLowerInvariant() + " " + Mathf.RoundToInt((float)(s.Progress * 100)) + "%";
-            }
-            if (!string.IsNullOrEmpty(actionLabel))
-                return moving == null ? actionLabel : actionLabel + " (" + moving + ")";
-            if (!state.HasValue) return "Unknown";
-            return moving ?? state.Value.Phase.ToString();
         }
 
         // -- Data refresh --

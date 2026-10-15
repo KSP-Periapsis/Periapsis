@@ -56,6 +56,7 @@ public sealed class VesselNodes
     private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _placeholderLogged = new(StringComparer.Ordinal);
     private readonly List<Node3D> _partNodes = new();
+    private readonly List<string> _partIds = new();
     private readonly List<PartPoseNodes?> _partPoses = new();
     private readonly List<LaunchClampNodes?> _clamps = new();
     private readonly List<PartDefinition?> _definitions = new();
@@ -73,6 +74,47 @@ public sealed class VesselNodes
 
     /// <summary>The part nodes, in the snapshot's part order (empty for the probe fallback).</summary>
     public IReadOnlyList<Node3D> PartNodes => _partNodes;
+
+    /// <summary>The part instance ids, in the snapshot's part order (empty for the probe fallback).</summary>
+    public IReadOnlyList<string> PartIds => _partIds;
+
+    /// <summary>
+    /// The index of the part whose model contains <paramref name="node"/> (the holder itself or anything under it), or -1. Picking maps a hit
+    /// mesh to its part through this.
+    /// </summary>
+    public int PartIndexOf(Node? node)
+    {
+        while (node is not null && !ReferenceEquals(node, Root))
+        {
+            if (node.GetParent() is { } parent && ReferenceEquals(parent, Root))
+                return node is Node3D holder ? _partNodes.IndexOf(holder) : -1;
+            node = node.GetParent();
+        }
+        return -1;
+    }
+
+    /// <summary>The drawn meshes a click can hit: every visible mesh of every part. Optionally only the meshes of one part.</summary>
+    public IEnumerable<MeshInstance3D> PickMeshes(int? partIndex = null)
+    {
+        for (var i = 0; i < _partNodes.Count; i++)
+        {
+            if (partIndex is { } only && only != i)
+                continue;
+            foreach (var mesh in PartMeshes(_partNodes[i]))
+                yield return mesh;
+        }
+    }
+
+    private static IEnumerable<MeshInstance3D> PartMeshes(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree())
+                yield return mesh;
+            foreach (var deeper in PartMeshes(child))
+                yield return deeper;
+        }
+    }
 
     /// <summary>The posed transforms of each part, in the snapshot's part order (null for a part with nothing to pose).</summary>
     public IReadOnlyList<PartPoseNodes?> PartPoses => _partPoses;
@@ -263,6 +305,7 @@ public sealed class VesselNodes
             child.Free();
         }
         _partNodes.Clear();
+        _partIds.Clear();
         _partPoses.Clear();
         _clamps.Clear();
         _definitions.Clear();
@@ -284,6 +327,7 @@ public sealed class VesselNodes
             var clone = InstancePart(part.PartName);
             holder.AddChild(clone);
             _partNodes.Add(holder);
+            _partIds.Add(part.PartInstanceId ?? string.Empty);
             if (_catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
             {
                 _definitions.Add(def);

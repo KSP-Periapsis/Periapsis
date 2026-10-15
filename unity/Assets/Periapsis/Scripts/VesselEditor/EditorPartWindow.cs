@@ -9,6 +9,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
 using Periapsis.UnityIntegration.Ui;
+using PartWindowModel = Periapsis.UnityIntegration.Ui.PartWindowModel;
 
 namespace Periapsis.UnityIntegration
 {

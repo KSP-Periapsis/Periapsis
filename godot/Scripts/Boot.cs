@@ -39,6 +39,9 @@ public partial class Boot : Node3D
     private SunLight? _sun;
     private OrbitCamera? _camera;
     private Hud? _hud;
+    private PartPicker? _picker;
+    private readonly FlightMessageFeed _messageFeed = new();
+    private readonly System.Collections.Generic.List<string> _messageScratch = new();
 
     private double _utReportTimer;
     private double _elapsed;
@@ -64,6 +67,9 @@ public partial class Boot : Node3D
     private StagingCheck? _stagingCheck;
     private WarpCheck? _warpCheck;
     private ResourcesCheck? _resourcesCheck;
+    private PartWindowCheck? _partWindowCheck;
+    private MessagesCheck? _messagesCheck;
+    private AscentCheck? _ascentCheck;
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
@@ -115,9 +121,10 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
-            && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario)
+            && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
+            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp or resources, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages or ascent, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -233,13 +240,23 @@ public partial class Boot : Node3D
         {
             if (_session is not null)
                 _session.StabilityHoldMode = mode;
-        }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate));
+        }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate), _session);
         AddChild(_hud);
-        _input = new FlightInput(_session, Log);
+        _input = new FlightInput(_session, Log) { Message = text => _hud?.Messages?.Show(text) };
+        // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
+        _picker = new PartPicker(_camera, _vessel);
+        AddChild(_picker);
+        _picker.Clicked += (_, partId, position, _) => _hud?.Windows?.HandleWorldClick(DemoFreePlaySession.PrimaryVesselIndex, partId, position);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
             _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
         if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
-            _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir);
+            _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir, _hud);
+        if (harnessScenario == Harness.PartWindowScenario)
+            _partWindowCheck = new PartWindowCheck(_session, _hud, _picker, _camera, _vessel, () => _radialUp, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (harnessScenario == Harness.MessagesScenario)
+            _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
+        if (harnessScenario == Harness.AscentScenario)
+            _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.NavballScenario)
             _navCheck = new NavballCheck(_session, _hud, site, () => _harness!.FinishNow(), outDir);
         if (harnessScenario == Harness.StagingScenario)
@@ -297,7 +314,7 @@ public partial class Boot : Node3D
 
         var frame = _session.CaptureFrame();
         PoseNodes(frame, delta);
-        UpdateHud(warp);
+        UpdateHud(warp, delta);
 
         var frameMs = (Time.GetTicksUsec() - frameStart) / 1000.0;
         _frameTimeSum += frameMs;
@@ -529,7 +546,7 @@ public partial class Boot : Node3D
                 // The craft is held until the collision is built: no step, and the scenario clock does not run.
                 var held = _session!.CaptureFrame();
                 PoseNodes(held);
-                UpdateHud(1.0);
+                UpdateHud(1.0, Harness.FixedStepSeconds);
                 return;
             }
             _harness!.DriveBeforeStep();
@@ -538,8 +555,12 @@ public partial class Boot : Node3D
             _stagingCheck?.DriveBeforeStep(_harness.SimSeconds);
             _warpCheck?.DriveBeforeStep(_harness.SimSeconds);
             _resourcesCheck?.DriveBeforeStep(_harness.SimSeconds);
-            // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at); every other scenario at 1.
-            var stepWarp = _warpCheck?.Rate ?? 1.0;
+            _messagesCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
+            // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
+            // gave; every other scenario at 1.
+            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? 1.0;
             _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
@@ -550,7 +571,10 @@ public partial class Boot : Node3D
             if (_camera is not null)
                 _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
             _input?.AgeRefusal(Harness.FixedStepSeconds);
-            UpdateHud(stepWarp);
+            UpdateHud(stepWarp, Harness.FixedStepSeconds);
+            _partWindowCheck?.Sample(frame, _harness.SimSeconds);
+            _messagesCheck?.Sample(_harness.SimSeconds);
+            _ascentCheck?.Sample(_harness.SimSeconds);
             _navCheck?.Sample(_harness.SimSeconds, Harness.FixedStepSeconds);
             _stagingCheck?.Sample(_harness.SimSeconds);
             _warpCheck?.Sample(_harness.SimSeconds);
@@ -621,13 +645,15 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report());
+            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+                ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report());
         if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
-            || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true })
+            || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
+            || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true })
             _harnessFailed = true;
     }
 
-    private void UpdateHud(double warp)
+    private void UpdateHud(double warp, double deltaSeconds)
     {
         if (_session is null || _hud is null) return;
         var snapshot = _session.BuildFlightHudSnapshot();
@@ -636,6 +662,36 @@ public partial class Boot : Node3D
         // The resource summary is built only while the panel is open: it is only needed to draw it.
         _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
             _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);
+
+        // Plan 268: the one-shot events of the session as messages, the heat line for the hottest part, and the time the messages and windows count.
+        _messageScratch.Clear();
+        _messageFeed.Poll(_session, _messageScratch);
+        foreach (var message in _messageScratch)
+            _hud.Messages?.Show(message);
+        var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
+        var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
+        _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
+        _hud.Tick(deltaSeconds);
+    }
+
+    /// <summary>
+    /// The heat scenario's forced temperature as a readout (plan 268): the first part with a temperature limit, at the forced ratio of that limit,
+    /// so the indicator is fed through the same <see cref="HeatWarning"/> rule the readouts of the session are.
+    /// </summary>
+    private System.Collections.Generic.IReadOnlyList<PartThermalReadout> ForcedThermalReadouts(double ratio)
+    {
+        if (_session is null)
+            return System.Array.Empty<PartThermalReadout>();
+        var parts = _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts;
+        if (parts is not null)
+        {
+            foreach (var part in parts)
+            {
+                if (_session.GetPartInfo(DemoFreePlaySession.PrimaryVesselIndex, part.PartInstanceId) is { TemperatureLimitKelvin: { } limit } info)
+                    return new[] { new PartThermalReadout(part.PartInstanceId, info.DisplayName, ratio * limit, limit, 1.0, 1.0) };
+            }
+        }
+        return System.Array.Empty<PartThermalReadout>();
     }
 
     private void SaveShot(string path)

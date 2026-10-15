@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// One part's action window (plan 268): a kit panel with a title bar (the part's name, a pin and a close button; drag the bar to move it) over the
+/// sections of a <see cref="PartWindowModel"/> in the model's order: the deploy toggle, resources (a bar each), the thrust limit (a slider), the info
+/// lines, the crew and the action buttons. The window decides nothing: a click on a button or a move of the slider calls <see cref="Execute"/> with the
+/// row's action id, and the next <see cref="SetModel"/> shows what the session did. When a new model has the same structure as the last
+/// (<see cref="PartWindowModel.StructureKey"/>) only the values are rewritten in place, so a button is never rebuilt between a press and its release.
+/// </summary>
+public sealed partial class PartWindow : PanelContainer
+{
+    private readonly Label _title;
+    private readonly Button _pin;
+    private readonly Button _close;
+    private readonly HBoxContainer _titleBar;
+    private readonly VBoxContainer _body;
+    private readonly Dictionary<string, Label> _infoLabels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Label Text, ProgressBar Bar)> _resourceRows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _buttons = new(StringComparer.Ordinal);
+    private Button? _deploy;
+    private string? _deployActionId;
+    private HSlider? _thrust;
+    private Label? _thrustText;
+    private bool _thrustDragging;
+    private string _structure = string.Empty;
+    private bool _dragging;
+    private Vector2 _grab;
+
+    /// <summary>The vessel the part is on.</summary>
+    public int VesselIndex { get; }
+
+    /// <summary>The part instance id.</summary>
+    public string PartId { get; }
+
+    /// <summary>True while the window is pinned: a click elsewhere in the world does not close it.</summary>
+    public bool Pinned { get; private set; }
+
+    /// <summary>The window's title as drawn.</summary>
+    public string Title => _title.Text;
+
+    /// <summary>What a click on a row runs: the action id and the value (the thrust limit's, 0 otherwise). Set by the owner.</summary>
+    public Action<string, double>? Execute { get; set; }
+
+    /// <summary>The close button was pressed (the owner closes the window).</summary>
+    public event Action<PartWindow>? CloseRequested;
+
+    /// <summary>The title bar, for the harness to press and drag.</summary>
+    public Control TitleBar => _titleBar;
+
+    /// <summary>The close button.</summary>
+    public Button CloseButton => _close;
+
+    /// <summary>The pin button.</summary>
+    public Button PinButton => _pin;
+
+    /// <summary>The deploy toggle, or null.</summary>
+    public Button? DeployButton => _deploy;
+
+    /// <summary>The thrust-limit slider, or null.</summary>
+    public HSlider? ThrustSlider => _thrust;
+
+    /// <summary>The label under the thrust slider ("50%"), or null.</summary>
+    public string? ThrustText => _thrustText?.Text;
+
+    /// <summary>The action button of an action id, or null.</summary>
+    public Button? ButtonFor(string actionId) => _buttons.TryGetValue(actionId, out var button) ? button : null;
+
+    /// <summary>The action ids of the buttons, in the order drawn.</summary>
+    public IReadOnlyList<string> ButtonIds => _buttonOrder;
+
+    private readonly List<string> _buttonOrder = new();
+
+    /// <summary>The info lines as drawn: key and text.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> InfoLines
+    {
+        get
+        {
+            var list = new List<KeyValuePair<string, string>>();
+            foreach (var key in _infoOrder)
+                list.Add(new KeyValuePair<string, string>(key, _infoLabels[key].Text));
+            return list;
+        }
+    }
+
+    private readonly List<string> _infoOrder = new();
+
+    /// <summary>The resource rows as drawn: the text and the bar's fraction.</summary>
+    public IReadOnlyList<(string Text, double Fraction)> ResourceLines
+    {
+        get
+        {
+            var list = new List<(string, double)>();
+            foreach (var name in _resourceOrder)
+                list.Add((_resourceRows[name].Text.Text, _resourceRows[name].Bar.Value));
+            return list;
+        }
+    }
+
+    private readonly List<string> _resourceOrder = new();
+
+    public PartWindow(int vesselIndex, string partId)
+    {
+        VesselIndex = vesselIndex;
+        PartId = partId;
+        MouseFilter = MouseFilterEnum.Stop; // a click on the window must not reach the 3D view
+        AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
+        CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WindowWidth), 0);
+
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+
+        _titleBar = new HBoxContainer { MouseFilter = MouseFilterEnum.Stop };
+        _titleBar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _title = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
+        _title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _title.ClipText = true;
+        _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _pin = TitleButton("Pin", "Keep this window open when the world is clicked");
+        _pin.Pressed += () => SetPinned(!Pinned);
+        _close = TitleButton("X", "Close");
+        _close.Pressed += () => CloseRequested?.Invoke(this);
+        _titleBar.AddChild(_title);
+        _titleBar.AddChild(_pin);
+        _titleBar.AddChild(_close);
+        _titleBar.GuiInput += OnTitleInput;
+
+        _body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        column.AddChild(_titleBar);
+        column.AddChild(_body);
+        AddChild(column);
+    }
+
+    /// <summary>Pins or unpins the window.</summary>
+    public void SetPinned(bool pinned)
+    {
+        Pinned = pinned;
+        UiKit.SetButtonLook(_pin, pinned ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
+
+    /// <summary>Shows a model: rebuilds the sections when the structure changed, rewrites the values otherwise.</summary>
+    public void SetModel(PartWindowModel model)
+    {
+        _title.Text = model.Title;
+        var key = model.StructureKey();
+        if (key != _structure)
+        {
+            _structure = key;
+            Rebuild(model);
+        }
+        else
+        {
+            Update(model);
+        }
+        _deployActionId = model.Deploy?.ActionId;
+    }
+
+    private void Rebuild(PartWindowModel m)
+    {
+        foreach (var child in _body.GetChildren())
+        {
+            _body.RemoveChild(child);
+            child.QueueFree();
+        }
+        _infoLabels.Clear();
+        _infoOrder.Clear();
+        _resourceRows.Clear();
+        _resourceOrder.Clear();
+        _buttons.Clear();
+        _buttonOrder.Clear();
+        _deploy = null;
+        _thrust = null;
+        _thrustText = null;
+        _thrustDragging = false;
+
+        if (m.Deploy is { } deploy)
+        {
+            Section("Deploy");
+            _deploy = UiKit.ActionButton(deploy.Text);
+            UiKit.SetButtonLook(_deploy, !deploy.Enabled ? UiKit.ButtonLook.Disabled : deploy.Extended ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+            _deploy.Pressed += () =>
+            {
+                if (_deployActionId is { } id)
+                    Execute?.Invoke(id, 0.0);
+            };
+            _body.AddChild(_deploy);
+        }
+
+        if (m.Resources.Count > 0)
+        {
+            Divider();
+            Section("Resources");
+            foreach (var resource in m.Resources)
+            {
+                var text = UiKit.Text(resource.Text, UiTheme.FontBody, UiTheme.Text);
+                var bar = UiKit.Bar(resource.Fraction, UiTheme.ResourceTint(resource.Name));
+                var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
+                box.AddChild(text);
+                box.AddChild(bar);
+                _body.AddChild(box);
+                _resourceRows[resource.Name] = (text, bar);
+                _resourceOrder.Add(resource.Name);
+            }
+        }
+
+        if (m.Thrust is { } thrust)
+        {
+            Divider();
+            _body.AddChild(UiKit.Text("Thrust limit", UiTheme.FontBody, UiTheme.Text));
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            _thrust = UiKit.Slider(thrust.Limit);
+            _thrust.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            _thrustText = UiKit.Text(thrust.Text, UiTheme.FontBody, UiTheme.Text);
+            _thrustText.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SliderValueWidth), 0);
+            _thrustText.HorizontalAlignment = HorizontalAlignment.Right;
+            _thrust.DragStarted += () => _thrustDragging = true;
+            _thrust.DragEnded += _ => _thrustDragging = false;
+            _thrust.ValueChanged += value =>
+            {
+                _thrustText!.Text = PartWindowModel.PercentText(value);
+                Execute?.Invoke(DemoFreePlaySession.ActionThrustLimit, System.Math.Round(value, 2));
+            };
+            row.AddChild(_thrust);
+            row.AddChild(_thrustText);
+            _body.AddChild(row);
+        }
+
+        if (m.Info.Count > 0)
+        {
+            Divider();
+            foreach (var info in m.Info)
+            {
+                var label = UiKit.Text(info.Text, UiTheme.FontBody, UiTheme.Text);
+                label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WindowWidth - 2f * UiTheme.PanelPadding), 0);
+                _body.AddChild(label);
+                _infoLabels[info.Key] = label;
+                _infoOrder.Add(info.Key);
+            }
+        }
+
+        if (m.Crew.Count > 0)
+        {
+            Divider();
+            Section("Crew");
+            foreach (var name in m.Crew)
+                _body.AddChild(UiKit.Text(name, UiTheme.FontBody, UiTheme.Text));
+        }
+
+        if (m.Actions.Count > 0)
+        {
+            Divider();
+            Section("Actions");
+            foreach (var action in m.Actions)
+            {
+                var id = action.Id;
+                var button = UiKit.ActionButton(action.Text);
+                UiKit.SetButtonLook(button, action.Enabled ? UiKit.ButtonLook.Idle : UiKit.ButtonLook.Disabled);
+                button.Pressed += () => Execute?.Invoke(id, 0.0);
+                _body.AddChild(button);
+                _buttons[id] = button;
+                _buttonOrder.Add(id);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(m.Note))
+        {
+            Divider();
+            _body.AddChild(UiKit.Text(m.Note!, UiTheme.FontCaption, UiTheme.TextDim));
+        }
+    }
+
+    private void Update(PartWindowModel m)
+    {
+        if (m.Deploy is { } deploy && _deploy is not null)
+        {
+            _deploy.Text = deploy.Text;
+            UiKit.SetButtonLook(_deploy, !deploy.Enabled ? UiKit.ButtonLook.Disabled : deploy.Extended ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        }
+        foreach (var resource in m.Resources)
+        {
+            if (!_resourceRows.TryGetValue(resource.Name, out var row))
+                continue;
+            row.Text.Text = resource.Text;
+            row.Bar.Value = resource.Fraction;
+        }
+        if (m.Thrust is { } thrust && _thrust is not null && !_thrustDragging)
+        {
+            _thrust.SetValueNoSignal(thrust.Limit);
+            _thrustText!.Text = thrust.Text;
+        }
+        foreach (var info in m.Info)
+        {
+            if (_infoLabels.TryGetValue(info.Key, out var label) && label.Text != info.Text)
+                label.Text = info.Text;
+        }
+    }
+
+    private void Section(string text)
+    {
+        _body.AddChild(UiKit.Section(text));
+    }
+
+    private void Divider()
+    {
+        if (_body.GetChildCount() > 0)
+            _body.AddChild(UiKit.HorizontalDivider());
+    }
+
+    private static Button TitleButton(string text, string tooltip)
+    {
+        var button = new Button
+        {
+            Text = text,
+            TooltipText = tooltip,
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)),
+        };
+        button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton));
+        return button;
+    }
+
+    private void OnTitleInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            // The cursor in viewport coordinates from the event itself (the control's own transform maps it), so a pushed event drags the same as a real one.
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
+                _dragging = button.Pressed;
+                if (button.Pressed)
+                    _grab = _titleBar.GetGlobalTransform() * button.Position - GlobalPosition;
+                break;
+            case InputEventMouseMotion motion when _dragging:
+                MoveTo(_titleBar.GetGlobalTransform() * motion.Position - _grab);
+                break;
+        }
+    }
+
+    /// <summary>Moves the window so its corner is at <paramref name="position"/>, kept inside the viewport.</summary>
+    public void MoveTo(Vector2 position)
+    {
+        var view = GetViewport().GetVisibleRect().Size;
+        var max = new Vector2(Mathf.Max(0, view.X - Size.X), Mathf.Max(0, view.Y - Size.Y));
+        GlobalPosition = new Vector2(Mathf.Clamp(position.X, 0, max.X), Mathf.Clamp(position.Y, 0, max.Y));
+    }
+}

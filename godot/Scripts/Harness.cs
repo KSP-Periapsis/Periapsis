@@ -51,6 +51,11 @@ public sealed class Harness
     public const string StagingScenario = "staging";
     public const string WarpScenario = "warp";
     public const string ResourcesScenario = "resources";
+    public const string PartWindowScenario = "partwindow";
+    public const string MessagesScenario = "messages";
+    public const string AscentScenario = "ascent";
+    /// <summary>Plan 268: the longest the ascent runs, in seconds of scenario time (a warped coast takes fewer frames than sim seconds); the run ends itself at orbit.</summary>
+    public const double AscentMaxSeconds = 1500.0;
     /// <summary>Plan 267: the longest the staging, warp and resources scenarios run; each ends itself when its measurement is done.</summary>
     public const double UiScenarioMaxSeconds = 30.0;
     /// <summary>Plan 266: the navball scenario's longest run (the orbit holds end it early once settled; see <see cref="NavballCheck"/>), and its pad run.</summary>
@@ -103,7 +108,7 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = scenario is StagingScenario or WarpScenario or ResourcesScenario ? UiScenarioMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
+        _endSeconds = scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario ? UiScenarioMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
             : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
         _session = session;

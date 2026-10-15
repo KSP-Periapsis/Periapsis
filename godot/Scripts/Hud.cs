@@ -12,7 +12,7 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The flight HUD (plan 266): one theme (<see cref="UiTheme"/> through <see cref="UiKit.BuildTheme"/>) over the navball instrument and the
 /// flight readouts. Replaces the plan 258 text label. Everything it shows comes from <see cref="FlightHudSnapshot"/>. Plan 267 adds the stage stack,
-/// the time-warp bar, the tool rail and the resources panel the rail opens.
+/// the time-warp bar, the tool rail and the resources panel the rail opens. Plan 268 adds the part windows, the flight messages and the heat indicator.
 /// </summary>
 public partial class Hud : CanvasLayer
 {
@@ -21,6 +21,7 @@ public partial class Hud : CanvasLayer
     private readonly Action<string> _log;
     private readonly BodyTextureCatalog? _catalog;
     private readonly Action<double> _requestWarp;
+    private readonly DemoFreePlaySession _session;
 
     /// <summary>The navball instrument; null until the node is in the tree.</summary>
     public NavballView? Navball { get; private set; }
@@ -40,6 +41,15 @@ public partial class Hud : CanvasLayer
     /// <summary>The resources panel; null until the node is in the tree.</summary>
     public ResourcesPanel? Resources { get; private set; }
 
+    /// <summary>The part windows (plan 268); null until the node is in the tree.</summary>
+    public PartWindows? Windows { get; private set; }
+
+    /// <summary>The flight messages (plan 268); null until the node is in the tree.</summary>
+    public FlightMessages? Messages { get; private set; }
+
+    /// <summary>The overheat indicator (plan 268); null until the node is in the tree.</summary>
+    public HeatIndicatorView? Heat { get; private set; }
+
     /// <summary>True while the resources panel is open.</summary>
     public bool ResourcesOpen => Resources is { Visible: true };
 
@@ -48,8 +58,10 @@ public partial class Hud : CanvasLayer
     /// <param name="log">Log sink.</param>
     /// <param name="catalog">The install's texture catalogue (the stage icon atlas comes from it).</param>
     /// <param name="requestWarp">Asks for a warp rate (a click on the warp bar); the caller clamps it.</param>
-    public Hud(string installRoot, Action<StabilityHoldMode> setHoldMode, Action<string> log, BodyTextureCatalog? catalog, Action<double> requestWarp)
+    /// <param name="session">The session the part windows read and command.</param>
+    public Hud(string installRoot, Action<StabilityHoldMode> setHoldMode, Action<string> log, BodyTextureCatalog? catalog, Action<double> requestWarp, DemoFreePlaySession session)
     {
+        _session = session;
         _installRoot = installRoot;
         _setHoldMode = setHoldMode;
         _log = log;
@@ -81,12 +93,20 @@ public partial class Hud : CanvasLayer
                 ToggleResources();
         });
         root.AddChild(Rail);
+        Heat = new HeatIndicatorView();
+        root.AddChild(Heat);
+        Messages = new FlightMessages();
+        root.AddChild(Messages);
+        // Last, so the windows are drawn over everything else.
+        Windows = new PartWindows(_session, _log);
+        root.AddChild(Windows);
 
         root.Resized += Place;
         Stack.Resized += Place;
         WarpBar.Resized += Place;
         Rail.Resized += Place;
         Resources.Resized += Place;
+        Heat.Resized += Place;
         CallDeferred(nameof(Place));
     }
 
@@ -101,7 +121,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Heat is null || Messages is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -115,6 +135,17 @@ public partial class Hud : CanvasLayer
         var stackBottom = WarpBar.Position.Y - gap;
         Stack.Position = new Vector2(stackLeft, Mathf.Max(margin, stackBottom - Stack.Size.Y));
         Resources.Position = new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
+        // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
+        Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
+        Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, UiTheme.Px(UiTheme.HeatTop));
+    }
+
+    /// <summary>Counts time for the parts that age on their own (the messages' hold and fade, the part windows' refresh).</summary>
+    /// <param name="deltaSeconds">Frame time in seconds (the harness passes its fixed step).</param>
+    public void Tick(double deltaSeconds)
+    {
+        Messages?.Tick(deltaSeconds);
+        Windows?.Tick(deltaSeconds);
     }
 
     /// <summary>Refreshes every instrument from one snapshot.</summary>
