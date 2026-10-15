@@ -159,6 +159,9 @@ namespace Periapsis.UnityIntegration
             var spread = Mathf.Lerp(3.5f, 1.08f, Mathf.SmoothStep(0f, 1f, p / StraightPressureAtm)); // tail / nozzle radius
             var diamondPressure = Mathf.SmoothStep(0f, 1f, (p - StraightPressureAtm) / (1f - StraightPressureAtm));
             var length = Mathf.Lerp(18f, 24f, p) * _nozzleRadius * (0.4f + 0.6f * throttle);
+            // Plan 255: stop at the ground. The first hit along the exhaust that is not part of any vessel (terrain, the pad,
+            // buildings) shortens the plume; the launch cloud spreads the smoke there.
+            length = Mathf.Min(length, GroundDistanceMetres(length));
             var r = _nozzleRadius;
             LastThrottle = throttle;
             LastPressureAtm = p;
@@ -218,6 +221,30 @@ namespace Periapsis.UnityIntegration
             exitOffset = -minY;
             exitRadius *= 0.9f; // just inside the lip
             return true;
+        }
+
+        /// <summary>Metres from the bell exit to the first non-vessel collider along the exhaust, or <paramref name="max"/>.</summary>
+        private float GroundDistanceMetres(float max)
+        {
+            var metre = Mathf.Max(_partRoot.lossyScale.y, 1e-9f);
+            var origin = _thrust.position + _partRoot.TransformDirection(Vector3.down) * (_exitOffset * metre);
+            var dir = _partRoot.TransformDirection(Vector3.down).normalized;
+            var hits = Physics.RaycastAll(origin, dir, max * metre);
+            var best = max;
+            foreach (var hit in hits)
+            {
+                if (IsUnderVessel(hit.collider.transform)) continue;
+                best = Mathf.Min(best, hit.distance / metre);
+            }
+            // Keep a short stub so the plume never vanishes into the pad.
+            return Mathf.Max(best, 2f * _nozzleRadius);
+        }
+
+        private static bool IsUnderVessel(Transform t)
+        {
+            for (; t != null; t = t.parent)
+                if (t.name.StartsWith("Vessel_", System.StringComparison.Ordinal)) return true;
+            return false;
         }
 
         private static float SafeInverse(float v) => Mathf.Abs(v) > 1e-9f ? 1f / v : 1f;

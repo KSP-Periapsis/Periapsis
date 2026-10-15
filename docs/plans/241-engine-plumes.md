@@ -45,7 +45,6 @@ engine, no particles), runs on every platform, and needs nothing from the instal
 | Plume starts at the bell exit, as wide as the bell (owner review: the first version started at the thrust transform, deep inside the bell, and its flare cut through the bell's sides) | Yes. `TryMeasureBellExit` reads the engine model's vertices around the thrust axis: the lowest one sets the start, the widest in the bottom quarter the radius (reach 2× the thrust-based radius, ≥ 0.6 m, so a twin's other nozzle is ignored) |
 | Tests | Data 815/815, Sim 2,389/2,389 |
 
-Known gap: on the pad the plume passes through the ground instead of spreading along it (logged in `known-bugs.md`).
 Not checked: a live burn through the sim (the update path from `EngineRunning` is unchanged from the placeholder);
 styles other than liquid fuel and oxidizer were not captured.
 
@@ -72,4 +71,10 @@ styles other than liquid fuel and oxidizer were not captured.
 An engine whose thrust-transform name occurs several times in its model gets a plume at each, sized for its share of
 the thrust; the part's first plume passes every update on to the others (`EngineExhaustEffect.Siblings`). The stock
 lifter now draws 10 plumes (was 8): its multi-nozzle engine shows three, each starting at its own bell.
+
+## Follow-up: plan 255 (2026-10-15) — plumes stop at the ground
+
+Each update casts a ray from the bell exit along the exhaust; the first hit that is not under any `Vessel_N` root (terrain,
+the pad, buildings) caps the plume length (at least 2 nozzle radii). On the pad the outer engines' plumes stop at the deck
+about 1 m below, and the centre engines' run 11 m down the flame trench; the launch cloud does the spreading.
 
