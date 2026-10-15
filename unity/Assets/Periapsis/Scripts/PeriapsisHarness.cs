@@ -460,6 +460,38 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 256: home-body relief census over a 0.5° grid (lat ±80): highest point and where, the share of
+        /// points above 3/5/6.7 km, and the KSC slab height. Run in flight (needs the site flatten and detail).
+        /// </summary>
+        public static string TerrainRelief()
+        {
+            var sampler = BodyHeightMapLoader.GetElevationSampler();
+            if (sampler == null) return "no sampler";
+            const int homeId = 5;
+            double max = double.MinValue, maxLat = 0, maxLon = 0;
+            int n = 0, over3 = 0, over5 = 0, over67 = 0;
+            for (double latD = -80; latD <= 80; latD += 0.5)
+                for (double lonD = -180; lonD < 180; lonD += 0.5)
+                {
+                    if (!sampler.TryGetElevationMetres(homeId, latD * System.Math.PI / 180, lonD * System.Math.PI / 180, out var m))
+                        continue;
+                    n++;
+                    if (m > 3000) over3++;
+                    if (m > 5000) over5++;
+                    if (m > 6700) over67++;
+                    if (m > max) { max = m; maxLat = latD; maxLon = lonD; }
+                }
+            var sb = new StringBuilder();
+            sb.Append("points ").Append(n).Append(", max ").Append(max.ToString("F0")).Append(" m at (")
+                .Append(maxLat).Append(", ").Append(maxLon).Append("), >3km ").Append(over3).Append(", >5km ")
+                .Append(over5).Append(", >6.7km ").Append(over67);
+            foreach (var f in sampler.SiteFlattens)
+                if (f.BodyId == homeId && sampler.TryGetElevationMetres(homeId, f.LatitudeRadians, f.LongitudeRadians, out var site))
+                    sb.Append(", site ").Append(site.ToString("F2")).Append(" m");
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 210 acceptance numbers: maps, attributes and texels resolved (against 15, 145 and 66,060,288), the
         /// home body's first and last rows, and the water-biome / below-sea-level agreement over a grid of the home
         /// body (the grid alignment of docs/14 §7.22.4, measured through the live elevation sampler).

@@ -330,6 +330,9 @@ namespace Periapsis.UnityIntegration
                         var flatten = DemoFreePlaySession.CreateSpaceCentreSiteFlatten(
                             bodyId, kscRadius);
                         sampler.AddSiteFlatten(flatten);
+                        // Plan 256: procedural relief on top of the elevation map. Registered with the
+                        // flatten so it never exists without the site that keeps it off the pad.
+                        sampler.SetTerrainDetail(bodyId, new Periapsis.Data.Scene.TerrainDetail(seed: 256));
                         Debug.LogWarning($"[Periapsis] KSC site flatten registered on body {bodyId} "
                                          + $"radius={kscRadius:F0} "
                                          + $"inner={flatten.InnerRadiusMetres:F0} "

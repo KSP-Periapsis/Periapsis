@@ -286,3 +286,10 @@ burning liquid fuel (162), dry engines lending gimbal torque (163). The recipe:
   reduced tank loads in the craft file itself; `Kerbal 2` is a sounding rocket by design.
 - A miss in an orbital approach of ~6 m over 48 s is relative-orbit drift, not a docking fault.
 
+
+## Terrain relief census (plan 256)
+
+`PeriapsisHarness.TerrainRelief()` — in flight, after launch (the site flatten registers the procedural relief):
+scans the home body on a 0.5° grid (lat ±80°) and returns the highest point and its location, counts of points
+above 3 / 5 / 6.7 km, and the KSC slab height. Takes a few seconds. Use it to check any change to
+`TerrainDetail` or the elevation map; pair with `BiomeCensus()` for the coastline (water vs below-sea-level).

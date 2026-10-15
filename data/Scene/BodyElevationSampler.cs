@@ -78,6 +78,37 @@ public sealed class BodyElevationSampler
     private readonly Dictionary<string, HeightBinding> _bindingsByMapName;
     private readonly IReadOnlyList<LaunchSiteDecalBinding> _decals;
     private readonly List<SiteFlatten> _flattens = new();
+    private readonly Dictionary<int, TerrainDetail> _details = new();
+
+    /// <summary>Width (m) of the band outside a levelled site over which plan 256's relief fades in.</summary>
+    public const double DetailSiteFadeMetres = 20_000.0;
+
+    /// <summary>
+    /// Plan 256: add <paramref name="detail"/>'s procedural relief on top of <paramref name="bodyId"/>'s
+    /// elevation map, in every query (contact and drawing alike). It is zero inside levelled sites
+    /// and fades in over <see cref="DetailSiteFadeMetres"/> beyond their outer radius, so a site's
+    /// height does not move.
+    /// </summary>
+    public void SetTerrainDetail(int bodyId, TerrainDetail detail) => _details[bodyId] = detail;
+
+    private double AddDetail(int bodyId, double latitudeRadians, double longitudeRadians, double mapMetres)
+    {
+        if (!_details.TryGetValue(bodyId, out var detail))
+            return mapMetres;
+        double weight = 1.0;
+        foreach (var f in _flattens)
+        {
+            if (f.BodyId != bodyId || f.BodyRadiusMetres <= 0)
+                continue;
+            var distance = AngularSeparation(latitudeRadians, longitudeRadians, f.LatitudeRadians, f.LongitudeRadians)
+                           * f.BodyRadiusMetres;
+            var w = SmoothStep((distance - f.OuterRadiusMetres) / DetailSiteFadeMetres);
+            if (w < weight) weight = w;
+        }
+        if (weight <= 0)
+            return mapMetres;
+        return mapMetres + weight * detail.DetailMetres(latitudeRadians, longitudeRadians, mapMetres);
+    }
 
     private BodyElevationSampler(
         Dictionary<string, HeightBinding> bindingsByMapName,
@@ -204,6 +235,11 @@ public sealed class BodyElevationSampler
             w.Write(decal.Combine?.OrientationDegrees ?? 0.0);
             w.Write(decal.Combine?.Mirrored ?? false);
             w.Write(decal.Combine?.PlateauMetres ?? 0.0);
+        }
+        if (_details.TryGetValue(bodyId, out var detail))
+        {
+            w.Write(TerrainDetail.Version);
+            w.Write(detail.Seed);
         }
         foreach (var f in _flattens)
         {
@@ -377,6 +413,7 @@ public sealed class BodyElevationSampler
         if (!any)
             return false;
 
+        total = AddDetail(bodyId, latitudeRadians, longitudeRadians, total);
         total = ApplyDecals(bodyId, latitudeRadians, longitudeRadians, total);
 
         elevationMetres = ApplySiteFlattens(bodyId, latitudeRadians, longitudeRadians, total);
@@ -446,6 +483,7 @@ public sealed class BodyElevationSampler
             total += SampleOne(binding, latitudeRadians, longitudeRadians);
         }
 
+        total = AddDetail(bodyId, latitudeRadians, longitudeRadians, total);
         total = ApplyDecals(bodyId, latitudeRadians, longitudeRadians, total);
 
         return total;
