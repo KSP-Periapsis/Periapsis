@@ -17,13 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Pad: craft shadow and the pad grid show through the launch platform — [reported, owner 2026-10-15]
-
-With a craft standing on the pad, its shadow and the pad's grid pattern draw on a surface below the platform deck
-but are visible through the deck. Likely the terrain/decal under the pad wins the depth test or the deck material
-is not writing depth (or a render-queue order lets the ground's shadow/grid draw last). Not yet investigated;
-check with a harness capture from a low angle at the pad.
-
 ### Body lift per shape: refit in plan 239, Aeris recheck pending
 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the

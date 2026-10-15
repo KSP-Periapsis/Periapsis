@@ -60,8 +60,13 @@ namespace Periapsis.UnityIntegration
             // with the opaque housing) casts nothing either.
             if (IsDecalMaterial(source) || (source.shader != null && IsSeeThrough(source.shader, source)))
             { mat.SetFloat(SkipId, 1f); return mat; }
+            // Plan 257: an original shader counts as alpha-tested only when its name says so. Opaque scenery shaders
+            // (e.g. the pad deck's bumped-specular) also carry a stored _Cutoff they never use; clipping the proxy on
+            // that punched holes in the camera depth texture, and the screen-space shadow then fell on the ground
+            // below the deck and showed through it.
             var cutout = source.HasProperty("_Cutoff")
-                         && (NeedsShadowProxy(source) || source.IsKeywordEnabled("_ALPHATEST_ON"));
+                         && ((NeedsShadowProxy(source) && IsCutoutShaderName(source.shader))
+                             || source.IsKeywordEnabled("_ALPHATEST_ON"));
             if (cutout && source.HasProperty("_MainTex"))
             {
                 mat.SetTexture("_MainTex", source.GetTexture("_MainTex"));
@@ -71,6 +76,12 @@ namespace Periapsis.UnityIntegration
             }
             return mat;
         }
+
+        /// <summary>Plan 257: an original shader whose name marks it alpha-tested ("Cutoff", "Cutout").</summary>
+        private static bool IsCutoutShaderName(Shader shader) =>
+            shader != null
+            && (shader.name.IndexOf("Cutoff", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || shader.name.IndexOf("Cutout", System.StringComparison.OrdinalIgnoreCase) >= 0);
 
         /// <summary>Plan 235: a shader drawn see-through (alpha blend, additive, particles) or in the transparent queue.</summary>
         private static bool IsSeeThrough(Shader shader, Material mat)
