@@ -3,7 +3,7 @@
 A second presentation head next to `unity/`, running the same `sim/` and `data/` (ADR-016, plan 258).
 Unity stays the primary head. This one currently renders a flight scene: bodies as textured spheres,
 height-mapped terrain near the home body (plan 261), the vessel from its `.mu` parts, the space-centre facilities from the install (plan 262), an orbit camera, flight keys
-and a text HUD.
+and the flight HUD (navball, readouts, hold buttons; plan 266).
 
 ## Engine: double-precision Godot 4.7.2 .NET, built from source
 
@@ -47,6 +47,7 @@ Arguments after `--`:
 | `-craft <path>` | Craft file. Without it the session uses the probe fallback |
 | `-site pad\|runway\|orbit` | Launch site (default pad); `orbit` is a circular orbit 100 km up (the `deploy` scenario). For `-harness site` it is also the site measured |
 | `-run <seconds>` | Quit after this much real time |
+| `-ui-accent <hex>` / `-ui-scale <factor>` | UI theme check (plan 266): the accent colour (for example `ff8a1c`) and the UI scale, set in `UiTheme` before the UI is built |
 | `-shot <file.png>` / `-shot-after <seconds>` | Save one screenshot |
 | `-harness <scenario>` | Run a scripted scenario and quit (below) |
 | `-out <dir>` | Where harness output goes (default: Godot user data dir) |
@@ -86,9 +87,20 @@ and `harness-<scenario>.png`:
 | `variants` | Plan 265, Kerbal X on the pad: for each part with variant objects, every `GAMEOBJECTS` entry of the part's selected variant read straight from the part's config against the node's visibility (a shown shroud follows the shroud rule, `HasStackChildBelow`). `harness-variants.png` |
 | `heat` | Plan 265, Kerbal X on the pad: the tint is forced to temperature ratios 0, 0.5, 0.75 and 1.0 on every part; each part's tint and overlay colour against the hand ramp (nothing up to 0.5, then (0.55, 0.08, 0.02) to (1.0, 0.45, 0.10) with alpha 0.8 at 1) and the overlay on every mesh exactly when the tint is on. `harness-heat-cool.png` (ratio 0) and `harness-heat.png` (ratio 1.0) |
 
+| `navball` | Plan 266, `-site orbit` or `-site pad` (Kerbal X). Orbit: stability assist holds prograde, then normal, each until the rendered marker node (read through the ball camera) is within 2 px of the ball centre for a second (150 s limit); JSON `partState.phases` has the marker offset in pixels, the heading tab against `NavReference.HeadingPitchRoll` over the snapshot's frame-local vessel axes (rounded, must be equal), the pose's heading under the reticle, and that the opposite marker is hidden. Pad: nose up, the radial-out marker (the zenith) within 2 px of the centre, and the mean of the 15 by 15 centre pixels of the bare ball (markers hidden for the sample) nearer to the colour map's band around the painted zenith pole than to the opposite pole (and within 0.2). Writes `navball-ball-<hold>.png` (the ball viewport) next to `harness-navball.png`. Exit code 1 outside. The painted heading ribbon is read from the images by eye, not numerically |
+
 `pad-idle` also measures the launch clamps (plan 264): each clamp's foot (the lowest vertex of its truss) against the first drawn surface under it, held to 0.1 m, and `harness-pad-idle.png` is a close shot of a clamp tower.
 
 `pad-idle`, `launch`, `asymmetric`, `terrain`, `site`, `contacts`, `gimbal`, `wheels`, `deploy`, `chute`, `linked`, `variants` and `heat` need a window, because they take screenshots. Every report also carries `facilityProbeMeanMs` and `facilityProbeMaxMs`, the wall time of the session's probe per step.
+
+## Flight UI (plan 266)
+
+The look lives in one class, `Scripts/Ui/UiTheme.cs` (palette, sizes, radii, font sizes, outline and glow, the UI scale and the scroll step floor of 300). `Scripts/Ui/UiKit.cs` builds the Godot `Theme` from it and the
+few builders every screen uses (panel, pill, caption and value readout, button, bar, scroll). No screen names a colour or a size; the font is Godot's default, nothing comes from the install. `Hud` owns the theme over two instruments:
+`Ui/NavballView.cs` (the ball in a `SubViewport` with its own world, the install's `NavSphere` and 2:1 colour map from `Ui/NavballAssets.cs`, unlit; markers from `Ui/NavballSymbols.cs`, procedural; the nose reticle, the bezel with
+ticks and throttle arc, one heading tab, the speed-mode chip, the flanking velocity readouts) and `Ui/FlightReadouts.cs` (altitude and situation, the hold buttons, stage/UT/warp). The rules are shared: the ball turns and the markers
+sit by `sim/Presentation/NavballPose` (display frame in `docs/23`), the text and the hold-button states are `sim/Presentation/HudText`; the Unity `Navball` and `FlightHud` call the same code. Not built yet: the mode chip's icon,
+the staging stack, time warp, resources, tool rail (plan 267) and part windows, messages, heat indicator (plan 268).
 
 ## Facility collision (plan 263)
 

@@ -27,6 +27,7 @@
 | **Vessel root local** | Unity | — | children of `Vessel_N` under `SimHost` | `Vector3` |
 | **Godot display (world)** | **right-handed**, Y-up | — | `GodotFrames.Position`/`Direction` = `(x, z, −y)`: a proper rotation (−90° about X), **not** a mirror (plan 258) | Godot `Vector3` (double) |
 | **Godot model import** | Godot | — | `.mu` data is Unity-authored, left-handed: one reflection (negate X, reverse triangle winding, flip tangent W) in `GodotFrames.MeshPosition`/`MeshTriangle` | Godot `Vector3` |
+| **Navball display** | **right-handed**, screen axes | +X to the viewer's right, +Y up the screen, +Z toward the viewer; the nose is always `(0, 0, 1)`, the centre of the visible face | `NavballPose.TryOrientation` / `ToDisplay` (plan 266): rows `RowX` = the craft's right, `RowY` = its up orthogonalised against the nose, `RowZ` = the nose, all in navball-frame coordinates (x right/east, y up, z forward/north). A proper rotation. Unity reads it as `(x, y, −z)` (its overlay camera looks along +Z) with the frame-local `(x, y, z)` arriving as `(x, z, y)`; Godot uses it as is | `Vec3` |
 | **Space-centre site** | prefab numbers left-handed | site +X east, +Y up, +Z north at the pad marker | `data/Scene/SpaceCentreSiteFrame` (plan 262): body-fixed east/north/up from the anchor's latitude and longitude. The map to body-fixed has determinant −1, the same reflection a `.mu` takes on import; the Godot site node's basis is `M·E·S·M⁻¹` | `Vec3d` |
 
 **The Godot head has no X flip at the vessel root.** Its root basis is the conjugated sim attitude, and part
@@ -172,3 +173,4 @@ claim that holds at only one heading is a frame bug.
 - **2026-10-08** — that direction first went through the camera-local path. It mirrored X relative to the
   vessel root (§1.2) and swapped the two 45° panels. Replaced by a body-frame cast into the root. The sim
   sun gained `PartFrameSun` for the same mirror.
+- **2026-10-15** — the navball's ball rotation and marker placement moved out of the Unity `Navball` into `sim/Presentation/NavballPose` (plan 266), so the Godot head turns its ball by the same rule. Hand cases in `NavballPoseTests`: facing east puts north on the left, facing west on the right (a mirrored ball would swap them). The Godot ball needed a half turn about its pole on the install's mesh for the painted heading ribbon to read the heading under the reticle (measured: 270 at heading 090 without it); whether the Unity ball reads 090 or 270 at heading 090 was not measured (see plan 266 Outcome).

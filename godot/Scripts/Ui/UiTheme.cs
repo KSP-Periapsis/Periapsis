@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Godot;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The one place the Godot head's look lives (plan 266, roadmap step 4 "Look"): palette, sizes, radii, font sizes, outline and glow.
+/// Dark translucent near-black blue-grey panels, thin cyan outlines, a soft cyan glow on the active element, light text.
+/// Nothing outside this class names a colour or a size; <see cref="UiKit"/> and the screens read from here. <see cref="Scale"/> is the
+/// UI scale, one setting; <see cref="SetAccent"/> restyles everything that is built afterwards. The font is Godot's built-in default
+/// (nothing is taken from the install).
+/// </summary>
+public static class UiTheme
+{
+    /// <summary>The UI scale. Every pixel size goes through <see cref="Px"/>.</summary>
+    public static float Scale { get; private set; } = 1f;
+
+    /// <summary>The scroll step every <c>ScrollContainer</c> uses at least (carried over from the Unity kit's <c>UiTheme.ScrollStep</c>).</summary>
+    public const int ScrollStep = 300;
+
+    // ---- palette ----
+
+    /// <summary>The accent: outlines, glow, the active element.</summary>
+    public static Color Accent { get; private set; } = new(0.30f, 0.86f, 0.95f);
+
+    /// <summary>Panel fill, ~80 % opaque.</summary>
+    public static Color PanelBg { get; } = new(0.04f, 0.06f, 0.09f, 0.80f);
+
+    /// <summary>A button or tile at rest.</summary>
+    public static Color ControlBg { get; } = new(0.09f, 0.12f, 0.17f, 0.90f);
+
+    /// <summary>A button under the pointer.</summary>
+    public static Color ControlHover { get; } = new(0.13f, 0.19f, 0.26f, 0.95f);
+
+    /// <summary>Light text.</summary>
+    public static Color Text { get; } = new(0.93f, 0.96f, 1.0f);
+
+    /// <summary>Captions, units.</summary>
+    public static Color TextDim { get; } = new(0.62f, 0.69f, 0.76f);
+
+    /// <summary>A disabled control's text and glyph.</summary>
+    public static Color TextDisabled { get; } = new(0.36f, 0.40f, 0.45f);
+
+    /// <summary>Good / on lamps.</summary>
+    public static Color Good { get; } = new(0.40f, 0.92f, 0.52f);
+
+    /// <summary>The wings/horizon marker and vessel diamond on the navball.</summary>
+    public static Color Reticle { get; } = new(1.0f, 0.82f, 0.15f);
+
+    /// <summary>The accent's outline: the accent itself, a little transparent.</summary>
+    public static Color Outline => new(Accent.R, Accent.G, Accent.B, 0.85f);
+
+    /// <summary>The accent's glow.</summary>
+    public static Color Glow => new(Accent.R, Accent.G, Accent.B, 0.40f);
+
+    /// <summary>The accent at a low fill, for an armed button.</summary>
+    public static Color AccentFill => new(Accent.R * 0.35f, Accent.G * 0.35f, Accent.B * 0.35f, 0.92f);
+
+    // ---- navball ----
+
+    /// <summary>A dim (available but faded) button.</summary>
+    public static Color DimModulate { get; } = new(1f, 1f, 1f, 0.45f);
+
+    /// <summary>No tint.</summary>
+    public static Color NoModulate { get; } = new(1f, 1f, 1f, 1f);
+
+    /// <summary>The bezel's dark disc.</summary>
+    public static Color BezelBg { get; } = new(0.03f, 0.04f, 0.06f, 0.92f);
+
+    /// <summary>Tick marks on the bezel.</summary>
+    public static Color BezelTick { get; } = new(0.62f, 0.72f, 0.80f, 0.85f);
+
+    /// <summary>The throttle arc's empty track.</summary>
+    public static Color GaugeTrack { get; } = new(0.20f, 0.26f, 0.33f, 0.8f);
+
+    /// <summary>Marker tints, shape and brightness reinforcing each other (the Unity head's navball tints).</summary>
+    public static Color MarkerPrograde { get; } = new(0.2f, 1f, 0.2f);
+    public static Color MarkerRetrograde { get; } = new(0.6f, 1f, 0.6f);
+    public static Color MarkerNormal { get; } = new(0.35f, 0.6f, 1f);
+    public static Color MarkerRadial { get; } = new(1f, 0.3f, 1f);
+    public static Color MarkerTarget { get; } = new(1f, 0.85f, 0.2f);
+    public static Color MarkerManoeuvre { get; } = new(0.1f, 0.25f, 0.7f);
+
+    // ---- sizes (unscaled pixels; use Px) ----
+
+    public const float BallDiameter = 190f;
+    public const float BezelWidth = 22f;
+    public const float OutlineWidth = 1.5f;
+    public const float GlowSize = 8f;
+    public const float CornerRadius = 10f;
+    public const float PillRadius = 100f;
+    public const float PanelPadding = 10f;
+    public const float Gap = 6f;
+    public const float ButtonHeight = 30f;
+    public const float ButtonWidth = 44f;
+    public const float BarHeight = 4f;
+    public const float ThrottleArcWidth = 5f;
+    public const float ReticleHalfWidth = 34f;
+    public const float MarkerSize = 0.26f; // in ball radii (the symbols are quads in the ball's own space)
+    public const float Margin = 18f;
+    public const float NavballSideWidth = 170f;
+    public const float NavballTopSpace = 22f;
+    public const float NavballBottomSpace = 26f;
+    public const float HeadingPillWidth = 78f;
+    public const float ModeChipOffset = 28f;
+    public const float ReadoutOffset = 14f;
+    public const float ThrottleLabelGap = 2f;
+    public const float ChipHeightFraction = 0.35f; // of the bezel radius, above the centre
+    public const float ReadoutHeightFraction = 0.45f; // of the bezel radius, below the centre
+    public const float BallGlowGap = 1f;
+    public const float TickInset = 3f;
+    public const float TickMajorLength = 9f;
+    public const float TickMinorLength = 6f;
+    public const float TickMajorWidth = 1.6f;
+    public const float TickMinorWidth = 1f;
+    public const float ReticleLineWidth = 2.5f;
+    public const float ReticleGap = 8f;
+    public const float ReticleDrop = 7f;
+    public const float ReticleDiamond = 6f;
+    public const float ThrottleArcMarginRadians = 0.35f;
+    public const float AltitudePanelWidth = 230f;
+    public const float StatusPanelWidth = 150f;
+    public const float BorderIdleAlpha = 0.35f;
+    public const float BorderHoverAlpha = 0.9f;
+
+    // ---- text ----
+
+    public const int FontCaption = 11;
+    public const int FontBody = 15;
+    public const int FontValue = 26;
+    public const int FontHeading = 18;
+    public const int FontChip = 13;
+    public const int FontButton = 12;
+
+    /// <summary>Sets the UI scale (1 = reference). Call before the UI is built.</summary>
+    public static void SetScale(float scale) => Scale = Mathf.Clamp(scale, 0.5f, 3f);
+
+    /// <summary>Sets the accent colour. Call before the UI is built; everything built afterwards follows.</summary>
+    public static void SetAccent(Color accent) => Accent = accent;
+
+    /// <summary>A pixel size at the current UI scale.</summary>
+    public static float Px(float unscaled) => unscaled * Scale;
+
+    /// <summary>A pixel size at the current UI scale, rounded.</summary>
+    public static int PxI(float unscaled) => Mathf.RoundToInt(unscaled * Scale);
+}

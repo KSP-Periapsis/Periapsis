@@ -129,28 +129,11 @@ namespace Periapsis.UnityIntegration
             // Refresh stability hold panel state
             RefreshStabilityHoldPanel(snapshot.Value);
 
-            // Update altitude display
-            var altDiff = System.Math.Abs(snapshot.Value.RadarAltitudeMetres - snapshot.Value.SeaLevelAltitudeMetres);
-            if (altDiff > 0.5)
-            {
-                _altitudeText.text = string.Format(
-                    "alt {0:F0} m  asl {1:F0} m",
-                    snapshot.Value.RadarAltitudeMetres,
-                    snapshot.Value.SeaLevelAltitudeMetres);
-            }
-            else
-            {
-                _altitudeText.text = string.Format(
-                    "alt {0:F2} m",
-                    snapshot.Value.SeaLevelAltitudeMetres);
-            }
+            // Update altitude display (rule in HudText, plan 266)
+            _altitudeText.text = HudText.AltitudeLine(snapshot.Value);
 
             // Update speed display with frame tag
-            var speedTag = SpeedTag(snapshot.Value.EffectiveViewMode);
-            _speedText.text = string.Format(
-                "v {0:F1} {1}",
-                GetSpeedForMode(snapshot.Value),
-                speedTag);
+            _speedText.text = HudText.SpeedLine(snapshot.Value);
 
             // Update Ap/Pe display
             if (snapshot.Value.Escaping)
@@ -196,7 +179,7 @@ namespace Periapsis.UnityIntegration
             _assistText.color = snapshot.Value.StabilityAssistEnabled ? UiTheme.Good : UiTheme.TextDim;
 
             // Update view mode
-            _viewModeText.text = ModeNameForDisplay(snapshot.Value.EffectiveViewMode);
+            _viewModeText.text = HudText.ModeNameForDisplay(snapshot.Value.EffectiveViewMode);
 
             // Update warp
             var warpLabel = TimeWarp.AllowsPhysics(_host.timeScale) ? "" : " rails";
@@ -224,7 +207,7 @@ namespace Periapsis.UnityIntegration
             }
 
             if (_situationText != null)
-                _situationText.text = SituationLine(snapshot.Value.Situation, snapshot.Value.BiomeDisplayName);
+                _situationText.text = HudText.SituationLine(snapshot.Value.Situation, snapshot.Value.BiomeDisplayName);
 
             UpdateStageStack(snapshot.Value.StageStack);
 
@@ -241,70 +224,8 @@ namespace Periapsis.UnityIntegration
             UpdateBurnBar(snapshot.Value);
         }
 
-        private double GetSpeedForMode(FlightHudSnapshot snapshot)
-        {
-            switch (snapshot.EffectiveViewMode)
-            {
-                case FlightViewMode.Surface:
-                case FlightViewMode.Rover:
-                    return snapshot.SurfaceSpeedMetresPerSecond;
-                case FlightViewMode.Docking:
-                    return snapshot.TargetRelativeSpeedMetresPerSecond ?? snapshot.OrbitalSpeedMetresPerSecond;
-                default: // Orbit
-                    return snapshot.OrbitalSpeedMetresPerSecond;
-            }
-        }
-
-        private static string SpeedTag(FlightViewMode mode)
-        {
-            switch (mode)
-            {
-                case FlightViewMode.Surface:
-                case FlightViewMode.Rover:
-                    return "srf";
-                case FlightViewMode.Docking:
-                    return "tgt";
-                default:
-                    return "obt";
-            }
-        }
-
-        /// <summary>
-        /// "Landed, Grasslands", "Flying over Shores", "Orbiting": the situation, then the biome under the vessel
-        /// when its body has a biome map (plan 210).
-        /// </summary>
-        public static string SituationLine(Periapsis.Sim.Presentation.VesselSituation situation, string biome)
-        {
-            string text;
-            switch (situation)
-            {
-                case Periapsis.Sim.Presentation.VesselSituation.Landed: text = "Landed"; break;
-                case Periapsis.Sim.Presentation.VesselSituation.Flying: text = "Flying"; break;
-                case Periapsis.Sim.Presentation.VesselSituation.SubOrbital: text = "Sub-orbital"; break;
-                case Periapsis.Sim.Presentation.VesselSituation.Orbiting: text = "Orbiting"; break;
-                default: text = "Escaping"; break;
-            }
-            if (string.IsNullOrEmpty(biome))
-                return text;
-            return situation == Periapsis.Sim.Presentation.VesselSituation.Landed
-                ? text + ", " + biome
-                : text + " over " + biome;
-        }
-
-        private static string ModeNameForDisplay(FlightViewMode mode)
-        {
-            switch (mode)
-            {
-                case FlightViewMode.Surface:
-                    return "surface";
-                case FlightViewMode.Docking:
-                    return "docking";
-                case FlightViewMode.Rover:
-                    return "rover";
-                default:
-                    return "orbit";
-            }
-        }
+        /// <summary>Kept for the harness and callers that read the situation line; the rule is <see cref="HudText.SituationLine"/> (plan 266).</summary>
+        public static string SituationLine(VesselSituation situation, string biome) => HudText.SituationLine(situation, biome);
 
         private void EnsureBuilt()
         {
@@ -789,31 +710,17 @@ namespace Periapsis.UnityIntegration
             if (_stabilityHoldPanel == null)
                 return;
 
-            bool assistOn = snapshot.StabilityAssistEnabled;
-            bool directionalAvailable = snapshot.DirectionalHoldAvailable;
-            var activeMode = snapshot.ActiveHoldMode;
-
             // Update each button's state
             foreach (var kvp in _holdModeButtonImages)
             {
                 var mode = kvp.Key;
                 var img = kvp.Value;
-                bool isActive = mode == activeMode;
 
-                // Determine if button should be greyed out
-                bool hasTarget = snapshot.TargetDistanceMetres.HasValue;
-                bool isTargetMode = mode == Periapsis.Sim.Physics.StabilityHoldMode.Target ||
-                                    mode == Periapsis.Sim.Physics.StabilityHoldMode.AntiTarget;
-                bool isDirectional = mode != Periapsis.Sim.Physics.StabilityHoldMode.Current &&
-                                     mode < Periapsis.Sim.Physics.StabilityHoldMode.Target;
-                bool hasManoeuvreNodes = snapshot.ManoeuvreNodeCount > 0;
-                bool isManoeuvreReserved = mode == Periapsis.Sim.Physics.StabilityHoldMode.Manoeuvre
-                                           && !hasManoeuvreNodes;
-                bool isReserved = isManoeuvreReserved ||
-                                  (isTargetMode && !hasTarget);
-                bool shouldBeGreyed = !assistOn && !isActive;  // Dim when assist off, except active mode
-                shouldBeGreyed = shouldBeGreyed || (isDirectional && !directionalAvailable);
-                shouldBeGreyed = shouldBeGreyed || isReserved;
+                // State rule shared with the Godot head (HudText.HoldButton, plan 266)
+                var state = HudText.HoldButton(mode, snapshot);
+                bool isActive = state == HudText.HoldButtonState.Active;
+                bool isReserved = state == HudText.HoldButtonState.Unavailable;
+                bool shouldBeGreyed = state == HudText.HoldButtonState.Greyed || isReserved;
 
                 Button modeButton;
                 if (_holdModeButtons.TryGetValue(mode, out modeButton))
@@ -1032,7 +939,7 @@ namespace Periapsis.UnityIntegration
                 // disappearing when the burn starts.
                 var dvText = $"{snapshot.BurnRemainingDeltaV.Value:F0} / {snapshot.BurnOriginalDeltaV.Value:F0} m/s";
                 _burnBarLabel.text = snapshot.BurnDurationSeconds.HasValue
-                    ? $"BURN {FormatDuration(snapshot.BurnDurationSeconds.Value)}\n{dvText}"
+                    ? $"BURN {HudText.FormatDuration(snapshot.BurnDurationSeconds.Value)}\n{dvText}"
                     : dvText;
             }
             else if (snapshot.BurnDurationSeconds.HasValue && snapshot.BurnCountdownSeconds.HasValue)
@@ -1045,9 +952,9 @@ namespace Periapsis.UnityIntegration
                 _burnBarFill.color = UiTheme.Accent;
 
                 if (countdown > 0)
-                    _burnBarLabel.text = $"T-{FormatDuration(countdown)}\n({FormatDuration(duration)})";
+                    _burnBarLabel.text = $"T-{HudText.FormatDuration(countdown)}\n({HudText.FormatDuration(duration)})";
                 else
-                    _burnBarLabel.text = $"BURN\n({FormatDuration(duration)})";
+                    _burnBarLabel.text = $"BURN\n({HudText.FormatDuration(duration)})";
             }
             else
             {
@@ -1065,15 +972,6 @@ namespace Periapsis.UnityIntegration
             if (totalDv > 0 && nodeDv > totalDv)
                 _burnBarLabel.text = $"<size=13.5><color=#CC3333>SHORT {nodeDv - totalDv:0} m/s</color></size>\n"
                     + _burnBarLabel.text;
-        }
-
-        private static string FormatDuration(double seconds)
-        {
-            if (seconds < 0) seconds = 0;
-            if (seconds < 60) return $"{seconds:F1}s";
-            var m = (int)(seconds / 60);
-            var s = seconds - m * 60;
-            return $"{m}:{s:00.0}";
         }
 
         private static TextMeshProUGUI CreateManoeuvreLabel(Transform parent, string name, string content,

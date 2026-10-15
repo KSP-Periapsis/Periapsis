@@ -235,6 +235,9 @@ namespace Periapsis.UnityIntegration
         /// case, so returning identity for the markers would move one and not the other.
         /// </summary>
         private Quaternion _lastVesselInFrame = Quaternion.identity;
+        // Orientation that corresponds to a Unity identity display rotation (the pre-snapshot state).
+        private NavballPose.NavballOrientation _lastOrientation = new NavballPose.NavballOrientation(
+            new Vec3(1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, -1, 0));
 
         /// <summary>Shared quad for every marker — one mesh, six renderers.</summary>
         private Mesh _markerQuad;
@@ -347,52 +350,18 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private Quaternion RotateBallFromAttitude(Vec3 vesselForwardInFrame, Vec3 vesselUpInFrame)
         {
-            var forwardUnity = SimToUnityDir(vesselForwardInFrame);
-            var upUnity = SimToUnityDir(vesselUpInFrame);
-
-            // Degenerate snapshot (zero vectors, or forward parallel to up) would make LookRotation
-            // emit an identity-with-warning; hold the previous orientation instead of jittering.
+            // Plan 266: the rule (inverse attitude plus the half turn that faces the nose to the viewer) lives in
+            // NavballPose, as an orientation into the display frame (+X right, +Y up, +Z toward the viewer;
+            // docs/23). This method only converts it to Unity once.
             //
-            // Returning Quaternion.identity here is NOT the same thing, and the difference is a
-            // desync: the ball keeps its previous orientation because this method simply does not
-            // write to it, while the markers are placed from the RETURNED value and would jump to
-            // wherever identity puts them. Ball and markers have to hold together.
-            if (forwardUnity.sqrMagnitude < 1e-12f || upUnity.sqrMagnitude < 1e-12f)
-                return _lastVesselInFrame;
-            if (Vector3.Cross(forwardUnity, upUnity).sqrMagnitude < 1e-12f)
+            // A degenerate attitude pair (zero vectors, or forward parallel to up) holds the previous orientation: the
+            // ball keeps what it shows because nothing is written to it, and the markers are placed from the RETURNED
+            // value, so both hold together. Returning identity would desync them.
+            if (!NavballPose.TryOrientation(vesselForwardInFrame, vesselUpInFrame, out var orientation))
                 return _lastVesselInFrame;
 
-            var vesselInFrame = Quaternion.LookRotation(forwardUnity, upUnity);
-
-            // THE DISPLAY ROTATION, and the 180-degree yaw in it is the fix for a real defect.
-            //
-            // `vesselInFrame` maps BODY axes to FRAME axes, so its inverse maps a frame direction
-            // into body axes — and body +Z is the nose, which in this overlay points AWAY from the
-            // camera (the camera sits at the anchor's parent origin looking along +Z at a ball 10
-            // units in front). So `Inverse(vesselInFrame)` alone sends the direction the craft is
-            // pointing to the FAR side of the ball, and shows the viewer the antipode of where the
-            // nose is aimed.
-            //
-            // Measured in a paused session, holding prograde converged to 0.06 degrees — so the nose
-            // was on prograde and the prograde marker had to be the one facing the viewer:
-            //
-            //     anchor yaw 0    MarkerPrograde camZ 10.510 (far)   MarkerRetrograde 9.490 (near)
-            //     anchor yaw 180  MarkerPrograde camZ  9.490 (near)  MarkerRetrograde 10.510 (far)
-            //
-            // and the painted heading ribbon read 270 at the nose before the yaw and 90 after it, on
-            // an eastward orbit where prograde is due east. Both say the same thing: 180 degrees out.
-            // The player saw it as "orange side up" (nose-up shows the antipode, which is ground) and
-            // as the marker glyphs disagreeing with the buttons, since the near-side marker was
-            // always the opposite one.
-            //
-            // Yaw, not pitch: Ry(180) maps (0,0,1) to (0,0,-1) while leaving +Y alone, so sky stays
-            // up. Rx(180) would fix the near/far error and invert the horizon with it.
-            //
-            // It lives HERE, in the rotation the ball and the markers share, and deliberately not in
-            // ballLocalCorrectionEulerDegrees: that euler is a mesh-axis remap describing how the
-            // install's own sphere happens to be built, and the markers must not receive it. This is
-            // a property of the display convention instead, so both must.
-            var displayRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Inverse(vesselInFrame);
+            _lastOrientation = orientation;
+            var displayRotation = UnityRotationOf(orientation);
 
             if (_ballTransform != null)
             {
@@ -402,6 +371,21 @@ namespace Periapsis.UnityIntegration
 
             _lastVesselInFrame = displayRotation;
             return displayRotation;
+        }
+
+        /// <summary>
+        /// The Unity rotation that carries a mesh-axis direction <c>SimToUnityDir(frameLocal)</c> to the Unity overlay's
+        /// view of the display direction. Unity's overlay camera looks along +Z, so a display +Z (toward the viewer) is
+        /// Unity -Z; the frame-local to Unity map swaps Y and Z. The matrix is built from the orientation's rows and read
+        /// back as a look rotation.
+        /// </summary>
+        private static Quaternion UnityRotationOf(NavballPose.NavballOrientation o)
+        {
+            var colX = new Vector3((float)o.RowX.X, (float)o.RowY.X, -(float)o.RowZ.X);
+            var colY = new Vector3((float)o.RowX.Z, (float)o.RowY.Z, -(float)o.RowZ.Z);
+            var colZ = new Vector3((float)o.RowX.Y, (float)o.RowY.Y, -(float)o.RowZ.Y);
+            // Frame-local (x, y, z) arrives as Unity (x, z, y): Unity's Y axis is the frame-local z, its Z axis the frame-local y.
+            return Quaternion.LookRotation(colZ, colY);
         }
 
         // ------------------------------------------------------------------
@@ -472,13 +456,11 @@ namespace Periapsis.UnityIntegration
             if (marker == null)
                 return;
 
-            // Inertial direction -> frame-local, via the frame's own axes.
-            var directionFrameLocal = NavReference.ToFrameLocal(direction, frame.Right, frame.Up, frame.Forward);
-
-            // Frame-local -> Unity axes -> the ball's own counter-rotation. Seated just off the
-            // surface so the ball itself occludes the markers on the far side.
-            var dirUnity = SimToUnityDir(directionFrameLocal);
-            marker.localPosition = (displayRotation * dirUnity) * (_ballVisualRadius * 1.02f);
+            // Plan 266: the rule is NavballPose.MarkerDirection (inertial direction -> frame-local through the frame's own
+            // axes -> display frame). Display (x, y, z) is Unity (x, y, -z): the overlay camera looks along +Z.
+            // Seated just off the surface so the ball itself occludes the markers on the far side.
+            var display = NavballPose.MarkerDirection(_lastOrientation, frame, direction);
+            marker.localPosition = new Vector3((float)display.X, (float)display.Y, -(float)display.Z) * (_ballVisualRadius * 1.02f);
 
             // Orientation is a CONSTANT, and deliberately not a function of where the marker sits.
             // Aiming each quad radially outward from the ball's centre is not billboarding: a marker

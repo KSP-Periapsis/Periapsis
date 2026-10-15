@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Sim.Physics;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Flight HUD text and selection rules (plan 266), shared by the Unity <c>FlightHud</c> and the Godot readouts: which speed a view
+/// mode shows and how it is tagged, the situation line, mode names, durations and number formatting. Numbers use the invariant
+/// culture (thousands separator ',', decimal '.').
+/// </summary>
+public static class HudText
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    /// <summary>The speed the active view mode shows: surface speed in Surface/Rover, target-relative (else orbital) in Docking, orbital otherwise.</summary>
+    public static double SpeedForMode(in FlightHudSnapshot snapshot)
+    {
+        switch (snapshot.EffectiveViewMode)
+        {
+            case FlightViewMode.Surface:
+            case FlightViewMode.Rover:
+                return snapshot.SurfaceSpeedMetresPerSecond;
+            case FlightViewMode.Docking:
+                return snapshot.TargetRelativeSpeedMetresPerSecond ?? snapshot.OrbitalSpeedMetresPerSecond;
+            default:
+                return snapshot.OrbitalSpeedMetresPerSecond;
+        }
+    }
+
+    /// <summary>Short tag of the speed frame: "srf", "tgt" or "obt".</summary>
+    public static string SpeedTag(FlightViewMode mode)
+    {
+        switch (mode)
+        {
+            case FlightViewMode.Surface:
+            case FlightViewMode.Rover:
+                return "srf";
+            case FlightViewMode.Docking:
+                return "tgt";
+            default:
+                return "obt";
+        }
+    }
+
+    /// <summary>Caption above the big speed value: "SURFACE VELOCITY", "TARGET VELOCITY" or "ORBITAL VELOCITY".</summary>
+    public static string SpeedCaption(FlightViewMode mode)
+    {
+        switch (mode)
+        {
+            case FlightViewMode.Surface:
+            case FlightViewMode.Rover:
+                return "SURFACE VELOCITY";
+            case FlightViewMode.Docking:
+                return "TARGET VELOCITY";
+            default:
+                return "ORBITAL VELOCITY";
+        }
+    }
+
+    /// <summary>The one-line speed, "v 12.3 srf".</summary>
+    public static string SpeedLine(in FlightHudSnapshot snapshot) =>
+        string.Format(Inv, "v {0:F1} {1}", SpeedForMode(snapshot), SpeedTag(snapshot.EffectiveViewMode));
+
+    /// <summary>
+    /// The altitude line: "alt 120 m  asl 133 m" when radar and sea-level differ by more than half a metre, else "alt 13.71 m"
+    /// (sea level, two decimals).
+    /// </summary>
+    public static string AltitudeLine(in FlightHudSnapshot snapshot)
+    {
+        var diff = System.Math.Abs(snapshot.RadarAltitudeMetres - snapshot.SeaLevelAltitudeMetres);
+        return diff > 0.5
+            ? string.Format(Inv, "alt {0:F0} m  asl {1:F0} m", snapshot.RadarAltitudeMetres, snapshot.SeaLevelAltitudeMetres)
+            : string.Format(Inv, "alt {0:F2} m", snapshot.SeaLevelAltitudeMetres);
+    }
+
+    /// <summary>"1,850 m/s": whole metres per second with thousands separators from 100 m/s up, one decimal below.</summary>
+    public static string FormatSpeed(double metresPerSecond) =>
+        System.Math.Abs(metresPerSecond) >= 100.0
+            ? metresPerSecond.ToString("#,##0", Inv) + " m/s"
+            : metresPerSecond.ToString("#,##0.0", Inv) + " m/s";
+
+    /// <summary>"12,345 m" below 100 km, "123.4 km" from there up.</summary>
+    public static string FormatDistance(double metres) =>
+        System.Math.Abs(metres) >= 100000.0
+            ? (metres / 1000.0).ToString("#,##0.0", Inv) + " km"
+            : metres.ToString("#,##0", Inv) + " m";
+
+    /// <summary>"Landed, Grasslands", "Flying over Shores", "Orbiting": the situation, then the biome when the body has a biome map (plan 210).</summary>
+    public static string SituationLine(VesselSituation situation, string? biome)
+    {
+        string text;
+        switch (situation)
+        {
+            case VesselSituation.Landed: text = "Landed"; break;
+            case VesselSituation.Flying: text = "Flying"; break;
+            case VesselSituation.SubOrbital: text = "Sub-orbital"; break;
+            case VesselSituation.Orbiting: text = "Orbiting"; break;
+            default: text = "Escaping"; break;
+        }
+        if (string.IsNullOrEmpty(biome))
+            return text;
+        return situation == VesselSituation.Landed ? text + ", " + biome : text + " over " + biome;
+    }
+
+    /// <summary>The view mode's lower-case name: "surface", "docking", "rover" or "orbit".</summary>
+    public static string ModeNameForDisplay(FlightViewMode mode)
+    {
+        switch (mode)
+        {
+            case FlightViewMode.Surface: return "surface";
+            case FlightViewMode.Docking: return "docking";
+            case FlightViewMode.Rover: return "rover";
+            default: return "orbit";
+        }
+    }
+
+    /// <summary>"12.3s" below a minute, "2:05.5" from there up; a negative duration reads as zero.</summary>
+    public static string FormatDuration(double seconds)
+    {
+        if (seconds < 0) seconds = 0;
+        if (seconds < 60) return seconds.ToString("F1", Inv) + "s";
+        var m = (int)(seconds / 60);
+        var s = seconds - m * 60;
+        return m.ToString(Inv) + ":" + s.ToString("00.0", Inv);
+    }
+
+    /// <summary>How a stability-assist hold button is drawn.</summary>
+    public enum HoldButtonState
+    {
+        /// <summary>The armed mode.</summary>
+        Active,
+        /// <summary>Available.</summary>
+        Idle,
+        /// <summary>Not available right now (assist off, or no direction to hold); still clickable.</summary>
+        Greyed,
+        /// <summary>Reserved: no target vessel or manoeuvre node yet. Not clickable.</summary>
+        Unavailable,
+    }
+
+    /// <summary>
+    /// The state of one hold button, the rule of the Unity selector panel: dim when assist is off (except the armed mode), directional
+    /// modes dim when no direction is available, target modes need a target, the manoeuvre mode needs a node; those two are then not clickable.
+    /// </summary>
+    public static HoldButtonState HoldButton(StabilityHoldMode mode, in FlightHudSnapshot snapshot)
+    {
+        var active = mode == snapshot.ActiveHoldMode;
+        var isTarget = mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget;
+        var isDirectional = mode != StabilityHoldMode.Current && mode < StabilityHoldMode.Target;
+        var reserved = (mode == StabilityHoldMode.Manoeuvre && snapshot.ManoeuvreNodeCount <= 0)
+                       || (isTarget && !snapshot.TargetDistanceMetres.HasValue);
+        if (reserved)
+            return HoldButtonState.Unavailable;
+        var greyed = (!snapshot.StabilityAssistEnabled && !active) || (isDirectional && !snapshot.DirectionalHoldAvailable);
+        if (greyed)
+            return HoldButtonState.Greyed;
+        return active ? HoldButtonState.Active : HoldButtonState.Idle;
+    }
+}

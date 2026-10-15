@@ -1,52 +1,66 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-using System.Globalization;
+using System;
 using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// One text panel: altitude, surface speed, vertical speed, throttle, stage, UT and warp. Numbers come from
-/// <c>FlightHudSnapshot</c>, including the vertical speed (plan 259).
+/// The flight HUD (plan 266): one theme (<see cref="UiTheme"/> through <see cref="UiKit.BuildTheme"/>) over the navball instrument and the
+/// flight readouts. Replaces the plan 258 text label. Everything it shows comes from <see cref="FlightHudSnapshot"/>.
 /// </summary>
 public partial class Hud : CanvasLayer
 {
-    private Label? _label;
+    private readonly string _installRoot;
+    private readonly Action<StabilityHoldMode> _setHoldMode;
+    private readonly Action<string> _log;
+
+    /// <summary>The navball instrument; null until the node is in the tree.</summary>
+    public NavballView? Navball { get; private set; }
+
+    /// <summary>The readouts; null until the node is in the tree.</summary>
+    public FlightReadouts? Readouts { get; private set; }
+
+    /// <param name="installRoot">The reference install (the navball ball comes from it).</param>
+    /// <param name="setHoldMode">Sets the session's stability hold mode.</param>
+    /// <param name="log">Log sink.</param>
+    public Hud(string installRoot, Action<StabilityHoldMode> setHoldMode, Action<string> log)
+    {
+        _installRoot = installRoot;
+        _setHoldMode = setHoldMode;
+        _log = log;
+    }
 
     public override void _Ready()
     {
-        _label = new Label { Position = new Vector2(14, 12) };
-        _label.AddThemeFontSizeOverride("font_size", 18);
-        _label.AddThemeColorOverride("font_color", new Color(0.9f, 0.95f, 1.0f));
-        _label.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.8f));
-        _label.AddThemeConstantOverride("shadow_offset_x", 1);
-        _label.AddThemeConstantOverride("shadow_offset_y", 1);
-        AddChild(_label);
+        var root = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
+        root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(root);
+
+        var assets = NavballAssets.Load(_installRoot, new TextureCache(_log), _log);
+        Navball = new NavballView(assets);
+        root.AddChild(Navball);
+        Readouts = new FlightReadouts(_setHoldMode);
+        root.AddChild(Readouts);
+        root.Resized += PlaceNavball;
+        CallDeferred(nameof(PlaceNavball));
     }
 
-    /// <summary>Refreshes the panel.</summary>
-    public void Refresh(HudValues v)
+    private void PlaceNavball()
     {
-        if (_label is null)
+        if (Navball is null)
             return;
-        var inv = CultureInfo.InvariantCulture;
-        _label.Text =
-            $"Altitude     {v.AltitudeMetres.ToString("F1", inv),10} m\n" +
-            $"Surface      {v.SurfaceSpeedMetresPerSecond.ToString("F1", inv),10} m/s\n" +
-            $"Vertical     {v.VerticalSpeedMetresPerSecond.ToString("F1", inv),10} m/s\n" +
-            $"Throttle     {v.Throttle * 100.0,9:F0} %\n" +
-            $"Stage        {v.Stage,10}\n" +
-            $"UT           {v.UniversalTime.ToString("F1", inv),10} s\n" +
-            $"Warp         {v.Warp.ToString("F0", inv),9} x";
+        var size = GetViewport().GetVisibleRect().Size;
+        Navball.Position = new Vector2((size.X - Navball.Size.X) * 0.5f, size.Y - Navball.Size.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
+    }
+
+    /// <summary>Refreshes every instrument from one snapshot.</summary>
+    public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp)
+    {
+        Navball?.Refresh(snapshot);
+        Readouts?.Refresh(snapshot, stage, universalTime, warp);
     }
 }
-
-/// <summary>The numbers the HUD shows, already converted from the snapshot.</summary>
-public readonly record struct HudValues(
-    double AltitudeMetres,
-    double SurfaceSpeedMetresPerSecond,
-    double VerticalSpeedMetresPerSecond,
-    double Throttle,
-    int Stage,
-    double UniversalTime,
-    double Warp);

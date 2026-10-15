@@ -6,6 +6,7 @@ using System.IO;
 using Godot;
 using Periapsis.Data.Content;
 using Periapsis.Data.Scene;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Presentation;
 
@@ -21,7 +22,7 @@ namespace Periapsis.GodotHead;
 /// <c>-site pad|runway|orbit</c> (default pad; orbit is a circular orbit, for the plan 265 deploy scenario), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
 /// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
-/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) or <c>-harness gimbal</c> or <c>-harness wheels</c> (plan 264; wheels with <c>-site runway</c>) with <c>-out &lt;dir&gt;</c> (default the
+/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) or <c>-harness gimbal</c> or <c>-harness wheels</c> (plan 264; wheels with <c>-site runway</c>) or <c>-harness navball</c> (plan 266; with <c>-site orbit</c> or <c>-site pad</c>) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
 /// </remarks>
 public partial class Boot : Node3D
@@ -59,6 +60,7 @@ public partial class Boot : Node3D
     private SiteCheck? _siteCheck;
     private PartStateCheck? _partCheck;
     private AnimationCheck? _animCheck;
+    private NavballCheck? _navCheck;
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
@@ -109,13 +111,19 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
-            && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario)
+            && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants or heat, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat or navball, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
         var outDir = ReadArg(args, "-out") ?? OS.GetUserDataDir();
+        // Plan 266: the UI theme in one place. -ui-accent <hex> restyles every instrument (the theme check), -ui-scale <factor> the size.
+        if (ReadArg(args, "-ui-accent") is { } accent)
+            UiTheme.SetAccent(Color.FromHtml(accent));
+        if (ReadArg(args, "-ui-scale") is { } uiScale
+            && float.TryParse(uiScale, NumberStyles.Float, CultureInfo.InvariantCulture, out var scaleFactor))
+            UiTheme.SetScale(scaleFactor);
         if (ReadArg(args, "-cam-heading") is { } heading
             && double.TryParse(heading, NumberStyles.Float, CultureInfo.InvariantCulture, out var headingDegrees))
             _camHeadingDegrees = headingDegrees;
@@ -217,13 +225,19 @@ public partial class Boot : Node3D
         _sun = new SunLight(this);
         _camera = new OrbitCamera();
         AddChild(_camera);
-        _hud = new Hud();
+        _hud = new Hud(roots.InstallRoot, mode =>
+        {
+            if (_session is not null)
+                _session.StabilityHoldMode = mode;
+        }, Log);
         AddChild(_hud);
         _input = new FlightInput(_session, Log);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
             _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
         if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
             _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir);
+        if (harnessScenario == Harness.NavballScenario)
+            _navCheck = new NavballCheck(_session, _hud, site, () => _harness!.FinishNow(), outDir);
         // Plan 265: the session facts the part animations read.
         _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
         _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
@@ -510,6 +524,7 @@ public partial class Boot : Node3D
             }
             _harness!.DriveBeforeStep();
             _animCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _navCheck?.DriveBeforeStep(_harness.SimSeconds);
             _session!.Step(Harness.FixedStepSeconds, 1.0);
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
@@ -520,6 +535,7 @@ public partial class Boot : Node3D
             if (_camera is not null)
                 _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
             UpdateHud(1.0);
+            _navCheck?.Sample(_harness.SimSeconds, Harness.FixedStepSeconds);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
 
             if (_harness.Finished)
@@ -586,8 +602,8 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame));
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true })
+            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report());
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true })
             _harnessFailed = true;
     }
 
@@ -597,14 +613,7 @@ public partial class Boot : Node3D
         var snapshot = _session.BuildFlightHudSnapshot();
         if (snapshot is not { } hud) return;
 
-        _hud.Refresh(new HudValues(
-            hud.RadarAltitudeMetres,
-            hud.SurfaceSpeedMetresPerSecond,
-            hud.VerticalSpeedMetresPerSecond,
-            hud.Throttle,
-            _session.CurrentStage,
-            _session.UniversalTime,
-            warp));
+        _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp);
     }
 
     private void SaveShot(string path)
