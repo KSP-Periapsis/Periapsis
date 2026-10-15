@@ -2,8 +2,7 @@
 
 **Status:** DONE (2026-10-14). A project-authored plume per engine, styled by propellant, sized by thrust, driven by
 throttle and ambient pressure. Deferred: the install's own effect models and particle prefabs (`29` §3, §5) are not
-used; engine smoke trails are plan `smoke-effects`; multi-nozzle engines show one plume at the first thrust transform,
-as before.
+used; engine smoke trails are plan `smoke-effects`; multi-nozzle engines got one plume per nozzle in plan 254.
 
 ## Goal
 
@@ -67,4 +66,10 @@ styles other than liquid fuel and oxidizer were not captured.
 - **Around 0.3 atm (`StraightPressureAtm`):** a straight column, no diamonds (spread 1.08).
 - **Below:** blooms outward to 3.5× in vacuum. Diamonds fade in only above 0.3 atm.
 - Harness: `CapturePlumeRegimes(tag)`.
+
+## Follow-up: plan 254 (2026-10-15) — one plume per nozzle
+
+An engine whose thrust-transform name occurs several times in its model gets a plume at each, sized for its share of
+the thrust; the part's first plume passes every update on to the others (`EngineExhaustEffect.Siblings`). The stock
+lifter now draws 10 plumes (was 8): its multi-nozzle engine shows three, each starting at its own bell.
 

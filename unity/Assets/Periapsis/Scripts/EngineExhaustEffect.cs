@@ -38,6 +38,13 @@ namespace Periapsis.UnityIntegration
         public static readonly System.Collections.Generic.List<EngineExhaustEffect> Active =
             new System.Collections.Generic.List<EngineExhaustEffect>();
 
+        /// <summary>
+        /// Plan 254: the other nozzles of the same engine. The renderer updates only the part's first plume; it passes
+        /// every update on to these.
+        /// </summary>
+        public readonly System.Collections.Generic.List<EngineExhaustEffect> Siblings =
+            new System.Collections.Generic.List<EngineExhaustEffect>();
+
         /// <summary>Plume style (plan 242 reads it for the smoke amount).</summary>
         public PlumeStyle Style => _style;
 
@@ -129,6 +136,8 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public void UpdateEffect(float throttle, bool isFiring, double ambientPressureAtm)
         {
+            foreach (var sibling in Siblings)
+                if (sibling != null) sibling.UpdateEffect(throttle, isFiring, ambientPressureAtm);
             if (_visual == null)
                 return;
             var on = isFiring && throttle > 0.001f;

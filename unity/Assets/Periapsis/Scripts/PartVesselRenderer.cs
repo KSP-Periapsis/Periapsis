@@ -640,10 +640,25 @@ namespace Periapsis.UnityIntegration
                         {
                             var maxThrust = GetMaxThrust(partDef);
                             // Plan 241: project-authored plume, styled by propellant, sized by thrust.
-                            var effect = EngineExhaustEffect.Create(thrustT, clone.transform,
-                                EngineExhaustEffect.GetPlumeStyle(partDef), maxThrust * 1000.0); // maxThrust is kN
+                            // Plan 254: one plume per nozzle. A twin-nozzle engine names one thrust transform that occurs
+                            // several times in its model; each takes its share of the thrust for sizing.
+                            var nozzles = new List<Transform> { thrustT };
+                            var thrustName = GetThrustVectorTransformName(partDef);
+                            if (!string.IsNullOrEmpty(thrustName) && thrustT.name == thrustName)
+                                foreach (var t in clone.GetComponentsInChildren<Transform>(true))
+                                    if (t != thrustT && t.name == thrustName) nozzles.Add(t);
+                            var style = EngineExhaustEffect.GetPlumeStyle(partDef);
+                            var perNozzleNewtons = maxThrust * 1000.0 / nozzles.Count; // maxThrust is kN
+                            var effect = EngineExhaustEffect.Create(thrustT, clone.transform, style, perNozzleNewtons);
                             if (effect != null)
+                            {
+                                for (var n = 1; n < nozzles.Count; n++)
+                                {
+                                    var sibling = EngineExhaustEffect.Create(nozzles[n], clone.transform, style, perNozzleNewtons);
+                                    if (sibling != null) effect.Siblings.Add(sibling);
+                                }
                                 exhaustMap[p] = effect;
+                            }
 
                             if (maxThrust > 0)
                                 engines.Add((thrustT, maxThrust));
