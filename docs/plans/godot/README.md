@@ -1,0 +1,192 @@
+# Godot head — porting roadmap
+
+Plans and stubs for moving functionality from the Unity head (`unity/`) into the Godot head (`godot/`),
+which plan 258 started (ADR-016). Unity stays the primary head while this runs. Read `godot/README.md`
+for how to build and run the Godot head, and plan 258 for the architecture and the axis rules.
+
+## How this folder works
+
+- Each step below is a **stub**: goal, what to port, what "done" means. When one is picked up it gets the
+  next plan number and moves to `docs/plans/NNN-godot-<slug>.md` with a task doc, per
+  `../how-to-implement-a-plan.md`. Delete its section here and link the plan instead.
+- Detailed stubs that already exist live next to this file: [`moddability-spike.md`](moddability-spike.md),
+  [`double-positions.md`](double-positions.md).
+- **Shared logic first.** A step that would copy game logic from a Unity script moves that logic into
+  `sim/`/`data/` first, so both heads use one copy. Godot gets presentation code only. Plan 258's seam audit
+  (end of `258-godot-presentation-head-task.md`) lists what is already known to need moving.
+- **Every step proves itself with the Godot harness** (`-harness <scenario>`, JSON plus PNG), with at least one
+  check whose right answer is known without the code. Where both heads can measure the same thing, compare them
+  (`PeriapsisHarness.Plan258LaunchParity` is the pattern).
+- Unity is not changed for Godot's sake, except to call shared code that moved out of it.
+
+## Priority
+
+The order is **gameplay first, then looks and performance.** Step 1 makes every later step cheaper; steps 2–6 make
+it a playable flight game; 7–9 complete the loop and the look. The moddability spike is last: it tests the engine
+choice rather than adding anything to the game, so it waits until we need it.
+
+**Moddable by construction, spike later.** Ported code is still written the way `docs/12` wants it to end up, so
+the spike never forces a rewrite: behaviour is bound by data (`MODULE { name = … }` → a registered type, not a
+hard-coded switch), content goes through the same catalogues mods will use, and the Godot head reads assets from
+paths at runtime instead of baking them into the project. If a step cannot be written that way without knowing how
+plugins load, pull the spike forward for that step.
+
+| # | Step | Why here | Size |
+|---|---|---|---|
+| 1 | Finish the seam: shared logic out of Unity | Every later step would otherwise copy Unity code | M |
+| 2 | Terrain and the real space centre | Nothing near the ground is meaningful on a flat plane | L |
+| 3 | Part state on screen | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
+| 4 | Flight UI kit and core flight UI | Navball, staging stack, part windows; flying blind without them | L |
+| 5 | Map view and manoeuvres | Orbits are the game | L |
+| 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |
+| 7 | Vessel editor | Building craft closes the gameplay loop | XL |
+| 8 | Effects and atmosphere | Plumes, smoke, atmosphere shell, sky, shadows | M |
+| 9 | Crew, EVA and the rest of flight | EVA, ladders, flags, docking, other vessels | L |
+| 10 | Moddability spike | Engine consideration, not gameplay; decides ADR-011 when needed | M |
+
+S ≈ a day of agent work, M ≈ 2–4 days, L ≈ a week, XL ≈ several plans.
+
+---
+
+## 1. Finish the seam: shared logic out of Unity
+
+**Goal.** Both heads call one copy of every game rule. Today the Godot head duplicates part-model path
+resolution, body texture names and the flight-input rules, and Unity still holds spawn, resume, roster and
+diagnostics logic.
+
+**Work.** Move the items in plan 258's seam audit into `sim/`/`data/`: `PartLoader.ExtractModelPath` →
+`data/Parts`; body colour-map names → `data/Scene`; throttle ramp, attitude rates and warp stepping →
+`sim/Presentation` flight-input rules; resume (load vessels, set UT, apply state) and the second runway path →
+`FlightSessionBootstrap`; crew manifest/roster → `sim/Crew`. Add a climb rate to `FlightHudSnapshot` so neither
+head derives it. Fix the probe-fallback world-clock stall (`known-bugs.md`) while in `StepPowered`.
+
+**Done when.** `godot/Scripts/` holds no rule a headless run would also need; both heads call the moved code;
+Unity pad, runway and resume behave as before (harness numbers recorded before and after). Also prove the lateral
+side visually, which plan 258 left open: a close-up of an asymmetric craft in both heads from the same viewpoint.
+
+---
+
+## 2. Terrain and the real space centre
+
+**Goal.** The craft stands on the same ground in both heads: height-mapped terrain, and the pad and runway as
+the real facility models with their collision.
+
+**Port from.** `TerrainQuadtreeRenderer`, `QuadsphereMeshBuilder`, `BodyHeightMapLoader` (texture upload part),
+`SpaceCenter/FacilityModelBuilder`, `FacilityCollisionBuilder`, `FacilityGroundSurface`, `VesselCollisionProbe`
+(reporting facility contacts to the session, and setting `FacilityCollisionReady`).
+
+**Done when.** Harness: Kerbal X on the pad and Aeris 4A on the runway report the same contact radius and wheel
+loads in both heads (`Describe`/`DescribeContacts` fields); a screenshot shows the facilities; a terrain height
+sampled under a known point matches `BodyElevationSampler`.
+
+---
+
+## 3. Part state on screen
+
+**Goal.** Parts move the way the sim says: engine gimbals, wheel steer/spin/compression, parachutes, deployables,
+variants, linked meshes, part lights, heat tint.
+
+**Port from.** `PartVesselRenderer` (gimbal and wheel posing), `DeployAnimationPresenter`, `ChuteCanopyPresenter`,
+`LinkedMeshPresenter`, `PartLightPresenter`, `PartHeatTint`, `LaunchClampPresenter`, and the `.mu` animation clips
+(`data/Model/ModelAnimation`).
+
+**Done when.** Each state has a harness scenario with a screenshot and a numeric check (for example the gimbal
+node's angle equals the snapshot's deflection); Kerbal X shows its launch clamps.
+
+---
+
+## 4. Flight UI kit and core flight UI
+
+**Goal.** Fly by instruments. A Godot `Control`-based kit with the same role as `Ui/UiKit` + `UiTheme` (one place
+for the look; part windows are the target style), then the navball, staging stack, flight HUD and part action windows.
+
+**Port from.** `Ui/*`, `Navball`, `NavballAssets`, `NavballSymbols`, `FlightHud`, `StageTileBuilder`,
+`StageIconAtlas`, `Parts/PartActionWindows`, `FlightMessage`, `HeatIndicator`. Keep the scroll-speed floor rule.
+
+**Done when.** A launch-to-orbit can be flown from the keyboard and screen alone; navball markers match the
+snapshot's prograde and target directions numerically; UI scale and theme change in one place.
+
+---
+
+## 5. Map view and manoeuvres
+
+**Goal.** See and plan orbits: map camera, orbit lines, patched conics across SOI changes, manoeuvre nodes with
+editing and the delta-v panel.
+
+**Port from.** `SolarSystemCamera`, `SolarSystemCameraLateRig`, `OrbitLineRenderer`, `ManoeuvreNodeInteraction`,
+`ManoeuvreDeltaVPanel`, `Tools/ManoeuvreTool`, `FocusTarget`.
+
+**Done when.** A drawn orbit's apoapsis and periapsis (read from line vertices) match the sim's elements; a node
+placed and burned in Godot ends in the same orbit as in Unity within tolerance.
+
+---
+
+## 6. Boot flow, saves and settings
+
+**Goal.** Start the game normally: install-path picker, start menu, game selection, space-centre hub, craft
+picker, quicksave/quickload, settings that persist and are shared with the Unity head where that makes sense.
+
+**Port from.** `StartMenuUI`, `PathPickerUI`, `FolderPicker` (all three platforms, ADR-015), `LoadingSceneManager`,
+`SettingsUI`, `SettingsPaneUI`, `GameSaveService`, `SpaceCenter/SpaceCenterUI`, `CraftPickerUI`, `EditorLaunchHandoff`.
+
+**Done when.** No command-line argument is needed to reach flight; a save made in one head loads in the other.
+
+---
+
+## 7. Vessel editor
+
+**Goal.** Build craft in Godot: part catalogue, placement with attach nodes and symmetry, offset gizmo, staging
+editor, crew assignment, save/load, launch.
+
+**Port from.** `VesselEditor/*` (20 scripts), `AttachNodeVisualizer`, `PartPreviewRenderer`. Expect to move
+placement and symmetry rules into `sim/Craft` first, as in step 1.
+
+**Done when.** A craft built in Godot saves to a `.craft` that the Unity editor opens identically, and the reverse.
+Likely split into 2–3 plans.
+
+---
+
+## 8. Effects and atmosphere
+
+**Goal.** The look of flight: engine plumes per nozzle with their regimes, smoke that respects warp and pause,
+the atmosphere shell and sky, starfield, shadows.
+
+**Port from.** `EngineExhaustEffect`, `SmokeEffects`, `RcsThrusterVisualizer`, `AtmosphereShell`,
+`StarfieldSkybox`, `MenuBackdrop`, `GraphicsSettingsApplier`, plans 241 and 251–255 for the behaviour rules.
+Godot `GPUParticles3D` and its sky shaders instead of Unity's systems.
+
+**Done when.** Plume regimes switch at the same altitudes as in Unity; smoke stops at pause; frame time recorded.
+After this step, run [`double-positions.md`](double-positions.md) if precision issues show up.
+
+---
+
+## 9. Crew, EVA and the rest of flight
+
+**Goal.** Everything else a flight can do: crew figures, EVA walking/jetpack/chute, ladders, boarding, flags,
+docking, vessel switching, debris and other vessels, the flight report, force-vector overlay.
+
+**Port from.** `Crew/CrewFigures`, `EvaChuteCanopy`, `Tools/*` (crew, docking, resources, transfer, vessels),
+`FlightReportUI`, `ForceVectorOverlay`, `VesselDisplay`.
+
+**Done when.** The plan-era harness scenarios for EVA, ladders and docking have Godot counterparts that pass.
+
+---
+
+## 10. Moddability spike
+
+**Goal.** Show that plugins and runtime assets work on the Godot head. See [`moddability-spike.md`](moddability-spike.md).
+
+**Work.** Start `Periapsis.Api` (the thinnest surface that one custom module needs); load a plugin into a collectible
+`AssemblyLoadContext`, run it, unload it and measure that the context is collected; load a part model (glTF or
+`.pck`) and a text shader from a mod folder at runtime; unload a failing plugin without breaking the catalogue.
+
+**Done when.** The three demonstrations pass in the harness, and ADR-011 can be accepted with that evidence.
+
+---
+
+## Not on this list (deliberately)
+
+- **Matching Unity's visuals pixel for pixel.** Godot gets its own renderer settings; behaviour must match, looks need not.
+- **Retiring the Unity head.** That decision comes after the vessel editor (step 7) at the earliest, with evidence from the moddability spike (step 10).
+- **Shipping builds.** Export templates for the double-precision build (`target=template_release`) come when there
+  is something to ship.

@@ -122,7 +122,7 @@ Read `docs/plans/258-godot-presentation-head.md` for full architectural context.
 ## Seam audit (found while building the Godot head, 2026-10-15)
 
 Game logic that sits in a Unity script and that the Godot head had to copy, or will need, because it is not
-presentation. Each should move to `sim/`/`data/`; tracked in `backlog/godot-head-parity.md`.
+presentation. Each should move to `sim/`/`data/`; tracked in `godot/README.md` step 1.
 
 | Where | What | Move to |
 |---|---|---|

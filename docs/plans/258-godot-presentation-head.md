@@ -2,7 +2,7 @@
 
 **Status:** DONE (2026-10-15). Shipped: `FlightSessionBootstrap` shared by both heads, a `godot/` head on a
 double-precision Godot 4.7.2 .NET build (flight scene, harness), ADR-016. Deferred: visual proof of the lateral side
-(asymmetric craft), the follow-ups in `backlog/godot-*`.
+(asymmetric craft), the follow-ups in `godot/README.md` (the Godot roadmap).
 
 **Fixes:** none. Found and logged in `known-bugs.md`: the world clock stalls for the probe-fallback vessel; resume
 from a pad quicksave drops the craft 0.46 m (both predate this plan).
