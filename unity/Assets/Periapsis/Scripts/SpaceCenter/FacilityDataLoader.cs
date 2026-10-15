@@ -260,12 +260,7 @@ namespace Periapsis.UnityIntegration
             }
             if (node?.Tiers == null) return false;
 
-            var tierRef = tier switch
-            {
-                1 => node.Tiers.Tier1,
-                2 => node.Tiers.Tier2,
-                _ => node.Tiers.Tier3,
-            };
+            var tierRef = FacilitySelection.ChosenTierRef(node, tier);
 
             var spawnData = FindSpawnData(tierRef);
             if (spawnData == null) return false;
@@ -280,18 +275,10 @@ namespace Periapsis.UnityIntegration
             }
             if (marker == null) return false;
 
+            // The one composition both heads use (plan 262): node placement plus rotated, scaled marker offset.
             var rel = marker.RelativePosition;
-            var relUnity = new Vector3((float)rel.X, (float)rel.Y, (float)rel.Z);
-
-            var nodeRotation = new Quaternion(
-                node.LocalRotation.X, node.LocalRotation.Y,
-                node.LocalRotation.Z, node.LocalRotation.W);
-            var nodeScale = new Vector3(
-                node.LocalScale.X, node.LocalScale.Y, node.LocalScale.Z);
-            var nodePosition = new Vector3(
-                node.LocalPosition.X, node.LocalPosition.Y, node.LocalPosition.Z);
-
-            offsetMetres = nodePosition + nodeRotation * Vector3.Scale(relUnity, nodeScale);
+            var site = FacilitySelection.SpawnMarkerSiteOffset(node, (rel.X, rel.Y, rel.Z));
+            offsetMetres = new Vector3(site.X, site.Y, site.Z);
             return true;
         }
 

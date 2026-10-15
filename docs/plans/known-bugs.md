@@ -17,6 +17,16 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Unity space-centre anchor is tilted 0.029 deg against true east/north — [measured 2026-10-15, plan 262]
+
+`DemoFreePlayHost.PlaceKscAnchor` builds the site's heading from the mesh X axis (tangent = up x mesh right), then yaws it 90 deg
+(`SiteHeadingCorrectionDegrees`). At the pad latitude (-0.097 deg) that is not true east: against `SpaceCentreSiteFrame` (geodetic
+east/north/up) the built site's +X is 0.0288 deg off east and +Z 0.0280 deg off north; up agrees (0.0000 deg). Over the site that is
+metres-scale drift with distance from the pad: 0.0012 m at the pad, 0.16 m at the Crawlerway, 0.51 m at Administration (about 1 km
+west), 0.47 m at the FlagPole (`PeriapsisHarness.SiteFrameAgreement()`, Kerbal X on the pad, tier 3). The plan 262 limits were 0.05 m
+and 0.1 deg, so the origin check fails. Fix by building the anchor from `SpaceCentreSiteFrame` (convert its east/north/up through the
+display swap), then re-run the harness method.
+
 ### Godot terrain: pixel cracks at chunk-level boundaries on far ridges — [measured 2026-10-15, plan 261]
 
 Seen from 20 km up, a few pixel-wide gaps show where chunks of different levels meet on a far ridge. The Godot head hides

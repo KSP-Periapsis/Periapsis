@@ -83,7 +83,11 @@ the real facility models with their collision.
 
 **Progress.** Plan 261 did the terrain half: the shared `TerrainChunkScheduler` in `data/Geometry` (Unity's renderer now
 delegates to it) and `godot/Scripts/TerrainNodes.cs`, with the `terrain` harness scenario checking drawn heights against
-`BodyElevationSampler`. Plan 262 is the facility half: models, collision, contact and wheel-load parity.
+`BodyElevationSampler`. Plan 262 did the facility models: the shared site pose (`data/Scene/SpaceCentreSiteFrame`) and facility
+selection (`FacilitySelection`), and `godot/Scripts/SpaceCentreNodes.cs` drawing all 19 roster nodes from the install, with the
+`site` harness scenario (runway threshold within 0.9 m and heading 090.004 deg of the sim; pad deck 0.12 m under the sim's rest
+point). Left for plan 263: collision with the facilities, the contact probe, contact radius and wheel-load parity (the Aeris 4A
+gear hangs 0.93 m below the runway surface until then).
 
 **Done when.** Harness: Kerbal X on the pad and Aeris 4A on the runway report the same contact radius and wheel
 loads in both heads (`Describe`/`DescribeContacts` fields); a screenshot shows the facilities; a terrain height

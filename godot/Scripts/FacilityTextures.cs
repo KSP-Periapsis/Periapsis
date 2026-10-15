@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// Facility textures (plan 262): the install's own texture objects, decoded by the shared <see cref="FacilityTextureDecoder"/> and
+/// handed to Godot as images. DXT1 and DXT5 blocks (with their mip chain) and uncompressed RGBA go in directly. A crunched
+/// texture has no Godot loader, so it is logged once and the material falls back to its flat colour.
+/// </summary>
+/// <remarks>
+/// Unity stores texture rows bottom first, Godot top first. The pixels are not flipped; the facility meshes flip v instead
+/// (<see cref="ModelBuilder.AppendSurfaces"/>), which is exact for every format including block-compressed ones.
+/// </remarks>
+public sealed class FacilityTextures
+{
+    private readonly string _dataDirectory;
+    private readonly Action<string> _log;
+    private readonly Dictionary<string, ImageTexture?> _cache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
+
+    /// <summary>Count of distinct textures that could not be given to Godot (crunched or undecodable).</summary>
+    public int Unavailable { get; private set; }
+
+    public FacilityTextures(string dataDirectory, Action<string> log)
+    {
+        _dataDirectory = dataDirectory;
+        _log = log;
+    }
+
+    /// <summary>The texture for a reference from an extraction, or null.</summary>
+    public ImageTexture? Get(FacilityModelExtractor.TextureReference reference)
+    {
+        var key = reference.SourceFilePath + "#" + reference.PPtr.PathId;
+        if (_cache.TryGetValue(key, out var cached))
+            return cached;
+
+        ImageTexture? texture = null;
+        try
+        {
+            var decoded = FacilityTextureDecoder.Decode(reference, _dataDirectory);
+            var name = FacilityTextureDecoder.TextureName(reference);
+            if (decoded is null)
+                Unavailable++;
+            else
+            {
+                var image = ToImage(decoded);
+                if (image is null)
+                {
+                    Unavailable++;
+                    if (_warned.Add(key))
+                        _log($"[Periapsis.Godot] facility texture '{name}' ({UnityTextureFormat.FormatName(decoded.SourceFormat)}) has no Godot loader; flat colour");
+                }
+                else
+                {
+                    texture = ImageTexture.CreateFromImage(image);
+                    texture.ResourceName = name;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Unavailable++;
+            if (_warned.Add(key))
+                _log($"[Periapsis.Godot] facility texture {key} failed ({ex.GetType().Name}: {ex.Message}); flat colour");
+        }
+        _cache[key] = texture;
+        return texture;
+    }
+
+    private static Image? ToImage(DecodedTexture decoded)
+    {
+        var w = decoded.Width;
+        var h = decoded.Height;
+        if (decoded.Format == DecodedFormat.RGBA32)
+            return Image.CreateFromData(w, h, false, Image.Format.Rgba8, decoded.PixelData);
+
+        Image.Format format;
+        switch (decoded.SourceFormat)
+        {
+            case UnityTextureFormat.DXT1:
+                format = Image.Format.Dxt1;
+                break;
+            case UnityTextureFormat.DXT5:
+                format = Image.Format.Dxt5;
+                break;
+            case UnityTextureFormat.RGBA32:
+                return Image.CreateFromData(w, h, false, Image.Format.Rgba8, Truncate(decoded.PixelData, w * h * 4));
+            case UnityTextureFormat.RGB24:
+                return Image.CreateFromData(w, h, false, Image.Format.Rgb8, Truncate(decoded.PixelData, w * h * 3));
+            case UnityTextureFormat.BGRA32:
+                {
+                    var pixels = Truncate(decoded.PixelData, w * h * 4);
+                    for (var i = 0; i + 3 < pixels.Length; i += 4)
+                        (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
+                    return Image.CreateFromData(w, h, false, Image.Format.Rgba8, pixels);
+                }
+            default:
+                return null;
+        }
+
+        // Block data: the full mip chain when the payload is exactly that size, else the base level alone.
+        var withMips = BlockDataSize(w, h, true, format == Image.Format.Dxt1 ? 8 : 16);
+        if (decoded.PixelData.Length == withMips)
+            return Image.CreateFromData(w, h, true, format, decoded.PixelData);
+        var baseSize = BlockDataSize(w, h, false, format == Image.Format.Dxt1 ? 8 : 16);
+        return decoded.PixelData.Length >= baseSize
+            ? Image.CreateFromData(w, h, false, format, Truncate(decoded.PixelData, baseSize))
+            : null;
+    }
+
+    /// <summary>Bytes of a 4x4-block compressed image: one level, or the whole chain down to 1x1 (levels under 4 px still take a block).</summary>
+    private static int BlockDataSize(int width, int height, bool mips, int blockBytes)
+    {
+        var total = 0;
+        while (true)
+        {
+            total += Math.Max(1, (width + 3) / 4) * Math.Max(1, (height + 3) / 4) * blockBytes;
+            if (!mips || (width == 1 && height == 1))
+                return total;
+            width = Math.Max(1, width / 2);
+            height = Math.Max(1, height / 2);
+        }
+    }
+
+    private static byte[] Truncate(byte[] data, int length)
+    {
+        if (data.Length == length)
+            return data;
+        var copy = new byte[length];
+        Array.Copy(data, copy, Math.Min(length, data.Length));
+        return copy;
+    }
+}

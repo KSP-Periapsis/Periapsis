@@ -5,6 +5,8 @@ using System.Globalization;
 using System.IO;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
@@ -19,7 +21,7 @@ namespace Periapsis.GodotHead;
 /// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
 /// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
-/// <c>-harness terrain</c> (plan 261) with <c>-out &lt;dir&gt;</c> (default the
+/// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
 /// </remarks>
 public partial class Boot : Node3D
@@ -54,6 +56,14 @@ public partial class Boot : Node3D
     private bool _harnessShotSaved;
     private bool _harnessFailed;
     private TerrainCheck? _terrainCheck;
+    private SiteCheck? _siteCheck;
+    private FacilitySiteSource? _facilitySource;
+    private SpaceCentreNodes? _siteNodes;
+    private bool _siteTried;
+    private string _siteName = "pad";
+
+    /// <summary>The facility tier built (the Unity head reads it from the active game, default 3).</summary>
+    private const int FacilityTier = 3;
     private Vector3 _padUp = Vector3.Up;
     private Vector3 _padEast = Vector3.Right;
     private RenderFrameSnapshot? _lastHarnessFrame;
@@ -84,9 +94,10 @@ public partial class Boot : Node3D
 
         var harnessScenario = harness?.ToLowerInvariant();
         if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
-            && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario)
+            && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
+            && harnessScenario != Harness.SiteScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric or terrain, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain or site, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -131,10 +142,11 @@ public partial class Boot : Node3D
             GetTree().Quit(1);
             return;
         }
+        _siteName = site;
 
         try
         {
-            _boot = FlightSessionBootstrap.Create(new FlightSessionRequest
+            _boot =FlightSessionBootstrap.Create(new FlightSessionRequest
             {
                 InstallRoot = roots.InstallRoot,
                 CraftPath = craft,
@@ -175,6 +187,15 @@ public partial class Boot : Node3D
         _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         _ground = new PadGround(this);
+        try
+        {
+            // No facility data in the install (or one that does not parse): the flat PadGround plane stays.
+            _facilitySource = FacilitySiteSource.Open(roots.InstallRoot);
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[Periapsis.Godot] facility data failed to open ({ex.GetType().Name}: {ex.Message}); flat pad plane only");
+        }
         _sun = new SunLight(this);
         _camera = new OrbitCamera();
         AddChild(_camera);
@@ -243,6 +264,7 @@ public partial class Boot : Node3D
     {
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         var home = frame.Bodies.Count > 0 ? FindBody(frame, _boot!.BodyId) : null;
+        UpdateSite();
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
         {
             // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
@@ -271,6 +293,39 @@ public partial class Boot : Node3D
             }
         }
         _camera?.UpdateOrbit(Vector3.Zero);
+    }
+
+    /// <summary>
+    /// Creates the space centre once the home body node exists, then builds it a little each frame. When the pad is built the flat
+    /// plane is hidden (it stays as the fallback when there is no facility data).
+    /// </summary>
+    private void UpdateSite()
+    {
+        if (_facilitySource is null || _session is null || _boot is null)
+            return;
+        if (!_siteTried && _bodies?.NodeFor(_boot.BodyId) is { } bodyRoot)
+        {
+            _siteTried = true;
+            try
+            {
+                if (!_facilitySource.TryGetSpawnMarkerSiteOffset(
+                        FacilitySelection.LaunchPadNodeName, FacilityTier, "LaunchPad_spawn", null, out var marker))
+                    throw new InvalidOperationException("no LaunchPad_spawn marker at the chosen tier");
+                var pad = _session.PadBodyFixedPosition;
+                var siteFrame = SpaceCentreSiteFrame.Create(
+                    new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.X, marker.Y, marker.Z));
+                _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, FacilityTier, msg => GD.Print(msg));
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[Periapsis.Godot] space centre not built ({ex.GetType().Name}: {ex.Message}); flat pad plane only");
+            }
+        }
+        if (_siteNodes is null)
+            return;
+        _siteNodes.Step();
+        if (_siteNodes.PadBuilt)
+            _ground?.Hide();
     }
 
     /// <summary>
@@ -338,6 +393,16 @@ public partial class Boot : Node3D
         var start = Time.GetTicksUsec();
         try
         {
+            if (_siteCheck is not null)
+            {
+                // Site measurements after the sim part: the sim stays put, the last frame is posed again each time.
+                PoseNodes(_lastHarnessFrame!);
+                _siteCheck.Tick();
+                if (_siteCheck.Done)
+                    FinishHarness(_lastHarnessFrame!);
+                return;
+            }
+
             if (_terrainCheck is not null)
             {
                 // Terrain measurements after the sim part: the sim stays put, the last frame is posed again each time.
@@ -368,6 +433,8 @@ public partial class Boot : Node3D
                 _lastHarnessFrame = frame;
                 if (_harness.Scenario == Harness.TerrainScenario)
                     BeginTerrainCheck();
+                else if (_harness.Scenario == Harness.SiteScenario)
+                    BeginSiteCheck();
                 else
                     FinishHarness(frame);
             }
@@ -380,6 +447,22 @@ public partial class Boot : Node3D
             _harnessShotSaved = true;
             GetTree().Quit(1);
         }
+    }
+
+    private void BeginSiteCheck()
+    {
+        var bodyNode = _bodies?.NodeFor(_boot!.BodyId);
+        BodyRecord? body = null;
+        foreach (var b in _session!.World.Bodies)
+        {
+            if (b.Id == _session.PadBodyId)
+                body = b;
+        }
+        if (_siteNodes is null || _vessel is null || _camera is null || bodyNode is null || body is null)
+            throw new InvalidOperationException("site scenario needs the built space centre, the vessel, the camera and the home body");
+        _siteCheck = new SiteCheck(
+            _siteNodes, _vessel, bodyNode, _camera, _session, body.Value, _boot!.ElevationCatalog?.Sampler, _siteName,
+            Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg));
     }
 
     private void BeginTerrainCheck()
@@ -398,8 +481,8 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report());
-        if (_terrainCheck is { Failed: true })
+            _terrainCheck?.Report(), _siteCheck?.Report());
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true })
             _harnessFailed = true;
     }
 

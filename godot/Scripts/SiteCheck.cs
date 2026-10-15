@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The harness <c>site</c> scenario's measurements (plan 262 block 5), taken after the scenario's sim time once the facilities are
+/// built and the camera has been placed for the shot:
+/// <list type="number">
+/// <item><b>Deck gap.</b> The point that must stand on the facility under it, against that facility's drawn surface: a ray straight
+/// down through the drawn triangles to the first one. On the pad the point is the sim's own rest point (the vessel root less
+/// <c>PadRestClearanceMetres</c>); the rendered engine bells hang below it through the deck's grate, so the lowest vertex is reported
+/// separately. On the runway the wheels are the lowest geometry, so the point is the lowest vertex. Positive: the point is above
+/// the surface.</item>
+/// <item><b>Runway threshold.</b> The runway facility's <c>End09</c> spawn marker object as drawn (its world position turned back
+/// into body-fixed numbers) against <see cref="DemoFreePlaySession.ResolveRunwayBodyFixedPosition"/>, which is computed from body
+/// data and knows nothing of the model. Differences are given along local east, north and up. The vertical one contains the
+/// plane/sphere curvature of the flat site (about 2.5 m at the threshold) and the sim's 0.5 m spawn clearance, so only east and
+/// north are held to a tolerance.</item>
+/// <item><b>Runway heading.</b> The direction from the drawn <c>End09</c> to <c>End27</c> markers, as a compass heading from the
+/// local east and north at the threshold (taken from the pole and the radial here, not from the site frame), against 090°.</item>
+/// </list>
+/// Then one screenshot (<c>site-pad.png</c> or <c>site-runway.png</c>) from a camera placed for it.
+/// </summary>
+public sealed class SiteCheck
+{
+    /// <summary>Held tolerances: deck gap, threshold east/north, heading.</summary>
+    public const double DeckGapToleranceMetres = 0.1;
+    public const double ThresholdToleranceMetres = 5.0;
+    public const double HeadingToleranceDegrees = 0.5;
+
+    private const int SettleFrames = 20;
+    private const double BuildTimeoutMs = 240_000;
+
+    private enum Phase { WaitBuild, Settle, Shot, Done }
+
+    private readonly SpaceCentreNodes _site;
+    private readonly VesselNodes _vessel;
+    private readonly Node3D _bodyNode;
+    private readonly OrbitCamera _camera;
+    private readonly DemoFreePlaySession _session;
+    private readonly BodyRecord _body;
+    private readonly Periapsis.Data.Scene.BodyElevationSampler? _sampler;
+    private readonly string _siteName;
+    private readonly string _outDir;
+    private readonly Action<string> _saveShot;
+    private readonly Action<string> _log;
+    private readonly double _startMs = Time.GetTicksMsec();
+
+    private Phase _phase = Phase.WaitBuild;
+    private int _frames;
+    private string? _error;
+    private Dictionary<string, object?>? _report;
+    private bool _failed;
+
+    public SiteCheck(
+        SpaceCentreNodes site, VesselNodes vessel, Node3D bodyNode, OrbitCamera camera, DemoFreePlaySession session, BodyRecord body,
+        Periapsis.Data.Scene.BodyElevationSampler? sampler, string siteName, string outDir, Action<string> saveShot, Action<string> log)
+    {
+        _site = site;
+        _vessel = vessel;
+        _bodyNode = bodyNode;
+        _camera = camera;
+        _session = session;
+        _body = body;
+        _sampler = sampler;
+        _siteName = siteName;
+        _outDir = outDir;
+        _saveShot = saveShot;
+        _log = log;
+    }
+
+    public bool Done => _phase == Phase.Done;
+    public bool Failed => _failed || _error is not null;
+
+    /// <summary>The scenario's JSON object (null until the measurements are taken).</summary>
+    public object? Report() => _error is not null ? new { error = _error } : _report;
+
+    /// <summary>One frame, after the nodes were posed.</summary>
+    public void Tick()
+    {
+        _frames++;
+        switch (_phase)
+        {
+            case Phase.WaitBuild:
+                if (_site.Done)
+                {
+                    PlaceCamera();
+                    _frames = 0;
+                    _phase = Phase.Settle;
+                }
+                else if (Time.GetTicksMsec() - _startMs > BuildTimeoutMs)
+                {
+                    _error = $"the space centre did not finish building ({_site.FacilitiesBuilt} of {_site.FacilityCount})";
+                    _phase = Phase.Done;
+                }
+                break;
+            case Phase.Settle:
+                if (_frames >= SettleFrames)
+                {
+                    Measure();
+                    _phase = Phase.Shot;
+                }
+                break;
+            case Phase.Shot:
+                _saveShot(System.IO.Path.Combine(_outDir, $"site-{_siteName}.png"));
+                _phase = Phase.Done;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// World up at the site. The site node's children live in the import space F·p = M·S·p, so the Unity +Y axis is F·(0, 1, 0) =
+    /// (0, 0, −1) there, not the node's own Y.
+    /// </summary>
+    private Vector3 SiteUp() => (_site.SiteRoot.GlobalBasis * new Vector3(0, 0, -1)).Normalized();
+
+    /// <summary>Camera for the shot: the pad with the assembly building behind it, or the runway from behind the plane.</summary>
+    private void PlaceCamera()
+    {
+        var up = SiteUp();
+        // East is the Unity +X axis, which is F·(1, 0, 0) = (−1, 0, 0) in the site node's children space.
+        var east = (_site.SiteRoot.GlobalBasis * new Vector3(-1, 0, 0)).Normalized();
+        var vessel = _vessel.Root.GlobalPosition;
+        if (_siteName == "runway")
+        {
+            // Behind the plane (west of it), looking east along the strip.
+            var position = vessel - east * 45.0 + up * 9.0;
+            _camera.SetFreeView(position, vessel + east * 120.0 + up * 3.0, up);
+        }
+        else
+        {
+            // East of the pad, looking west past the craft to the assembly building.
+            var position = vessel + east * 140.0 + up * 22.0;
+            _camera.SetFreeView(position, vessel - east * 400.0 + up * 25.0, up);
+        }
+    }
+
+    private void Measure()
+    {
+        try
+        {
+            _report = new Dictionary<string, object?>
+            {
+                ["site"] = _siteName,
+                ["facilitiesBuilt"] = _site.FacilitiesBuilt,
+                ["facilityCount"] = _site.FacilityCount,
+                ["deck"] = MeasureDeck(),
+                ["runway"] = MeasureRunway(),
+            };
+        }
+        catch (Exception ex)
+        {
+            _error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private object MeasureDeck()
+    {
+        var up = SiteUp();
+        var lowest = Vector3.Zero;
+        var lowestHeight = double.PositiveInfinity;
+        MeshInstance3D? lowestInstance = null;
+        foreach (var instance in AllMeshes(_vessel.Root))
+        {
+            var toWorld = instance.GlobalTransform;
+            foreach (var v in instance.Mesh.GetFaces())
+            {
+                var w = toWorld * v;
+                var h = w.Dot(up);
+                if (h < lowestHeight)
+                {
+                    lowestHeight = h;
+                    lowest = w;
+                    lowestInstance = instance;
+                }
+            }
+        }
+
+        var lowestPart = lowestInstance is null ? null : PartOf(lowestInstance);
+        var facility = _siteName == "runway" ? "Runway" : "LaunchPad";
+        var root = _vessel.Root.GlobalPosition;
+        var onPad = _siteName != "runway";
+
+        // The point that must stand on the surface. On the pad it is the sim's own contact point, the vessel root less the
+        // clearance the sim rests a landed craft by (PadRestClearanceMetres: the lowest part box, launch clamps left out). The
+        // rendered engine bells hang below it, through the deck's grate, so the lowest vertex is not the contact there. On the
+        // runway the wheels are the lowest geometry, so the lowest vertex is.
+        var contact = onPad ? root - up * _session.PadRestClearanceMetres : lowest;
+        var origin = contact + up * 3.0;
+        var hit = _site.TryRayCast(origin, -up, out var hitWorld, out var mesh, facility);
+        double? gap = hit ? (contact - hitWorld).Dot(up) : null;
+        var within = gap is { } g && Math.Abs(g) < DeckGapToleranceMetres;
+        _failed |= !within;
+
+        // The lowest rendered vertex against the same deck: negative when geometry hangs below it.
+        double? vertexAboveDeck = hit ? (lowest - hitWorld).Dot(up) : null;
+        _log($"[Periapsis.Godot] deck gap ({facility}): contact ({(onPad ? "sim rest point" : "lowest vertex")}) above deck "
+            + $"{(gap is { } gv ? gv.ToString("F4") : "no deck")} m (limit {DeckGapToleranceMetres} m), deck on '{mesh?.GetParent()?.Name}'; "
+            + $"lowest rendered vertex above deck {(vertexAboveDeck is { } va ? va.ToString("F3") : "n/a")} m (part {lowestPart})");
+        return new
+        {
+            facility,
+            contactKind = onPad ? "sim rest point (root less PadRestClearanceMetres)" : "lowest rendered vertex",
+            gapMetres = gap is { } gm ? Math.Round(gm, 4) : (double?)null,
+            toleranceMetres = DeckGapToleranceMetres,
+            within,
+            deckObject = mesh?.GetParent()?.Name.ToString(),
+            lowestVertexPart = lowestPart,
+            lowestVertexAboveDeckMetres = vertexAboveDeck is { } vm ? Math.Round(vm, 4) : (double?)null,
+            vesselLowestPointMetresFromRoot = Math.Round(_vessel.LowestPointMetres, 4),
+            simRestClearanceMetres = Math.Round(_session.PadRestClearanceMetres, 4),
+        };
+    }
+
+    private object MeasureRunway()
+    {
+        var runway = _site.Facility("Runway");
+        var end09 = runway is null ? null : Find(runway, "End09");
+        var end27 = runway is null ? null : Find(runway, "End27");
+        var spawn09 = end09 is null ? null : Find(end09, "SpawnPoint");
+        var spawn27 = end27 is null ? null : Find(end27, "SpawnPoint");
+        if (spawn09 is null || spawn27 is null)
+        {
+            _failed = true;
+            return new { error = "no End09/End27 spawn markers in the drawn runway" };
+        }
+
+        var threshold = ToBodyFixed(spawn09.GlobalPosition);
+        var farEnd = ToBodyFixed(spawn27.GlobalPosition);
+
+        // Local east, north and up at the threshold, from the pole and the radial (not from the site frame).
+        var upDir = threshold.Normalized;
+        var east = Vec3.Cross(Vec3.UnitZ, upDir).Normalized;
+        var north = Vec3.Cross(upDir, east);
+
+        var simThreshold = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(_body, _sampler);
+        var d = threshold - simThreshold;
+        var dEast = Vec3.Dot(d, east);
+        var dNorth = Vec3.Dot(d, north);
+        var dUp = Vec3.Dot(d, upDir);
+
+        var axis = farEnd - threshold;
+        var heading = Math.Atan2(Vec3.Dot(axis, east), Vec3.Dot(axis, north)) * 180.0 / Math.PI;
+        if (heading < 0) heading += 360.0;
+        var simNose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(simThreshold);
+        var simHeading = Math.Atan2(Vec3.Dot(simNose, east), Vec3.Dot(simNose, north)) * 180.0 / Math.PI;
+        if (simHeading < 0) simHeading += 360.0;
+
+        // How far the drawn surface stands above the marker the sim takes as the ground there.
+        var markerUp = SiteUp();
+        var surfaceHit = _site.TryRayCast(spawn09.GlobalPosition + markerUp * 5.0, -markerUp, out var surfaceWorld, out var surfaceMesh, "Runway");
+        double? surfaceAboveMarker = surfaceHit ? (surfaceWorld - spawn09.GlobalPosition).Dot(markerUp) : null;
+
+        var thresholdOk = Math.Abs(dEast) < ThresholdToleranceMetres && Math.Abs(dNorth) < ThresholdToleranceMetres;
+        var headingOk = Math.Abs(heading - 90.0) < HeadingToleranceDegrees;
+        _failed |= !thresholdOk || !headingOk;
+        _log($"[Periapsis.Godot] runway threshold, drawn vs sim: east {dEast:F3} m, north {dNorth:F3} m, up {dUp:F3} m; "
+            + $"surface above marker {(surfaceAboveMarker is { } sa ? sa.ToString("F3") : "n/a")} m; length {axis.Magnitude:F2} m; heading {heading:F4} deg (sim axis {simHeading:F4})");
+        return new
+        {
+            thresholdDiffEastMetres = Math.Round(dEast, 4),
+            thresholdDiffNorthMetres = Math.Round(dNorth, 4),
+            thresholdDiffUpMetres = Math.Round(dUp, 4),
+            thresholdToleranceMetres = ThresholdToleranceMetres,
+            thresholdWithin = thresholdOk,
+            surfaceAboveMarkerMetres = surfaceAboveMarker is { } sam ? Math.Round(sam, 4) : (double?)null,
+            surfaceObject = surfaceMesh?.GetParent()?.Name.ToString(),
+            lengthMetres = Math.Round(axis.Magnitude, 3),
+            headingDegrees = Math.Round(heading, 4),
+            simAxisHeadingDegrees = Math.Round(simHeading, 4),
+            headingToleranceDegrees = HeadingToleranceDegrees,
+            headingWithin = headingOk,
+        };
+    }
+
+    /// <summary>A Godot world position back to the sim's body-fixed numbers: the body node's local space is M·bodyFixed.</summary>
+    private Vec3 ToBodyFixed(Vector3 world)
+    {
+        var local = _bodyNode.ToLocal(world);
+        return new Vec3(local.X, -local.Z, local.Y);
+    }
+
+    /// <summary>The part name of the holder (a direct child of the vessel root) a mesh hangs under, from the snapshot's part order.</summary>
+    private string? PartOf(Node node)
+    {
+        while (node.GetParent() is { } parent && parent != _vessel.Root)
+            node = parent;
+        var index = node is Node3D holder ? _vessel.PartNodes.ToList().IndexOf(holder) : -1;
+        var frame = _session.CaptureFrame();
+        return index >= 0 && frame.Vessels.Count > 0 && frame.Vessels[0].Parts is { } parts && index < parts.Count
+            ? parts[index].PartName
+            : node.Name;
+    }
+
+    private static Node3D? Find(Node root, string name)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Node3D node && node.Name == name)
+                return node;
+            if (Find(child, name) is { } deeper)
+                return deeper;
+        }
+        return null;
+    }
+
+    private static IEnumerable<MeshInstance3D> AllMeshes(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D mi && mi.Mesh is not null)
+                yield return mi;
+            foreach (var deeper in AllMeshes(child))
+                yield return deeper;
+        }
+    }
+}

@@ -303,33 +303,8 @@ namespace Periapsis.UnityIntegration
 
         private readonly Dictionary<string, GameObject> _structureGo = new();
 
-        /// <summary>What clicking a facility's marker does (plan 037).</summary>
-        private enum FacilityAction
-        {
-            None,            // built, but not a click target
-            LaunchPad,       // resume flight, or open the craft picker if nothing is flying
-            VesselEditor,    // VAB / SPH → the editor scene
-            TrackingStation, // map view over the active vessel
-            Notice,          // built; click shows a "not implemented yet" notice
-        }
-
-        // Facility roster name -> click behaviour (plan 037), replacing 036d's two-entry
-        // MarkerIdByFacilityName (marker id) table. Every other facility node is built but
-        // carries no InteractiveMarker. FlagPole, Crawlerway and the connector pieces are
-        // deliberately not click targets. The action switch lives in this controller, not
-        // in the marker.
-        private static readonly Dictionary<string, FacilityAction> FacilityActionByName = new()
-        {
-            { "VehicleAssemblyBuilding", FacilityAction.VesselEditor },
-            { "SpaceplaneHangar", FacilityAction.VesselEditor },
-            { "LaunchPad", FacilityAction.LaunchPad },
-            { "TrackingStation", FacilityAction.TrackingStation },
-            { "MissionControl", FacilityAction.Notice },
-            { "ResearchAndDevelopment", FacilityAction.Notice },
-            { "Administration", FacilityAction.Notice },
-            { "AstronautComplex", FacilityAction.Notice },
-            { "Runway", FacilityAction.Notice },
-        };
+        // What clicking a facility's marker does (plan 037) is FacilitySelection.ActionFor, shared with the other heads (plan 262).
+        // Every node it maps to None is built but carries no InteractiveMarker; the action switch lives in this controller.
 
         /// <summary>
         /// Which upgrade tier to build (1-3). Plan 252: read from the active game's <c>game.json</c>
@@ -473,7 +448,7 @@ namespace Periapsis.UnityIntegration
 
             var frameStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-            foreach (var node in PadFirstOrder(catalogue.Nodes))
+            foreach (var node in FacilitySelection.PadFirstOrder(catalogue.Nodes))
             {
                 if (ReferenceEquals(node, priorityNode))
                     continue; // already built above, unthrottled
@@ -538,29 +513,8 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Yields the roster in build order: the <c>LaunchPad</c> node first (if present), then every
-        /// other node in the catalogue's own order. Building the pad first means the player sees their
-        /// own vessel's surroundings appear before anything else, even on a cold, unprewarmed entry.
-        /// Public static: LoadingSceneManager's Facilities phase iterates the same order so a
-        /// prewarmed site assigns the same per-structure tint sequence as this progressive build.
-        /// </summary>
-        public static IEnumerable<FacilityNode> PadFirstOrder(IReadOnlyList<FacilityNode> nodes)
-        {
-            FacilityNode pad = null;
-            foreach (var node in nodes)
-            {
-                if (node.Name == "LaunchPad") { pad = node; break; }
-            }
-            if (pad != null) yield return pad;
-            foreach (var node in nodes)
-            {
-                if (!ReferenceEquals(node, pad)) yield return node;
-            }
-        }
-
-        /// <summary>
         /// The per-structure tint colour, keyed by the running unit index in build order (facilities
-        /// and connector pieces each count once, in <see cref="PadFirstOrder"/> order). Shared by the
+        /// and connector pieces each count once, in <see cref="FacilitySelection.PadFirstOrder"/> order). Shared by the
         /// progressive BuildFacilityNode and LoadingSceneManager's template prewarm so a prewarmed
         /// site, a progressive one, and any mix of the two are visually identical.
         /// </summary>
@@ -569,17 +523,6 @@ namespace Periapsis.UnityIntegration
             var s = connector ? 0.15f : 0.25f;
             var v = connector ? 0.6f : 0.75f;
             return Color.HSVToRGB((index * 0.13f) % 1f, s, v);
-        }
-
-        /// <summary>The single tier prefab reference this site will build for a tiered facility node.</summary>
-        private (int FileId, long PathId) ChosenTierRef(FacilityNode node)
-        {
-            return facilityTier switch
-            {
-                1 => node.Tiers.Tier1,
-                2 => node.Tiers.Tier2,
-                _ => node.Tiers.Tier3,
-            };
         }
 
         /// <summary>
@@ -624,7 +567,7 @@ namespace Periapsis.UnityIntegration
                 return pending.Parseds.Count > 0 ? pending : null;
             }
 
-            var tierRef = ChosenTierRef(node);
+            var tierRef = FacilitySelection.ChosenTierRef(node, facilityTier);
             var tierPrefab = FacilityDataLoader.ExtractTierPrefab(tierRef);
             if (tierPrefab.RootNode == null)
             {
@@ -759,7 +702,8 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void WireFacilityMarkers(GameObject go, FacilityNode node, Color tint)
         {
-            if (!FacilityActionByName.TryGetValue(node.Name, out var action))
+            var action = FacilitySelection.ActionFor(node.Name);
+            if (action == FacilityAction.None)
                 return;
 
             var marker = go.AddComponent<InteractiveMarker>();
@@ -813,7 +757,7 @@ namespace Periapsis.UnityIntegration
                 return true;
             }
 
-            var tierRef = ChosenTierRef(node);
+            var tierRef = FacilitySelection.ChosenTierRef(node, facilityTier);
             if (!FacilityDataLoader.HasStructureTemplate(tierRef.PathId)) return false;
 
             var facility = FacilityDataLoader.InstantiateStructureTemplate(tierRef.PathId);

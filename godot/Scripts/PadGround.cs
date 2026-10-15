@@ -38,6 +38,12 @@ public sealed class PadGround
         parent.AddChild(_node);
     }
 
+    /// <summary>
+    /// Hides the plane (plan 262: the real pad is built). The calibration and <see cref="UpNormal"/> keep working, because the
+    /// camera and the harness still use the pad's up direction. It stays the fallback for an install with no facility data.
+    /// </summary>
+    public void Hide() => _node.Visible = false;
+
     /// <summary>True once the plane has been calibrated against the vessel.</summary>
     public bool IsCalibrated => _dir0 is not null;
 

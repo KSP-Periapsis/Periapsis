@@ -115,9 +115,34 @@ public sealed class ModelBuilder
     private ArrayMesh? BuildMesh(MeshData md, IReadOnlyList<int>? materialIndices, ref int submeshCursor,
         ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials)
     {
+        if (md.VertexCount == 0 || md.Submeshes.Count == 0)
+            return null;
+
+        var mesh = new ArrayMesh();
+        var first = submeshCursor;
+        AppendSurfaces(mesh, md, flipV: false, k =>
+        {
+            var cursor = first + k;
+            var materialIndex = materialIndices is not null && cursor < materialIndices.Count ? materialIndices[cursor] : 0;
+            return MaterialFor(materialIndex, model, dir, materials);
+        });
+        submeshCursor += md.Submeshes.Count;
+        return mesh;
+    }
+
+    /// <summary>
+    /// Adds one surface per submesh of <paramref name="md"/> to <paramref name="mesh"/>, converted from Unity-authored numbers
+    /// (one reflection, reversed winding; see <see cref="GodotFrames"/>). Shared with the facility builder (plan 262).
+    /// </summary>
+    /// <param name="mesh">The mesh to append to.</param>
+    /// <param name="md">The decoded mesh.</param>
+    /// <param name="flipV">True to flip texture coordinates (v becomes 1 − v), for textures stored bottom row first (Unity asset textures).</param>
+    /// <param name="materialForSubmesh">The material for the submesh with this ordinal within <paramref name="md"/>.</param>
+    internal static void AppendSurfaces(ArrayMesh mesh, MeshData md, bool flipV, Func<int, Material> materialForSubmesh)
+    {
         var vertexCount = md.VertexCount;
         if (vertexCount == 0 || md.Submeshes.Count == 0)
-            return null;
+            return;
 
         var positions = new Vector3[vertexCount];
         for (var i = 0; i < vertexCount; i++)
@@ -145,10 +170,10 @@ public sealed class ModelBuilder
         {
             uvs = new Vector2[vertexCount];
             for (var i = 0; i < vertexCount; i++)
-                uvs[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]);
+                uvs[i] = new Vector2(uv[i * 2], flipV ? 1f - uv[i * 2 + 1] : uv[i * 2 + 1]);
         }
 
-        var mesh = new ArrayMesh();
+        var ordinal = 0;
         foreach (var submesh in md.Submeshes)
         {
             var source = submesh.Indices;
@@ -170,13 +195,8 @@ public sealed class ModelBuilder
             if (uvs is not null) arrays[(int)Mesh.ArrayType.TexUV] = uvs;
             arrays[(int)Mesh.ArrayType.Index] = indices;
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-
-            var materialIndex = materialIndices is not null && submeshCursor < materialIndices.Count
-                ? materialIndices[submeshCursor]
-                : 0;
-            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, MaterialFor(materialIndex, model, dir, materials));
-            submeshCursor++;
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, materialForSubmesh(ordinal));
+            ordinal++;
         }
-        return mesh;
     }
 }

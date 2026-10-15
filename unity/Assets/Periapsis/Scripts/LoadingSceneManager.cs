@@ -840,14 +840,14 @@ namespace Periapsis.UnityIntegration
             UnityEngine.Object.DontDestroyOnLoad(holder);
 
             // Pass 1: extract the prefabs in build order, collecting texture refs. Orders and tint
-            // counts mirror SpaceCenterController.PadFirstOrder / StructureTint so a prewarmed site
+            // counts mirror FacilitySelection.PadFirstOrder / SpaceCenterController.StructureTint so a prewarmed site
             // is visually identical to one built progressively — and a mixed warm/cold attach keeps
             // the remaining cold tints in sequence.
             var units = new List<PrewarmedUnit>();
             var prewarmTier = PrewarmFacilityTier(); // plan 252
             var frameStopwatch = Stopwatch.StartNew();
             var built = 0;
-            foreach (var node in SpaceCenterController.PadFirstOrder(catalogue.Nodes))
+            foreach (var node in FacilitySelection.PadFirstOrder(catalogue.Nodes))
             {
                 if (frameStopwatch.ElapsedMilliseconds > MillisecondsPerFrame)
                 {
@@ -881,7 +881,7 @@ namespace Periapsis.UnityIntegration
                 // builds, cold. Templates are keyed by the tier prefab.
                 var tint = SpaceCenterController.StructureTint(built, connector: false);
                 var anyTier = false;
-                var chosenRef = prewarmTier == 1 ? node.Tiers.Tier1 : prewarmTier == 2 ? node.Tiers.Tier2 : node.Tiers.Tier3;
+                var chosenRef = FacilitySelection.ChosenTierRef(node, prewarmTier);
                 foreach (var tierRef in new[] { chosenRef })
                 {
                     var tierParsed = FacilityDataLoader.ExtractTierPrefab(tierRef);

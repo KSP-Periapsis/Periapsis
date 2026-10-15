@@ -27,6 +27,7 @@
 | **Vessel root local** | Unity | — | children of `Vessel_N` under `SimHost` | `Vector3` |
 | **Godot display (world)** | **right-handed**, Y-up | — | `GodotFrames.Position`/`Direction` = `(x, z, −y)`: a proper rotation (−90° about X), **not** a mirror (plan 258) | Godot `Vector3` (double) |
 | **Godot model import** | Godot | — | `.mu` data is Unity-authored, left-handed: one reflection (negate X, reverse triangle winding, flip tangent W) in `GodotFrames.MeshPosition`/`MeshTriangle` | Godot `Vector3` |
+| **Space-centre site** | prefab numbers left-handed | site +X east, +Y up, +Z north at the pad marker | `data/Scene/SpaceCentreSiteFrame` (plan 262): body-fixed east/north/up from the anchor's latitude and longitude. The map to body-fixed has determinant −1, the same reflection a `.mu` takes on import; the Godot site node's basis is `M·E·S·M⁻¹` | `Vec3d` |
 
 **The Godot head has no X flip at the vessel root.** Its root basis is the conjugated sim attitude, and part
 nodes take the body-frame numbers through the same rotation, so a part on body +X stays on +X. The Unity root

@@ -2,7 +2,7 @@
 
 A second presentation head next to `unity/`, running the same `sim/` and `data/` (ADR-016, plan 258).
 Unity stays the primary head. This one currently renders a flight scene: bodies as textured spheres,
-height-mapped terrain near the home body (plan 261), the vessel from its `.mu` parts, a flat pad, an orbit camera, flight keys
+height-mapped terrain near the home body (plan 261), the vessel from its `.mu` parts, the space-centre facilities from the install (plan 262), an orbit camera, flight keys
 and a text HUD.
 
 ## Engine: double-precision Godot 4.7.2 .NET, built from source
@@ -45,7 +45,7 @@ Arguments after `--`:
 |---|---|
 | `-install <path>` | Reference install root. Falls back to the path saved by the Unity head's settings |
 | `-craft <path>` | Craft file. Without it the session uses the probe fallback |
-| `-site pad\|runway` | Launch site (default pad) |
+| `-site pad\|runway` | Launch site (default pad). For `-harness site` it is also the site measured |
 | `-run <seconds>` | Quit after this much real time |
 | `-shot <file.png>` / `-shot-after <seconds>` | Save one screenshot |
 | `-harness <scenario>` | Run a scripted scenario and quit (below) |
@@ -71,7 +71,9 @@ and `harness-<scenario>.png`:
 
 | `terrain` | 3 s on the pad, then the terrain measurements (plan 261): `terrain-west.png` (pad, looking west), 180 steady frame times, `terrain-high.png` (20 km up and 20 km east), and a ray cast down through the drawn triangles at three sampler points (site centre, a hill off the flatten, sea floor) against `BodyElevationSampler`. The JSON `terrain` object has expected, measured, diff and tolerance per point; the exit code is 1 if one is outside its tolerance |
 
-`pad-idle`, `launch`, `asymmetric` and `terrain` need a window, because they take screenshots.
+| `site` | 3 s idle at `-site pad` or `-site runway` (plan 262), then waits for the space centre to finish building and measures it. JSON `site` object: `deck` (the point that must stand on the surface under the craft against the drawn surface, by ray cast: on the pad the sim's rest point, on the runway the lowest vertex; held to 0.1 m) and `runway` (the drawn `End09` marker against `ResolveRunwayBodyFixedPosition`, east/north held to 5 m; the `End09` to `End27` heading held to 090 deg +- 0.5). Writes `site-pad.png` (pad, assembly building behind) or `site-runway.png` (the plane on the strip). Exit code 1 if a held value is outside. As of plan 262 both deck checks are outside: the pad point is 0.12 m above the deck (the install's own marker), and the Aeris 4A's gear hangs 0.93 m below the runway until plan 263 adds contact |
+
+`pad-idle`, `launch`, `asymmetric`, `terrain` and `site` need a window, because they take screenshots.
 
 ## Terrain
 
@@ -79,8 +81,19 @@ and `harness-<scenario>.png`:
 radii of its centre (`TerrainDisplayRule`, shared with Unity). The quadtree, build queue, what is drawn, the mesh LRU and the
 skirt depth are the shared `data/Geometry/TerrainChunkScheduler`; the Godot head only builds an `ArrayMesh` per chunk. Chunk
 geometry is in the quadtree's mesh space and reaches Godot through one map, (X, Y, Z) to (X, Y, −Z), documented in the class
-header. Not done yet: a disk cache of elevation grids, sun shadow on terrain, slope or height colouring, and the real pad and
-runway models (plan 262); `PadGround` still draws the flat 800 m plane.
+header. Not done yet: a disk cache of elevation grids, sun shadow on terrain, slope or height colouring.
+
+## Space centre
+
+`Scripts/SpaceCentreNodes.cs` builds the facilities (pad first, a 6 ms frame budget, one roster node at a time) under a site node that
+is a child of the home body's spin root, so the body's spin carries it. Which nodes, in what order, at which tier (3) and what
+they do is `data/Scene/FacilitySelection`; where the site is and which way it faces is `data/Scene/SpaceCentreSiteFrame`
+(body-fixed east, up, north at the pad marker: site +X east, +Y up, +Z north), the same for both heads. The facility data comes
+through `data/Scene/FacilitySiteSource`, textures through `Scripts/FacilityTextures.cs` (DXT1/DXT5 and RGBA; one crunched texture per
+facility has no Godot loader and shows its flat colour), and the object trees through `Scripts/FacilityTreeBuild.cs`, with the
+same single reflection on import as a part model. Texture rows are bottom first, so facility meshes flip v. Materials are
+approximate: main texture and colour, alpha scissor, additive glows, and the ground splat as its grass texture. `PadGround` is
+hidden once the pad is built and stays as the fallback when the install has no facility data. No collision yet (plan 263).
 
 ## Axes
 

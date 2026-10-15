@@ -1675,6 +1675,82 @@ namespace Periapsis.UnityIntegration
         private static RunwayDriveRecorder _runwayDrive;
 
         /// <summary>
+        /// Plan 262: does the Unity head's built space-centre site sit where the shared <c>SpaceCentreSiteFrame</c> says it does?
+        /// Needs a flight session on the pad in a surface view, with the site built. The frame is made from the sim's pad position
+        /// (<c>PadBodyFixedPosition</c>) and the facility tier's own <c>LaunchPad_spawn</c> offset, from geodetic east/north/up only.
+        /// <para>Origin: for each built facility, its world position relative to the anchor (which the site is pinned to by the pad
+        /// marker), turned into a body-fixed delta by the display swap, against the frame's prediction for that facility's
+        /// site-local position. Axes: the site's own +X, +Y, +Z in the same body-fixed terms against east, up, north, in degrees.
+        /// Read-only: it changes nothing in the scene or the session.</para>
+        /// </summary>
+        public static string SiteFrameAgreement()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null || host.KscTransform == null || !host.KscAnchorPlaced)
+                return "no flight session or anchor";
+            var session = host.Session;
+            if (session.EffectiveViewMode != Periapsis.Sim.Presentation.FlightViewMode.Surface
+                && session.EffectiveViewMode != Periapsis.Sim.Presentation.FlightViewMode.Rover)
+                return $"needs a surface view (anchor carries the body spin otherwise); view={session.EffectiveViewMode}";
+            var controller = host.GetComponent<SpaceCenterController>();
+            var site = host.KscTransform.Find("KSC_Site");
+            if (controller == null || site == null || !FacilityDataLoader.IsLoaded)
+                return "site not built (no controller, KSC_Site or facility catalogue)";
+            var tier = controller.FacilityTier;
+            if (!FacilityDataLoader.TryGetSpawnMarkerSiteOffsetMetres("LaunchPad", tier, "LaunchPad_spawn", null, out var marker))
+                return "no LaunchPad_spawn marker at tier " + tier;
+
+            var pad = session.PadBodyFixedPosition;
+            var frame = Periapsis.Data.Scene.SpaceCentreSiteFrame.Create(
+                new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.x, marker.y, marker.z));
+            var padGeo = new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z);
+
+            var factor = WorldScale.Factor;
+            var anchor = host.KscTransform;
+            var sb = new StringBuilder();
+            sb.AppendLine($"tier {tier}, marker site-local ({marker.x:F3}, {marker.y:F3}, {marker.z:F3}), WorldScale.Factor {factor:F6}, view {session.EffectiveViewMode}");
+
+            // Origin: built facility positions against the frame.
+            var maxOrigin = 0.0;
+            foreach (var node in FacilityDataLoader.Catalogue.Nodes)
+            {
+                if (node.Tiers == null) continue;
+                var go = site.Find(node.Name);
+                if (go == null) continue;
+                var local = (X: (double)node.LocalPosition.X, Y: (double)node.LocalPosition.Y, Z: (double)node.LocalPosition.Z);
+                var predicted = frame.LocalToBodyFixed(local) - padGeo;
+                var delta = UnityToSim((go.position - anchor.position) / Mathf.Max(factor, 1e-12f));
+                var dx = delta.X - predicted.X;
+                var dy = delta.Y - predicted.Y;
+                var dz = delta.Z - predicted.Z;
+                var diff = System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (diff > maxOrigin) maxOrigin = diff;
+                sb.AppendLine($"  {node.Name,-24} site-local ({local.X:F2}, {local.Y:F2}, {local.Z:F2})  Unity delta ({delta.X:F3}, {delta.Y:F3}, {delta.Z:F3})  frame delta ({predicted.X:F3}, {predicted.Y:F3}, {predicted.Z:F3})  diff {diff:F4} m");
+            }
+
+            // Axes: the site's own x, y, z (what the facility meshes are authored in) against east, up, north.
+            var maxAxis = 0.0;
+            var axes = new[]
+            {
+                ("+X vs east", site.TransformDirection(Vector3.right), frame.East),
+                ("+Y vs up", site.TransformDirection(Vector3.up), frame.Up),
+                ("+Z vs north", site.TransformDirection(Vector3.forward), frame.North),
+            };
+            foreach (var (name, world, expected) in axes)
+            {
+                var sim = UnityToSim(world.normalized);
+                var dot = sim.X * expected.X + sim.Y * expected.Y + sim.Z * expected.Z;
+                var angle = System.Math.Acos(System.Math.Max(-1.0, System.Math.Min(1.0, dot))) * 180.0 / System.Math.PI;
+                if (angle > maxAxis) maxAxis = angle;
+                sb.AppendLine($"  axis {name,-12} Unity ({sim.X:F5}, {sim.Y:F5}, {sim.Z:F5})  frame ({expected.X:F5}, {expected.Y:F5}, {expected.Z:F5})  angle {angle:F4} deg");
+            }
+
+            sb.AppendLine($"MAX origin difference {maxOrigin:F4} m (limit 0.05), MAX axis difference {maxAxis:F4} deg (limit 0.1): "
+                          + (maxOrigin <= 0.05 && maxAxis <= 0.1 ? "AGREE" : "DISAGREE"));
+            return sb.ToString();
+        }
+
+        /// <summary>
         /// Plan 069 wall test: put the vessel on the ground <paramref name="clearMetres"/> outside the
         /// horizontal extent of <paramref name="facilityName"/>'s non-ground colliders, on the side the
         /// vessel is already on, facing the facility's centre. Follow with <see cref="DriveRunway"/>;
