@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using Godot;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The one place where sim and Unity-authored data become Godot space. Read docs/23-axes-and-handedness.md §1.2 first.
+/// </summary>
+/// <remarks>
+/// <para><b>Sim vectors.</b> Inertial and camera-local vectors (<see cref="Vec3"/>, <see cref="Float3"/>) are right-handed
+/// Z-up. Godot is right-handed Y-up. The map (x, y, z) → (x, z, −y) is a rotation of −90° about X (determinant +1), so
+/// directions and positions need no mirror. Rotations are conjugated by the same rotation (q' = b·q·b⁻¹).</para>
+/// <para><b>Camera-local snapshot vectors are sim frame.</b> <c>CameraProjection.ProjectToCameraLocal</c> is only a
+/// translation (<c>float(world − origin)</c>), and <c>SimPresentationAdapter.CameraLocalDirection</c> differences two such
+/// points. Nothing in the adapter swaps axes, so the same mapping applies to <c>RenderVesselSnapshot</c> positions,
+/// <c>Forward/Up</c> and <c>CameraLocalSunDirection</c>. Only the Unity host applies <c>SimDirToDisplay</c>.</para>
+/// <para><b>Unity-authored meshes.</b> <c>.mu</c> geometry is authored in Unity's left-handed space, which is a mirror of
+/// the sim frame (docs/23 §1.2). The import takes exactly one reflection S (negate X; <see cref="MeshPosition"/>), which
+/// makes the numbers right-handed sim-assembly numbers. Triangle winding reverses under S, and normals and tangents follow
+/// the same rule. <see cref="ModelBasis"/> = M·S is the complete map from <c>.mu</c> numbers into Godot local space, and
+/// every node of a model hierarchy is converted by conjugation with it (<see cref="ModelNodeTransform"/>).</para>
+/// </remarks>
+public static class GodotFrames
+{
+    // Rotation of -90 degrees about X: the sim → Godot basis. Maps (x, y, z) → (x, z, -y).
+    private static readonly Quaternion SimToGodotBasis = new(-System.Math.Sqrt(0.5), 0, 0, System.Math.Sqrt(0.5));
+
+    /// <summary>The sim → Godot basis M as a matrix (a proper rotation).</summary>
+    public static Basis SimBasis => new(SimToGodotBasis);
+
+    /// <summary>
+    /// Model-space frame map F = M·S, from <c>.mu</c> numbers (Unity-authored) to Godot local space. Orthogonal with
+    /// determinant −1, because S is the only improper factor.
+    /// </summary>
+    public static Basis ModelBasis => SimBasis * Basis.FromScale(new Vector3(-1, 1, 1));
+
+    /// <summary>Sim position (Z-up) → Godot (Y-up).</summary>
+    public static Vector3 Position(Vec3 v) => new(v.X, v.Z, -v.Y);
+
+    /// <summary>Sim direction (Z-up) → Godot (Y-up). Same map as <see cref="Position"/>.</summary>
+    public static Vector3 Direction(Vec3 v) => new(v.X, v.Z, -v.Y);
+
+    /// <summary>Camera-local snapshot vector (sim frame, float32) → Godot. Float→double widening is implicit; no rounding.</summary>
+    public static Vector3 Direction(Float3 v) => new(v.X, v.Z, -v.Y);
+
+    /// <summary>Camera-local snapshot position (sim frame, float32) → Godot.</summary>
+    public static Vector3 Position(Float3 v) => new(v.X, v.Z, -v.Y);
+
+    /// <summary>Sim orientation → Godot orientation: b·q·b⁻¹ with b the sim→Godot basis.</summary>
+    public static Quaternion Rotation(Quat q)
+    {
+        var g = new Quaternion(q.X, q.Y, q.Z, q.W);
+        return SimToGodotBasis * g * Conjugate(SimToGodotBasis);
+    }
+
+    /// <summary>Unity-authored mesh position or normal → right-handed sim numbers. Negates X (the one reflection).</summary>
+    public static Vector3 MeshPosition(Vector3 p) => new(-p.X, p.Y, p.Z);
+
+    /// <summary>Unity-authored mesh normal → sim numbers. Same reflection as <see cref="MeshPosition"/>.</summary>
+    public static Vector3 MeshNormal(Vector3 n) => new(-n.X, n.Y, n.Z);
+
+    /// <summary>Unity-authored tangent (xyz + bitangent sign w) → sim numbers. Negates X and flips w.</summary>
+    public static Vector4 MeshTangent(Vector4 t) => new(-t.X, t.Y, t.Z, -t.W);
+
+    /// <summary>Triangle indices after the reflection. Reversing the order keeps the front faces outside.</summary>
+    public static (int A, int B, int C) MeshTriangle(int a, int b, int c) => (a, c, b);
+
+    /// <summary>
+    /// A <c>.mu</c> vertex or position in Godot local model space: F·p = M(S·p). Use for every vertex of a model.
+    /// </summary>
+    public static Vector3 ModelPoint(Vector3 p) => SimMap(MeshPosition(p));
+
+    /// <summary>A <c>.mu</c> normal in Godot local model space: F·n.</summary>
+    public static Vector3 ModelNormal(Vector3 n) => SimMap(MeshNormal(n));
+
+    /// <summary>
+    /// A Unity local TRS node (position, rotation, scale) in model space → Godot local transform, F·T·F⁻¹. Position becomes
+    /// F·p; rotation becomes F·R·F⁻¹ = M·(S·R·S)·M⁻¹; scale is not unchanged but permuted (diag(a,b,c) → diag(a,c,b)),
+    /// because M swaps the Y and Z axes. The formula is exact for any node in the tree.
+    /// </summary>
+    public static Transform3D ModelNodeTransform(Vector3 position, Quaternion rotation, Vector3 scale)
+    {
+        var f = ModelBasis;
+        var basis = f * new Basis(rotation) * Basis.FromScale(scale) * f.Inverse();
+        return new Transform3D(basis, f * position);
+    }
+
+    /// <summary>
+    /// Float-only tangent conversion for vertex buffers (Godot's tangent array is float[]). xyzw in place: F applied to xyz,
+    /// and w flips once. Pure negation and permutation, so no Godot component is cast. Equals <see cref="MeshTangent"/>
+    /// followed by <see cref="Direction(Vec3)"/>'s map on xyz.
+    /// </summary>
+    public static void ModelTangentInPlace(float[] t, int offset)
+    {
+        var x = t[offset];
+        var y = t[offset + 1];
+        var z = t[offset + 2];
+        var w = t[offset + 3];
+        t[offset] = -x;
+        t[offset + 1] = z;
+        t[offset + 2] = -y;
+        t[offset + 3] = -w;
+    }
+
+    /// <summary>
+    /// Vessel attitude from the snapshot's body axes (nose = body +Z, up = body +Y, both sim frame) → Godot basis. The
+    /// right axis is up × forward (right-handed body frame). The sim matrix M-conjugated: M·R·M⁻¹, which is exactly
+    /// <see cref="Rotation"/> of the attitude quaternion.
+    /// </summary>
+    public static Basis RotationFromBodyAxes(Vec3 forward, Vec3 up)
+    {
+        var z = forward.Normalized;
+        var y = (up - z * Vec3.Dot(up, z)).Normalized;
+        var x = Cross(y, z);
+        var simColumns = new Basis(
+            new Vector3(x.X, x.Y, x.Z),
+            new Vector3(y.X, y.Y, y.Z),
+            new Vector3(z.X, z.Y, z.Z));
+        return SimBasis * simColumns * SimBasis.Inverse();
+    }
+
+    /// <summary>Snapshot axes (camera-local, float32) → Godot basis. See <see cref="RotationFromBodyAxes(Vec3, Vec3)"/>.</summary>
+    public static Basis RotationFromBodyAxes(Float3 forward, Float3 up) =>
+        RotationFromBodyAxes(new Vec3(forward.X, forward.Y, forward.Z), new Vec3(up.X, up.Y, up.Z));
+
+    private static Vec3 Cross(Vec3 a, Vec3 b) =>
+        new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+
+    /// <summary>The sim-to-Godot map applied to an already-Godot-typed vector (same as Direction(Vec3)).</summary>
+    private static Vector3 SimMap(Vector3 v) => new(v.X, v.Z, -v.Y);
+
+    private static Quaternion Conjugate(Quaternion q) => new(-q.X, -q.Y, -q.Z, q.W);
+
+    /// <summary>
+    /// Boot-time self-checks (<c>-harness selftest</c>). Throws <see cref="InvalidOperationException"/> on the first failure.
+    /// </summary>
+    /// <returns>The number of checks that passed.</returns>
+    public static int SelfTest()
+    {
+        var passed = 0;
+
+        // 1. Independent truth: sim up (+Z) is Godot up (+Y); sim +Y is Godot forward (-Z).
+        Require(Direction(Vec3.UnitZ).IsEqualApprox(Vector3.Up), "sim +Z must map to Godot up");
+        Require(Direction(Vec3.UnitY).IsEqualApprox(Vector3.Forward), "sim +Y must map to Godot forward (-Z)");
+        passed += 2;
+
+        // 2. Sim→Godot position map is a proper rotation (determinant +1).
+        var ex = Direction(Vec3.UnitX);
+        var ey = Direction(Vec3.UnitY);
+        var ez = Direction(Vec3.UnitZ);
+        Require(System.Math.Abs(ex.Dot(ey.Cross(ez)) - 1.0) < 1e-12, "sim→Godot map must have determinant +1");
+        passed++;
+
+        // 3. Mesh conversion is a reflection (determinant -1) in Unity-authored space.
+        var mx = MeshPosition(new Vector3(1, 0, 0));
+        var my = MeshPosition(new Vector3(0, 1, 0));
+        var mz = MeshPosition(new Vector3(0, 0, 1));
+        Require(System.Math.Abs(mx.Dot(my.Cross(mz)) + 1.0) < 1e-12, "mesh conversion must have determinant -1");
+        passed++;
+
+        // 4. Quaternion consistency: rotate-then-convert equals convert-then-rotate with the converted quaternion.
+        var quats = new[]
+        {
+            Quat.FromAxisAngle(new Vec3(1, 2, 3).Normalized, 0.7),
+            Quat.FromAxisAngle(Vec3.UnitZ, System.Math.PI / 2),
+            Quat.FromAxisAngle(Vec3.UnitX, -1.1) * Quat.FromAxisAngle(Vec3.UnitY, 0.4),
+        };
+        var vectors = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ, new Vec3(0.3, -2.0, 1.5) };
+        foreach (var q in quats)
+        {
+            var basis = new Basis(Rotation(q));
+            foreach (var v in vectors)
+            {
+                var expected = Direction(q.Rotate(v));
+                var actual = basis * Direction(v);
+                Require((expected - actual).Length() < 1e-9, "rotation mismatch for quaternion " + q);
+                passed++;
+            }
+        }
+
+        // 5. Composition is preserved: Rotation(q1·q2) == Rotation(q1)·Rotation(q2).
+        var q1 = quats[0];
+        var q2 = quats[2];
+        var composed = new Basis(Rotation(q1 * q2)) * Vector3.Up;
+        var product = new Basis(Rotation(q1)) * (new Basis(Rotation(q2)) * Vector3.Up);
+        Require((composed - product).Length() < 1e-9, "quaternion composition not preserved");
+        passed++;
+
+        // 6. Mesh winding: the converted geometric normal equals the reflected normal; unreversed winding is the negative control.
+        var a = new Vector3(0.2, 0.1, 0.0);
+        var b = new Vector3(1.0, 0.3, 0.1);
+        var c = new Vector3(0.4, 1.2, -0.2);
+        var sourceNormal = (b - a).Cross(c - a);
+        var expectedNormal = MeshNormal(sourceNormal);
+        var (ia, ib, ic) = MeshTriangle(0, 1, 2);
+        var tri = new[] { MeshPosition(a), MeshPosition(b), MeshPosition(c) };
+        var convertedNormal = (tri[ib] - tri[ia]).Cross(tri[ic] - tri[ia]);
+        Require((convertedNormal - expectedNormal).Length() < 1e-9, "converted winding must match the reflected normal");
+        var unreversedNormal = (tri[1] - tri[0]).Cross(tri[2] - tri[0]);
+        Require((unreversedNormal + expectedNormal).Length() < 1e-9, "unreversed winding must give the inside-out normal");
+        passed++;
+
+        // 7. Mesh tangent: X and bitangent sign flip with the reflection.
+        var reflected = MeshTangent(new Vector4(1, 0, 0, 1));
+        Require(reflected.X == -1 && reflected.W == -1, "mesh tangent must negate X and W");
+        passed++;
+
+        // 8. Model frame: F·v equals ModelPoint(v) on the basis vectors and a general vector, and a model +Y (stack axis)
+        // lands on Godot (0,0,-1), which is sim +Y after the sim→Godot map.
+        var f = ModelBasis;
+        foreach (var v in new[] { Vector3.Right, Vector3.Up, Vector3.Back, new Vector3(0.3, -2.0, 1.5) })
+        {
+            Require((f * v - ModelPoint(v)).Length() < 1e-9, "ModelBasis must equal ModelPoint");
+            passed++;
+        }
+        Require(ModelPoint(Vector3.Up).IsEqualApprox(new Vector3(0, 0, -1)), "model +Y must map to Godot (0,0,-1)");
+        passed++;
+
+        // 9. Node transform: for a Unity TRS node (rotation, non-uniform scale, translation), T·F·v equals F·(p + R·S·v).
+        var rot = new Quaternion(new Vector3(1, 2, 0.5).Normalized(), 0.6);
+        var scale = new Vector3(2.0, 3.0, 0.5);
+        var pos = new Vector3(0.4, -1.0, 2.0);
+        var node = ModelNodeTransform(pos, rot, scale);
+        Require((node.Origin - ModelPoint(pos)).Length() < 1e-9, "node origin must be F·p");
+        passed++;
+        foreach (var v in new[] { new Vector3(0.3, -2.0, 1.5), new Vector3(1, 1, 0) })
+        {
+            var unity = pos + new Basis(rot) * (Basis.FromScale(scale) * v);
+            Require((node * ModelPoint(v) - ModelPoint(unity)).Length() < 1e-9, "node TRS must match the Unity chain under F");
+            passed++;
+        }
+
+        // 10. Float tangent path: a model +Y tangent lands on Godot (0,0,-1) with w flipped once.
+        var tf = new float[] { 0f, 1f, 0f, 1f };
+        ModelTangentInPlace(tf, 0);
+        Require(tf[0] == 0f && tf[1] == 0f && tf[2] == -1f && tf[3] == -1f, "float tangent path must match F and flip w");
+        passed++;
+
+        // 11. Basis(x, y, z) takes matrix columns: the column-convention every axis-built basis below relies on.
+        var cols = new Basis(new Vector3(1, 2, 3), new Vector3(4, 5, 6), new Vector3(7, 8, 9));
+        Require((cols * Vector3.Right - new Vector3(1, 2, 3)).Length() < 1e-12, "Basis(x,y,z) must take columns");
+        passed++;
+
+        // 12. Attitude from body axes equals the quaternion rotation of the same attitude (Rotation(q) = M·R·M⁻¹).
+        foreach (var q in quats)
+        {
+            var fromAxes = RotationFromBodyAxes(q.Rotate(Vec3.UnitZ), q.Rotate(Vec3.UnitY));
+            var expected = new Basis(Rotation(q));
+            for (var k = 0; k < 3; k++)
+            {
+                var probe = k == 0 ? Vector3.Right : k == 1 ? Vector3.Up : Vector3.Back;
+                Require((fromAxes * probe - expected * probe).Length() < 1e-9, "RotationFromBodyAxes must equal Rotation(q)");
+            }
+            passed++;
+        }
+
+        return passed;
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("selftest failed: " + message);
+    }
+}

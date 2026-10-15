@@ -144,6 +144,7 @@ Modes and exit codes are documented in `docs/13-validation-harness.md`.
 data/     Format loaders — config files, textures, models
 sim/      Simulation core: frames, orbits, physics, resources, staging, docking
 unity/    Unity 6 presentation host
+godot/    Godot 4 presentation head, experimental, side by side with unity/ (ADR-016)
 tools/    Headless session runner and corpus validator
 tests/    Unit tests
 docs/     Format specifications and architecture decisions

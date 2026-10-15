@@ -247,6 +247,33 @@ allowed only behind a working implementation for each platform, never a silent g
 
 ---
 
+## ADR-016 — Godot as a second, experimental presentation head
+
+**Status:** accepted (2026-10-15, owner decision; plan 258)
+
+**Context.** ADR-002 claims an engine change ports a renderer, not a game, but only one renderer existed, so the
+claim was untested. Moddability ranks above looks and performance for this project (owner, 2026-10-15). Unity
+constrains it: runtime assembly loading needs a Mono build, plugins cannot be unloaded, and asset mods need the
+exact Unity editor (`12` §4, ADR-011). Godot 4 is MIT-licensed, runs C# on .NET 8 with unloadable
+`AssemblyLoadContext`s, loads glTF, resource packs and text shaders at runtime, and can be built with 64-bit
+positions.
+
+**Decision.** Add a Godot 4 head in `godot/`, side by side with `unity/`, consuming the same `sim/` and `data/`
+through the same snapshots and the engine-free `FlightSessionBootstrap`. It uses a **double-precision** Godot
+build made from source (`godot/build-engine.ps1`/`.sh`), because official binaries are single-precision and
+double is the build we would ship. Unity stays the primary head; ADR-003 is unchanged. The Godot head may lag
+Unity in features; it must keep compiling when the `sim/Presentation` contract changes.
+
+**Consequences.**
+- `sim/` and `data/` gain a second consumer that references their `net8.0` builds directly; no plugin sync.
+- Sim→Godot display is a proper rotation `(x, y, z) → (x, z, −y)`; Unity's is a mirror. Unity-authored `.mu`
+  meshes need one reflection on import into Godot (`23` §1).
+- Game logic found in Unity scripts while building the second head is listed in plan 258's task doc (seam audit)
+  and moves to `sim/`/`data/` over time.
+- ADR-011's options get cheaper to test: collectible load contexts make plugin unload (`12` §3.2) possible.
+
+---
+
 ## Open
 
 | # | Question | Blocking |

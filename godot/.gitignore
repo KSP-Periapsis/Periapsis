@@ -1,0 +1,6 @@
+# Godot build outputs
+.godot/
+bin/
+obj/
+.nuget-packages/
+.nuget-local/*.nupkg

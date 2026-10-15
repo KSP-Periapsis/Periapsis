@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Globalization;
+using System.IO;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// Godot boot node. Parses the user command line (after <c>--</c>), builds the session through <see cref="FlightSessionBootstrap"/>,
+/// steps it in <see cref="_Process"/> with the same order as the Unity host (input, step, capture the frame, then pose the
+/// nodes), and prints UT once a second.
+/// </summary>
+/// <remarks>
+/// Arguments: <c>-install &lt;path&gt;</c> (else the <see cref="ContentRootSettingsStore"/> file), <c>-craft &lt;path&gt;</c>,
+/// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
+/// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
+/// Harness (plan 258 block 6): <c>-harness pad-idle</c> or <c>-harness launch</c> with <c>-out &lt;dir&gt;</c> (default the
+/// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
+/// </remarks>
+public partial class Boot : Node3D
+{
+    /// <summary>The Unity host's default craft (<c>DemoFreePlayHost.craftPath</c>), relative to the install root.</summary>
+    private const string DefaultCraftPath = "saves/test/Ships/VAB/demo.craft";
+
+    private FlightSessionBootstrapResult? _boot;
+    private DemoFreePlaySession? _session;
+    private FlightInput? _input;
+    private BodyNodes? _bodies;
+    private VesselNodes? _vessel;
+    private PadGround? _ground;
+    private SunLight? _sun;
+    private OrbitCamera? _camera;
+    private Hud? _hud;
+
+    private double _utReportTimer;
+    private double _elapsed;
+    private double _simSeconds;
+    private double _lastAltitude = double.NaN;
+    private double _lastAltitudeSimSeconds;
+    private double _frameTimeSum;
+    private double _frameTimeMax;
+    private int _frameCount;
+
+    private string? _shotPath;
+    private double _shotAfter = 8.0;
+    private bool _shotDone;
+    private double _runSeconds = double.PositiveInfinity;
+
+    private Harness? _harness;
+    private bool _harnessBegun;
+    private bool _harnessReported;
+    private bool _harnessShotSaved;
+    private bool _harnessFailed;
+    private double? _camHeadingDegrees;
+    private bool _camHeadingSet;
+
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+
+        var harness = ReadArg(args, "-harness");
+        if (string.Equals(harness, "selftest", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var passed = GodotFrames.SelfTest();
+                GD.Print($"selftest: {passed} checks passed");
+                GetTree().Quit(0);
+            }
+            catch (Exception ex)
+            {
+                GD.PushError(ex.Message);
+                GetTree().Quit(1);
+            }
+            return;
+        }
+
+        var harnessScenario = harness?.ToLowerInvariant();
+        if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario)
+        {
+            GD.PushError($"-harness must be selftest, pad-idle or launch, got '{harness}'.");
+            GetTree().Quit(2);
+            return;
+        }
+        var outDir = ReadArg(args, "-out") ?? OS.GetUserDataDir();
+        if (ReadArg(args, "-cam-heading") is { } heading
+            && double.TryParse(heading, NumberStyles.Float, CultureInfo.InvariantCulture, out var headingDegrees))
+            _camHeadingDegrees = headingDegrees;
+
+        _shotPath = ReadArg(args, "-shot");
+        if (ReadArg(args, "-shot-after") is { } shotAfter
+            && double.TryParse(shotAfter, NumberStyles.Float, CultureInfo.InvariantCulture, out var shotSeconds))
+            _shotAfter = shotSeconds;
+        if (ReadArg(args, "-run") is { } run
+            && double.TryParse(run, NumberStyles.Float, CultureInfo.InvariantCulture, out var runSeconds))
+            _runSeconds = runSeconds;
+
+        var install = ReadArg(args, "-install");
+        var settings = string.IsNullOrWhiteSpace(install)
+            ? ContentRootSettingsStore.Load()
+            : ContentRootSettings.WithInstall(install);
+        var roots = ContentRootResolver.Resolve(settings);
+        if (!roots.IsReady || roots.InstallRoot is null)
+        {
+            GD.PushError("No valid install root. Pass -install <path> or set the install path in content-root.json.\n"
+                + roots.FormatSummary());
+            GetTree().Quit(1);
+            return;
+        }
+
+        // Same default as the Unity host (DemoFreePlayHost.craftPath), relative to the install root.
+        var craft = ReadArg(args, "-craft") ?? DefaultCraftPath;
+        var site = (ReadArg(args, "-site") ?? "pad").ToLowerInvariant();
+        if (site != "pad" && site != "runway")
+        {
+            GD.PushError($"-site must be 'pad' or 'runway', got '{site}'.");
+            GetTree().Quit(1);
+            return;
+        }
+
+        try
+        {
+            _boot = FlightSessionBootstrap.Create(new FlightSessionRequest
+            {
+                InstallRoot = roots.InstallRoot,
+                CraftPath = craft,
+                RequestRunway = site == "runway",
+                SpawnOnPad = site == "pad",
+                BodyId = FlightSessionBootstrap.HomeBodyId,
+                Log = msg => GD.Print(msg),
+                Warn = msg => GD.PushWarning(msg),
+            });
+            _session = _boot.Session;
+            GD.Print($"[Periapsis.Godot] install={roots.InstallRoot} craft={_boot.ResolvedCraftPath ?? "(probe)"} "
+                + $"site={site} body={_boot.BodyId} UT={_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+        }
+        catch (StockBodiesLoadException ex)
+        {
+            GD.PushError($"Failed to load stock bodies: {ex.Message}");
+            GetTree().Quit(1);
+            return;
+        }
+
+        void Log(string message) => GD.Print(message);
+        var gameData = Path.Combine(roots.InstallRoot, "GameData");
+
+        AddChild(new WorldEnvironment
+        {
+            Environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(0.01f, 0.01f, 0.03f),
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.30f, 0.33f, 0.40f),
+                AmbientLightEnergy = 1.0f,
+            },
+        });
+        _bodies = new BodyNodes(this, roots.InstallRoot, Log);
+        _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
+        _ground = new PadGround(this);
+        _sun = new SunLight(this);
+        _camera = new OrbitCamera();
+        AddChild(_camera);
+        _hud = new Hud();
+        AddChild(_hud);
+        _input = new FlightInput(_session, Log);
+        if (harnessScenario is not null)
+            _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_session is null || _session.Frozen) return;
+        if (_harness is not null)
+        {
+            RunHarnessFrame();
+            return;
+        }
+        if (_input is null) return;
+
+        _elapsed += delta;
+        var frameStart = Time.GetTicksUsec();
+
+        _input.Apply(delta);
+        var warp = _input.Warp;
+        try
+        {
+            _session.Step(delta * warp, warp);
+            _simSeconds += delta * warp;
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            GD.PushWarning($"Session.Step skipped this frame: {ex.Message}");
+        }
+
+        var frame = _session.CaptureFrame();
+        PoseNodes(frame);
+        UpdateHud(warp);
+
+        var frameMs = (Time.GetTicksUsec() - frameStart) / 1000.0;
+        _frameTimeSum += frameMs;
+        _frameTimeMax = Math.Max(_frameTimeMax, frameMs);
+        _frameCount++;
+
+        _utReportTimer += delta;
+        if (_utReportTimer >= 1.0)
+        {
+            _utReportTimer -= 1.0;
+            GD.Print($"UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} s");
+        }
+
+        if (_shotPath is not null && !_shotDone && _elapsed >= _shotAfter)
+        {
+            _shotDone = true;
+            SaveShot(_shotPath);
+        }
+        if (_elapsed >= _runSeconds)
+        {
+            GD.Print($"[Periapsis.Godot] run ended at {_elapsed:F1} s; frame time mean "
+                + $"{(_frameCount > 0 ? _frameTimeSum / _frameCount : 0):F2} ms, max {_frameTimeMax:F2} ms");
+            GetTree().Quit(0);
+        }
+    }
+
+    /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
+    private void PoseNodes(RenderFrameSnapshot frame)
+    {
+        _bodies?.Update(frame);
+        var home = frame.Bodies.Count > 0 ? FindBody(frame, _boot!.BodyId) : null;
+        if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
+        {
+            // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
+            var primary = frame.Vessels[0];
+            _vessel.Update(primary);
+            if (home is { } body)
+            {
+                if (!_ground.IsCalibrated)
+                    _ground.Calibrate(body, primary, _vessel.LowestPointMetres, body.RotationAngle);
+                _ground.Update(body);
+            }
+            _sun.Update(primary.CameraLocalSunDirection);
+            _camera?.SetUp(_ground.UpNormal);
+            if (_camHeadingDegrees is { } heading && !_camHeadingSet && _ground.IsCalibrated && _camera is not null)
+            {
+                // Surface north is the projection of the sim pole (Godot +Y) onto the tangent plane; east = north × up (ENU).
+                var up = _ground.UpNormal.Normalized();
+                var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+                var east = north.Cross(up).Normalized();
+                _camera.SetFixedHeading(heading, north, east);
+                _camHeadingSet = true;
+                GD.Print($"[Periapsis.Godot] camera heading {heading:F1} deg (0 = from north); north {north}, east {east}");
+                LogPartSideCheck(frame, north, east);
+            }
+        }
+        _camera?.UpdateOrbit(Vector3.Zero);
+    }
+
+    /// <summary>
+    /// Asymmetry evidence (plan 258 verification). The sim's part centroid in the body frame (X component, body +X is the
+    /// assembly +X) and the rendered part centroid in the Godot world, projected on east. Both come from the same frame.
+    /// </summary>
+    private void LogPartSideCheck(RenderFrameSnapshot frame, Vector3 north, Vector3 east)
+    {
+        if (_vessel is null || frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { Count: > 0 } parts)
+            return;
+        var n = (double)parts.Count;
+        double sx = 0, sy = 0, sz = 0;
+        foreach (var part in parts)
+        {
+            sx += part.VesselBodyLocalPosition.X;
+            sy += part.VesselBodyLocalPosition.Y;
+            sz += part.VesselBodyLocalPosition.Z;
+        }
+        var simCentroidX = sx / n;
+
+        var rootBasis = _vessel.Root.GlobalBasis;
+        var holderSum = Vector3.Zero;
+        var holders = 0;
+        foreach (var child in _vessel.Root.GetChildren())
+        {
+            if (child is Node3D holder && holder.Name != "probe")
+            {
+                holderSum += holder.Position;
+                holders++;
+            }
+        }
+        var godotCentroidWorld = holders > 0 ? rootBasis * (holderSum / holders) : Vector3.Zero;
+        GD.Print($"[Periapsis.Godot] part side check: parts {parts.Count} (holders {holders}); sim centroid body-frame X "
+            + $"{simCentroidX:F4} m (Y {sy / n:F4}, Z {sz / n:F4}); Godot centroid east component "
+            + $"{godotCentroidWorld.Dot(east):F4} m (east {east})");
+        // Each landing leg: rendered position in the pad frame (metres from the root; + east, + north).
+        // Holders are added in parts order (VesselNodes.Rebuild), so child i is parts[i]. Names are not used: duplicates are renamed.
+        var children = _vessel.Root.GetChildren();
+        for (var i = 0; i < parts.Count && i < children.Count; i++)
+        {
+            if (!parts[i].PartName.StartsWith("landingLeg", StringComparison.Ordinal) || children[i] is not Node3D leg)
+                continue;
+            var world = rootBasis * leg.Position;
+            var simBody = parts[i].VesselBodyLocalPosition;
+            GD.Print($"[Periapsis.Godot] part side check: {parts[i].PartName} sim body X {simBody.X:F3} m, Y {simBody.Y:F3}, Z {simBody.Z:F3}; "
+                + $"rendered east {world.Dot(east):F3} m, north {world.Dot(north):F3} m, up {world.Dot(_ground!.UpNormal):F3} m");
+        }
+    }
+
+    /// <summary>One step of the harness (fixed sim step, no player input), then the report and the stop condition.</summary>
+    private void RunHarnessFrame()
+    {
+        if (_harnessReported)
+        {
+            // The report was written last frame; this frame has rendered, so the viewport holds the final state.
+            if (!_harnessShotSaved)
+            {
+                _harnessShotSaved = true;
+                SaveShot(_harness!.OutputPath("png"));
+            }
+            GetTree().Quit(_harnessFailed ? 1 : 0);
+            return;
+        }
+
+        var start = Time.GetTicksUsec();
+        try
+        {
+            if (!_harnessBegun)
+            {
+                _harness!.Begin(_session!.CaptureFrame());
+                _harnessBegun = true;
+            }
+            _harness!.DriveBeforeStep();
+            _session!.Step(Harness.FixedStepSeconds, 1.0);
+            _harness.Advance();
+            _simSeconds += Harness.FixedStepSeconds; // the HUD's vertical speed is derived from this clock
+
+            var frame = _session.CaptureFrame();
+            PoseNodes(frame);
+            UpdateHud(1.0);
+            _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
+
+            if (_harness.Finished)
+            {
+                _harnessReported = true;
+                _harness.WriteReport(frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[Periapsis.Godot] harness failed: {ex}");
+            _harnessFailed = true;
+            _harnessReported = true;
+            _harnessShotSaved = true;
+            GetTree().Quit(1);
+        }
+    }
+
+    private void UpdateHud(double warp)
+    {
+        if (_session is null || _hud is null) return;
+        var snapshot = _session.BuildFlightHudSnapshot();
+        if (snapshot is not { } hud) return;
+
+        // Vertical speed from the altitude change over simulated time (the snapshot carries no climb rate).
+        var vertical = 0.0;
+        if (!double.IsNaN(_lastAltitude) && _simSeconds > _lastAltitudeSimSeconds)
+            vertical = (hud.RadarAltitudeMetres - _lastAltitude) / (_simSeconds - _lastAltitudeSimSeconds);
+        _lastAltitude = hud.RadarAltitudeMetres;
+        _lastAltitudeSimSeconds = _simSeconds;
+
+        // World UT stalls during a one-vessel physics flight (docs/plans/known-bugs.md, top entry). The snapshot exposes no physics UT, so this is World UT.
+        _hud.Refresh(new HudValues(
+            hud.RadarAltitudeMetres,
+            hud.SurfaceSpeedMetresPerSecond,
+            vertical,
+            hud.Throttle,
+            _session.CurrentStage,
+            _session.UniversalTime,
+            warp));
+    }
+
+    private void SaveShot(string path)
+    {
+        var image = GetViewport().GetTexture().GetImage();
+        var error = image.SavePng(path);
+        GD.Print(error == Error.Ok
+            ? $"[Periapsis.Godot] screenshot saved: {path}"
+            : $"[Periapsis.Godot] screenshot failed ({error}): {path}");
+    }
+
+    private static Periapsis.Sim.Presentation.RenderBodySnapshot? FindBody(RenderFrameSnapshot frame, int id)
+    {
+        foreach (var body in frame.Bodies)
+        {
+            if (body.Id == id)
+                return body;
+        }
+        return null;
+    }
+
+    /// <summary>The value after <paramref name="name"/> on the user command line, or null.</summary>
+    private static string? ReadArg(string[] args, string name)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
+    }
+}

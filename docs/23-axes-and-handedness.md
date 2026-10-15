@@ -25,6 +25,14 @@
 | **Inertial / camera-local** | sim | Z-up | vessel attitude × body vectors; `SimPresentationAdapter.CameraLocal*` | `Vec3`, `Float3` |
 | **Unity display (world)** | **left-handed**, Y-up | — | `DisplayScale.SimDirToDisplay` = `(x, z, y)` after the surface co-rotation | `Vector3` |
 | **Vessel root local** | Unity | — | children of `Vessel_N` under `SimHost` | `Vector3` |
+| **Godot display (world)** | **right-handed**, Y-up | — | `GodotFrames.Position`/`Direction` = `(x, z, −y)`: a proper rotation (−90° about X), **not** a mirror (plan 258) | Godot `Vector3` (double) |
+| **Godot model import** | Godot | — | `.mu` data is Unity-authored, left-handed: one reflection (negate X, reverse triangle winding, flip tangent W) in `GodotFrames.MeshPosition`/`MeshTriangle` | Godot `Vector3` |
+
+**The Godot head has no X flip at the vessel root.** Its root basis is the conjugated sim attitude, and part
+nodes take the body-frame numbers through the same rotation, so a part on body +X stays on +X. The Unity root
+mirrors X relative to body (§1.2). Where the two heads disagree about which side a lateral part is on, check
+against an independent fact (a sim-computed direction such as the sun, or an asymmetric craft) before assuming
+either is right. The full Godot chain is in the header of `godot/Scripts/VesselNodes.cs`.
 
 The control frame is body for every rocket with an upright pod (`K` is identity) and a +90 degree turn about body X for an
 SPH cockpit, where the nose is body -Y and the roof body +Z. Pilot input, the control law, stability holds and the

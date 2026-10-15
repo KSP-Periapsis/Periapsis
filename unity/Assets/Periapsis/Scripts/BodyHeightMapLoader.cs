@@ -19,73 +19,31 @@ namespace Periapsis.UnityIntegration
     public static class BodyHeightMapLoader
     {
         private static readonly object _catalogGate = new object();
-        private static volatile IReadOnlyList<HeightBinding> _bindings;
-        private static IReadOnlyList<LaunchSiteDecalBinding> _decals;
+        private static volatile BodyElevationCatalog _catalog;
         private static readonly Dictionary<string, LoadedHeightMap> _cache = new();
-        private static BodyElevationSampler _elevationSampler;
-        private static BiomeCatalogue _biomes;
 
         /// <summary>
-        /// Initialise the binding list from a reference install root. Safe to call multiple times;
-        /// subsequent calls are no-ops once bindings are loaded.
+        /// Initialise the catalogue from a reference install root. Safe to call multiple times;
+        /// subsequent calls are no-ops once it is loaded. The parse itself is engine-free and lives in
+        /// <see cref="BodyElevationCatalog"/> (data/Scene); this wrapper caches it for the Unity callers.
         /// </summary>
         public static void EnsureCatalog(string installRoot, System.Action<string, BiomeMapData> onBiomeMapBound = null)
         {
-            if (_bindings != null) return;
+            if (_catalog != null) return;
             if (string.IsNullOrEmpty(installRoot)) return;
 
             // Plan 211: the loading scene runs this on a background thread while the flight scene's host may call it
-            // too, so one caller builds and the other waits, then finds the cache warm. No Unity API other than
-            // Debug.Log is used inside the lock. _bindings is published last (and is volatile), so a reader that
-            // sees it non-null sees the decals and biomes as well.
+            // too, so one caller builds and the other waits, then finds the cache warm. _catalog is published last
+            // (and is volatile), so a reader that sees it non-null sees the decals and biomes as well.
             lock (_catalogGate)
             {
-                if (_bindings != null) return;
-
-                var assetsPath = Path.Combine(installRoot, "KSP_x64_Data", "sharedassets9.assets");
-                if (!File.Exists(assetsPath))
-                {
-                    Debug.LogWarning($"[Periapsis] sharedassets9.assets not found at: {assetsPath}");
-                    return;
-                }
-
-                try
-                {
-                    var data = File.ReadAllBytes(assetsPath);
-                    var sf = SerializedFile.Parse(data);
-                    var bindings = BodyHeightMapCatalog.ReadAll(sf);
-                    _decals = LaunchSiteDecalCatalog.ReadAll(sf);
-
-                    // Plan 210: the per-body biome maps live in the same file, so they are built here, once, beside the
-                    // elevation bindings, from the already-parsed container. The catalogue keeps each map as the packed
-                    // RGB bytes read from the file (about 200 MB across 15 maps), never expanded per texel.
-                    try
-                    {
-                        var biomeClock = System.Diagnostics.Stopwatch.StartNew();
-                        var managedBefore = System.GC.GetTotalMemory(false);
-                        _biomes = BiomeCatalogue.Build(sf, onBiomeMapBound);
-                        biomeClock.Stop();
-                        Debug.Log($"[Periapsis] Biome maps: {_biomes.Bindings.Count} of 15 bound to bodies in {biomeClock.ElapsedMilliseconds} ms, " +
-                                  $"managed memory +{(System.GC.GetTotalMemory(false) - managedBefore) / (1024 * 1024)} MB");
-                    }
-                    catch (System.Exception ex)
-                    {
-                        Debug.LogWarning($"[Periapsis] Failed to build biome catalogue: {ex.Message}");
-                    }
-
-                    // docs/14 §7.14.5: 11 of 11 corpus instances should resolve. Report the count
-                    // against that denominator rather than assume it silently (CLAUDE.md working
-                    // agreements — numbers need a denominator).
-                    Debug.Log($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
-                    Debug.Log($"[Periapsis] Launch-site decal bindings: {_decals.Count} resolved");
-                    _bindings = bindings;
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogWarning($"[Periapsis] Failed to build elevation map catalog: {ex.Message}");
-                }
+                if (_catalog != null) return;
+                _catalog = BodyElevationCatalog.Load(installRoot, Debug.Log, Debug.LogWarning, onBiomeMapBound);
             }
         }
+
+        /// <summary>The loaded catalogue, or null until <see cref="EnsureCatalog"/> has succeeded.</summary>
+        public static BodyElevationCatalog Catalog => _catalog;
 
         /// <summary>
         /// Try to load an elevation map by its inner map name (docs/14 §7.13.2's `Name` column —
@@ -95,14 +53,15 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public static LoadedHeightMap TryLoad(string mapName)
         {
-            if (_bindings == null || string.IsNullOrEmpty(mapName))
+            var catalog = _catalog;
+            if (catalog == null || string.IsNullOrEmpty(mapName))
                 return null;
 
             if (_cache.TryGetValue(mapName, out var cached))
                 return cached;
 
             HeightBinding match = null;
-            foreach (var binding in _bindings)
+            foreach (var binding in catalog.Bindings)
             {
                 if (binding.Map.Name == mapName)
                 {
@@ -143,29 +102,13 @@ namespace Periapsis.UnityIntegration
         /// null-on-no-catalogue contract, so callers must have a no-elevation fallback rather than
         /// assume this is non-null.
         /// </summary>
-        public static BodyElevationSampler GetElevationSampler()
-        {
-            if (_elevationSampler == null && _bindings != null)
-            {
-                _elevationSampler = BodyElevationSampler.BuildFromBindings(_bindings, _decals);
-                // Plan 059 interim: put the home body's sea level on its painted coastline
-                // (measured; see BodyElevationSampler.SetSeaLevelCorrection). Set here, once, before
-                // any caller samples, so the sampler stays read-only for the terrain workers.
-                foreach (var binding in _bindings)
-                {
-                    if (binding.Map.Name == "kerbin_height_new")
-                        _elevationSampler.SetSeaLevelCorrection(binding.Map.Name,
-                            BodyElevationSampler.HomeSeaLevelByteShift / 255.0 * binding.A);
-                }
-            }
-            return _elevationSampler;
-        }
+        public static BodyElevationSampler GetElevationSampler() => _catalog?.Sampler;
 
         /// <summary>
         /// The per-body biome maps (plan 210), built by <see cref="EnsureCatalog"/> from the same file as the
         /// bindings. Null until that has succeeded.
         /// </summary>
-        public static BiomeCatalogue GetBiomeCatalogue() => _biomes;
+        public static BiomeCatalogue GetBiomeCatalogue() => _catalog?.Biomes;
 
         /// <summary>Clear the catalogue and texture cache (e.g. when install path changes).</summary>
         public static void Reset()
@@ -178,10 +121,7 @@ namespace Periapsis.UnityIntegration
             _cache.Clear();
             lock (_catalogGate)
             {
-                _bindings = null;
-                _decals = null;
-                _elevationSampler = null;
-                _biomes = null;
+                _catalog = null;
             }
         }
 

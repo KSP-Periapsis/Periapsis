@@ -17,6 +17,31 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Resume from a pad quicksave drops the craft 0.46 m and loses the pad latch — [measured 2026-10-15, on main and plan 258]
+
+`Kerbal X` launched to the pad, quicksaved idle, quickloaded (`PeriapsisHarness.Quicksave`/`Quickload`), then
+`Describe()` ~15 s later. Before the save: `restingOnPad True`, `aftClearance 7.850 m`, contact radius 600077.493 m,
+lowest geometry −10.341 m. After the load: `restingOnPad False`, `aftClearance 0.000 m`, contact radius 600077.033 m
+(0.46 m lower), lowest geometry −9.881 m; still landed, not crashed, crew and all 73 parts present. Main's Unity code
+(plan 258's three Unity edits stashed) gives the same after-load numbers within 2 mm, so this predates 258. Suspect:
+the resume path does not restore the pad-deck latch (`ClearPadDeckLatch`/`IsOnPadDeck`), so the craft settles on the
+terrain contact under the pad instead of the deck.
+
+### World clock stands still while the only vessel is in physics — [measured 2026-10-15, plan 258]
+
+A pad launch built with `FlightSessionBootstrap` (`SpawnOnPad`, one vessel, stock install) stepped at 1/60 s:
+the primary's physics UT advanced 1/60 s per step (11700.7198 → .7365 → .7531 → .7698), while
+`World.UniversalTime` (and so `DemoFreePlaySession.UniversalTime`) stayed at 11700.7031 for 120 steps. The
+same holds with `StartUniversalTimeOverride = 0` and `-site runway`; an orbital spawn advances normally.
+**Narrowed the same day:** that run had no craft path, so it was the probe fallback. With the stock `Kerbal X`
+on the pad the world clock advances normally (11700.7 → 11710.7 over 10 s in the Godot head). So the stall is
+specific to the probe-fallback vessel, which has no `ResourceInventory` and takes the early branch of
+`StepPowered`. Low gameplay impact (the fallback only appears with no craft); body rotation and sun freeze for it.
+Found because the Godot head printed UT; Unity shows no ticking UT, so nobody saw it. Suspect: the `StepPowered`
+branch with `ActivePhysics` set never calls the rails advance (`AdvanceRailsWithGround` / `World.AdvanceRails*`),
+the only writer of `World.UniversalTime`. Not yet confirmed which commit introduced it; needs a test asserting
+world UT == primary physics UT after N landed and N flying steps.
+
 ### Body lift per shape: refit in plan 239, Aeris recheck pending
 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the

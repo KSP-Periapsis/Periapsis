@@ -14,3 +14,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
 | [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |
 | [`animated-crew`](animated-crew.md) | Crew figures move |
+| [`godot-moddability-spike`](godot-moddability-spike.md) | Plugins load/unload and runtime mod assets on the Godot head (ADR-011 evidence) |
+| [`godot-double-positions`](godot-double-positions.md) | 64-bit positions end to end on the double-precision Godot build |
+| [`godot-head-parity`](godot-head-parity.md) | Godot head: seam-audit moves, terrain, menus, plumes, animations |

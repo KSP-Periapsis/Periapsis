@@ -168,33 +168,6 @@ namespace Periapsis.UnityIntegration
 
         public DemoFreePlaySession Session { get; private set; }
 
-        private static Periapsis.Data.Localization.LocalizationDictionary _partLocalization;
-        private static string _partLocalizationRoot;
-
-        /// <summary>
-        /// The install's stock dictionary (GameData/Squad/Localization/dictionary.cfg), loaded once per
-        /// install root. Null when missing or unreadable; titles then fall back to the part name.
-        /// </summary>
-        private static Periapsis.Data.Localization.LocalizationDictionary LoadPartLocalization(string installRoot)
-        {
-            if (string.IsNullOrEmpty(installRoot))
-                return null;
-            if (_partLocalizationRoot == installRoot)
-                return _partLocalization;
-            _partLocalizationRoot = installRoot;
-            _partLocalization = null;
-            var path = System.IO.Path.Combine(installRoot, "GameData", "Squad", "Localization", "dictionary.cfg");
-            try
-            {
-                if (System.IO.File.Exists(path))
-                    _partLocalization = Periapsis.Data.Localization.LocalizationDictionary.Load(System.IO.File.ReadAllText(path));
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogWarning($"[Periapsis] Part localization not loaded from {path}: {ex.Message}");
-            }
-            return _partLocalization;
-        }
         public RenderFrameSnapshot LastFrame { get; private set; }
 
         /// <summary>Stock body catalogue, built from install when available.</summary>
@@ -205,26 +178,6 @@ namespace Periapsis.UnityIntegration
         /// a later time. Null in normal play.
         /// </summary>
         public static double? LaunchStartUtOverride;
-
-        /// <summary>
-        /// Plan 219: the UT a fresh world starts at, with the sun <see cref="DemoFreePlaySession.NewGameSunElevationDegrees"/>
-        /// above the pad's horizon in the morning. Falls back to 0 (and logs) when it cannot be computed.
-        /// </summary>
-        private static double NewGameStartUniversalTime(string bodiesConfigText, int bodyId)
-        {
-            try
-            {
-                var bodies = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(bodiesConfigText).ToList();
-                var ut = DemoFreePlaySession.ComputeNewGameUniversalTime(bodies, bodyId);
-                Debug.Log($"[Periapsis] Fresh world starts at UT={ut:F0} (sun {DemoFreePlaySession.NewGameSunElevationDegrees:F0} deg above the pad horizon)");
-                return ut;
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning("[Periapsis] Daylight start time not computed (" + e.Message + "); starting at UT 0.");
-                return 0;
-            }
-        }
 
         void Start()
         {
@@ -239,273 +192,54 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            // Make install root visible to DemoFreePlaySession physics config loader.
-            System.Environment.SetEnvironmentVariable("PERIAPSIS_KSP_INSTALL", contentService.Roots.InstallRoot);
-
             // #region 022a Consume world-entry intent
             _entryIntent = EditorLaunchHandoff.ConsumePendingRequest();
             var isSpaceCenter = _entryIntent.Mode == WorldMode.SpaceCenter;
             var isResume = _entryIntent.IsResume;
             // #endregion
 
-            // Build stock body catalogue from install (required)
-            string stockConfigText;
+            // Build stock body catalogue, elevation sampler, part/resource/physics/drag data, localization, runway
+            // resolution and the session itself. Engine-free; see FlightSessionBootstrap. Logging stays in the Unity console.
+            var installRoot = contentService.Roots.InstallRoot;
+            BodyHeightMapLoader.EnsureCatalog(installRoot);
+            FlightSessionBootstrapResult boot;
             try
             {
-                var kspDataDir = System.IO.Path.Combine(contentService.Roots.InstallRoot, "KSP_x64_Data");
-                StockBodies = BodyCatalogue.BuildFromInstall(kspDataDir);
-                // Pass kspDataDir: without it Generate emits only atmTop (the space/camera line)
-                // and no pressure/molar-mass/temperature keys, so BodyCatalogueConfig builds ZERO
-                // AtmosphereSources and every physics step runs with atmosphere: null — no drag,
-                // no lift, no aerodynamic torque anywhere in the game.
-                stockConfigText = StockBodyConfigGenerator.Generate(StockBodies, kspDataDir);
-                Debug.Log($"[Periapsis] Stock body catalogue: {StockBodies.Count} bodies loaded from install");
-
-                int bodiesWithOrbits = 0;
-                foreach (var body in StockBodies.AllBodies)
+                boot = FlightSessionBootstrap.Create(new FlightSessionRequest
                 {
-                    if (body.Orbit != null)
-                    {
-                        bodiesWithOrbits++;
-                        Debug.Log($"[Periapsis] {body.Name}: sma={body.Orbit.SemiMajorAxisMetres:E4}m");
-                    }
-                    else
-                    {
-                        Debug.Log($"[Periapsis] {body.Name}: NO ORBIT DATA");
-                    }
-                }
-                Debug.Log($"[Periapsis] Bodies with orbital data: {bodiesWithOrbits}/{StockBodies.Count}");
-
-                if (bodyId == 2)
-                    bodyId = DefaultBodyId;
+                    InstallRoot = installRoot,
+                    // Absolute paths (launch.craft in persistentDataPath) must not be prefixed with the install root.
+                    // ConsumePendingRequest already ate the handoff; do not call ConsumePendingCraftPath() again.
+                    CraftPath = _entryIntent.HasCraft ? _entryIntent.CraftPath : craftPath,
+                    SpaceCentre = isSpaceCenter,
+                    Resume = isResume,
+                    RequestRunway = !isSpaceCenter && !isResume && _entryIntent.Site == LaunchSite.Runway,
+                    BodyId = bodyId,
+                    AltitudeMetres = altitudeMetres,
+                    SpawnOnPad = spawnOnPad,
+                    StartUniversalTimeOverride = LaunchStartUtOverride,
+                    ElevationCatalog = BodyHeightMapLoader.Catalog,
+                    Log = msg => Debug.Log(msg),
+                    Warn = msg => Debug.LogWarning(msg),
+                });
             }
-            catch (System.Exception ex)
+            catch (StockBodiesLoadException ex)
             {
                 Debug.LogError($"[Periapsis] Failed to load stock bodies: {ex.Message}");
                 return;
             }
 
-            BodyHeightMapLoader.EnsureCatalog(contentService.Roots.InstallRoot);
-
-            // Level the ground under the space centre. Its geometry is one rigid flat slab
-            // (docs/17 SS5.3: every facility node sits at the same site-frame y), so terrain that
-            // is not equally flat pokes through the buildings near the pad and drops away beneath
-            // them further out - measured at 6 m under the runway, which pulled a craft spawned
-            // there down off the strip. Registered on the sampler so the surface query, the
-            // rendered terrain and the 039d wheel collider all read the same ground.
-            //
-            // Done here rather than inside BodyHeightMapLoader because only this scope knows which
-            // body the space centre is on and how big it is; an earlier cut guessed the id and got
-            // it wrong (the home body is 5, not 1).
-            {
-                var sampler = BodyHeightMapLoader.GetElevationSampler();
-                if (sampler == null)
-                {
-                    // Warned, not silent: a missing flatten does not fail loudly on its own, it
-                    // just leaves every building standing over a hole, which is expensive to
-                    // diagnose from the symptom alone.
-                    Debug.LogWarning("[Periapsis] KSC site flatten NOT registered: no elevation "
-                                     + "sampler yet (height-map catalogue did not load).");
-                }
-                else if (sampler.SiteFlattens.Count > 0)
-                {
-                    Debug.LogWarning("[Periapsis] KSC site flatten already present ("
-                                     + sampler.SiteFlattens.Count + ") - not re-registering.");
-                }
-                else
-                {
-                    var kscBody = System.Linq.Enumerable.FirstOrDefault(
-                        Periapsis.Sim.Config.BodyCatalogueConfig.Parse(stockConfigText).ToList(),
-                        b => b.Id == bodyId);
-                    if (kscBody.EquatorialRadius is not double kscRadiusCheck || kscRadiusCheck <= 0)
-                    {
-                        Debug.LogWarning("[Periapsis] KSC site flatten NOT registered: body "
-                                         + bodyId + " has no equatorial radius in the catalogue.");
-                    }
-                    if (kscBody.EquatorialRadius is double kscRadius and > 0)
-                    {
-                        // The convention conversion this needs is subtle enough that it lives in
-                        // tested sim code, not here - see CreateSpaceCentreSiteFlatten for the
-                        // geodetic-vs-elevation-map longitude trap it exists to avoid.
-                        var flatten = DemoFreePlaySession.CreateSpaceCentreSiteFlatten(
-                            bodyId, kscRadius);
-                        sampler.AddSiteFlatten(flatten);
-                        // Plan 256: procedural relief on top of the elevation map. Registered with the
-                        // flatten so it never exists without the site that keeps it off the pad.
-                        sampler.SetTerrainDetail(bodyId, new Periapsis.Data.Scene.TerrainDetail(seed: 256));
-                        Debug.LogWarning($"[Periapsis] KSC site flatten registered on body {bodyId} "
-                                         + $"radius={kscRadius:F0} "
-                                         + $"inner={flatten.InnerRadiusMetres:F0} "
-                                         + $"outer={flatten.OuterRadiusMetres:F0} "
-                                         + $"drop={flatten.RenderDropMetres:F2} "
-                                         + $"elevLat={flatten.LatitudeRadians * 180.0 / System.Math.PI:F6} "
-                                         + $"elevLon={flatten.LongitudeRadians * 180.0 / System.Math.PI:F6} "
-                                         + $"(geodetic {DemoFreePlaySession.StockPadLatitudeDegrees:F6}, "
-                                         + $"{DemoFreePlaySession.StockPadLongitudeDegrees:F6})");
-                    }
-                }
-            }
-
-            // Resolve craft path. ConsumePendingRequest already ate the handoff — do not
-            // call ConsumePendingCraftPath() again (that was dropping editor Launch onto
-            // the inspector demo.craft / probe). Absolute paths (launch.craft in
-            // persistentDataPath) must not be prefixed with the install root.
-            string resolvedCraftPath = null;
-            if (!isSpaceCenter)
-            {
-                var pending = _entryIntent.HasCraft ? _entryIntent.CraftPath : craftPath;
-                resolvedCraftPath = ResolveExistingCraftPath(pending, contentService.Roots.InstallRoot);
-            }
-
-            Periapsis.Data.Parts.PartCatalogue partCatalogue = null;
-            var gameDataForParts = System.IO.Path.Combine(contentService.Roots.InstallRoot, "GameData");
-            if (System.IO.Directory.Exists(gameDataForParts))
-            {
-                var (catalogue, errors) = Periapsis.Data.Parts.PartCatalogue.FromDirectory(gameDataForParts);
-                partCatalogue = catalogue;
-                _partCatalogue = catalogue;
-                Debug.Log($"[Periapsis] Part catalogue: {catalogue.Parts.Count} parts from GameData");
-                if (errors.Count > 0)
-                    Debug.LogWarning($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
-            }
-            else
-            {
-                Debug.LogWarning($"[Periapsis] GameData not found at {gameDataForParts}");
-            }
-
-            // Scan GameData for RESOURCE_DEFINITION nodes (stock densities in tonnes/unit,
-            // ×1000 → kg/unit for the sim).
-            IReadOnlyDictionary<string, double>? stockResourceDensities = null;
-            {
-                var gameDataPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, "GameData");
-                if (System.IO.Directory.Exists(gameDataPath))
-                {
-                    stockResourceDensities = Periapsis.Sim.Config.ResourceDefinitionConfig
-                        .DensitiesKgPerUnitFromDirectory(gameDataPath);
-                    _resourceDensities = stockResourceDensities;
-                    Debug.Log($"[Periapsis] Resource densities: {stockResourceDensities.Count} resources from GameData");
-                }
-            }
-
-            // Physics.cfg lives in the install root (not GameData). Attitude dynamics needs it, so
-            // load it here and hand it to the session explicitly rather than relying on the
-            // environment variable — a failure to find it is worth a warning, not silence.
-            Periapsis.Data.Physics.PhysicsConfig physicsConfig = null;
-            var physicsCfgPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, "Physics.cfg");
-            try
-            {
-                physicsConfig = Periapsis.Data.Physics.PhysicsConfig.ParseFile(physicsCfgPath);
-                Debug.Log($"[Periapsis] Physics.cfg loaded from {physicsCfgPath}");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogWarning($"[Periapsis] Physics.cfg not loaded from {physicsCfgPath} " +
-                                 $"({ex.GetType().Name}: {ex.Message}) — attitude dynamics will be " +
-                                 "disabled and rotation falls back to the kinematic path.");
-            }
-
-            // Drag cubes live in PartDatabase.cfg in the install root, not in the part .cfg files
-            // (only 33 of 358 stock parts carry an inline DRAG_CUBE node).
-            Periapsis.Data.Parts.DragCubeSet dragCubes = null;
-            var partDbPath = System.IO.Path.Combine(contentService.Roots.InstallRoot, "PartDatabase.cfg");
-            try
-            {
-                dragCubes = Periapsis.Data.Parts.DragCubeSet.ParseFile(partDbPath);
-                Debug.Log($"[Periapsis] Drag cubes: {dragCubes.Parts.Count} parts from {partDbPath}");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogWarning($"[Periapsis] PartDatabase.cfg not loaded from {partDbPath} " +
-                                 $"({ex.GetType().Name}: {ex.Message}) — most parts will have no drag data.");
-            }
-
-            // A spaceplane-hangar launch starts on the runway lying level, not stood on the pad.
-            // Resolved here (not inside Create) so the pad stays the session's PadBodyFixedPosition
-            // — the deck footprint test then correctly reports "not on the deck" out on the strip,
-            // and the craft is held by terrain contact, which is also what wheels need.
-            Periapsis.Sim.Math.Vec3? runwaySpawn = null;
-            Periapsis.Sim.Math.Vec3? runwayNose = null;
-            if (!isSpaceCenter && !isResume
-                && _entryIntent.Site == LaunchSite.Runway)
-            {
-                var bodyForRunway = System.Linq.Enumerable.FirstOrDefault(
-                    Periapsis.Sim.Config.BodyCatalogueConfig.Parse(stockConfigText).ToList(),
-                    b => b.Id == bodyId);
-                if (bodyForRunway.EquatorialRadius is > 0)
-                {
-                    // Position and height are measured constants keyed to the pad (see
-                    // DemoFreePlaySession.StockRunwayLatitudeDegrees) rather than anything derived
-                    // here: the space centre is anchored to the pad, and the site is a flat plane
-                    // laid tangent at it, so neither sampled terrain nor the raw marker heights
-                    // give the right answer on their own.
-                    runwaySpawn = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(
-                        bodyForRunway, BodyHeightMapLoader.GetElevationSampler());
-                    runwayNose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(runwaySpawn.Value);
-                    Debug.Log($"[Periapsis] Runway launch: spawning at {runwaySpawn.Value}");
-                }
-                else
-                {
-                    Debug.LogWarning("[Periapsis] Runway launch requested but body " + bodyId +
-                                     " has no equatorial radius — falling back to the pad.");
-                }
-            }
-
-            Session = DemoFreePlaySession.Create(
-                bodyId: bodyId,
-                altitudeAboveSurface: altitudeMetres,
-                bodiesConfigText: stockConfigText,
-                // When resuming a saved game the resume block below loads vessels from the save
-                // directly — spawning a default pad vessel first would leave stale presentation
-                // state (SpawnedOnPad, PrimaryInventory) pointing at a vessel the world no longer
-                // contains, which is what made the craft appear sitting on the pad after load.
-                // A runway launch is a surface spawn too — it must not fall through to the orbital
-                // branch just because the scene's inspector default says otherwise.
-                spawnOnPad: isResume ? false : (spawnOnPad || runwaySpawn is not null),
-                elevationSampler: BodyHeightMapLoader.GetElevationSampler(),
-                externalCraftPath: isSpaceCenter ? null : resolvedCraftPath,
-                externalPartCatalogue: partCatalogue,
-                externalResourceDensities: stockResourceDensities,
-                physicsConfig: physicsConfig,
-                dragCubes: dragCubes,
-                suppressProbeFallback: isSpaceCenter,
-                surfaceSpawnBodyFixed: runwaySpawn,
-                surfaceSpawnNoseBodyFixed: runwayNose,
-                // Plan 062 and 097: part titles and the craft's vessel name are localization keys in stock
-                // content; the dictionary must be there for the first spawn, so it goes in here.
-                localization: LoadPartLocalization(contentService.Roots.InstallRoot),
-                // Plan 219/221: nothing carries the clock between scene loads, so every fresh (non-resume) world, hub or
-                // launch, starts at the daylight UT rather than the UT 0 night. Launches could not until plan 221 fixed
-                // the spawn velocity at a later UT. The harness override wins for launches; a resume sets its own clock.
-                startUniversalTime: isResume
-                    ? 0
-                    : (!isSpaceCenter && LaunchStartUtOverride is double launchUt
-                        ? launchUt
-                        : NewGameStartUniversalTime(stockConfigText, bodyId)));
+            StockBodies = boot.StockBodies;
+            bodyId = boot.BodyId;
+            _partCatalogue = boot.PartCatalogue;
+            _resourceDensities = boot.ResourceDensities;
+            Session = boot.Session;
+            var resolvedCraftPath = boot.ResolvedCraftPath;
 
             // Carry the cheat flag onto the session. Set here rather than passed to Create so the
             // F8 toggle and this field write the same one property, and so a session rebuilt by the
             // hub round-trip picks the field up again.
             Session.UnlimitedPropellant = unlimitedPropellant;
-
-            // Plan 210: which biome a point is in, over the maps built at load beside the elevation sampler.
-            var biomeCatalogue = BodyHeightMapLoader.GetBiomeCatalogue();
-            if (biomeCatalogue != null)
-                Session.Biomes = new Periapsis.Sim.Bodies.BiomeLookup(
-                    biomeCatalogue, LoadPartLocalization(contentService.Roots.InstallRoot));
-
-            // Plan 208: where ore is found, read from the install's resource configs (what a drill digs out of the ground).
-            if (System.IO.Directory.Exists(gameDataForParts))
-                Session.ResourceAbundance = Periapsis.Data.Parts.ResourceAbundanceTable.FromDirectory(gameDataForParts);
-
-            // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
-            var dragCubeLabelReport = Session.DragCubeLabelReport;
-            if (dragCubeLabelReport != null)
-                Debug.Log("[Periapsis] " + dragCubeLabelReport);
-
-            // 051: RCS direction resolution failure, reported once instead of per-part console spam.
-            var rcsResolutionFailure = Session.RcsResolutionFailure;
-            if (rcsResolutionFailure != null)
-                Debug.LogWarning("[Periapsis] " + rcsResolutionFailure);
 
             // Remember which building this flight launched from, so Revert-to-launch-site
             // (RevertToPad) can put the craft back on the SAME surface instead of always the pad —
@@ -513,7 +247,7 @@ namespace Periapsis.UnityIntegration
             // resume (the save itself is the source of truth for where the craft is).
             if (!isSpaceCenter && !isResume)
             {
-                WorldState.LastLaunchSite = runwaySpawn is not null
+                WorldState.LastLaunchSite = boot.LaunchedFromRunway
                     ? LaunchSite.Runway
                     : LaunchSite.Pad;
                 Session.PrimaryLaunchSite = WorldState.LastLaunchSite.ToString();
@@ -539,7 +273,7 @@ namespace Periapsis.UnityIntegration
                 if (siteController != null)
                 {
                     siteController.RequestPrioritySurface(
-                        runwaySpawn is not null ? "Runway" : "LaunchPad");
+                        boot.LaunchedFromRunway ? "Runway" : "LaunchPad");
                 }
 
                 var revealRenderer = GetComponent<PartVesselRenderer>();

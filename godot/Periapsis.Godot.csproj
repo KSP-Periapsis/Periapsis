@@ -1,0 +1,21 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Periapsis.Godot</AssemblyName>
+    <RootNamespace>Periapsis.GodotHead</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <!-- Engine-free sim and data layers, consumed directly (no plugin copy step). -->
+  <ItemGroup>
+    <ProjectReference Include="..\sim\Periapsis.Sim.csproj" />
+    <ProjectReference Include="..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

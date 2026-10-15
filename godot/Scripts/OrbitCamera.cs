@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using Godot;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// Orbits the vessel root. Left-drag rotates, the wheel zooms. "Up" is the local radial direction at the pad (the ground
+/// normal), so the view stays upright over the planet's surface, not along the Godot world Y axis, which is the sim pole.
+/// </summary>
+public partial class OrbitCamera : Camera3D
+{
+    private const double MinDistance = 3.0;
+    private const double MaxDistance = 2000.0;
+    private const double RadiansPerPixel = 0.005;
+
+    private double _yaw = 0.7;
+    private double _pitch = 0.25;
+    private double _distance = 30.0;
+    private Vector3 _up = Vector3.Up;
+    private bool _dragging;
+    private Vector3? _fixedHorizontal;
+
+    /// <summary>
+    /// Pins the camera to a compass heading at the pad, for screenshots from a known direction (<c>-cam-heading</c>).
+    /// 0 deg = camera north of the vessel looking south; 90 deg = camera east looking west; 180 deg = south; 270 deg = west.
+    /// The drag still changes the pitch; the heading stays until <see cref="ClearFixedHeading"/>.
+    /// </summary>
+    /// <param name="degrees">Heading in degrees, measured clockwise from north when seen from above.</param>
+    /// <param name="north">Surface north at the pad, Godot world, unit length.</param>
+    /// <param name="east">Surface east at the pad, Godot world, unit length (north × up).</param>
+    public void SetFixedHeading(double degrees, Vector3 north, Vector3 east)
+    {
+        var r = degrees * Math.PI / 180.0;
+        _fixedHorizontal = (Math.Cos(r) * north + Math.Sin(r) * east).Normalized();
+    }
+
+    /// <summary>Returns to the orbit around the local up direction.</summary>
+    public void ClearFixedHeading() => _fixedHorizontal = null;
+
+    public override void _Ready()
+    {
+        Near = 0.05f;
+        Far = 1.0e9f;
+        Fov = 60.0f;
+        Current = true;
+    }
+
+    /// <summary>Sets the local up direction (the pad's ground normal in Godot world space).</summary>
+    public void SetUp(Vector3 up)
+    {
+        if (up.LengthSquared() > 1e-12)
+            _up = up.Normalized();
+    }
+
+    /// <summary>Positions the camera around the vessel. Call once per frame after the vessel and ground are posed.</summary>
+    public void UpdateOrbit(Vector3 target)
+    {
+        if (_fixedHorizontal is { } horizontal)
+        {
+            var fixedOffset = (horizontal * Math.Cos(_pitch) + _up * Math.Sin(_pitch)) * _distance;
+            GlobalPosition = target + fixedOffset;
+            LookAt(target, _up);
+            return;
+        }
+        var frame = new Basis(new Quaternion(Vector3.Up, _up));
+        var local = new Vector3(
+            Math.Cos(_pitch) * Math.Sin(_yaw),
+            Math.Sin(_pitch),
+            Math.Cos(_pitch) * Math.Cos(_yaw));
+        var offset = frame * local * _distance;
+        GlobalPosition = target + offset;
+        LookAt(target, _up);
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseButton button when button.ButtonIndex == MouseButton.Left:
+                _dragging = button.Pressed;
+                break;
+            case InputEventMouseButton wheel when wheel.Pressed && wheel.ButtonIndex == MouseButton.WheelUp:
+                _distance = Math.Max(MinDistance, _distance * 0.9);
+                break;
+            case InputEventMouseButton wheel when wheel.Pressed && wheel.ButtonIndex == MouseButton.WheelDown:
+                _distance = Math.Min(MaxDistance, _distance * 1.1);
+                break;
+            case InputEventMouseMotion motion when _dragging:
+                _yaw -= motion.Relative.X * RadiansPerPixel;
+                _pitch = Math.Clamp(_pitch + motion.Relative.Y * RadiansPerPixel, -1.5, 1.5);
+                break;
+        }
+    }
+}

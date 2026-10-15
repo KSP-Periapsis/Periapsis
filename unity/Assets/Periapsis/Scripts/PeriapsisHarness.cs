@@ -715,6 +715,56 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Plan 258: the Godot head's <c>launch</c> harness scenario, run on this session synchronously so the two
+        /// heads can be compared step for step. Fixed 1/60 s steps at warp 1, full throttle from the first step, one
+        /// stage request on the first step at or after t = 1 s, for <paramref name="seconds"/>. Call right after
+        /// <see cref="Launch"/> once <see cref="IsFlightReady"/>. Returns the same fields as
+        /// <c>godot/Scripts/Harness.cs</c> writes.
+        /// </summary>
+        public static string Plan258LaunchParity(double seconds = 30.0, bool idle = false)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            const double dt = 1.0 / 60.0;
+            var utStart = session.UniversalTime;
+            var physStart = session.PrimaryPhysics is Sim.Physics.PhysicsState ps ? ps.UniversalTime : double.NaN;
+            var altStart = session.TryGetPrimaryAltitudes(out var radar0, out _) ? radar0 : double.NaN;
+            var stageStart = session.CurrentStage;
+            var partsStart = PrimaryPartCount(session);
+            var steps = (int)System.Math.Round(seconds / dt);
+            var staged = false;
+            for (var i = 0; i < steps; i++)
+            {
+                if (!idle)
+                {
+                    var stage = !staged && i * dt >= 1.0 - 1e-9;
+                    if (stage) staged = true;
+                    var previous = session.CurrentControls;
+                    session.SetControls(new Sim.Physics.FlightControls(1.0, previous.Attitude, StageRequested: stage));
+                }
+                session.Step(dt, 1.0);
+            }
+            var altEnd = session.TryGetPrimaryAltitudes(out var radar1, out _) ? radar1 : double.NaN;
+            var vSpeed = double.NaN;
+            var physEnd = double.NaN;
+            if (session.PrimaryPhysics is Sim.Physics.PhysicsState pe)
+            {
+                physEnd = pe.UniversalTime;
+                var r = pe.Position.Magnitude;
+                if (r > 0)
+                    vSpeed = Sim.Math.Vec3.Dot(pe.Position, pe.Velocity) / r;
+            }
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Format(ic,
+                "scenario {0} steps {1} utWorld {2:F4}->{3:F4} utPhysics {4:F4}->{5:F4} altitude {6:F4}->{7:F4} " +
+                "verticalSpeed {8:F4} stage {9}->{10} parts {11}->{12}",
+                idle ? "pad-idle" : "launch", steps, utStart, session.UniversalTime, physStart, physEnd, altStart, altEnd,
+                vSpeed, stageStart, session.CurrentStage, partsStart, PrimaryPartCount(session));
+        }
+
         /// <summary>Plan 062: the F5 quicksave path, into the active game.</summary>
         public static bool Quicksave()
         {

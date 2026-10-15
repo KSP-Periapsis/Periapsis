@@ -1,0 +1,17 @@
+; SPDX-License-Identifier: Apache-2.0
+; Copyright 2026 Onack and the Periapsis contributors
+; Engine: Godot 4.7.2-stable, double precision, .NET (see godot/README.md).
+; Upgrades are deliberate (ADR-003 rule, applied to the second head).
+
+config_version=5
+
+[application]
+
+config/name="Periapsis"
+config/description="Periapsis presentation head (Godot). Experimental second head; Unity is primary."
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+
+[dotnet]
+
+project/assembly_name="Periapsis.Godot"

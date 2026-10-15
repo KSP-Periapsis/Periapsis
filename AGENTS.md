@@ -118,6 +118,23 @@ powershell -File unity/sync-plugins.ps1
 
 Full command list in `README.md`. Always run `dotnet test` after touching `sim/`/`data/` before
 declaring anything done.
+
+### Second head: Godot (`godot/`, ADR-016)
+
+- `godot/` is an experimental second presentation head next to `unity/`. Unity stays primary. Setup,
+  run arguments and the harness are in `godot/README.md`.
+- It references `sim/` and `data/` as project references (`net8.0`), so there is **no sync step**, and
+  modern C# is allowed there. The Unity C# 9 rule does not apply under `godot/`, and vice versa.
+- It needs the **double-precision** Godot build from `godot/build-engine.ps1`/`.sh`, whose packages land in
+  `godot/.nuget-local/`. Never let it restore Godot packages from nuget.org: those are single-precision
+  builds under the same version number. `godot/nuget.config` enforces this; do not loosen it.
+- Axes differ from Unity: sim → Godot is a rotation, not a mirror, and `.mu` meshes need one reflection on
+  import. Read `docs/23` §1 before touching `godot/Scripts/GodotFrames.cs` or `VesselNodes.cs`.
+- A change to the `sim/Presentation` contract (snapshots, `FlightSessionBootstrap`) now has two consumers:
+  build `godot/` too (`dotnet build godot/Periapsis.Godot.csproj`).
+- Session assembly lives in `sim/Presentation/FlightSessionBootstrap.cs`. Do not add new session-setup logic
+  to `DemoFreePlayHost` or to the Godot `Boot.cs`; put it in the bootstrap so both heads get it.
+- There is no MCP bridge for Godot. Verify with the harness: `-harness <scenario>` writes JSON and a PNG.
 **`dotnet test Periapsis.sln` must print two `Passed!` lines (Data and Sim).** A test project that fails to compile
 prints no result line at all, and the other line then reads as "all green". Plan 193 nearly merged a Data test file
 that did not compile; the delegate reported "no failures" from the Sim line alone. Count the lines. For manual testing in the Unity Editor (MCP probes, the flight harness,
