@@ -65,8 +65,12 @@ public static class GodotFrames
     /// <summary>Unity-authored tangent (xyz + bitangent sign w) → sim numbers. Negates X and flips w.</summary>
     public static Vector4 MeshTangent(Vector4 t) => new(-t.X, t.Y, t.Z, -t.W);
 
-    /// <summary>Triangle indices after the reflection. Reversing the order keeps the front faces outside.</summary>
-    public static (int A, int B, int C) MeshTriangle(int a, int b, int c) => (a, c, b);
+    /// <summary>
+    /// Triangle indices after the reflection: unchanged. Unity and Godot both treat clockwise triangles (seen from the front)
+    /// as front faces, and the reflection is exactly the left-handed to right-handed change, so it keeps the visual winding.
+    /// Plan 271: plan 258 reversed the order here, which made every imported mesh inside-out (parts looked see-through).
+    /// </summary>
+    public static (int A, int B, int C) MeshTriangle(int a, int b, int c) => (a, b, c);
 
     /// <summary>
     /// A <c>.mu</c> vertex or position in Godot local model space: F·p = M(S·p). Use for every vertex of a model.
@@ -235,18 +239,21 @@ public static class GodotFrames
         Require((composed - product).Length() < 1e-9, "quaternion composition not preserved");
         passed++;
 
-        // 6. Mesh winding: the converted geometric normal equals the reflected normal; unreversed winding is the negative control.
+        // 6. Mesh winding (plan 271). Both engines cull clockwise-front, and in both the right-handed cross (b - a) x (c - a)
+        // of a front face points into the surface. The reflection negates a cross product (cross(Ra, Rb) = -R cross(a, b) for
+        // a mirror R), so keeping the triangle order yields minus the reflected source cross: still the inward side. The
+        // reversed order (plan 258's rule) yields plus the reflected source cross, which is the outward side: inside-out.
         var a = new Vector3(0.2, 0.1, 0.0);
         var b = new Vector3(1.0, 0.3, 0.1);
         var c = new Vector3(0.4, 1.2, -0.2);
-        var sourceNormal = (b - a).Cross(c - a);
-        var expectedNormal = MeshNormal(sourceNormal);
+        var sourceInward = (b - a).Cross(c - a);
+        var reflectedInward = -MeshNormal(sourceInward);
         var (ia, ib, ic) = MeshTriangle(0, 1, 2);
         var tri = new[] { MeshPosition(a), MeshPosition(b), MeshPosition(c) };
-        var convertedNormal = (tri[ib] - tri[ia]).Cross(tri[ic] - tri[ia]);
-        Require((convertedNormal - expectedNormal).Length() < 1e-9, "converted winding must match the reflected normal");
-        var unreversedNormal = (tri[1] - tri[0]).Cross(tri[2] - tri[0]);
-        Require((unreversedNormal + expectedNormal).Length() < 1e-9, "unreversed winding must give the inside-out normal");
+        var convertedCross = (tri[ib] - tri[ia]).Cross(tri[ic] - tri[ia]);
+        Require((convertedCross - reflectedInward).Length() < 1e-9, "kept winding must keep the front face's cross on the inward side");
+        var reversedCross = (tri[2] - tri[0]).Cross(tri[1] - tri[0]);
+        Require((reversedCross + reflectedInward).Length() < 1e-9, "reversed winding (the plan 258 rule) must put it outward: the negative control");
         passed++;
 
         // 7. Mesh tangent: X and bitangent sign flip with the reflection.

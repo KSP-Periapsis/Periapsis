@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Godot `partwindow`: title-bar drag moves 25 px for a 30 px drag — [measured 2026-10-15, plan 271]
+
+After the winding fix (plan 271) the harness drag step reads moved (40, 25.1) for dragged (40, 30); the other 35 steps pass.
+Suspect: solid meshes change which part the scripted click hits, so the window opens near the screen edge and is clamped.
+Not confirmed.
+
 ### Map view: Unity patch drawn about the body's present position; focusing a body can put the camera inside the Sun — [found 2026-10-15, plan 269]
 
 Unity's `OrbitLineRenderer` draws an SOI patch about where the next body is now, not where it will be at the crossing, so

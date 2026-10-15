@@ -163,7 +163,7 @@ public sealed class ModelBuilder
 
     /// <summary>
     /// Adds one surface per submesh of <paramref name="md"/> to <paramref name="mesh"/>, converted from Unity-authored numbers
-    /// (one reflection, reversed winding; see <see cref="GodotFrames"/>). Shared with the facility builder (plan 262).
+    /// (one reflection, winding kept; see <see cref="GodotFrames"/>). Shared with the facility builder (plan 262).
     /// </summary>
     /// <param name="mesh">The mesh to append to.</param>
     /// <param name="md">The decoded mesh.</param>
@@ -211,7 +211,7 @@ public sealed class ModelBuilder
             var indices = new int[source.Length];
             for (var k = 0; k + 2 < source.Length; k += 3)
             {
-                // The reflection reverses winding: (a, b, c) → (a, c, b). See GodotFrames.MeshTriangle.
+                // The reflection keeps the visual winding (plan 271). See GodotFrames.MeshTriangle.
                 var (a, b, c) = GodotFrames.MeshTriangle(source[k], source[k + 1], source[k + 2]);
                 indices[k] = a;
                 indices[k + 1] = b;
