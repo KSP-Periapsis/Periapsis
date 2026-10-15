@@ -110,6 +110,16 @@ public partial class Hud : CanvasLayer
         CallDeferred(nameof(Place));
     }
 
+    /// <summary>
+    /// The map view is shown or hidden (plan 269). The Unity head hides nothing in its map view, and neither does this one, except the part windows: they
+    /// belong to the vessel the map is not showing, and a world click is not routed to the flight scene then.
+    /// </summary>
+    public void SetMapMode(bool map)
+    {
+        if (Windows is not null)
+            Windows.Visible = !map;
+    }
+
     /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
     public void ToggleResources()
     {

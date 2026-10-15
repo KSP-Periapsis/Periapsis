@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Map;
+
+/// <summary>
+/// The map view (plan 269, Godot step 5 part A): a second scene layer beside the flight scene. M shows it, M again returns to flight; Tab / Shift+Tab walk
+/// the focus through the bodies, then the vessels, then none (the shared <see cref="MapCameraRules"/> order, as the Unity camera does); a double click
+/// on a body or the vessel focuses it; a left drag turns the camera and the wheel zooms.
+/// </summary>
+/// <remarks>
+/// Everything of the map is on visual layer 2 and the flight scene on layer 1, each camera and light sees its own layer, so the flight world is neither
+/// drawn nor lit under the map and nothing of the flight scene has to be hidden. Positions are the world's inertial doubles relative to the focus,
+/// mapped to Godot axes and scaled by <see cref="MapScale"/> (<see cref="MapCameraRules.MapDisplayFactor"/>, 1e-6; the farthest planet is ~1e11 m = 1e5 units out, inside the depth range): the engine is double precision, the scale is only for the depth
+/// range and is applied at the last step, after the sampler. Bodies are spheres at scale (never smaller than <see cref="UiTheme.MapMinBodyFraction"/> of
+/// the camera distance, so a far moon is still a dot) with the flight scene's colour-map materials. The orbit lines and Ap/Pe markers come from the shared
+/// <see cref="OrbitLines"/>; <see cref="OrbitLineNodes"/> draws the lines, <see cref="MapMarkers"/> the dots and labels. The HUD stays, as it does in the
+/// Unity map view; only the part windows go (they belong to the vessel the map is not showing).
+/// </remarks>
+public sealed partial class MapView : Node3D
+{
+    /// <summary>Visual layer 2: what the map draws and the map camera and light see.</summary>
+    public const uint MapLayerMask = 2;
+
+    /// <summary>Display units per metre.</summary>
+    public const double MapScale = MapCameraRules.MapDisplayFactor;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly BodyNodes _bodies;
+    private readonly Action<string> _log;
+    private readonly OrbitLines _lines = new();
+    private readonly OrbitLineSet _set = new();
+    private readonly Dictionary<int, (Node3D Root, MeshInstance3D Sphere)> _spheres = new();
+    private readonly Dictionary<int, Vector2> _bodyScreen = new();
+    private MapCamera _camera = null!;
+    private OrbitLineNodes _lineNodes = null!;
+    private MapMarkers _markers = null!;
+    private DirectionalLight3D _light = null!;
+    private CanvasLayer _canvas = null!;
+    private Control _overlay = null!;
+    private (PanelContainer Pill, Label Label) _caption;
+    private StandardMaterial3D _fallbackMaterial = null!;
+    private Vec3 _origin;
+    private bool _dragging;
+    private ulong _lastClickMs;
+    private Vector2 _lastClickPosition;
+    private int _lastBodyId = StarFallbackFocus;
+
+    private const int StarFallbackFocus = -1;
+
+    public MapView(DemoFreePlaySession session, BodyNodes bodies, Action<string> log)
+    {
+        _session = session;
+        _bodies = bodies;
+        _log = log;
+    }
+
+    /// <summary>True while the map is shown.</summary>
+    public bool Active { get; private set; }
+
+    /// <summary>Raised after the map is shown or hidden; the host switches the flight camera, picker and HUD.</summary>
+    public event Action<bool>? ActiveChanged;
+
+    /// <summary>The focused body, or -1 while a vessel or nothing is focused.</summary>
+    public int FocusBodyId { get; private set; } = -1;
+
+    /// <summary>The focused vessel's index, or -1 while a body or nothing is focused.</summary>
+    public int FocusVesselIndex { get; private set; } = -1;
+
+    public MapCamera Camera => _camera;
+
+    /// <summary>What the sampler returned at the last update (inertial metres from <see cref="Origin"/>).</summary>
+    public OrbitLineSet LastSet => _set;
+
+    /// <summary>Inertial position of the map's origin (the focus) at the last update.</summary>
+    public Vec3 Origin => _origin;
+
+    public OrbitLineNodes LineNodes => _lineNodes;
+    public MapMarkers Markers => _markers;
+
+    /// <summary>Screen position of every body's sphere centre at the last update, by body id.</summary>
+    public IReadOnlyDictionary<int, Vector2> BodyScreen => _bodyScreen;
+
+    /// <summary>The sampler's cache statistics: vessel path rebuilds that were not a cache hit.</summary>
+    public int VesselCacheMisses => _lines.VesselCacheMisses;
+
+    public override void _Ready()
+    {
+        Name = "MapView";
+        _fallbackMaterial = new StandardMaterial3D { AlbedoColor = new Color(0.55f, 0.6f, 0.62f), Roughness = 0.95f };
+        _camera = new MapCamera { Name = "MapCamera" };
+        AddChild(_camera);
+        _lineNodes = new OrbitLineNodes(this);
+        _light = new DirectionalLight3D { Name = "MapSun", ShadowEnabled = false, LightCullMask = MapLayerMask };
+        AddChild(_light);
+
+        // Below the HUD (its layer is 1): the HUD draws over the labels.
+        _canvas = new CanvasLayer { Layer = 0, Visible = false };
+        _overlay = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
+        _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _markers = new MapMarkers();
+        _overlay.AddChild(_markers);
+        _caption = UiKit.Pill("", UiTheme.FontBody, active: true);
+        _overlay.AddChild(_caption.Pill);
+        _canvas.AddChild(_overlay);
+        AddChild(_canvas);
+        Visible = false;
+    }
+
+    // ---- state ----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows the map over the primary vessel (framing: the shared rule for its attractor), or returns to flight.</summary>
+    public void Toggle()
+    {
+        if (Active)
+            SetActive(false);
+        else
+            Enter();
+    }
+
+    private void Enter()
+    {
+        var world = _session.World;
+        var index = DemoFreePlaySession.PrimaryVesselIndex;
+        if (index < 0 || index >= world.Vessels.Count)
+            return;
+        FocusVesselIndex = index;
+        FocusBodyId = -1;
+        _camera.OrbitMetres = MapCameraRules.MapEntryOrbitMetres(NearbyBodyRadius(world));
+        SetActive(true);
+    }
+
+    private void SetActive(bool active)
+    {
+        if (Active == active)
+            return;
+        Active = active;
+        Visible = active;
+        _canvas.Visible = active;
+        if (active)
+            _camera.MakeCurrent();
+        ActiveChanged?.Invoke(active);
+        _log("[Periapsis.Godot] map view " + (active ? "on" : "off"));
+    }
+
+    /// <summary>Test and harness entry: shows or hides the map without a key.</summary>
+    public void SetShown(bool shown)
+    {
+        if (shown)
+        {
+            if (!Active)
+                Enter();
+        }
+        else
+        {
+            SetActive(false);
+        }
+    }
+
+    /// <summary>Walks the focus one slot: bodies in world order, then vessels, then none (<see cref="MapCameraRules"/>).</summary>
+    public void CycleFocus(int direction)
+    {
+        var world = _session.World;
+        var nBody = world.Bodies.Count;
+        var nCraft = world.Vessels.Count;
+        var bodyIndex = -1;
+        if (FocusVesselIndex < 0 && FocusBodyId >= 0)
+        {
+            for (var i = 0; i < nBody; i++)
+            {
+                if (world.Bodies[i].Id == FocusBodyId)
+                {
+                    bodyIndex = i;
+                    break;
+                }
+            }
+        }
+        var current = MapCameraRules.CurrentFocusSlot(FocusVesselIndex, bodyIndex, nBody, nCraft);
+        var next = MapCameraRules.NextFocusSlot(current, direction, nBody, nCraft);
+        MapCameraRules.ResolveFocusSlot(next, nBody, nCraft, out var body, out var craft);
+        if (body >= 0)
+            FocusBody(world.Bodies[body].Id);
+        else if (craft >= 0)
+            FocusVessel(craft);
+        else
+            ClearFocus();
+    }
+
+    /// <summary>Focuses a body; the camera is never left inside it.</summary>
+    public void FocusBody(int bodyId)
+    {
+        FocusVesselIndex = -1;
+        FocusBodyId = bodyId;
+        _lastBodyId = bodyId;
+        _camera.OrbitMetres = MapCameraRules.ClampOrbitMetres(
+            MapCameraRules.FocusBodyOrbitMetres(_camera.OrbitMetres, RadiusOf(_session.World, bodyId)),
+            true, false, RadiusOf(_session.World, bodyId));
+    }
+
+    /// <summary>Focuses a vessel.</summary>
+    public void FocusVessel(int index)
+    {
+        if (index < 0 || index >= _session.World.Vessels.Count)
+            return;
+        FocusVesselIndex = index;
+        FocusBodyId = -1;
+    }
+
+    /// <summary>Drops the focus; the origin stays where it was.</summary>
+    public void ClearFocus()
+    {
+        FocusVesselIndex = -1;
+        FocusBodyId = -1;
+    }
+
+    /// <summary>Focuses whichever body or vessel is nearest to a screen position, within <see cref="UiTheme.MapFocusClickPixels"/>. True when one was.</summary>
+    public bool FocusAt(Vector2 screen)
+    {
+        var best = double.MaxValue;
+        var bestBody = -1;
+        var bestVessel = -1;
+        foreach (var pair in _bodyScreen)
+        {
+            var d = pair.Value.DistanceSquaredTo(screen);
+            if (d < best)
+            {
+                best = d;
+                bestBody = pair.Key;
+                bestVessel = -1;
+            }
+        }
+        if (_markers.Screen.TryGetValue(VesselKey, out var vesselScreen) && vesselScreen.DistanceSquaredTo(screen) < best)
+        {
+            best = vesselScreen.DistanceSquaredTo(screen);
+            bestBody = -1;
+            bestVessel = DemoFreePlaySession.PrimaryVesselIndex;
+        }
+        var limit = UiTheme.Px(UiTheme.MapFocusClickPixels);
+        if (best > limit * limit)
+            return false;
+        if (bestVessel >= 0)
+            FocusVessel(bestVessel);
+        else
+            FocusBody(bestBody);
+        return true;
+    }
+
+    private const string VesselKey = "vessel";
+
+    // ---- input ----------------------------------------------------------------------------------------------------------------------
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventKey { Pressed: true, Echo: false } key)
+        {
+            if (key.Keycode == Key.M)
+            {
+                Toggle();
+                GetViewport().SetInputAsHandled();
+            }
+            else if (Active && key.Keycode == Key.Tab)
+            {
+                CycleFocus(key.ShiftPressed ? -1 : +1);
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+        if (!Active)
+            return;
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
+                _dragging = button.Pressed;
+                if (button.Pressed)
+                    OnLeftPressed(button.Position);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
+                Zoom(+1);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }:
+                Zoom(-1);
+                break;
+            case InputEventMouseMotion motion when _dragging:
+                _camera.Drag(motion.Relative);
+                break;
+        }
+    }
+
+    private void OnLeftPressed(Vector2 position)
+    {
+        var now = Time.GetTicksMsec();
+        if ((now - _lastClickMs) / 1000.0 <= UiTheme.MapDoubleClickSeconds
+            && position.DistanceTo(_lastClickPosition) <= UiTheme.MapDoubleClickPixels)
+        {
+            FocusAt(position);
+            _lastClickMs = 0;
+        }
+        else
+        {
+            _lastClickMs = now;
+            _lastClickPosition = position;
+        }
+    }
+
+    /// <summary>One wheel notch.</summary>
+    public void Zoom(int sign) => _camera.ZoomNotch(sign, FocusVesselIndex >= 0, NearbyBodyRadius(_session.World));
+
+    // ---- per frame --------------------------------------------------------------------------------------------------------------------
+
+    private static double RadiusOf(Periapsis.Sim.World.World world, int bodyId)
+    {
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id == bodyId)
+                return body.EquatorialRadius ?? 0.0;
+        }
+        return 0.0;
+    }
+
+    /// <summary>The body the focus is at: a vessel's dominant body, else the focused body (the last one when none).</summary>
+    private int LodBodyId(Periapsis.Sim.World.World world)
+    {
+        if (FocusVesselIndex >= 0 && FocusVesselIndex < world.Vessels.Count)
+            return world.Vessels[FocusVesselIndex].Vessel.DominantBodyId;
+        return FocusBodyId >= 0 ? FocusBodyId : _lastBodyId;
+    }
+
+    private double NearbyBodyRadius(Periapsis.Sim.World.World world) => RadiusOf(world, LodBodyId(world));
+
+    private Vec3 FocusInertial(Periapsis.Sim.World.World world)
+    {
+        if (FocusVesselIndex >= 0 && FocusVesselIndex < world.Vessels.Count)
+            return SimPresentationAdapter.VesselInertialPosition(world, world.Vessels[FocusVesselIndex].Vessel);
+        if (FocusBodyId >= 0 && world.BodyPositions.TryGetValue(FocusBodyId, out var position))
+            return position;
+        return _origin;
+    }
+
+    private static Vector3 MapPosition(Vec3 relativeMetres) => GodotFrames.Position(relativeMetres) * MapScale;
+
+    /// <summary>Builds the map for this frame (nothing while hidden). Call after the session stepped.</summary>
+    public void Update()
+    {
+        if (!Active)
+            return;
+        var world = _session.World;
+        _origin = FocusInertial(world);
+        var lodBody = LodBodyId(world);
+        var lodRadius = RadiusOf(world, lodBody);
+        _camera.OrbitMetres = MapCameraRules.ClampOrbitMetres(_camera.OrbitMetres, true, FocusVesselIndex >= 0, lodRadius);
+        _camera.Rig();
+
+        var query = OrbitLineQuery.Default;
+        query.Origin = _origin;
+        query.FocusBodyId = lodBody;
+        query.FocusBodyRadiusMetres = lodRadius;
+        query.HasCraftFocus = FocusVesselIndex >= 0;
+        query.MapView = true;
+        query.OrbitMetres = _camera.OrbitMetres;
+        query.VesselIndex = DemoFreePlaySession.PrimaryVesselIndex;
+        query.VesselLandedOrCrashed = _session.IsLanded || _session.IsCrashed;
+        query.Burning = _session.IsThrusting;
+        query.NowSeconds = Time.GetTicksMsec() / 1000.0;
+        _lines.Sample(world, query, _set);
+
+        var viewportSize = GetViewport().GetVisibleRect().Size;
+        UpdateBodies(world);
+        _lineNodes.Update(_set, _camera, viewportSize.Y, MapScale);
+        UpdateOverlay(world, viewportSize);
+    }
+
+    private void UpdateBodies(Periapsis.Sim.World.World world)
+    {
+        var ut = world.UniversalTime;
+        var camPos = _camera.GlobalPosition;
+        _bodyScreen.Clear();
+        Vec3? star = null;
+        foreach (var body in world.Bodies)
+        {
+            if (!world.BodyPositions.TryGetValue(body.Id, out var position))
+                continue;
+            if (body.Id == OrbitLines.StarBodyId)
+                star = position;
+            if (!_spheres.TryGetValue(body.Id, out var entry))
+            {
+                var mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 96, Rings = 48 };
+                var node = new MeshInstance3D { Name = "Sphere", Mesh = mesh, Layers = MapLayerMask, MaterialOverride = _fallbackMaterial };
+                var root = new Node3D { Name = body.Name ?? ("body" + body.Id) };
+                root.AddChild(node);
+                AddChild(root);
+                entry = (root, node);
+                _spheres[body.Id] = entry;
+            }
+            if (entry.Sphere.MaterialOverride == _fallbackMaterial && _bodies.MaterialFor(body.Id) is { } material)
+                entry.Sphere.MaterialOverride = material;
+
+            var mapPosition = MapPosition(position - _origin);
+            entry.Root.Position = mapPosition;
+            var radius = System.Math.Max((body.EquatorialRadius ?? 1000.0) * MapScale, (mapPosition - camPos).Length() * UiTheme.MapMinBodyFraction);
+            entry.Root.Basis = new Basis(Vector3.Up, body.RotationAngleAt(ut)).Scaled(Vector3.One * radius);
+            if (!_camera.IsPositionBehind(mapPosition))
+                _bodyScreen[body.Id] = _camera.UnprojectPosition(mapPosition);
+        }
+
+        // One light for the whole map, from the star towards the focus.
+        if (star is { } s && (s - _origin).SqrMagnitude > 1.0)
+        {
+            var toSun = GodotFrames.Direction(s - _origin).Normalized();
+            var forward = -toSun;
+            var up = System.Math.Abs(forward.Dot(Vector3.Up)) > 0.999 ? Vector3.Forward : Vector3.Up;
+            _light.Basis = Basis.LookingAt(forward, up);
+        }
+    }
+
+    private void UpdateOverlay(Periapsis.Sim.World.World world, Vector2 viewportSize)
+    {
+        _markers.Begin();
+        foreach (var marker in _set.Markers)
+        {
+            var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
+            _markers.Place(isPe ? "pe" : "ap", MapPosition(marker.Position), _camera,
+                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
+        }
+
+        var primary = DemoFreePlaySession.PrimaryVesselIndex;
+        if (primary >= 0 && primary < world.Vessels.Count)
+        {
+            var vessel = world.Vessels[primary].Vessel;
+            var position = SimPresentationAdapter.VesselInertialPosition(world, vessel) - _origin;
+            _markers.Place(VesselKey, MapPosition(position), _camera, UiTheme.MapVessel, vessel.Name ?? "Vessel", dot: true, pill: false);
+        }
+
+        // A name only for a body the view is about: the one the tier is measured on, the focused one, and each body whose orbit is drawn.
+        var named = new HashSet<int> { LodBodyId(world), FocusBodyId };
+        foreach (var line in _set.Lines)
+        {
+            if (line.Kind == OrbitLineKind.Body)
+                named.Add(line.OwnerId);
+        }
+        foreach (var body in world.Bodies)
+        {
+            if (!named.Contains(body.Id) || !_spheres.TryGetValue(body.Id, out var entry))
+                continue;
+            var focused = body.Id == FocusBodyId;
+            _markers.Place("body" + body.Id, entry.Root.Position, _camera, focused ? UiTheme.Accent : UiTheme.TextDim,
+                body.Name ?? ("Body " + body.Id), dot: false, pill: false);
+        }
+        _markers.End();
+
+        _caption.Label.Text = "MAP   " + FocusName(world);
+        _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
+        _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
+    }
+
+    private string FocusName(Periapsis.Sim.World.World world)
+    {
+        if (FocusVesselIndex >= 0 && FocusVesselIndex < world.Vessels.Count)
+            return world.Vessels[FocusVesselIndex].Vessel.Name ?? "Vessel";
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id == FocusBodyId)
+                return body.Name ?? ("Body " + body.Id);
+        }
+        return "no focus";
+    }
+
+    /// <summary>The name shown for the current focus (for the harness).</summary>
+    public string CurrentFocusName => FocusName(_session.World);
+}

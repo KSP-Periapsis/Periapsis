@@ -8892,6 +8892,32 @@ namespace Periapsis.UnityIntegration
             return "map=" + cam.IsMapView;
         }
 
+        /// <summary>
+        /// Plan 269: the orbit lines and Ap/Pe markers as drawn now, for before/after readings of the shared line sampler. One row per
+        /// active LineRenderer under the orbit renderer (name, point count), then the Ap and Pe marker display positions, the distance
+        /// between them divided by the world scale (= apoapsis radius + periapsis radius in metres). Independent of where the origin is.
+        /// </summary>
+        public static string DescribeMapOrbit()
+        {
+            var orbit = Object.FindFirstObjectByType<OrbitLineRenderer>();
+            if (orbit == null) return "no OrbitLineRenderer";
+            var sb = new StringBuilder();
+            sb.AppendLine("factor=" + WorldScale.Factor.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var lr in orbit.GetComponentsInChildren<LineRenderer>(false))
+                sb.AppendLine($"line {lr.name} points={lr.positionCount}");
+            Transform ap = null, pe = null;
+            foreach (var t in orbit.GetComponentsInChildren<Transform>(false))
+            {
+                if (t.name == "ApMarker") ap = t;
+                if (t.name == "PeMarker") pe = t;
+            }
+            if (ap == null || pe == null) { sb.AppendLine("markers: none active"); return sb.ToString(); }
+            var f = (double)WorldScale.Factor;
+            sb.AppendLine($"ap local {ap.localPosition} pe local {pe.localPosition}");
+            sb.AppendLine("ap-pe metres=" + ((ap.localPosition - pe.localPosition).magnitude / f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+
         /// <summary>Open a tool in the docked panel by id.</summary>
         public static string OpenTool(string toolId)
         {

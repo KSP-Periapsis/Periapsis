@@ -37,7 +37,7 @@ plugins load, pull the spike forward for that step.
 | 2 | Terrain and the real space centre — **done (plans 261, 262, 263)** | Nothing near the ground is meaningful on a flat plane | L |
 | 3 | Part state on screen — **done (plans 264, 265)**: gimbals, wheels, launch clamps (264); deploy animations and sun tracking, chute canopies, linked meshes, shroud and variant objects, part lights, heat tint (265) | Gimbals, wheels, chutes, deploys, variants: what the player reads the craft by | M |
 | 4 | Flight UI kit and core flight UI — **done (plans 266, 267, 268)**: UI kit, navball, flight readouts and hold buttons (266); staging stack, time warp bar, resources panel and tool rail (267); part windows, flight messages, heat indicator and a launch to orbit flown by the `ascent` harness scenario from player inputs only (268) | Navball, staging stack, part windows; flying blind without them | L |
-| 5 | Map view and manoeuvres | Orbits are the game | L |
+| 5 | Map view and manoeuvres — **part A done (plan 269)**: map camera, orbit lines with patched conics, Ap/Pe markers, focus cycling; manoeuvre nodes, editing and the delta-v panel are plan 270 | Orbits are the game | L |
 | 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |
 | 7 | Vessel editor | Building craft closes the gameplay loop | XL |
 | 8 | Effects and atmosphere | Plumes, smoke, atmosphere shell, sky, shadows | M |
@@ -154,6 +154,13 @@ editing and the delta-v panel.
 
 **Done when.** A drawn orbit's apoapsis and periapsis (read from line vertices) match the sim's elements; a node
 placed and burned in Godot ends in the same orbit as in Unity within tolerance.
+
+**Progress.** Plan 269 did the view half: the shared `sim/Presentation/OrbitLines` (LOD tier and visibility rules, body-orbit and
+vessel-path sampling, the cache validity rules, Ap/Pe markers; Unity's `OrbitLineRenderer` calls it) and `MapCameraRules`
+(zoom limits, entry/exit distances, wheel step, focus order; Unity's `SolarSystemCamera` calls it), and the Godot `Map/` classes
+(`MapView`, `MapCamera`, `OrbitLineNodes`, `MapMarkers`; harness scenario `map`). The drawn apoapsis/periapsis radii read back from the
+uploaded line vertices match the sim's elements to 4e-8 / 2e-7 (limit 1e-3). Left for plan 270: manoeuvre nodes and ghost lines,
+their editing, the delta-v panel, burn parity.
 
 ---
 

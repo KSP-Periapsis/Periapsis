@@ -40,6 +40,7 @@ public partial class Boot : Node3D
     private OrbitCamera? _camera;
     private Hud? _hud;
     private PartPicker? _picker;
+    private Map.MapView? _map;
     private readonly FlightMessageFeed _messageFeed = new();
     private readonly System.Collections.Generic.List<string> _messageScratch = new();
 
@@ -70,6 +71,7 @@ public partial class Boot : Node3D
     private PartWindowCheck? _partWindowCheck;
     private MessagesCheck? _messagesCheck;
     private AscentCheck? _ascentCheck;
+    private Map.MapCheck? _mapCheck;
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
@@ -122,9 +124,10 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
-            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario)
+            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
+            && harnessScenario != Harness.MapScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages or ascent, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent or map, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -247,6 +250,17 @@ public partial class Boot : Node3D
         _picker = new PartPicker(_camera, _vessel);
         AddChild(_picker);
         _picker.Clicked += (_, partId, position, _) => _hud?.Windows?.HandleWorldClick(DemoFreePlaySession.PrimaryVesselIndex, partId, position);
+        // Plan 269: the map view (M). While it is shown the flight camera, the part picker and the part windows step aside.
+        _map = new Map.MapView(_session, _bodies, Log);
+        AddChild(_map);
+        _map.ActiveChanged += shown =>
+        {
+            _camera.InputEnabled = !shown;
+            _picker.Enabled = !shown;
+            _hud.SetMapMode(shown);
+            if (!shown)
+                _camera.MakeCurrent();
+        };
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
             _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
         if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
@@ -257,6 +271,8 @@ public partial class Boot : Node3D
             _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.AscentScenario)
             _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (harnessScenario == Harness.MapScenario)
+            _mapCheck = new Map.MapCheck(_session, _map, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.NavballScenario)
             _navCheck = new NavballCheck(_session, _hud, site, () => _harness!.FinishNow(), outDir);
         if (harnessScenario == Harness.StagingScenario)
@@ -404,6 +420,7 @@ public partial class Boot : Node3D
             }
         }
         _camera?.UpdateOrbit(Vector3.Zero);
+        _map?.Update();
     }
 
     /// <summary>
@@ -558,6 +575,7 @@ public partial class Boot : Node3D
             _messagesCheck?.DriveBeforeStep(_harness.SimSeconds);
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
             // gave; every other scenario at 1.
             var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? 1.0;
@@ -579,6 +597,7 @@ public partial class Boot : Node3D
             _stagingCheck?.Sample(_harness.SimSeconds);
             _warpCheck?.Sample(_harness.SimSeconds);
             _resourcesCheck?.Sample(_harness.SimSeconds);
+            _mapCheck?.Sample(_harness.SimSeconds);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
 
             if (_harness.Finished)
@@ -646,10 +665,10 @@ public partial class Boot : Node3D
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
             _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
-                ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report());
+                ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report());
         if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
-            || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true })
+            || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true })
             _harnessFailed = true;
     }
 

@@ -51,6 +51,8 @@ public partial class OrbitCamera : Camera3D
         Near = 0.05f;
         Far = 1.0e9f;
         Fov = 60.0f;
+        // Layer 1 only: the map view (plan 269) draws on layer 2.
+        CullMask = 1;
         Current = true;
     }
 
@@ -87,8 +89,16 @@ public partial class OrbitCamera : Camera3D
         LookAt(target, _up);
     }
 
+    /// <summary>False while the map view is shown (plan 269): the map camera takes the drag and the wheel.</summary>
+    public bool InputEnabled { get; set; } = true;
+
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (!InputEnabled)
+        {
+            _dragging = false;
+            return;
+        }
         switch (@event)
         {
             case InputEventMouseButton button when button.ButtonIndex == MouseButton.Left:

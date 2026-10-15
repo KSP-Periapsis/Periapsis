@@ -12,7 +12,8 @@ public sealed class SunLight
 
     public SunLight(Node3D parent)
     {
-        _light = new DirectionalLight3D { Name = "Sun", ShadowEnabled = false };
+        // Layer 1 only: the map view (plan 269) draws on layer 2 with its own light.
+        _light = new DirectionalLight3D { Name = "Sun", ShadowEnabled = false, LightCullMask = 1 };
         parent.AddChild(_light);
     }
 

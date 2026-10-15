@@ -414,17 +414,8 @@ namespace Periapsis.UnityIntegration
         public static BodyLodTier ComputeTier(float cameraDistance, float bodyDisplayRadius,
             float closeMultiplier, float soiMultiplier)
         {
-            if (bodyDisplayRadius <= 0f)
-                return BodyLodTier.System;
-
-            var closeThreshold = closeMultiplier * bodyDisplayRadius;
-            var soiThreshold = soiMultiplier * bodyDisplayRadius;
-
-            if (cameraDistance <= closeThreshold)
-                return BodyLodTier.Close;
-            if (cameraDistance <= soiThreshold)
-                return BodyLodTier.Soi;
-            return BodyLodTier.System;
+            // The tier rule is shared with the Godot head (plan 269).
+            return (BodyLodTier)(int)OrbitLines.ComputeTier(cameraDistance, bodyDisplayRadius, closeMultiplier, soiMultiplier);
         }
 
         /// <summary>

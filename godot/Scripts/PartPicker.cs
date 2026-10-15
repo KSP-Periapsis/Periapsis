@@ -104,6 +104,17 @@ public sealed partial class PartPicker : Node
 
     public override void _Process(double delta)
     {
+        if (!Enabled)
+        {
+            if (HoveredPartIndex >= 0)
+            {
+                ClearHighlight();
+                HoveredPartIndex = -1;
+                HoveredPartId = null;
+            }
+            _lastHoverPosition = null;
+            return;
+        }
         // The hover follows the cursor; the cast runs only when it moved (or the vessel was rebuilt under it), not every frame.
         if (_lastHoverPosition is { } last && last == _cursor)
             return;
@@ -118,9 +129,12 @@ public sealed partial class PartPicker : Node
             _cursor = mouse.Position;
     }
 
+    /// <summary>False while the map view is shown (plan 269): nothing is picked or hovered on the vessel then.</summary>
+    public bool Enabled { get; set; } = true;
+
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is not InputEventMouseButton button)
+        if (!Enabled || @event is not InputEventMouseButton button)
             return;
         if (button.ButtonIndex == MouseButton.Right && button.Pressed)
         {

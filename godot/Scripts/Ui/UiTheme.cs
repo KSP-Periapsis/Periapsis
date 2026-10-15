@@ -205,6 +205,39 @@ public static class UiTheme
     public const float HeatTop = 114f;
     public const float HeatBarHeight = 6f;
 
+    // ---- map view (plan 269) ----
+
+    /// <summary>A body's own orbit round its parent.</summary>
+    public static Color MapBodyOrbit { get; } = new(0.40f, 0.60f, 1.0f, 0.60f);
+    /// <summary>The vessel's path about its current body.</summary>
+    public static Color MapVesselOrbit { get; } = new(1.0f, 1.0f, 0.30f, 0.85f);
+    /// <summary>The patched segment about the body the path enters.</summary>
+    public static Color MapPatch { get; } = new(1.0f, 0.40f, 0.15f, 0.90f);
+    /// <summary>The transfer arc after leaving a sphere of influence.</summary>
+    public static Color MapEscape { get; } = new(0.85f, 0.45f, 1.0f, 0.90f);
+    public static Color MapPeriapsis { get; } = new(1.0f, 0.55f, 0.10f);
+    public static Color MapApoapsis { get; } = new(0.20f, 0.75f, 1.0f);
+    /// <summary>The vessel's own dot.</summary>
+    public static Color MapVessel { get; } = new(1.0f, 1.0f, 0.55f);
+    /// <summary>Alpha multiplier of an orbit line dimmed because it is the focused body's own.</summary>
+    public const float MapDimmedAlpha = 0.2f;
+    /// <summary>Orbit line widths in screen pixels (at scale 1).</summary>
+    public const float MapBodyOrbitWidth = 2f;
+    public const float MapVesselOrbitWidth = 2.5f;
+    /// <summary>Diameter of the Ap/Pe/vessel dots in pixels.</summary>
+    public const float MapDotSize = 9f;
+    /// <summary>A body is never drawn smaller than this fraction of the camera distance (so a far moon is still a dot).</summary>
+    public const float MapMinBodyFraction = 0.006f;
+    /// <summary>How near, in pixels, a click must be to a body or the vessel to focus it.</summary>
+    public const float MapFocusClickPixels = 40f;
+    /// <summary>Longest gap between two clicks that make a double click, in seconds, and the furthest the two may be apart, in pixels.</summary>
+    public const float MapDoubleClickSeconds = 0.35f;
+    public const float MapDoubleClickPixels = 12f;
+    /// <summary>The map camera's turn per pixel dragged, in radians.</summary>
+    public const float MapRadiansPerPixel = 0.005f;
+    /// <summary>The focus caption's left edge: right of the hold-button column.</summary>
+    public const float MapCaptionLeft = 100f;
+
     // ---- text ----
 
     public const int FontCaption = 11;

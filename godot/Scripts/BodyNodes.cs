@@ -63,6 +63,9 @@ public sealed class BodyNodes
     /// </summary>
     public Vector3? TerrainCameraOverrideBodyLocal { get; set; }
 
+    /// <summary>The body's surface material (the map view draws its spheres with the same colour map), or null before its first frame.</summary>
+    public StandardMaterial3D? MaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material : null;
+
     /// <summary>The body's terrain, or null while it has none (not near, no height map).</summary>
     public TerrainNodes? TerrainFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Terrain : null;
 

@@ -17,6 +17,18 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Map view: Unity patch drawn about the body's present position; focusing a body can put the camera inside the Sun — [found 2026-10-15, plan 269]
+
+Unity's `OrbitLineRenderer` draws an SOI patch about where the next body is now, not where it will be at the crossing, so
+the patch starts with a gap on a moving body (the Godot head draws it about the body at the crossing UT). Unity's map camera
+keeps its distance when focus changes, which can leave it inside the Sun; Godot clamps to 2.5-40 radii via its own camera.
+Both are Unity-only; candidates to fix through `OrbitLines` / `MapCameraRules`.
+
+### Godot map: Ap/Pe labels overlap body labels and mix units — [found 2026-10-15, plan 269]
+
+`map-patch` screenshot: "Pe 100,000 m" sits on top of "Kerbin", and Pe uses metres while Ap uses km ("Ap 11,400.0 km").
+Label placement has no overlap avoidance; the unit switch threshold differs between the two markers' values. Cosmetic.
+
 ### Godot `PadGround.UpNormal` points about 166 deg off the site's up on the runway — [measured 2026-10-15, plan 264]
 
 With `-site runway`, `PadGround.UpNormal` read (0.264, -0.0009, 0.965) in the Godot world while the site node's up (its basis applied to (0, 0, -1))

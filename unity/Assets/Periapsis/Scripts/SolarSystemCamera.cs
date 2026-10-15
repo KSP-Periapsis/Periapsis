@@ -58,7 +58,7 @@ namespace Periapsis.UnityIntegration
         public bool IsMapView => _mapView;
 
         /// <summary>M-key map / system view only. Hub and flight stay at Factor = 1.</summary>
-        public const float MapDisplayFactor = 1e-6f;
+        public const float MapDisplayFactor = (float)MapCameraRules.MapDisplayFactor;
 
         /// <summary>Scene camera this rig drives. Body span-cull reads the far clip.</summary>
         public Camera UnityCamera => _camera;
@@ -137,14 +137,8 @@ namespace Periapsis.UnityIntegration
         private float _lastLeftClickTime = -10f;
         private Vector2 _lastLeftClickPos;
 
-        /// <summary>
-        /// Minimum zoom in metres. On a body, stay outside the surface. On a craft, the attractor's
-        /// radius must not be the floor — that sat above the 200 km orbit and blocked
-        /// scroll-in (and the close-range scroll curve then made every notch a no-op).
-        /// </summary>
-        const float CraftMinZoomMetres = 5f;
+        // Zoom limits live in MapCameraRules (plan 269).
         const float CraftNearClipMetres = 0.5f;
-        const double OrbitMaxMetres = 1e12;
 
         /// <summary>
         /// Display-unit min zoom: metre floor × current Factor. Derived every read;
@@ -295,12 +289,9 @@ namespace Periapsis.UnityIntegration
                     // Body/system view: ~2% per tick, scaled down when already very close
                     // (heightmap work). Craft focus uses a flat fraction so close-in
                     // scroll does not die as display distance shrinks.
-                    var stepFrac = HasCraftFocus
-                        ? 0.12f
-                        : 0.02f * Mathf.Clamp(distance, 0.01f, 10f) / 10f;
                     // Sign only: Input System wheel ticks are often ±120, and
                     // scroll * Sign(scroll) is |scroll| — both directions zoomed in.
-                    ApplyZoomMultiplier(1.0 - stepFrac * Mathf.Sign(scroll));
+                    ApplyZoomMultiplier(MapCameraRules.WheelZoomMultiplier(HasCraftFocus, distance, Mathf.Sign(scroll)));
                 }
 
                 // Double-click a body or the vessel to focus it directly.
@@ -408,17 +399,16 @@ namespace Periapsis.UnityIntegration
             var bodies = world.Bodies;
             var nBody = bodies.Count;
             var nCraft = world.Vessels.Count;
-            var n = nBody + nCraft + 1; // last slot = no focus
-            if (n <= 0) return;
+            if (MapCameraRules.FocusSlotCount(nBody, nCraft) <= 0) return;
 
             var current = CurrentFocusSlot(nBody, nCraft);
-            var next = (current + direction) % n;
-            if (next < 0) next += n;
+            var next = MapCameraRules.NextFocusSlot(current, direction, nBody, nCraft);
+            MapCameraRules.ResolveFocusSlot(next, nBody, nCraft, out var bodyIndex, out var craftIndex);
 
-            if (next < nBody)
-                FocusBody(bodies[next].Id);
-            else if (next < nBody + nCraft)
-                FocusVessel(next - nBody);
+            if (bodyIndex >= 0)
+                FocusBody(bodies[bodyIndex].Id);
+            else if (craftIndex >= 0)
+                FocusVessel(craftIndex);
             else
                 ClearFocus();
         }
@@ -438,18 +428,20 @@ namespace Periapsis.UnityIntegration
 
         private int CurrentFocusSlot(int nBody, int nCraft)
         {
-            if (focusVesselIndex >= 0)
-                return nBody + Mathf.Clamp(focusVesselIndex, 0, Mathf.Max(0, nCraft - 1));
-            if (focusBodyId >= 0)
+            var bodyIndex = -1;
+            if (focusVesselIndex < 0 && focusBodyId >= 0)
             {
                 var bodies = _host.Session.World.Bodies;
                 for (var i = 0; i < bodies.Count; i++)
                 {
                     if (bodies[i].Id == focusBodyId)
-                        return i;
+                    {
+                        bodyIndex = i;
+                        break;
+                    }
                 }
             }
-            return nBody + nCraft; // none
+            return MapCameraRules.CurrentFocusSlot(focusVesselIndex, bodyIndex, nBody, nCraft);
         }
 
         private void FocusBody(int bodyId)
@@ -478,13 +470,13 @@ namespace Periapsis.UnityIntegration
             FocusVessel(index, keepOrbitDistance: false);
         }
 
-        public const double PadLaunchOrbitMetres = 100.0;
+        public const double PadLaunchOrbitMetres = MapCameraRules.PadLaunchOrbitMetres;
 
         /// <summary>Flight 1:1 — do not zoom out past this (metres from focus).</summary>
-        public const double FlightMaxOrbitMetres = 30_000.0;
+        public const double FlightMaxOrbitMetres = MapCameraRules.FlightMaxOrbitMetres;
 
         /// <summary>Map view — do not zoom in closer than this (metres from focus).</summary>
-        public const double MapMinOrbitMetres = 700_000.0;
+        public const double MapMinOrbitMetres = MapCameraRules.MapMinOrbitMetres;
 
         /// <param name="keepOrbitDistance">
         /// When true, only switch focus — do not recompute <see cref="orbitMetres"/>.
@@ -524,7 +516,7 @@ namespace Periapsis.UnityIntegration
                 return;
 
             var lo = CloseUpFactor.NearMetresDefault;
-            var hi = r > 0.0 ? 2.0 * r : OrbitMaxMetres;
+            var hi = r > 0.0 ? 2.0 * r : MapCameraRules.OrbitMaxMetres;
             orbitMetres = ClampMetres(sepMetres * 0.35, lo, hi);
         }
 
@@ -817,33 +809,15 @@ namespace Periapsis.UnityIntegration
             return 0.0;
         }
 
-        double OrbitMinMetres(double nearbyRadiusMetres)
-        {
-            if (_mapView)
-                return MapMinOrbitMetres;
-            if (HasCraftFocus)
-                return CraftMinZoomMetres;
-            // Body inspect: stay in orbit around the body, never 0.95×R (the crust).
-            if (nearbyRadiusMetres > 0.0)
-                return nearbyRadiusMetres * 1.2;
-            return 1.0;
-        }
+        double OrbitMinMetres(double nearbyRadiusMetres) =>
+            MapCameraRules.OrbitMinMetres(_mapView, HasCraftFocus, nearbyRadiusMetres);
 
-        double OrbitMaxMetresForMode()
-        {
-            if (_mapView || !HasCraftFocus)
-                return OrbitMaxMetres;
-            return FlightMaxOrbitMetres;
-        }
+        double OrbitMaxMetresForMode() =>
+            MapCameraRules.OrbitMaxMetresForMode(_mapView, HasCraftFocus);
 
         void ClampOrbitMetres(double nearbyRadiusMetres)
         {
-            var min = OrbitMinMetres(nearbyRadiusMetres);
-            var max = OrbitMaxMetresForMode();
-            if (double.IsNaN(orbitMetres) || double.IsInfinity(orbitMetres))
-                orbitMetres = min;
-            else
-                orbitMetres = ClampMetres(orbitMetres, min, max);
+            orbitMetres = MapCameraRules.ClampOrbitMetres(orbitMetres, _mapView, HasCraftFocus, nearbyRadiusMetres);
         }
 
         void ApplyZoomMultiplier(double multiplier)
@@ -867,7 +841,7 @@ namespace Periapsis.UnityIntegration
             else
             {
                 _mapView = false;
-                var back = _savedOrbitMetres ?? PadLaunchOrbitMetres;
+                var back = MapCameraRules.MapExitOrbitMetres(_savedOrbitMetres, NearbyBodyRadiusMetres());
                 _savedOrbitMetres = null;
                 StartMapLerp(back, 1f);
             }
@@ -886,7 +860,7 @@ namespace Periapsis.UnityIntegration
             _mapView = true;
             _savedOrbitMetres = orbitMetres;
             _savedVesselIndex = focusVesselIndex;
-            StartMapLerp(CloseUpFactor.MapOrbitMetres(r), MapDisplayFactor);
+            StartMapLerp(MapCameraRules.MapEntryOrbitMetres(r), MapDisplayFactor);
         }
 
         void ReturnToActiveVessel()
