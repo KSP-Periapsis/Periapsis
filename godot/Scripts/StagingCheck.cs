@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The measurements of the harness scenario <c>staging</c> (plan 267). Full throttle on the pad, one stage request at
+/// <see cref="FirstStageAtSeconds"/> and another at <see cref="SecondStageAtSeconds"/>, sent as the Space key sends them
+/// (<see cref="FlightControls.StageRequested"/>). Every frame the drawn cards are compared with the rows <c>BuildStageStack</c> gave the snapshot:
+/// same count, same stage numbers in the same order, the active card is the row that fires next, the delta-v text is the shared rule applied to
+/// the row's number, the tile count is the row's icon group count. At each stage request the report records the cards before and after, so the
+/// card that moved to active, the stage that fired and whether its tiles are still there can be read.
+/// </summary>
+public sealed class StagingCheck
+{
+    public const double FirstStageAtSeconds = 1.0;
+    public const double SecondStageAtSeconds = 3.5;
+    public const double EndSeconds = 6.0;
+    private const double ShotBeforeSeconds = 0.5;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly Hud _hud;
+    private readonly Action _finish;
+    private readonly Action<string> _saveShot;
+    private readonly string _outDir;
+    private readonly List<Dictionary<string, object?>> _events = new();
+    private int _requests;
+    private bool _shotTaken;
+    private bool _pendingAfter;
+    private Dictionary<string, object?>? _beforeSnapshot;
+    private int _frames;
+    private int _mismatchFrames;
+    private string? _firstMismatch;
+    private bool _done;
+
+    /// <summary>True when a measured value is outside its tolerance (the exit code is then 1).</summary>
+    public bool Failed { get; private set; }
+
+    /// <summary>True once the scenario's own end was reached.</summary>
+    public bool Done => _done;
+
+    public StagingCheck(DemoFreePlaySession session, Hud hud, Action finish, Action<string> saveShot, string outDir)
+    {
+        _session = session;
+        _hud = hud;
+        _finish = finish;
+        _saveShot = saveShot;
+        _outDir = outDir;
+    }
+
+    /// <summary>Sets the controls for the next step (full throttle, the two stage requests).</summary>
+    public void DriveBeforeStep(double t)
+    {
+        var stage = _requests == 0 && t >= FirstStageAtSeconds || _requests == 1 && t >= SecondStageAtSeconds;
+        if (stage)
+        {
+            _requests++;
+            _beforeSnapshot = Describe();
+            _pendingAfter = true;
+        }
+        var previous = _session.CurrentControls;
+        _session.SetControls(new FlightControls(1.0, previous.Attitude, StageRequested: stage));
+    }
+
+    /// <summary>Samples after the HUD was refreshed for this step.</summary>
+    public void Sample(double t)
+    {
+        if (_done || _hud.Stack is not { } stack || _session.BuildFlightHudSnapshot() is not { } snapshot)
+            return;
+        var rows = snapshot.StageStack ?? Array.Empty<StageStackRow>();
+        var cards = stack.Cards;
+        _frames++;
+        var problem = Compare(rows, cards);
+        if (problem is not null)
+        {
+            _mismatchFrames++;
+            _firstMismatch ??= $"t={t:F2}: {problem}";
+        }
+
+        if (!_shotTaken && t >= ShotBeforeSeconds)
+        {
+            _shotTaken = true;
+            _saveShot(System.IO.Path.Combine(_outDir, "staging-before.png"));
+        }
+        if (_pendingAfter && _beforeSnapshot is not null)
+        {
+            // The stage request was consumed by the step that just ran; the HUD above already shows its result.
+            _pendingAfter = false;
+            var after = Describe();
+            var ev = new Dictionary<string, object?>
+            {
+                ["atSeconds"] = Math.Round(t, 3),
+                ["before"] = _beforeSnapshot,
+                ["after"] = after,
+            };
+            var beforeActive = (int)_beforeSnapshot["activeStage"]!;
+            var afterActive = (int)after["activeStage"]!;
+            ev["activeCardMoved"] = afterActive < beforeActive;
+            ev["firedStage"] = beforeActive;
+            var beforeCards = (List<Dictionary<string, object?>>)_beforeSnapshot["cards"]!;
+            var afterCards = (List<Dictionary<string, object?>>)after["cards"]!;
+            var firedBefore = beforeCards.FirstOrDefault(c => (int)c["stage"]! == beforeActive);
+            var firedAfter = afterCards.FirstOrDefault(c => (int)c["stage"]! == beforeActive);
+            ev["firedCardTilesBefore"] = firedBefore?["tiles"];
+            ev["firedCardTilesAfter"] = firedAfter?["tiles"];
+            ev["firedCardGone"] = firedAfter is null;
+            ev["cardCountBefore"] = beforeCards.Count;
+            ev["cardCountAfter"] = afterCards.Count;
+            Failed |= afterActive >= beforeActive;
+            _events.Add(ev);
+            _saveShot(System.IO.Path.Combine(_outDir, $"staging-after-{_events.Count}.png"));
+        }
+
+        if (t >= EndSeconds)
+        {
+            _done = true;
+            _finish();
+        }
+    }
+
+    /// <summary>The comparison of one frame: null when the cards equal the rows, else what differs.</summary>
+    private static string? Compare(IReadOnlyList<StageStackRow> rows, IReadOnlyList<StageStackView.CardState> cards)
+    {
+        if (rows.Count != cards.Count)
+            return $"card count {cards.Count} vs rows {rows.Count}";
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var card = cards[i];
+            if (card.Stage != row.Stage)
+                return $"card {i} stage {card.Stage} vs row {row.Stage}";
+            if (card.Active != row.IsNextStageToFire)
+                return $"card {i} (stage {row.Stage}) active {card.Active} vs row {row.IsNextStageToFire}";
+            var expected = "Δv " + HudText.FormatStageDeltaV(row.DeltaVMetresPerSecond);
+            if (card.DeltaVText != expected)
+                return $"card {i} text '{card.DeltaVText}' vs '{expected}'";
+            var groups = row.IconGroups?.Count ?? 0;
+            if (card.TileCount != groups)
+                return $"card {i} tiles {card.TileCount} vs groups {groups}";
+        }
+        return null;
+    }
+
+    private Dictionary<string, object?> Describe()
+    {
+        var rows = _session.BuildFlightHudSnapshot()?.StageStack ?? Array.Empty<StageStackRow>();
+        var cards = _hud.Stack!.Cards;
+        var active = cards.FirstOrDefault(c => c.Active);
+        return new Dictionary<string, object?>
+        {
+            ["activeStage"] = cards.Any(c => c.Active) ? active.Stage : -1,
+            ["sessionCurrentStage"] = _session.CurrentStage,
+            ["cards"] = cards.Select(c => new Dictionary<string, object?>
+            {
+                ["stage"] = c.Stage, ["active"] = c.Active, ["deltaV"] = c.DeltaVText, ["tiles"] = c.TileCount, ["fuelBar"] = c.FuelBarShown,
+            }).ToList(),
+            ["simRows"] = rows.Select(r => new Dictionary<string, object?>
+            {
+                ["stage"] = r.Stage, ["next"] = r.IsNextStageToFire, ["deltaVMetresPerSecond"] = Math.Round(r.DeltaVMetresPerSecond, 3),
+                ["iconGroups"] = r.IconGroups?.Count ?? 0, ["burning"] = r.BurningEngineCount,
+            }).ToList(),
+        };
+    }
+
+    /// <summary>The report object for the JSON.</summary>
+    public object Report()
+    {
+        var pass = _mismatchFrames == 0 && _frames > 0 && _events.Count == 2 && !Failed;
+        Failed |= !pass;
+        return new Dictionary<string, object?>
+        {
+            ["framesCompared"] = _frames,
+            ["framesWithMismatch"] = _mismatchFrames,
+            ["firstMismatch"] = _firstMismatch,
+            ["stageRequests"] = _events.Count,
+            ["events"] = _events,
+            ["final"] = Describe(),
+            ["pass"] = pass,
+        };
+    }
+}

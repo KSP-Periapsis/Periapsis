@@ -18,9 +18,6 @@ namespace Periapsis.UnityIntegration.Tools
     {
         public const string Id = "resources";
 
-        /// <summary>Rates below this many units per second are not shown (rounding noise). [H] our choice.</summary>
-        public static double MinShownDrain = 1e-4;
-
         public static UiToolDefinition Create(DemoFreePlayHost host)
         {
             var showThisStage = false;
@@ -132,46 +129,19 @@ namespace Periapsis.UnityIntegration.Tools
             if (ui.Root.activeSelf != show) ui.Root.SetActive(show);
             if (!show) return;
 
-            UiKit.SetBar(ui.Bar, (float)fraction, amount.ToString("F1") + " / " + capacity.ToString("F1"));
+            UiKit.SetBar(ui.Bar, (float)fraction, ResourceRows.FormatAmount(amount, capacity));
             ui.Fill.color = level == LowLevel.Red ? UiTheme.Danger
                 : level == LowLevel.Amber ? UiTheme.Warning
                 : UiTheme.Good;
-            ui.Mass.text = massKg > 0 ? FormatMass(massKg) : "";
+            ui.Mass.text = massKg > 0 ? ResourceRows.FormatMass(massKg) : "";
 
-            // Rate (positive = draining): EC from the sim's net rate (exact), nothing while steady (a full
-            // pool with generation reports a net it cannot store); anything else from the change in the shown
-            // amount since the last refresh, per game second (so it holds under time warp).
-            double? drain = null;
-            if (row.IsElectricCharge && !thisStage)
-            {
-                drain = summary.EcSteady ? 0.0 : -summary.EcNetRate;
-            }
-            else if (ui.LastUt.HasValue && ui.LastThisStage == thisStage && ut > ui.LastUt.Value)
-            {
-                drain = (ui.LastAmount - amount) / (ut - ui.LastUt.Value);
-            }
-            ui.LastUt = ut;
-            ui.LastAmount = amount;
-            ui.LastThisStage = thisStage;
-            // Hidden when it would read as zero at the shown precision ("-0.000/s" says nothing).
-            var shown = drain.HasValue ? FormatRate(System.Math.Abs(drain.Value)) : null;
-            if (shown != null && System.Math.Abs(drain.Value) > MinShownDrain && double.Parse(shown, System.Globalization.CultureInfo.CurrentCulture) > 0)
-            {
-                var gaining = drain.Value < 0;
-                ui.Drain.text = (gaining ? "+" : "-") + shown + "/s";
-                ui.Drain.color = gaining ? UiTheme.Good : UiTheme.Warning;
-            }
-            else
-            {
-                ui.Drain.text = "";
-            }
+            // Rate (positive = draining): the shared rule (ResourceRows.RateTracker), shown only when it reads above zero.
+            var drain = ui.Rate.Update(row, thisStage, summary, ut);
+            var text = ResourceRows.RateText(drain);
+            ui.Drain.text = text;
+            if (text.Length > 0)
+                ui.Drain.color = text[0] == '+' ? UiTheme.Good : UiTheme.Warning;
         }
-
-        private static string FormatRate(double perSecond) =>
-            perSecond.ToString(perSecond < 10 ? "F2" : "F1");
-
-        private static string FormatMass(double kg) =>
-            kg >= 1000.0 ? (kg / 1000.0).ToString("F2") + " t" : kg.ToString("F0") + " kg";
 
         private class RowUi
         {
@@ -180,9 +150,7 @@ namespace Periapsis.UnityIntegration.Tools
             public UnityEngine.UI.Image Fill;
             public TextMeshProUGUI Drain;
             public TextMeshProUGUI Mass;
-            public double? LastUt;
-            public double LastAmount;
-            public bool LastThisStage;
+            public readonly ResourceRows.RateTracker Rate = new ResourceRows.RateTracker();
         }
     }
 }

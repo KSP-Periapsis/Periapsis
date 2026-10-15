@@ -126,6 +126,16 @@ public static class HudText
         return m.ToString(Inv) + ":" + s.ToString("00.0", Inv);
     }
 
+    /// <summary>"warp 10x rails" or "warp 3x": the rate, then " rails" when the rate is above the physics limit (<see cref="Periapsis.Sim.Time.TimeWarp.AllowsPhysics"/>).</summary>
+    public static string WarpLabel(double rate) =>
+        string.Format(Inv, "warp {0:F0}x{1}", rate, Periapsis.Sim.Time.TimeWarp.AllowsPhysics(rate) ? "" : " rails");
+
+    /// <summary>A stage's delta-v: "1724 m/s", or "12.3 km/s" from 10,000 m/s up.</summary>
+    public static string FormatStageDeltaV(double metresPerSecond) =>
+        metresPerSecond >= 10000
+            ? string.Format(Inv, "{0:0.0} km/s", metresPerSecond / 1000)
+            : string.Format(Inv, "{0:0} m/s", metresPerSecond);
+
     /// <summary>How a stability-assist hold button is drawn.</summary>
     public enum HoldButtonState
     {

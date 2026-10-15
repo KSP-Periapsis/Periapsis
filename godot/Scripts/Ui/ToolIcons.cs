@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using Godot;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The small monochrome icons of the tool rail and the warp bar (plan 267): project-authored SVG, white on transparent, drawn by Godot's
+/// SVG loader at run time and tinted by the control that shows them (<see cref="UiTheme.IconTint"/>). Nothing here comes from the install.
+/// </summary>
+public static class ToolIcons
+{
+    /// <summary>The names of the icons.</summary>
+    public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
+        Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels";
+
+    private const string Head = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'>";
+
+    private static readonly Dictionary<string, string> Svg = new()
+    {
+        [Menu] = Head + "<path d='M10 18h44M10 32h44M10 46h44'/></svg>",
+        [StepBack] = Head + "<path d='M44 12 20 32l24 20z' fill='white'/><path d='M12 12v40'/></svg>",
+        [StepForward] = Head + "<path d='M20 12l24 20-24 20z' fill='white'/><path d='M52 12v40'/></svg>",
+        [Drop] = Head + "<path d='M32 6C22 22 14 31 14 42a18 18 0 0 0 36 0C50 31 42 22 32 6z' fill='white'/></svg>",
+        [Bolt] = Head + "<path d='M36 4 14 36h16l-4 24 24-34H34z' fill='white'/></svg>",
+        [Resources] = Head + "<path d='M32 6C22 22 14 31 14 42a18 18 0 0 0 36 0C50 31 42 22 32 6z'/></svg>",
+        [Manoeuvre] = Head + "<ellipse cx='32' cy='32' rx='26' ry='14' transform='rotate(-25 32 32)'/><circle cx='48' cy='23' r='5' fill='white'/></svg>",
+        [Transfer] = Head + "<path d='M8 22h44M42 12l10 10-10 10M56 42H12M22 32 12 42l10 10'/></svg>",
+        [Docking] = Head + "<rect x='8' y='24' width='20' height='16' rx='3'/><rect x='36' y='24' width='20' height='16' rx='3'/><path d='M28 32h8'/></svg>",
+        [Crew] = Head + "<circle cx='32' cy='20' r='10'/><path d='M12 54c0-12 9-18 20-18s20 6 20 18'/></svg>",
+        [Vessels] = Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
+    };
+
+    private static readonly Dictionary<string, ImageTexture?> Cache = new();
+
+    /// <summary>The icon as a texture (cached), or null when the engine could not draw the SVG.</summary>
+    public static ImageTexture? Get(string name)
+    {
+        if (Cache.TryGetValue(name, out var cached))
+            return cached;
+        ImageTexture? texture = null;
+        if (Svg.TryGetValue(name, out var svg))
+        {
+            var image = new Image();
+            if (image.LoadSvgFromString(svg, UiTheme.IconRasterScale) == Error.Ok)
+                texture = ImageTexture.CreateFromImage(image);
+        }
+        Cache[name] = texture;
+        return texture;
+    }
+}

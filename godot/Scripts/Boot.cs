@@ -61,6 +61,9 @@ public partial class Boot : Node3D
     private PartStateCheck? _partCheck;
     private AnimationCheck? _animCheck;
     private NavballCheck? _navCheck;
+    private StagingCheck? _stagingCheck;
+    private WarpCheck? _warpCheck;
+    private ResourcesCheck? _resourcesCheck;
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
@@ -111,9 +114,10 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
-            && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario)
+            && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
+            && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat or navball, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp or resources, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -229,7 +233,7 @@ public partial class Boot : Node3D
         {
             if (_session is not null)
                 _session.StabilityHoldMode = mode;
-        }, Log);
+        }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate));
         AddChild(_hud);
         _input = new FlightInput(_session, Log);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
@@ -238,6 +242,12 @@ public partial class Boot : Node3D
             _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir);
         if (harnessScenario == Harness.NavballScenario)
             _navCheck = new NavballCheck(_session, _hud, site, () => _harness!.FinishNow(), outDir);
+        if (harnessScenario == Harness.StagingScenario)
+            _stagingCheck = new StagingCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
+        if (harnessScenario == Harness.WarpScenario)
+            _warpCheck = new WarpCheck(_session, _hud, _input, site, () => _harness!.FinishNow(), SaveShot, outDir);
+        if (harnessScenario == Harness.ResourcesScenario)
+            _resourcesCheck = new ResourcesCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
         // Plan 265: the session facts the part animations read.
         _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
         _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
@@ -525,7 +535,12 @@ public partial class Boot : Node3D
             _harness!.DriveBeforeStep();
             _animCheck?.DriveBeforeStep(_harness.SimSeconds);
             _navCheck?.DriveBeforeStep(_harness.SimSeconds);
-            _session!.Step(Harness.FixedStepSeconds, 1.0);
+            _stagingCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _warpCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _resourcesCheck?.DriveBeforeStep(_harness.SimSeconds);
+            // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at); every other scenario at 1.
+            var stepWarp = _warpCheck?.Rate ?? 1.0;
+            _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
 
@@ -534,8 +549,12 @@ public partial class Boot : Node3D
             _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
             if (_camera is not null)
                 _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
-            UpdateHud(1.0);
+            _input?.AgeRefusal(Harness.FixedStepSeconds);
+            UpdateHud(stepWarp);
             _navCheck?.Sample(_harness.SimSeconds, Harness.FixedStepSeconds);
+            _stagingCheck?.Sample(_harness.SimSeconds);
+            _warpCheck?.Sample(_harness.SimSeconds);
+            _resourcesCheck?.Sample(_harness.SimSeconds);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
 
             if (_harness.Finished)
@@ -602,8 +621,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true })
+            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report());
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+            || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true })
             _harnessFailed = true;
     }
 
@@ -613,7 +633,9 @@ public partial class Boot : Node3D
         var snapshot = _session.BuildFlightHudSnapshot();
         if (snapshot is not { } hud) return;
 
-        _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp);
+        // The resource summary is built only while the panel is open: it is only needed to draw it.
+        _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
+            _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);
     }
 
     private void SaveShot(string path)

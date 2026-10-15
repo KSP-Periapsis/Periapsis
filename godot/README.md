@@ -3,7 +3,7 @@
 A second presentation head next to `unity/`, running the same `sim/` and `data/` (ADR-016, plan 258).
 Unity stays the primary head. This one currently renders a flight scene: bodies as textured spheres,
 height-mapped terrain near the home body (plan 261), the vessel from its `.mu` parts, the space-centre facilities from the install (plan 262), an orbit camera, flight keys
-and the flight HUD (navball, readouts, hold buttons; plan 266).
+and the flight HUD (navball, readouts, hold buttons; plan 266; stage stack, time-warp bar, tool rail and resources panel; plan 267).
 
 ## Engine: double-precision Godot 4.7.2 .NET, built from source
 
@@ -57,6 +57,8 @@ Open the project in the editor with `"$GODOT_BIN" --path godot --editor`.
 
 A launched craft is held at its spawn point until the space centre's collision is built (up to 180 s; the Unity host waits 20 s), then the session runs the facility contact probe after every step (plan 263, below).
 
+The HUD's right side (plan 267): the stage stack (one card per stage, Δv from the sim, the next stage to fire outlined; Space stages), the time-warp bar (click a rate, or step with the arrows; the line above it names the rate in force and a refused request) and the tool rail (Resources opens the resources panel; Manoeuvre, Transfer, Docking, Crew and Vessels are disabled with a tooltip naming the roadmap step that brings them). Stage icons come from the install's stage icon atlas at run time through the texture catalogue, never copied.
+
 Keys are fixed for now (`Scripts/FlightInput.cs`, the Unity defaults; the rules behind them are the shared `sim/Presentation/FlightInputRules`): Shift/Ctrl throttle,
 Z/X full/cut, Space stage, W/S pitch, A/D yaw, Q/E roll, T SAS, R RCS, IJKLHN translate, B brake,
 `,`/`.` warp down/up, `/` warp reset. Mouse drag orbits the camera, wheel zooms.
@@ -88,6 +90,9 @@ and `harness-<scenario>.png`:
 | `heat` | Plan 265, Kerbal X on the pad: the tint is forced to temperature ratios 0, 0.5, 0.75 and 1.0 on every part; each part's tint and overlay colour against the hand ramp (nothing up to 0.5, then (0.55, 0.08, 0.02) to (1.0, 0.45, 0.10) with alpha 0.8 at 1) and the overlay on every mesh exactly when the tint is on. `harness-heat-cool.png` (ratio 0) and `harness-heat.png` (ratio 1.0) |
 
 | `navball` | Plan 266, `-site orbit` or `-site pad` (Kerbal X). Orbit: stability assist holds prograde, then normal, each until the rendered marker node (read through the ball camera) is within 2 px of the ball centre for a second (150 s limit); JSON `partState.phases` has the marker offset in pixels, the heading tab against `NavReference.HeadingPitchRoll` over the snapshot's frame-local vessel axes (rounded, must be equal), the pose's heading under the reticle, and that the opposite marker is hidden. Pad: nose up, the radial-out marker (the zenith) within 2 px of the centre, and the mean of the 15 by 15 centre pixels of the bare ball (markers hidden for the sample) nearer to the colour map's band around the painted zenith pole than to the opposite pole (and within 0.2). Writes `navball-ball-<hold>.png` (the ball viewport) next to `harness-navball.png`. Exit code 1 outside. The painted heading ribbon is read from the images by eye, not numerically |
+| `staging` | Plan 267, Kerbal X on the pad: full throttle, one stage request at 1 s and one at 3.5 s (as the Space key sends them), 6 s. Every frame the stage cards are compared with the snapshot's `StageStack` rows (count, stage numbers and order, the active card is the row that fires next, delta-v text is `HudText.FormatStageDeltaV` of the row's number, tile count is the icon group count); at each request the JSON `partState.events` records the cards before and after (the active card must move down the stack, the fired stage's tiles are listed). Writes `staging-before.png`, `staging-after-<n>.png`. Exit 1 on any mismatch |
+| `warp` | Plan 267, `-site orbit` or `-site pad`: presses the warp bar's buttons (the `pressed` signal, so the real handlers run). Orbit: 10x, step-forward (20x), step-back (10x), 5x; pad (throttle 0.5): 100x (must be refused, shown on the bar) then 5x. For each: warp in force, bar rate and text, the lit button, and universal time per simulated second over 1.5 s (within 5 % of the rate). Writes `warp-10x.png` (orbit) or `warp-refused.png` (pad). Exit 1 outside |
+| `resources` | Plan 267, Kerbal X on the pad: presses the tool rail's Resources button, full throttle, one stage request at 1 s, 10 s. Every frame the panel rows are compared with a fresh `ResourceSummary` (names and order, the amount text, the bar fraction); the liquid fuel amount must fall; the rail must show Resources enabled and the other five disabled with a roadmap-step tooltip. Writes `resources-open.png`. Exit 1 outside |
 
 `pad-idle` also measures the launch clamps (plan 264): each clamp's foot (the lowest vertex of its truss) against the first drawn surface under it, held to 0.1 m, and `harness-pad-idle.png` is a close shot of a clamp tower.
 

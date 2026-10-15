@@ -175,59 +175,12 @@ public sealed class BodyNodes
             _log($"[Periapsis.Godot] body texture '{name}' not in the install catalogue");
             return null;
         }
-        // Only formats with a Godot mapping are decoded: 4 = RGBA32, 10 = DXT1, 12 = DXT5, 25 = BC7 (Unity TextureFormat values).
-        // Decoding the others in software stalled the boot for minutes, so they are skipped before the decode.
-        if (entry.TextureFormat is not (4 or 10 or 12 or 25))
-        {
-            _log($"[Periapsis.Godot] body texture '{name}' format {entry.TextureFormat} has no Godot mapping; grey fallback");
-            return null;
-        }
-        // BC7 goes to the GPU as block data. ReadDecoded would decode it in managed code (about a minute per texture in a
-        // Debug build), and Godot's BPTC format takes the blocks as they are.
-        if (entry.TextureFormat == 25)
-        {
-            var blocks = catalog.ReadPixelBytes(entry);
-            if (blocks is null)
-            {
-                _log($"[Periapsis.Godot] body texture '{name}' has no pixel data; grey fallback");
-                return null;
-            }
-            var bc7 = Image.CreateFromData(entry.Width, entry.Height, entry.MipCount > 1, Image.Format.BptcRgba, blocks);
-            return ImageTexture.CreateFromImage(bc7);
-        }
-
-        var decoded = catalog.ReadDecoded(entry);
-        if (decoded is null)
-        {
-            _log($"[Periapsis.Godot] body texture '{name}' did not decode");
-            return null;
-        }
-
-        Image? image = null;
-        if (decoded.Format == DecodedFormat.RGBA32)
-        {
-            image = Image.CreateFromData(decoded.Width, decoded.Height, false, Image.Format.Rgba8, decoded.PixelData);
-        }
-        else if (entry.TextureFormat == 25) // Unity TextureFormat.BC7 (Godot Bptc_Rgba)
-        {
-            image = Image.CreateFromData(decoded.Width, decoded.Height, decoded.MipCount > 1, Image.Format.BptcRgba, decoded.PixelData);
-        }
-        else if (entry.TextureFormat == 10) // Unity TextureFormat.DXT1
-        {
-            image = Image.CreateFromData(decoded.Width, decoded.Height, decoded.MipCount > 1, Image.Format.Dxt1, decoded.PixelData);
-        }
-        else if (entry.TextureFormat == 12) // Unity TextureFormat.DXT5
-        {
-            image = Image.CreateFromData(decoded.Width, decoded.Height, decoded.MipCount > 1, Image.Format.Dxt5, decoded.PixelData);
-        }
-
-        if (image is null)
-        {
-            _log($"[Periapsis.Godot] body texture '{name}' format {entry.TextureFormat} has no Godot mapping; grey fallback");
-            return null;
-        }
-        return ImageTexture.CreateFromImage(image);
+        var image = CatalogImages.Decode(catalog, entry, name, _log);
+        return image is null ? null : ImageTexture.CreateFromImage(image);
     }
+
+    /// <summary>The install's texture catalogue (built on first use), or null when the data folder is missing. Shared with the UI's stage icon atlas (plan 267).</summary>
+    public BodyTextureCatalog? SharedCatalog => Catalog();
 
     private BodyTextureCatalog? Catalog()
     {

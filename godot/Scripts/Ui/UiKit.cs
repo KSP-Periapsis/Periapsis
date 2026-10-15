@@ -168,7 +168,7 @@ public static class UiKit
     {
         var bar = new ProgressBar
         {
-            MinValue = 0, MaxValue = 1, Value = fraction, ShowPercentage = false,
+            MinValue = 0, MaxValue = 1, Step = 0.0005, Value = fraction, ShowPercentage = false,
             CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.BarHeight)),
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
@@ -199,6 +199,73 @@ public static class UiKit
             }
         };
         return scroll;
+    }
+
+    /// <summary>A rounded square tile (a stage icon): the control fill with a thin outline.</summary>
+    public static StyleBoxFlat TileStyle()
+    {
+        var box = new StyleBoxFlat { BgColor = UiTheme.ControlBg };
+        SetBorder(box, new Color(UiTheme.Outline.R, UiTheme.Outline.G, UiTheme.Outline.B, UiTheme.BorderIdleAlpha), UiTheme.OutlineWidth);
+        SetRadius(box, UiTheme.TileRadius);
+        return box;
+    }
+
+    /// <summary>An icon: a <see cref="TextureRect"/> of <paramref name="size"/> (unscaled) pixels, tinted.</summary>
+    public static TextureRect Icon(Texture2D? texture, float size, Color? tint = null)
+    {
+        return new TextureRect
+        {
+            Texture = texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            CustomMinimumSize = new Vector2(UiTheme.Px(size), UiTheme.Px(size)),
+            Modulate = tint ?? UiTheme.IconTint,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+    }
+
+    /// <summary>A thin vertical divider line (inside a horizontal pill).</summary>
+    public static ColorRect Divider() => new()
+    {
+        Color = UiTheme.Divider,
+        CustomMinimumSize = new Vector2(Mathf.Max(1, UiTheme.PxI(UiTheme.OutlineWidth * 0.7f)), UiTheme.Px(UiTheme.WarpButtonHeight)),
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+    };
+
+    /// <summary>A pill-shaped panel (fully rounded ends) holding <paramref name="content"/>: the warp bar and the tool rail.</summary>
+    public static PanelContainer PillPanel(Control content)
+    {
+        var box = PanelStyle(false, UiTheme.PillRadius);
+        SetMargins(box, UiTheme.PanelPadding, UiTheme.Gap);
+        var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop }; // a click on it must not reach the 3D view
+        panel.AddThemeStyleboxOverride("panel", box);
+        panel.AddChild(content);
+        return panel;
+    }
+
+    /// <summary>
+    /// A tool rail button: an icon over a small label, drawn as a <see cref="Button"/> (so <see cref="SetButtonLook"/> applies). Returns the
+    /// button and the icon, so the caller can dim it.
+    /// </summary>
+    public static (Button Button, TextureRect Icon) RailButton(Texture2D? icon, string label, string tooltip)
+    {
+        var button = new Button
+        {
+            TooltipText = tooltip,
+            FocusMode = Control.FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.RailButtonWidth), UiTheme.Px(UiTheme.RailButtonHeight)),
+        };
+        var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        column.AddThemeConstantOverride("separation", 0);
+        column.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var glyph = Icon(icon, UiTheme.RailIconSize);
+        glyph.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        var caption = Text(label, UiTheme.FontTile, UiTheme.TextDim);
+        caption.HorizontalAlignment = HorizontalAlignment.Center;
+        column.AddChild(glyph);
+        column.AddChild(caption);
+        button.AddChild(column);
+        return (button, glyph);
     }
 
     private static void SetBorder(StyleBoxFlat box, Color color, float width)

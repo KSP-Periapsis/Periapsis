@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Periapsis.Data.Scene;
+using Periapsis.Data.Texture;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
@@ -24,7 +25,7 @@ namespace Periapsis.UnityIntegration
     public static class StageIconAtlas
     {
         private const string SharedAssets6 = "sharedassets6.assets";
-        private const int AtlasCellsPerRow = 8;
+        private const int AtlasCellsPerRow = StageIconCells.CellsPerRow;
 
         private static bool _attempted;
         private static bool _available;
@@ -42,16 +43,7 @@ namespace Periapsis.UnityIntegration
         private static readonly Dictionary<string, Sprite> _categoryGlyphs = new(StringComparer.Ordinal);
 
         // Cell indices per the plan's table (row-major from top-left).
-        private static readonly Dictionary<StageIconKind, (int col, int row)> CellTable =
-            new()
-            {
-                { StageIconKind.Unknown, (0, 0) },
-                { StageIconKind.LiquidEngine, (1, 0) },
-                { StageIconKind.SolidBooster, (2, 0) },
-                { StageIconKind.DecouplerStack, (4, 0) },
-                { StageIconKind.DecouplerRadial, (5, 0) },
-                { StageIconKind.Parachute, (7, 0) },
-            };
+        // The cell table is shared data (plan 267): Periapsis.Data.Texture.StageIconCells.
 
         // Category glyph names (lowercase, matching the texture names in sharedassets6).
         private static readonly string[] CategoryNames =
@@ -110,8 +102,10 @@ namespace Periapsis.UnityIntegration
             _borderSprite = WholeTextureSprite(_borderTexture);
 
             // Slice icon sprites from the atlas
-            foreach (var (kind, (col, row)) in CellTable)
+            foreach (StageIconKind kind in Enum.GetValues(typeof(StageIconKind)))
             {
+                if (!StageIconCells.TryGetCell((int)kind, out var col, out var row))
+                    continue;
                 var rect = CellRect(col, row);
                 var sprite = Sprite.Create(_atlasTexture, rect, new Vector2(0.5f, 0.5f), 100f);
                 _iconSprites[kind] = sprite;

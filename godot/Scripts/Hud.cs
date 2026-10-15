@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using Godot;
+using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
@@ -10,13 +11,16 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// The flight HUD (plan 266): one theme (<see cref="UiTheme"/> through <see cref="UiKit.BuildTheme"/>) over the navball instrument and the
-/// flight readouts. Replaces the plan 258 text label. Everything it shows comes from <see cref="FlightHudSnapshot"/>.
+/// flight readouts. Replaces the plan 258 text label. Everything it shows comes from <see cref="FlightHudSnapshot"/>. Plan 267 adds the stage stack,
+/// the time-warp bar, the tool rail and the resources panel the rail opens.
 /// </summary>
 public partial class Hud : CanvasLayer
 {
     private readonly string _installRoot;
     private readonly Action<StabilityHoldMode> _setHoldMode;
     private readonly Action<string> _log;
+    private readonly BodyTextureCatalog? _catalog;
+    private readonly Action<double> _requestWarp;
 
     /// <summary>The navball instrument; null until the node is in the tree.</summary>
     public NavballView? Navball { get; private set; }
@@ -24,14 +28,33 @@ public partial class Hud : CanvasLayer
     /// <summary>The readouts; null until the node is in the tree.</summary>
     public FlightReadouts? Readouts { get; private set; }
 
+    /// <summary>The stage stack; null until the node is in the tree.</summary>
+    public StageStackView? Stack { get; private set; }
+
+    /// <summary>The time-warp bar; null until the node is in the tree.</summary>
+    public TimeWarpBar? WarpBar { get; private set; }
+
+    /// <summary>The tool rail; null until the node is in the tree.</summary>
+    public ToolRail? Rail { get; private set; }
+
+    /// <summary>The resources panel; null until the node is in the tree.</summary>
+    public ResourcesPanel? Resources { get; private set; }
+
+    /// <summary>True while the resources panel is open.</summary>
+    public bool ResourcesOpen => Resources is { Visible: true };
+
     /// <param name="installRoot">The reference install (the navball ball comes from it).</param>
     /// <param name="setHoldMode">Sets the session's stability hold mode.</param>
     /// <param name="log">Log sink.</param>
-    public Hud(string installRoot, Action<StabilityHoldMode> setHoldMode, Action<string> log)
+    /// <param name="catalog">The install's texture catalogue (the stage icon atlas comes from it).</param>
+    /// <param name="requestWarp">Asks for a warp rate (a click on the warp bar); the caller clamps it.</param>
+    public Hud(string installRoot, Action<StabilityHoldMode> setHoldMode, Action<string> log, BodyTextureCatalog? catalog, Action<double> requestWarp)
     {
         _installRoot = installRoot;
         _setHoldMode = setHoldMode;
         _log = log;
+        _catalog = catalog;
+        _requestWarp = requestWarp;
     }
 
     public override void _Ready()
@@ -45,22 +68,69 @@ public partial class Hud : CanvasLayer
         root.AddChild(Navball);
         Readouts = new FlightReadouts(_setHoldMode);
         root.AddChild(Readouts);
-        root.Resized += PlaceNavball;
-        CallDeferred(nameof(PlaceNavball));
+
+        Stack = new StageStackView(new StageIconAtlas(_catalog, _log));
+        root.AddChild(Stack);
+        WarpBar = new TimeWarpBar(_requestWarp);
+        root.AddChild(WarpBar);
+        Resources = new ResourcesPanel();
+        root.AddChild(Resources);
+        Rail = new ToolRail(id =>
+        {
+            if (id == ToolRail.ResourcesId)
+                ToggleResources();
+        });
+        root.AddChild(Rail);
+
+        root.Resized += Place;
+        Stack.Resized += Place;
+        WarpBar.Resized += Place;
+        Rail.Resized += Place;
+        Resources.Resized += Place;
+        CallDeferred(nameof(Place));
     }
 
-    private void PlaceNavball()
+    /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
+    public void ToggleResources()
     {
-        if (Navball is null)
+        if (Resources is null || Rail is null)
+            return;
+        Resources.Visible = !Resources.Visible;
+        Rail.SetOpen(ToolRail.ResourcesId, Resources.Visible);
+    }
+
+    private void Place()
+    {
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
+        var margin = UiTheme.Px(UiTheme.Margin);
+        var gap = UiTheme.Px(UiTheme.Gap);
         Navball.Position = new Vector2((size.X - Navball.Size.X) * 0.5f, size.Y - Navball.Size.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
+        // Right-hand column: the tool rail at the top right, the warp bar at the bottom right, the stage stack on the bottom left of the rail
+        // and above the bar (it grows upward), the resources panel left of the stack, below the altitude readout (so it covers no card).
+        Rail.Position = new Vector2(size.X - margin - Rail.Size.X, margin);
+        WarpBar.Position = new Vector2(size.X - margin - WarpBar.Size.X, size.Y - margin - WarpBar.Size.Y);
+        var stackLeft = size.X - margin - Rail.Size.X - gap - Stack.Size.X;
+        var stackBottom = WarpBar.Position.Y - gap;
+        Stack.Position = new Vector2(stackLeft, Mathf.Max(margin, stackBottom - Stack.Size.Y));
+        Resources.Position = new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
     }
 
     /// <summary>Refreshes every instrument from one snapshot.</summary>
-    public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp)
+    /// <param name="snapshot">The HUD snapshot (the stage rows are in it).</param>
+    /// <param name="stage">The session's current stage.</param>
+    /// <param name="universalTime">UT.</param>
+    /// <param name="warp">The warp rate in force.</param>
+    /// <param name="resources">The resource summary, or null while the panel is closed (it is only needed to draw it).</param>
+    /// <param name="refusedWarp">A warp rate the session just refused, or null.</param>
+    public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp, ResourceSummary? resources = null, double? refusedWarp = null)
     {
         Navball?.Refresh(snapshot);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
+        Stack?.Refresh(snapshot.StageStack);
+        WarpBar?.Refresh(warp, refusedWarp);
+        if (resources is not null && Resources is { Visible: true })
+            Resources.Refresh(resources, universalTime);
     }
 }

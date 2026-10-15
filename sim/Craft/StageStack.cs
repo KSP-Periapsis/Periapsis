@@ -220,6 +220,23 @@ public static class StageStack
     }
 
     /// <summary>
+    /// The row the fuel bar describes (plan 267, moved from the Unity HUD): the first row with burning engines, else the first with
+    /// activated (lit) engines, else the next stage to fire; -1 for none. A lit engine at zero throttle is still the stage being flown.
+    /// </summary>
+    public static int FuelBarRowIndex(IReadOnlyList<StageStackRow>? rows)
+    {
+        if (rows is null)
+            return -1;
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].BurningEngineCount > 0) return i;
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].ActivatedEngineCount > 0) return i;
+        for (var i = 0; i < rows.Count; i++)
+            if (rows[i].IsNextStageToFire) return i;
+        return -1;
+    }
+
+    /// <summary>
     /// Build icon groups for one stage: parts with the same kind and state collapse to one group
     /// with a count. Ordered engines, boosters, decouplers, chutes, unknown (plan 052 §A).
     /// </summary>

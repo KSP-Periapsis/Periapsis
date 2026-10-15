@@ -82,6 +82,35 @@ public static class UiTheme
     public static Color MarkerTarget { get; } = new(1f, 0.85f, 0.2f);
     public static Color MarkerManoeuvre { get; } = new(0.1f, 0.25f, 0.7f);
 
+    // ---- staging, resources, warp (plan 267) ----
+
+    /// <summary>Low / warning and danger text and bar tints.</summary>
+    public static Color Warning { get; } = new(1.0f, 0.72f, 0.25f);
+    public static Color Danger { get; } = new(1.0f, 0.38f, 0.34f);
+
+    /// <summary>Stage icon tints by state (the Unity tile builder's states): not fired, burning, fired and idle, dry, chute open.</summary>
+    public static Color TintNotFired { get; } = new(0.62f, 0.68f, 0.74f);
+    public static Color TintBurning { get; } = new(1.0f, 0.55f, 0.1f);
+    public static Color TintFiredIdle { get; } = new(0.92f, 0.86f, 0.3f);
+    public static Color TintDry { get; } = new(0.85f, 0.42f, 0.42f);
+    public static Color TintChuteOpen { get; } = new(0.4f, 0.92f, 0.52f);
+
+    /// <summary>The fill tint of a resource row's bar and icon: solid fuel orange, liquid fuel cyan, oxidizer grey, electric charge green; anything else the accent.</summary>
+    public static Color ResourceTint(string resourceName) => resourceName switch
+    {
+        "SolidFuel" => new Color(1.0f, 0.62f, 0.22f),
+        "LiquidFuel" => new Color(0.30f, 0.86f, 0.95f),
+        "Oxidizer" => new Color(0.72f, 0.76f, 0.80f),
+        "ElectricCharge" => new Color(0.45f, 0.92f, 0.45f),
+        _ => Accent,
+    };
+
+    /// <summary>A thin divider line inside a pill.</summary>
+    public static Color Divider { get; } = new(0.62f, 0.72f, 0.80f, 0.35f);
+
+    /// <summary>The tint of a monochrome tool icon: light at rest, dim when disabled.</summary>
+    public static Color IconTint { get; } = new(0.86f, 0.92f, 0.98f);
+
     // ---- sizes (unscaled pixels; use Px) ----
 
     public const float BallDiameter = 190f;
@@ -121,6 +150,30 @@ public static class UiTheme
     public const float ThrottleArcMarginRadians = 0.35f;
     public const float AltitudePanelWidth = 230f;
     public const float StatusPanelWidth = 150f;
+    /// <summary>The scale an icon SVG (64 units) is rasterised at, so it stays sharp on a larger UI scale.</summary>
+    public const float IconRasterScale = 1.0f;
+    public const float TileSize = 28f;
+    public const float TileGap = 4f;
+    public const float TileRadius = 6f;
+    public const float StageCardWidth = 224f;
+    public const float StageTitleWidth = 84f;
+    public const float StageCardGap = 4f;
+    public const float StageCardHeight = 44f;
+    public const float WarpButtonWidth = 26f;
+    public const float WarpButtonHeight = 24f;
+    public const float WarpIconSize = 14f;
+    public const float RailButtonWidth = 58f;
+    public const float RailButtonHeight = 50f;
+    public const float RailIconSize = 22f;
+    public const float ResourcesPanelWidth = 270f;
+    /// <summary>Where the resources panel starts from the top: below the altitude readout.</summary>
+    public const float ResourcesPanelTop = 118f;
+    public const float ResourceIconSize = 14f;
+    public const float ResourceRowGap = 8f;
+    /// <summary>How long a refused warp rate stays on the bar, in seconds.</summary>
+    public const float WarpRefusedShownSeconds = 3f;
+    /// <summary>The right-hand column: the stage stack sits this far left of the tool rail, and the bar under it.</summary>
+    public const float StackBottomSpace = 70f;
     public const float BorderIdleAlpha = 0.35f;
     public const float BorderHoverAlpha = 0.9f;
 
@@ -132,6 +185,8 @@ public static class UiTheme
     public const int FontHeading = 18;
     public const int FontChip = 13;
     public const int FontButton = 12;
+    public const int FontTile = 10;
+    public const int FontRate = 11;
 
     /// <summary>Sets the UI scale (1 = reference). Call before the UI is built.</summary>
     public static void SetScale(float scale) => Scale = Mathf.Clamp(scale, 0.5f, 3f);

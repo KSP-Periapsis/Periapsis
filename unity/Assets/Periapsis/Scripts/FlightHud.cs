@@ -182,8 +182,7 @@ namespace Periapsis.UnityIntegration
             _viewModeText.text = HudText.ModeNameForDisplay(snapshot.Value.EffectiveViewMode);
 
             // Update warp
-            var warpLabel = TimeWarp.AllowsPhysics(_host.timeScale) ? "" : " rails";
-            _warpText.text = string.Format("warp {0:F0}x{1}", _host.timeScale, warpLabel);
+            _warpText.text = HudText.WarpLabel(_host.timeScale);
 
             if (_dockingText != null)
             {
@@ -474,16 +473,7 @@ namespace Periapsis.UnityIntegration
             if (_fuelBarRect == null)
                 return;
 
-            var target = -1;
-            if (rows != null)
-            {
-                for (int i = 0; i < rows.Count && target < 0; i++)
-                    if (rows[i].BurningEngineCount > 0) target = i;
-                for (int i = 0; i < rows.Count && target < 0; i++)
-                    if (rows[i].ActivatedEngineCount > 0) target = i;
-                for (int i = 0; i < rows.Count && target < 0; i++)
-                    if (rows[i].IsNextStageToFire) target = i;
-            }
+            var target = Periapsis.Sim.Craft.StageStack.FuelBarRowIndex(rows);
 
             var show = target >= 0;
             if (_fuelBarRect.gameObject.activeSelf != show)
@@ -504,9 +494,7 @@ namespace Periapsis.UnityIntegration
             if (_fuelBarLabel != null)
             {
                 var dv = rows[target].DeltaVMetresPerSecond;
-                _fuelBarLabel.text = dv >= 10000
-                    ? $"{dv / 1000:0.0} km/s"
-                    : $"{dv:0} m/s";
+                _fuelBarLabel.text = HudText.FormatStageDeltaV(dv);
             }
         }
 

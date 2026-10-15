@@ -27,7 +27,7 @@ namespace Periapsis.GodotHead;
 /// facility measurements of <see cref="SiteCheck"/>) and <c>contacts</c> (plan 263: 2 s idle at <c>-site pad</c> or <c>-site runway</c> with the
 /// contact and wheel-load readout of that moment; on the runway the run goes on, full throttle, for 20 s more and the report adds how far the
 /// craft is from the runway centreline and its heading) and <c>gimbal</c> and <c>wheels</c> (plan 264: the part-state measurements of <see cref="PartStateCheck"/>;
-/// <c>pad-idle</c> also reports the launch clamp feet) and <c>deploy</c>, <c>chute</c>, <c>linked</c>, <c>variants</c> and <c>heat</c> (plan 265: the part-animation measurements of <see cref="AnimationCheck"/>) and <c>navball</c> (plan 266: <see cref="NavballCheck"/>, with <c>-site orbit</c> or <c>-site pad</c>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
+/// <c>pad-idle</c> also reports the launch clamp feet) and <c>deploy</c>, <c>chute</c>, <c>linked</c>, <c>variants</c> and <c>heat</c> (plan 265: the part-animation measurements of <see cref="AnimationCheck"/>) and <c>navball</c> (plan 266: <see cref="NavballCheck"/>, with <c>-site orbit</c> or <c>-site pad</c>) and <c>staging</c>, <c>warp</c> (<c>-site orbit</c> or <c>pad</c>) and <c>resources</c> (plan 267: <see cref="StagingCheck"/>, <see cref="WarpCheck"/>, <see cref="ResourcesCheck"/>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
 /// <para>The gravity check compares two directions toward the primary body centre: the snapshot's camera-local vector (mapped
 /// through <see cref="GodotFrames.Direction(Float3)"/>) and the vector between the rendered Godot nodes. The second one is
 /// what the viewer sees, so an error in the render seam shows up in it.</para>
@@ -48,6 +48,11 @@ public sealed class Harness
     public const string VariantsScenario = "variants";
     public const string HeatScenario = "heat";
     public const string NavballScenario = "navball";
+    public const string StagingScenario = "staging";
+    public const string WarpScenario = "warp";
+    public const string ResourcesScenario = "resources";
+    /// <summary>Plan 267: the longest the staging, warp and resources scenarios run; each ends itself when its measurement is done.</summary>
+    public const double UiScenarioMaxSeconds = 30.0;
     /// <summary>Plan 266: the navball scenario's longest run (the orbit holds end it early once settled; see <see cref="NavballCheck"/>), and its pad run.</summary>
     public const double NavballOrbitMaxSeconds = 2.0 * NavballCheck.SettleTimeoutSeconds + 10.0;
     public const double NavballPadSeconds = 2.0;
@@ -98,7 +103,7 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
+        _endSeconds = scenario is StagingScenario or WarpScenario or ResourcesScenario ? UiScenarioMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
             : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
         _session = session;

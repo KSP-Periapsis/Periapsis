@@ -36,10 +36,45 @@ public sealed class FlightInput
     /// <summary>The warp rate the next step runs at (already clamped by the session).</summary>
     public double Warp => _warp;
 
+    /// <summary>
+    /// A rate the session refused (clamped to something lower) at the last request, or null: shown by the warp bar for
+    /// <see cref="Ui.UiTheme.WarpRefusedShownSeconds"/>, then cleared. A later accepted request clears it at once.
+    /// </summary>
+    public double? RefusedRate { get; private set; }
+
+    private double _refusedAge;
+
+    /// <summary>Ages the refused-rate memory by <paramref name="dt"/> seconds (the harness calls it; <see cref="Apply"/> does too).</summary>
+    public void AgeRefusal(double dt)
+    {
+        _refusedAge += dt;
+        if (RefusedRate is not null && _refusedAge >= Ui.UiTheme.WarpRefusedShownSeconds)
+            RefusedRate = null;
+    }
+
+    /// <summary>
+    /// A click on the warp bar (plan 267): asks for <paramref name="rate"/>. The session's own rule (<c>ClampWarpRate</c>) decides what comes
+    /// back; when that is lower than asked, the request is remembered as refused. The same path the keys take, so the bar adds no rule.
+    /// </summary>
+    public void RequestWarp(double rate)
+    {
+        _warp = _session.ClampWarpRate(rate);
+        if (_warp < rate - 1e-9)
+        {
+            RefusedRate = rate;
+            _refusedAge = 0;
+        }
+        else
+        {
+            RefusedRate = null;
+        }
+    }
+
     /// <summary>Reads the keyboard this frame and sets the session's controls and warp. Call once per frame before the step.</summary>
     /// <param name="dt">Wall-clock frame time in seconds (ramp rate).</param>
     public void Apply(double dt)
     {
+        AgeRefusal(dt);
         // Edge keys are read once per frame each; the warp pair and the reset pair use non-short-circuit | for that.
         var faster = Edge(Key.Period) | Edge(Key.KpPeriod);
         var slower = Edge(Key.Comma);
