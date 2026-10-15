@@ -21,6 +21,7 @@ public partial class OrbitCamera : Camera3D
     private Vector3 _up = Vector3.Up;
     private bool _dragging;
     private Vector3? _fixedHorizontal;
+    private (Vector3 Position, Vector3 Target, Vector3 Up)? _freeView;
 
     /// <summary>
     /// Pins the camera to a compass heading at the pad, for screenshots from a known direction (<c>-cam-heading</c>).
@@ -35,6 +36,12 @@ public partial class OrbitCamera : Camera3D
         var r = degrees * Math.PI / 180.0;
         _fixedHorizontal = (Math.Cos(r) * north + Math.Sin(r) * east).Normalized();
     }
+
+    /// <summary>Puts the camera at a fixed world position looking at a target, for harness shots from far away (plan 261).</summary>
+    public void SetFreeView(Vector3 position, Vector3 target, Vector3 up) => _freeView = (position, target, up);
+
+    /// <summary>Returns from <see cref="SetFreeView"/> to the orbit.</summary>
+    public void ClearFreeView() => _freeView = null;
 
     /// <summary>Returns to the orbit around the local up direction.</summary>
     public void ClearFixedHeading() => _fixedHorizontal = null;
@@ -57,6 +64,12 @@ public partial class OrbitCamera : Camera3D
     /// <summary>Positions the camera around the vessel. Call once per frame after the vessel and ground are posed.</summary>
     public void UpdateOrbit(Vector3 target)
     {
+        if (_freeView is { } free)
+        {
+            GlobalPosition = free.Position;
+            LookAt(free.Target, free.Up);
+            return;
+        }
         if (_fixedHorizontal is { } horizontal)
         {
             var fixedOffset = (horizontal * Math.Cos(_pitch) + _up * Math.Sin(_pitch)) * _distance;

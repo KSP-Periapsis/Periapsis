@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The harness <c>terrain</c> scenario's measurements (plan 261 block 4). Driven frame by frame by <see cref="Boot"/> after the
+/// pad scenario's 3 s of sim time:
+/// <list type="number">
+/// <item>wait until the terrain at the pad has settled, then save <c>terrain-west.png</c> (pad, looking west);</item>
+/// <item>record 180 frames of main-thread time with the terrain drawn (the steady-state frame time);</item>
+/// <item>move the camera 20 km up and 20 km east of the pad, settle, save <c>terrain-high.png</c>;</item>
+/// <item>for three known points, give the quadtree a camera 30 m above the point so the finest chunks are built there, settle,
+/// cast a ray straight down through the drawn triangles and compare the hit radius with the sampler.</item>
+/// </list>
+/// </summary>
+/// <remarks>
+/// The three points are chosen from the sampler, so they are the same on every run with the same install: the centre of the
+/// space-centre flatten (the levelled site), the highest drawn elevation in a ring 2 to 10 km outside the flatten (a hill off the
+/// flatten), and the lowest in that ring (sea floor, a negative elevation). Their lat/lon go into the report.
+/// <para><b>Tolerance.</b> The mesh is a linear interpolation between vertices spaced at most h apart, where h is
+/// <see cref="FinestSpacingMetres"/> (the level-12 face-centre value; the spacing shrinks toward cube edges) doubled for every
+/// level the hit chunk is short of the finest. The error of linear interpolation is at most
+/// (h²/2)·|f″| per axis, so each point's tolerance is half the sum of the sampler's second differences along the two ground axes
+/// at that spacing, plus 0.05 m for float32 vertex offsets. It is stated, not fitted: a hill or the procedural relief raises it
+/// where the surface curves.</para>
+/// </remarks>
+public sealed class TerrainCheck
+{
+    /// <summary>Largest vertex spacing at the finest level: one level-12 cell at the face centre over 32 quads.</summary>
+    public static readonly double FinestSpacingMetres = 2.0 / (1 << TerrainNodes.MaxLevel) / 32.0 * 600_000.0;
+
+    private const int SteadyFrames = 180;
+
+    /// <summary>A camera change reaches the quadtree on the next frame, so "settled" is not believed before this many frames.</summary>
+    private const int MinSettleFrames = 10;
+    private const double SettleTimeoutMs = 180_000;
+    private const double PointHeightMetres = 30.0;
+    private const double RayStartAboveMetres = 3_000.0;
+    private const double FloatToleranceMetres = 0.05;
+
+    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, PointSettle, PointCast, Done }
+
+    public sealed record PointResult(
+        string Name, double LatitudeDegrees, double LongitudeDegrees, double ExpectedMetres, double? MeasuredMetres,
+        double? DiffMetres, double ToleranceMetres, bool Within, int HitLevel);
+
+    private readonly BodyNodes _bodies;
+    private readonly OrbitCamera _camera;
+    private readonly BodyElevationSampler _sampler;
+    private readonly int _bodyId;
+    private readonly double _radius;
+    private readonly string _outDir;
+    private readonly Func<(Vector3 Up, Vector3 East)> _padFrame;
+    private readonly Action<string> _saveShot;
+    private readonly Action<string> _log;
+    private readonly List<(string Name, double Lat, double Lon)> _points;
+    private readonly List<double> _steadyMs = new();
+    private readonly List<PointResult> _results = new();
+
+    private Phase _phase = Phase.SettleWest;
+    private double _phaseStartMs = Time.GetTicksMsec();
+    private int _pointIndex;
+    private int _phaseFrames;
+    private double _settleWestSeconds = double.NaN;
+    private double _settleHighSeconds = double.NaN;
+    private double _uploadMaxMs;
+    private int _padDrawn;
+    private int _padCached;
+    private int _padDeepest;
+    private int _highDrawn;
+    private int _highDeepest;
+    private string? _error;
+
+    public TerrainCheck(
+        BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir,
+        Func<(Vector3 Up, Vector3 East)> padFrame, Action<string> saveShot, Action<string> log)
+    {
+        _bodies = bodies;
+        _camera = camera;
+        _sampler = sampler;
+        _bodyId = bodyId;
+        _radius = radiusMetres;
+        _outDir = outDir;
+        _padFrame = padFrame;
+        _saveShot = saveShot;
+        _log = log;
+        _points = ChoosePoints();
+    }
+
+    public bool Done => _phase == Phase.Done;
+    public bool Failed => _error is not null || (_phase == Phase.Done && _results.Any(r => !r.Within));
+
+    /// <summary>One frame. <paramref name="frameMs"/> is the main-thread time of the frame that just ran.</summary>
+    public void Tick(double frameMs)
+    {
+        var terrain = _bodies.TerrainFor(_bodyId);
+        if (terrain is null)
+        {
+            _error = "the home body has no terrain (no height map, or the camera is outside the terrain distance)";
+            _phase = Phase.Done;
+            return;
+        }
+        _uploadMaxMs = Math.Max(_uploadMaxMs, terrain.LastUploadMs);
+        if (terrain.LastError is { } err)
+        {
+            _error = $"terrain build failed: {err.Message}";
+            _phase = Phase.Done;
+            return;
+        }
+
+        _phaseFrames++;
+        var elapsedMs = Time.GetTicksMsec() - _phaseStartMs;
+        if (_phase is Phase.SettleWest or Phase.SettleHigh or Phase.PointSettle && elapsedMs > SettleTimeoutMs)
+        {
+            _error = $"terrain did not settle within {SettleTimeoutMs / 1000:F0} s in phase {_phase} "
+                + $"(pending {terrain.PendingChunkCount}, drawn {terrain.DrawnChunkCount})";
+            _phase = Phase.Done;
+            return;
+        }
+
+        switch (_phase)
+        {
+            case Phase.SettleWest:
+                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                {
+                    _settleWestSeconds = elapsedMs / 1000.0;
+                    _padDrawn = terrain.DrawnChunkCount;
+                    _padCached = terrain.CachedChunkCount;
+                    _padDeepest = terrain.DeepestDrawnLevel;
+                    _log($"[Periapsis.Godot] terrain settled at the pad in {_settleWestSeconds:F1} s: {_padDrawn} drawn, "
+                        + $"{_padCached} cached, deepest level {_padDeepest}");
+                    Next(Phase.ShotWest);
+                }
+                break;
+            case Phase.ShotWest:
+                _saveShot(Path.Combine(_outDir, "terrain-west.png"));
+                Next(Phase.Frames);
+                break;
+            case Phase.Frames:
+                // The first sample is the previous frame's time, which saved the screenshot; leave it out.
+                if (_phaseFrames > 1)
+                    _steadyMs.Add(frameMs);
+                if (_steadyMs.Count >= SteadyFrames)
+                {
+                    var (up, east) = _padFrame();
+                    _camera.SetFreeView(up * 20_000.0 + east * 20_000.0, Vector3.Zero, up);
+                    Next(Phase.SettleHigh);
+                }
+                break;
+            case Phase.SettleHigh:
+                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                {
+                    _settleHighSeconds = elapsedMs / 1000.0;
+                    _highDrawn = terrain.DrawnChunkCount;
+                    _highDeepest = terrain.DeepestDrawnLevel;
+                    _log($"[Periapsis.Godot] terrain settled at 20 km in {_settleHighSeconds:F1} s: {_highDrawn} drawn, "
+                        + $"deepest level {_highDeepest}");
+                    Next(Phase.ShotHigh);
+                }
+                break;
+            case Phase.ShotHigh:
+                _saveShot(Path.Combine(_outDir, "terrain-high.png"));
+                _camera.ClearFreeView();
+                _pointIndex = 0;
+                BeginPoint();
+                Next(Phase.PointSettle);
+                break;
+            case Phase.PointSettle:
+                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                    Next(Phase.PointCast);
+                break;
+            case Phase.PointCast:
+                CastPoint(terrain);
+                _pointIndex++;
+                if (_pointIndex >= _points.Count)
+                {
+                    _bodies.TerrainCameraOverrideBodyLocal = null;
+                    Next(Phase.Done);
+                }
+                else
+                {
+                    BeginPoint();
+                    Next(Phase.PointSettle);
+                }
+                break;
+        }
+    }
+
+    private void Next(Phase phase)
+    {
+        _phase = phase;
+        _phaseFrames = 0;
+        _phaseStartMs = Time.GetTicksMsec();
+    }
+
+    /// <summary>The report object for <c>Harness.WriteReport</c>.</summary>
+    public object Report()
+    {
+        var sorted = _steadyMs.OrderBy(x => x).ToList();
+        double? mean = sorted.Count > 0 ? Math.Round(sorted.Average(), 3) : null;
+        double? p95 = sorted.Count > 0 ? Math.Round(sorted[(int)Math.Min(sorted.Count - 1, Math.Floor(sorted.Count * 0.95))], 3) : null;
+        double? max = sorted.Count > 0 ? Math.Round(sorted.Max(), 3) : null;
+        return new
+        {
+            maxLevel = TerrainNodes.MaxLevel,
+            finestSpacingMetres = Math.Round(FinestSpacingMetres, 2),
+            error = _error,
+            padDrawnChunks = _padDrawn,
+            padCachedChunks = _padCached,
+            padDeepestLevel = _padDeepest,
+            padSettleSeconds = double.IsFinite(_settleWestSeconds) ? Math.Round(_settleWestSeconds, 1) : (double?)null,
+            highDrawnChunks = _highDrawn,
+            highDeepestLevel = _highDeepest,
+            highSettleSeconds = double.IsFinite(_settleHighSeconds) ? Math.Round(_settleHighSeconds, 1) : (double?)null,
+            uploadMaxMs = Math.Round(_uploadMaxMs, 3),
+            steadyFrames = sorted.Count,
+            steadyFrameMeanMs = mean,
+            steadyFrameP95Ms = p95,
+            steadyFrameMaxMs = max,
+            points = _results,
+            allWithinTolerance = _results.Count == _points.Count && _results.All(r => r.Within),
+        };
+    }
+
+    private void BeginPoint()
+    {
+        var (_, lat, lon) = _points[_pointIndex];
+        var elevation = Expected(lat, lon);
+        _bodies.TerrainCameraOverrideBodyLocal = Direction(lat, lon) * (_radius + elevation + PointHeightMetres);
+    }
+
+    private void CastPoint(TerrainNodes terrain)
+    {
+        var (name, lat, lon) = _points[_pointIndex];
+        var expected = Expected(lat, lon);
+        var direction = Direction(lat, lon);
+        double? measured = null;
+        var hitLevel = -1;
+        if (terrain.TryRayCast(direction * (_radius + expected + RayStartAboveMetres), -direction, out var hit, out hitLevel))
+            measured = hit.Length() - _radius;
+        var tolerance = ToleranceAt(lat, lon, hitLevel >= 0 ? hitLevel : TerrainNodes.MaxLevel);
+        double? diff = measured is { } m ? m - expected : null;
+        var within = diff is { } d && Math.Abs(d) <= tolerance;
+        _results.Add(new PointResult(
+            name, Math.Round(lat * 180.0 / Math.PI, 6), Math.Round(lon * 180.0 / Math.PI, 6), Math.Round(expected, 3),
+            measured is { } mm ? Math.Round(mm, 3) : null, diff is { } dd ? Math.Round(dd, 3) : null,
+            Math.Round(tolerance, 3), within, hitLevel));
+        _log($"[Periapsis.Godot] terrain height {name}: lat {lat * 180.0 / Math.PI:F5} lon {lon * 180.0 / Math.PI:F5} expected "
+            + $"{expected:F3} m, measured {(measured is { } v ? v.ToString("F3") : "no hit")} m, tolerance {tolerance:F3} m, chunk level {hitLevel}, within {within}");
+    }
+
+    private double Expected(double lat, double lon) =>
+        _sampler.TryGetRenderElevationMetres(_bodyId, lat, lon, out var e) ? e : 0.0;
+
+    /// <summary>Unit direction in the body's local Godot space for a sampler lat/lon: mesh space (cos lat sin lon, sin lat,
+    /// cos lat cos lon) with Z negated, the terrain's one frame map.</summary>
+    private static Vector3 Direction(double lat, double lon) =>
+        new(Math.Cos(lat) * Math.Sin(lon), Math.Sin(lat), -Math.Cos(lat) * Math.Cos(lon));
+
+    private double ToleranceAt(double lat, double lon, int chunkLevel)
+    {
+        // The chunk the ray hit sets the vertex spacing: it doubles for every level the quadtree stopped short of the finest
+        // (a camera above a hill or over the sea floor is far from the sea-level chunk centres the split rule measures to).
+        var step = FinestSpacingMetres * (1 << (TerrainNodes.MaxLevel - chunkLevel)) / _radius;
+        var cosLat = Math.Max(1e-6, Math.Cos(lat));
+        var centre = Expected(lat, lon);
+        var north = Math.Abs(Expected(lat + step, lon) - 2.0 * centre + Expected(lat - step, lon));
+        var east = Math.Abs(Expected(lat, lon + step / cosLat) - 2.0 * centre + Expected(lat, lon - step / cosLat));
+        return 0.5 * (north + east) + FloatToleranceMetres;
+    }
+
+    private List<(string, double, double)> ChoosePoints()
+    {
+        var flatten = _sampler.SiteFlattens.FirstOrDefault(f => f.BodyId == _bodyId);
+        var centreLat = flatten?.LatitudeRadians ?? 0.0;
+        var centreLon = flatten?.LongitudeRadians ?? 0.0;
+        var outer = flatten?.OuterRadiusMetres ?? 0.0;
+
+        (double Lat, double Lon, double Elevation)? hill = null;
+        (double Lat, double Lon, double Elevation)? seabed = null;
+        foreach (var distance in new[] { outer + 2_000.0, outer + 4_000.0, outer + 6_000.0, outer + 8_000.0, outer + 10_000.0 })
+        {
+            for (var bearing = 0; bearing < 24; bearing++)
+            {
+                var angle = bearing * Math.PI / 12.0;
+                var lat = centreLat + distance / _radius * Math.Cos(angle);
+                var lon = centreLon + distance / _radius * Math.Sin(angle) / Math.Max(1e-6, Math.Cos(centreLat));
+                var elevation = Expected(lat, lon);
+                if (hill is null || elevation > hill.Value.Elevation)
+                    hill = (lat, lon, elevation);
+                if (seabed is null || elevation < seabed.Value.Elevation)
+                    seabed = (lat, lon, elevation);
+            }
+        }
+
+        return new List<(string, double, double)>
+        {
+            ("site centre (levelled)", centreLat, centreLon),
+            ("hill off the flatten", hill!.Value.Lat, hill.Value.Lon),
+            ("sea floor", seabed!.Value.Lat, seabed.Value.Lon),
+        };
+    }
+}

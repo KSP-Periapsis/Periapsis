@@ -20,7 +20,8 @@ namespace Periapsis.GodotHead;
 /// <remarks>
 /// Scenarios: <c>pad-idle</c> (10 s, no controls set at all), <c>launch</c> (throttle 1.0 from t = 0, one stage request
 /// at t = 1 s, 30 s) and <c>asymmetric</c> (plan 260: 2 s idle on the pad with a craft that has an off-centre radial part, plus
-/// the left/right check of that part, see <see cref="AsymmetricCheck"/>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
+/// the left/right check of that part, see <see cref="AsymmetricCheck"/>) and <c>terrain</c> (plan 261: 3 s idle on the pad, then the
+/// terrain measurements of <see cref="TerrainCheck"/>). The sim step is fixed at 1/60 s so the numbers do not depend on the frame rate.
 /// <para>The gravity check compares two directions toward the primary body centre: the snapshot's camera-local vector (mapped
 /// through <see cref="GodotFrames.Direction(Float3)"/>) and the vector between the rendered Godot nodes. The second one is
 /// what the viewer sees, so an error in the render seam shows up in it.</para>
@@ -30,6 +31,7 @@ public sealed class Harness
     public const string PadIdleScenario = "pad-idle";
     public const string LaunchScenario = "launch";
     public const string AsymmetricScenario = "asymmetric";
+    public const string TerrainScenario = "terrain";
     public const double FixedStepSeconds = 1.0 / 60.0;
 
     private const double LaunchThrottle = 1.0;
@@ -55,12 +57,15 @@ public sealed class Harness
     public Harness(string scenario, DemoFreePlaySession session, string craftLabel, string outDir, Action<string> log)
     {
         _scenario = scenario;
-        _endSeconds = scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : 10.0;
+        _endSeconds = scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
         _outDir = outDir;
         _log = log;
     }
+
+    /// <summary>The scenario name.</summary>
+    public string Scenario => _scenario;
 
     /// <summary>True once the scenario time is reached.</summary>
     public bool Finished => _simSeconds >= _endSeconds - 1e-9;
@@ -113,9 +118,10 @@ public sealed class Harness
     /// <param name="resolvedCraft">Craft path the bootstrap resolved, or null.</param>
     /// <param name="camera">The camera, for the asymmetric scenario's screen positions.</param>
     /// <param name="vessel">The rendered vessel, for the asymmetric scenario's part nodes.</param>
+    /// <param name="terrain">The terrain scenario's report object (<see cref="TerrainCheck.Report"/>), or null.</param>
     public void WriteReport(
         RenderFrameSnapshot frame, int bodyId, Node3D? bodyNode, Node3D vesselRoot, string? resolvedCraft,
-        Camera3D? camera = null, VesselNodes? vessel = null)
+        Camera3D? camera = null, VesselNodes? vessel = null, object? terrain = null)
     {
         double? gravityAngle = null;
         Vector3? snapshotDown = null;
@@ -176,6 +182,7 @@ public sealed class Harness
             gravitySnapshotDown = snapshotDown is { } sd ? new[] { Round(sd.X), Round(sd.Y), Round(sd.Z) } : null,
             gravityNodeDown = nodeDown is { } nd ? new[] { Round(nd.X), Round(nd.Y), Round(nd.Z) } : null,
             asymmetric,
+            terrain,
         };
 
         Directory.CreateDirectory(_outDir);

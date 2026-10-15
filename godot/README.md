@@ -2,7 +2,8 @@
 
 A second presentation head next to `unity/`, running the same `sim/` and `data/` (ADR-016, plan 258).
 Unity stays the primary head. This one currently renders a flight scene: bodies as textured spheres,
-the vessel from its `.mu` parts, a flat pad, an orbit camera, flight keys and a text HUD.
+height-mapped terrain near the home body (plan 261), the vessel from its `.mu` parts, a flat pad, an orbit camera, flight keys
+and a text HUD.
 
 ## Engine: double-precision Godot 4.7.2 .NET, built from source
 
@@ -68,7 +69,18 @@ and `harness-<scenario>.png`:
 | `launch` | Full throttle, stage at 1 s, run to 30 s |
 | `asymmetric` | 2 s on the pad from a fixed heading (default 0, from the north), for a craft with an off-centre radial part (e.g. `Ships/VAB/Orbiter One.craft`); the JSON `asymmetric` object compares the part's rendered screen side with the side the sim body-frame position predicts |
 
-`pad-idle`, `launch` and `asymmetric` need a window, because they take screenshots.
+| `terrain` | 3 s on the pad, then the terrain measurements (plan 261): `terrain-west.png` (pad, looking west), 180 steady frame times, `terrain-high.png` (20 km up and 20 km east), and a ray cast down through the drawn triangles at three sampler points (site centre, a hill off the flatten, sea floor) against `BodyElevationSampler`. The JSON `terrain` object has expected, measured, diff and tolerance per point; the exit code is 1 if one is outside its tolerance |
+
+`pad-idle`, `launch`, `asymmetric` and `terrain` need a window, because they take screenshots.
+
+## Terrain
+
+`Scripts/TerrainNodes.cs` draws the quadtree chunks of a body that has a height map while the camera is within 1.17 body
+radii of its centre (`TerrainDisplayRule`, shared with Unity). The quadtree, build queue, what is drawn, the mesh LRU and the
+skirt depth are the shared `data/Geometry/TerrainChunkScheduler`; the Godot head only builds an `ArrayMesh` per chunk. Chunk
+geometry is in the quadtree's mesh space and reaches Godot through one map, (X, Y, Z) to (X, Y, −Z), documented in the class
+header. Not done yet: a disk cache of elevation grids, sun shadow on terrain, slope or height colouring, and the real pad and
+runway models (plan 262); `PadGround` still draws the flat 800 m plane.
 
 ## Axes
 

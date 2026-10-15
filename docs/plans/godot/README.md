@@ -81,6 +81,10 @@ the real facility models with their collision.
 `SpaceCenter/FacilityModelBuilder`, `FacilityCollisionBuilder`, `FacilityGroundSurface`, `VesselCollisionProbe`
 (reporting facility contacts to the session, and setting `FacilityCollisionReady`).
 
+**Progress.** Plan 261 did the terrain half: the shared `TerrainChunkScheduler` in `data/Geometry` (Unity's renderer now
+delegates to it) and `godot/Scripts/TerrainNodes.cs`, with the `terrain` harness scenario checking drawn heights against
+`BodyElevationSampler`. Plan 262 is the facility half: models, collision, contact and wheel-load parity.
+
 **Done when.** Harness: Kerbal X on the pad and Aeris 4A on the runway report the same contact radius and wheel
 loads in both heads (`Describe`/`DescribeContacts` fields); a screenshot shows the facilities; a terrain height
 sampled under a known point matches `BodyElevationSampler`.

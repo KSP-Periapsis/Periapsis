@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Godot terrain: pixel cracks at chunk-level boundaries on far ridges — [measured 2026-10-15, plan 261]
+
+Seen from 20 km up, a few pixel-wide gaps show where chunks of different levels meet on a far ridge. The Godot head hides
+them with the body sphere shrunk to R − 5 km behind the terrain. Turning off back-face culling on the terrain material made
+it worse (dark skirt backs as specks), so skirts are not simply culled. Suspect: skirt depth too shallow for the level jump
+at grazing angles. Unity unaffected as far as known.
+
 ### Resume from a pad quicksave drops the craft 0.46 m and loses the pad latch — [measured 2026-10-15, on main and plan 258]
 
 `Kerbal X` launched to the pad, quicksaved idle, quickloaded (`PeriapsisHarness.Quicksave`/`Quickload`), then

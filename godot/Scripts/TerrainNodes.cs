@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Geometry;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// Height-mapped terrain for one body (plan 261): quadtree LOD chunks drawn as one <see cref="ArrayMesh"/> per chunk under the
+/// body's spin node. What is built, kept and drawn is decided by the shared <see cref="TerrainChunkScheduler{TMesh}"/>; this
+/// class only turns finished <see cref="TerrainChunk.MeshData"/> into meshes and nodes.
+/// </summary>
+/// <remarks>
+/// <para><b>Frame.</b> Chunk geometry is in the quadtree's mesh space (Y is the pole, longitude = atan2(X, Z)). The sim body-fixed
+/// frame is (x, y, z) = (X, Z, Y) (<c>BodyFixedFrame.FromElevationSpherical</c>), and sim → Godot is (x, y, z) → (x, z, −y), so
+/// mesh space → Godot body-local is (X, Y, −Z): a mirror in Z (the same mirror the Unity head gets from its Y/Z display swap).
+/// It is applied to every vertex, normal and chunk centre here, and nowhere else. A mirror reverses winding, and the shared
+/// index buffer is wound counter-clockwise seen from outside in mesh space, which is clockwise in Godot, the front-face
+/// order, so the indices are used as they are.</para>
+/// <para><b>Precision.</b> Each chunk is a node at its centre (a double-precision position under the double-precision engine
+/// build) with float vertex offsets from that centre, as <see cref="TerrainChunk.MeshData"/> gives them. The body node moves
+/// camera-relative every frame like the sphere, so no extra rebasing is done here.</para>
+/// <para><b>Not done.</b> No disk cache of elevation grids (every run samples), no sun shadow on terrain, no slope or height
+/// colouring: the body's colour map is used on the chunk UVs.</para>
+/// </remarks>
+public sealed class TerrainNodes : IDisposable
+{
+    /// <summary>Deepest quadtree level: about 7 m triangles on the home body (the Unity default is 11, 13 is about 3.6 m).</summary>
+    public const int MaxLevel = 12;
+
+    /// <summary>Main-thread time per frame for turning finished chunk data into meshes, as in the Unity head.</summary>
+    public const double UploadBudgetMs = 2.0;
+
+    /// <summary>Consecutive quiet frames after which <see cref="IsSettled"/> holds.</summary>
+    private const int SettledFrames = 5;
+
+    private sealed class ChunkMeshes
+    {
+        public MeshInstance3D Terrain = null!;
+        public MeshInstance3D? Water;
+        public Vector3[]? Faces;
+    }
+
+    private readonly Node3D _root;
+    private readonly Material _terrainMaterial;
+    private readonly Material? _waterMaterial;
+    private readonly TerrainChunkScheduler<ChunkMeshes> _scheduler;
+    private readonly Dictionary<TerrainQuadtreeKey, ChunkMeshes> _drawn = new();
+    private int _lastActive = -1;
+    private int _quietFrames;
+
+    /// <param name="parent">The body's spin node: terrain turns with the body.</param>
+    /// <param name="radiusMetres">Body radius used for the chunk grid (the elevation is added to it).</param>
+    /// <param name="elevation">(lat, lon) → drawn elevation in metres; called from worker threads.</param>
+    /// <param name="terrainMaterial">The body's colour-map material.</param>
+    /// <param name="withWater">Sea-level water chunks where a chunk dips below 0 m.</param>
+    public TerrainNodes(
+        Node3D parent, double radiusMetres, Func<double, double, double> elevation, Material terrainMaterial, bool withWater)
+    {
+        _terrainMaterial = terrainMaterial;
+        if (withWater)
+        {
+            _waterMaterial = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.06f, 0.2f, 0.42f),
+                Roughness = 0.2f,
+            };
+        }
+        _root = new Node3D { Name = "Terrain" };
+        parent.AddChild(_root);
+
+        _scheduler = new TerrainChunkScheduler<ChunkMeshes>(
+            radiusMetres, elevation,
+            upload: Upload,
+            release: Release,
+            show: Show,
+            hide: Hide,
+            maxLevel: MaxLevel,
+            buildWater: withWater)
+        {
+            UploadBudgetMs = UploadBudgetMs,
+        };
+    }
+
+    public int DrawnChunkCount => _scheduler.ActiveChunkCount;
+    public int CachedChunkCount => _scheduler.CachedChunkCount;
+    public int PendingChunkCount => _scheduler.PendingChunkCount;
+    public double LastUploadMs => _scheduler.LastUploadMs;
+    public int DeepestDrawnLevel
+    {
+        get
+        {
+            var deepest = 0;
+            foreach (var key in _drawn.Keys)
+                deepest = Math.Max(deepest, key.Level);
+            return deepest;
+        }
+    }
+
+    /// <summary>True once no build is pending or waiting and the drawn set has stopped changing.</summary>
+    public bool IsSettled => _scheduler.Queue.IsIdle && _scheduler.PendingChunkCount == 0 && _quietFrames >= SettledFrames;
+
+    /// <summary>The last exception a build job threw, or null.</summary>
+    public Exception? LastError => _scheduler.Queue.LastError;
+
+    public bool Visible
+    {
+        get => _root.Visible;
+        set => _root.Visible = value;
+    }
+
+    /// <summary>
+    /// Updates the quadtree for a camera position given in the body's local Godot space (metres from the body centre, the spin
+    /// node's own space), then uploads finished chunks and chooses what is drawn.
+    /// </summary>
+    public void Update(Vector3 cameraBodyLocal)
+    {
+        _scheduler.Update(MeshSpace(cameraBodyLocal));
+        var active = _scheduler.ActiveChunkCount;
+        _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle ? _quietFrames + 1 : 0;
+        _lastActive = active;
+    }
+
+    /// <summary>
+    /// Casts a ray against the drawn chunks' triangles (the geometry that was uploaded, not the sampler) and returns the nearest
+    /// hit and the quadtree level of the chunk it is in. Both vectors are in the body's local Godot space. Skirts are part of the mesh; a ray from above meets the surface
+    /// first.
+    /// </summary>
+    public bool TryRayCast(Vector3 originBodyLocal, Vector3 directionBodyLocal, out Vector3 hitBodyLocal, out int hitLevel)
+    {
+        var direction = directionBodyLocal.Normalized();
+        var best = double.PositiveInfinity;
+        hitBodyLocal = default;
+        hitLevel = -1;
+        foreach (var (key, chunk) in _drawn)
+        {
+            var node = chunk.Terrain;
+            var box = node.Mesh.GetAabb();
+            box.Position += node.Position;
+            if (!RayHitsBox(originBodyLocal, direction, box.Position, box.End))
+                continue;
+            chunk.Faces ??= node.Mesh.GetFaces();
+            var faces = chunk.Faces;
+            for (var i = 0; i + 2 < faces.Length; i += 3)
+            {
+                var t = RayTriangle(originBodyLocal, direction, node.Position + faces[i], node.Position + faces[i + 1],
+                    node.Position + faces[i + 2]);
+                if (t is { } hit && hit < best)
+                {
+                    best = hit;
+                    hitLevel = key.Level;
+                }
+            }
+        }
+        if (double.IsPositiveInfinity(best))
+            return false;
+        hitBodyLocal = originBodyLocal + direction * best;
+        return true;
+    }
+
+    /// <summary>Slab test of a ray against an axis-aligned box.</summary>
+    private static bool RayHitsBox(Vector3 origin, Vector3 direction, Vector3 min, Vector3 max)
+    {
+        double tMin = 0.0, tMax = double.PositiveInfinity;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            var o = origin[axis];
+            var d = direction[axis];
+            if (Math.Abs(d) < 1e-12)
+            {
+                if (o < min[axis] || o > max[axis])
+                    return false;
+                continue;
+            }
+            var t1 = (min[axis] - o) / d;
+            var t2 = (max[axis] - o) / d;
+            tMin = Math.Max(tMin, Math.Min(t1, t2));
+            tMax = Math.Min(tMax, Math.Max(t1, t2));
+            if (tMin > tMax)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Möller–Trumbore, two-sided. Returns the distance along the ray, or null on a miss.</summary>
+    private static double? RayTriangle(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c)
+    {
+        var e1 = b - a;
+        var e2 = c - a;
+        var p = direction.Cross(e2);
+        var det = e1.Dot(p);
+        if (Math.Abs(det) < 1e-12)
+            return null;
+        var inv = 1.0 / det;
+        var s = origin - a;
+        var u = s.Dot(p) * inv;
+        if (u < 0.0 || u > 1.0)
+            return null;
+        var q = s.Cross(e1);
+        var v = direction.Dot(q) * inv;
+        if (v < 0.0 || u + v > 1.0)
+            return null;
+        var t = e2.Dot(q) * inv;
+        return t > 0.0 ? t : null;
+    }
+
+    // Mesh space (X, Y, Z) <-> Godot body-local (X, Y, -Z): the same self-inverse map both ways.
+    private static Vec3d MeshSpace(Vector3 godotLocal) => new(godotLocal.X, godotLocal.Y, -godotLocal.Z);
+
+    private ChunkMeshes Upload(TerrainBuildQueue.Result result)
+    {
+        var chunk = new ChunkMeshes
+        {
+            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true), _terrainMaterial, result.Terrain.CentreWorld),
+        };
+        if (result.Water is { } water && _waterMaterial is not null)
+            chunk.Water = MakeNode("TerrainChunkWater", BuildMesh(water, withUv: false), _waterMaterial, water.CentreWorld);
+        return chunk;
+    }
+
+    private static MeshInstance3D MakeNode(string name, ArrayMesh mesh, Material material, Vec3d centre) =>
+        new()
+        {
+            Name = name,
+            Mesh = mesh,
+            MaterialOverride = material,
+            Position = new Vector3(centre.X, centre.Y, -centre.Z),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+
+    private void Show(TerrainQuadtreeKey key, ChunkMeshes chunk)
+    {
+        _root.AddChild(chunk.Terrain);
+        if (chunk.Water is not null)
+            _root.AddChild(chunk.Water);
+        _drawn[key] = chunk;
+    }
+
+    private void Hide(TerrainQuadtreeKey key, ChunkMeshes chunk)
+    {
+        _root.RemoveChild(chunk.Terrain);
+        if (chunk.Water is not null)
+            _root.RemoveChild(chunk.Water);
+        _drawn.Remove(key);
+    }
+
+    /// <summary>Evicted from the scheduler's LRU: neither drawn nor in the tree, so the nodes are freed directly.</summary>
+    private static void Release(ChunkMeshes chunk)
+    {
+        chunk.Terrain.Free();
+        chunk.Water?.Free();
+    }
+
+    /// <summary>
+    /// One mesh from chunk data: positions are the chunk-local offsets mapped to Godot, normals are radial, UV is the
+    /// equirectangular map coordinate and UV2 carries the elevation in metres in x (the same channel the Unity head uses).
+    /// </summary>
+    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv)
+    {
+        var count = data.PositionsLocal.Length;
+        var centre = data.CentreWorld;
+        var positions = new Vector3[count];
+        var normals = new Vector3[count];
+        for (var i = 0; i < count; i++)
+        {
+            var p = data.PositionsLocal[i];
+            positions[i] = new Vector3(p.X, p.Y, -p.Z);
+            var world = new Vector3(centre.X + p.X, centre.Y + p.Y, -(centre.Z + p.Z));
+            normals[i] = world.Normalized();
+        }
+
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = positions;
+        arrays[(int)Mesh.ArrayType.Normal] = normals;
+        if (withUv)
+        {
+            var uvs = new Vector2[count];
+            var elevations = new Vector2[count];
+            for (var i = 0; i < count; i++)
+            {
+                uvs[i] = new Vector2(data.Uvs[i].U, data.Uvs[i].V);
+                elevations[i] = new Vector2(data.ElevationsMetres[i], 0.0);
+            }
+            arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+            arrays[(int)Mesh.ArrayType.TexUV2] = elevations;
+        }
+        arrays[(int)Mesh.ArrayType.Index] = data.Triangles;
+
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
+    /// <summary>Stops the build workers. Nodes go with the scene.</summary>
+    public void Dispose() => _scheduler.Dispose();
+}

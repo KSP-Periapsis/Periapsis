@@ -18,7 +18,8 @@ namespace Periapsis.GodotHead;
 /// Arguments: <c>-install &lt;path&gt;</c> (else the <see cref="ContentRootSettingsStore"/> file), <c>-craft &lt;path&gt;</c>,
 /// <c>-site pad|runway</c> (default pad), <c>-harness selftest</c>, <c>-shot &lt;png&gt;</c> with <c>-shot-after &lt;s&gt;</c>
 /// (default 8) to save the viewport, and <c>-run &lt;s&gt;</c> to quit after that many seconds.
-/// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c> or <c>-harness asymmetric</c> (plan 260) with <c>-out &lt;dir&gt;</c> (default the
+/// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
+/// <c>-harness terrain</c> (plan 261) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
 /// </remarks>
 public partial class Boot : Node3D
@@ -52,6 +53,11 @@ public partial class Boot : Node3D
     private bool _harnessReported;
     private bool _harnessShotSaved;
     private bool _harnessFailed;
+    private TerrainCheck? _terrainCheck;
+    private Vector3 _padUp = Vector3.Up;
+    private Vector3 _padEast = Vector3.Right;
+    private RenderFrameSnapshot? _lastHarnessFrame;
+    private double _lastFrameMs;
     private double? _camHeadingDegrees;
     private bool _camHeadingSet;
 
@@ -78,9 +84,9 @@ public partial class Boot : Node3D
 
         var harnessScenario = harness?.ToLowerInvariant();
         if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
-            && harnessScenario != Harness.AsymmetricScenario)
+            && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch or asymmetric, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric or terrain, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -91,6 +97,9 @@ public partial class Boot : Node3D
         // The asymmetric scenario needs a known viewpoint: from the north unless told otherwise.
         if (harnessScenario == Harness.AsymmetricScenario)
             _camHeadingDegrees ??= 0.0;
+        // The terrain scenario's pad shot looks west: the camera sits east of the pad (heading 90).
+        if (harnessScenario == Harness.TerrainScenario)
+            _camHeadingDegrees ??= 90.0;
 
         _shotPath = ReadArg(args, "-shot");
         if (ReadArg(args, "-shot-after") is { } shotAfter
@@ -163,7 +172,7 @@ public partial class Boot : Node3D
                 AmbientLightEnergy = 1.0f,
             },
         });
-        _bodies = new BodyNodes(this, roots.InstallRoot, Log);
+        _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         _ground = new PadGround(this);
         _sun = new SunLight(this);
@@ -232,7 +241,7 @@ public partial class Boot : Node3D
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
     private void PoseNodes(RenderFrameSnapshot frame)
     {
-        _bodies?.Update(frame);
+        _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         var home = frame.Bodies.Count > 0 ? FindBody(frame, _boot!.BodyId) : null;
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
         {
@@ -253,6 +262,8 @@ public partial class Boot : Node3D
                 var up = _ground.UpNormal.Normalized();
                 var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
                 var east = north.Cross(up).Normalized();
+                _padUp = up;
+                _padEast = east;
                 _camera.SetFixedHeading(heading, north, east);
                 _camHeadingSet = true;
                 GD.Print($"[Periapsis.Godot] camera heading {heading:F1} deg (0 = from north); north {north}, east {east}");
@@ -327,6 +338,17 @@ public partial class Boot : Node3D
         var start = Time.GetTicksUsec();
         try
         {
+            if (_terrainCheck is not null)
+            {
+                // Terrain measurements after the sim part: the sim stays put, the last frame is posed again each time.
+                PoseNodes(_lastHarnessFrame!);
+                _terrainCheck.Tick(_lastFrameMs);
+                if (_terrainCheck.Done)
+                    FinishHarness(_lastHarnessFrame!);
+                _lastFrameMs = (Time.GetTicksUsec() - start) / 1000.0;
+                return;
+            }
+
             if (!_harnessBegun)
             {
                 _harness!.Begin(_session!.CaptureFrame());
@@ -343,9 +365,11 @@ public partial class Boot : Node3D
 
             if (_harness.Finished)
             {
-                _harnessReported = true;
-                _harness.WriteReport(
-                    frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel);
+                _lastHarnessFrame = frame;
+                if (_harness.Scenario == Harness.TerrainScenario)
+                    BeginTerrainCheck();
+                else
+                    FinishHarness(frame);
             }
         }
         catch (Exception ex)
@@ -356,6 +380,27 @@ public partial class Boot : Node3D
             _harnessShotSaved = true;
             GetTree().Quit(1);
         }
+    }
+
+    private void BeginTerrainCheck()
+    {
+        var sampler = _boot!.ElevationCatalog?.Sampler;
+        var home = FindBody(_lastHarnessFrame!, _boot.BodyId);
+        if (sampler is null || home is not { } body || _camera is null || _bodies is null)
+            throw new InvalidOperationException("terrain scenario needs the elevation sampler, the home body and the camera");
+        _terrainCheck = new TerrainCheck(
+            _bodies, _camera, sampler, _boot.BodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!,
+            () => (_padUp, _padEast), SaveShot, msg => GD.Print(msg));
+    }
+
+    private void FinishHarness(RenderFrameSnapshot frame)
+    {
+        _harnessReported = true;
+        _harness!.WriteReport(
+            frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
+            _terrainCheck?.Report());
+        if (_terrainCheck is { Failed: true })
+            _harnessFailed = true;
     }
 
     private void UpdateHud(double warp)

@@ -123,7 +123,7 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Camera distance, as a multiplier of the body's TRUE display radius, below which " +
                  "the focused body leaves the textured primitive for the quadtree terrain (plan 058). " +
                  "1.17 ≈ 100 km altitude on the home body.")]
-        public float heightmapDistanceMultiplier = 1.17f;
+        public float heightmapDistanceMultiplier = (float)Periapsis.Data.Geometry.TerrainDisplayRule.DefaultDistanceMultiplier;
 
         [Tooltip("Hide non-attractor bodies whose display offset exceeds this (plan 013). " +
                  "The focused body's attractor is never culled.")]
@@ -300,7 +300,7 @@ namespace Periapsis.UnityIntegration
         /// and none would be redistributed if it did). Kerbin only for this first pass, following
         /// the same scope decision as TerrainColorBodies.
         /// </summary>
-        private static readonly HashSet<int> OceanBodies = new() { 5 }; // Kerbin only
+        private static readonly HashSet<int> OceanBodies = new(Periapsis.Data.Geometry.TerrainDisplayRule.OceanBodyIds); // home body only
 
         #endregion
 
@@ -1109,7 +1109,8 @@ namespace Periapsis.UnityIntegration
             var isFocused = _camera != null &&
                 (_camera.focusBodyId == body.Id ||
                  (_camera.HasCraftFocus && _camera.LodFocusBodyId == body.Id));
-            bool wantQuadtree = isFocused && cameraDistance < heightmapDistanceMultiplier * trueDisplayRadius;
+            bool wantQuadtree = isFocused && Periapsis.Data.Geometry.TerrainDisplayRule.WantsTerrain(
+                cameraDistance, trueDisplayRadius, heightmapDistanceMultiplier);
 
             if (!wantQuadtree)
             {
