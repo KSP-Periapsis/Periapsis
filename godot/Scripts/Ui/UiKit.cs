@@ -38,6 +38,14 @@ public static class UiKit
         theme.SetStylebox("pressed", "Button", ButtonStyle(ButtonLook.Active));
         theme.SetStylebox("disabled", "Button", ButtonStyle(ButtonLook.Disabled));
         theme.SetStylebox("focus", "Button", new StyleBoxEmpty());
+        // Plan 272: the text field of the boot screens (the install path, the new game's name).
+        theme.SetStylebox("normal", "LineEdit", FieldStyle(false));
+        theme.SetStylebox("focus", "LineEdit", FieldStyle(true));
+        theme.SetStylebox("read_only", "LineEdit", FieldStyle(false));
+        theme.SetColor("font_color", "LineEdit", UiTheme.Text);
+        theme.SetColor("font_placeholder_color", "LineEdit", UiTheme.TextDim);
+        theme.SetColor("caret_color", "LineEdit", UiTheme.Accent);
+        theme.SetColor("selection_color", "LineEdit", UiTheme.PartHighlight);
         // Plan 268: the slider (the thrust limit): a thin track, the filled part in the accent, a round grabber.
         var track = new StyleBoxFlat { BgColor = UiTheme.GaugeTrack };
         SetRadius(track, UiTheme.SliderTrackHeight);
@@ -53,6 +61,16 @@ public static class UiKit
         theme.SetIcon("grabber_highlight", "HSlider", grabber);
         theme.SetIcon("grabber_disabled", "HSlider", GrabberTexture(UiTheme.TextDisabled));
         return theme;
+    }
+
+    /// <summary>A text field's look: the control fill, a thin outline, the accent outline while it has the focus.</summary>
+    public static StyleBoxFlat FieldStyle(bool focused)
+    {
+        var box = new StyleBoxFlat { BgColor = UiTheme.ControlBg };
+        SetRadius(box, UiTheme.CornerRadius * 0.6f);
+        SetMargins(box, UiTheme.Gap);
+        SetBorder(box, focused ? UiTheme.Accent : new Color(UiTheme.Outline.R, UiTheme.Outline.G, UiTheme.Outline.B, UiTheme.BorderIdleAlpha), UiTheme.OutlineWidth);
+        return box;
     }
 
     /// <summary>A filled circle of <see cref="UiTheme.SliderGrabberSize"/> pixels, for the slider's grabber.</summary>

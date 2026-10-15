@@ -6,6 +6,7 @@
 using UnityEngine;
 using System;
 using System.IO;
+using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.UnityIntegration
@@ -22,6 +23,12 @@ namespace Periapsis.UnityIntegration
     public static class GameSaveService
     {
         /// <summary>
+        /// Plan 272: replaces <see cref="SavesRoot"/> while set (null restores the OS location). Set by the harness so a test run never touches the
+        /// player's games; the <c>PERIAPSIS_SAVES_ROOT</c> environment variable does the same for a whole Editor session.
+        /// </summary>
+        public static string SavesRootOverride { get; set; }
+
+        /// <summary>
         /// Root directory for saves, by OS (ADR-015; the rules live in <see cref="SavesLocation"/>):
         /// Windows <c>%LOCALAPPDATA%\Periapsis\Saves</c>; macOS <c>~/Library/Application Support/Periapsis/Saves</c>;
         /// Linux <c>$XDG_DATA_HOME/Periapsis/Saves</c>, else <c>~/.local/share/Periapsis/Saves</c>.
@@ -31,6 +38,12 @@ namespace Periapsis.UnityIntegration
         {
             get
             {
+                // Plan 272: a runtime override (the harness) or the PERIAPSIS_SAVES_ROOT variable replaces the root, so a test never touches the player's games.
+                if (!string.IsNullOrWhiteSpace(SavesRootOverride))
+                    return System.IO.Path.GetFullPath(SavesRootOverride.Trim());
+                var fromEnvironment = Environment.GetEnvironmentVariable(SavesLocation.EnvSavesRoot);
+                if (!string.IsNullOrWhiteSpace(fromEnvironment))
+                    return System.IO.Path.GetFullPath(fromEnvironment.Trim());
                 var home = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
                 var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 var xdgDataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
@@ -80,20 +93,16 @@ namespace Periapsis.UnityIntegration
             return slug;
         }
 
-        /// <summary>Display name of the game used when the world is reached without the start menu.</summary>
-        public const string SandboxName = "Sandbox";
+        /// <summary>Display name of the game used when the world is reached without the start menu (the rule is <see cref="GameFolder.SandboxName"/>).</summary>
+        public const string SandboxName = GameFolder.SandboxName;
 
         /// <summary>
-        /// The existing "Sandbox" game, or a new one when there is none. Reusing it keeps Editor Play
-        /// sessions and harness launches from leaving a new, usually empty, game behind each time
-        /// (owner, 2026-10-08).
+        /// The existing "Sandbox" game, or a new one when there is none (owner, 2026-10-08). The rule lives in
+        /// <see cref="GameFolder.FindOrCreateSandbox"/> since plan 272.
         /// </summary>
         public static string FindOrCreateSandbox(GameFolder folder)
         {
-            foreach (var g in folder.EnumerateGames())
-                if (string.Equals(g.Info.Name, SandboxName, System.StringComparison.OrdinalIgnoreCase))
-                    return g.Slug;
-            return folder.CreateGame(SandboxName);
+            return folder.FindOrCreateSandbox();
         }
 
         /// <summary>
@@ -107,44 +116,17 @@ namespace Periapsis.UnityIntegration
             if (string.IsNullOrEmpty(savePointName)) return "No save point name.";
             if (host == null) return "No flight host.";
 
-            var session = host.Session;
-            if (session == null) return "Session not available.";
+            // Camera state — presentation, lives here not in the sim's save text (ADR-002).
+            FlightCameraPose? camera = null;
+            var solarCam = host.GetComponent<SolarSystemCamera>();
+            if (solarCam != null)
+                camera = new FlightCameraPose(solarCam.orbitMetres, solarCam.pitch, solarCam.yaw);
 
-            var world = session.World;
-            if (world == null) return "World not available.";
-
-            try
-            {
-                session.PrepareWorldForSave();
-                var saveText = world.ToFlightSaveText();
-
-                // Camera state — presentation, lives here not in the sim's save text (ADR-002).
-                string cameraCfg = null;
-                var solarCam = host.GetComponent<SolarSystemCamera>();
-                if (solarCam != null)
-                {
-                    var inv = System.Globalization.CultureInfo.InvariantCulture;
-                    cameraCfg =
-                        "orbitMetres = " + solarCam.orbitMetres.ToString("R", inv) + "\n" +
-                        "pitch = " + solarCam.pitch.ToString("R", inv) + "\n" +
-                        "yaw = " + solarCam.yaw.ToString("R", inv) + "\n";
-                }
-
-                var meta = new GameSave(
-                    world.UniversalTime,
-                    world.Vessels.Count,
-                    WorldState.CurrentMode.ToString());
-
-                var folder = GetGameFolder();
-                folder.WriteSavePoint(gameSlug, savePointName, saveText, meta, cameraCfg);
-
-                return null;
-            }
-            catch (Exception ex)
-            {
-                Debug.LogException(ex);
-                return ex.Message;
-            }
+            // Plan 272: which files a save point holds, and how, is FlightSavePoint (shared with the Godot head).
+            var error = FlightSavePoint.Write(GetGameFolder(), gameSlug, savePointName, host.Session, WorldState.CurrentMode.ToString(), camera);
+            if (error != null)
+                Debug.LogError("[Periapsis.GameSaveService] Save failed: " + error);
+            return error;
         }
 
         /// <summary>
@@ -155,45 +137,6 @@ namespace Periapsis.UnityIntegration
         public static string Slugify(string name)
         {
             return GameFolder.Slugify(name);
-        }
-
-        /// <summary>Flight camera pose saved beside a save point (051).</summary>
-        public struct CameraPose
-        {
-            public double OrbitMetres;
-            public float Pitch;
-            public float Yaw;
-        }
-
-        /// <summary>
-        /// Parse a camera.cfg string (as returned by <see cref="GameFolder.ReadSavePointCamera"/>)
-        /// into a <see cref="CameraPose"/>. Returns null when the string is null, empty, or
-        /// unparseable.
-        /// </summary>
-        public static CameraPose? ParseCameraCfg(string cameraCfg)
-        {
-            if (string.IsNullOrEmpty(cameraCfg))
-                return null;
-            try
-            {
-                var inv = System.Globalization.CultureInfo.InvariantCulture;
-                var values = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var line in cameraCfg.Split('\n'))
-                {
-                    var eq = line.IndexOf('=');
-                    if (eq > 0)
-                        values[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
-                }
-                if (values.TryGetValue("orbitMetres", out var o) && double.TryParse(o, System.Globalization.NumberStyles.Float, inv, out var orbit) && orbit > 0
-                    && values.TryGetValue("pitch", out var p) && float.TryParse(p, System.Globalization.NumberStyles.Float, inv, out var pitch)
-                    && values.TryGetValue("yaw", out var y) && float.TryParse(y, System.Globalization.NumberStyles.Float, inv, out var yaw))
-                    return new CameraPose { OrbitMetres = orbit, Pitch = pitch, Yaw = yaw };
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[Periapsis.GameSaveService] Failed to parse camera cfg: " + ex.Message);
-            }
-            return null;
         }
     }
 }

@@ -39,6 +39,19 @@ dotnet build godot/Periapsis.Godot.csproj
 "$GODOT_BIN" --path godot -- -install "<install root>" -craft "<install root>/Ships/VAB/Kerbal X.craft"
 ```
 
+## Boot flow and saves (plan 272)
+
+With **no arguments** the main scene is `Scripts/Boot/BootFlow.cs`: no valid install remembered shows the install-folder picker (Browse opens the engine's
+native directory dialog; the choice is validated by the shared `InstallValidator` and remembered in the content-root settings file the Unity head reads
+too), a valid one shows the start menu (Continue = newest save point of the most recently played game, New Game, Load Game = games, then their save
+points, Change install folder). New Game creates the game in the saves root and launches Kerbal X (the install's `Ships/VAB`) on the pad until the
+space-centre hub and craft picker arrive (plan 273); a save of the space centre (no vessel) returns to the menu with a message. In flight **F5**
+quicksaves and **F9** quickloads (the save point `quicksave` of the active game, the same files the Unity head writes and reads; no active game: the
+`Sandbox` game). **Any** of `-install`, `-craft`, `-harness`, `-site`, `-shot`, `-run` skips the menu and boots straight into flight as before.
+`-saves <dir>` replaces the saves root (also `PERIAPSIS_SAVES_ROOT`, read by the Unity head too) and `-content-settings <file>` the settings file
+(also `PERIAPSIS_CONTENT_ROOT_SETTINGS`). Tests and harness runs always pass both, so the player's own games and settings are never touched. The camera
+pose in a save is distance and pitch (same meaning in both heads) and yaw (each head's own zero).
+
 Arguments after `--`:
 
 | Argument | Meaning |
@@ -50,6 +63,7 @@ Arguments after `--`:
 | `-ui-accent <hex>` / `-ui-scale <factor>` | UI theme check (plan 266): the accent colour (for example `ff8a1c`) and the UI scale, set in `UiTheme` before the UI is built |
 | `-shot <file.png>` / `-shot-after <seconds>` | Save one screenshot |
 | `-harness <scenario>` | Run a scripted scenario and quit (below) |
+| `-saves <dir>` / `-content-settings <file>` | Plan 272: the saves root and the content-root settings file (see above) |
 | `-out <dir>` | Where harness output goes (default: Godot user data dir) |
 | `-settle <seconds>` | For `-harness contacts`: how long the craft idles before the readout and (on the runway) the roll starts (default 2) |
 
@@ -105,6 +119,8 @@ and `harness-<scenario>.png`:
 `pad-idle` also measures the launch clamps (plan 264): each clamp's foot (the lowest vertex of its truss) against the first drawn surface under it, held to 0.1 m, and `harness-pad-idle.png` is a close shot of a clamp tower.
 
 | `manoeuvre` | Plan 270, Kerbal X with `-site orbit` (`--resolution 1600x900` before `--path`). Every click, drag and key is a synthetic event; the burn is flown with a `FlightKeyState` per frame through `FlightInput.Apply` and the HUD's buttons, reading the HUD and navball only. M; the pointer moved to where the orbit is T/4 ahead (the sim's own state, projected by the map camera): the preview dot must be within 3 px; a click there places a node at T/4 (3 s), the panel opens, the dot is on the point; a drag from the dot to T/2 retimes it (3 s); a drag to 3T/4 and a right press puts it back exactly. The plus-prograde handle is pulled 120 px for 50 frames (Δv must be 50 x 432 / 60 = 360 m/s) and Shift/plain/Ctrl clicks read off the panel bring it to +500 m/s. The drawn planned orbit read back from the mesh must have the apoapsis of the sim's own post-burn orbit (0.1 %) and the vis-viva hand value; a burn arrow is drawn. A second node on the planned orbit, Next/Previous, a right click on its dot (menu) and Delete. Then M back, assist, the Manoeuvre hold, Space, wait for the navball marker within 2 px for 1 s, warp up the ladder, Z at the burn start the bar shows (the bar's countdown against node time less half the burn), Ctrl below 60 m/s, X when the node is gone; final apoapsis/periapsis within 1 % of the plan. `manoeuvre-node.png`, `-ghost.png`, `-menu.png`, `-hold.png`, `-final.png`. Takes ~10,500 frames. Exit 1 outside |
+| `quicksave` | Plan 272, Kerbal X on the pad with `-saves <temp dir>`: settle 2 s, **F5** (sent as a key event), 4 s at full throttle with one stage request, **F9**. The boot flow rebuilds the flight from the save point; before its first step UT (1 ms), vessel count and the primary's body-relative position (1 cm) are compared with what F5 saw, and the craft must have moved more than 1 m. JSON `harness-quicksave.json`, `harness-quicksave.png`. Exit 1 outside |
+| `boot` | Plan 272, `-content-settings <file that does not exist> -saves <dir> -pick-install <install>`: refuses to run without them. Drives the picker (empty, a folder without GameData, the install), checks the install is remembered in the settings file, seeds two games (or, with `-boot-load <slug>/<save point>`, uses the saves as they are), reads the Continue text, the games and the save points, then presses New Game (or loads that save point) and reports UT, vessel count and position of the flight (and of the resumed state before its first step). `boot-picker*.png`, `boot-menu.png`, `boot-load.png`, `boot-flight.png`, `harness-boot.json` |
 | `map` | Plan 269, Kerbal X with `-site orbit` (run with `--resolution 1600x900` before `--path` for shots with room). Every key and mouse action is a synthetic event pushed into the viewport. At 0.5 s the vessel is put on an ellipse (periapsis 120 km, apoapsis 800 km up); M; then the drawn vessel line is read back out of the uploaded mesh (middle of each pair of ribbon vertices, divided by the map scale, relative to the attractor) and its largest and smallest radius held to 0.1 % of a(1 +- e) of the sim's elements; the Ap and Pe markers' positions held the same way and their label texts against the text written out by hand; the ribbon width in pixels against the theme's. Then one wheel notch (distance must become 0.88) and a drag (yaw and pitch by the pixels times the theme's radians per pixel). Then a transfer ellipse whose far side is where the moon will be: the patch line must be drawn about the moon, start within 100 m of the end of the vessel's own line, and lie on and inside the moon's sphere of influence about where the moon is at the crossing (from an independent `ForwardOrbitPath` walk). Then Tab until the focus is the moon (the intermediate focus names are known by hand from the body list order; the map origin must be the moon's position), double clicks on the vessel's dot and the moon, and M back (the flight camera is current again). `map-home.png`, `map-transfer.png`, `map-moon.png`, `map-patch.png`. Exit 1 outside |
 
 `pad-idle`, `launch`, `asymmetric`, `terrain`, `site`, `contacts`, `gimbal`, `wheels`, `deploy`, `chute`, `linked`, `variants`, `heat`, `partwindow`, `messages`, `ascent`, `map` and `manoeuvre` need a window, because they take screenshots. Every report also carries `facilityProbeMeanMs` and `facilityProbeMaxMs`, the wall time of the session's probe per step.
@@ -187,7 +203,7 @@ hidden once the pad is built and stays as the fallback when the install has no f
 ## Axes
 
 Sim → Godot is `(x, y, z) → (x, z, −y)`, a rotation, not a mirror. `.mu` meshes are Unity-authored and get
-one reflection on import. Everything goes through `Scripts/GodotFrames.cs`; see `docs/23` §1 and the
+one reflection on import. The reflection keeps the triangle order: Unity and Godot both cull clockwise-front, so reversing it turns meshes inside-out (plan 271 — they looked transparent for 13 plans while the maths test passed). Verify winding with a screenshot, and if in doubt compare `CullMode.Back` against `Front`. Everything goes through `Scripts/GodotFrames.cs`; see `docs/23` §1 and the
 header of `Scripts/VesselNodes.cs` before changing either.
 
 ## C#

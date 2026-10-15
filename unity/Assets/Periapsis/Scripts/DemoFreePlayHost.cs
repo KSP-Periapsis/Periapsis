@@ -360,16 +360,16 @@ namespace Periapsis.UnityIntegration
             if (solarCam != null && Session.VesselCount > 0)
             {
                 // Plan 060: read camera from the save point's camera.cfg string.
-                GameSaveService.CameraPose? savedCamera = null;
+                Periapsis.Sim.Save.FlightCameraPose? savedCamera = null;
                 if (isResume && !string.IsNullOrEmpty(_entryIntent.GameSlug))
                 {
                     var camFolder = GameSaveService.GetGameFolder();
                     var camCfg = camFolder.ReadSavePointCamera(
                         _entryIntent.GameSlug,
                         _entryIntent.SavePointName ?? Periapsis.Sim.Save.GameFolder.PersistentName);
-                    savedCamera = GameSaveService.ParseCameraCfg(camCfg);
+                    savedCamera = Periapsis.Sim.Save.FlightCameraPose.TryParse(camCfg);
                 }
-                if (savedCamera is GameSaveService.CameraPose cam)
+                if (savedCamera is Periapsis.Sim.Save.FlightCameraPose cam)
                 {
                     // Resume frames the craft as it was saved (051).
                     solarCam.orbitMetres = cam.OrbitMetres;

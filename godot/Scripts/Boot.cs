@@ -9,6 +9,7 @@ using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
 
@@ -24,12 +25,34 @@ namespace Periapsis.GodotHead;
 /// Harness (plan 258 block 6): <c>-harness pad-idle</c>, <c>-harness launch</c>, <c>-harness asymmetric</c> (plan 260) or
 /// <c>-harness terrain</c> (plan 261) or <c>-harness site</c> (plan 262, with <c>-site pad|runway</c>) or <c>-harness contacts</c> (plan 263) or <c>-harness gimbal</c> or <c>-harness wheels</c> (plan 264; wheels with <c>-site runway</c>) or <c>-harness navball</c> (plan 266; with <c>-site orbit</c> or <c>-site pad</c>) with <c>-out &lt;dir&gt;</c> (default the
 /// user data dir), and <c>-cam-heading &lt;deg&gt;</c> to pin the camera to a compass heading at the pad (0 = from north).
+/// <para>Plan 272: <see cref="BootFlow"/> owns the boot. With a <see cref="Request"/> (from the start menu or a quickload) the install, saves root, craft or
+/// save point come from it instead of the command line; <c>-saves &lt;dir&gt;</c> replaces the saves root, <c>-harness quicksave</c> runs <see cref="QuickSaveCheck"/>.
+/// F5 and F9 quicksave and quickload through <see cref="QuickSave"/>.</para>
 /// </remarks>
 public partial class Boot : Node3D
 {
     /// <summary>The Unity host's default craft (<c>DemoFreePlayHost.craftPath</c>), relative to the install root.</summary>
     private const string DefaultCraftPath = "saves/test/Ships/VAB/demo.craft";
 
+    /// <summary>What to enter, set by <see cref="BootFlow"/> before the node is added; null reads the command line.</summary>
+    public BootRequest? Request { get; set; }
+
+    /// <summary>Raised to leave the flight for the start menu, with the reason (a save that could not be resumed). Null quits instead.</summary>
+    public Action<string>? ReturnToMenu { get; set; }
+
+    /// <summary>Raised to rebuild the flight from another request (the quickload). Null ignores it.</summary>
+    public Action<BootRequest>? EnterRequested { get; set; }
+
+    /// <summary>The session, null until it is built. The boot check reads it.</summary>
+    public DemoFreePlaySession? Session => _session;
+
+    /// <summary>The session's state right after a resume, before any step; null for a launch.</summary>
+    public QuickSaveExpectation? Restored { get; private set; }
+
+    private QuickSave? _quick;
+    private QuickSaveCheck? _quickCheck;
+    private string _installRoot = "";
+    private string _savesRoot = "";
     private FlightSessionBootstrapResult? _boot;
     private DemoFreePlaySession? _session;
     private FlightInput? _input;
@@ -101,6 +124,9 @@ public partial class Boot : Node3D
         var args = OS.GetCmdlineUserArgs();
 
         var harness = ReadArg(args, "-harness");
+        // Plan 272: "boot" is the boot flow's own scenario (BootCheck); the flight it starts runs as a player's would.
+        if (string.Equals(harness, BootCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            harness = null;
         if (string.Equals(harness, "selftest", StringComparison.OrdinalIgnoreCase))
         {
             try
@@ -118,7 +144,11 @@ public partial class Boot : Node3D
         }
 
         var harnessScenario = harness?.ToLowerInvariant();
-        if (!string.IsNullOrEmpty(harness) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
+        // Plan 272: the quicksave scenario runs the player's own loop with a driver (QuickSaveCheck), not the fixed-step Harness.
+        var quickScenario = harnessScenario == QuickSaveCheck.Scenario;
+        if (quickScenario)
+            harnessScenario = null;
+        if (!string.IsNullOrEmpty(harness) && !quickScenario && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
@@ -128,7 +158,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario)
         {
-            GD.PushError($"-harness must be selftest, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map or manoeuvre, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map or manoeuvre, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -157,7 +187,7 @@ public partial class Boot : Node3D
             && double.TryParse(run, NumberStyles.Float, CultureInfo.InvariantCulture, out var runSeconds))
             _runSeconds = runSeconds;
 
-        var install = ReadArg(args, "-install");
+        var install = Request?.InstallRoot ?? ReadArg(args, "-install");
         var settings = string.IsNullOrWhiteSpace(install)
             ? ContentRootSettingsStore.Load()
             : ContentRootSettings.WithInstall(install);
@@ -171,7 +201,21 @@ public partial class Boot : Node3D
         }
 
         // Same default as the Unity host (DemoFreePlayHost.craftPath), relative to the install root.
-        var craft = ReadArg(args, "-craft") ?? DefaultCraftPath;
+        var craft = Request?.CraftPath ?? ReadArg(args, "-craft") ?? DefaultCraftPath;
+        _installRoot = roots.InstallRoot;
+        _savesRoot = Request?.SavesRoot ?? SavesLocation.ResolveForCurrentOs(ReadArg(args, "-saves"));
+        var savesFolder = new GameFolder(_savesRoot);
+        var resumePoint = Request?.SavePointName;
+        FlightSavePointContent? resumeContent = null;
+        if (resumePoint is not null)
+        {
+            resumeContent = Request?.GameSlug is { } resumeSlug ? FlightSavePoint.Read(savesFolder, resumeSlug, resumePoint) : null;
+            if (resumeContent is null)
+            {
+                Leave($"Resume failed: {Request?.GameSlug}/{resumePoint} could not be read");
+                return;
+            }
+        }
         var site = (ReadArg(args, "-site") ?? "pad").ToLowerInvariant();
         if (site != "pad" && site != "runway" && site != "orbit")
         {
@@ -189,11 +233,35 @@ public partial class Boot : Node3D
                 CraftPath = craft,
                 RequestRunway = site == "runway",
                 SpawnOnPad = site == "pad",
+                Resume = resumeContent is not null,
                 BodyId = FlightSessionBootstrap.HomeBodyId,
                 Log = msg => GD.Print(msg),
                 Warn = msg => GD.PushWarning(msg),
             });
             _session = _boot.Session;
+            if (resumeContent is not null)
+            {
+                try
+                {
+                    // Plan 260/272: the resume steps and their order are FlightResume's, the same call the Unity host makes.
+                    var resumed = FlightResume.Apply(_session, resumeContent.SfsText);
+                    foreach (var skipped in resumed.SkippedUnknownRef)
+                        GD.PushWarning($"[Periapsis.Godot] resume: vessel skipped, unknown body reference: {skipped}");
+                    GD.Print($"[Periapsis.Godot] resume: {resumed.VesselCount} vessel(s) at UT {resumed.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} from {Request!.GameSlug}/{resumePoint}");
+                    Restored = QuickSaveExpectation.Capture(_session);
+                    if (resumed.HoldsNoVessel)
+                    {
+                        Leave("That save holds no vessel (a space-centre save). The space-centre hub comes with plan 273.");
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    GD.PushError($"[Periapsis.Godot] resume failed: {ex.GetType().Name}: {ex.Message}");
+                    Leave($"Resume failed: {Request!.GameSlug}/{resumePoint}: {ex.Message}");
+                    return;
+                }
+            }
             // Plan 260: the same craft summary the Unity host logs, from sim.
             foreach (var line in SessionDiagnostics.CraftSummaryLines(_session))
                 GD.Print(line);
@@ -240,6 +308,13 @@ public partial class Boot : Node3D
         _sun = new SunLight(this);
         _camera = new OrbitCamera();
         AddChild(_camera);
+        // Plan 272: a resumed flight frames the craft as it was saved (distance and pitch; the yaw zero is each head's own).
+        if (resumeContent?.Camera is { } savedCamera)
+        {
+            _camera.Distance = savedCamera.OrbitMetres;
+            _camera.PitchDegrees = savedCamera.Pitch;
+            _camera.YawDegrees = savedCamera.Yaw;
+        }
         _hud = new Hud(roots.InstallRoot, mode =>
         {
             if (_session is not null)
@@ -264,6 +339,15 @@ public partial class Boot : Node3D
         };
         // Plan 270: a node placed by a click on an orbit line opens the manoeuvre panel (as the Unity gizmo appears with a selection).
         _map.NodePlaced += () => _hud.ShowManoeuvre(true);
+        // Plan 272: F5 and F9, and the quicksave scenario that presses them.
+        _quick = new QuickSave(
+            savesFolder, Request?.GameSlug, () => _session,
+            () => _camera is { } camera ? new FlightCameraPose(camera.Distance, (float)camera.PitchDegrees, (float)camera.YawDegrees) : null,
+            text => _hud?.Messages?.Show(text), (slug, point) => RequestEnter(slug, point), Log);
+        if (quickScenario)
+            _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log);
+        if (Request?.StartMessage is { } startMessage)
+            _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
             _partCheck = new PartStateCheck(harnessScenario, _vessel, () => _siteNodes, _session, SiteUp);
         if (harnessScenario is Harness.DeployScenario or Harness.ChuteScenario or Harness.LinkedScenario or Harness.VariantsScenario or Harness.HeatScenario)
@@ -317,6 +401,12 @@ public partial class Boot : Node3D
             return;
         }
         if (_input is null) return;
+        if (_quickCheck is not null)
+        {
+            RunQuickFrame(delta);
+            return;
+        }
+        _quick?.Poll();
 
         _elapsed += delta;
         var frameStart = Time.GetTicksUsec();
@@ -386,6 +476,44 @@ public partial class Boot : Node3D
             return false;
         _siteWaitSeconds += realDeltaSeconds;
         return true;
+    }
+
+    /// <summary>Back to the start menu (or out, when the boot flow does not own this node) with the reason.</summary>
+    private void Leave(string reason)
+    {
+        GD.PushError($"[Periapsis.Godot] {reason}");
+        if (ReturnToMenu is { } back)
+            back(reason);
+        else
+            GetTree().Quit(1);
+    }
+
+    /// <summary>The quickload: asks the boot flow to rebuild the flight from a save point of the active game (carrying the harness's expectation across).</summary>
+    private void RequestEnter(string slug, string point) =>
+        EnterRequested?.Invoke(new BootRequest(_installRoot, _savesRoot, slug, point, null, HudText.QuickloadedMessage, _quickCheck?.Expectation));
+
+    /// <summary>
+    /// One frame of the quicksave scenario (plan 272): the check reads the quicksave keys, then the session steps at the fixed rate the other scenarios
+    /// use, so the numbers do not depend on the frame rate.
+    /// </summary>
+    private void RunQuickFrame(double delta)
+    {
+        _quick!.Poll();
+        if (_quickCheck!.Done)
+            return;
+        if (!_quickCheck.BeforeStep(WaitingForSite(delta)))
+        {
+            // Not stepping (the craft is held for the space centre's collision, or the check is reading): the last state is posed again so the scene builds and renders.
+            PoseNodes(_session!.CaptureFrame());
+            UpdateHud(1.0, Harness.FixedStepSeconds);
+            return;
+        }
+        _quickCheck.DriveBeforeStep();
+        _session!.Step(Harness.FixedStepSeconds, 1.0);
+        var frame = _session.CaptureFrame();
+        PoseNodes(frame);
+        UpdateHud(1.0, Harness.FixedStepSeconds);
+        _quickCheck.AfterStep(Harness.FixedStepSeconds);
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>

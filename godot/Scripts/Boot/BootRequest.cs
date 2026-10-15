@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// What <see cref="BootFlow"/> asks <see cref="Boot"/> to enter (plan 272): the install, the saves root, and either a save point to resume or a craft to
+/// launch. A boot with no request reads the command line itself (the harness path).
+/// </summary>
+/// <param name="InstallRoot">The valid install folder.</param>
+/// <param name="SavesRoot">The folder the games live in (a temp folder in a harness run).</param>
+/// <param name="GameSlug">The active game, null when the run has none yet (F5 then uses the sandbox game).</param>
+/// <param name="SavePointName">The save point to resume, null to launch <paramref name="CraftPath"/> on the pad.</param>
+/// <param name="CraftPath">The craft to launch for a new game; null for the head's default craft.</param>
+/// <param name="StartMessage">A line to show on the HUD when the flight comes up (the quickload's "Quickloaded"), or null.</param>
+/// <param name="Expectation">Set by the quicksave harness across the F9 reload: what the restored session must match.</param>
+public sealed record BootRequest(
+    string InstallRoot,
+    string SavesRoot,
+    string? GameSlug,
+    string? SavePointName,
+    string? CraftPath,
+    string? StartMessage = null,
+    QuickSaveExpectation? Expectation = null);

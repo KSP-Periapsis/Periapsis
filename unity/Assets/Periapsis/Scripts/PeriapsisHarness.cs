@@ -784,6 +784,46 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 272: replaces the saves root for the rest of the Editor session (null or empty restores the OS location), so a cross-head test never
+        /// touches the player's games. Returns the root now in use.
+        /// </summary>
+        public static string UseSavesRoot(string path)
+        {
+            GameSaveService.SavesRootOverride = string.IsNullOrEmpty(path) ? null : path;
+            return GameSaveService.SavesRoot;
+        }
+
+        /// <summary>
+        /// Plan 272: enters a save point as the start menu's Load does (active game and save point set, resume intent, world scene). Reloads the scene,
+        /// so poll <see cref="IsFlightReady"/>.
+        /// </summary>
+        public static bool ResumeSave(string gameSlug, string savePointName)
+        {
+            WorldState.ActiveGameSlug = gameSlug;
+            WorldState.ActiveSavePointName = savePointName;
+            EditorLaunchHandoff.RequestResume(gameSlug, savePointName);
+            SceneManager.LoadScene("WorldScene");
+            return true;
+        }
+
+        /// <summary>
+        /// Plan 272: the numbers the Godot head's quicksave and boot scenarios report, for the cross-head comparison: UT, vessel count and the
+        /// primary vessel's body-relative inertial position (<c>TryGetPrimaryRelativeState</c>), in the same invariant format.
+        /// </summary>
+        public static string Plan272State()
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            if (host == null || host.Session == null)
+                return "no session";
+            var session = host.Session;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            if (!session.TryGetPrimaryRelativeState(out var state, out _))
+                return string.Format(ic, "ut {0:R} vessels {1} position none", session.UniversalTime, session.World.Vessels.Count);
+            return string.Format(ic, "ut {0:R} vessels {1} position {2:R} {3:R} {4:R}",
+                session.UniversalTime, session.World.Vessels.Count, state.Position.X, state.Position.Y, state.Position.Z);
+        }
+
+        /// <summary>
         /// Plan 062: the state a drop test reads back. Every vessel's parts, situation, dry mass and
         /// height above the drop site's contact radius; the primary's collision spheres resolved along
         /// local up (lowest point first); and the last impact record.

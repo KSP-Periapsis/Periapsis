@@ -86,6 +86,23 @@ public sealed class GameFolder
         return slug;
     }
 
+    /// <summary>Display name of the game used when the world is reached without the start menu (the editor, a harness launch, a craft sent straight to flight).</summary>
+    public const string SandboxName = "Sandbox";
+
+    /// <summary>
+    /// The slug of the existing "Sandbox" game (case-insensitive name match), or of a new one when there is none (plan 272, moved from the
+    /// Unity <c>GameSaveService</c>). Reusing it keeps launches without the menu from leaving a new, usually empty, game behind each time.
+    /// </summary>
+    public string FindOrCreateSandbox()
+    {
+        foreach (var game in EnumerateGames())
+        {
+            if (string.Equals(game.Info.Name, SandboxName, StringComparison.OrdinalIgnoreCase))
+                return game.Slug;
+        }
+        return CreateGame(SandboxName);
+    }
+
     /// <summary>Enumerate all games (directories with a <c>game.json</c>), newest-last-played first.</summary>
     public IReadOnlyList<GameEntry> EnumerateGames()
     {

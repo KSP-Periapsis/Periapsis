@@ -63,6 +63,11 @@ first for layout, build, and test commands; this file is rules and workflow, not
   or a helper like `Numeric.EpsilonEquals`. Floating-point arithmetic accumulates rounding errors,
   so exact equality checks fail unpredictably. Choose epsilon based on context (e.g., 1e-9 for angles,
   1e-6 for orbital elements).
+- **Harness runs never touch the owner's real saves or settings.** Before any run that launches, resumes or saves a game
+  (Unity play mode via MCP, or the Godot harness), point both heads at a temp folder: Unity
+  `PeriapsisHarness.UseSavesRoot(<temp>)`, Godot `-saves <temp> -content-settings <temp>` (or `PERIAPSIS_SAVES_ROOT`).
+  On 2026-10-15 a plan-270 parity run launched into the owner's game `sandbox-63` and Unity's autosave overwrote its
+  `persistent.sfs`; there was no backup. Never call `UseGame` on an existing game name.
 
 ## Docs
 

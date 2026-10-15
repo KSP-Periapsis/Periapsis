@@ -24,6 +24,12 @@ public enum SavesPlatform
 /// </summary>
 public static class SavesLocation
 {
+    /// <summary>
+    /// Environment variable that replaces the saves root outright (tests and harness runs, so nothing touches the player's own games). Read by
+    /// <see cref="ResolveForCurrentOs"/>; the Unity host reads it in <c>GameSaveService.SavesRoot</c> too.
+    /// </summary>
+    public const string EnvSavesRoot = "PERIAPSIS_SAVES_ROOT";
+
     private const string ProductFolder = "Periapsis";
     private const string SavesFolder = "Saves";
 
@@ -49,5 +55,28 @@ public static class SavesLocation
                 break;
         }
         return Path.Combine(baseDir, ProductFolder, SavesFolder);
+    }
+
+    /// <summary>
+    /// The saves root for the OS this process runs on (plan 272, for heads that do not choose the platform with compile defines, such as the
+    /// Godot head). <paramref name="overrideRoot"/>, else the environment variable <see cref="EnvSavesRoot"/>, else the OS convention.
+    /// </summary>
+    public static string ResolveForCurrentOs(string? overrideRoot = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideRoot))
+            return Path.GetFullPath(overrideRoot!.Trim());
+        var env = Environment.GetEnvironmentVariable(EnvSavesRoot);
+        if (!string.IsNullOrWhiteSpace(env))
+            return Path.GetFullPath(env.Trim());
+        var platform = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows)
+            ? SavesPlatform.Windows
+            : System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX)
+                ? SavesPlatform.MacOS
+                : SavesPlatform.Linux;
+        return Resolve(
+            platform,
+            Environment.GetFolderPath(Environment.SpecialFolder.Personal),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetEnvironmentVariable("XDG_DATA_HOME"));
     }
 }

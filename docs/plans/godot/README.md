@@ -176,6 +176,9 @@ picker, quicksave/quickload, settings that persist and are shared with the Unity
 
 **Done when.** No command-line argument is needed to reach flight; a save made in one head loads in the other.
 
+**Progress.** Plan 272 (part A) done: shared save rules, picker, start menu, new game / continue / load, F5/F9, cross-head round trip both ways.
+Left for plan 273: space-centre hub, craft picker, settings screens (New Game goes to the pad with a default craft until then).
+
 ---
 
 ## 7. Vessel editor

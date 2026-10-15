@@ -80,7 +80,10 @@ namespace Periapsis.UnityIntegration
             if (svc != null)
                 svc.EnsureInitialized();
 
-            if (svc == null || string.IsNullOrEmpty(svc.Roots?.InstallRoot))
+            // Plan 272: the routing decision (no valid install goes to the picker) is shared with the Godot head.
+            if (svc == null || string.IsNullOrEmpty(svc.Roots?.InstallRoot)
+                || Periapsis.Data.Content.BootRouting.Decide(svc.Roots.InstallRoot, Periapsis.Data.Content.BootEntry.None)
+                    == Periapsis.Data.Content.BootDestination.PathPicker)
             {
                 // No install path — route to PathPicker for setup.
                 Debug.LogWarning("[Loading] No install root configured — loading PathPicker first.");

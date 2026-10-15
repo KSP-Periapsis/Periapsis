@@ -199,6 +199,10 @@ public static class UiTheme
     public const float ToastWidth = 330f;
     /// <summary>Where the message stack starts from the top: below the status readout.</summary>
     public const float ToastTop = 124f;
+    /// <summary>Plan 272: width of the boot screens' panel (the path picker and the start menu), and the height of the game and save-point lists.</summary>
+    public const float MenuWidth = 560f;
+    public const float MenuListHeight = 220f;
+    public const float MenuButtonHeight = 36f;
     public const float ToastFadeSeconds = 0.5f;
     public const float HeatWidth = 300f;
     /// <summary>Where the heat indicator starts from the top: under the altitude readout.</summary>
@@ -290,6 +294,8 @@ public static class UiTheme
 
     // ---- text ----
 
+    /// <summary>The start menu's title (plan 272).</summary>
+    public const int FontTitle = 34;
     public const int FontCaption = 11;
     public const int FontBody = 15;
     public const int FontValue = 26;

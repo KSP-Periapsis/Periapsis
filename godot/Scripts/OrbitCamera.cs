@@ -56,6 +56,27 @@ public partial class OrbitCamera : Camera3D
         Current = true;
     }
 
+    /// <summary>Distance from the vessel in metres, kept in the save point's camera pose (plan 272).</summary>
+    public double Distance
+    {
+        get => _distance;
+        set => _distance = Math.Clamp(value, MinDistance, MaxDistance);
+    }
+
+    /// <summary>Pitch in degrees above the local horizontal (the pose record's unit).</summary>
+    public double PitchDegrees
+    {
+        get => _pitch * 180.0 / Math.PI;
+        set => _pitch = Math.Clamp(value * Math.PI / 180.0, -1.5, 1.5);
+    }
+
+    /// <summary>Yaw in degrees around the local up (the pose record's unit; the zero is this head's own).</summary>
+    public double YawDegrees
+    {
+        get => _yaw * 180.0 / Math.PI;
+        set => _yaw = value * Math.PI / 180.0;
+    }
+
     /// <summary>Sets the local up direction (the pad's ground normal in Godot world space).</summary>
     public void SetUp(Vector3 up)
     {
