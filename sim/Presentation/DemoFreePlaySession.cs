@@ -6983,7 +6983,8 @@ public sealed partial class DemoFreePlaySession
 
         var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var baseProbe = ContactProbe(body);
-        var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe);
+        var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe,
+            SitePatchRadiusMetres(state.Velocity.Magnitude, UniversalTime - _siteSurfaceHitsUt, dt));
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
             _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe));
@@ -7079,6 +7080,16 @@ public sealed partial class DemoFreePlaySession
     /// a surface below the terrain, and is unchanged.
     /// </summary>
     public const double SiteSurfaceBelowTerrainToleranceMetres = 0.15;
+
+    /// <summary>
+    /// How far from the reported point a site hit is extended as a plane for a craft moving at
+    /// <paramref name="speedMetresPerSecond"/> (plan 289): <see cref="SiteSurfacePatchRadiusMetres"/> plus the distance
+    /// the craft covers over the hit's age and the step about to be taken. A fixed 2 m patch is the right size at driving
+    /// speed and far too small on a take-off roll: past about 50 m/s the craft is out of the patch before the next
+    /// report, the paving is dropped and every wheel reports <c>terrain</c> on a strip that is still under it.
+    /// </summary>
+    public static double SitePatchRadiusMetres(double speedMetresPerSecond, double hitAgeSeconds, double stepSeconds) =>
+        SiteSurfacePatchRadiusMetres + System.Math.Max(0.0, speedMetresPerSecond) * (System.Math.Max(0.0, hitAgeSeconds) + System.Math.Max(0.0, stepSeconds));
 
     private ContactSurfaceHit?[]? _siteSurfaceHits;
     private double _siteSurfaceHitsUt;
@@ -7224,7 +7235,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>Per-element bounded planes from the last report, or null when none is current.</summary>
-    private IGroundProbe?[]? SiteSurfaceProbes(int elementCount, IGroundProbe baseProbe)
+    private IGroundProbe?[]? SiteSurfaceProbes(int elementCount, IGroundProbe baseProbe, double patchRadiusMetres)
     {
         if (_siteSurfaceHits is not { } hits || hits.Length != elementCount
             || UniversalTime - _siteSurfaceHitsUt > SiteSurfaceHitMaxAgeSeconds)
@@ -7236,7 +7247,7 @@ public sealed partial class DemoFreePlaySession
             var fallback = new IGroundProbe?[elementCount];
             for (var i = 0; i < elementCount; i++)
                 fallback[i] = new PreferredGroundProbe(
-                    new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed, SiteSurfacePatchRadiusMetres),
+                    new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed, patchRadiusMetres),
                     baseProbe, SiteSurfaceBelowTerrainToleranceMetres);
             return fallback;
         }
@@ -7247,7 +7258,7 @@ public sealed partial class DemoFreePlaySession
             if (hits[i] is not { } h)
                 continue;
             probes[i] = new PreferredGroundProbe(
-                new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, SiteSurfacePatchRadiusMetres),
+                new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, patchRadiusMetres),
                 baseProbe, SiteSurfaceBelowTerrainToleranceMetres);
             any = true;
         }
@@ -7268,6 +7279,7 @@ public sealed partial class DemoFreePlaySession
         var reach = e.TravelMetres + e.RadiusMetres + 1.0;
         var best = double.MaxValue;
         var source = "none";
+        var patchRadius = SitePatchRadiusMetres(last.State.Velocity.Magnitude, UniversalTime - _siteSurfaceHitsUt, PhysicsMaxStep);
         void Try(IGroundProbe? p, string name)
         {
             if (p != null && p.TryCast(anchor, axis, reach, out var hit) && hit.Distance < best)
@@ -7281,7 +7293,7 @@ public sealed partial class DemoFreePlaySession
             Try(new PadDeckGroundProbe(PadBodyFixedPosition, PadBodyFixedPosition.Magnitude, PadDeckFootprintRadiusMetres), "deck");
         // The site surface wins within the tolerance, as SiteSurfaceProbes composes it.
         if (_siteSurfaceHits is { } hits && index < hits.Length && hits[index] is { } h
-            && new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, SiteSurfacePatchRadiusMetres)
+            && new BoundedPlaneGroundProbe(h.PointBodyFixed, h.NormalBodyFixed, patchRadius)
                 .TryCast(anchor, axis, reach, out var siteHit)
             && siteHit.Distance <= best + SiteSurfaceBelowTerrainToleranceMetres)
             source = h.Source;
@@ -7289,7 +7301,7 @@ public sealed partial class DemoFreePlaySession
         else if ((_siteSurfaceHits is not { } own || own.Length != elements.Length
                   || UniversalTime - _siteSurfaceHitsUt > SiteSurfaceHitMaxAgeSeconds)
                  && TryCurrentRoofPlane(out var roof)
-                 && new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed, SiteSurfacePatchRadiusMetres)
+                 && new BoundedPlaneGroundProbe(roof.PointBodyFixed, roof.NormalBodyFixed, patchRadius)
                      .TryCast(anchor, axis, reach, out var roofHit)
                  && roofHit.Distance <= best + SiteSurfaceBelowTerrainToleranceMetres)
             source = roof.Source;

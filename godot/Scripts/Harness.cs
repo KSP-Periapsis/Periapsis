@@ -95,7 +95,7 @@ public sealed class Harness
     public const double GimbalSeconds = 6.0;
     public const double ContactsSettleSeconds = 2.0;
     private readonly double _settleSeconds;
-    public const double ContactsRollSeconds = 20.0;
+    public const double ContactsRollSeconds = 25.0;
     public const double FixedStepSeconds = 1.0 / 60.0;
 
     private const double LaunchThrottle = 1.0;
@@ -119,6 +119,10 @@ public sealed class Harness
     private Dictionary<string, object?>? _settle;
     private bool _settleTaken;
     private readonly List<Dictionary<string, object?>> _trace = new();
+    // Plan 289: every roll step, whether any wheel reported the terrain as its surface, and how far along the strip the last all-paving step was.
+    private int _rollSteps, _rollStepsOnTerrain;
+    private double? _lastAllPavingMetres;
+    private string _firstTerrainStep = "none";
 
     private double _simSeconds;
     private bool _stageRequested;
@@ -225,6 +229,19 @@ public sealed class Harness
             _settleTaken = true;
             _settle = ContactsReading();
         }
+        if (_scenario == ContactsScenario && _site == "runway" && _simSeconds >= _settleSeconds + 1.0 && ContactsReading() is { } step)
+        {
+            _rollSteps++;
+            var sources = _session.ContactReadouts.Where(e => e.InContact).Select(e => e.SurfaceSource).ToList();
+            var along = step.TryGetValue("distanceAlongRunwayFromEnd09Metres", out var al) && al is double dd ? dd : double.NaN;
+            if (sources.Any(x => x == "terrain"))
+            {
+                _rollStepsOnTerrain++;
+                if (_firstTerrainStep == "none") _firstTerrainStep = $"t={_simSeconds:F2} s, {along:F1} m along";
+            }
+            else if (sources.Count > 0)
+                _lastAllPavingMetres = along;
+        }
         // One line per simulated second of the contacts scenario: where the craft is, and what its wheels stand on.
         if (_scenario == ContactsScenario && System.Math.Abs(_simSeconds - System.Math.Round(_simSeconds)) < FixedStepSeconds * 0.5
             && ContactsReading() is { } line)
@@ -232,6 +249,7 @@ public sealed class Harness
             line.Remove("describe");
             line.Remove("wheelLoadsNewtons");
             line["wheelSources"] = string.Join(",", _session.ContactReadouts.Select(e => e.SurfaceSource));
+            line["siteAboveTerrainMetres"] = _session.SiteSurfaceAboveTerrainMetres() is { } above ? Round(above, 3) : null;
             _trace.Add(line);
         }
     }
@@ -291,6 +309,14 @@ public sealed class Harness
             }
         }
         return reading;
+    }
+
+    private double? RunwayLengthMetres()
+    {
+        if (_runwayFrame is not { } frame) return null;
+        var a = frame.LocalToBodyFixed(_end09);
+        var b = frame.LocalToBodyFixed(_end27);
+        return Round(new Vec3(b.X - a.X, b.Y - a.Y, b.Z - a.Z).Magnitude, 1);
     }
 
     /// <summary>Wall-clock time of one harness frame, in milliseconds.</summary>
@@ -364,7 +390,7 @@ public sealed class Harness
             : null;
 
         var contacts = _scenario == ContactsScenario
-            ? new Dictionary<string, object?> { ["settled"] = _settle, ["end"] = ContactsReading(), ["trace"] = _trace }
+            ? new Dictionary<string, object?> { ["settled"] = _settle, ["end"] = ContactsReading(), ["rollSteps"] = _rollSteps, ["rollStepsWithTerrainWheel"] = _rollStepsOnTerrain, ["firstTerrainStep"] = _firstTerrainStep, ["lastAllPavingAlongMetres"] = _lastAllPavingMetres, ["runwayLengthMetres"] = RunwayLengthMetres(), ["trace"] = _trace }
             : null;
 
         var report = new

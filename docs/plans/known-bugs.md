@@ -76,13 +76,6 @@ over the box than Unity's. Not diagnosed: the resting height of the craft over t
 `ExhaustRules.TryMeasureBellExit` in the two heads (Unity skips a mesh that is not readable; Godot reads every face). Effect in Godot: a short centre plume at liftoff, and no launch
 cloud on the pad (the cloud needs the radar altitude under 1.5 plume lengths: 13.7 m against 3.4 m). Unity's cloud on the pad was not measured.
 
-### Runway roll: wheels report `terrain` as their surface after ~700–780 m — [measured 2026-10-15, plan 263, both heads]
-
-In a 20 s full-throttle `Aeris 4A` roll from End09, the wheel contact surface switches from the runway slab to `terrain`
-after about 700–780 m, in Unity (PhysX probe) and Godot (sim probe) alike, while the plane is still on the 2,428 m strip.
-Not investigated. Suspects: the runway's slab colliders do not cover the whole strip, or the lead ray / ground filter
-prefers the terrain contact once the slab top dips below the terrain surface.
-
 ### Unity space-centre anchor is tilted 0.029 deg against true east/north — [measured 2026-10-15, plan 262]
 
 `DemoFreePlayHost.PlaceKscAnchor` builds the site's heading from the mesh X axis (tangent = up x mesh right), then yaws it 90 deg
