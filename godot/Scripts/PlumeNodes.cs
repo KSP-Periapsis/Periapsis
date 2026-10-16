@@ -37,6 +37,12 @@ public sealed class PlumeNodes
         /// <summary>The nozzle (bell exit) radius in metres.</summary>
         public double NozzleRadiusMetres { get; internal set; }
 
+        /// <summary>Maximum thrust this nozzle makes, newtons (the engine's share); the plume length follows thrust times throttle (plan 322).</summary>
+        public double MaxThrustNewtons { get; internal set; }
+
+        /// <summary>True when the width is the bell exit measured from the model; false for the thrust-based fallback radius (plan 322).</summary>
+        public bool BellMeasured { get; internal set; }
+
         /// <summary>Metres from the thrust transform to the bell exit along the exhaust (0 when the model shows no bell).</summary>
         public double ExitOffsetMetres { get; internal set; }
 
@@ -106,12 +112,20 @@ public sealed class PlumeNodes
         var perNozzleNewtons = ExhaustRules.MaxThrustKilonewtons(definition) * 1000.0 / nozzles.Count;
         var down = DownInHolder(holder, clone);
         var plumes = new PlumeNodes(clone, style);
-        foreach (var thrust in nozzles)
+        var vertices = new List<Vector3>();
+        CollectVertices(holder, holder, PartVisibility.ShroudNames(definition), vertices);
+        var origins = new List<Vector3>();
+        foreach (var n in nozzles)
+            origins.Add(RelativeTo(holder, n).Origin);
+        for (var index = 0; index < nozzles.Count; index++)
         {
+            var thrust = nozzles[index];
             var radius = ExhaustRules.NozzleRadiusMetres(perNozzleNewtons);
             var exitOffset = 0.0;
-            if (TryMeasure(holder, thrust, down, radius, out var offset, out var exitRadius))
+            var measured = false;
+            if (TryMeasure(vertices, origins, index, down, radius, out var offset, out var exitRadius))
             {
+                measured = true;
                 exitOffset = offset;
                 radius = exitRadius;
             }
@@ -129,7 +143,7 @@ public sealed class PlumeNodes
                 ExtraCullMargin = 4096f,
             };
             container.AddChild(tube);
-            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset });
+            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, BellMeasured = measured });
         }
         return plumes;
     }
@@ -146,7 +160,7 @@ public sealed class PlumeNodes
         var down = (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
         foreach (var plume in _plumes)
         {
-            var p = ExhaustRules.Evaluate(Style, plume.NozzleRadiusMetres, throttle, firing, ambientPressureAtm);
+            var p = ExhaustRules.EvaluateFromThrust(Style, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
             plume.Parameters = p;
             plume.Throttle = throttle;
             if (plume.Tube.Visible != p.Visible)
@@ -262,30 +276,49 @@ public sealed class PlumeNodes
     private static Vector3 DownInHolder(Node3D holder, Node3D clone) =>
         (RelativeTo(holder, clone).Basis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
 
-    private static bool TryMeasure(Node3D holder, Node3D thrust, Vector3 down, double thrustRadius, out double offset, out double radius)
+    /// <summary>
+    /// The bell of one nozzle (plan 322): the vertices of the part's visible meshes that lie nearer this nozzle's axis than any other nozzle's
+    /// (a twin or a four-nozzle engine keeps each bell to itself), measured by <see cref="ExhaustRules.TryMeasureBellExit"/>.
+    /// </summary>
+    private static bool TryMeasure(List<Vector3> vertices, IReadOnlyList<Vector3> origins, int index, Vector3 down, double thrustRadius, out double offset, out double radius)
     {
-        var origin = RelativeTo(holder, thrust).Origin;
+        var origin = origins[index];
         var points = new List<(double Below, double Lateral)>();
-        CollectVertices(holder, holder, origin, down, points);
+        foreach (var v in vertices)
+        {
+            var q = v - origin;
+            var below = q.Dot(down);
+            var lateral = (q - down * below).Length();
+            var nearest = true;
+            for (var i = 0; i < origins.Count && nearest; i++)
+            {
+                if (i == index)
+                    continue;
+                var r = v - origins[i];
+                if ((r - down * r.Dot(down)).Length() < lateral - 1e-6)
+                    nearest = false;
+            }
+            if (nearest)
+                points.Add((below, lateral));
+        }
         return ExhaustRules.TryMeasureBellExit(points, thrustRadius, out offset, out radius);
     }
 
-    private static void CollectVertices(Node3D holder, Node node, Vector3 origin, Vector3 down, List<(double, double)> points)
+    /// <summary>Every vertex of the part's drawn meshes in the holder's frame; a hidden object (a variant not shown, a collider) and the engine shroud (it encloses the bell; the plume leaves the bell) are skipped.</summary>
+    private static void CollectVertices(Node3D holder, Node node, HashSet<string> shrouds, List<Vector3> points)
     {
         foreach (var child in node.GetChildren())
         {
+            if (child is Node3D { Visible: false } || shrouds.Contains(child.Name.ToString()))
+                continue;
             if (child is MeshInstance3D { Mesh: { } mesh } instance)
             {
                 var toHolder = RelativeTo(holder, instance);
                 foreach (var v in mesh.GetFaces())
-                {
-                    var q = toHolder * v - origin;
-                    var below = q.Dot(down);
-                    points.Add((below, (q - down * below).Length()));
-                }
+                    points.Add(toHolder * v);
             }
             if (child is Node3D)
-                CollectVertices(holder, child, origin, down, points);
+                CollectVertices(holder, child, shrouds, points);
         }
     }
 

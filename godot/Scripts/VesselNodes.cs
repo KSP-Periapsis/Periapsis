@@ -514,6 +514,31 @@ public sealed class VesselNodes
             ? CraftDeployStates.LaunchDefault(wheel).FractionTowardExtended
             : 0.0;
 
+    /// <summary>
+    /// Plan 322 harness: every engine part of the catalogue built under <paramref name="parent"/> with its plume nodes (the plumes' own container is a throwaway one
+    /// under the part's holder). The caller frees <paramref name="parent"/> when done.
+    /// </summary>
+    public List<(string Part, PlumeNodes? Plumes)> BuildEngineCensus(Node3D parent)
+    {
+        var result = new List<(string, PlumeNodes?)>();
+        if (_catalogue is null)
+            return result;
+        foreach (var def in _catalogue.Parts)
+        {
+            if (!ExhaustRules.HasEngineModule(def))
+                continue;
+            var holder = new Node3D { Name = def.Name };
+            parent.AddChild(holder);
+            var clone = InstancePart(def.Name);
+            holder.AddChild(clone);
+            PartVisibility.Apply(clone, def, null, false);
+            var container = new Node3D { Name = "plumes" };
+            parent.AddChild(container);
+            result.Add((def.Name, PlumeNodes.Capture(holder, clone, def, container)));
+        }
+        return result;
+    }
+
     /// <summary>A fresh copy of the part's model (shares meshes and materials with the template).</summary>
     private Node3D InstancePart(string partName)
     {

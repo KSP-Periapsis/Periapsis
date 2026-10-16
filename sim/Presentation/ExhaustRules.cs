@@ -94,6 +94,37 @@ public static class ExhaustRules
         return new PlumeParameters(on, p, spread, diamondPressure, length, intensity, DiamondStrength(style) * diamondPressure, RegimeAt(p));
     }
 
+    /// <summary>Tail radius over bell radius in vacuum for <see cref="EvaluateFromThrust"/> (plan 322): the one width effect left, a mild bloom. The plume is the bell's width at the exit in every other case.</summary>
+    public const double VacuumSpread = 1.2;
+
+    /// <summary>Plume length, metres (plan 322): from the thrust the nozzle makes now (newtons), not from the bell. 0.3 m of radius-equivalent per 200 kN growing with the square root of thrust, times 18 m per metre in vacuum to 24 at sea level.</summary>
+    public static double LengthFromThrust(double thrustNewtons, double ambientPressureAtm)
+    {
+        var p = SysMath.Clamp(ambientPressureAtm, 0.0, 1.0);
+        var kN = SysMath.Max(0.0, thrustNewtons) / 1000.0;
+        return Lerp(18.0, 24.0, p) * 0.3 * SysMath.Sqrt(kN / 200.0);
+    }
+
+    /// <summary>Tail radius over bell radius (plan 322): 1.0 at and above the straight-column pressure, up to <see cref="VacuumSpread"/> in vacuum.</summary>
+    public static double SpreadAt(double ambientPressureAtm) =>
+        Lerp(VacuumSpread, 1.0, SmoothStep(SysMath.Clamp(ambientPressureAtm, 0.0, 1.0) / StraightPressureAtm));
+
+    /// <summary>
+    /// The plume of plan 322: the width is the bell exit (the head draws radius = bell exit, constant; only <see cref="PlumeParameters.Spread"/>
+    /// blooms it a little in vacuum), the length comes from the thrust the nozzle makes at this throttle (<see cref="LengthFromThrust"/> of
+    /// <paramref name="maxThrustNewtons"/> times <paramref name="throttle"/>). Regime, diamonds and intensity are as <see cref="Evaluate"/>.
+    /// </summary>
+    public static PlumeParameters EvaluateFromThrust(PlumeStyle style, double maxThrustNewtons, double throttle, bool firing, double ambientPressureAtm)
+    {
+        var on = firing && throttle > MinThrottle;
+        var p = SysMath.Clamp(ambientPressureAtm, 0.0, 1.0);
+        var diamondPressure = SmoothStep((p - StraightPressureAtm) / (1.0 - StraightPressureAtm));
+        var length = LengthFromThrust(maxThrustNewtons * SysMath.Clamp(throttle, 0.0, 1.0), p);
+        var vacuumFade = Lerp(2.2, 1.0, SysMath.Sqrt(p));
+        var intensity = BaseIntensity(style) * throttle * vacuumFade;
+        return new PlumeParameters(on, p, SpreadAt(p), diamondPressure, length, intensity, DiamondStrength(style) * diamondPressure, RegimeAt(p));
+    }
+
     /// <summary>Slow shimmer multiplier for the intensity at a time, seconds (plan 250).</summary>
     public static double Flicker(double timeSeconds) =>
         1.0 + 0.04 * SysMath.Sin(timeSeconds * 37.0) + 0.03 * SysMath.Sin(timeSeconds * 23.0);
@@ -139,9 +170,10 @@ public static class ExhaustRules
     };
 
     /// <summary>
-    /// Where the bell ends, from model vertices (plan 241): how far below the thrust transform, along the exhaust axis, the lowest vertex near the
-    /// axis sits, and the widest of the vertices in the bottom quarter of that span. A vertex further from the axis than twice the thrust-based
-    /// radius (at least 0.6 m: tanks, fairings, a twin's other nozzle) is ignored. False when no vertex lies below the thrust transform.
+    /// Where the bell ends, from model vertices (plans 241, 322): how far below the thrust transform, along the exhaust axis, the lowest vertex near the
+    /// axis sits, and the bell exit radius: the widest any vertex below the thrust transform reaches from the axis (the bell widens towards its lip, so
+    /// the widest is the lip). A vertex further from the axis than twice the thrust-based radius (at least 0.6 m: a tank, a fairing) is ignored; the
+    /// caller leaves out the vertices that are nearer another nozzle's axis. False when no vertex lies below the thrust transform or the widest is under 40 percent of the thrust-based radius.
     /// </summary>
     /// <param name="vertices">Each model vertex as (metres below the thrust transform along the exhaust axis, metres from the axis).</param>
     /// <param name="thrustRadiusMetres">The thrust-based nozzle radius.</param>
@@ -152,24 +184,19 @@ public static class ExhaustRules
         exitRadiusMetres = 0.0;
         var reach = SysMath.Max(0.6, 2.0 * thrustRadiusMetres);
         var maxBelow = 0.0;
-        foreach (var (below, lateral) in vertices)
-        {
-            if (below > 0.0 && lateral <= reach)
-                maxBelow = SysMath.Max(maxBelow, below);
-        }
-        if (maxBelow < 0.01)
-            return false;
         var radius = 0.0;
         foreach (var (below, lateral) in vertices)
         {
-            // The bottom quarter of the span from the thrust transform to the lowest vertex.
-            if (below > 0.0 && lateral <= reach && below >= maxBelow * 0.75)
-                radius = SysMath.Max(radius, lateral);
+            if (below <= 0.0 || lateral > reach)
+                continue;
+            maxBelow = SysMath.Max(maxBelow, below);
+            radius = SysMath.Max(radius, lateral);
         }
-        if (radius < 0.02)
+        // A rim under 40 percent of the thrust-based radius is a throat or a lip stub, not the bell (the thrust transform sits at the very end of the model).
+        if (maxBelow < 0.01 || radius < 0.02 || radius < 0.4 * thrustRadiusMetres)
             return false;
         exitOffsetMetres = maxBelow;
-        exitRadiusMetres = radius * 0.9; // just inside the lip
+        exitRadiusMetres = radius;
         return true;
     }
 

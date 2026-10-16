@@ -52,6 +52,9 @@ public sealed class EffectsCheck
     private readonly Action<string> _saveShot;
     private readonly string _outDir;
     private readonly AscentCheck? _ascent;
+    private PlumeCensus? _census;
+    private (PlumeNodes.Plume Plume, int Frames)? _swivelShot;
+    private object? _swivelReport;
     private readonly List<string> _notes = new();
     private readonly List<string> _shots = new();
     private readonly Dictionary<string, int> _nozzleCountCache = new(StringComparer.Ordinal);
@@ -211,6 +214,7 @@ public sealed class EffectsCheck
         switch (_scenario)
         {
             case PlumesScenario:
+                (_census ??= new PlumeCensus(_vessel, _camera, _saveShot, _outDir)).Step();
                 SamplePlumes(frame, t);
                 break;
             case SmokeScenario:
@@ -322,7 +326,7 @@ public sealed class EffectsCheck
                 _pressureMaxRelative = Math.Max(_pressureMaxRelative, Math.Abs(own - pressure) / pressure);
             if (ExhaustRules.RegimeAt(own) != ExhaustRules.RegimeAt(pressure))
                 _pressureRegimeDiffers++;
-            var a = ExhaustRules.Evaluate(plume.Style, plume.NozzleRadiusMetres, plume.Throttle, true, own).LengthMetres;
+            var a = ExhaustRules.EvaluateFromThrust(plume.Style, plume.MaxThrustNewtons, plume.Throttle, true, own).LengthMetres;
             var b = plume.Parameters.LengthMetres;
             if (b > 1e-9)
                 _pressureMaxLengthRelative = Math.Max(_pressureMaxLengthRelative, Math.Abs(a - b) / b);
@@ -357,6 +361,7 @@ public sealed class EffectsCheck
             }
         }
 
+        PlaceSwivelCamera();
         ScheduleShots(t, altitude, hud.RadarAltitudeMetres);
         if (altitude >= PlumesEndAltitudeMetres && !Done)
         {
@@ -368,7 +373,7 @@ public sealed class EffectsCheck
     private void ScheduleShots(double t, double altitude, double radar)
     {
         // Every shot is taken a few frames after the camera is placed, so the viewport holds the new view.
-        if (_pendingShot is not null || _camera is null)
+        if (_pendingShot is not null || _camera is null || _swivelShot is not null)
             return;
         if (!_shotsTaken.Contains("pad") && !double.IsNaN(_ignitionTime) && t >= _ignitionTime + 1.2 && radar < 40.0)
             Shot("pad", 45.0, 6.0);
@@ -376,8 +381,57 @@ public sealed class EffectsCheck
             Shot("dense", 60.0, 8.0);
         else if (!_shotsTaken.Contains("bloom") && _bloomAltitude is { } bloom && altitude >= bloom + 500.0)
             Shot("bloom", 60.0, 8.0);
+        else if (!_shotsTaken.Contains("swivel") && altitude >= 1_000.0 && SwivelPlume() is { } swivel)
+            SwivelShot(swivel);
         else if (!_shotsTaken.Contains("vacuum") && altitude >= 29_000.0)
             Shot("vacuum", 60.0, 8.0);
+    }
+
+    /// <summary>A visible plume of a swivel engine (<c>liquidEngine2</c>, plan 322), or null.</summary>
+    private PlumeNodes.Plume? SwivelPlume() =>
+        VisiblePlumes().FirstOrDefault(p => p.Throttle > 0.99 && p.ThrustNode.GetParent() is { } n && HolderName(p.ThrustNode) == "liquidEngine2");
+
+    private string HolderName(Node3D node)
+    {
+        Node? current = node;
+        while (current is not null && current.GetParent() is { } up && !ReferenceEquals(up, _vessel.Root))
+            current = up;
+        return current?.Name.ToString() ?? "";
+    }
+
+    /// <summary>The close-up of the swivel engine at full throttle: from the side, level with the bell exit, the camera held by the free view for a few frames.</summary>
+    private void SwivelShot(PlumeNodes.Plume plume)
+    {
+        if (_camera is null)
+            return;
+        _shotsTaken.Add("swivel");
+        _swivelShot = (plume, 4);
+    }
+
+    private void PlaceSwivelCamera()
+    {
+        if (_swivelShot is not { } shot || _camera is null)
+            return;
+        var up = (_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized();
+        var plume = shot.Plume;
+        var down = plume.ExhaustWorld;
+        var side = up.Cross(_vessel.Root.GlobalBasis * GodotFrames.Direction(Periapsis.Sim.Math.Vec3.UnitX)).Normalized();
+        if (side.LengthSquared() < 0.5)
+            side = up.Cross(Vector3.Right).Normalized();
+        // The swivel's own side: the camera looks at the bell exit and the first part of the plume from 5 m out, level with the exit.
+        var focus = plume.ExitWorld + down * (float)(plume.LengthMetres * 0.3);
+        _camera.SetFreeView(focus + side * 5.0f + down * 0.0f, focus, up);
+        if (--shot.Frames > 0)
+        {
+            _swivelShot = shot;
+            return;
+        }
+        var path = System.IO.Path.Combine(_outDir, "effects-plumes-swivel.png");
+        _saveShot(path);
+        _shots.Add(path);
+        _swivelReport = new { throttle = Round(plume.Throttle, 3), baseRadius = Round(plume.Node.GlobalTransform.Basis.X.Length(), 3), length = Round(plume.LengthMetres, 2), measured = plume.BellMeasured, pressureAtm = Round(plume.Parameters.PressureAtm, 3) };
+        _swivelShot = null;
+        _camera.ClearFreeView();
     }
 
     private void Shot(string name, double distance, double pitch)
@@ -630,6 +684,12 @@ public sealed class EffectsCheck
             fails.Add("the regime did not switch at the straight-column pressure");
         if (_regimeInconsistent)
             fails.Add("a plume regime disagreed with the shared rule at the session's pressure");
+        if (_swivelReport is null)
+            fails.Add("no close-up of the swivel engine at full throttle was taken");
+        if (_census is null || !_census.Finished)
+            fails.Add("the plume census (plan 322) did not finish");
+        if (_census is not null)
+            fails.AddRange(_census.Fails.Take(40));
         if (_maxAltitude < PlumesEndAltitudeMetres)
             fails.Add($"the flight reached only {_maxAltitude:F0} m");
         Failed = fails.Count > 0;
@@ -673,6 +733,8 @@ public sealed class EffectsCheck
                 unityReferenceMetres = UnityCentreOnPadMetres,
                 trace = _centreTrace,
             },
+            census = _census?.Report(),
+            swivelCloseUp = _swivelReport,
             samples = _regimeSamples,
             shots = _shots,
         };

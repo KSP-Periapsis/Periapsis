@@ -44,7 +44,7 @@ void vertex() {
     // Sea-level cells: the plume swells between the shock diamonds (the bulge peaks halfway between them) and is pinched at each one.
     float cell = sin(fract(along * diamond_count) * 3.14159265);
     float cell_fade = clamp(1.0 - along * 1.4, 0.0, 1.0);
-    flare *= 1.0 + 0.4 * clamp(diamonds / 1.5, 0.0, 1.0) * cell * cell * cell_fade;
+    flare *= 1.0 + 0.08 * clamp(diamonds / 1.5, 0.0, 1.0) * cell * cell * cell_fade;
     VERTEX.xz *= flare;
     v_uv = UV;
     vec3 n = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
