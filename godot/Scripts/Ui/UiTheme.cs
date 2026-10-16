@@ -316,7 +316,7 @@ public static class UiTheme
     public const float EditorRowHeight = 28f;
     public const float EditorTopBarTop = 12f;
     public const float EditorNameFieldWidth = 200f;
-    public const float EditorButtonWidth = 104f;
+    public const float EditorButtonWidth = 128f;
     public const float EditorSymmetryBottom = 52f;
     public const float EditorStatusBottom = 14f;
     /// <summary>The staging column and the crew window (plan 275): the column on the right edge under the top bar, a chip is one part in a stage card, the crew window sits left of the column.</summary>
@@ -325,6 +325,23 @@ public static class UiTheme
     public const float EditorChipHeight = 24f;
     public const float EditorCrewWidth = 340f;
     public const float EditorCrewListHeight = 320f;
+
+    /// <summary>The Place, Move and Rotate strip (plan 276), centred under the top bar.</summary>
+    public const float EditorToolStripTop = 62f;
+    /// <summary>The offset gizmo (plan 276): the colour of each axis (X, Y, Z), the handle cluster's size as a fraction of its distance from the camera (clamped), and the arrow and ring proportions in cluster units.</summary>
+    public static Color GizmoX { get; } = new(0.95f, 0.26f, 0.24f);
+    public static Color GizmoY { get; } = new(0.34f, 0.90f, 0.38f);
+    public static Color GizmoZ { get; } = new(0.30f, 0.52f, 1.00f);
+    public const float GizmoDistanceFraction = 0.12f;
+    public const float GizmoMinScale = 0.35f;
+    public const float GizmoMaxScale = 8f;
+    public const float GizmoShaftRadius = 0.04f;
+    public const float GizmoShaftLength = 0.9f;
+    public const float GizmoHeadSize = 0.16f;
+    public const float GizmoRingRadius = 0.85f;
+    public const float GizmoRingThickness = 0.045f;
+    /// <summary>Where the cluster sits: past the part's box by this factor, along the diagonal away from it, so it stands clear of the stack.</summary>
+    public const float GizmoClearance = 1.3f;
 
     public const float FlightMenuLeft = 206f;
     /// <summary>The hub's title pill, and how far under the cursor the facility label opens.</summary>

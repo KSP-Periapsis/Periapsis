@@ -36,6 +36,9 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     /// <summary>The staging and crew scenario (plan 275, <c>EditorCheck.Staging.cs</c>): the same build, then the staging column and the crew window.</summary>
     public const string StagingScenario = "editor-staging";
 
+    /// <summary>The gizmo, part window and interior scenario (plan 276, <c>EditorCheck.Gizmo.cs</c>).</summary>
+    public const string GizmoScenario = "editor-gizmo";
+
     private const int GapFrames = 3;
     private const double TimeoutSeconds = 600.0;
     private const double AimDistance = 7.0;
@@ -48,6 +51,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private string? _comparePath;
     private string? _compareStagedPath;
     private bool _stagingMode;
+    private bool _gizmoMode;
     private StartMenu? _menu;
     private int _frames;
     private int _wait;
@@ -67,7 +71,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -89,6 +93,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _comparePath = FlowCheckInput.Arg(args, "-compare"),
             _compareStagedPath = FlowCheckInput.Arg(args, "-compare-staged"),
             _stagingMode = staging,
+            _gizmoMode = gizmo,
+            _compareGizmoPath = FlowCheckInput.Arg(args, "-compare-gizmo"),
         };
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
@@ -180,21 +186,29 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
 
         if (_stagingMode)
         {
-            Do(() => Open(CraftFacility.Vab));
+            OpenAndWait(CraftFacility.Vab);
             AddBuild();
             AddStagingScript();
             return;
         }
 
+        if (_gizmoMode)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddBuild();
+            AddGizmoScript();
+            return;
+        }
+
         // 1. The spaceplane hangar: a two-part stack, as a check on the root's quarter turn.
-        Do(() => Open(CraftFacility.Sph));
+        OpenAndWait(CraftFacility.Sph);
         Do(() => Shot("editor-sph-empty.png"));
         AddSphStack();
         Do(() => Shot("editor-sph-stack.png"));
         Do(() => Flight!.CloseEditor());
 
         // 2. The assembly building: the full build.
-        Do(() => Open(CraftFacility.Vab));
+        OpenAndWait(CraftFacility.Vab);
         Do(() =>
         {
             Check(Editor.Draft.Entries.Count == 0, "the assembly building starts with an empty draft");
@@ -233,6 +247,27 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         Check(editor is not null, $"the {facility} editor must open from the hub");
         _report[facility + "EditorOpened"] = editor is not null;
         _report[facility + "HubViewHidden"] = !Flight.Hub!.View.Visible;
+    }
+
+    /// <summary>
+    /// Opens a building's editor and waits for its interior (plan 276): the room moves the assembly origin to the build volume's centre height when it is ready, so every aim point must be taken
+    /// after that. The wait is the extraction on a worker and the object tree under the frame budget.
+    /// </summary>
+    private void OpenAndWait(CraftFacility facility)
+    {
+        Do(() => Open(facility));
+        Add(() =>
+        {
+            if (Editor.InteriorReady)
+                return true;
+            if (_stepSeconds > 120)
+            {
+                Fail($"the {facility} interior was not ready after 120 s");
+                return true;
+            }
+            return false;
+        });
+        Do(() => _report[facility + "InteriorSeconds"] = Math.Round(Editor.Interior.ReadySeconds, 2));
     }
 
     private Viewport View => GetViewport();
@@ -726,8 +761,9 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, _stagingMode ? "harness-editor-staging.json" : "harness-editor.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
-        GD.Print($"[Periapsis.Godot] {(_stagingMode ? StagingScenario : Scenario)} scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        var name = _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
+        File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));
+        GD.Print($"[Periapsis.Godot] {name} scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }
 }

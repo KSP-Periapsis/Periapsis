@@ -12,8 +12,8 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// What the vessel editor draws (plan 274): the draft's parts, one holder per entry in the draft's own order (so a holder index is an entry index), the ghost of the
-/// part in hand with its branch and symmetry copies, the attach marker, a plain floor under the lowest part, and the camera and light. The building interior is not
-/// drawn yet (roadmap step 7, plan 276). The scene holds no rules: it draws what the draft and the placement controller say, and answers which part a mesh belongs to.
+/// part in hand with its branch and symmetry copies, the attach marker, a plain floor under the lowest part, and the camera and light. The building interior
+/// (plan 276, <see cref="EditorInterior"/>) replaces the plain floor and the light once it is built. The scene holds no rules: it draws what the draft and the placement controller say, and answers which part a mesh belongs to.
 /// </summary>
 public sealed partial class EditorScene : Node3D
 {
@@ -35,6 +35,7 @@ public sealed partial class EditorScene : Node3D
     private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
     private readonly MeshInstance3D _floor;
     private readonly MeshInstance3D _marker;
+    private readonly DirectionalLight3D _sun;
     private double _placedLowest;
     private readonly List<int> _highlighted = new();
     private StandardMaterial3D? _highlightMaterial;
@@ -61,7 +62,7 @@ public sealed partial class EditorScene : Node3D
             Layers = EditorPartModels.EditorLayer,
             Visible = false,
         };
-        var sun = new DirectionalLight3D
+        _sun = new DirectionalLight3D
         {
             Name = "EditorLight",
             LightCullMask = EditorPartModels.EditorLayer,
@@ -69,7 +70,7 @@ public sealed partial class EditorScene : Node3D
             RotationDegrees = new Vector3(-48, -35, 0),
         };
         AddChild(Camera);
-        AddChild(sun);
+        AddChild(_sun);
         AddChild(_floor);
         AddChild(_placed);
         AddChild(_ghostRoot);
@@ -117,8 +118,35 @@ public sealed partial class EditorScene : Node3D
     /// <summary>The ghost holders now shown.</summary>
     public IReadOnlyList<Node3D> Ghosts => _ghosts;
 
-    /// <summary>The floor's height in the Godot world.</summary>
+    /// <summary>The floor's height in the Godot world (the plain floor's; with the interior the room's floor is at 0).</summary>
     public double FloorHeight => _floor.Position.Y;
+
+    /// <summary>The building interior, or null before it was added.</summary>
+    public EditorInterior? Interior { get; private set; }
+
+    /// <summary>
+    /// Adds the building interior (plan 276). Its floor replaces the plain one and its own lights replace the scene's stand-in directional light (which would shine through
+    /// the walls); the assembly origin moves to the build volume's centre height. The draft is drawn again at the new origin.
+    /// </summary>
+    public void UseInterior(EditorInterior interior, EditorInteriorPlan plan, EditorAssemblyDraft draft)
+    {
+        Interior = interior;
+        _floor.Visible = false;
+        if (plan.KeptLights.Count > 0)
+            _sun.Visible = false;
+        Frames.SetOriginHeight(plan.AnchorY);
+        Rebuild(draft);
+    }
+
+    /// <summary>Poses every placed holder again from the draft's stored poses (the same entries in the same order: a gizmo drag moved some of them) and keeps the plain floor under the lowest part.</summary>
+    public void RefreshPoses(EditorAssemblyDraft draft)
+    {
+        var entries = draft.Entries;
+        for (var i = 0; i < entries.Count && i < _holders.Count; i++)
+            _holders[i].Transform = Frames.PartTransform(entries[i].AssemblyPose);
+        _placedLowest = LowestPoint();
+        PlaceFloor(_placedLowest);
+    }
 
     /// <summary>
     /// Redraws every part of the draft at its stored pose. A part not connected to the root is drawn see-through (it is parked, and a launch leaves it out).

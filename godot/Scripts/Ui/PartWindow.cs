@@ -22,7 +22,8 @@ public sealed partial class PartWindow : PanelContainer
     private readonly HBoxContainer _titleBar;
     private readonly VBoxContainer _body;
     private readonly Dictionary<string, Label> _infoLabels = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (Label Text, ProgressBar Bar)> _resourceRows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Label Text, Godot.Range Bar)> _resourceRows = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _fillDragging = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _buttons = new(StringComparer.Ordinal);
     private Button? _deploy;
     private string? _deployActionId;
@@ -71,6 +72,9 @@ public sealed partial class PartWindow : PanelContainer
 
     /// <summary>The action button of an action id, or null.</summary>
     public Button? ButtonFor(string actionId) => _buttons.TryGetValue(actionId, out var button) ? button : null;
+
+    /// <summary>The bar (flight) or slider (editor) of a resource row, or null.</summary>
+    public Godot.Range? ResourceControl(string resource) => _resourceRows.TryGetValue(resource, out var row) ? row.Bar : null;
 
     /// <summary>The action ids of the buttons, in the order drawn.</summary>
     public IReadOnlyList<string> ButtonIds => _buttonOrder;
@@ -173,6 +177,7 @@ public sealed partial class PartWindow : PanelContainer
         _infoOrder.Clear();
         _resourceRows.Clear();
         _resourceOrder.Clear();
+        _fillDragging.Clear();
         _buttons.Clear();
         _buttonOrder.Clear();
         _deploy = null;
@@ -200,7 +205,25 @@ public sealed partial class PartWindow : PanelContainer
             foreach (var resource in m.Resources)
             {
                 var text = UiKit.Text(resource.Text, UiTheme.FontBody, UiTheme.Text);
-                var bar = UiKit.Bar(resource.Fraction, UiTheme.ResourceTint(resource.Name));
+                Godot.Range bar;
+                if (resource.Editable)
+                {
+                    var slider = UiKit.Slider(resource.Fraction);
+                    var name = resource.Name;
+                    var max = resource.MaxAmount;
+                    slider.DragStarted += () => _fillDragging.Add(name);
+                    slider.DragEnded += _ => _fillDragging.Remove(name);
+                    slider.ValueChanged += value =>
+                    {
+                        text.Text = PartWindowModel.ResourceText(name, value * max, max);
+                        Execute?.Invoke(PartWindowModel.EditorActionFillPrefix + name, System.Math.Round(value * max, 4));
+                    };
+                    bar = slider;
+                }
+                else
+                {
+                    bar = UiKit.Bar(resource.Fraction, UiTheme.ResourceTint(resource.Name));
+                }
                 var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
                 box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
                 box.AddChild(text);
@@ -290,8 +313,10 @@ public sealed partial class PartWindow : PanelContainer
         {
             if (!_resourceRows.TryGetValue(resource.Name, out var row))
                 continue;
+            if (resource.Editable && _fillDragging.Contains(resource.Name))
+                continue; // the slider is in the hand: its own value stands
             row.Text.Text = resource.Text;
-            row.Bar.Value = resource.Fraction;
+            row.Bar.SetValueNoSignal(resource.Fraction);
         }
         if (m.Thrust is { } thrust && _thrust is not null && !_thrustDragging)
         {

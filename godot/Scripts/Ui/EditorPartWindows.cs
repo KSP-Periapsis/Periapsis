@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The part windows of the vessel editor (plan 276), the counterpart of the Unity <c>EditorPartWindow</c> and the editor's twin of the flight <see cref="PartWindows"/>: a still right click on a placed part opens
+/// its window, a second one closes it, a click on another part closes every unpinned window but its own, at most <see cref="PartWindowModel.MaxWindows"/> are open. The window is the flight's
+/// <see cref="PartWindow"/>, fed the editor's rows (<see cref="PartWindowModel.BuildEditor"/>: deploy at launch, a fill slider per resource, the thrust limit, the wheel's steering toggles, the symmetry note);
+/// every control runs <see cref="PartWindowModel.ApplyEditor"/>, which writes the part's launch settings through the draft, so the whole symmetry set takes it and the saved or launched craft carries it.
+/// </summary>
+public sealed partial class EditorPartWindows : Control
+{
+    private readonly Func<EditorAssemblyDraft> _draft;
+    private readonly Func<string, PartDefinition?> _definition;
+    private readonly Func<PartDefinition, string> _title;
+    private readonly List<PartWindow> _windows = new();
+
+    public EditorPartWindows(Func<EditorAssemblyDraft> draft, Func<string, PartDefinition?> definition, Func<PartDefinition, string> title)
+    {
+        _draft = draft;
+        _definition = definition;
+        _title = title;
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+
+    /// <summary>Raised after a window's control changed a launch setting (the editor redraws a deploy pose and its status).</summary>
+    public event Action<string>? SettingChanged;
+
+    /// <summary>The open windows, oldest first.</summary>
+    public IReadOnlyList<PartWindow> Windows => _windows;
+
+    /// <summary>The window of a draft entry, or null.</summary>
+    public PartWindow? Find(string entryId) => _windows.Find(w => w.PartId == entryId);
+
+    /// <summary>
+    /// A right click on the placed part of an entry (<paramref name="entryId"/> null: on empty space): every unpinned window but that part's closes, and that part's window toggles. Returns what happened.
+    /// </summary>
+    public string HandleClick(string? entryId, Vector2 screenPosition)
+    {
+        var closed = 0;
+        foreach (var window in _windows.ToArray())
+        {
+            if (window.Pinned || (entryId is not null && window.PartId == entryId))
+                continue;
+            Close(window);
+            closed++;
+        }
+        var result = "closed " + closed + " unpinned";
+        if (entryId is not null)
+            result += "; " + Toggle(entryId, screenPosition);
+        return result;
+    }
+
+    /// <summary>Opens the part's window, or closes it when it is open (a pinned one only closes with its close button).</summary>
+    public string Toggle(string entryId, Vector2 screenPosition)
+    {
+        if (Find(entryId) is { } existing)
+        {
+            if (existing.Pinned)
+                return "pinned, kept open";
+            Close(existing);
+            return "closed";
+        }
+        return Open(entryId, screenPosition);
+    }
+
+    /// <summary>Opens the window of a draft entry with its top-left corner just right of and below <paramref name="screenPosition"/>.</summary>
+    public string Open(string entryId, Vector2 screenPosition)
+    {
+        var draft = _draft();
+        if (!draft.TryGetEntry(entryId, out var entry) || _definition(entry.PartName) is not { } part)
+            return "part not in the draft";
+        if (_windows.Count >= PartWindowModel.MaxWindows)
+            return "window cap reached";
+        var window = new PartWindow(-1, entryId);
+        window.Execute = (actionId, value) => Run(window, part, actionId, value);
+        window.CloseRequested += Close;
+        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part)));
+        AddChild(window);
+        _windows.Add(window);
+        window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
+        window.Resized += () => window.MoveTo(window.GlobalPosition);
+        return "opened";
+    }
+
+    /// <summary>Closes a window.</summary>
+    public void Close(PartWindow window)
+    {
+        if (!_windows.Remove(window))
+            return;
+        RemoveChild(window);
+        window.QueueFree();
+    }
+
+    /// <summary>Closes every window.</summary>
+    public void CloseAll()
+    {
+        foreach (var window in _windows.ToArray())
+            Close(window);
+    }
+
+    /// <summary>Rebuilds every window's rows from the draft (a part that is gone closes its window).</summary>
+    public void RefreshNow()
+    {
+        var draft = _draft();
+        foreach (var window in _windows.ToArray())
+        {
+            if (!draft.TryGetEntry(window.PartId, out var entry) || _definition(entry.PartName) is not { } part)
+            {
+                Close(window);
+                continue;
+            }
+            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part)));
+        }
+    }
+
+    private void Run(PartWindow window, PartDefinition part, string actionId, double value)
+    {
+        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value);
+        if (error is not null)
+            GD.PushWarning($"[Periapsis.Godot] editor part window {actionId}: {error}");
+        else
+            SettingChanged?.Invoke(window.PartId);
+        // A slider's own value stands while it is in the hand; the toggles show their new label now.
+        if (actionId != DemoFreePlaySession.ActionThrustLimit && !actionId.StartsWith(PartWindowModel.EditorActionFillPrefix, StringComparison.Ordinal))
+            RefreshNow();
+    }
+}

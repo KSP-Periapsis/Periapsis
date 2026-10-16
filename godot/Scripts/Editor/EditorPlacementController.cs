@@ -17,8 +17,9 @@ namespace Periapsis.GodotHead;
 /// the surface hit's refinement, the symmetry copies, the commit with its branch and copies.
 /// <para>Keys: left click places, a still right click or Escape cancels (a part picked off the craft goes back where it was), a drop on the catalogue deletes it, W/S, A/D, Q/E
 /// turn it a quarter (Shift: half) about the world's X, Z and Y (about the surface normal and in the surface frame once it lies on a hull), and a left click on a placed part
-/// picks it, with everything attached beneath it, off the craft (Shift: a copy, the original stays). The hangar tool is always Place here; the offset and rotate gizmo is
-/// plan 276.</para>
+/// picks it, with everything attached beneath it, off the craft (Shift: a copy, the original stays). With the Move or Rotate tool (plan 276) a click on a connected part selects it for the
+/// offset gizmo (<see cref="EditorGizmo"/>, which takes the press when it lands on a handle) and a click on a parked one still picks it off; a still right click on a part with nothing in hand asks for the part window
+/// (<see cref="PartWindowRequested"/>).</para>
 /// </summary>
 public sealed partial class EditorPlacementController : Node
 {
@@ -67,6 +68,12 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>Raised after the draft changed (a part placed, picked off, restored or deleted).</summary>
     public event Action? DraftChanged;
 
+    /// <summary>Raised by a still right click on a placed part with nothing in hand: the part's index in the draft and the cursor (the editor opens its window).</summary>
+    public event Action<int, Vector2>? PartWindowRequested;
+
+    /// <summary>The offset gizmo, which the Move and Rotate tools use (null: the tools do nothing).</summary>
+    public EditorGizmo? Gizmo { get; set; }
+
     /// <summary>True while a part is in hand.</summary>
     public bool Placing => _hand is not null;
 
@@ -105,6 +112,7 @@ public sealed partial class EditorPlacementController : Node
     {
         var draft = _draft();
         draft.HangarTool = EditorHangarTool.Place;
+        Gizmo?.ClearSelection();
         if (Placing)
             Discard();
         if (draft.RootEntryId is null)
@@ -459,6 +467,8 @@ public sealed partial class EditorPlacementController : Node
                 _rightDragged = false;
                 if (click && Placing)
                     Cancel();
+                else if (click && SurfaceHitUnderCursor() is { } windowHit && windowHit.Index < _draft().Entries.Count)
+                    PartWindowRequested?.Invoke(windowHit.Index, _cursor);
                 break;
         }
     }
@@ -540,8 +550,15 @@ public sealed partial class EditorPlacementController : Node
     private void IdleClick(bool shift)
     {
         var draft = _draft();
-        if (SurfaceHitUnderCursor() is not { } hit || hit.Index >= draft.Entries.Count)
+        var tool = draft.HangarTool;
+        // A press on a handle of the selected part's gizmo is the gizmo's.
+        if (tool != EditorHangarTool.Place && Gizmo is { } gizmo && gizmo.TryBegin(_cursor))
             return;
+        if (SurfaceHitUnderCursor() is not { } hit || hit.Index >= draft.Entries.Count)
+        {
+            Gizmo?.ClearSelection();
+            return;
+        }
         var entry = draft.Entries[hit.Index];
         var now = Time.GetTicksMsec();
         if (string.Equals(entry.EntryId, _lastClickEntry, StringComparison.Ordinal) && (now - _lastClickMs) / 1000.0 < DoubleClickSeconds)
@@ -554,7 +571,19 @@ public sealed partial class EditorPlacementController : Node
         }
         _lastClickMs = now;
         _lastClickEntry = entry.EntryId;
-        PickOff(duplicate: shift);
+        if (shift && tool == EditorHangarTool.Place)
+        {
+            PickOff(duplicate: true);
+            return;
+        }
+        // The Place tool, or a part not connected to the root (parked): pick it off. Otherwise select it for the gizmo.
+        if (tool == EditorHangarTool.Place || !draft.IsConnectedToRoot(entry.EntryId) || Gizmo is null)
+        {
+            Gizmo?.ClearSelection();
+            PickOff(duplicate: false);
+            return;
+        }
+        Gizmo.Select(entry.EntryId);
     }
 
     /// <summary>A short line on the part in hand (the status line shows it): its name, the symmetry it will make, what it is snapped to.</summary>

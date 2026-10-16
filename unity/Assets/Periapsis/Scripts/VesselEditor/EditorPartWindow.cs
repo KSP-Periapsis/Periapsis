@@ -149,144 +149,81 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// The editor's view of a part: launch settings as editable controls. Every write goes
-        /// through <see cref="EditorAssemblyDraft.SetLaunchSettings"/>, which covers symmetry.
+        /// The editor's view of a part: launch settings as editable controls. The rows, their order and every write are the shared
+        /// <see cref="Periapsis.Sim.Presentation.PartWindowModel.BuildEditor"/> and <c>ApplyEditor</c> (plan 276); this only wraps them in the
+        /// delegates the Unity widgets take. Every write goes through <see cref="EditorAssemblyDraft.SetLaunchSettings"/>, which covers symmetry.
         /// </summary>
         private static PartWindowModel BuildModel(VesselEditorController controller, string entryId, PartDefinition partDef)
         {
-            var settings = GetCurrentSettings(controller, entryId);
+            var shared = Periapsis.Sim.Presentation.PartWindowModel.BuildEditor(controller.Draft, entryId, partDef, partDef.Name);
             var m = new PartWindowModel();
 
-            if (IsDeployable(partDef))
+            void Apply(string actionId, double value)
             {
-                // The state the part launches in: explicit choice, else its default.
-                var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset
-                    ? DefaultExtended(partDef)
-                    : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
+                var error = Periapsis.Sim.Presentation.PartWindowModel.ApplyEditor(controller.Draft, entryId, partDef, actionId, value);
+                if (error != null)
+                    Debug.LogWarning("[Periapsis] editor part window: " + actionId + ": " + error);
+            }
+
+            if (shared.Deploy.HasValue)
+            {
+                var d = shared.Deploy.Value;
+                var id = d.ActionId;
                 m.Deploy = new PartWindowDeploy
                 {
-                    Extended = extended,
-                    Label = extended ? "Extended at launch" : "Retracted at launch",
-                    Enabled = true,
+                    Extended = d.Extended,
+                    Label = d.Label,
+                    Enabled = d.Enabled,
                     Toggle = () =>
                     {
-                        var s = GetCurrentSettings(controller, entryId);
-                        controller.Draft.SetLaunchSettings(entryId, s.WithDeploy(extended
-                            ? PartLaunchSettings.DeployChoice.Retracted
-                            : PartLaunchSettings.DeployChoice.Extended));
+                        Apply(id, 0.0);
                         RefreshWindow(controller, entryId);
                     },
                 };
             }
 
-            foreach (var res in CraftResourceBuilder.ParseResourceNodes(partDef.SourceNode))
+            foreach (var res in shared.Resources)
             {
                 var name = res.Name;
                 m.Resources.Add(new PartWindowResource
                 {
                     Name = name,
-                    Amount = GetResourceFill(settings, name, res.MaxAmount),
+                    Amount = res.Amount,
                     MaxAmount = res.MaxAmount,
                     // No window rebuild while dragging; the slider's own label shows the amount.
-                    SetAmount = amount =>
-                    {
-                        var s = GetCurrentSettings(controller, entryId);
-                        controller.Draft.SetLaunchSettings(entryId, s.WithResourceFill(name, amount));
-                    },
+                    SetAmount = amount => Apply(Periapsis.Sim.Presentation.PartWindowModel.EditorActionFillPrefix + name, amount),
                 });
             }
 
-            if (PartStagingEligibility.IsEngine(partDef))
+            if (shared.Thrust.HasValue)
             {
                 m.Thrust = new PartWindowThrust
                 {
-                    Limit = settings.ThrustLimit ?? 1.0,
-                    Set = v =>
-                    {
-                        var s = GetCurrentSettings(controller, entryId);
-                        controller.Draft.SetLaunchSettings(entryId, s.WithThrustLimit(v >= 1.0 ? (double?)null : v));
-                    },
+                    Limit = shared.Thrust.Value.Limit,
+                    Set = v => Apply(DemoFreePlaySession.ActionThrustLimit, v),
                 };
             }
 
-            // Wheel steering (plan 228): the two toggles the reference offers on a wheel that can steer. Writes go
-            // through SetLaunchSettings like the rest, so symmetry fans out, then the window is rebuilt for the new label.
-            if (WheelPartData.TryParseWheel(partDef, out var steerSpec) && WheelSteering.IsSteerable(steerSpec))
+            // Wheel steering (plan 228): the two toggles the reference offers on a wheel that can steer. Writes go through
+            // SetLaunchSettings like the rest, so symmetry fans out, then the window is rebuilt for the new label.
+            foreach (var action in shared.Actions)
             {
+                var id = action.Id;
                 m.Actions.Add(new PartWindowAction
                 {
-                    Id = "ToggleWheelSteering",
-                    Label = (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled",
-                    Enabled = true,
+                    Id = id,
+                    Label = action.Label,
+                    Enabled = action.Enabled,
                     Invoke = () =>
                     {
-                        var s = GetCurrentSettings(controller, entryId);
-                        controller.Draft.SetLaunchSettings(entryId, s.WithSteering(!(s.SteeringEnabled ?? true), s.SteeringInvert));
-                        RefreshWindow(controller, entryId);
-                    },
-                });
-                m.Actions.Add(new PartWindowAction
-                {
-                    Id = "ToggleWheelSteerDirection",
-                    Label = (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal",
-                    Enabled = true,
-                    Invoke = () =>
-                    {
-                        var s = GetCurrentSettings(controller, entryId);
-                        controller.Draft.SetLaunchSettings(entryId, s.WithSteering(s.SteeringEnabled, !(s.SteeringInvert ?? false)));
+                        Apply(id, 0.0);
                         RefreshWindow(controller, entryId);
                     },
                 });
             }
 
-            var symmetryCount = GetSymmetryCount(controller, entryId);
-            if (symmetryCount > 0)
-                m.Note = "Applies to " + symmetryCount + " symmetry part" + (symmetryCount != 1 ? "s" : "");
+            m.Note = shared.Note;
             return m;
-        }
-
-        private static bool DefaultExtended(PartDefinition partDef) =>
-            WheelPartData.TryParseWheel(partDef, out var spec) && CraftDeployStates.IsDeployableWheel(spec)
-            && CraftDeployStates.LaunchDefault(spec).IsExtended;
-
-        // ── Helpers ───────────────────────────────────────────────
-
-        /// <summary>
-        /// True when the part has any deployable feature: a deployable wheel/leg, a deployable
-        /// solar panel, antenna, or radiator.
-        /// </summary>
-        private static bool IsDeployable(PartDefinition partDef)
-        {
-            // Wheel-based deploy (legs, retractable gear).
-            if (WheelPartData.TryParseWheel(partDef, out var spec)
-                && CraftDeployStates.IsDeployableWheel(spec))
-                return true;
-
-            // Module-based deploy (panels, antennas, radiators) — the same test the writer uses.
-            return CraftDeployStates.DeployableModuleName(partDef) != null;
-        }
-
-        private static PartLaunchSettings GetCurrentSettings(VesselEditorController controller, string entryId)
-        {
-            var idx = FindEntryIndex(controller, entryId);
-            if (idx < 0) return default;
-            var entry = controller.Draft.Entries[idx];
-            return entry.LaunchSettings ?? default;
-        }
-
-        private static double GetResourceFill(PartLaunchSettings settings, string resourceName, double maxAmount)
-        {
-            if (settings.ResourceFills != null
-                && settings.ResourceFills.TryGetValue(resourceName, out var fill))
-                return Math.Max(0.0, Math.Min(maxAmount, fill));
-            return maxAmount; // default: full
-        }
-
-        private static int GetSymmetryCount(VesselEditorController controller, string entryId)
-        {
-            var group = controller.Draft.GetGroupMembers(entryId);
-            // GetGroupMembers includes the entry itself; symmetry counterparts are the rest.
-            return group.Count > 0 ? group.Count - 1 : 0;
         }
 
         private static int FindEntryIndex(VesselEditorController controller, string entryId)

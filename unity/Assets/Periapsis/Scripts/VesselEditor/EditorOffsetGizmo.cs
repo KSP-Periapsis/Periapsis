@@ -6,8 +6,6 @@ using UnityEngine.InputSystem;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Vec3 = Periapsis.Sim.Math.Vec3;
-using Quat = Periapsis.Sim.Math.Quat;
-using SimPose = Periapsis.Sim.Math.Pose;
 
 namespace Periapsis.UnityIntegration
 {
@@ -26,21 +24,11 @@ namespace Periapsis.UnityIntegration
         private readonly List<GameObject> _moveHandles = new List<GameObject>();
         private readonly List<GameObject> _rotateHandles = new List<GameObject>();
 
-        // A full circle in 24 snapped steps (docs/plans/017c) — fine enough not to feel
-        // coarse, coarse enough to be a deliberate snap rather than free rotation.
-        private const float RotationSnapDegrees = 360f / 24f;
-
+        // The drag itself (axis projection, ring angle and snap, pivot, clamp, symmetry follow) is the shared EditorGizmoDrag (plan 276);
+        // this class draws the handles, picks one and hands the cursor ray over, converted into the assembly frame.
         private string _selectedId;
         private bool _dragging;
-        private int _axis;
-        private bool _isRotate;
-        private Vector3 _startPos;
-        private Quaternion _startRot;
-        private Vector3 _rotationPivot;
-        private SimPose _startAssembly;
-        private EditorAssemblyDraftEntry[] _baseline;
-        private float _grabT;
-        private Vector3 _startVecOnPlane;
+        private EditorGizmoDrag _drag;
 
         void Start()
         {
@@ -96,41 +84,74 @@ namespace Periapsis.UnityIntegration
             var axis = AxisFromTransform(hit.transform);
             if (axis < 0)
                 return false;
+            return BeginDrag(ray, axis, tool);
+        }
 
+        private bool BeginDrag(Ray ray, int axis, EditorHangarTool tool)
+        {
             var inst = FindInstance();
             if (inst == null)
                 return false;
 
-            _dragging = true;
-            _axis = axis;
-            _isRotate = tool == EditorHangarTool.Rotate;
-            _startPos = inst.position;
-            _startRot = inst.rotation;
-            _rotationPivot = _isRotate ? RotationPivotWorld(inst) : _startPos;
-            _startAssembly = UnityWorldToAssemblyPose(_startPos, _startRot);
-            var entries = _controller.Draft.Entries;
-            _baseline = new EditorAssemblyDraftEntry[entries.Count];
-            for (var i = 0; i < entries.Count; i++)
-                _baseline[i] = entries[i];
-
-            // Rotate keeps turning about the part's own current axes (roll/pitch/yaw relative
-            // to itself); Move deliberately does not — see TickDrag's comment.
-            var worldAxis = _isRotate ? WorldAxis(_startRot, axis) : MoveAxisDirections[axis];
-            if (_isRotate)
+            var rotate = tool == EditorHangarTool.Rotate;
+            Vec3? pivotNode = null;
+            if (rotate)
             {
-                var plane = new Plane(worldAxis, _rotationPivot);
-                if (plane.Raycast(ray, out var dist))
-                    _startVecOnPlane = Vector3.ProjectOnPlane(ray.GetPoint(dist) - _rotationPivot, worldAxis);
-                else
-                    _startVecOnPlane = Vector3.ProjectOnPlane(Camera.main.transform.right, worldAxis);
-            }
-            else
-            {
-                var grab = ProjectOntoAxis(ray, _startPos, worldAxis);
-                _grabT = Vector3.Dot(grab - _startPos, worldAxis);
+                // Rotate about the node this part is attached to its parent by, not its own origin/centre: the real game does this so the
+                // joint stays put and the part swings around it. The node is the model's own transform of that name, when it has one.
+                var entries = _controller.Draft.Entries;
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].EntryId != _selectedId)
+                        continue;
+                    var node = FindChildInHierarchy(inst, entries[i].ChildNodeKey);
+                    if (node != null)
+                    {
+                        var local = inst.InverseTransformPoint(node.position);
+                        pivotNode = new Vec3(local.x, local.y, local.z);
+                    }
+                    break;
+                }
             }
 
-            return true;
+            var o = ToAssemblyPoint(ray.origin);
+            var d = ToAssemblyDirection(ray.direction);
+            var cam = Camera.main;
+            _drag = EditorGizmoDrag.Begin(_controller.Draft, _selectedId, rotate, axis, o, d,
+                ToAssemblyDirection(cam.transform.forward), ToAssemblyDirection(cam.transform.right), pivotNode);
+            _dragging = _drag != null;
+            return _dragging;
+        }
+
+        // The hangar's Unity world is the assembly frame under the presentation root (its lift and, in the hangar, its quarter turn),
+        // so the drag's rays go through the root's inverse before the shared rules see them.
+        private Vec3 ToAssemblyPoint(Vector3 world)
+        {
+            var p = _controller.PresentationRoot != null ? _controller.PresentationRoot.InverseTransformPoint(world) : world;
+            return new Vec3(p.x, p.y, p.z);
+        }
+
+        private Vec3 ToAssemblyDirection(Vector3 world)
+        {
+            var d = _controller.PresentationRoot != null ? _controller.PresentationRoot.InverseTransformDirection(world) : world;
+            return new Vec3(d.x, d.y, d.z);
+        }
+
+        /// <summary>
+        /// Plan 276 harness seam: a whole drag without a mouse. Selects <paramref name="entryId"/>, begins a drag on the handle of <paramref name="axis"/> with the ray at the press, applies one
+        /// update with the ray at the end and stops (the stored poses stay). The cursor rays come from the caller, so the same drag can be made in both heads.
+        /// </summary>
+        public string HarnessDrag(string entryId, bool rotate, int axis, Ray grab, Ray now)
+        {
+            if (_controller == null)
+                return "no controller";
+            _controller.Draft.HangarTool = rotate ? EditorHangarTool.Rotate : EditorHangarTool.Move;
+            Select(entryId);
+            if (!BeginDrag(grab, axis, _controller.Draft.HangarTool))
+                return "could not begin (no instance or not connected)";
+            ApplyDrag(now);
+            _dragging = false;
+            return "dragged";
         }
 
         void Update()
@@ -162,60 +183,34 @@ namespace Periapsis.UnityIntegration
         {
             var camera = Camera.main;
             var mouse = Mouse.current;
-            if (camera == null || mouse == null || _baseline == null)
+            if (camera == null || mouse == null || _drag == null)
                 return;
 
-            var ray = camera.ScreenPointToRay(mouse.position.ReadValue());
-            // Move is deliberately NOT part-local: the real game keeps the translate axes
-            // pinned to the hangar's world plane even after the part has been rotated, so
-            // rotating a part first doesn't change which way its move arrows push it.
-            var worldAxis = _isRotate ? WorldAxis(_startRot, _axis) : MoveAxisDirections[_axis];
-            SimPose desired;
-            if (_isRotate)
-            {
-                var plane = new Plane(worldAxis, _rotationPivot);
-                Vector3 nowVec;
-                if (plane.Raycast(ray, out var dist))
-                    nowVec = Vector3.ProjectOnPlane(ray.GetPoint(dist) - _rotationPivot, worldAxis);
-                else
-                    nowVec = _startVecOnPlane;
-                var angle = Vector3.SignedAngle(_startVecOnPlane, nowVec, worldAxis);
-                if (_controller.Draft.SurfaceSnap)
-                    angle = Mathf.Round(angle / RotationSnapDegrees) * RotationSnapDegrees;
+            ApplyDrag(camera.ScreenPointToRay(mouse.position.ReadValue()));
+        }
 
-                // Rotate about the node this part is attached to its parent by, not its own
-                // origin/centre — the real game does this so the joint stays put and the part
-                // swings around it, rather than the part staying put and the joint pulling
-                // loose from its parent.
-                var deltaRot = Quaternion.AngleAxis(angle, worldAxis);
-                var rot = deltaRot * _startRot;
-                var pos = _rotationPivot + deltaRot * (_startPos - _rotationPivot);
-                desired = UnityWorldToAssemblyPose(pos, rot);
-            }
-            else
-            {
-                var grab = ProjectOntoAxis(ray, _startPos, worldAxis);
-                var t = Vector3.Dot(grab - _startPos, worldAxis) - _grabT;
-                var pos = _startPos + worldAxis * t;
-                desired = UnityWorldToAssemblyPose(pos, _startRot);
-            }
-
-            var local = _startAssembly.Inverse.Compose(desired);
-            _controller.Draft.ResetAssemblyPoses(_baseline);
-            _controller.Draft.TryApplyLocalDelta(_selectedId, local, clampTranslation: !_isRotate);
+        private void ApplyDrag(Ray ray)
+        {
+            // Move is deliberately NOT part-local: the real game keeps the translate axes pinned to the hangar's world plane even after the
+            // part has been rotated, so rotating a part first doesn't change which way its move arrows push it (the shared rule does that).
+            if (_drag == null)
+                return;
+            var cam = Camera.main;
+            _drag.Update(ToAssemblyPoint(ray.origin), ToAssemblyDirection(ray.direction),
+                ToAssemblyDirection(cam.transform.forward), ToAssemblyDirection(cam.transform.right), _controller.Draft.SurfaceSnap);
             _controller.RebuildPreview();
         }
 
         private void CancelDrag()
         {
-            if (_dragging && _baseline != null && _controller != null)
+            if (_dragging && _drag != null && _controller != null)
             {
-                _controller.Draft.ResetAssemblyPoses(_baseline);
+                _drag.Cancel();
                 _controller.RebuildPreview();
             }
 
             _dragging = false;
-            _baseline = null;
+            _drag = null;
         }
 
         private void FollowSelection(bool log)
@@ -346,32 +341,6 @@ namespace Periapsis.UnityIntegration
             center = inst.InverseTransformPoint(bounds.center);
             size = bounds.size;
             return true;
-        }
-
-        /// <summary>
-        /// The world position of the attach node this entry's own <c>ChildNodeKey</c> connects
-        /// to its parent by — the real game's rotation pivot, so the joint stays put while the
-        /// rest of the part swings around it. Falls back to the instance's own origin for the
-        /// root part (no parent, no node) or if the node marker isn't found.
-        /// </summary>
-        private Vector3 RotationPivotWorld(Transform inst)
-        {
-            var entries = _controller.Draft.Entries;
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (entries[i].EntryId != _selectedId)
-                    continue;
-                var nodeKey = entries[i].ChildNodeKey;
-                if (!string.IsNullOrEmpty(nodeKey))
-                {
-                    var node = FindChildInHierarchy(inst, nodeKey);
-                    if (node != null)
-                        return node.position;
-                }
-                break;
-            }
-
-            return inst.position;
         }
 
         /// <summary>Find a child transform by name (recursive search). Same utility as EditorPreviewRenderer.</summary>
@@ -514,56 +483,6 @@ namespace Periapsis.UnityIntegration
             }
 
             return -1;
-        }
-
-        private static Vector3 WorldAxis(Quaternion rot, int axis)
-        {
-            if (axis == 0)
-                return rot * Vector3.right;
-            if (axis == 1)
-                return rot * Vector3.up;
-            return rot * Vector3.forward;
-        }
-
-        private static Vector3 ProjectOntoAxis(Ray ray, Vector3 origin, Vector3 axis)
-        {
-            var cam = Camera.main != null ? Camera.main.transform.forward : Vector3.forward;
-            var n = Vector3.Cross(axis, Vector3.Cross(cam, axis));
-            if (n.sqrMagnitude < 1e-8f)
-                n = Vector3.Cross(axis, Vector3.up);
-            if (n.sqrMagnitude < 1e-8f)
-                n = Vector3.Cross(axis, Vector3.right);
-            var plane = new Plane(n.normalized, origin);
-            if (!plane.Raycast(ray, out var dist))
-                return origin;
-            var p = ray.GetPoint(dist);
-            return origin + Vector3.Project(p - origin, axis);
-        }
-
-        /// <summary>
-        /// The hangar's Unity world <b>is</b> the assembly (VAB) frame, so this is a straight
-        /// component copy. See <c>PlacementController.UnityTransformToAssemblyPose</c>'s
-        /// correction note for why the previous <c>CraftAssembly.BodyToAssemblyPose</c> here
-        /// wrote <c>.craft</c> files that stacked along assembly −Z instead of +Y; the two
-        /// helpers must stay identical or a gizmo drag would store a part in a different frame
-        /// from the one that placed it.
-        /// <para>
-        /// Deliberately does NOT call <c>Quat.ToUnityHandedness()</c> on the rotation. That
-        /// conversion belongs to the <c>VesselBodyLocalRotation</c> → <c>Transform.localRotation</c>
-        /// render step (<c>PartVesselRenderer.ReposeChildren</c>, <c>EditorPreviewRenderer</c>'s own
-        /// pose helper) — a different context from this Unity-world-Transform ↔ assembly-Pose
-        /// round trip. The extra handedness step decouples the stored rotation from
-        /// what the stored position means: <c>Pose.Compose</c> tolerates that silently for a
-        /// single part (it cancels out on its own inverse), but it broke every symmetry-group
-        /// move/rotate, whose broadcast composes one part's delta against a *different* part's
-        /// stored rotation (docs/plans/017c-editor-offset-and-rotate.md's mirrored-move bug —
-        /// verified via <c>EditorAssemblyDraftTests</c> reproducing the exact reported case).
-        /// </para>
-        /// </summary>
-        private static SimPose UnityWorldToAssemblyPose(Vector3 pos, Quaternion rot)
-        {
-            var rotSim = new Quat(rot.x, rot.y, rot.z, rot.w);
-            return new SimPose(new Vec3(pos.x, pos.y, pos.z), rotSim);
         }
     }
 }

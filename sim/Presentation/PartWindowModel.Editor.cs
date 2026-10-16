@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// The editor's rows of <see cref="PartWindowModel"/> (plan 276): the launch settings of a part in the draft as editable rows. The row set and its order are the model's (deploy toggle,
+/// resources as sliders, thrust limit, the wheel's steering toggles, the symmetry note); a click or a slider move is one of the action ids below, run on the draft by
+/// <see cref="ApplyEditor"/>, which writes through <see cref="EditorAssemblyDraft.SetLaunchSettings"/> so the whole symmetry set follows. The Unity <c>EditorPartWindow</c> and the Godot
+/// editor window both render this.
+/// </summary>
+public sealed partial class PartWindowModel
+{
+    /// <summary>The deploy toggle's action: flips what the part launches as (extended or retracted).</summary>
+    public const string EditorActionDeploy = "editor.deploy";
+
+    /// <summary>A resource slider's action id is this prefix and the resource's name; the value is the amount in units.</summary>
+    public const string EditorActionFillPrefix = "editor.fill:";
+
+    /// <summary>The wheel steering toggle's action id (the same id the Unity harness presses).</summary>
+    public const string EditorActionSteering = "ToggleWheelSteering";
+
+    /// <summary>The wheel steering direction toggle's action id.</summary>
+    public const string EditorActionSteerDirection = "ToggleWheelSteerDirection";
+
+    /// <summary>True when the part has anything to deploy: a deployable wheel or leg, or a panel, antenna or radiator module.</summary>
+    public static bool IsEditorDeployable(PartDefinition part) =>
+        (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
+        || CraftDeployStates.DeployableModuleName(part) is not null;
+
+    private static bool DefaultExtended(PartDefinition part) =>
+        WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec) && CraftDeployStates.LaunchDefault(spec).IsExtended;
+
+    private static PartLaunchSettings SettingsOf(EditorAssemblyDraft draft, string entryId) =>
+        draft.TryGetEntry(entryId, out var entry) ? entry.LaunchSettings ?? default : default;
+
+    /// <summary>A fill amount as the draft has it: the stored one, else full, kept between empty and the capacity.</summary>
+    public static double EditorFill(PartLaunchSettings settings, string resource, double capacity) =>
+        settings.ResourceFills is not null && settings.ResourceFills.TryGetValue(resource, out var fill)
+            ? System.Math.Max(0.0, System.Math.Min(capacity, fill))
+            : capacity;
+
+    /// <summary>
+    /// The editor window of a draft entry: launch settings as rows. A part with none of them (a strut) has no rows. The note counts the other parts of the symmetry
+    /// set the settings apply to.
+    /// </summary>
+    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title)
+    {
+        var settings = SettingsOf(draft, entryId);
+        var m = new PartWindowModel { Title = title };
+
+        if (IsEditorDeployable(part))
+        {
+            var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
+            m.Deploy = new PartWindowDeployRow(extended, extended ? "Extended at launch" : "Retracted at launch", true, null, EditorActionDeploy);
+        }
+
+        foreach (var res in CraftResourceBuilder.ParseResourceNodes(part.SourceNode))
+            m.Resources.Add(new PartWindowResourceRow(res.Name, EditorFill(settings, res.Name, res.MaxAmount), res.MaxAmount, Editable: true));
+
+        if (PartStagingEligibility.IsEngine(part))
+            m.Thrust = new PartWindowThrustRow(settings.ThrustLimit ?? 1.0);
+
+        if (WheelPartData.TryParseWheel(part, out var wheel) && WheelSteering.IsSteerable(wheel))
+        {
+            m.Actions.Add(new PartWindowActionRow(EditorActionSteering, (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionSteerDirection, (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal", true, null));
+        }
+
+        var others = draft.GetGroupMembers(entryId).Count - 1;
+        if (others > 0)
+            m.Note = "Applies to " + others + " symmetry part" + (others != 1 ? "s" : "");
+        return m;
+    }
+
+    /// <summary>
+    /// Runs one editor row on the draft (the whole symmetry set takes it). <paramref name="value"/> is the thrust limit (0 to 1) for
+    /// <see cref="DemoFreePlaySession.ActionThrustLimit"/> and the amount in units for a fill slider; the toggles ignore it. A full thrust limit is stored as no limit, as the file keeps it.
+    /// Returns null when it ran, else why not.
+    /// </summary>
+    public static string? ApplyEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value = 0.0)
+    {
+        if (!draft.TryGetEntry(entryId, out _))
+            return "no such part in the draft";
+        var settings = SettingsOf(draft, entryId);
+        if (actionId == EditorActionDeploy)
+        {
+            if (!IsEditorDeployable(part))
+                return "the part does not deploy";
+            var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
+            draft.SetLaunchSettings(entryId, settings.WithDeploy(extended ? PartLaunchSettings.DeployChoice.Retracted : PartLaunchSettings.DeployChoice.Extended));
+            return null;
+        }
+        if (actionId == DemoFreePlaySession.ActionThrustLimit)
+        {
+            if (!PartStagingEligibility.IsEngine(part))
+                return "the part is not an engine";
+            draft.SetLaunchSettings(entryId, settings.WithThrustLimit(value >= 1.0 ? null : System.Math.Max(0.0, value)));
+            return null;
+        }
+        if (actionId.StartsWith(EditorActionFillPrefix, StringComparison.Ordinal))
+        {
+            var name = actionId.Substring(EditorActionFillPrefix.Length);
+            foreach (var res in CraftResourceBuilder.ParseResourceNodes(part.SourceNode))
+            {
+                if (string.Equals(res.Name, name, StringComparison.Ordinal))
+                {
+                    draft.SetLaunchSettings(entryId, settings.WithResourceFill(name, System.Math.Max(0.0, System.Math.Min(res.MaxAmount, value))));
+                    return null;
+                }
+            }
+            return "the part has no " + name;
+        }
+        if (actionId == EditorActionSteering)
+        {
+            draft.SetLaunchSettings(entryId, settings.WithSteering(!(settings.SteeringEnabled ?? true), settings.SteeringInvert));
+            return null;
+        }
+        if (actionId == EditorActionSteerDirection)
+        {
+            draft.SetLaunchSettings(entryId, settings.WithSteering(settings.SteeringEnabled, !(settings.SteeringInvert ?? false)));
+            return null;
+        }
+        return "unknown editor action " + actionId;
+    }
+}

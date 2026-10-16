@@ -87,7 +87,10 @@ public sealed class EditorPartModels
     /// The centre of the part's visible meshes in the part's own (assembly-frame, <c>.mu</c>) numbers, or null for a part with no mesh. It tells the surface rule
     /// whether the mesh extends along or against the part's <c>node_attach</c>.
     /// </summary>
-    public static Vec3? MeshCentreLocal(Node3D holder)
+    public static Vec3? MeshCentreLocal(Node3D holder) => MeshBoundsLocal(holder)?.Centre;
+
+    /// <summary>The box round the part's visible meshes in the part's own (assembly-frame, <c>.mu</c>) numbers (its centre and its full size along each axis), or null for a part with no mesh.</summary>
+    public static (Vec3 Centre, Vec3 Size)? MeshBoundsLocal(Node3D holder)
     {
         var any = false;
         Vector3 min = default, max = default;
@@ -123,7 +126,8 @@ public sealed class EditorPartModels
         if (!any)
             return null;
         var centre = GodotFrames.ToModelVector((min + max) * 0.5);
-        return new Vec3(centre.X, centre.Y, centre.Z);
+        var size = GodotFrames.ToModelVector(max - min);
+        return (new Vec3(centre.X, centre.Y, centre.Z), new Vec3(Math.Abs(size.X), Math.Abs(size.Y), Math.Abs(size.Z)));
     }
 
     /// <summary>Every visible mesh under a holder (the meshes a ray can hit).</summary>

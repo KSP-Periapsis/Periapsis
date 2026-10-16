@@ -17,6 +17,13 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor stage dV differs from flight by 1.5 % with a thrust limit set — [measured 2026-10-16, plan 276]
+
+Plan 276's `editor-gizmo` harness: with a 50 % thrust limit set in the editor part window, the editor's stage analysis read
+2074 m/s and the flight stage stack 2043 m/s for the same stage. Without a thrust limit they agree exactly (plan 275: 2540.4578
+both). Not investigated; suspect the editor analysis ignores the thrust limit in its burn-time/gravity term, or the flight side
+applies it to Isp. Both heads share the analysis code, so this is a sim question.
+
 ### Map view: Unity patch drawn about the body's present position; focusing a body can put the camera inside the Sun — [found 2026-10-15, plan 269]
 
 Unity's `OrbitLineRenderer` draws an SOI patch about where the next body is now, not where it will be at the crossing, so

@@ -11504,6 +11504,86 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
+        /// Plan 276: the gizmo parity probe. On the scripted build (<see cref="EditorScriptedBuild"/>), the camera is put at the first fuelTankSmall's position plus (2, 1, -6) in the assembly frame, looking at it, 50 degrees
+        /// vertical field of view at 16:9; then each case of the fixed table (the same table the Godot <c>editor-gizmo</c> scenario runs) drags one gizmo handle from one cursor pixel to another (pixels of a 1600 x 900
+        /// view, origin top left) through the gizmo's own drag code, reads the stored poses of every fuelTankSmall, and puts the draft back. Returns one line per case: the selected part's position and rotation after the
+        /// drag, the amount dragged, then the two other boosters' positions. With <paramref name="onlyCase"/> (a case name) just that case runs.
+        /// </summary>
+        public static string EditorGizmoParityProbe(string onlyCase = null)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            var gizmo = Object.FindObjectOfType<EditorOffsetGizmo>();
+            var preview = controller != null ? controller.GetComponent<EditorPreviewRenderer>() : null;
+            var cam = Camera.main;
+            if (controller == null || gizmo == null || preview == null || cam == null) return "editor not ready";
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            var draft = controller.Draft;
+            var root = controller.PresentationRoot;
+            var ids = new List<string>();
+            foreach (var e in draft.Entries) if (e.PartName == "fuelTankSmall") ids.Add(e.EntryId);
+            if (ids.Count == 0) return "no fuelTankSmall in the draft";
+            var cases = new[]
+            {
+                // name, rotate, axis, grab px, grab py, now px, now py
+                ("moveX", false, 0, 800f, 450f, 880f, 450f),
+                ("moveY", false, 1, 800f, 450f, 800f, 390f),
+                ("moveZ", false, 2, 800f, 450f, 850f, 480f),
+                ("moveXfar", false, 0, 800f, 450f, 1400f, 450f),
+                ("rotY", true, 1, 850f, 450f, 800f, 400f),
+                ("rotZ", true, 2, 850f, 450f, 850f, 350f),
+                ("rotX", true, 0, 800f, 500f, 760f, 420f),
+            };
+            var snapshot = new Periapsis.Sim.Craft.EditorAssemblyDraftEntry[draft.Entries.Count];
+            for (var i = 0; i < snapshot.Length; i++) snapshot[i] = draft.Entries[i];
+            var sb = new StringBuilder();
+            draft.TryGetEntry(ids[0], out var start);
+            var target = start.AssemblyPose.Position;
+            var camAssembly = new Vector3((float)target.X + 2f, (float)target.Y + 1f, (float)target.Z - 6f);
+            var targetAssembly = new Vector3((float)target.X, (float)target.Y, (float)target.Z);
+            cam.fieldOfView = 50f;
+            cam.aspect = 16f / 9f;
+            cam.transform.position = root.TransformPoint(camAssembly);
+            cam.transform.LookAt(root.TransformPoint(targetAssembly), root.TransformDirection(Vector3.up));
+            sb.AppendLine("start " + ids[0] + " pos=" + Fmt(start.AssemblyPose.Position) + " camera(assembly)=" + camAssembly + " looking at " + targetAssembly);
+            foreach (var c in cases)
+            {
+                if (!string.IsNullOrEmpty(onlyCase) && onlyCase != c.Item1) continue;
+                // The cursor ray built from the camera's own axes (the engine's ViewportPointToRay read a stale pose in the same frame as the move).
+                Ray RayAt(float px, float py)
+                {
+                    var t = cam.transform;
+                    var tan = Mathf.Tan(25f * Mathf.Deg2Rad);
+                    var x = (px / 1600f - 0.5f) * 2f * tan * (16f / 9f);
+                    var y = (0.5f - py / 900f) * 2f * tan;
+                    return new Ray(t.position, (t.forward + t.right * x + t.up * y).normalized);
+                }
+                var result = gizmo.HarnessDrag(ids[0], c.Item2, c.Item3, RayAt(c.Item4, c.Item5), RayAt(c.Item6, c.Item7));
+                draft.TryGetEntry(ids[0], out var e);
+                var p = e.AssemblyPose;
+                sb.Append(c.Item1).Append(": ").Append(result)
+                  .Append(" pos=").Append(Fmt(p.Position))
+                  .Append(" rot=").Append(p.Rotation.X.ToString("F6", ic)).Append(',').Append(p.Rotation.Y.ToString("F6", ic)).Append(',').Append(p.Rotation.Z.ToString("F6", ic)).Append(',').Append(p.Rotation.W.ToString("F6", ic));
+                for (var k = 1; k < ids.Count; k++)
+                {
+                    draft.TryGetEntry(ids[k], out var o);
+                    sb.Append(" | sib").Append(k).Append('=').Append(Fmt(o.AssemblyPose.Position));
+                }
+                sb.AppendLine();
+                gizmo.ClearSelection();
+                draft.ResetAssemblyPoses(snapshot);
+                controller.RebuildPreview(); // the old drag read the drawn instance's pose, so it must follow the draft back
+            }
+            controller.RebuildPreview();
+            return sb.ToString();
+        }
+
+        private static string Fmt(Periapsis.Sim.Math.Vec3 v)
+        {
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            return v.X.ToString("F6", ic) + "," + v.Y.ToString("F6", ic) + "," + v.Z.ToString("F6", ic);
+        }
+
+        /// <summary>
         /// Plan 275: swaps in an empty draft, so the staging panel starts watching it. Call <see cref="EditorStageProbeFill"/> in a LATER frame: parts
         /// added to a draft the panel has already seen are auto-staged (a draft that arrives with its parts counts as staged by its file).
         /// </summary>

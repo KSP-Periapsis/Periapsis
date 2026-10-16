@@ -182,45 +182,26 @@ namespace Periapsis.UnityIntegration
             int nodeCount = _nodeCount;
             int lightCount = _lightCount;
 
-            // Align the room to the craft, rather than moving the craft to the room. The assembly
-            // origin is where parts are placed, so the build volume's floor centre is moved onto it;
-            // the presentation root is left alone (it carries the hangar's 90 degree rotation, and
-            // shifting it is how the craft ends up somewhere unexpected).
-            // The scene's own directional light is SceneBuilder's stand-in for having no
-            // environment. Indoors it is wrong twice over: a directional light has no position, so
-            // it shines straight through the walls from behind the camera, and the room now carries
+            // Align the room to the craft, rather than moving the craft to the room: the layout (room bounds, floor surface, assembly
+            // height, key lights, camera frame) is the shared EditorInteriorLayout's (plan 276), computed from the extracted tree. The
+            // presentation root is left alone but for its height (it carries the hangar's 90 degree rotation).
+            // The scene's own directional light is SceneBuilder's stand-in for having no environment. Indoors it is wrong twice over: a
+            // directional light has no position, so it shines straight through the walls from behind the camera, and the room now carries
             // the lights the building was actually authored with. Switch it off once they exist.
             DisableSceneDirectionalLight();
 
-            if (TryGetRoomBounds(_interiorRoot, out var room))
+            var plan = EditorInteriorLayout.Plan(result, _controller.Facility);
+            if (plan.HasRoom)
             {
-                // Centre the room horizontally on the assembly origin first, then find the floor.
-                _interiorRoot.localPosition = new Vector3(-room.center.x, 0f, -room.center.z);
+                _interiorRoot.localPosition = new Vector3((float)plan.OffsetX, (float)plan.OffsetY, (float)plan.OffsetZ);
                 Physics.SyncTransforms();
-
-                // The floor datum is the surface you would stand on at the assembly origin, found by
-                // dropping a ray onto the interior's own colliders. Taking the room bounds' minimum
-                // instead — as this did first — picks the LOWEST geometry anywhere in the room, which
-                // in the VAB is the structure's foundation 0.8 m below the walkable floor, so the
-                // craft was placed under it.
-                if (TryGetFloorSurfaceY(out var surfaceY))
-                {
-                    _floorHeightMetres = surfaceY;
-                    _interiorRoot.localPosition = new Vector3(-room.center.x, -surfaceY, -room.center.z);
-                    Physics.SyncTransforms();
-                }
-                else
-                {
-                    _floorHeightMetres = room.min.y;
-                    _interiorRoot.localPosition = new Vector3(-room.center.x, -room.min.y, -room.center.z);
+                _floorHeightMetres = (float)plan.FloorHeight;
+                if (!plan.FloorFromSurface)
                     Debug.LogWarning("[Periapsis] EditorInteriorLoader: no floor surface under the assembly origin; fell back to room bounds");
-                }
 
-                var anchorY = AnchorCraftToBuildVolume(result.BuildVolume);
-                FrameCameraOnRoom(room.size, anchorY);
-
-                var parent = _interiorRoot.parent != null ? _interiorRoot.parent : _interiorRoot;
-                lightCount = KeepKeyLights(parent.position + Vector3.up * anchorY);
+                var anchorY = AnchorCraftToBuildVolume(plan);
+                FrameCameraOnRoom(plan, anchorY);
+                lightCount = KeepKeyLights(plan);
             }
 
             _interiorBuilt = true;
@@ -233,6 +214,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private int _nodeCount;
         private int _lightCount;
+        private readonly Dictionary<ObjectNode, Light> _lightByNode = new Dictionary<ObjectNode, Light>();
 
         private IEnumerator BuildNodeRecursive(ObjectNode node, Transform parent,
             IReadOnlyDictionary<string, SceneMaterialEntry[]> materialsByGoName,
@@ -354,6 +336,7 @@ namespace Periapsis.UnityIntegration
                     default: light.type = LightType.Spot; break;
                 }
 
+                _lightByNode[node] = light;
                 light.color = new Color(ld.ColorR, ld.ColorG, ld.ColorB);
                 light.intensity = ld.Intensity;
                 if (ld.Range > 0f) light.range = ld.Range;
@@ -497,37 +480,6 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// World Y of the floor surface directly under the assembly origin, from the interior's own
-        /// mesh colliders. Returns the HIGHEST such surface, because a building has geometry under
-        /// its floor (foundation, ground plane) and it is the one you stand on that matters.
-        /// Backdrop pieces are ignored for the same reason they are excluded from the room bounds.
-        /// </summary>
-        private bool TryGetFloorSurfaceY(out float surfaceY)
-        {
-            surfaceY = 0f;
-            if (_interiorRoot == null) return false;
-
-            var hits = Physics.RaycastAll(new Ray(_interiorRoot.position + Vector3.up * 500f, Vector3.down), 1000f);
-            bool found = false;
-
-            for (int i = 0; i < hits.Length; i++)
-            {
-                var h = hits[i];
-                if (h.collider == null) continue;
-                if (!h.collider.transform.IsChildOf(_interiorRoot)) continue;
-                if (IsBackdrop(h.collider.gameObject.name)) continue;
-
-                if (!found || h.point.y > surfaceY)
-                {
-                    surfaceY = h.point.y;
-                    found = true;
-                }
-            }
-
-            return found;
-        }
-
-        /// <summary>
         /// Put the assembly origin at the centre height of the build volume the scene declares.
         ///
         /// <para>This replaced a rule that re-seated the craft on the floor every frame. That was
@@ -540,10 +492,11 @@ namespace Periapsis.UnityIntegration
         /// its centre leaves exactly half the authored build height below the origin to build into:
         /// 8 m in the tier-1 hangar, 32 m in the tier-1 assembly building.</para>
         /// </summary>
-        private float AnchorCraftToBuildVolume(BuildVolume volume)
+        private float AnchorCraftToBuildVolume(EditorInteriorPlan plan)
         {
             if (_controller == null || _controller.PresentationRoot == null) return 0f;
 
+            var volume = plan.Volume;
             if (volume == null)
             {
                 Debug.LogWarning("[Periapsis] EditorInteriorLoader: scene declares no EditorBounds; craft left at the floor plane");
@@ -554,120 +507,56 @@ namespace Periapsis.UnityIntegration
             // expressed in that same frame, so the centre height is usable directly.
             var root = _controller.PresentationRoot;
             var p = root.localPosition;
-            p.y = volume.CentreY;
+            p.y = (float)plan.AnchorY;
             root.localPosition = p;
 
-            Debug.Log($"[Periapsis] EditorInteriorLoader: build volume {volume.ExtentX * 2f:F0} x {volume.ExtentY * 2f:F0} x {volume.ExtentZ * 2f:F0} m; assembly origin at {volume.CentreY:F1} m");
-            return volume.CentreY;
+            Debug.Log($"[Periapsis] EditorInteriorLoader: build volume {volume.ExtentX * 2f:F0} x {volume.ExtentY * 2f:F0} x {volume.ExtentZ * 2f:F0} m; assembly origin at {plan.AnchorY:F1} m");
+            return (float)plan.AnchorY;
         }
 
         /// <summary>
-        /// Lights kept per interior. The files author 50-odd realtime lights per building; with
-        /// Standard materials in forward rendering every per-pixel light is another full pass per
-        /// object, which doubled GPU time in the VAB (12.5 → 26.1 ms median, measured with
-        /// pixelLightCount 0 vs 4, 2026-09-28; the lights' shadows made no measurable difference).
-        /// A few lights from different directions are enough to build by.
-        /// <para>
-        /// CORRECTION: cutting to 4 lights alone did nothing (19.1 ms GPU), because every object already
-        /// took at most 4 per-pixel lights. What costs is per-pixel lights per object, so only the
-        /// first key light is per-pixel and the rest are vertex lights, evaluated inside the base pass:
-        /// 9.9 ms GPU, 5 % of frames over 16.7 ms instead of 89 % (same camera, 2026-09-28).
-        /// </para>
-        /// </summary>
-        [SerializeField]
-        [Range(1, 8)]
-        private int keyLightCount = 4;
-
-        /// <summary>
-        /// Extra brightness on the kept lights, on top of the automatic compensation for the lights
-        /// switched off (see <see cref="KeepKeyLights"/>). 1 = compensation only.
+        /// Extra brightness on the kept lights, on top of the shared layout's compensation for the lights switched off
+        /// (<see cref="EditorInteriorPlan.IntensityScale"/>). 1 = compensation only.
         /// </summary>
         [SerializeField]
         [Range(0.5f, 4f)]
         private float keyLightIntensityScale = 1f;
 
-        /// <summary>Cap on the automatic compensation, so one weak kept light is not blown out.</summary>
-        private const float MaxKeyLightCompensation = 4f;
-
         /// <summary>
-        /// Keep <see cref="keyLightCount"/> of the interior's lights, chosen so the build area is lit
-        /// from several sides, and switch the rest off. Candidates are point and spot lights whose
-        /// range reaches <paramref name="buildCentre"/> (spots only when aimed at it). The first pick
-        /// is the strongest there; each next pick maximises strength × how far its direction from
-        /// the build centre is from every direction already chosen, so the set spreads around the
-        /// craft instead of clustering. The first (strongest) is per-pixel, the others vertex lights;
-        /// all have shadows off — shadows are what leave dark spots on a craft under construction.
-        /// Returns the number kept.
+        /// Keep the lights the shared layout chose (<see cref="EditorInteriorPlan.KeptLights"/>: a few from different directions, the strongest
+        /// per-pixel, the rest vertex lights, shadows off) and switch the rest off. The files author 50-odd realtime lights per building; with
+        /// Standard materials in forward rendering every per-pixel light is another full pass per object, which doubled GPU time in the VAB
+        /// (12.5 to 26.1 ms median, measured 2026-09-28), and only the first being per-pixel brought it to 9.9 ms. Returns the number kept.
         /// </summary>
-        private int KeepKeyLights(Vector3 buildCentre)
+        private int KeepKeyLights(EditorInteriorPlan plan)
         {
-            var lights = _interiorRoot.GetComponentsInChildren<Light>();
-            var candidates = new List<(Light Light, Vector3 Dir, float Strength)>();
-            foreach (var l in lights)
-            {
-                if (!l.enabled || l.type == LightType.Directional || l.intensity <= 0f)
-                    continue;
-                var toCentre = buildCentre - l.transform.position;
-                float d = toCentre.magnitude;
-                if (d < 1e-3f || d >= l.range)
-                    continue;
-                if (l.type == LightType.Spot &&
-                    Vector3.Angle(l.transform.forward, toCentre) > l.spotAngle * 0.5f)
-                    continue;
-                float falloff = 1f - d / l.range;
-                candidates.Add((l, -toCentre / d, l.intensity * falloff * falloff));
-            }
-
-            var kept = new List<(Light Light, Vector3 Dir, float Strength)>();
-            while (kept.Count < keyLightCount && candidates.Count > 0)
-            {
-                int best = -1;
-                float bestScore = -1f;
-                for (int i = 0; i < candidates.Count; i++)
-                {
-                    float spread = 1f;
-                    foreach (var k in kept)
-                        spread = Mathf.Min(spread, 0.5f * (1f - Vector3.Dot(candidates[i].Dir, k.Dir)));
-                    float score = candidates[i].Strength * (kept.Count == 0 ? 1f : spread);
-                    if (score > bestScore)
-                    {
-                        bestScore = score;
-                        best = i;
-                    }
-                }
-                kept.Add(candidates[best]);
-                candidates.RemoveAt(best);
-            }
-
-            if (kept.Count == 0)
+            // Only the lights that are on in the hierarchy count (a light under an inactive object was never one of the room's).
+            var active = new List<Light>();
+            foreach (var l in _lightByNode.Values)
+                if (l != null && l.gameObject.activeInHierarchy)
+                    active.Add(l);
+            if (plan.KeptLights.Count == 0)
             {
                 // Nothing reaches the build area: leave the authored lights alone rather than go dark.
-                Debug.LogWarning($"[Periapsis] EditorInteriorLoader: no light reaches the build area; keeping all {lights.Length}");
-                return lights.Length;
+                Debug.LogWarning($"[Periapsis] EditorInteriorLoader: no light reaches the build area; keeping all {active.Count}");
+                return active.Count;
             }
 
-            // Compensate for what was switched off: scale the kept lights so their summed strength at
-            // the build centre matches every candidate's. Without this the room reads dark (user,
-            // 2026-09-28) — 4 of ~50 lights deliver a fraction of the authored light.
-            float totalStrength = 0f, keptStrength = 0f;
-            foreach (var c in candidates) totalStrength += c.Strength;
-            foreach (var k in kept) { totalStrength += k.Strength; keptStrength += k.Strength; }
-            float compensation = keptStrength > 0f
-                ? Mathf.Clamp(totalStrength / keptStrength, 1f, MaxKeyLightCompensation)
-                : 1f;
-            float intensityScale = compensation * keyLightIntensityScale;
-
+            var intensityScale = (float)plan.IntensityScale * keyLightIntensityScale;
             var keep = new HashSet<Light>();
-            for (int i = 0; i < kept.Count; i++)
+            var names = new List<string>();
+            foreach (var kept in plan.KeptLights)
             {
-                var light = kept[i].Light;
+                if (!_lightByNode.TryGetValue(kept.Node, out var light))
+                    continue;
                 keep.Add(light);
                 light.shadows = LightShadows.None;
-                light.renderMode = i == 0 ? LightRenderMode.ForcePixel : LightRenderMode.ForceVertex;
+                light.renderMode = kept.PerPixel ? LightRenderMode.ForcePixel : LightRenderMode.ForceVertex;
                 light.intensity *= intensityScale;
+                names.Add($"{light.name} {light.type} {light.renderMode}");
             }
             int off = 0;
-            foreach (var l in lights)
+            foreach (var l in active)
             {
                 if (keep.Contains(l) || !l.enabled)
                     continue;
@@ -675,9 +564,9 @@ namespace Periapsis.UnityIntegration
                 off++;
             }
 
-            Debug.Log($"[Periapsis] EditorInteriorLoader: kept {kept.Count} key lights of {lights.Length} " +
-                      $"({off} switched off), intensity x{intensityScale:F2} (compensation {compensation:F2}): " + string.Join(", ", kept.ConvertAll(k => $"{k.Light.name} {k.Light.type} {k.Light.renderMode}")));
-            return kept.Count;
+            Debug.Log($"[Periapsis] EditorInteriorLoader: kept {keep.Count} key lights of {active.Count} " +
+                      $"({off} switched off), intensity x{intensityScale:F2} (compensation {plan.IntensityScale:F2}): " + string.Join(", ", names));
+            return keep.Count;
         }
 
         /// <summary>
@@ -703,54 +592,17 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Bounds of the room the player builds in: every built renderer except the backdrop pieces.
-        ///
-        /// <para>The ground plane and shadow plane are scenery, not the room — <c>SPH_lev1_ground</c>
-        /// spans 440 m against a hangar interior of roughly 54 m, so including it puts the derived
-        /// "floor" metres below the actual floor and the craft ends up buried. They are excluded by
-        /// name, which is the same basis 038a used to exclude the crew and baked-light groups.</para>
+        /// Point the editor camera at the room it is standing in, with the shared layout's framing (sized from the room's own extent
+        /// rather than a constant, so the two facilities frame correctly without per-facility numbers that go stale when the tier changes).
         /// </summary>
-        private static bool TryGetRoomBounds(Transform interiorRoot, out Bounds bounds)
-        {
-            bounds = new Bounds();
-            bool any = false;
-
-            var renderers = interiorRoot.GetComponentsInChildren<MeshRenderer>();
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                var r = renderers[i];
-                if (r == null || IsBackdrop(r.gameObject.name)) continue;
-
-                if (!any) { bounds = r.bounds; any = true; }
-                else bounds.Encapsulate(r.bounds);
-            }
-
-            if (!any)
-                Debug.LogWarning("[Periapsis] EditorInteriorLoader: no room renderers found for framing");
-
-            return any;
-        }
-
-        /// <summary>Backdrop pieces excluded from the room bounds — see <see cref="TryGetRoomBounds"/>.</summary>
-        private static bool IsBackdrop(string name)
-        {
-            if (string.IsNullOrEmpty(name)) return false;
-            return name.IndexOf("ground", StringComparison.OrdinalIgnoreCase) >= 0
-                || name.IndexOf("ShadowPlane", StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
-        /// <summary>
-        /// Point the editor camera at the room it is standing in, sized from the room's own extent
-        /// rather than a constant, so the two facilities frame correctly without per-facility numbers
-        /// that go stale the moment the tier changes.
-        /// </summary>
-        private void FrameCameraOnRoom(Vector3 roomSize, float anchorY)
+        private void FrameCameraOnRoom(EditorInteriorPlan plan, float anchorY)
         {
             var cam = Camera.main != null ? Camera.main.GetComponent<EditorOrbitCamera>() : null;
             if (cam == null) cam = FindFirstObjectByType<EditorOrbitCamera>();
-            if (cam == null) return;
+            if (cam == null || plan.Camera == null) return;
 
-            cam.FrameRoom(roomSize, anchorY, _controller.Facility);
+            var size = plan.RoomSize;
+            cam.FrameRoom(plan.Camera, new Vector3((float)size.X, (float)size.Y, (float)size.Z), _controller.Facility);
         }
 
         /// <summary>

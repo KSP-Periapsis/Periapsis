@@ -20,9 +20,11 @@ namespace Periapsis.GodotHead;
 /// The vessel editor of one building (plan 274, roadmap step 7 in the Godot head): the draft being built, the scene that draws it, the part in hand
 /// (<see cref="EditorPlacementController"/>), the catalogue, the symmetry bar and the top bar with Save, Load, Launch and Return. The hub opens it from the assembly
 /// building or the spaceplane hangar and it keeps its draft while hidden. A craft is saved into the active game's <c>Ships/&lt;building&gt;</c> folder and launched through the
-/// game's <c>Editor/launch.craft</c>, the files the Unity editor writes, by the shared <see cref="EditorCraftFiles"/>. It draws no building interior yet (plan 276). Plan 275 added the staging column
+/// game's <c>Editor/launch.craft</c>, the files the Unity editor writes, by the shared <see cref="EditorCraftFiles"/>. Plan 275 added the staging column
 /// (<see cref="EditorStagingColumn"/>, the shared <see cref="EditorStaging"/> rules) and the crew window (<see cref="EditorCrewWindow"/>, the shared
-/// <see cref="EditorCrewAssignment"/>): the crew manifest is not saved into the craft file, it goes with the launch (<see cref="CrewManifest"/>).
+/// <see cref="EditorCrewAssignment"/>): the crew manifest is not saved into the craft file, it goes with the launch (<see cref="CrewManifest"/>). Plan 276 added the tool strip (Place, Move, Rotate) with the offset
+/// gizmo (<see cref="EditorGizmo"/>, the shared <see cref="EditorGizmoRules"/>), the part windows (<see cref="EditorPartWindows"/>: launch settings through the shared <see cref="PartWindowModel.BuildEditor"/>) and
+/// the building interior (<see cref="EditorInterior"/>, the shared <see cref="EditorInteriorLayout"/>).
 /// </summary>
 public sealed partial class VesselEditor : Node
 {
@@ -36,6 +38,7 @@ public sealed partial class VesselEditor : Node
     private readonly Func<IReadOnlyDictionary<string, double>?> _densities;
     private readonly Func<string?> _persistentSave;
     private readonly EditorPartModels _models;
+    private readonly string _dataDirectory;
     private readonly EditorStaging _staging;
     private EditorCrewAssignment _crew;
     private EditorStagingColumn _stagingColumn = null!;
@@ -43,6 +46,10 @@ public sealed partial class VesselEditor : Node
     private EditorAssemblyDraft _draft;
     private EditorScene _scene = null!;
     private EditorPlacementController _placement = null!;
+    private EditorGizmo _gizmo = null!;
+    private EditorToolStrip _toolStrip = null!;
+    private EditorPartWindows _partWindows = null!;
+    private EditorInterior _interior = null!;
     private CataloguePanel _cataloguePanel = null!;
     private SymmetryBar _symmetry = null!;
     private EditorTopBar _topBar = null!;
@@ -79,6 +86,8 @@ public sealed partial class VesselEditor : Node
         _editorDirectory = editorDirectory;
         _craftList = craftList;
         _models = new EditorPartModels(catalogue, gameDataDirectory, message => GD.Print(message));
+        // The install's data folder sits beside GameData (the building interiors are read from it).
+        _dataDirectory = Path.Combine(Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? gameDataDirectory, "KSP_x64_Data");
         _draft = new EditorAssemblyDraft(facility);
         ProcessMode = ProcessModeEnum.Disabled;
     }
@@ -112,6 +121,21 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>The craft picker Load opened, or null.</summary>
     public CraftPicker? OpenPicker => _picker;
+
+    /// <summary>The offset gizmo.</summary>
+    public EditorGizmo Gizmo => _gizmo;
+
+    /// <summary>The Place, Move and Rotate strip.</summary>
+    public EditorToolStrip ToolStrip => _toolStrip;
+
+    /// <summary>The editor's part windows.</summary>
+    public EditorPartWindows PartWindows => _partWindows;
+
+    /// <summary>The building interior (it is built a moment after the editor first exists: see <see cref="InteriorReady"/>).</summary>
+    public EditorInterior Interior => _interior;
+
+    /// <summary>True once the building interior is drawn and the assembly origin is at its anchor.</summary>
+    public bool InteriorReady => _interior.IsReady;
 
     /// <summary>The staging column.</summary>
     public EditorStagingColumn StagingColumn => _stagingColumn;
@@ -153,6 +177,14 @@ public sealed partial class VesselEditor : Node
         _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
         _placement.DraftChanged += OnDraftChanged;
         AddChild(_placement);
+        _gizmo = new EditorGizmo(_scene, () => _draft);
+        _gizmo.Changed += OnDraftChanged;
+        _scene.AddChild(_gizmo);
+        _placement.Gizmo = _gizmo;
+        _interior = new EditorInterior(_dataDirectory, _facility, message => GD.Print(message));
+        _interior.RoomReady += OnInteriorReady;
+        _scene.AddChild(_interior);
+        _interior.Begin();
 
         _ui = new CanvasLayer { Layer = 20, Name = "EditorUi" };
         AddChild(_ui);
@@ -173,6 +205,20 @@ public sealed partial class VesselEditor : Node
         _crewWindow = new EditorCrewWindow(() => _draft, () => _crew, CapacityOf, name => _models.Definition(name) is { } def ? DisplayName(def) : name);
         _ui.AddChild(_crewWindow);
 
+        _toolStrip = new EditorToolStrip(() => _draft);
+        _toolStrip.ToolChosen += tool =>
+        {
+            if (tool == EditorHangarTool.Place)
+                _gizmo.ClearSelection();
+            UpdateStatus();
+        };
+        _ui.AddChild(_toolStrip);
+        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName);
+        _partWindows.SettingChanged += _ => UpdateStatus();
+        _placement.PartWindowRequested += (index, position) =>
+            _partWindows.HandleClick(index >= 0 && index < _draft.Entries.Count ? _draft.Entries[index].EntryId : null, position);
+        _ui.AddChild(_partWindows);
+
         _topBar = new EditorTopBar(
             _facility == EditorFacility.SPH ? "Spaceplane Hangar" : "Vehicle Assembly Building",
             _facility == EditorFacility.SPH ? "Launch runway" : "Launch pad");
@@ -189,6 +235,18 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>A part's display name (the localisation resolves a title key; the part name otherwise).</summary>
     public string DisplayName(PartDefinition part) => PartNameResolver.ResolveDisplayName(part, _localization);
+
+    /// <summary>
+    /// The room is built: its floor and lights replace the plain ones, the assembly origin moves to the build volume's centre height and the camera is framed on the room (the shared layout's limits).
+    /// </summary>
+    private void OnInteriorReady(EditorInteriorPlan plan)
+    {
+        _scene.UseInterior(_interior, plan, _draft);
+        if (plan.Camera is { } frame)
+            _scene.Camera.FrameRoom(frame);
+        FrameDraft();
+        UpdateStatus();
+    }
 
     // ---- showing and hiding ------------------------------------------------------------------------------------------------
 
@@ -225,6 +283,8 @@ public sealed partial class VesselEditor : Node
     public void Leave()
     {
         _placement.Cancel();
+        _gizmo.ClearSelection();
+        _partWindows.CloseAll();
         ClosePicker();
         _crewWindow.Close();
         _scene.SetHighlight(Array.Empty<int>());
@@ -282,6 +342,8 @@ public sealed partial class VesselEditor : Node
     public bool LoadFile(string path)
     {
         _placement.Cancel();
+        _gizmo.ClearSelection();
+        _partWindows.CloseAll();
         var loaded = EditorCraftFiles.Load(path, _catalogue, out var warnings, out var error);
         if (loaded is null)
         {
@@ -303,6 +365,8 @@ public sealed partial class VesselEditor : Node
     public void Clear()
     {
         _placement.Cancel();
+        _gizmo.ClearSelection();
+        _partWindows.CloseAll();
         _draft = new EditorAssemblyDraft(_facility);
         _crew.Reset();
         _scene.Rebuild(_draft);
@@ -377,6 +441,7 @@ public sealed partial class VesselEditor : Node
     {
         _scene.Camera.InputEnabled = !open;
         _placement.KeysEnabled = !open;
+        _gizmo.Enabled = !open;
     }
 
     // ---- state ---------------------------------------------------------------------------------------------------------------
@@ -399,14 +464,32 @@ public sealed partial class VesselEditor : Node
         foreach (var e in _draft.Entries)
             mass += e.MassTonnes ?? (_catalogue.TryGet(e.PartName, out var def) ? def?.MassTonnes ?? 0.0 : 0.0);
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
-        var line = _placement.Placing ? _placement.DescribeHand() : _lastNote;
+        var line = _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
+    }
+
+    /// <summary>One line on the offset gizmo: the selected part, and the drag in progress with its amount.</summary>
+    public string DescribeGizmo()
+    {
+        if (_gizmo.Selected is not { } id || !_draft.TryGetEntry(id, out var entry))
+            return "";
+        var ci = CultureInfo.InvariantCulture;
+        if (_gizmo.Drag is { } drag)
+        {
+            var axis = "XYZ"[drag.Axis];
+            return drag.IsRotate
+                ? string.Format(ci, "{0}: rotating about {1} by {2:F0} deg", entry.PartName, axis, drag.Amount)
+                : string.Format(ci, "{0}: moving along {1}{2} by {3:F2} m", entry.PartName, drag.Axis == 2 ? "-" : "", axis, drag.Amount);
+        }
+        return $"{entry.PartName} selected: drag a {(_draft.HangarTool == EditorHangarTool.Rotate ? "ring to turn it" : "arrow to move it")}. Escape deselects.";
     }
 
     public override void _Process(double delta)
     {
         if (!Active)
             return;
+        if (_gizmo.Dragging)
+            UpdateStatus();
         var typing = (_topBar.NameField?.HasFocus() ?? false) || (_cataloguePanel.SearchField?.HasFocus() ?? false);
         _placement.KeysEnabled = !typing && _picker is null;
         if (_placement.Placing || _wasPlacing)

@@ -16,8 +16,10 @@ public sealed partial class EditorCamera : Camera3D
     private const double RadiansPerPixel = 0.005;
     private const double PanPerPixelPerMetre = 0.0012;
     private const double HeightStepMetres = 0.5;
-    private const double MinDistance = 1.0;
-    private const double MaxDistance = 200.0;
+    private double _minDistance = 1.0;
+    private double _maxDistance = 200.0;
+    private double _minHeight = double.NegativeInfinity;
+    private double _maxHeight = double.PositiveInfinity;
 
     private double _yaw = -0.5;
     private double _pitch = 0.2;
@@ -34,14 +36,18 @@ public sealed partial class EditorCamera : Camera3D
     public Vector3 Target
     {
         get => _target;
-        set => _target = value;
+        set
+        {
+            _target = value;
+            ClampTarget();
+        }
     }
 
     /// <summary>Distance from the target in metres.</summary>
     public double Distance
     {
         get => _distance;
-        set => _distance = Math.Clamp(value, MinDistance, MaxDistance);
+        set => _distance = Math.Clamp(value, _minDistance, _maxDistance);
     }
 
     /// <summary>Yaw in degrees about the world's up.</summary>
@@ -58,8 +64,36 @@ public sealed partial class EditorCamera : Camera3D
         set => _pitch = Math.Clamp(value * Math.PI / 180.0, -1.5, 1.5);
     }
 
-    /// <summary>Moves the target to <paramref name="point"/>.</summary>
-    public void CentreOn(Vector3 point) => _target = point;
+    /// <summary>The nearest and farthest the camera may be from its target, in metres.</summary>
+    public (double Min, double Max) DistanceLimits => (_minDistance, _maxDistance);
+
+    /// <summary>The lowest and highest the orbit target may be, in metres above the floor (infinite until a room is framed).</summary>
+    public (double Min, double Max) HeightLimits => (_minHeight, _maxHeight);
+
+    /// <summary>
+    /// Frames a room (plan 276): the shared layout's start pitch, distance limits, distance, orbit target height and the vertical range the target may move through. The target
+    /// keeps its horizontal place; its height becomes the frame's. The camera cannot then be taken out of the room's height range or nearer or farther than the building allows.
+    /// </summary>
+    public void FrameRoom(Periapsis.Data.Scene.EditorCameraFrame frame)
+    {
+        _pitch = Math.Clamp(frame.PitchDegrees * Math.PI / 180.0, -1.5, 1.5);
+        _minDistance = frame.MinDistance;
+        _maxDistance = frame.MaxDistance;
+        _minHeight = frame.MinOrbitY;
+        _maxHeight = frame.MaxOrbitY;
+        Distance = frame.Distance;
+        _target = new Vector3(_target.X, frame.OrbitCentreY, _target.Z);
+        ClampTarget();
+    }
+
+    private void ClampTarget() => _target = new Vector3(_target.X, Math.Clamp(_target.Y, _minHeight, _maxHeight), _target.Z);
+
+    /// <summary>Moves the target to <paramref name="point"/> (kept inside the room's height range).</summary>
+    public void CentreOn(Vector3 point)
+    {
+        _target = point;
+        ClampTarget();
+    }
 
     /// <summary>Pins the camera to a position looking at a target (harness shots).</summary>
     public void SetFreeView(Vector3 position, Vector3 target) => _free = (position, target);
@@ -133,12 +167,15 @@ public sealed partial class EditorCamera : Camera3D
             case InputEventMouseMotion motion when _panning:
                 var step = _distance * PanPerPixelPerMetre;
                 _target += (-GlobalBasis.X * motion.Relative.X + GlobalBasis.Y * motion.Relative.Y) * step;
+                ClampTarget();
                 break;
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Pageup }:
                 _target += Vector3.Up * HeightStepMetres;
+                ClampTarget();
                 break;
             case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Pagedown }:
                 _target -= Vector3.Up * HeightStepMetres;
+                ClampTarget();
                 break;
         }
     }

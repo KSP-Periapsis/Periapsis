@@ -27,8 +27,14 @@ public sealed class EditorFrames
     /// <summary>The presentation root's rotation (assembly to the Unity-numbered world).</summary>
     public Quat Root { get; }
 
-    /// <summary>Where the assembly origin is in the Godot world (a fixed lift, so a craft that hangs below its root pod stands above the floor).</summary>
-    public Vector3 Origin { get; }
+    /// <summary>
+    /// Where the assembly origin is in the Godot world: a fixed lift, so a craft that hangs below its root pod stands above the floor. With the building's interior it is the
+    /// build volume's centre height above the floor (plan 276, the shared <c>EditorInteriorLayout</c>'s anchor).
+    /// </summary>
+    public Vector3 Origin { get; private set; }
+
+    /// <summary>Moves the assembly origin to a height above the floor (the interior's anchor). Everything drawn from these frames must be posed again.</summary>
+    public void SetOriginHeight(double height) => Origin = new Vector3(Origin.X, height, Origin.Z);
 
     public EditorFrames(EditorFacility facility, Vector3 origin)
     {

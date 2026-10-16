@@ -76,20 +76,11 @@ namespace Periapsis.UnityIntegration
             // loader calls FrameRoom once the room is built and its real extent is known, because a
             // constant goes stale the moment the tier or the facility changes.
             var controller = FindFirstObjectByType<VesselEditorController>();
-            if (controller != null && controller.Facility == EditorFacility.SPH)
-            {
-                // The hangar builds along the floor, so look roughly level with it.
-                pitch = 8f;
-                minDistanceMetres = 1f;
-                maxDistanceMetres = 400f;
-            }
-            else
-            {
-                // The assembly building builds upright, so look slightly down from above.
-                pitch = 15f;
-                minDistanceMetres = 2f;
-                maxDistanceMetres = 600f;
-            }
+            var facility = controller != null ? controller.Facility : EditorFacility.VAB;
+            var frame = EditorInteriorLayout.FrameCamera(facility, (0.0, 0.0, 0.0), 0.0);
+            pitch = (float)frame.PitchDegrees;
+            minDistanceMetres = (float)frame.MinDistance;
+            maxDistanceMetres = (float)frame.MaxDistance;
             ApplyTransform();
         }
 
@@ -101,18 +92,14 @@ namespace Periapsis.UnityIntegration
         /// the room's largest horizontal extent and the camera's own field of view, so it fits
         /// whatever the geometry turns out to be.</para>
         /// </summary>
-        public void FrameRoom(Vector3 roomSize, float anchorY, EditorFacility facility)
+        public void FrameRoom(EditorCameraFrame frame, Vector3 roomSize, EditorFacility facility)
         {
-            var shortSpan = Mathf.Min(roomSize.x, roomSize.z);
-            if (shortSpan <= 0.01f) return;
-
-            distanceMetres = Mathf.Clamp(shortSpan * 0.45f, minDistanceMetres, maxDistanceMetres);
-
-            orbitCentre = new Vector3(0f, anchorY > 0.01f ? anchorY : Mathf.Clamp(roomSize.y * 0.25f, 2f, 30f), 0f);
+            distanceMetres = (float)frame.Distance;
+            orbitCentre = new Vector3(0f, (float)frame.OrbitCentreY, 0f);
 
             // Vertical clamp from room bounds (plan 052 Block 8).
-            minOrbitY = 0f;
-            maxOrbitY = Mathf.Max(roomSize.y * 0.9f, 10f);
+            minOrbitY = (float)frame.MinOrbitY;
+            maxOrbitY = (float)frame.MaxOrbitY;
 
             ApplyTransform();
 

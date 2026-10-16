@@ -32,6 +32,8 @@ public sealed class FacilityTreeBuild
     private readonly Queue<(Node3D Parent, ObjectNode Node, bool IsRoot)> _queue = new();
     private readonly FacilityModelResult _result;
     private readonly FacilityTextures _textures;
+    private readonly Node3D _holder;
+    private readonly bool _batchedInRootSpace;
     private readonly Dictionary<SceneMaterialEntry, StandardMaterial3D> _materials = new();
 
     /// <summary>Objects (nodes) built so far.</summary>
@@ -40,8 +42,17 @@ public sealed class FacilityTreeBuild
     /// <summary>True once every object is built.</summary>
     public bool Done => _queue.Count == 0;
 
-    public FacilityTreeBuild(Node3D holder, FacilityModelResult result, FacilityTextures textures)
+    /// <param name="holder">The node the tree hangs from (the root object is this node itself).</param>
+    /// <param name="result">The extraction.</param>
+    /// <param name="textures">The texture source.</param>
+    /// <param name="batchedInRootSpace">
+    /// Plan 276: an interior scene's statically batched objects carry vertices already placed in the scene root's space, so such an object takes no transform of its own and hangs
+    /// straight from <paramref name="holder"/> (its children continue from there), as the Unity editor builds them. Off for the space centre's facilities, whose prefabs have none.
+    /// </param>
+    public FacilityTreeBuild(Node3D holder, FacilityModelResult result, FacilityTextures textures, bool batchedInRootSpace = false)
     {
+        _holder = holder;
+        _batchedInRootSpace = batchedInRootSpace;
         _result = result;
         _textures = textures;
         if (result.RootNode is { } root)
@@ -74,10 +85,17 @@ public sealed class FacilityTreeBuild
         else
         {
             holder = new Node3D { Name = string.IsNullOrEmpty(node.Name) ? "object" : node.Name };
-            holder.Transform = GodotFrames.ModelNodeTransform(
-                new Vector3(node.Position[0], node.Position[1], node.Position[2]),
-                new Quaternion(node.Rotation[0], node.Rotation[1], node.Rotation[2], node.Rotation[3]),
-                new Vector3(node.Scale[0], node.Scale[1], node.Scale[2]));
+            if (_batchedInRootSpace && node.StaticBatchWindow is not null)
+            {
+                parent = _holder; // identity: the vertices are already in the scene root's space
+            }
+            else
+            {
+                holder.Transform = GodotFrames.ModelNodeTransform(
+                    new Vector3(node.Position[0], node.Position[1], node.Position[2]),
+                    new Quaternion(node.Rotation[0], node.Rotation[1], node.Rotation[2], node.Rotation[3]),
+                    new Vector3(node.Scale[0], node.Scale[1], node.Scale[2]));
+            }
             parent.AddChild(holder);
         }
         Objects++;

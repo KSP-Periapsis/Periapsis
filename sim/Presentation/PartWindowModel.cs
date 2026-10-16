@@ -9,7 +9,7 @@ using Periapsis.Sim.Craft;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>A resource row of a part window: a tank's amount and capacity.</summary>
-public readonly record struct PartWindowResourceRow(string Name, double Amount, double MaxAmount)
+public readonly record struct PartWindowResourceRow(string Name, double Amount, double MaxAmount, bool Editable = false)
 {
     /// <summary>Filled fraction, 0 for an empty capacity.</summary>
     public double Fraction => MaxAmount > 0 ? Amount / MaxAmount : 0.0;
@@ -54,7 +54,7 @@ public readonly record struct PartWindowActionRow(string Id, string Label, bool 
 /// Section order (top to bottom): deploy toggle, resources, thrust limit, info lines, crew, action buttons, note. A model holds
 /// no delegates; a click runs <see cref="DemoFreePlaySession.ExecuteAction"/> with the row's id.
 /// </remarks>
-public sealed class PartWindowModel
+public sealed partial class PartWindowModel
 {
     /// <summary>The most part windows open at once.</summary>
     public const int MaxWindows = 4;
@@ -103,7 +103,7 @@ public sealed class PartWindowModel
     {
         var sb = new StringBuilder();
         if (Deploy.HasValue) sb.Append("dep|");
-        foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append('|');
+        foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append(r.Editable ? ":e" : "").Append('|');
         if (Thrust.HasValue) sb.Append("thr|");
         foreach (var i in Info) sb.Append("I:").Append(i.Key).Append('|');
         foreach (var c in Crew) sb.Append("C:").Append(c).Append('|');
