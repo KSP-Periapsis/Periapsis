@@ -59,8 +59,9 @@ public class EditorComOffset303Tests
         var load = EditorAssemblyDraftCraftLoader.Load(doc, cat);
         var draft = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(load).Draft;
         var flight = CraftAssembly.Build(doc, cat).CentreOfMass; // dry masses on both sides: the draft entries carry dry mass
-        var editor = draft.Snapshot(cat.ByName).CentreOfMass;
-        var origins = draft.Snapshot().CentreOfMass;
+        // The hangar's draft is under the presentation root (plan 299), the flight's centre is in the file's frame: compare through the root.
+        var editor = EditorFacilityFrame.RootOf(draft.Facility).Rotate(draft.Snapshot(cat.ByName).CentreOfMass);
+        var origins = EditorFacilityFrame.RootOf(draft.Facility).Rotate(draft.Snapshot().CentreOfMass);
         var d = (editor - flight).Magnitude;
         _out.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0}: editor vs flight {1:F6} m; editor at origins vs flight {2:F4} m", name, d, (origins - flight).Magnitude));
         Assert.True(d < 1e-3, $"{name}: editor CoM {d} m from flight CoM");

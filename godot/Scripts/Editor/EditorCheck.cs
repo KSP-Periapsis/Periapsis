@@ -71,7 +71,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -94,6 +94,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _compareStagedPath = FlowCheckInput.Arg(args, "-compare-staged"),
             _stagingMode = staging,
             _gizmoMode = gizmo,
+            _planeMode = plane,
+            _installPath = install,
             _compareGizmoPath = FlowCheckInput.Arg(args, "-compare-gizmo"),
         };
         Directory.CreateDirectory(check._outDir);
@@ -189,6 +191,12 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             OpenAndWait(CraftFacility.Vab);
             AddBuild();
             AddStagingScript();
+            return;
+        }
+
+        if (_planeMode)
+        {
+            AddPlaneScript();
             return;
         }
 

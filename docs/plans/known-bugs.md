@@ -56,20 +56,17 @@ The Unity patch-centre and focus-clamp changes are compiled but were not run in 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the
 15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). The `Aeris 4A` recheck ran in plan 297: stable pitch slope at 300 and 1,050 m/s with `CoMOffset` applied.
 
-### Vessel editor: a loaded plane sits nose-down, and rotating it hides the nose gear — [reported, owner 2026-10-14]
+### Vessel editor (Unity): rotating a loaded plane hides the nose gear — [reported, owner 2026-10-14; not reproduced]
 
-Loading the stock `Aeris 4A` into the SPH (`EditorLoadCraft`) shows it nose-down rather than level. After the owner
-rotates it, the nose LY-10 gear disappears. The plane looks right when launched.
-- Measured in the SPH right after load: all three gear span Y −1.102…+0.232 m in the part frame, identical to the reference
-  Deployed drag cube. The `WheelCollider` transform is zeroed (plan 236), `WheelRetract` is at 85° (extended), and
-  `SuspensionPivot` is at its local rest (0, 0.062, 0.925).
-- So the gear model is right at load. The fault comes with the rotation.
-- Candidates: the editor preview re-posing the gear or the plan-237 linked-mesh presenter against the rotated root; or
-  renderer bounds not refreshed after child transforms move, culling the nose gear.
-- Separately, the SPH load orientation (planes should load level) needs its own check against how the editor maps the
-  craft's root rotation for the SPH.
-- An earlier "sits lower than the reference" impression came from this editor view; in flight the gear matches the
-  reference (owner).
+After the owner rotates a plane loaded into the Unity SPH (`EditorLoadCraft`), the nose LY-10 gear disappears. The plane looks right when launched.
+- Measured in the Unity SPH right after load: all three gear span Y -1.102...+0.232 m in the part frame, identical to the reference Deployed drag cube. The
+  `WheelCollider` transform is zeroed (plan 236), `WheelRetract` is at 85 degrees (extended), and `SuspensionPivot` is at its local rest (0, 0.062, 0.925).
+- The Godot editor does not show it: after a 20 degree roll, a 20 degree pitch and a 70 degree camera orbit all three gear parts keep 13 of 13 meshes visible and inside
+  the view (`editor-plane`, plan 299). The Unity bridge was down for plan 299, so the Unity side is unchecked.
+- Candidates, Unity only: the editor preview re-posing the gear or the plan-237 linked-mesh presenter against the rotated root; renderer bounds not refreshed after child
+  transforms move, culling the nose gear; the plane, which was drawn nose-down until plan 299 and so had its nose gear lowest, pushed into the floor by a rotation.
+  Recheck first on a plan 299 build: load the `Aeris 4A`, rotate the root, look for the nose gear.
+- Compatibility (plan 299): SPH `.craft` files saved by either head before plan 299 were written in the old frame and now load rotated 90 degrees; VAB and stock files are unaffected.
 
 ### `Aeris 4A` pitch trim: stable now, trim stiffness unverified � [plan 297, 2026-10-16]
 

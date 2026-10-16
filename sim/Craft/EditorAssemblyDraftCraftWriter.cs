@@ -68,7 +68,7 @@ public static class EditorAssemblyDraftCraftWriter
 
             foreach (var corner in localCorners)
             {
-                var worldCorner = entry.AssemblyPose.TransformPoint(corner);
+                var worldCorner = EditorFacilityFrame.DraftToFile(draft.Facility, entry.AssemblyPose).TransformPoint(corner);
                 minX = System.Math.Min(minX, worldCorner.X);
                 maxX = System.Math.Max(maxX, worldCorner.X);
                 minY = System.Math.Min(minY, worldCorner.Y);
@@ -152,7 +152,7 @@ public static class EditorAssemblyDraftCraftWriter
             new("size", ComputeSize(draft, catalogue)),
             new("steamPublishedFileId", "0"),
             new("persistentId", ConfigWriter.FormatInt(headerSeed)),
-            new("rot", QuaternionToString(draft.Entries[0].AssemblyPose.Rotation)),
+            new("rot", QuaternionToString(EditorFacilityFrame.DraftToFile(draft.Facility, draft.Entries[0].AssemblyPose).Rotation)),
             new("missionFlag", ""),
             new("vesselType", "Ship"),
         };
@@ -218,9 +218,9 @@ public static class EditorAssemblyDraftCraftWriter
 
         // Core fields: part, pos, rot
         pairs.Add(new ConfigPair("part", partValue));
-        pairs.Add(new ConfigPair("pos", Vector3ToString(entry.AssemblyPose.Position)));
+        pairs.Add(new ConfigPair("pos", Vector3ToString(EditorFacilityFrame.DraftToFile(draft.Facility, entry.AssemblyPose).Position)));
         // Raw, no handedness flip — see the note on the header "rot" pair in Write().
-        pairs.Add(new ConfigPair("rot", QuaternionToString(entry.AssemblyPose.Rotation)));
+        pairs.Add(new ConfigPair("rot", QuaternionToString(EditorFacilityFrame.DraftToFile(draft.Facility, entry.AssemblyPose).Rotation)));
 
         // link: child entries in order
         if (childrenByParent.TryGetValue(entry.EntryId, out var children))

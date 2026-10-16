@@ -587,10 +587,10 @@ PART
     }
 
     /// <summary>
-    /// The test that protects 038c Block 4: the hangar's 90 degree rotation lives in the editor's
-    /// presentation root, so an identical layout must produce identical craft geometry in either
-    /// facility. A failure here means the rotation has leaked out of presentation and into the
-    /// assembly frame.
+    /// The hangar's 90 degree rotation lives in the editor's presentation root, and a craft file is the craft as it stands in the world (plan 299). So one layout
+    /// built in either facility keeps its structure (parts, links, nodes) and its geometry differs by exactly that rotation: the hangar's file is the assembly
+    /// building's turned by <see cref="EditorFacilityFrame.SphRoot"/>. (Plan 038c had required identical geometry, which wrote a plane built in the hangar standing
+    /// on its tail and drew a loaded plane through the root twice.)
     /// </summary>
     [Fact]
     public void Same_layout_in_either_facility_produces_identical_geometry()
@@ -630,7 +630,36 @@ PART
                                 && !line.TrimStart().StartsWith("persistentId", StringComparison.Ordinal))),
                 "_[0-9]+", "_ID");
 
-        Assert.Equal(Normalise(vabText), Normalise(sphText));
+        // The geometry lines (pos, rot) are the ones that differ, by the root; everything else is equal.
+        bool Geometry(string line) => line.TrimStart().StartsWith("pos =", StringComparison.Ordinal) || line.TrimStart().StartsWith("rot =", StringComparison.Ordinal);
+        var vabLines = Normalise(vabText).Split('\n');
+        var sphLines = Normalise(sphText).Split('\n');
+        Assert.Equal(vabLines.Length, sphLines.Length);
+        var turned = 0;
+        for (var i = 0; i < vabLines.Length; i++)
+        {
+            if (!Geometry(vabLines[i]))
+            {
+                Assert.Equal(vabLines[i], sphLines[i]);
+                continue;
+            }
+            var v = vabLines[i].Split('=')[1].Split(',').Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var h = sphLines[i].Split('=')[1].Split(',').Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            if (v.Length == 3)
+            {
+                var wanted = EditorFacilityFrame.SphRoot.Rotate(new Periapsis.Sim.Math.Vec3(v[0], v[1], v[2]));
+                Assert.True(System.Math.Abs(wanted.X - h[0]) + System.Math.Abs(wanted.Y - h[1]) + System.Math.Abs(wanted.Z - h[2]) < 1e-5, $"{vabLines[i]} against {sphLines[i]}");
+            }
+            else
+            {
+                var wanted = EditorFacilityFrame.SphRoot * new Periapsis.Sim.Math.Quat(v[0], v[1], v[2], v[3]);
+                var minus = System.Math.Abs(wanted.X - h[0]) + System.Math.Abs(wanted.Y - h[1]) + System.Math.Abs(wanted.Z - h[2]) + System.Math.Abs(wanted.W - h[3]);
+                var plus = System.Math.Abs(wanted.X + h[0]) + System.Math.Abs(wanted.Y + h[1]) + System.Math.Abs(wanted.Z + h[2]) + System.Math.Abs(wanted.W + h[3]);
+                Assert.True(System.Math.Min(minus, plus) < 1e-5, $"{vabLines[i]} against {sphLines[i]}");
+            }
+            turned++;
+        }
+        Assert.True(turned >= 4, "the geometry lines were compared");
         Assert.Contains("type = VAB", vabText, StringComparison.Ordinal);
         Assert.Contains("type = SPH", sphText, StringComparison.Ordinal);
     }

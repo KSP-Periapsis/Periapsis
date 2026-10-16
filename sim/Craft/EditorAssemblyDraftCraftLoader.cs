@@ -88,7 +88,7 @@ public static class EditorAssemblyDraftCraftLoader
         // Pass 2: Place the root (first PART in file order).
         var rootPart = craft.Parts[0];
         var rootPartName = partNameByIndex[0];
-        var rootPose = ReadPose(rootPart);
+        var rootPose = ReadPose(rootPart, facility);
         var rootMass = GetPartMass(catalogue, rootPartName);
         var rootEntryId = draft.PlaceRoot(rootPartName, rootPose, rootMass);
         entryIdByPartValue[rootPart.PartValue] = rootEntryId;
@@ -167,7 +167,7 @@ public static class EditorAssemblyDraftCraftLoader
         {
             var part = craft.Parts[i];
             var partName = partNameByIndex[i];
-            var partPose = ReadPose(part);
+            var partPose = ReadPose(part, facility);
             var partMass = GetPartMass(catalogue, partName);
 
             var parentPart = craft.Parts[parentIndexByChild[i]];
@@ -365,7 +365,7 @@ public static class EditorAssemblyDraftCraftLoader
         return best;
     }
 
-    private static Pose ReadPose(CraftPart part)
+    private static Pose ReadPose(CraftPart part, EditorFacility facility)
     {
         var posArr = part.Position;
         var pos = posArr is { Length: 3 }
@@ -379,7 +379,8 @@ public static class EditorAssemblyDraftCraftLoader
         else
             rot = Quat.Identity;
 
-        return new Pose(pos, rot);
+        // The file is in the world frame; the draft is in the frame under the building's presentation root (plan 299).
+        return EditorFacilityFrame.FileToDraft(facility, new Pose(pos, rot));
     }
 
     private static double? GetPartMass(PartCatalogue catalogue, string partName)

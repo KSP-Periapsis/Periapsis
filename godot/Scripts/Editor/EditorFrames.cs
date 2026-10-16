@@ -18,8 +18,8 @@ public sealed class EditorFrames
 {
     private static readonly Basis Mirror = Basis.FromScale(new Vector3(-1, 1, 1));
 
-    /// <summary>The rotation of the presentation root: the identity in the assembly building, +90 degrees about X in the spaceplane hangar (the Unity head's root).</summary>
-    private static readonly Quat SphRoot = Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0);
+    /// <summary>The rotation of the presentation root: the identity in the assembly building, +90 degrees about X in the spaceplane hangar (the Unity head's root; the shared <c>EditorFacilityFrame</c>, which also maps craft files to the draft, plan 299).</summary>
+    private static readonly Quat SphRoot = Periapsis.Sim.Craft.EditorFacilityFrame.SphRoot;
 
     /// <summary>The building the frames are for.</summary>
     public EditorFacility Facility { get; }
