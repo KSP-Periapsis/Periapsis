@@ -17,6 +17,19 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### The sim flies the mirror image of an asymmetric craft — [reported, 2026-10-16, plan 278; reasoning checked, effect not measured]
+
+The craft file's numbers are the game's left-handed ones, and the sim reads them as right-handed (`CraftAssembly`, `docs/23` §1.1 to §1.4). The craft on screen is the
+body frame with X mirrored (the Unity root, and since plan 278 the Godot part poses), so it is drawn as built, but the physics acts on its mirror image. A craft that is
+left-right symmetric cannot show it. A part on one side (a single radial engine, a one-sided tank, one RCS block, a one-sided wing) gives a torque, a CoM shift or a
+force on the other side from the one it is drawn on: an engine on the craft's right turns it the wrong way. Plan 278 corrected the controls (yaw right, translate right
+and wheel steering now act toward the pilot's right, `TurnDirection278Tests`), and `CraftAssembly.AssemblyOffsetToDrawnBody` (plan 080) patches the places the sim *places*
+pieces from part geometry, but the torque, CoM, aerodynamic and RCS lever arms still use the file's numbers.
+**Fix direction:** relabel once at the craft import (negate X of every part position and conjugate every part rotation, the same map the editor and the part poses
+now use), so the sim's body frame is the craft as built, and drop the mirror from the displays and from `AssemblyOffsetToDrawnBody`. That touches every consumer of part
+geometry (panels' `PartFrameSun`, wing and drag sampling, wheel auto-steer, RCS directions, split pieces) and both heads, so it is a plan of its own with an
+asymmetric-craft harness (one heavy side tank, one off-axis engine) as the acceptance test.
+
 ### Editor stage dV differs from flight by 1.5 % with a thrust limit set — [measured 2026-10-16, plan 276]
 
 Plan 276's `editor-gizmo` harness: with a 50 % thrust limit set in the editor part window, the editor's stage analysis read

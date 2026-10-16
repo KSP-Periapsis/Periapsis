@@ -283,6 +283,7 @@ public class GearControl091Tests
         var wheeled = Periapsis.Sim.Physics.FlightControls.ControlTorque(controls, state, 1.0, isGroundedAndWheeled: true);
         var free = Periapsis.Sim.Physics.FlightControls.ControlTorque(controls, state, 1.0, isGroundedAndWheeled: false);
         Assert.True(System.Math.Abs(wheeled.X) < 1e-12 && System.Math.Abs(wheeled.Y) < 1e-12);
-        Assert.True(System.Math.Abs(free.X - 1.0) < 1e-12 && System.Math.Abs(free.Y - 1.0) < 1e-12);
+        // Plan 278: positive yaw is a right turn, a rotation about -Y.
+        Assert.True(System.Math.Abs(free.X - 1.0) < 1e-12 && System.Math.Abs(free.Y + 1.0) < 1e-12);
     }
 }

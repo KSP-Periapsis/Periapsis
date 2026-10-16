@@ -16,10 +16,14 @@ namespace Periapsis.Sim.Physics;
 /// <list type="bullet">
 /// <item>forward (thruster axis) = <c>Attitude.Rotate(+Z)</c></item>
 /// <item>up = <c>Attitude.Rotate(+Y)</c></item>
-/// <item>right = <c>Attitude.Rotate(+X)</c> = up × forward</item>
+/// <item><c>Attitude.Rotate(+X)</c> = up × forward. In a right-handed frame that is the pilot's <b>left</b>: the craft file's numbers are the game's
+/// left-handed ones read right-handed, so the vessel on screen is this frame with X mirrored (docs/23 §1.2) and the pilot's right is
+/// forward × up = −X. The name <c>Right</c> below keeps the file's reading (the +X axis); never use it to mean the pilot's right.</item>
 /// </list>
-/// Body rates (rad/s) are right-handed about those axes. Positive pitch (about +right)
-/// from identity takes forward (+Z) toward −Y (nose down).
+/// Rates are the player's commands, positive in the direction the key's name says (plan 278, measured against the physical right,
+/// <c>TurnDirection278Tests</c>): <see cref="PitchRate"/> positive takes the nose down (a right-handed turn about +X, from identity forward (+Z) toward −Y);
+/// <see cref="YawRate"/> positive turns the nose to the pilot's right, a clockwise turn seen from above, which is a right-handed turn about −Y (<see cref="BodyRate"/>
+/// negates it, and the wheel steering reads the same sign: positive steers right); <see cref="RollRate"/> positive takes the right wing down, a right-handed turn about +Z.
 /// </remarks>
 public readonly record struct FlightControls(
     double Throttle,
@@ -39,7 +43,7 @@ public readonly record struct FlightControls(
     /// <summary>Wheel braking command in [0, 1] (plan 039b).</summary>
     public double Brake { get; init; } = Clamp01(Brake);
 
-    /// <summary>Body +X translation command in [−1, 1] (plan 023c). <c>L</c> is +1, <c>J</c> is −1.</summary>
+    /// <summary>Translation toward the pilot's right in [−1, 1] (plan 023c), a push along body −X (plan 278). <c>L</c> is +1, <c>J</c> is −1.</summary>
     public double TranslateRight { get; init; } = ClampUnit(TranslateRight);
 
     /// <summary>Body +Y translation command in [−1, 1]. <c>I</c> is +1, <c>K</c> is −1.</summary>
@@ -56,6 +60,13 @@ public readonly record struct FlightControls(
 
     /// <summary>Body right; equals <c>Up × Forward</c> for a right-handed basis.</summary>
     public Vec3 Right => Attitude.Rotate(Vec3.UnitX);
+
+    /// <summary>
+    /// The commanded body rate (rad/s, right-handed about the control axes): the player's pitch, yaw and roll commands. Yaw is negated, because a positive
+    /// <see cref="YawRate"/> turns the nose to the pilot's right and a right-handed rotation about +Y turns it to the left (plan 278; the rates were applied
+    /// as <c>(PitchRate, YawRate, RollRate)</c> before, which made the yaw-right key turn every craft left, on the ground and in space).
+    /// </summary>
+    public static Vec3 BodyRate(FlightControls controls) => new(controls.PitchRate, -controls.YawRate, controls.RollRate);
 
     /// <summary>
     /// A simple proportional (P-only, no I/D term) control torque: <c>gain * (commandedBodyRate −
@@ -86,7 +97,7 @@ public readonly record struct FlightControls(
         // apply full attitude torque from the driving inputs.
         var commandedRate = isGroundedAndWheeled
             ? new Vec3(0, 0, controls.RollRate)
-            : new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+            : BodyRate(controls);
         return (commandedRate - commanded.AngularVelocity) * gain;
     }
 
@@ -395,7 +406,7 @@ public readonly record struct FlightControls(
         // the commanded attitude rate; only RollRate and SAS hold state remain.
         var commandedRate = isGroundedAndWheeled
             ? new Vec3(0, 0, controls.RollRate)
-            : new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+            : BodyRate(controls);
 
         // What the player is commanding by hand, before the hold loop below adds its own rates: the surfaces answer the
         // stick directly (plan 112 M2), not the hold's rate.
@@ -576,7 +587,7 @@ public readonly record struct FlightControls(
                 // Only on axes the player is not driving. A commanded axis stays the player's.
                 commandedRate = new Vec3(
                     controls.PitchRate == 0 ? holdRate.X : controls.PitchRate,
-                    controls.YawRate == 0 ? holdRate.Y : controls.YawRate,
+                    controls.YawRate == 0 ? holdRate.Y : -controls.YawRate,
                     controls.RollRate == 0 ? holdRate.Z : controls.RollRate);
             }
         }
@@ -834,7 +845,8 @@ public readonly record struct FlightControls(
         if (!rcsEnabled || thrusters is not { Count: > 0 })
             return default;
 
-        var command = new Vec3(controls.TranslateRight, controls.TranslateUp, controls.TranslateForward);
+        // Plan 278: translate right pushes toward the pilot's right, which is body -X (the body +X axis is the pilot's left in this right-handed frame, see the type remarks).
+        var command = new Vec3(-controls.TranslateRight, controls.TranslateUp, controls.TranslateForward);
         var mag = command.Magnitude;
         if (mag < 1e-12)
             return default;
@@ -935,7 +947,7 @@ public readonly record struct FlightControls(
         if (deltaTime == 0)
             return controls;
 
-        var omega = new Vec3(controls.PitchRate, controls.YawRate, controls.RollRate);
+        var omega = BodyRate(controls);
         if (controlFrame is { } k)
             omega = k.Rotate(omega);
         var angle = omega.Magnitude * deltaTime;

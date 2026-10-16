@@ -473,7 +473,7 @@ public sealed class EffectsCheck
             {
                 if (thrustersList is null || index >= thrustersList.Count || _rcs.StreakOf(index) is not { } streak)
                     continue;
-                var pushWorld = _vessel.Root.GlobalBasis * GodotFrames.Direction(thrustersList[index].Direction);
+                var pushWorld = _vessel.Root.GlobalBasis * GodotFrames.BodyDirection(thrustersList[index].Direction);
                 var streakDir = (streak.End - streak.Start).Normalized();
                 if (pushWorld.LengthSquared() > 1e-9 && streakDir.Dot(pushWorld.Normalized()) > -0.999)
                     _rcsDirectionMismatches++;

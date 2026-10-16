@@ -40,11 +40,13 @@ plugins load, pull the spike forward for that step.
 | 5 | Map view and manoeuvres — **done (plans 269, 270)**: map camera, orbit lines with patched conics, Ap/Pe markers, focus cycling (269); manoeuvre nodes placed and retimed by mouse, planned-orbit lines, burn arrows, the delta-v panel, burn bar and a burn flown to the node by the `manoeuvre` harness scenario, with Unity parity (270) | Orbits are the game | L |
 | 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |
 | 7 | Vessel editor — **done (plans 274, 275, 276)**: placement, symmetry, save, load and launch (274); staging and crew (275); the offset gizmo, the editor part windows and the building interiors (276) | Building craft closes the gameplay loop | XL |
-| 8 | Effects and atmosphere — **part A done (plan 277)**: engine plumes per nozzle with their regimes, smoke, RCS puffs; **part B open** (backlog stub `godot-atmosphere-sky-shadows`, will be plan 278): atmosphere shell, sky, starfield, shadows | Plumes, smoke, atmosphere shell, sky, shadows | M |
+| 8 | Effects and atmosphere — **part A done (plan 277)**: engine plumes per nozzle with their regimes, smoke, RCS puffs; **part B open** (backlog stub `godot-atmosphere-sky-shadows`, will be plan 279; 278 became the mirroring fixes): atmosphere shell, sky, starfield, shadows | Plumes, smoke, atmosphere shell, sky, shadows | M |
 | 9 | Crew, EVA and the rest of flight | EVA, ladders, flags, docking, other vessels | L |
 | 10 | Moddability spike | Engine consideration, not gameplay; decides ADR-011 when needed | M |
 
 S ≈ a day of agent work, M ≈ 2–4 days, L ≈ a week, XL ≈ several plans.
+
+**Plan 278 (between steps 7 and 8, from the owner's hand test of the head):** mirroring fixes. The craft's parts are posed mirrored once in X, facility and PNG textures follow the Unity head's row order, and the sim's yaw-right, wheel steering and translate-right turn and push to the pilot's right (so the Unity head changes too); new harness scenarios `mirror-parity` and `turns`, `wheels` gains a turn-sense check, `docs/23` §1.4. The Unity head was not run for it.
 
 ---
 

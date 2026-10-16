@@ -103,4 +103,7 @@ Built and measured 2026-10-15. Shared site pose and facility selection are in `d
 - **"09" marking:** Unity (`CaptureGround`, camera 45 m behind the plane looking east) and Godot render the marking with the same
   glyph orientation and the buildings on the same (right) side, so there is no mirror or 180 deg turn. Facility meshes flip v because
   asset textures are stored bottom row first; parts do not because their DDS/MBM files are top row first.
+  **Corrected by plan 278:** wrong. Sampling is by index in both engines, so stored order is already the Unity head's order and no v is flipped; the flip hung every facility
+  texture upside down (the flag in the assembly building's room, the lens and louvre maps of the runway lights, the alpha cut-outs of the pad). The "09" marking does not show it
+  (measured in plan 278: it reads the same with and without the flip, so it is not a texture-orientation test), which is why the comparison above could not catch it.
 

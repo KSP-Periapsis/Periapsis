@@ -95,6 +95,8 @@ public partial class Boot : Node3D
     private MessagesCheck? _messagesCheck;
     private AscentCheck? _ascentCheck;
     private EffectsCheck? _effectsCheck;
+    private MirrorParityCheck? _mirrorCheck;
+    private TurnCheck? _turnCheck;
     private SmokeNodes? _smoke;
     private RcsPuffNodes? _rcsPuffs;
     private Map.MapCheck? _mapCheck;
@@ -134,7 +136,7 @@ public partial class Boot : Node3D
         {
             try
             {
-                var passed = GodotFrames.SelfTest();
+                var passed = GodotFrames.SelfTest() + TextureCache.SelfTest();
                 GD.Print($"selftest: {passed} checks passed");
                 GetTree().Quit(0);
             }
@@ -160,9 +162,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke or rcs, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity or turns, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -391,6 +393,12 @@ public partial class Boot : Node3D
         _rcsPuffs.AttachTo(this);
         if (EffectsCheck.IsEffectsScenario(harnessScenario))
             _effectsCheck = new EffectsCheck(harnessScenario!, _session, _vessel, _smoke, _rcsPuffs, _hud, _input, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        // Plan 278: the handedness views.
+        if (MirrorParityCheck.IsScenario(harnessScenario))
+            _mirrorCheck = new MirrorParityCheck(_session, _vessel, _camera, () => _siteNodes, () => _radialUp, this, roots.InstallRoot, ReadArg(args, "-parity-ref"), ReadArg(args, "-mp-views"),
+                SaveShot, () => _harness!.FinishNow(), outDir, Log);
+        if (TurnCheck.IsScenario(harnessScenario))
+            _turnCheck = new TurnCheck(_session, _vessel, _input, SaveShot, outDir);
         // Plan 265: the session facts the part animations read.
         _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
         _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
@@ -641,7 +649,8 @@ public partial class Boot : Node3D
 
     /// <summary>
     /// Asymmetry evidence (plan 258 verification). The sim's part centroid in the body frame (X component, body +X is the
-    /// assembly +X) and the rendered part centroid in the Godot world, projected on east. Both come from the same frame.
+    /// assembly +X) and the rendered part centroid in the Godot world, projected on east. The rendered vessel is the body frame mirrored in X
+    /// (plan 278, <see cref="GodotFrames.VesselPartTransform"/>), so its centroid is the sim's with X negated.
     /// </summary>
     private void LogPartSideCheck(RenderFrameSnapshot frame, Vector3 north, Vector3 east)
     {
@@ -748,6 +757,8 @@ public partial class Boot : Node3D
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
             _effectsCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _mirrorCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _turnCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
@@ -777,6 +788,8 @@ public partial class Boot : Node3D
             _mapCheck?.Sample(_harness.SimSeconds);
             _manoeuvreCheck?.Sample(_harness.SimSeconds);
             _effectsCheck?.Sample(frame, _harness.SimSeconds);
+            _mirrorCheck?.Sample(frame, _harness.SimSeconds);
+            _turnCheck?.Sample(_harness.SimSeconds);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
             _harness.RecordEffects(_vessel!.LastPlumeMilliseconds, smokeMs);
 
@@ -889,9 +902,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _effectsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;

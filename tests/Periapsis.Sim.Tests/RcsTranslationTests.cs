@@ -18,14 +18,15 @@ public sealed class RcsTranslationTests
         new(position, thrust, 240, "MonoPropellant", Direction: direction);
 
     [Fact]
-    public void Plus_X_command_accelerates_along_body_right()
+    public void Right_command_pushes_along_body_minus_X_the_pilots_right()
     {
+        // Plan 278: body +X is the pilot's left in the right-handed frame (the craft file's left-handed numbers read right-handed), so a right command is a push along -X.
         var controls = new FlightControls(
             Throttle: 0, Attitude: Quat.Identity, TranslateRight: 1);
         var result = FlightControls.TranslationForce(
             controls, new[] { Block(), Block() }, rcsEnabled: true, Quat.Identity);
 
-        Assert.Equal(2000, result.BodyForce.X, 6);
+        Assert.Equal(-2000, result.BodyForce.X, 6);
         Assert.Equal(0, result.BodyForce.Y, 6);
         Assert.Equal(0, result.BodyForce.Z, 6);
         Assert.Equal(result.BodyForce.X, result.WorldForce.X, 6);
@@ -60,10 +61,10 @@ public sealed class RcsTranslationTests
     [Fact]
     public void World_force_follows_orientation()
     {
-        // 90° about +Y takes body +X onto world −Z.
+        // 90° about +Y takes body +X onto world −Z. A left command (plan 278: -1) is the push along body +X.
         var attitude = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2);
         var controls = new FlightControls(
-            Throttle: 0, Attitude: attitude, TranslateRight: 1);
+            Throttle: 0, Attitude: attitude, TranslateRight: -1);
         var result = FlightControls.TranslationForce(
             controls, new[] { Block() }, rcsEnabled: true, attitude);
 
@@ -77,11 +78,11 @@ public sealed class RcsTranslationTests
     [Fact]
     public void Directional_plus_X_command_fires_only_plus_X_thrusters()
     {
-        // +X and -X thrusters at origin. Only +X should fire for a +X command.
+        // +X and -X thrusters at origin. Only +X should fire for a +X push, which is a left command (plan 278: body +X is the pilot's left).
         var plusX = DirectionalBlock(Vec3.Zero, Vec3.UnitX);
         var minusX = DirectionalBlock(Vec3.Zero, new Vec3(-1, 0, 0));
         var controls = new FlightControls(
-            Throttle: 0, Attitude: Quat.Identity, TranslateRight: 1);
+            Throttle: 0, Attitude: Quat.Identity, TranslateRight: -1);
 
         var result = FlightControls.TranslationForce(
             controls, new[] { plusX, minusX }, rcsEnabled: true, Quat.Identity);
@@ -104,12 +105,12 @@ public sealed class RcsTranslationTests
         var plusX = DirectionalBlock(Vec3.Zero, Vec3.UnitX);
         var minusX = DirectionalBlock(Vec3.Zero, new Vec3(-1, 0, 0));
         var controls = new FlightControls(
-            Throttle: 0, Attitude: Quat.Identity, TranslateRight: -1);
+            Throttle: 0, Attitude: Quat.Identity, TranslateRight: 1);
 
         var result = FlightControls.TranslationForce(
             controls, new[] { plusX, minusX }, rcsEnabled: true, Quat.Identity);
 
-        // Only the -X thruster fires: force = 1000 N along -X.
+        // Only the -X thruster fires: force = 1000 N along -X (a right command, plan 278).
         Assert.Equal(-1000, result.BodyForce.X, 6);
 
         // Firing state: first thruster doesn't fire, second does.
@@ -124,7 +125,7 @@ public sealed class RcsTranslationTests
         // Thruster at (0, 1, 0) pushing +X. Torque = r × F = (0,1,0) × (1000,0,0) = (0,0,-1000).
         var thruster = DirectionalBlock(new Vec3(0, 1, 0), Vec3.UnitX);
         var controls = new FlightControls(
-            Throttle: 0, Attitude: Quat.Identity, TranslateRight: 1);
+            Throttle: 0, Attitude: Quat.Identity, TranslateRight: -1);
 
         var result = FlightControls.TranslationForce(
             controls, new[] { thruster }, rcsEnabled: true, Quat.Identity);
@@ -157,9 +158,9 @@ public sealed class RcsTranslationTests
     [Fact]
     public void Omnidirectional_fallback_still_works()
     {
-        // Zero-direction thrusters should behave as before (pooled, along command direction).
+        // Zero-direction thrusters should behave as before (pooled, along command direction: a left command pushes along +X, plan 278).
         var controls = new FlightControls(
-            Throttle: 0, Attitude: Quat.Identity, TranslateRight: 1);
+            Throttle: 0, Attitude: Quat.Identity, TranslateRight: -1);
         var result = FlightControls.TranslationForce(
             controls, new[] { Block(), Block() }, rcsEnabled: true, Quat.Identity);
 

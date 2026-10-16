@@ -50,7 +50,8 @@ public class RoverDrivingTests
         // Same controls, not grounded/wheeled: all three axes contribute, matching the
         // pre-039c behaviour exactly — this is the regression half of the same test.
         Assert.Equal(0.7 * 10.0, flying.X, 9);
-        Assert.Equal(-0.4 * 10.0, flying.Y, 9);
+        // Plan 278: a positive YawRate turns the nose to the pilot's right, which is a rotation about -Y, so a yaw command of -0.4 asks for +0.4 about +Y.
+        Assert.Equal(0.4 * 10.0, flying.Y, 9);
         Assert.Equal(0.3 * 10.0, flying.Z, 9);
     }
 

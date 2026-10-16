@@ -898,9 +898,13 @@ namespace Periapsis.UnityIntegration
         // suspension pushes the craft), "forward" is the vessel nose (body +Z) projected off it —
         // the same forward the sim's wheels roll along.
         //
-        // Headings and roll signs are in the sim's right-handed frame, which the display mirrors: a
-        // turn this block reports as heading decreasing (steer +1, the "yaw right" key) is measured as
-        // a clockwise, right turn on screen.
+        // Headings here use east = up x north, the mirrored sense (see LocalBasis), so a clockwise turn seen from above
+        // (a right turn, steer +1, the "yaw right" key) is reported as heading DEcreasing. Plan 278 corrected the sim: before it,
+        // steer +1 turned the craft to the left and this block reported that as heading increasing; the old note here took the
+        // mirrored sense for a mirrored picture, but the display is a relabelling of axes, not a mirror, and turns the same way.
+        // Measured in the Unity editor (2026-10-16, original sim): steer +1 on the runway Aeris turned the nose -2.93 degrees
+        // (SignedAngle about the roof axis, Unity's + is clockwise from above), i.e. counterclockwise = left, while this block's
+        // heading rose +3.14. The turn totals reported below are now clockwise-positive (compass sense), so steer +1 reads positive.
 
         /// <summary>
         /// Launch a craft from the reference install's own <c>Ships/VAB</c> or <c>Ships/SPH</c>
@@ -2249,7 +2253,7 @@ namespace Periapsis.UnityIntegration
                 maxTilt = System.Math.Max(maxTilt, current.TiltDeg);
                 maxRoll = System.Math.Max(maxRoll, System.Math.Abs(current.RollDeg));
                 maxPitch = System.Math.Max(maxPitch, System.Math.Abs(current.PitchDeg));
-                turned += WrapDeg(current.HeadingDeg - lastHeading);
+                turned -= WrapDeg(current.HeadingDeg - lastHeading); // clockwise positive: the heading here is the mirrored sense
                 lastHeading = current.HeadingDeg;
             }
 
@@ -2263,7 +2267,7 @@ namespace Periapsis.UnityIntegration
             var distance = (current.ComBodyFixed - start.ComBodyFixed).Magnitude;
             var result = $"drive thr={throttle:F2} steer={steer:F2} brake={Yes(brake)} {seconds:F1}s: distance {distance:F3} m, " +
                          $"peak {peak:F2} m/s, final {current.GroundSpeed:F2} m/s, max tilt {maxTilt:F2} deg " +
-                         $"(|roll| {maxRoll:F2}, |pitch| {maxPitch:F2}), heading change {turned:F1} deg, " +
+                         $"(|roll| {maxRoll:F2}, |pitch| {maxPitch:F2}), clockwise heading change {turned:F1} deg, " +
                          $"landed={Yes(session.IsLanded)} crashed={Yes(session.IsCrashed)} parts {partsBefore}->{PrimaryPartCount(session)}, " +
                          $"loaded {session.LastContactSummary.LoadedContactCount}/{session.ContactReadouts.Count}";
             Debug.Log("[Periapsis.Harness] " + result);
@@ -2358,7 +2362,7 @@ namespace Periapsis.UnityIntegration
                 session.Step(dt);
                 if (!TryGround(out _, out current))
                     break;
-                turned += WrapDeg(current.HeadingDeg - lastHeading);
+                turned -= WrapDeg(current.HeadingDeg - lastHeading); // clockwise positive: the heading here is the mirrored sense
                 lastHeading = current.HeadingDeg;
 
                 var crab = double.NaN;
@@ -2396,7 +2400,7 @@ namespace Periapsis.UnityIntegration
 
             var rate = System.Math.Abs(turned) * System.Math.PI / 180.0 / seconds;
             var meanSpeed = moving > 0 ? speedSum / moving : 0.0;
-            sb.AppendLine($"total heading change {turned:F2} deg; mean crab {(moving > 0 ? (crabSum / moving).ToString("F2") : "n/a")} deg " +
+            sb.AppendLine($"total clockwise heading change {turned:F2} deg; mean crab {(moving > 0 ? (crabSum / moving).ToString("F2") : "n/a")} deg " +
                           $"(mean |crab| {(moving > 0 ? (crabAbsSum / moving).ToString("F2") : "n/a")}) over {moving} steps above 1 m/s; " +
                           $"turn radius {(rate > 1e-6 && meanSpeed > 0 ? (meanSpeed / rate).ToString("F1") + " m" : "n/a")}; " +
                           $"distance {(current.ComBodyFixed - start.ComBodyFixed).Magnitude:F2} m; crashed={Yes(session.IsCrashed)}");

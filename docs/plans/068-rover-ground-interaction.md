@@ -384,6 +384,8 @@ with no controller. Probe: 7 of 7 real-terrain footprints, worst radius error 0.
 
 Not done here, filed in `known-bugs.md`: legs and gear are always deployed (7 of 13 parts carry `ModuleWheelDeployment`). Harness headings are in the sim's frame,
 which is mirrored relative to the display: steer +1 (D, "yaw right") measured +12.3° clockwise on screen.
+**Corrected by plan 278:** the harness's heading uses `east = up x north`, the mirrored sense, and the display is a relabelling of axes, not a mirror: steer +1 then turned the craft to the left
+(`docs/23` §1.4). The sim turns right on D now, and the harness reads that as heading falling.
 W/S deliver the keyboard attitude rate (45°/s = 0.785) as throttle, as the 039 path did.
 
 **Manual testing (owner, 2026-10-03):** driving confirmed much improved. Radially mirrored wheels spun

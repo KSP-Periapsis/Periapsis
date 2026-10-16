@@ -45,6 +45,13 @@ public sealed class PartStateCheck
     private Vec3 _positionNow;
     private Dictionary<string, object?>? _gearGap;
 
+    // Wheels: the physical sense of the turn, read from the drawn nodes in the Godot world (plan 278). Clockwise seen from above is a right turn.
+    private double _noseClockwiseUnwrapped, _noseHeadingPrevious = double.NaN, _noseHeadingFirst = double.NaN;
+    private double _steerNodeClockwiseMaxDeg;
+    private readonly Dictionary<int, Basis> _spinLocalPrevious = new();
+    private double _spinAboutLeftSumRad, _spinAboutRightSumRad;
+    private int _spinSenseFrames;
+
     public bool Failed { get; private set; }
 
     public PartStateCheck(string scenario, VesselNodes vessel, Func<SpaceCentreNodes?> site, DemoFreePlaySession session, Func<Vector3> up)
@@ -165,6 +172,9 @@ public sealed class PartStateCheck
             _wheelSamples++;
         }
 
+        if (rolling)
+            SamplePhysicalSense(parts);
+
         if (_session.TryPrimaryPhys(out var phys, out var body))
         {
             var theta = body.RotationAngleAt(_session.UniversalTime);
@@ -188,6 +198,61 @@ public sealed class PartStateCheck
             _positionPrevious = _positionNow;
             foreach (var (index, spin) in _spinNow)
                 _spinPrevious[index] = spin;
+        }
+    }
+
+
+    /// <summary>
+    /// Plan 278: the sense of the craft's turn, of the steering hinge's turn and of the wheels' spin, measured on the drawn nodes in the Godot world (a right-handed
+    /// world seen from above: clockwise is a right turn, and a wheel rolling forward spins about the craft's left, up x forward), not through the posing rules.
+    /// </summary>
+    private void SamplePhysicalSense(IReadOnlyList<RenderPartSnapshot> parts)
+    {
+        var up = _up().Normalized();
+        var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+        var east = north.Cross(up).Normalized();
+        // The nose of the control frame in the root's frame, carried to the world by the rendered root.
+        var noseBody = _session.ControlFrame.Rotate(Vec3.UnitZ);
+        var noseWorld = (_vessel.Root.GlobalBasis * GodotFrames.Direction(noseBody)).Normalized();
+        var heading = Math.Atan2(noseWorld.Dot(east), noseWorld.Dot(north));
+        if (double.IsNaN(_noseHeadingFirst))
+            _noseHeadingFirst = heading;
+        if (!double.IsNaN(_noseHeadingPrevious))
+            _noseClockwiseUnwrapped += Wrap(heading - _noseHeadingPrevious);
+        _noseHeadingPrevious = heading;
+
+        var left = up.Cross(noseWorld).Normalized();
+        for (var i = 0; i < parts.Count && i < _vessel.PartPoses.Count; i++)
+        {
+            if (_vessel.PartPoses[i] is not { Wheel: not null } poses)
+                continue;
+            if (poses.Steering is { } steer && steer.Node.GetParentOrNull<Node3D>() is { } steerParent)
+            {
+                // The turn the node has gained over its rest, expressed in the world: parent * (now * rest^-1) * parent^-1.
+                var delta = steer.Node.Transform.Basis.Orthonormalized() * steer.Rest.Basis.Orthonormalized().Inverse();
+                var world = steerParent.GlobalBasis.Orthonormalized() * delta * steerParent.GlobalBasis.Orthonormalized().Inverse();
+                var q = world.GetRotationQuaternion().Normalized();
+                var counterclockwise = q.GetAngle() * Math.Sign(q.GetAxis().Dot(up));
+                _steerNodeClockwiseMaxDeg = Math.Max(_steerNodeClockwiseMaxDeg, -counterclockwise * 180.0 / Math.PI);
+            }
+            if (poses.Spin is { } spin && spin.Node.GetParentOrNull<Node3D>() is { } spinParent)
+            {
+                var local = spin.Node.Transform.Basis.Orthonormalized();
+                if (_spinLocalPrevious.TryGetValue(i, out var before))
+                {
+                    var delta = local * before.Inverse();
+                    var world = spinParent.GlobalBasis.Orthonormalized() * delta * spinParent.GlobalBasis.Orthonormalized().Inverse();
+                    var q = world.GetRotationQuaternion().Normalized();
+                    var angle = q.GetAngle();
+                    if (angle > 1e-6 && angle < 1.0)
+                    {
+                        var about = q.GetAxis();
+                        _spinAboutLeftSumRad += angle * Math.Sign(about.Dot(left)) * Math.Abs(about.Dot(left));
+                        _spinSenseFrames++;
+                    }
+                }
+                _spinLocalPrevious[i] = local;
+            }
         }
     }
 
@@ -373,7 +438,11 @@ public sealed class PartStateCheck
                     });
                 }
                 var steerOk = _steerWheelCount > 0 && _steerMaxErrDeg < SteerToleranceDegrees && _steerMaxSeenDeg > 1.0;
-                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees;
+                // Plan 278: the craft turns right (clockwise seen from above, from the drawn nose), the steering hinge turns the same way (a right turn, not the mirror
+                // image of it), and the wheels spin about the craft's left (rolling forward). All three from the drawn nodes in the Godot world.
+                var noseClockwiseDeg = _noseClockwiseUnwrapped * 180.0 / Math.PI;
+                var turnSenseOk = noseClockwiseDeg > 5.0 && _steerNodeClockwiseMaxDeg > 1.0 && _spinSenseFrames > 0 && _spinAboutLeftSumRad > 0;
+                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk;
                 return new
                 {
                     samples = _wheelSamples,
@@ -386,6 +455,14 @@ public sealed class PartStateCheck
                     rollDistanceMetres = Math.Round(distance, 3),
                     spin = spinRows,
                     spinWithin = spinOk,
+                    turnSense = new
+                    {
+                        noseClockwiseDegrees = Math.Round(noseClockwiseDeg, 3),
+                        steeringHingeClockwiseMaxDegrees = Math.Round(_steerNodeClockwiseMaxDeg, 3),
+                        spinAboutLeftRadians = Math.Round(_spinAboutLeftSumRad, 3),
+                        spinFrames = _spinSenseFrames,
+                        within = turnSenseOk,
+                    },
                     gearGap = _gearGap,
                 };
             }

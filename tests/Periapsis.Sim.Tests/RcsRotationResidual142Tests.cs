@@ -51,7 +51,8 @@ public sealed class RcsRotationResidual142Tests
         var controls = axis switch
         {
             "pitch" => new FlightControls(0, Quat.Identity, PitchRate: 1.0),
-            "yaw" => new FlightControls(0, Quat.Identity, YawRate: 1.0),
+            // Plan 278: a positive YawRate turns the nose to the pilot's right, a rotation about -Y; this layout test wants the +Y demand, so it commands -1.
+            "yaw" => new FlightControls(0, Quat.Identity, YawRate: -1.0),
             _ => new FlightControls(0, Quat.Identity, RollRate: 1.0),
         };
         return FlightControls.ControlTorque(

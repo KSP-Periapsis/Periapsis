@@ -108,7 +108,7 @@ public sealed class FacilityTreeBuild
             if (md.IsCollision || md.VertexCount == 0 || md.Submeshes.Count == 0)
                 continue;
             var first = cursor;
-            ModelBuilder.AppendSurfaces(mesh, md, flipV: true, k => MaterialFor(entries, first + k));
+            ModelBuilder.AppendSurfaces(mesh, md, k => MaterialFor(entries, first + k));
             cursor += md.Submeshes.Count;
         }
         if (mesh.GetSurfaceCount() > 0)

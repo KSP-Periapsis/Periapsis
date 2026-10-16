@@ -29,10 +29,12 @@ public sealed record AsymmetricReport(
     bool Agree);
 
 /// <summary>
-/// Plan 260: which screen side an off-centre radial part falls on, compared with its sim body-frame position (docs/23 section 1).
-/// The expectation is computed from sim numbers only (the snapshot body position and its nose and up axes, body X = up x nose in
-/// a right-handed frame), then compared with where the rendered node projects. A mirror anywhere in the render chain flips the
-/// rendered side and not the expected one.
+/// Plan 260, corrected by plan 278: which screen side an off-centre radial part falls on, compared with its sim body-frame position (docs/23 section 1).
+/// The expectation is computed from sim numbers only (the snapshot body position and its nose and up axes), then compared with where the rendered node projects.
+/// The craft file's numbers are the left-handed ones read right-handed, so a part at body +X (the file's right) is drawn on the craft's right, which in the sim's
+/// right-handed frame is the direction forward x up = -X: the drawn vessel is the body frame mirrored in X (<see cref="GodotFrames.VesselPartTransform"/>). Plan 260
+/// expected the part on the +X side, which is the craft's left, and the render chain matched it; the wings and every rotated part were drawn wrong with it
+/// (the Aeris wings edge-on). The expectation here is the craft's own right; <see cref="MirrorParityCheck"/> checks every part's pose against the file.
 /// </summary>
 public static class AsymmetricCheck
 {
@@ -68,7 +70,8 @@ public static class AsymmetricCheck
         var offsetSim = x * p.X + y * p.Y + z * p.Z;
         var offsetWorld = GodotFrames.Direction(offsetSim);
         var right = camera.GlobalBasis.X;
-        var expectedRight = offsetWorld.Dot(right) > 0;
+        // offsetWorld is the part's place along the sim's +X axis (the direction up x nose); the craft's right is the opposite way (forward x up), and a part at +X is drawn there.
+        var expectedRight = offsetWorld.Dot(right) < 0;
 
         var partScreen = camera.UnprojectPosition(nodes[best].GlobalPosition);
         var rootScreen = camera.UnprojectPosition(vessel.Root.GlobalPosition);

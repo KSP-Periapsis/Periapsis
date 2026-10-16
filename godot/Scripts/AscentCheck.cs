@@ -307,11 +307,11 @@ public sealed class AscentCheck
             keys.PitchNoseUp = true;
         else if (pitchPredicted < -SteerDeadbandDegrees)
             keys.PitchNoseDown = true;
-        // In this build's convention the positive yaw key (D) swings the nose to the left, so a target on the right is the negative key.
+        // The positive yaw key (D) swings the nose to the right (plan 278; before it swung left, and this script pressed the opposite key to work around it).
         if (yawPredicted > SteerDeadbandDegrees)
-            keys.YawNegative = true;
-        else if (yawPredicted < -SteerDeadbandDegrees)
             keys.YawPositive = true;
+        else if (yawPredicted < -SteerDeadbandDegrees)
+            keys.YawNegative = true;
         return (pitchError, yawError);
     }
 

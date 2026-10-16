@@ -446,10 +446,10 @@ public class ControlFrame089Tests
         Assert.True(pitch.Magnitude > 1.0, "pitch input produces torque");
         AssertNear(Vec3.UnitX, pitch.Normalized, "pitch torque axis");
 
-        // Positive yaw is about the control Y axis, which is the roof, body +Z.
+        // Positive yaw (a turn to the pilot's right, plan 278) is about the control Y axis turned the other way: the roof, body +Z, reversed.
         var yaw = PlaneTorque(Controls(yaw: 0.1));
         Assert.True(yaw.Magnitude > 1.0, "yaw input produces torque");
-        AssertNear(Vec3.UnitZ, yaw.Normalized, "yaw torque axis");
+        AssertNear(-Vec3.UnitZ, yaw.Normalized, "yaw torque axis");
 
         // Positive roll is about the control Z axis, the nose, body -Y.
         var roll = PlaneTorque(Controls(roll: 0.1));
@@ -666,8 +666,8 @@ public class ControlFrame089Tests
         Assert.True(roofMoved < 0.1 * noseMoved, $"the roof axis stays put ({roofMoved:F5} rad vs nose {noseMoved:F4})");
         var yawRate = yawPlane.AngularVelocity;
         Assert.True(
-            yawRate.Z > 0 && System.Math.Abs(yawRate.X) < 0.1 * yawRate.Z && System.Math.Abs(yawRate.Y) < 0.1 * yawRate.Z,
-            $"spin is about +roof, got {yawRate}");
+            yawRate.Z < 0 && System.Math.Abs(yawRate.X) < 0.1 * -yawRate.Z && System.Math.Abs(yawRate.Y) < 0.1 * -yawRate.Z,
+            $"spin is about -roof (a right turn, plan 278), got {yawRate}");
 
         var rollPlane = WheelPlane();
         var noseBeforeRoll = rollPlane.EffectiveAttitude.Rotate(-Vec3.UnitY);
@@ -692,8 +692,8 @@ public class ControlFrame089Tests
         Run(rocket, 10);
         var w = rocket.AngularVelocity;
         Assert.True(
-            w.Y > 0 && System.Math.Abs(w.X) < 0.1 * w.Y && System.Math.Abs(w.Z) < 0.1 * w.Y,
-            $"rocket spin stays about body +Y, got {w}");
+            w.Y < 0 && System.Math.Abs(w.X) < 0.1 * -w.Y && System.Math.Abs(w.Z) < 0.1 * -w.Y,
+            $"rocket spin stays about body Y, turned to the pilot's right (about -Y, plan 278), got {w}");
     }
 
     [Fact]

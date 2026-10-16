@@ -1,7 +1,7 @@
 # godot-atmosphere-sky-shadows — the Godot head's atmosphere shell, sky, starfield and shadows (Godot step 8, part B)
 
 **Goal.** The look of flight that plan 277 left out: the atmosphere shell around a body with air, the sky colour from the ground
-to space, the starfield, and the sun's shadows on the craft and the space centre. Roadmap step 8; will be plan 278.
+to space, the starfield, and the sun's shadows on the craft and the space centre. Roadmap step 8; will be plan 279 (278 became the mirroring fixes).
 
 **Diagnosis so far (2026-10-16, plan 277).**
 - Plan 277 did part A: engine plumes per nozzle, smoke, RCS puffs, all through shared rules (`sim/Presentation/ExhaustRules`,

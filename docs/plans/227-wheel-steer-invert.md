@@ -103,6 +103,9 @@ Implemented by Sonnet over four rounds, each driven by a live finding:
    frame's nose.
 2. The nose wheel turned the plane **left** on a right command (pre-existing, every craft): the steer rotation had the
    wrong sign (`GroundContactDynamics.Heading`). Fixed; this reverses rover steering too, now matching the rudder.
+   **Corrected by plan 278:** this "fix" made the craft turn left. It read the harness's heading (`east = up x north`, the mirrored sense) rising as a right turn,
+   and the display's axis swap as a mirror that reverses turns; it is a relabelling, so a positive right-handed rotation about up is a left turn on screen in both heads. The rudder
+   it matched was turning left too. Both now turn right (`docs/23` §1.4).
 3. The `Aeris 4A` mains sit 0.18 m behind the CoM, so the editor (part origin) and flight (foot) disagreed, and burning
    fuel could flip them. Auto now resolves against the wheelbase midpoint (`[H]`).
 4. Owner revision: without `autoSteeringAdjust`, a wheel behind resolves to Off, not Inverted.

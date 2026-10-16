@@ -289,9 +289,11 @@ public class GroundContactDynamicsTests
         rig.Run(2.0, DriveCommand.None);
         rig.Run(6.0, new DriveCommand(1, 1, false));
         var nose = rig.State.Attitude.Rotate(Vec3.UnitZ);
-        var heading = System.Math.Atan2(nose.X, nose.Z) * 180 / System.Math.PI;
-        _output.WriteLine($"rover frame: heading change {heading:F1} deg");
-        Assert.True(heading > 20, $"heading {heading:F1}");
+        // Plan 278: this frame is right-handed with up +Y, so a turn to the right is clockwise seen from above, a rotation about -Y. atan2(x, z) is the
+        // counterclockwise angle from +Z (the plan 227 reading of it as the compass turned every steered craft left); clockwise is its negative.
+        var clockwise = -System.Math.Atan2(nose.X, nose.Z) * 180 / System.Math.PI;
+        _output.WriteLine($"rover frame: clockwise heading change {clockwise:F1} deg");
+        Assert.True(clockwise > 20, $"clockwise turn {clockwise:F1}");
     }
 
     [Fact]
@@ -316,9 +318,9 @@ public class GroundContactDynamicsTests
         rig.Run(2.0, DriveCommand.None);
         rig.Run(6.0, new DriveCommand(1, 1, false));
         var nose = rig.State.Attitude.Rotate(new Vec3(0, -1, 0));
-        var heading = System.Math.Atan2(nose.X, nose.Z) * 180 / System.Math.PI;
-        _output.WriteLine($"SPH frame: heading change {heading:F1} deg");
-        Assert.True(heading > 20, $"heading {heading:F1}");
+        var clockwise = -System.Math.Atan2(nose.X, nose.Z) * 180 / System.Math.PI;
+        _output.WriteLine($"SPH frame: clockwise heading change {clockwise:F1} deg");
+        Assert.True(clockwise > 20, $"clockwise turn {clockwise:F1}");
     }
 
     [Fact]

@@ -114,8 +114,8 @@ public class LateralRcsSpin144Tests
 
         Assert.True((handTorque - result.CoupledTorque).Magnitude < 1e-6 * (1 + handTorque.Magnitude));
         Assert.True((handForce - result.BodyForce).Magnitude < 1e-6 * (1 + handForce.Magnitude));
-        // A right command pushes right, and mostly right: the force is not smeared across the other axes.
-        Assert.True(result.BodyForce.X > 0);
+        // A right command pushes right, and mostly right: the force is not smeared across the other axes. The pilot's right is body -X (plan 278).
+        Assert.True(result.BodyForce.X < 0);
         Assert.True(System.Math.Abs(result.BodyForce.X) > 2 * System.Math.Abs(result.BodyForce.Y));
     }
 

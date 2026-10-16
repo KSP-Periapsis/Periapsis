@@ -27,18 +27,21 @@ namespace Periapsis.GodotHead;
 /// <c>VesselBodyLocalRotation = B·q·B⁻¹</c> (<c>CraftAssembly.AssemblyToBodyPose</c>, with B the 90° about X
 /// <c>AssemblyToBodyBasis</c>). The body-frame point is therefore <c>b = P + (B·q·B⁻¹)·B·s = P + (B·q)·s</c>, which is what
 /// Unity's <c>ToUnityPartRotation</c> recovers as <c>VesselBodyLocalRotation · B</c>. This head uses the same composition, <c>Q = VesselBodyLocalRotation · B</c>.</item>
-/// <item>Part node: basis <c>Rotation(Q)</c> and origin <c>Position(P)</c>, both through <see cref="GodotFrames"/>. Its
-/// local frame is the model frame mapped by M, so a model point <c>F·s</c> with <c>F = M·S</c> sits at <c>M·(P + Q·s)</c>.</item>
+/// <item>Part node (plan 278): basis <c>Rotation(S·Q·S)</c> and origin <c>Position(S·P)</c>, through <see cref="GodotFrames.VesselPartTransform"/>: the craft as built is the
+/// body frame with X mirrored once, because the craft file's numbers are left-handed. A model point <c>F·m</c> with <c>F = M·S</c> then sits at <c>M·S·(P + Q·m)</c>, the Unity
+/// head's placement (<c>Ru·(P + Q·m)</c> with the root's X mirror) turned into this head's axes. (Plan 258 posed it as <c>M·(P + Q·S·m)</c>, a part at authored +X on the
+/// craft's left and every rotated part turned the wrong way round.)</item>
 /// <item>Vessel root: position <c>Position(cameraLocal)</c>, basis <see cref="GodotFrames.RotationFromBodyAxes(Periapsis.Sim.Math.Float3, Periapsis.Sim.Math.Float3)"/>
 /// from the snapshot's nose (body +Z) and up (body +Y). That is <c>M·R·M⁻¹</c>, the conjugation of the sim attitude, so a body
 /// point <c>b</c> sits at <c>M·(pos + R·b)</c>.</item>
 /// <item>Model nodes inside a part (<c>.mu</c> object tree): each Unity local TRS becomes <c>F·T·F⁻¹</c>
 /// (<see cref="GodotFrames.ModelNodeTransform"/>), so a child of the model keeps its own authored pose under the same frame.</item>
 /// </list>
-/// <para><b>Why this differs from the Unity head on X.</b> Unity casts body-frame numbers straight into the root's local
-/// space, while its root is a proper rotation built with <c>LookRotation</c>. That makes the root's local X the negative of
-/// the body X (docs/23 §1.2, open [H]). The Godot root is the conjugation <c>M·R·M⁻¹</c> with no X flip, so a
-/// part on body +X stays on +X. An asymmetric craft is the test that says which head is right.</para>
+/// <para><b>Where the X mirror lives.</b> Unity casts body-frame numbers straight into the root's local space, while its root is a proper rotation built
+/// with <c>LookRotation</c>, which makes the root's local X the negative of the body X (docs/23 §1.2). The Godot root is the conjugation <c>M·R·M⁻¹</c> with no X flip,
+/// and the mirror is applied to each part's pose instead (step 3), so the root stays a proper rotation (no negative-determinant parent to cull around). A body-frame
+/// vector meant for the screen (<see cref="GodotFrames.BodyDirection"/>, <see cref="GodotFrames.BodyPosition"/>) takes the same mirror. The oracle is the craft file composed by
+/// hand (<see cref="MirrorParityCheck"/>).</para>
 /// <para>Part poses are the snapshot's. Gimbal nozzles and wheels (steer, spin, suspension) are posed each frame by
 /// <see cref="PartPoseNodes"/> from the shared <see cref="PartPoseRules"/>, and launch clamp towers are unfolded to the ground by
 /// <see cref="LaunchClampNodes"/> (plan 264). Plan 265 adds the rest of a part's state: deploy animation and sun tracking
@@ -284,9 +287,7 @@ public sealed class VesselNodes
         {
             var part = parts[i];
             var q = part.VesselBodyLocalRotation * CraftAssembly.AssemblyToBodyBasis;
-            _partNodes[i].Transform = new Transform3D(
-                new Basis(GodotFrames.Rotation(q)),
-                GodotFrames.Position(part.VesselBodyLocalPosition));
+            _partNodes[i].Transform = GodotFrames.VesselPartTransform(part.VesselBodyLocalPosition, q);
             PosePart(i, part, vessel, deltaSeconds, heatRatios);
             if (i < _plumes.Count && _plumes[i] is { } plumes)
             {
@@ -318,7 +319,7 @@ public sealed class VesselNodes
             Vector3? sunWorld = vessel.CameraLocalSunDirection is { } sun ? GodotFrames.Direction(sun) : null;
             deploy.SimFacingWorld = null;
             if (UseSimFacing && deploy.TracksSun && part.PartInstanceId is { } id && SolarFacingBody?.Invoke(id) is { } facing)
-                deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.Direction(facing)).Normalized();
+                deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.BodyDirection(facing)).Normalized();
             deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
         }
         if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)

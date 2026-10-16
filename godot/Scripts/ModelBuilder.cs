@@ -151,7 +151,7 @@ public sealed class ModelBuilder
 
         var mesh = new ArrayMesh();
         var first = submeshCursor;
-        AppendSurfaces(mesh, md, flipV: false, k =>
+        AppendSurfaces(mesh, md, k =>
         {
             var cursor = first + k;
             var materialIndex = materialIndices is not null && cursor < materialIndices.Count ? materialIndices[cursor] : 0;
@@ -163,13 +163,13 @@ public sealed class ModelBuilder
 
     /// <summary>
     /// Adds one surface per submesh of <paramref name="md"/> to <paramref name="mesh"/>, converted from Unity-authored numbers
-    /// (one reflection, winding kept; see <see cref="GodotFrames"/>). Shared with the facility builder (plan 262).
+    /// (one reflection, winding kept; see <see cref="GodotFrames"/>). Shared with the facility builder (plan 262). Texture coordinates pass through unchanged: the
+    /// images are given to Godot in the Unity head's row order instead (<see cref="TextureCache"/>, plan 278).
     /// </summary>
     /// <param name="mesh">The mesh to append to.</param>
     /// <param name="md">The decoded mesh.</param>
-    /// <param name="flipV">True to flip texture coordinates (v becomes 1 − v), for textures stored bottom row first (Unity asset textures).</param>
     /// <param name="materialForSubmesh">The material for the submesh with this ordinal within <paramref name="md"/>.</param>
-    internal static void AppendSurfaces(ArrayMesh mesh, MeshData md, bool flipV, Func<int, Material> materialForSubmesh)
+    internal static void AppendSurfaces(ArrayMesh mesh, MeshData md, Func<int, Material> materialForSubmesh)
     {
         var vertexCount = md.VertexCount;
         if (vertexCount == 0 || md.Submeshes.Count == 0)
@@ -201,7 +201,7 @@ public sealed class ModelBuilder
         {
             uvs = new Vector2[vertexCount];
             for (var i = 0; i < vertexCount; i++)
-                uvs[i] = new Vector2(uv[i * 2], flipV ? 1f - uv[i * 2 + 1] : uv[i * 2 + 1]);
+                uvs[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]);
         }
 
         var ordinal = 0;

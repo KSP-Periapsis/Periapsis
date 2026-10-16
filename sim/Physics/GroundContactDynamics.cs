@@ -719,15 +719,17 @@ public static class GroundContactDynamics
         return (held, true, p + held / kStick);
     }
 
-    // Plan 227: a positive steer command turns the craft to the right on screen, for every craft frame. The sim's frame is
-    // mirrored on screen (docs/23 1.2), so right is a POSITIVE rotation about the ground normal here, the same sense as a
-    // positive yaw command (rotation about +control-up). The rotation is in the ground frame, so rover and SPH craft agree.
+    // A positive steer command turns the craft to the pilot's right, a clockwise turn seen from above, which is a NEGATIVE right-handed rotation about the
+    // ground normal in this right-handed frame (plan 278 corrected plan 227, which took the display's axis swap for a mirror that reverses turn sense; a swap
+    // of axis labels reverses no rotation, so the positive rotation it used turned every craft left: the heading fell while the steer key said right).
+    // Positive steer is also the sign of the wheel's posed angle (the hinge's +Y turn of PartPoseRules is a right turn), so wheel and craft agree.
+    // The rotation is in the ground frame, so rover and SPH craft agree.
     private static (Vec3 Forward, Vec3 Lateral) Heading(in ContactElement e, Vec3 n, Quat attitude, double steer, double groundSpeed)
     {
         var forward = attitude.Rotate(e.ForwardVesselFrame);
         var range = e.SteerLimitRadians(groundSpeed);
         if (range > 0 && System.Math.Abs(steer) > 1e-9)
-            forward = Quat.FromAxisAngle(n, steer * e.SteerSign * range).Rotate(forward);
+            forward = Quat.FromAxisAngle(n, -steer * e.SteerSign * range).Rotate(forward);
         forward -= n * Vec3.Dot(forward, n);
         if (forward.SqrMagnitude < 1e-12)
             forward = Vec3.Cross(n, Vec3.UnitX).SqrMagnitude > 1e-12 ? Vec3.Cross(n, Vec3.UnitX) : Vec3.Cross(n, Vec3.UnitY);

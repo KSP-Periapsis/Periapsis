@@ -13,8 +13,9 @@ namespace Periapsis.GodotHead;
 /// texture has no Godot loader, so it is logged once and the material falls back to its flat colour.
 /// </summary>
 /// <remarks>
-/// Unity stores texture rows bottom first, Godot top first. The pixels are not flipped; the facility meshes flip v instead
-/// (<see cref="ModelBuilder.AppendSurfaces"/>), which is exact for every format including block-compressed ones.
+/// The pixels are the Unity head's own memory, rows bottom first, and they are given to Godot as stored. Nothing flips v: sampling is by index in both engines (v = 0 is
+/// the first stored row), so stored order is already the right order (<see cref="TextureCache"/>, plan 278). Plan 262 flipped v here instead, which hung every facility
+/// texture upside down.
 /// </remarks>
 public sealed class FacilityTextures
 {

@@ -19,9 +19,12 @@ namespace Periapsis.GodotHead;
 /// <c>Forward/Up</c> and <c>CameraLocalSunDirection</c>. Only the Unity host applies <c>SimDirToDisplay</c>.</para>
 /// <para><b>Unity-authored meshes.</b> <c>.mu</c> geometry is authored in Unity's left-handed space, which is a mirror of
 /// the sim frame (docs/23 §1.2). The import takes exactly one reflection S (negate X; <see cref="MeshPosition"/>), which
-/// makes the numbers right-handed sim-assembly numbers. Triangle winding reverses under S, and normals and tangents follow
-/// the same rule. <see cref="ModelBasis"/> = M·S is the complete map from <c>.mu</c> numbers into Godot local space, and
+/// makes the numbers right-handed sim-assembly numbers. The triangle order is kept (both engines cull clockwise-front, plan 271), and normals and
+/// tangents are reflected with the positions. <see cref="ModelBasis"/> = M·S is the complete map from <c>.mu</c> numbers into Godot local space, and
 /// every node of a model hierarchy is converted by conjugation with it (<see cref="ModelNodeTransform"/>).</para>
+/// <para><b>The craft as built (plan 278).</b> The craft file's numbers are those same left-handed ones, and the sim reads them right-handed, so the sim's body frame holds the mirror
+/// image of the craft as built (its +X axis is the pilot's left, docs/23 §1.4). A part is therefore posed with its body-frame pose mirrored once in X
+/// (<see cref="VesselPartTransform"/>), and a body-frame vector drawn on screen takes the same mirror (<see cref="BodyPosition"/>, <see cref="BodyDirection"/>).</para>
 /// </remarks>
 public static class GodotFrames
 {
@@ -185,6 +188,32 @@ public static class GodotFrames
     private static Quaternion Conjugate(Quaternion q) => new(-q.X, -q.Y, -q.Z, q.W);
 
     /// <summary>
+    /// A part's holder transform under the vessel root, from the snapshot's body-frame pose (plan 278). The body frame holds the craft file's numbers as the sim reads
+    /// them; the file is Unity-authored (left-handed), so the craft as the player built it is the body frame with X negated (docs/23 §1.2: the Unity root is the
+    /// body frame with X mirrored). A part at authored +X is the craft's right. With the part's mesh already reflected by the import (<see cref="ModelBasis"/>), the
+    /// holder takes the mirrored pose: origin M·S·P, basis M·(S·Q·S)·M⁻¹ with Q the model rotation <c>VesselBodyLocalRotation · B</c>.
+    /// </summary>
+    /// <param name="bodyPosition">The snapshot's <c>VesselBodyLocalPosition</c>.</param>
+    /// <param name="modelRotation">The model's rotation in the body frame, <c>VesselBodyLocalRotation · AssemblyToBodyBasis</c>.</param>
+    public static Transform3D VesselPartTransform(Vec3 bodyPosition, Quat modelRotation) =>
+        new(new Basis(Rotation(MirrorX(modelRotation))), Position(MirrorX(bodyPosition)));
+
+    /// <summary>A vessel-body-frame position as it is drawn under the vessel root: X negated (the craft as built), then the sim to Godot map (plan 278).</summary>
+    public static Vector3 BodyPosition(Vec3 v) => Position(MirrorX(v));
+
+    /// <summary>A vessel-body-frame direction as it is drawn under the vessel root (see <see cref="BodyPosition"/>): a thruster's push, a panel's facing.</summary>
+    public static Vector3 BodyDirection(Vec3 v) => Direction(MirrorX(v));
+
+    /// <summary>A body-frame position with X negated: the craft as built (the file's left-handed numbers read right-handed once). See <see cref="VesselPartTransform"/>.</summary>
+    public static Vec3 MirrorX(Vec3 v) => new(-v.X, v.Y, v.Z);
+
+    /// <summary>
+    /// A body-frame rotation conjugated by the X negation, S·q·S. A reflection turns a rotation about axis a by angle t into one about the reflected axis by the
+    /// same angle seen from the reflected side: for the quaternion (x, y, z, w) the vector part keeps X and negates Y and Z.
+    /// </summary>
+    public static Quat MirrorX(Quat q) => new(q.X, -q.Y, -q.Z, q.W);
+
+    /// <summary>
     /// Boot-time self-checks (<c>-harness selftest</c>). Throws <see cref="InvalidOperationException"/> on the first failure.
     /// </summary>
     /// <returns>The number of checks that passed.</returns>
@@ -344,6 +373,37 @@ public static class GodotFrames
         Require((rs - trsScale).Length() < 1e-9, "TRS scale must round-trip");
         Require(System.Math.Abs(System.Math.Abs(rr.Dot(trsRot)) - 1.0) < 1e-9, "TRS rotation must round-trip");
         passed += 3;
+
+        // 15. Part pose under the vessel root (plan 278). Independent of the chain under test: take an authored pose (assembly numbers as the craft file
+        // holds them, Unity left-handed: a position, a rotation with turns about Y and Z, a model vertex), compose the craft as the player built it in the
+        // authored space (P + q·m), relabel it right-handed once (negate X, the same map the facility chain uses) and carry it to the body frame by the 90 degree
+        // turn about X (which commutes with the X negation) and to Godot by M. The holder chain on the snapshot's numbers (B·P, B·q·B⁻¹) must land the mesh
+        // vertex (M·S·m) at the same place. An unmirrored holder (the rule before plan 278) puts a part at authored +X on the craft's left and turns a part
+        // that has a rotation about Y or Z the wrong way, which is what made the Aeris wings edge-on.
+        var turn = new Quat(System.Math.Sqrt(0.5), 0, 0, System.Math.Sqrt(0.5));
+        var authored = new[]
+        {
+            (P: new Vec3(0.9, 0.4, -2.2), Q: Quat.FromAxisAngle(Vec3.UnitY, 0.7) * Quat.FromAxisAngle(Vec3.UnitZ, -0.3)),
+            (P: new Vec3(-1.4, 2.0, 0.6), Q: Quat.FromAxisAngle(new Vec3(0.2, 1, 0.5).Normalized, 2.1)),
+            (P: new Vec3(0.0, 1.0, 0.0), Q: Quat.FromAxisAngle(Vec3.UnitX, 1.2)),
+        };
+        var modelVertices = new[] { new Vector3(0.3, 1.2, -0.7), new Vector3(2.0, 0.1, 0.4), new Vector3(-1, -0.5, 1.5) };
+        foreach (var (pa, qa) in authored)
+        {
+            var snapshotPosition = turn.Rotate(pa);
+            var snapshotRotation = (turn * qa * turn.Inverse).Normalized;
+            var modelRotation = snapshotRotation * turn;
+            var holder = VesselPartTransform(snapshotPosition, modelRotation);
+            foreach (var m in modelVertices)
+            {
+                var authoredPoint = new Vec3(pa.X, pa.Y, pa.Z) + qa.Rotate(new Vec3(m.X, m.Y, m.Z));
+                var relabelled = new Vec3(-authoredPoint.X, authoredPoint.Y, authoredPoint.Z);
+                var expected = Direction(turn.Rotate(relabelled));
+                var actual = holder * ModelPoint(m);
+                Require((expected - actual).Length() < 1e-9, $"part pose must place the vertex where the authored craft puts it, relabelled once: {expected} vs {actual}");
+                passed++;
+            }
+        }
 
         return passed;
     }

@@ -13,6 +13,15 @@ namespace Periapsis.GodotHead;
 /// RGBA32 rows, as the Unity head reads it). One <see cref="ImageTexture"/> per resolved file. A reference that does not
 /// resolve, or a file that does not decode, is logged once and gives an untextured fallback.
 /// </summary>
+/// <remarks>
+/// <para><b>Row order (plan 278): every image enters Godot in the memory order of the Unity head, and no texture coordinate is ever flipped.</b> Sampling is by index:
+/// v = 0 is the first row in memory in both engines, and the model files' coordinates were authored for Unity, whose textures hold the bottom row first. So each source
+/// must arrive in that order. How the Unity head loads each one (<c>TextureLoader</c>) decides it: a DDS file is read raw (<c>LoadRawTextureData</c>), so file order is
+/// Unity order; an MBM file is read raw, so file order again; a PNG or TGA goes through <c>ImageConversion.LoadImage</c>, which flips it to bottom-first, while Godot's
+/// decoders give the top scanline first, so those two are flipped here. Textures from the install's asset files (<see cref="FacilityTextures"/>) are Unity's own memory
+/// and arrive as stored. Plan 262 had flipped the facility meshes' v instead, on the reasoning that Godot is top-first; that reversed every facility texture (the
+/// flag in the assembly building's room hung upside down), and plan 258 left the PNG parts (24 of 933 textured materials) reversed.</para>
+/// </remarks>
 public sealed class TextureCache
 {
     private readonly Dictionary<string, ImageTexture?> _byPath = new(StringComparer.OrdinalIgnoreCase);
@@ -57,30 +66,39 @@ public sealed class TextureCache
         return texture;
     }
 
-    private static Image? Decode(string path)
+    private static Image? Decode(string path) => DecodeBytes(Path.GetExtension(path), File.ReadAllBytes(path));
+
+    /// <summary>
+    /// Decodes one texture file's bytes into an image whose first row is the Unity head's first row (see the type remarks): a PNG or TGA is flipped, a DDS or MBM is
+    /// not. Null for an extension this head has no loader for or bytes that do not decode.
+    /// </summary>
+    internal static Image? DecodeBytes(string extension, byte[] bytes)
     {
-        var ext = Path.GetExtension(path).ToLowerInvariant();
-        switch (ext)
+        switch (extension.ToLowerInvariant())
         {
             case ".png":
-                return LoadWith(path, (image, bytes) => image.LoadPngFromBuffer(bytes));
+                return LoadWith(bytes, (image, b) => image.LoadPngFromBuffer(b), flipToUnityOrder: true);
             case ".dds":
-                return LoadWith(path, (image, bytes) => image.LoadDdsFromBuffer(bytes));
+                return LoadWith(bytes, (image, b) => image.LoadDdsFromBuffer(b), flipToUnityOrder: false);
             case ".tga":
-                return LoadWith(path, (image, bytes) => image.LoadTgaFromBuffer(bytes));
+                return LoadWith(bytes, (image, b) => image.LoadTgaFromBuffer(b), flipToUnityOrder: true);
             case ".mbm":
-                return DecodeMbm(File.ReadAllBytes(path));
+                return DecodeMbm(bytes);
             default:
                 return null;
         }
     }
 
-    /// <summary>Runs one of Godot's instance-style buffer loaders on a fresh <see cref="Image"/>; null unless it returns OK.</summary>
-    private static Image? LoadWith(string path, Func<Image, byte[], Error> load)
+    /// <summary>Runs one of Godot's instance-style buffer loaders on a fresh <see cref="Image"/>; null unless it returns OK. A decoder that gives the top scanline first is flipped to Unity order.</summary>
+    private static Image? LoadWith(byte[] bytes, Func<Image, byte[], Error> load, bool flipToUnityOrder)
     {
         var image = new Image();
-        var error = load(image, File.ReadAllBytes(path));
-        return error == Error.Ok ? image : null;
+        var error = load(image, bytes);
+        if (error != Error.Ok)
+            return null;
+        if (flipToUnityOrder)
+            image.FlipY();
+        return image;
     }
 
     /// <summary>
@@ -102,6 +120,66 @@ public sealed class TextureCache
         var pixels = new byte[size];
         Array.Copy(bytes, 20, pixels, 0, size);
         return Image.CreateFromData(width, height, false, Image.Format.Rgba8, pixels);
+    }
+
+    /// <summary>
+    /// Boot-time self-checks (<c>-harness selftest</c>): one picture per source, with a red top scanline and a blue bottom scanline as the file stores them. In Unity memory
+    /// order the PNG's bottom (blue) comes first, and the DDS and MBM, read raw by the Unity head, keep their file order (red first). Throws on the first failure.
+    /// </summary>
+    /// <returns>The number of checks that passed.</returns>
+    public static int SelfTest()
+    {
+        var passed = 0;
+
+        // PNG: a 1 x 2 picture, red above blue. The Unity image loader stores the bottom row first, so row 0 must be blue.
+        var picture = Image.CreateEmpty(1, 2, false, Image.Format.Rgba8);
+        picture.SetPixel(0, 0, new Color(1, 0, 0, 1));
+        picture.SetPixel(0, 1, new Color(0, 0, 1, 1));
+        var png = DecodeBytes(".png", picture.SavePngToBuffer()) ?? throw new InvalidOperationException("selftest failed: PNG did not decode");
+        Require(png.GetPixel(0, 0).IsEqualApprox(new Color(0, 0, 1, 1)) && png.GetPixel(0, 1).IsEqualApprox(new Color(1, 0, 0, 1)), "a PNG must arrive bottom row first (blue row 0)");
+        passed++;
+
+        // MBM: 20-byte header then rows as stored; read raw by the Unity head, so row 0 is the first stored row (red).
+        var mbm = new byte[20 + 2 * 4];
+        mbm[0] = 3; mbm[1] = (byte)'K'; mbm[2] = (byte)'S'; mbm[3] = (byte)'P';
+        BitConverter.GetBytes(1).CopyTo(mbm, 4);
+        BitConverter.GetBytes(2).CopyTo(mbm, 8);
+        BitConverter.GetBytes(32).CopyTo(mbm, 16);
+        mbm[20] = 255; mbm[23] = 255;
+        mbm[26] = 255; mbm[27] = 255;
+        var mbmImage = DecodeBytes(".mbm", mbm) ?? throw new InvalidOperationException("selftest failed: MBM did not decode");
+        Require(mbmImage.GetPixel(0, 0).IsEqualApprox(new Color(1, 0, 0, 1)) && mbmImage.GetPixel(0, 1).IsEqualApprox(new Color(0, 0, 1, 1)), "an MBM keeps its stored row order (red row 0)");
+        passed++;
+
+        // DDS: a 4 x 8 DXT1 picture of two blocks, the first stored block red and the second blue. Read raw by the Unity head, so the first stored block is row 0.
+        var dds = new byte[128 + 16];
+        dds[0] = (byte)'D'; dds[1] = (byte)'D'; dds[2] = (byte)'S'; dds[3] = (byte)' ';
+        BitConverter.GetBytes(124).CopyTo(dds, 4);
+        BitConverter.GetBytes(0x1007 | 0x80000).CopyTo(dds, 8);
+        BitConverter.GetBytes(8).CopyTo(dds, 12);
+        BitConverter.GetBytes(4).CopyTo(dds, 16);
+        BitConverter.GetBytes(16).CopyTo(dds, 20);
+        BitConverter.GetBytes(1).CopyTo(dds, 28);
+        BitConverter.GetBytes(32).CopyTo(dds, 76);
+        BitConverter.GetBytes(4).CopyTo(dds, 80);
+        dds[84] = (byte)'D'; dds[85] = (byte)'X'; dds[86] = (byte)'T'; dds[87] = (byte)'1';
+        BitConverter.GetBytes(0x1000).CopyTo(dds, 108);
+        BitConverter.GetBytes((ushort)0xF800).CopyTo(dds, 128);
+        BitConverter.GetBytes((ushort)0xF800).CopyTo(dds, 130);
+        BitConverter.GetBytes((ushort)0x001F).CopyTo(dds, 136);
+        BitConverter.GetBytes((ushort)0x001F).CopyTo(dds, 138);
+        var ddsImage = DecodeBytes(".dds", dds) ?? throw new InvalidOperationException("selftest failed: DDS did not decode");
+        ddsImage.Decompress();
+        Require(ddsImage.GetPixel(0, 0).R > 0.9f && ddsImage.GetPixel(0, 0).B < 0.1f && ddsImage.GetPixel(0, 7).B > 0.9f && ddsImage.GetPixel(0, 7).R < 0.1f,
+            "a DDS keeps its stored block order (red row 0)");
+        passed++;
+        return passed;
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException("selftest failed: " + message);
     }
 
     private void WarnOnce(string key, string message)
