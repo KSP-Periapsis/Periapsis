@@ -98,7 +98,7 @@ public sealed partial class CrewPanel : PanelContainer
         {
             case CrewPanelMode.Outside:
                 _rows.AddChild(UiKit.Text(model.Hint, UiTheme.FontBody, UiTheme.Text));
-                _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat (B)");
+                _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat (;)");
                 _board.Name = "Board";
                 _board.Pressed += () =>
                 {

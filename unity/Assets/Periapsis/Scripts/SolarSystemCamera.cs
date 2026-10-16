@@ -419,11 +419,7 @@ namespace Periapsis.UnityIntegration
             var world = _host.Session?.World;
             if (world == null || world.Vessels.Count == 0) return;
 
-            var n = world.Vessels.Count;
-            var current = focusVesselIndex >= 0 ? focusVesselIndex : (direction > 0 ? -1 : 0);
-            var next = (current + direction) % n;
-            if (next < 0) next += n;
-            FocusVessel(next);
+            FocusVessel(VesselFocusRules.NextCraft(focusVesselIndex, direction, world.Vessels.Count));
         }
 
         private int CurrentFocusSlot(int nBody, int nCraft)

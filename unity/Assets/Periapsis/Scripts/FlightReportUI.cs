@@ -110,16 +110,17 @@ namespace Periapsis.UnityIntegration
         /// <summary>Open the report for a flight end. The sim is paused until <see cref="Close"/>.</summary>
         public void Show(FlightEndedEvent ended)
         {
-            Title = ended.Cause == FlightEndCause.CommandLost ? "Command lost" : "Craft destroyed";
-            Cause = ended.Message;
-            _titleText.text = Title;
-            _causeText.text = ended.Message;
-            FillRows(ended.Record);
-
             var host = FindFirstObjectByType<DemoFreePlayHost>();
             var site = host != null ? host.CurrentLaunchSite : WorldState.LastLaunchSite;
-            SetLabel(_revertLaunch, site == LaunchSite.Runway ? "Revert to runway" : "Revert to pad");
-            SetLabel(_revertBuilding, site == LaunchSite.Runway ? "Revert to SPH" : "Revert to VAB");
+            // Plan 286: the words are the shared FlightReportModel's (the Godot head shows the same).
+            var content = FlightReportModel.Build(ended, site == LaunchSite.Runway);
+            Title = content.Title;
+            Cause = content.Cause;
+            _titleText.text = Title;
+            _causeText.text = Cause;
+            FillRows(content.Rows);
+            SetLabel(_revertLaunch, content.RevertLaunchLabel);
+            SetLabel(_revertBuilding, content.RevertBuildingLabel);
 
             _panel.SetActive(true);
             IsOpen = true;
@@ -187,21 +188,14 @@ namespace Periapsis.UnityIntegration
                 label.text = text;
         }
 
-        private void FillRows(FlightRecordSnapshot r)
+        private void FillRows(IReadOnlyList<KeyValuePair<string, string>> rows)
         {
             for (var i = _rows.childCount - 1; i >= 0; i--)
                 Destroy(_rows.GetChild(i).gameObject);
             _rowData.Clear();
 
-            AddRow("Flight time", FormatDuration(r.DurationSeconds));
-            AddRow("Max speed", string.Format(CultureInfo.InvariantCulture, "{0:F1} m/s", r.MaxSurfaceSpeed));
-            AddRow("Max Mach", string.Format(CultureInfo.InvariantCulture, "{0:F2}", r.MaxMach));
-            AddRow("Max altitude", FormatDistance(r.MaxAltitudeMetres));
-            AddRow("Max dynamic pressure", string.Format(CultureInfo.InvariantCulture, "{0:F1} kPa", r.MaxDynamicPressureKPa));
-            AddRow("Max acceleration", string.Format(CultureInfo.InvariantCulture, "{0:F1} g", r.MaxFeltG));
-            AddRow("Distance from launch", FormatDistance(r.GroundDistanceMetres));
-            AddRow("Furthest from launch", FormatDistance(r.MaxGroundDistanceMetres));
-            AddRow("Parts", string.Format(CultureInfo.InvariantCulture, "{0} of {1}", r.PartsNow, r.PartsAtLaunch));
+            foreach (var row in rows)
+                AddRow(row.Key, row.Value);
         }
 
         private void AddRow(string label, string value)
@@ -226,22 +220,9 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>Seconds as m:ss, or h:mm:ss from an hour.</summary>
-        public static string FormatDuration(double seconds)
-        {
-            if (seconds < 0)
-                seconds = 0;
-            var total = (long)System.Math.Round(seconds);
-            var h = total / 3600;
-            var m = total % 3600 / 60;
-            var s = total % 60;
-            return h > 0
-                ? string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}:{2:00}", h, m, s)
-                : string.Format(CultureInfo.InvariantCulture, "{0}:{1:00}", m, s);
-        }
+        public static string FormatDuration(double seconds) => FlightReportModel.FormatDuration(seconds);
 
         /// <summary>Metres under 10 km, kilometres above.</summary>
-        public static string FormatDistance(double metres) => System.Math.Abs(metres) < 10_000.0
-            ? string.Format(CultureInfo.InvariantCulture, "{0:F0} m", metres)
-            : string.Format(CultureInfo.InvariantCulture, "{0:F1} km", metres / 1000.0);
+        public static string FormatDistance(double metres) => FlightReportModel.FormatDistance(metres);
     }
 }

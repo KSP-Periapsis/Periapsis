@@ -44,8 +44,23 @@ public partial class Hud : CanvasLayer
     /// <summary>The crew panel (plan 285); null until the node is in the tree.</summary>
     public CrewPanel? Crew { get; private set; }
 
+    /// <summary>The docking tool's panel (plan 286); null until the node is in the tree.</summary>
+    public DockingPanel? Docking { get; private set; }
+
+    /// <summary>The vessels tool's panel (plan 286); null until the node is in the tree.</summary>
+    public VesselsPanel? Vessels { get; private set; }
+
+    /// <summary>The transfer tool's panel (plan 286); null until the node is in the tree.</summary>
+    public TransferPanel? Transfer { get; private set; }
+
+    /// <summary>The note shown while the force-vector overlay is on (the arrows are log-scaled); null until the node is in the tree.</summary>
+    public Label? ForceNote { get; private set; }
+
     /// <summary>The display name of the go-outside key, for the crew panel's header (the boot node sets it from the bindings).</summary>
     public Func<string> GoOutsideKeyName { get; set; } = () => "O";
+
+    /// <summary>The display name of the take-control key, for the vessels panel (the boot node sets it from the bindings).</summary>
+    public Func<string> TakeControlKeyName { get; set; } = () => "P";
 
     /// <summary>The part windows (plan 268); null until the node is in the tree.</summary>
     public PartWindows? Windows { get; private set; }
@@ -116,9 +131,21 @@ public partial class Hud : CanvasLayer
         root.AddChild(Resources);
         Crew = new CrewPanel(_session, () => GoOutsideKeyName());
         root.AddChild(Crew);
+        Docking = new DockingPanel(_session);
+        root.AddChild(Docking);
+        Vessels = new VesselsPanel(_session, () => TakeControlKeyName());
+        root.AddChild(Vessels);
+        Transfer = new TransferPanel(_session);
+        root.AddChild(Transfer);
         Rail = new ToolRail(id =>
         {
-            if (id == ToolRail.CrewId)
+            if (id == ToolRail.DockingId)
+                TogglePanel(Docking, id);
+            else if (id == ToolRail.VesselsId)
+                TogglePanel(Vessels, id);
+            else if (id == ToolRail.TransferId)
+                TogglePanel(Transfer, id);
+            else if (id == ToolRail.CrewId)
                 ToggleCrew();
             else if (id == ToolRail.ResourcesId)
                 ToggleResources();
@@ -132,6 +159,10 @@ public partial class Hud : CanvasLayer
         root.AddChild(Menu);
         Messages = new FlightMessages();
         root.AddChild(Messages);
+        ForceNote = UiKit.Text("Force vectors: arrow lengths are log-scaled, not proportional to the magnitude", UiTheme.FontCaption, UiTheme.TextDim);
+        ForceNote.Name = "ForceNote";
+        ForceNote.Visible = false;
+        root.AddChild(ForceNote);
         // Plan 270: the manoeuvre panel the rail opens, and the burn bar left of the navball (it shows while a node is selected).
         Manoeuvre = new ManoeuvrePanel(_session);
         root.AddChild(Manoeuvre);
@@ -147,6 +178,9 @@ public partial class Hud : CanvasLayer
         Rail.Resized += Place;
         Resources.Resized += Place;
         Crew.Resized += Place;
+        Docking.Resized += Place;
+        Vessels.Resized += Place;
+        Transfer.Resized += Place;
         Heat.Resized += Place;
         Menu.Resized += Place;
         Manoeuvre.Resized += Place;
@@ -187,6 +221,34 @@ public partial class Hud : CanvasLayer
         Place();
     }
 
+    /// <summary>Opens or closes one of the plan 286 tool panels (the rail's Docking, Vessels and Transfer buttons).</summary>
+    public void TogglePanel(Control? panel, string railId)
+    {
+        if (panel is null || Rail is null)
+            return;
+        panel.Visible = !panel.Visible;
+        Rail.SetOpen(railId, panel.Visible);
+        if (panel.Visible)
+            RefreshPanel(panel, 0.0);
+        Place();
+    }
+
+    private void RefreshPanel(Control panel, double deltaSeconds)
+    {
+        switch (panel)
+        {
+            case DockingPanel docking:
+                docking.Refresh();
+                break;
+            case VesselsPanel vessels:
+                vessels.Refresh();
+                break;
+            case TransferPanel transfer:
+                transfer.Refresh(deltaSeconds);
+                break;
+        }
+    }
+
     /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
     public void ToggleResources()
     {
@@ -199,7 +261,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null || Menu is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null || Menu is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -213,12 +275,20 @@ public partial class Hud : CanvasLayer
         var stackBottom = WarpBar.Position.Y - gap;
         Stack.Position = new Vector2(stackLeft, Mathf.Max(margin, stackBottom - Stack.Size.Y));
         Resources.Position = new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
-        // Plan 285: the crew panel in the same place, left of the resources panel when both are open.
-        var crewLeft = stackLeft - gap - Crew.Size.X - (Resources.Visible ? Resources.Size.X + gap : 0f);
-        Crew.Position = new Vector2(crewLeft, UiTheme.Px(UiTheme.ResourcesPanelTop));
+        // Plans 285 and 286: the crew, docking, vessels and transfer panels in the same place, each left of the ones that are open before it.
+        var panelRight = stackLeft - gap - (Resources.Visible ? Resources.Size.X + gap : 0f);
+        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
+        {
+            panel.Position = new Vector2(panelRight - panel.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
+            if (panel.Visible)
+                panelRight -= panel.Size.X + gap;
+        }
         // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
         Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
         Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, UiTheme.Px(UiTheme.HeatTop));
+        // Plan 286: the force overlay's note, bottom left.
+        if (ForceNote is not null)
+            ForceNote.Position = new Vector2(margin, size.Y - margin - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
         // Plan 273: the flight menu at the top, right of the status readout.
         Menu.Position = new Vector2(UiTheme.Px(UiTheme.FlightMenuLeft), margin);
         // Plan 270: the manoeuvre panel at the left, right of the hold-button column; the burn bar left of the navball, on its bottom edge.
@@ -232,6 +302,8 @@ public partial class Hud : CanvasLayer
     {
         Messages?.Tick(deltaSeconds);
         Windows?.Tick(deltaSeconds);
+        if (Transfer is { Visible: true })
+            Transfer.Refresh(deltaSeconds);
         Manoeuvre?.Tick(deltaSeconds);
     }
 
@@ -253,5 +325,9 @@ public partial class Hud : CanvasLayer
             Resources.Refresh(resources, universalTime);
         if (Crew is { Visible: true })
             Crew.Refresh();
+        if (Docking is { Visible: true })
+            Docking.Refresh();
+        if (Vessels is { Visible: true })
+            Vessels.Refresh();
     }
 }

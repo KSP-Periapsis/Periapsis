@@ -50,15 +50,6 @@ Both are Unity-only; candidates to fix through `OrbitLines` / `MapCameraRules`.
 `map-patch` screenshot: "Pe 100,000 m" sits on top of "Kerbin", and Pe uses metres while Ap uses km ("Ap 11,400.0 km").
 Label placement has no overlap avoidance; the unit switch threshold differs between the two markers' values. Cosmetic.
 
-### Godot `PadGround.UpNormal` points about 166 deg off the site's up on the runway — [measured 2026-10-15, plan 264]
-
-With `-site runway`, `PadGround.UpNormal` read (0.264, -0.0009, 0.965) in the Godot world while the site node's up (its basis applied to (0, 0, -1))
-read (-0.507, -0.0017, -0.862) and the vessel root's +Y read (-0.460, -0.0017, -0.888): the dot product of `UpNormal` with the site's up is -0.97. At the pad
-the two agree (the clamp towers and the pad camera are right). Effects seen: the harness camera (which takes its up from `UpNormal`) looks at the plane from
-under the ground in the runway shots, and the old `contacts` screenshot shows the plane buried. Plan 264 sidesteps it for its own code (`Boot.SiteUp`, the site
-node's up, drives the clamp unfold and the part-state check); `PadGround` and `OrbitCamera.SetUp` still use `UpNormal`. Not diagnosed. Suspect: `PadGround.Calibrate`
-takes the vessel's first pose, and on the runway that pose (or the body spin angle it pairs with) is not the one the site is built for.
-
 ### Godot: the centre engine's plume is clipped to its two-radius stub on the pad for about a second; Unity's runs 4.5 m — [measured 2026-10-16, plan 277]
 
 Kerbal X on the pad, the first frames after ignition, the plume ground clip casting against the facility collision world in both heads. Unity

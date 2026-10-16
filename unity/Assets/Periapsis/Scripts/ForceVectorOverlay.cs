@@ -209,70 +209,41 @@ namespace Periapsis.UnityIntegration
             if (vessel.ForceSnapshot == null)
                 return;
 
-            var forceSnapshot = vessel.ForceSnapshot.Value;
             var arrows = _vesselArrows[vessel.Index];
 
-            // Update thrust arrow (world-frame force)
-            UpdateForceArrow(arrows, vessel.Index, "thrust",
-                forceSnapshot.ThrustAcceleration,
-                forceSnapshot.ThrustApplicationPointBodyFrame,
-                forceSnapshot.ThrustMagnitudeNewtons,
-                new Color(1f, 0.5f, 0f), // Orange
-                vesselRootTransform);
-
-            // Update drag arrow (world-frame force)
-            UpdateForceArrow(arrows, vessel.Index, "drag",
-                forceSnapshot.DragForce,
-                forceSnapshot.DragApplicationPointBodyFrame,
-                forceSnapshot.DragMagnitudeNewtons,
-                new Color(0f, 1f, 1f), // Cyan
-                vesselRootTransform);
-
-            // Update lift arrow (world-frame force)
-            UpdateForceArrow(arrows, vessel.Index, "lift",
-                forceSnapshot.LiftForce,
-                forceSnapshot.LiftApplicationPointBodyFrame,
-                forceSnapshot.LiftMagnitudeNewtons,
-                new Color(0f, 1f, 0f), // Green
-                vesselRootTransform);
-
-            // Update gravity arrow (world-frame force)
-            UpdateForceArrow(arrows, vessel.Index, "gravity",
-                forceSnapshot.GravityForce,
-                Vec3.Zero, // Gravity applied at CoM (vessel root)
-                forceSnapshot.GravityForce.Magnitude,
-                Color.white,
-                vesselRootTransform);
-
-            // Update torque arrows (body-frame free moments)
-            UpdateTorqueArrow(arrows, vessel.Index, "reactionwheel",
-                forceSnapshot.ReactionWheelTorque,
-                new Color(0f, 0f, 1f), // Blue
-                vesselRootTransform);
-
-            UpdateTorqueArrow(arrows, vessel.Index, "gimbal",
-                forceSnapshot.GimbalTorque,
-                new Color(1f, 1f, 0f), // Yellow
-                vesselRootTransform);
-
-            UpdateTorqueArrow(arrows, vessel.Index, "rcs",
-                forceSnapshot.RcsTorque,
-                new Color(1f, 0f, 1f), // Magenta
-                vesselRootTransform);
+            // Plan 286: which arrows exist, their colours, lengths and labels are the shared ForceArrowRules (the Godot head draws the same set).
+            // An arrow the rules leave out (a zero vector) is hidden, as it always was.
+            var wanted = ForceArrowRules.Build(vessel.ForceSnapshot.Value);
+            foreach (var pair in arrows)
+            {
+                var kept = false;
+                foreach (var arrow in wanted)
+                {
+                    if (arrow.Key == pair.Key)
+                    {
+                        kept = true;
+                        break;
+                    }
+                }
+                if (!kept && pair.Value != null)
+                    pair.Value.SetActive(false);
+            }
+            foreach (var arrow in wanted)
+            {
+                if (arrow.IsTorque)
+                    UpdateTorqueArrow(arrows, vessel.Index, arrow, vesselRootTransform);
+                else
+                    UpdateForceArrow(arrows, vessel.Index, arrow, vesselRootTransform);
+            }
         }
 
-        private void UpdateForceArrow(Dictionary<string, GameObject> arrows, int vesselIndex,
-            string arrowKey, Vec3 worldForce, Vec3 bodyApplicationPoint, double magnitude,
-            Color color, Transform vesselRootTransform)
-        {
-            if (magnitude < 1e-6)
-            {
-                // Hide zero-magnitude arrows
-                if (arrows.ContainsKey(arrowKey) && arrows[arrowKey] != null)
-                    arrows[arrowKey].SetActive(false);
-                return;
-            }
+        private static Color ToColor(FigureColour c) => new Color((float)c.R, (float)c.G, (float)c.B);
 
+        private void UpdateForceArrow(Dictionary<string, GameObject> arrows, int vesselIndex,
+            ForceArrow arrow, Transform vesselRootTransform)
+        {
+            var arrowKey = arrow.Key;
+            var color = ToColor(arrow.Colour);
             if (!arrows.ContainsKey(arrowKey))
             {
                 arrows[arrowKey] = CreateForceArrowObject(arrowKey, color, vesselIndex, vesselRootTransform);
@@ -283,17 +254,18 @@ namespace Periapsis.UnityIntegration
 
             // Body-frame application point is used as localPosition under the vessel root: no axis swap, X negated
             // (the root's local frame is the body frame mirrored, PartVesselRenderer.BodyToRootLocal, plan 281).
-            arrowGo.transform.localPosition = PartVesselRenderer.BodyToRootLocal(bodyApplicationPoint);
+            arrowGo.transform.localPosition = PartVesselRenderer.BodyToRootLocal(arrow.PointBody);
 
             // World-frame force vector: convert to Unity frame (Y↔Z swap) then to vessel-local space.
             // Approach: use InverseTransformDirection to account for vessel rotation.
+            var worldForce = arrow.Vector;
             var unityWorldForce = new Vector3((float)worldForce.X, (float)worldForce.Z, (float)worldForce.Y);
             var vesselLocalForce = vesselRootTransform.InverseTransformDirection(unityWorldForce);
 
             var lineRenderer = arrowGo.GetComponent<LineRenderer>();
             if (lineRenderer != null)
             {
-                var arrowLength = ComputeLogScaledLength(magnitude);
+                var arrowLength = arrow.LengthMetres;
                 lineRenderer.startColor = color;
                 lineRenderer.endColor = color;
 
@@ -305,20 +277,14 @@ namespace Periapsis.UnityIntegration
                 lineRenderer.widthMultiplier = lineWidth;
             }
 
-            UpdateArrowLabel(arrowGo, magnitude, false);
+            UpdateArrowLabel(arrowGo, arrow.Label);
         }
 
         private void UpdateTorqueArrow(Dictionary<string, GameObject> arrows, int vesselIndex,
-            string arrowKey, Vec3 bodyTorque, Color color, Transform vesselRootTransform)
+            ForceArrow arrow, Transform vesselRootTransform)
         {
-            if (bodyTorque.Magnitude < 1e-6)
-            {
-                // Hide zero-magnitude torques
-                if (arrows.ContainsKey(arrowKey) && arrows[arrowKey] != null)
-                    arrows[arrowKey].SetActive(false);
-                return;
-            }
-
+            var arrowKey = arrow.Key;
+            var color = ToColor(arrow.Colour);
             if (!arrows.ContainsKey(arrowKey))
             {
                 arrows[arrowKey] = CreateTorqueArrowObject(arrowKey, color, vesselIndex, vesselRootTransform);
@@ -332,7 +298,7 @@ namespace Periapsis.UnityIntegration
             // so the sense of the turn (which a reflection reverses) is not drawn.
             arrowGo.transform.localPosition = Vector3.zero;
 
-            var bodyTorqueDir = PartVesselRenderer.BodyToRootLocal(bodyTorque);
+            var bodyTorqueDir = PartVesselRenderer.BodyToRootLocal(arrow.Vector);
             var normalizedDir = bodyTorqueDir.sqrMagnitude > 1e-12f
                 ? bodyTorqueDir.normalized
                 : Vector3.forward;
@@ -340,7 +306,7 @@ namespace Periapsis.UnityIntegration
             var lineRenderer = arrowGo.GetComponent<LineRenderer>();
             if (lineRenderer != null)
             {
-                var arrowLength = ComputeLogScaledLength(bodyTorque.Magnitude);
+                var arrowLength = arrow.LengthMetres;
                 lineRenderer.startColor = color;
                 lineRenderer.endColor = color;
 
@@ -351,7 +317,7 @@ namespace Periapsis.UnityIntegration
                 lineRenderer.widthMultiplier = lineWidth;
             }
 
-            UpdateArrowLabel(arrowGo, bodyTorque.Magnitude, true);
+            UpdateArrowLabel(arrowGo, arrow.Label);
         }
 
         /// <summary>
@@ -479,7 +445,7 @@ namespace Periapsis.UnityIntegration
             return go;
         }
 
-        private void UpdateArrowLabel(GameObject arrowGo, double magnitude, bool isTorque)
+        private void UpdateArrowLabel(GameObject arrowGo, string text)
         {
             var component = arrowGo.GetComponent<ForceArrowComponent>();
             if (component == null)
@@ -493,17 +459,6 @@ namespace Periapsis.UnityIntegration
             if (tmp == null)
                 return;
 
-            string unit = isTorque ? "N·m" : "N";
-            string text;
-            if (magnitude >= 1e6)
-                text = string.Format("{0:F0} M{1}", magnitude / 1e6, unit);
-            else if (magnitude >= 1e3)
-                text = string.Format("{0:F0} k{1}", magnitude / 1e3, unit);
-            else if (magnitude >= 1)
-                text = string.Format("{0:F1} {1}", magnitude, unit);
-            else
-                text = string.Format("{0:E2} {1}", magnitude, unit);
-
             tmp.text = text;
 
             // Position label at the end of the arrow
@@ -513,32 +468,6 @@ namespace Periapsis.UnityIntegration
                 var endPos = lineRenderer.GetPosition(1);
                 labelGo.transform.localPosition = endPos + new Vector3(0.5f, 0.5f, 0);
             }
-        }
-
-        /// <summary>
-        /// Log-scaled arrow length. Thrust is ~1e5 N, pad drag ~1e0 N.
-        /// Mapping: floor = 0.1 N → min length 0.1, ceiling = 100 kN → max length 10.
-        /// Linear interpolation in log space makes both visible and comparable.
-        /// </summary>
-        private double ComputeLogScaledLength(double magnitude)
-        {
-            const double floorNewtons = 0.1;
-            const double ceilingNewtons = 1e5;
-            const double minArrowLength = 0.1;
-            const double maxArrowLength = 10f;
-
-            if (magnitude <= floorNewtons)
-                return minArrowLength;
-            if (magnitude >= ceilingNewtons)
-                return maxArrowLength;
-
-            // Linear interpolation in log space
-            var logMagnitude = System.Math.Log10(magnitude);
-            var logFloor = System.Math.Log10(floorNewtons);
-            var logCeiling = System.Math.Log10(ceilingNewtons);
-
-            var t = (logMagnitude - logFloor) / (logCeiling - logFloor);
-            return minArrowLength + t * (maxArrowLength - minArrowLength);
         }
 
         private void CleanupVessel(int vesselIndex)

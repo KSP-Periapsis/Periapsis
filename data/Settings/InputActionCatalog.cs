@@ -233,7 +233,7 @@ public static class InputActionCatalog
         // is controlled, when there is nothing to brake. G (the plan's pick for the flag) is flight.gear,
         // so the flag is U.
         list.Add(Action("crew.go_outside", "Go outside (first occupant)", "O"));
-        list.Add(Action("crew.board", "Board nearest free seat", "B"));
+        list.Add(Action("crew.board", "Board nearest free seat", "Semicolon"));
         list.Add(Action("crew.plant_flag", "Plant flag", "U"));
         list.Add(Action("crew.take_control", "Take control of focused vessel", "P"));
         // Plan 196: opens a stowed chute and cuts an open one while a person outside is controlled. C is only an editor key.

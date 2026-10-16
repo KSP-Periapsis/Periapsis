@@ -299,6 +299,9 @@ public static class UiTheme
 
     /// <summary>Width of the pause menu (plan 279).</summary>
     public const float PauseMenuWidth = 320f;
+
+    /// <summary>Width of the flight-end report, unscaled pixels (the Unity report's own 420).</summary>
+    public const float FlightReportWidth = 420f;
     public const float PickerListHeight = 300f;
     /// <summary>What the picker needs besides its list: the title, the line, the dividers, Cancel and the panel's padding.</summary>
     public const float PickerChrome = 190f;

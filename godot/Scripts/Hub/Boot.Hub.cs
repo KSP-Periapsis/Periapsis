@@ -379,7 +379,8 @@ public partial class Boot
         _input?.Reset();
         _siteWaitSeconds = 0.0;
         _session.Frozen = false;
-        LeaveHub();
+        if (_hubActive)
+            LeaveHub();
         _camera!.Distance = 30.0;
         _camera.PitchDegrees = 14.0;
         // Plan 279: behind the nose, not wherever the hub's orbit left the yaw (the runway's camera started in front of the craft).

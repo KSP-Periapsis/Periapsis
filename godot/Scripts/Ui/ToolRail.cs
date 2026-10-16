@@ -7,8 +7,8 @@ using Godot;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The tool rail (plan 267): a vertical pill of icon-over-label buttons. Resources opens its panel, (plan 270) Manoeuvre opens the manoeuvre panel and (plan 285) Crew the crew panel; the others
-/// (Transfer, Docking, Vessels) are drawn disabled with a tooltip naming the roadmap step that brings them (<c>docs/plans/godot/README.md</c>).
+/// The tool rail (plan 267): a vertical pill of icon-over-label buttons. Resources opens its panel, (plan 270) Manoeuvre opens the manoeuvre panel, (plan 285) Crew the crew panel and
+/// (plan 286) Transfer, Docking and Vessels theirs.
 /// </summary>
 public sealed partial class ToolRail : VBoxContainer
 {
@@ -21,16 +21,25 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the crew tool (plan 285).</summary>
     public const string CrewId = "crew";
 
+    /// <summary>The id of the transfer tool (plan 286).</summary>
+    public const string TransferId = "transfer";
+
+    /// <summary>The id of the docking tool (plan 286).</summary>
+    public const string DockingId = "docking";
+
+    /// <summary>The id of the vessels tool (plan 286).</summary>
+    public const string VesselsId = "vessels";
+
     private readonly record struct Tool(string Id, string Label, string Icon, string Tooltip, bool Enabled);
 
     private static readonly Tool[] Tools =
     {
         new(ResourcesId, "Resources", ToolIcons.Resources, "Resources: fuel and charge on board", true),
         new(ManoeuvreId, "Manoeuvre", ToolIcons.Manoeuvre, "Manoeuvre: the plan's nodes and their delta-v (place a node by clicking the orbit in the map, M)", true),
-        new("transfer", "Transfer", ToolIcons.Transfer, "Transfer: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
-        new("docking", "Docking", ToolIcons.Docking, "Docking: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
-        new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (B)", true),
-        new("vessels", "Vessels", ToolIcons.Vessels, "Vessels: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
+        new(TransferId, "Transfer", ToolIcons.Transfer, "Transfer: plan a transfer to a sibling body (adds the departure burn to the manoeuvre plan)", true),
+        new(DockingId, "Docking", ToolIcons.Docking, "Docking: the target, its distance and closing speed, and dock (Enter); Y cycles the target", true),
+        new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
+        new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
     };
 
     private readonly Dictionary<string, (Button Button, TextureRect Icon)> _buttons = new();

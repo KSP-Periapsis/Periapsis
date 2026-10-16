@@ -60,6 +60,11 @@ public partial class Boot : Node3D
     private VesselNodes? _vessel;
     private FlagNodes? _flags;
     private EvaChuteNodes? _evaChute;
+    private OtherVesselNodes? _others;
+    private ForceOverlayNodes? _forces;
+    private Ui.FlightReportView? _report;
+    private int _flightEndShown;
+    private Vector3 _focusTarget = Vector3.Zero;
     private readonly CameraSwitchRules _cameraSwitch = new();
     private PadGround? _ground;
     private SunLight? _sun;
@@ -105,6 +110,7 @@ public partial class Boot : Node3D
     private MirrorParityCheck? _mirrorCheck;
     private TurnCheck? _turnCheck;
     private EvaCheck? _evaCheck;
+    private VesselsCheck? _vesselsCheck;
     private SurfaceCheck? _surfaceCheck;
     private GimbalSenseCheck? _gimbalSenseCheck;
     private AsymmetricPhysicsCheck? _asymPhysicsCheck;
@@ -182,9 +188,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, surfaces, gimbal-sense, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -329,6 +335,9 @@ public partial class Boot : Node3D
         _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         _vessel.CrewRole = PrimaryCrewRole;
+        // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
+        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf };
+        _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this);
         _evaChute = new EvaChuteNodes(this);
         _ground = new PadGround(this);
@@ -364,8 +373,15 @@ public partial class Boot : Node3D
         AddChild(_hud);
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene
         _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
+        _input.ForceOverlayToggle = ToggleForceOverlay;
+        // Plan 286: the vessels and docking tools say a refusal in the flight messages; "orbit pair" spawns the docking fixture.
+        if (_hud.Vessels is { } vesselsPanel)
+            vesselsPanel.Message = text => _hud.Messages?.Show(text);
+        if (_hud.Docking is { } dockingPanel)
+            dockingPanel.OrbitPair = () => SpawnDockingPair();
         // Plan 285: the crew panel names the go-outside key from the bindings, and says a refusal in the flight messages.
         _hud.GoOutsideKeyName = () => OS.GetKeycodeString(_input.Bindings.Resolve("crew.go_outside"));
+        _hud.TakeControlKeyName = () => OS.GetKeycodeString(_input.Bindings.Resolve("crew.take_control"));
         if (_hud.Crew is { } crewPanel)
             crewPanel.Message = text => _hud.Messages?.Show(text);
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
@@ -440,6 +456,8 @@ public partial class Boot : Node3D
                 SaveShot, () => _harness!.FinishNow(), outDir, Log);
         if (EvaCheck.IsScenario(harnessScenario))
             _evaCheck = new EvaCheck(_session, _vessel, _flags!, _evaChute!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (VesselsCheck.IsScenario(harnessScenario))
+            _vesselsCheck = new VesselsCheck(harnessScenario!, this, craft, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (TurnCheck.IsScenario(harnessScenario))
             _turnCheck = new TurnCheck(_session, _vessel, _input, SaveShot, outDir);
         if (SurfaceCheck.IsScenario(harnessScenario))
@@ -494,7 +512,7 @@ public partial class Boot : Node3D
             RunQuickFrame(delta);
             return;
         }
-        if (_pauseMenu is not null)
+        if (_pauseMenu is not null || _report is not null)
         {
             RunPausedFrame(delta);
             return;
@@ -571,8 +589,8 @@ public partial class Boot : Node3D
 
     /// <summary>
     /// Radial up at the space centre in the Godot world: the site node's model +Y (its children live in the import space, where Unity +Y is
-    /// (0, 0, -1)). Zero until the site exists. Used instead of <see cref="PadGround.UpNormal"/>, which is calibrated from the vessel's first pose
-    /// and points about 166 degrees off the site's up at the runway (measured, plan 264).
+    /// (0, 0, -1)). Zero until the site exists. (Plan 264 used it because <see cref="PadGround.UpNormal"/> pointed about 166 degrees off it on the runway; plan 286
+    /// fixed that in the sim's spawn, and the <c>site</c> scenario holds the two together.)
     /// </summary>
     private Vector3 SiteUp() =>
         _siteNodes is { } site ? (site.SiteRoot.GlobalBasis * new Vector3(0, 0, -1)).Normalized() : Vector3.Zero;
@@ -641,7 +659,10 @@ public partial class Boot : Node3D
     {
         if (_session is null || _camera is null)
             return;
-        switch (_cameraSwitch.Observe(_session))
+        var retarget = _cameraSwitch.Observe(_session);
+        if (retarget != CameraRetarget.None && _input is not null)
+            _input.FocusIndex = DemoFreePlaySession.PrimaryVesselIndex;
+        switch (retarget)
         {
             case CameraRetarget.FocusPerson:
                 _camera.Distance = CameraSwitchRules.EvaCameraMetres;
@@ -653,9 +674,12 @@ public partial class Boot : Node3D
     }
 
     /// <summary>The role of the person the controlled vessel is, for their suit colour (null for a craft, or a person the roster does not know).</summary>
-    private string? PrimaryCrewRole()
+    private string? PrimaryCrewRole() => CrewRoleOf(DemoFreePlaySession.PrimaryVesselIndex);
+
+    /// <summary>The role of the person vessel <paramref name="index"/> is (plan 286: any vessel of the flight), or null.</summary>
+    private string? CrewRoleOf(int index)
     {
-        if (_session is null || _session.World.Vessels.Count == 0 || _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Crew is not { } crew)
+        if (_session is null || index < 0 || index >= _session.World.Vessels.Count || _session.World.Vessels[index].Crew is not { } crew)
             return null;
         foreach (var names in crew.Values)
         {
@@ -671,6 +695,8 @@ public partial class Boot : Node3D
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
         _flags?.Update(frame);
+        if (_others is not null && _session is not null)
+            _others.Update(frame, _session.World, deltaSeconds);
         var home = frame.Bodies.Count > 0 ? FindBody(frame, _boot!.BodyId) : null;
         UpdateSite();
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
@@ -678,6 +704,7 @@ public partial class Boot : Node3D
             // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
             var primary = frame.Vessels[0];
             _vessel.Update(primary, deltaSeconds);
+            _forces?.Update(primary);
             if (home is { } body)
             {
                 var bc = body.CameraLocalPosition;
@@ -714,7 +741,11 @@ public partial class Boot : Node3D
                 LogPartSideCheck(frame, north, east);
             }
         }
-        _camera?.UpdateOrbit(Vector3.Zero);
+        // Plan 286: the camera orbits the focused vessel; the controlled one stands at the origin, another at its own camera-local place.
+        _focusTarget = _input is { FocusIndex: > 0 } focus && focus.FocusIndex < frame.Vessels.Count
+            ? GodotFrames.Position(frame.Vessels[focus.FocusIndex].CameraLocalPosition)
+            : Vector3.Zero;
+        _camera?.UpdateOrbit(_focusTarget);
         UpdateSky(frame);
         UpdateEvaChute(frame);
         _map?.Update();
@@ -943,6 +974,7 @@ public partial class Boot : Node3D
             _mirrorCheck?.DriveBeforeStep(_harness.SimSeconds);
             _turnCheck?.DriveBeforeStep(_harness.SimSeconds);
             _evaCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _vesselsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _surfaceCheck?.DriveBeforeStep(_harness.SimSeconds);
             _gimbalSenseCheck?.DriveBeforeStep(_harness.SimSeconds);
             _asymPhysicsCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -952,7 +984,8 @@ public partial class Boot : Node3D
             // gave; every other scenario at 1.
             var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _effectsCheck?.Rate ?? 1.0;
             // Plan 277: the smoke scenario holds the session still for its pause and warp phases; the scenario clock and the frame still run.
-            if (_effectsCheck?.StepSession ?? true)
+            // Plan 286: an open flight report stops the sim as it does in the player's loop.
+            if ((_effectsCheck?.StepSession ?? true) && _report is null)
                 _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
@@ -978,6 +1011,7 @@ public partial class Boot : Node3D
             _mirrorCheck?.Sample(frame, _harness.SimSeconds);
             _turnCheck?.Sample(_harness.SimSeconds);
             _evaCheck?.Sample(_harness.SimSeconds);
+            _vesselsCheck?.Sample(_harness.SimSeconds, frame);
             _surfaceCheck?.Sample(_harness.SimSeconds, frame);
             _gimbalSenseCheck?.Sample(_harness.SimSeconds, frame);
             _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
@@ -1080,7 +1114,7 @@ public partial class Boot : Node3D
             throw new InvalidOperationException("site scenario needs the built space centre, the vessel, the camera and the home body");
         _siteCheck = new SiteCheck(
             _siteNodes, _vessel, bodyNode, _camera, _session, body.Value, _boot!.ElevationCatalog?.Sampler, _siteName,
-            Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg));
+            Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), () => _ground?.UpNormal ?? Vector3.Up);
     }
 
     private void BeginLookCheck()
@@ -1134,9 +1168,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _evaCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _evaCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;
@@ -1161,6 +1195,7 @@ public partial class Boot : Node3D
         var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
         _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
         _hud.Tick(deltaSeconds);
+        PollFlightEnd();
     }
 
     /// <summary>

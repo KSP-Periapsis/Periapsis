@@ -2780,10 +2780,15 @@ public sealed partial class DemoFreePlaySession
 
         session._attitude = seededAttitudeState;
 
+        // Plan 286: a surface spawn off the pad (the runway) writes its place into the world's record here too. The record the spawn
+        // built stands the body-fixed point as an inertial one, which on a body that has turned since time zero is a whole spin angle from the
+        // live state, so a frame drawn before the first step put the craft in the wrong place (the pad path gets this from the repin below).
         // Plan 095: the spawn above used AftClearance; the pad rest clearance is a box measurement at the
         // seeded attitude, so the session moves the craft to it now that it can read it.
         if (spawnOnPad && onPadDeck)
             session.RepinSpawnToPadRest();
+        else if (spawnOnPad)
+            session.CommitFlightToWorld();
 
         // Plan 076: build EC pool snapshot and panel tracking state from the primary vessel.
         session.RebuildEcSnapshot();
@@ -2902,6 +2907,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 095: the pad rest clearance is a box measurement at the seeded attitude, so it can only be read now.
         if (onPadDeck)
             RepinSpawnToPadRest();
+        else
+            CommitFlightToWorld();
 
         // Plan 076: rebuild EC snapshot after respawn.
         RebuildEcSnapshot();
@@ -4211,6 +4218,9 @@ public sealed partial class DemoFreePlaySession
         }
 
         TargetVesselIndex = null;
+        // Plan 286: with the target gone the docking view (target velocity on the navball) has nothing to show; back to the automatic view.
+        if (ViewMode == FlightViewMode.Docking)
+            ViewMode = FlightViewMode.Auto;
         _unpacked.Clear();
         _separating.Clear();
         LastDockFailureReason = null;

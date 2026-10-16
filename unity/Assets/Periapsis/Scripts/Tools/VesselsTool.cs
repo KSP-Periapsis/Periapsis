@@ -71,9 +71,9 @@ namespace Periapsis.UnityIntegration.Tools
                     if (session == null || listContent == null) return;
 
                     var rows = session.VesselList();
-                    var signature = BuildSignature(rows);
+                    var signature = VesselsToolModel.Signature(rows);
                     if (headerLabel != null)
-                        headerLabel.text = rows.Count + (rows.Count == 1 ? " vessel" : " vessels");
+                        headerLabel.text = VesselsToolModel.Header(rows.Count);
 
                     if (signature != shownSignature)
                     {
@@ -96,15 +96,14 @@ namespace Periapsis.UnityIntegration.Tools
                     foreach (var row in rows)
                     {
                         if (distanceLabels.TryGetValue(row.Index, out var label) && infoPrefix.TryGetValue(row.Index, out var prefix))
-                            label.text = prefix + DistanceText(row);
+                            label.text = prefix + VesselsToolModel.DistanceText(row);
                     }
                 },
                 GetBadge = () =>
                 {
                     var session = host != null ? host.Session : null;
                     if (session == null) return "";
-                    var count = session.World.Vessels.Count;
-                    return count > 1 ? count + " ves" : "";
+                    return VesselsToolModel.Badge(session.World.Vessels.Count);
                 },
                 GetBadgeColor = () => null,
             };
@@ -133,9 +132,8 @@ namespace Periapsis.UnityIntegration.Tools
             name.fontStyle = row.IsControlled ? FontStyles.Bold : FontStyles.Normal;
             name.enableWordWrapping = true;
 
-            var prefix = KindText(row.Kind) + "  " + row.BodyName + "  " + SituationText(row.Situation) + "  "
-                + (string.IsNullOrEmpty(row.Biome) ? "" : row.Biome + "  ");
-            var info = UiKit.Label(rowGo.transform, "Info", prefix + DistanceText(row), UiTheme.FontSmall, UiTheme.TextDim,
+            var prefix = VesselsToolModel.InfoPrefix(row);
+            var info = UiKit.Label(rowGo.transform, "Info", prefix + VesselsToolModel.DistanceText(row), UiTheme.FontSmall, UiTheme.TextDim,
                 TextAlignmentOptions.MidlineLeft);
             info.enableWordWrapping = true;
             distanceLabels[row.Index] = info;
@@ -201,47 +199,6 @@ namespace Periapsis.UnityIntegration.Tools
             le.minWidth = ButtonWidth;
             le.minHeight = UiTheme.ButtonHeight * 0.75f;
             le.preferredHeight = le.minHeight;
-        }
-
-        private static string BuildSignature(IReadOnlyList<VesselListEntry> rows)
-        {
-            var sb = new StringBuilder();
-            foreach (var r in rows)
-            {
-                sb.Append(r.Index).Append('|').Append(r.Name).Append('|').Append(r.Kind).Append('|')
-                    .Append(r.BodyName).Append('|').Append(r.Situation).Append('|').Append(r.Biome).Append('|')
-                    .Append(r.IsControlled ? 'c' : '-').Append(r.IsTarget ? 't' : '-').Append(r.CanSwitch ? 's' : '-')
-                    .Append('|').Append(r.SwitchRefusal).Append(';');
-            }
-            return sb.ToString();
-        }
-
-        private static string DistanceText(VesselListEntry row) =>
-            row.IsControlled ? "controlled"
-            : row.DistanceMetres.HasValue ? FlightToolFormat.Distance(row.DistanceMetres.Value)
-            : "other body";
-
-        private static string KindText(VesselKind kind)
-        {
-            switch (kind)
-            {
-                case VesselKind.Eva: return "person";
-                case VesselKind.Flag: return "flag";
-                case VesselKind.GroundFixture: return "clamp";
-                default: return "craft";
-            }
-        }
-
-        private static string SituationText(VesselSituation situation)
-        {
-            switch (situation)
-            {
-                case VesselSituation.Landed: return "landed";
-                case VesselSituation.Flying: return "flying";
-                case VesselSituation.SubOrbital: return "sub-orbital";
-                case VesselSituation.Orbiting: return "orbiting";
-                default: return "escaping";
-            }
         }
     }
 }

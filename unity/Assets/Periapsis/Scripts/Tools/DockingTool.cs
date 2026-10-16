@@ -52,29 +52,14 @@ namespace Periapsis.UnityIntegration.Tools
                     var session = host != null ? host.Session : null;
                     if (session == null || targetLabel == null) return;
 
-                    if (session.TargetVesselIndex is int target)
-                    {
-                        var snapshot = session.BuildFlightHudSnapshot();
-                        var dist = snapshot?.TargetDistanceMetres;
-                        var speed = snapshot?.TargetRelativeSpeedMetresPerSecond;
-                        targetLabel.text = "target: vessel " + target
-                            + (dist.HasValue ? "  " + FlightToolFormat.Distance(dist.Value) : "")
-                            + (speed.HasValue ? "  " + speed.Value.ToString("F1") + " m/s" : "");
-                    }
-                    else
-                    {
-                        targetLabel.text = "no target";
-                    }
+                    targetLabel.text = DockingToolModel.TargetLine(session);
 
-                    var reason = session.LastDockFailureReason;
-                    failureLabel.text = string.IsNullOrEmpty(reason) ? "" : reason;
+                    failureLabel.text = DockingToolModel.FailureLine(session);
                 },
                 GetBadge = () =>
                 {
                     var session = host != null ? host.Session : null;
-                    if (session == null || session.TargetVesselIndex == null) return "";
-                    var dist = session.BuildFlightHudSnapshot()?.TargetDistanceMetres;
-                    return dist.HasValue ? FlightToolFormat.Distance(dist.Value) : "";
+                    return session == null ? "" : DockingToolModel.Badge(session);
                 },
             };
         }

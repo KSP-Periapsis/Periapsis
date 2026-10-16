@@ -39,6 +39,9 @@ public sealed class SiteCheck
     public const double ThresholdToleranceMetres = 5.0;
     public const double HeadingToleranceDegrees = 0.5;
 
+    /// <summary>Plan 286: the ground plane's up (the camera's up) against the site's up, degrees. The runway is 2.4 km from the pad on a 600 km sphere (0.23 deg of curvature), so 1 deg is far inside.</summary>
+    public const double GroundUpToleranceDegrees = 1.0;
+
     private const int SettleFrames = 20;
     private const double BuildTimeoutMs = 240_000;
 
@@ -62,11 +65,13 @@ public sealed class SiteCheck
     private string? _error;
     private Dictionary<string, object?>? _report;
     private bool _failed;
+    private readonly Func<Vector3>? _groundUp;
 
     public SiteCheck(
         SpaceCentreNodes site, VesselNodes vessel, Node3D bodyNode, OrbitCamera camera, DemoFreePlaySession session, BodyRecord body,
-        Periapsis.Data.Scene.BodyElevationSampler? sampler, string siteName, string outDir, Action<string> saveShot, Action<string> log)
+        Periapsis.Data.Scene.BodyElevationSampler? sampler, string siteName, string outDir, Action<string> saveShot, Action<string> log, Func<Vector3>? groundUp = null)
     {
+        _groundUp = groundUp;
         _site = site;
         _vessel = vessel;
         _bodyNode = bodyNode;
@@ -163,12 +168,30 @@ public sealed class SiteCheck
                 ["facilityCount"] = _site.FacilityCount,
                 ["deck"] = MeasureDeck(),
                 ["runway"] = MeasureRunway(),
+                ["groundUp"] = MeasureGroundUp(),
             };
         }
         catch (Exception ex)
         {
             _error = $"{ex.GetType().Name}: {ex.Message}";
         }
+    }
+
+    /// <summary>
+    /// Plan 286: <see cref="PadGround.UpNormal"/> (what the camera's up and the harness shots take) against the site's up. It was 166 degrees off on the runway: the plane was
+    /// calibrated from the first frame of a craft whose first frames stood a whole spin angle from the place the first step put it.
+    /// </summary>
+    private object MeasureGroundUp()
+    {
+        if (_groundUp is null)
+            return new { measured = false };
+        Vector3 ground = _groundUp().Normalized();
+        var site = SiteUp();
+        var degrees = Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(ground.Dot(site), -1f, 1f)));
+        var ok = degrees <= GroundUpToleranceDegrees;
+        _failed |= !ok;
+        _log($"[Periapsis.Godot] ground up against site up ({_siteName}): {degrees:F3} deg (limit {GroundUpToleranceDegrees} deg) {(ok ? "ok" : "FAILED")}");
+        return new { measured = true, degrees = Math.Round(degrees, 4), toleranceDegrees = GroundUpToleranceDegrees, pass = ok };
     }
 
     private object MeasureDeck()

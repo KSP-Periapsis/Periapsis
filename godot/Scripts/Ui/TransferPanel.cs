@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The Transfer tool's panel (plan 286), the Godot counterpart of the Unity head's Transfer tool, a Hohmann transfer planner: the sibling bodies the vessel can transfer to
+/// (the session's <c>GetEligibleHohmannTargets</c>), one chosen, and "plan transfer" (<c>TryPlanHohmannTo</c>, which adds the departure node to the manoeuvre plan). The result and
+/// the note are the shared <see cref="TransferToolModel"/>; a refusal shows for two seconds.
+/// </summary>
+public sealed partial class TransferPanel : PanelContainer
+{
+    /// <summary>How long a refusal stays, seconds.</summary>
+    public const double StatusSeconds = 2.0;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly VBoxContainer _targets;
+    private readonly Label _empty;
+    private readonly Label _result;
+    private readonly Label _status;
+    private readonly Dictionary<int, Button> _buttons = new();
+    private int _selected = -1;
+    private int _shownCount = -1;
+    private double _statusLeft;
+
+    /// <summary>The "plan transfer" button.</summary>
+    public Button PlanButton { get; }
+
+    public TransferPanel(DemoFreePlaySession session)
+    {
+        _session = session;
+        MouseFilter = MouseFilterEnum.Stop;
+        Visible = false;
+        Name = "TransferPanel";
+        AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
+        CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth), 0);
+
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
+        column.AddChild(UiKit.Text("TRANSFER", UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.Text(TransferToolModel.SelectPrompt, UiTheme.FontCaption, UiTheme.TextDim));
+        _targets = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Targets" };
+        column.AddChild(_targets);
+        _empty = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _empty.Name = "Empty";
+        column.AddChild(_empty);
+        PlanButton = UiKit.ActionButton("Plan transfer", "Add the departure burn to the manoeuvre plan");
+        PlanButton.Name = "PlanTransferBtn";
+        PlanButton.Pressed += Plan;
+        column.AddChild(PlanButton);
+        _result = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
+        _result.Name = "Result";
+        _result.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _result.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth - 40f), 0);
+        column.AddChild(_result);
+        _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.Warning);
+        _status.Name = "Status";
+        column.AddChild(_status);
+        AddChild(column);
+    }
+
+    /// <summary>The planned transfer's text as drawn (empty before a plan).</summary>
+    public string ResultText => _result.Text;
+
+    /// <summary>The refusal line as drawn.</summary>
+    public string StatusText => _status.Text;
+
+    /// <summary>The empty-list message as drawn.</summary>
+    public string EmptyText => _empty.Text;
+
+    /// <summary>The ids of the targets listed, in order.</summary>
+    public IEnumerable<int> TargetIds => _buttons.Keys;
+
+    /// <summary>The button of a target body, or null.</summary>
+    public Button? TargetButtonFor(int bodyId) => _buttons.TryGetValue(bodyId, out var button) ? button : null;
+
+    /// <summary>The chosen body id, or -1.</summary>
+    public int SelectedTarget => _selected;
+
+    /// <summary>Redraws from the session and ages the refusal by <paramref name="deltaSeconds"/>.</summary>
+    public void Refresh(double deltaSeconds)
+    {
+        if (_statusLeft > 0)
+        {
+            _statusLeft -= deltaSeconds;
+            if (_statusLeft <= 0)
+                _status.Text = "";
+        }
+        var targets = _session.GetEligibleHohmannTargets();
+        _empty.Text = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
+        if (targets.Count == _shownCount)
+            return;
+        _shownCount = targets.Count;
+        foreach (var child in _targets.GetChildren())
+        {
+            _targets.RemoveChild(child);
+            child.QueueFree();
+        }
+        _buttons.Clear();
+        foreach (var body in targets)
+        {
+            var id = body.Id;
+            var button = UiKit.ActionButton(BodyRoleNames.Of(id), "Plan a transfer to this body");
+            button.Name = "Target_" + id;
+            button.ToggleMode = true;
+            button.ButtonPressed = id == _selected;
+            button.Pressed += () => Select(id);
+            _targets.AddChild(button);
+            _buttons[id] = button;
+        }
+        CallDeferred(Control.MethodName.ResetSize);
+    }
+
+    private void Select(int bodyId)
+    {
+        _selected = bodyId;
+        foreach (var (id, button) in _buttons)
+            button.SetPressedNoSignal(id == bodyId);
+    }
+
+    private void Plan()
+    {
+        if (_selected < 0)
+        {
+            Say(TransferToolModel.SelectFirst);
+            return;
+        }
+        if (_session.TryPlanHohmannTo(_selected, out var reason, out var wait, out var deltaV))
+            _result.Text = TransferToolModel.Result(BodyRoleNames.Of(_selected), wait, deltaV);
+        else
+            Say(reason ?? "transfer failed");
+    }
+
+    private void Say(string message)
+    {
+        _status.Text = message;
+        _statusLeft = StatusSeconds;
+    }
+}

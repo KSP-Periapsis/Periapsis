@@ -41,7 +41,7 @@ plugins load, pull the spike forward for that step.
 | 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |
 | 7 | Vessel editor — **done (plans 274, 275, 276)**: placement, symmetry, save, load and launch (274); staging and crew (275); the offset gizmo, the editor part windows and the building interiors (276) | Building craft closes the gameplay loop | XL |
 | 8 | Effects and atmosphere — **part A done (plan 277)**: engine plumes per nozzle with their regimes, smoke, RCS puffs; **part B done (plans 280, 283)**: shadows (280), atmosphere shell, sky, starfield and the sun level (283) | Plumes, smoke, atmosphere shell, sky, shadows | M |
-| 9 | Crew, EVA and the rest of flight | EVA, ladders, flags, docking, other vessels | L |
+| 9 | Crew, EVA and the rest of flight — **done (plans 285, 286)**: crew figures, EVA, ladders and flags (285); docking, vessel switching and the Vessels tool, other vessels and debris drawn and focusable, the flight report, the force-vector overlay and the Transfer tool (286) | EVA, ladders, flags, docking, other vessels | L |
 | 10 | Moddability spike | Engine consideration, not gameplay; decides ADR-011 when needed | M |
 
 S ≈ a day of agent work, M ≈ 2–4 days, L ≈ a week, XL ≈ several plans.

@@ -62,7 +62,7 @@ namespace Periapsis.UnityIntegration.Tools
                         if (listContainer != null)
                             listContainer.gameObject.SetActive(listOpen);
                     });
-                    dropdownText = UiKit.Label(dropdownBtn.transform, "Label", selectedTargetId >= 0 ? GetBodyRoleName(selectedTargetId) : "select target",
+                    dropdownText = UiKit.Label(dropdownBtn.transform, "Label", selectedTargetId >= 0 ? GetBodyRoleName(selectedTargetId) : TransferToolModel.SelectPrompt,
                         UiTheme.FontSmall, UiTheme.Text);
                     dropdownText.alignment = TextAlignmentOptions.Center;
                     var ddTextRect = dropdownText.GetComponent<RectTransform>();
@@ -110,7 +110,7 @@ namespace Periapsis.UnityIntegration.Tools
 
                         if (selectedTargetId < 0)
                         {
-                            ShowStatus("select a target first");
+                            ShowStatus(TransferToolModel.SelectFirst);
                             return;
                         }
 
@@ -118,8 +118,7 @@ namespace Periapsis.UnityIntegration.Tools
                             out var waitTime, out var totalDeltaV))
                         {
                             var targetName = GetBodyRoleName(selectedTargetId);
-                            var waitStr = FormatWaitTime(waitTime);
-                            ShowResult($"transfer to {targetName}\nwait: {waitStr}  Dv: {totalDeltaV:F1} m/s");
+                            ShowResult(TransferToolModel.Result(targetName, waitTime, totalDeltaV));
                         }
                         else
                         {
@@ -163,7 +162,7 @@ namespace Periapsis.UnityIntegration.Tools
 
                     // Show/hide empty text
                     if (emptyText != null)
-                        emptyText.text = targets.Count > 0 ? "" : "no sibling bodies";
+                        emptyText.text = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
 
                     // Rebuild target list if count changed
                     if (targets.Count != lastTargetCount)
@@ -196,9 +195,8 @@ namespace Periapsis.UnityIntegration.Tools
                     // Counts down to the departure burn of the last planned transfer, while it is
                     // still in the plan.
                     var session = host != null ? host.Session : null;
-                    var departure = session?.PlannedTransferDepartureUt;
-                    if (departure == null) return "";
-                    return FlightToolFormat.Countdown(departure.Value - session.UniversalTime);
+                    if (session == null) return "";
+                    return TransferToolModel.Badge(session.PlannedTransferDepartureUt, session.UniversalTime);
                 },
                 GetBadgeColor = () => null,
             };
@@ -206,7 +204,7 @@ namespace Periapsis.UnityIntegration.Tools
             void ShowResult(string message)
             {
                 if (resultText != null)
-                    resultText.text = message + "\ncoplanar approximation, circular at SMA \u2014 trim the node";
+                    resultText.text = message;
             }
 
             void ShowStatus(string message)
@@ -245,14 +243,6 @@ namespace Periapsis.UnityIntegration.Tools
             textRect.offsetMin = Vector2.zero;
             textRect.offsetMax = Vector2.zero;
             text.raycastTarget = false;
-        }
-
-        private static string FormatWaitTime(double seconds)
-        {
-            if (seconds < 60) return $"{seconds:F0}s";
-            if (seconds < 3600) return $"{(int)(seconds / 60)}m {(int)(seconds % 60)}s";
-            if (seconds < 86400) return $"{(int)(seconds / 3600)}h {(int)((seconds % 3600) / 60)}m";
-            return $"{(int)(seconds / 86400)}d {(int)((seconds % 86400) / 3600)}h";
         }
 
         /// <summary>

@@ -9,17 +9,9 @@ namespace Periapsis.UnityIntegration.Tools
         public static string Duration(double seconds) => Periapsis.Sim.Presentation.HudText.FormatSpan(seconds);
 
         /// <summary>A countdown for a badge: "T-42s", "T-3m", "T-2h", "T-4d".</summary>
-        public static string Countdown(double seconds)
-        {
-            if (seconds < 0) seconds = 0;
-            if (seconds < 60) return "T-" + seconds.ToString("F0") + "s";
-            if (seconds < 3600) return "T-" + (int)(seconds / 60) + "m";
-            if (seconds < 86400) return "T-" + (int)(seconds / 3600) + "h";
-            return "T-" + (int)(seconds / 86400) + "d";
-        }
+        public static string Countdown(double seconds) => Periapsis.Sim.Presentation.FlightToolText.Countdown(seconds);
 
         /// <summary>A distance for a badge or readout: "850 m", "12.4 km".</summary>
-        public static string Distance(double metres) =>
-            metres < 10000 ? metres.ToString("F0") + " m" : (metres / 1000.0).ToString("F1") + " km";
+        public static string Distance(double metres) => Periapsis.Sim.Presentation.FlightToolText.Distance(metres);
     }
 }

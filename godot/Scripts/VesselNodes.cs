@@ -54,8 +54,8 @@ public sealed class VesselNodes
     private readonly PartCatalogue? _catalogue;
     private readonly string? _gameDataDirectory;
     private readonly Action<string> _log;
-    private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _placeholderLogged = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Node3D> _templates;
+    private readonly HashSet<string> _placeholderLogged;
     private readonly List<Node3D> _partNodes = new();
     private readonly List<string> _partIds = new();
     private readonly List<PartPoseNodes?> _partPoses = new();
@@ -71,7 +71,7 @@ public sealed class VesselNodes
     private readonly Node3D _plumeContainer;
     private double _plumeTime;
     private ulong _plumeUsec;
-    private readonly Dictionary<string, ModelExtract> _modelExtracts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ModelExtract> _modelExtracts;
     private const string ProbeLayout = "probe";
     private string? _layout;
 
@@ -223,12 +223,31 @@ public sealed class VesselNodes
     public double LowestPointMetres { get; private set; } = double.NaN;
 
     public VesselNodes(Node3D parent, PartCatalogue? catalogue, string? gameDataDirectory, Action<string> log)
+        : this(parent, catalogue, gameDataDirectory, log, new ModelBuilder(new TextureCache(log)),
+            new Dictionary<string, Node3D>(StringComparer.Ordinal), new Dictionary<string, ModelExtract>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal))
+    {
+    }
+
+    /// <summary>
+    /// A second vessel drawn from the same part models as <paramref name="shared"/> (plan 286: another vessel of the flight): the model builder, the textures, the part templates and the parsed
+    /// models are shared, so a craft already built for the controlled vessel costs the other one no second parse.
+    /// </summary>
+    public VesselNodes(Node3D parent, VesselNodes shared)
+        : this(parent, shared._catalogue, shared._gameDataDirectory, shared._log, shared._models, shared._templates, shared._modelExtracts, shared._placeholderLogged)
+    {
+    }
+
+    private VesselNodes(Node3D parent, PartCatalogue? catalogue, string? gameDataDirectory, Action<string> log, ModelBuilder models,
+        Dictionary<string, Node3D> templates, Dictionary<string, ModelExtract> modelExtracts, HashSet<string> placeholderLogged)
     {
         _parent = parent;
         _catalogue = catalogue;
         _gameDataDirectory = gameDataDirectory;
         _log = log;
-        _models = new ModelBuilder(new TextureCache(log));
+        _models = models;
+        _templates = templates;
+        _modelExtracts = modelExtracts;
+        _placeholderLogged = placeholderLogged;
         Root = new Node3D { Name = "Vessel" };
         _parent.AddChild(Root);
         _plumeContainer = new Node3D { Name = "Plumes" };
@@ -240,6 +259,13 @@ public sealed class VesselNodes
     /// again must not keep the animation state of the last flight).
     /// </summary>
     public void Invalidate() => _layout = null;
+
+    /// <summary>Frees the root and the plume container (a vessel that is no longer drawn, plan 286).</summary>
+    public void Release()
+    {
+        Root.QueueFree();
+        _plumeContainer.QueueFree();
+    }
 
     /// <summary>Poses the root and every part for this frame, rebuilding the parts when the layout changes.</summary>
     /// <param name="vessel">The vessel's snapshot.</param>

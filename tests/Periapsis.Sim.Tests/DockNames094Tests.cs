@@ -394,6 +394,8 @@ public class DockNames094Tests
             }
         }
         Assert.True(docked, "the pair never came inside the dock gate");
+        // Plan 286: the target is gone, so the docking view (target velocity) is left.
+        Assert.NotEqual(FlightViewMode.Docking, s.ViewMode);
         Assert.Single(s.World.Vessels);
 
         var parts = s.World.Vessels[0].AssemblyParts!;

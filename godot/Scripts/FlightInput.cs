@@ -28,13 +28,23 @@ public struct FlightKeyState
     /// <summary>Plan 285: the crew keys (go outside, board, plant a flag, take control, the person's parachute, grab or let go of a ladder), pressed this frame.</summary>
     public bool GoOutside, Board, PlantFlag, TakeControl, EvaChute, GrabLadder;
 
+    /// <summary>
+    /// Plan 286: the docking and focus keys, pressed this frame: cycle the target (Y) or clear it (Shift+Y), dock with the target (Enter), and focus the camera on the next or
+    /// previous vessel ([ and ]) or on the controlled one (0).
+    /// </summary>
+    public bool CycleTarget, ClearTarget, DockWithTarget, FocusNext, FocusPrevious, FocusPrimary;
+
+    /// <summary>Plan 286: the force-vector overlay's key (F10), pressed this frame.</summary>
+    public bool ToggleForceOverlay;
+
     /// <summary>True when any key is held or pressed.</summary>
     public readonly bool Any =>
         ThrottleUp || ThrottleDown || PitchNoseDown || PitchNoseUp || YawPositive || YawNegative || RollPositive || RollNegative
         || TranslateRightPositive || TranslateRightNegative || TranslateUpPositive || TranslateUpNegative
         || TranslateForwardPositive || TranslateForwardNegative || Brake
         || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || WarpFaster || WarpSlower || WarpReset
-        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder;
+        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder
+        || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay;
 }
 
 /// <summary>
@@ -117,6 +127,15 @@ public sealed class FlightInput
         }
     }
 
+    /// <summary>
+    /// The vessel the camera is focused on (plan 286): 0, the controlled vessel, unless the focus keys moved it. While it is not the controlled vessel the craft's controls are
+    /// not applied (the Unity host's rule: a burn needs the camera on the craft), and the take-control key acts on it. The boot node sets it back to 0 when control moves.
+    /// </summary>
+    public int FocusIndex { get; set; }
+
+    /// <summary>Called when the force-overlay key is pressed (the boot node shows or hides the overlay); null ignores it.</summary>
+    public Action? ForceOverlayToggle { get; set; }
+
     /// <summary>Where a message for the player goes (the gear key's refusal); null drops it.</summary>
     public Action<string>? Message { get; set; }
 
@@ -125,8 +144,10 @@ public sealed class FlightInput
     public void Apply(double dt) => Apply(ReadKeyboard(), dt);
 
     /// <summary>The keys as they are this frame. Reads every edge key once, so call it once per frame.</summary>
-    private FlightKeyState ReadKeyboard() => new()
+    private FlightKeyState ReadKeyboard()
     {
+        var keys = new FlightKeyState
+        {
         ThrottleUp = Held("flight.throttle_up"),
         ThrottleDown = Held("flight.throttle_down"),
         ThrottleMax = Edge("flight.throttle_max"),
@@ -158,7 +179,19 @@ public sealed class FlightInput
         TakeControl = Edge("crew.take_control"),
         EvaChute = Edge("crew.eva_chute"),
         GrabLadder = Edge("crew.grab_ladder"),
-    };
+        DockWithTarget = Edge("flight.dock_with_target"),
+        FocusNext = Edge("camera.cycle_craft_next"),
+        FocusPrevious = Edge("camera.cycle_craft_previous"),
+        FocusPrimary = Edge("camera.focus_primary_craft"),
+        ToggleForceOverlay = Edge("debug.toggle_force_overlay"),
+        };
+        // The cycle-target key clears the target with Shift held (the Unity host's rule); the edge is read once.
+        var cycle = Edge("flight.cycle_target");
+        var shift = Input.IsKeyPressed(Key.Shift);
+        keys.CycleTarget = cycle && !shift;
+        keys.ClearTarget = cycle && shift;
+        return keys;
+    }
 
     /// <summary>Sets the session's controls and warp from one frame of keys. The keyboard path and the harness both come through here.</summary>
     /// <param name="keys">The keys this frame.</param>
@@ -166,6 +199,22 @@ public sealed class FlightInput
     public void Apply(in FlightKeyState keys, double dt)
     {
         AgeRefusal(dt);
+
+        if (keys.ToggleForceOverlay)
+            ForceOverlayToggle?.Invoke();
+
+        // Plan 286: the dock key, then the focus keys (the focus falls back to the controlled vessel when the vessel it was on is gone: docked, destroyed).
+        if (keys.DockWithTarget)
+            _session.TryDockWithTarget();
+        var vesselCount = _session.World.Vessels.Count;
+        if (FocusIndex >= vesselCount)
+            FocusIndex = DemoFreePlaySession.PrimaryVesselIndex;
+        if (keys.FocusPrimary)
+            FocusIndex = DemoFreePlaySession.PrimaryVesselIndex;
+        if (keys.FocusNext)
+            FocusIndex = Math.Max(0, VesselFocusRules.NextCraft(FocusIndex, +1, vesselCount));
+        if (keys.FocusPrevious)
+            FocusIndex = Math.Max(0, VesselFocusRules.NextCraft(FocusIndex, -1, vesselCount));
 
         // Plan 285: the crew keys and, with a person outside controlled, their own controls (the shared rules; the Unity host calls the same). The craft's controls
         // are then not applied (a person has no throttle or staging); only the warp keys still count.
@@ -189,7 +238,7 @@ public sealed class FlightInput
             TranslateRightNegativeHeld = keys.TranslateRightNegative,
             RollPositiveHeld = keys.RollPositive,
             RollNegativeHeld = keys.RollNegative,
-        }, focusVesselIndex: null);
+        }, focusVesselIndex: FocusIndex);
         foreach (var message in crew.Messages)
         {
             Message?.Invoke(message);
@@ -200,6 +249,19 @@ public sealed class FlightInput
             _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
             return;
         }
+
+        // Plan 286: with the camera on another vessel the craft is not flown (throttle off, no staging), and the target keys wait, as in the Unity host.
+        if (FocusIndex != DemoFreePlaySession.PrimaryVesselIndex)
+        {
+            _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
+            _throttle = 0.0;
+            _session.SetControls(new FlightControls(0, _session.CurrentControls.Attitude));
+            return;
+        }
+        if (keys.ClearTarget)
+            _session.ClearTarget();
+        else if (keys.CycleTarget)
+            _session.CycleTarget();
 
         if (keys.ToggleRcs)
             _log("[Periapsis.Godot] RCS " + (_session.ToggleRcs() ? "enabled" : "disabled"));
