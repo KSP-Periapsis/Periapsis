@@ -26,9 +26,6 @@ Unity's flight CoT marker sits at each engine's thrust-vector transform; the sha
 ### Runway launch at facility tier 1 or 2 stands off the strip - [found 2026-10-16, plan 310]
 Sim runway launch uses the tier 3 strip (`DemoFreePlaySession.StockRunway*` constants); a tier 1 or 2 game has a different runway (End09 at x = -1153 and -1185 against -1303; End27 at 981 and 1006 against 1125). Godot hub run at tier 1: HUD heading 089.7, pitch -9.8. Unity uses the same constants. Needs its own plan.
 
-### Godot background (minimised) harness windows draw no sun shadows and ignore window resizes - [found 2026-10-16, plan 313, verified]
-Plan 311's background mode leaves the harness window minimised: such a window draws no sun shadows (the `shadows` scenario read a ratio of 1.0 everywhere) and does not take a new size. The `shadows` scenario passes only because `DisplayApplier` applying "windowed" at start restores the window (no focus taken, the no-focus flag stays); its ratios match main (0.376, 0.3765, 0.4533, 0.377; 0.376, 0.3765, 0.4258, 1.000 at the 100 m limit). The `settings` scenario shows the window for the resolution step for the same reason. Fix by drawing into a non-minimised but unfocused window, or by a scenario check that fails when the window is minimised.
-
 ### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
 
 - `ModuleColorChanger` (36 modules, 33 parts) is not driven: 28 are cabin, pod and docking-port lights toggled in flight (`_EmissiveColor`, `animRate 0.8`), for which the sim keeps no switch state (only `ModuleLight` parts have one); 8 are heat-shield char (`_BurnColor`, from the ablator). Both draw black. A plan of its own once the sim has the light switch and the char.

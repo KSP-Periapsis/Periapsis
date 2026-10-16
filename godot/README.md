@@ -74,7 +74,7 @@ Arguments after `--`:
 | `-precision double\|float\|float-abs\|double-abs` | Plan 300: how the snapshot's positions reach the scene. `double` (default) draws the snapshot's float64 camera-local positions, `float` the float32 ones of before; the `-abs` modes also put the home body at the scene origin and the craft at its true place (an experiment: pixel-identical, no gain) |
 | `-harness <scenario>` | Run a scripted scenario and quit (below) |
 | `-saves <dir>` / `-content-settings <file>` | Plan 272: the saves root and the content-root settings file (see above) |
-| `-background` / `-foreground` | Plan 311: `-background` (implied by `-harness`) makes the window no-focus and minimised (it still renders), so an agent's run never takes the owner's focus; `-foreground` turns that off (see Harness) |
+| `-background` / `-foreground` | Plan 311: `-background` (implied by `-harness`) makes the window no-focus and, on Windows, restored but at the bottom of the z-order (plan 314; elsewhere minimised), so an agent's run never takes the owner's focus; `-foreground` turns that off (see Harness) |
 | `-out <dir>` | Where harness output goes (default: Godot user data dir) |
 | `-settle <seconds>` | For `-harness contacts`: how long the craft idles before the readout and (on the runway) the roll starts (default 2) |
 | `-parity-ref <dir>` / `-mp-views <a,b>` | For `-harness mirror-parity`: a folder holding the other head's picture of each view as `<view>.png` (taken from the same pose, below), and a comma list to run only some views |
@@ -95,7 +95,7 @@ Z/X full/cut, Space stage, W/S pitch, A/D yaw, Q/E roll, T SAS, R RCS, G landing
 
 ## Harness
 
-**Background mode (plan 311).** Every `-harness` run implies `-background` (unless `-foreground` is given): `Scripts/BackgroundWindow.cs`, the first call in `BootFlow._Ready`, sets `WindowFlags.NoFocus` and minimises the main window, which still renders (see `docs/plans/311-godot-background-window.md` for the measurements). Agents always run the harness this way. The engine creates the window before any C# runs, so a very short flash can remain (one 0.2 s sample of 200 saw the window in front); no further mitigation is needed. The owner's normal launch is unchanged. `PERIAPSIS_BG_MODE=minimize|nofocus|offscreen` selects the mode for comparison.
+**Background mode (plan 311).** Every `-harness` run implies `-background` (unless `-foreground` is given): `Scripts/BackgroundWindow.cs`, the first call in `BootFlow._Ready`, sets `WindowFlags.NoFocus` and, on Windows, keeps the main window restored and visible but sends it to the bottom of the z-order without activating it (plan 314: shadows, resizes and screenshots equal a foreground run; a minimised window draws no sun shadows and ignores resizes), elsewhere it minimises it (plan 311 measurements: `docs/plans/311-godot-background-window.md`, `314-background-render.md`). Agents always run the harness this way. The engine creates the window before any C# runs, so a very short flash can remain (one 0.2 s sample of 200 saw the window in front); no further mitigation is needed. The owner's normal launch is unchanged. `PERIAPSIS_BG_MODE=bottom|minimize|nofocus|offscreen` selects the mode for comparison.
 
 There is no MCP bridge for Godot. Verify changes with the harness, which writes `harness-<scenario>.json`
 and `harness-<scenario>.png`:
