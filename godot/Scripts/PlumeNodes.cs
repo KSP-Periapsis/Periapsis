@@ -31,6 +31,9 @@ public sealed class PlumeNodes
         internal MeshInstance3D Tube = null!;
         internal ShaderMaterial Material = null!;
 
+        /// <summary>The plume style of the engine this nozzle belongs to.</summary>
+        public PlumeStyle Style { get; internal set; }
+
         /// <summary>The nozzle (bell exit) radius in metres.</summary>
         public double NozzleRadiusMetres { get; internal set; }
 
@@ -126,7 +129,7 @@ public sealed class PlumeNodes
                 ExtraCullMargin = 4096f,
             };
             container.AddChild(tube);
-            plumes._plumes.Add(new Plume { Thrust = thrust, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset });
+            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset });
         }
         return plumes;
     }

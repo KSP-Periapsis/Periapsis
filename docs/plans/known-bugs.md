@@ -50,19 +50,6 @@ A timing-sensitive test; consider waiting on the queue's completion signal inste
 The Unity patch-centre and focus-clamp changes are compiled but were not run in Unity (MCP was down): patch start versus vessel line end, and the camera distance after focusing the Sun, are unmeasured. The Unity ghost (manoeuvre) patch still draws about the captured body positions.
 
 
-### Godot: the centre engine's plume is clipped to its two-radius stub on the pad for about a second; Unity's runs 4.5 m — [measured 2026-10-16, plan 277]
-
-Kerbal X on the pad, the first frames after ignition, the plume ground clip casting against the facility collision world in both heads. Unity
-(`PeriapsisHarness.IgniteAndHold`, then a `Physics.RaycastAll` from each plume's exit): the six small engines hit `col_box_PadFXReceiver` (a trigger box) 1.26 to 1.43 m
-(part-frame units) below their exits over frames 1 to 3, the centre engine (radius 1.12) hits `col_model_launchpad_ground_collider_v46` **4.5 to 4.7 m** below, which fits an exit that starts
-inside the box (a ray that starts inside a collider does not report it); at 30 frames the centre engine hits the box at 5.4 m. Godot (`plumes` scenario,
-`PlumeNodes`): the six small ones 1.42 m at frame 3, and the centre engine's ray hits **`col_box_PadFXReceiver` 0.03 to 0.05 m** below, so its plume is the 2.24 m stub (4.46 m at frame 60,
-when the craft has risen 4.4 m). The numbers are not at the same frames, but the first frames differ by an order of magnitude, which fits the Godot centre bell standing about 0.4 m higher
-over the box than Unity's. Not diagnosed: the resting height of the craft over the pad (plan 263 holds the contact point to 0.1 m, not the bell), or the bell exit measured by
-`ExhaustRules.TryMeasureBellExit` in the two heads (Unity skips a mesh that is not readable; Godot reads every face). Effect in Godot: a short centre plume at liftoff, and no launch
-cloud on the pad (the cloud needs the radar altitude under 1.5 plume lengths: 13.7 m against 3.4 m). Unity's cloud on the pad was not measured.
-
-
 ### Body lift per shape: refit in plan 239, Aeris recheck pending
 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the
@@ -135,10 +122,6 @@ part origin), against a reference reading such as each surface's lift at one AoA
   high sunset sky slightly olive (the 0.55 µm green fallback). Stars stay faintly visible at noon.
 - Not captured: the night side from orbit, and looking down from inside the shell. The frame-time check (no
   measurable cost) ran on the runway before the sun halo was added, not in orbit.
-
-### Engine plumes: one pressure for all plumes — [verified, 2026-10-14, plan 241]
-
-- The pressure that shapes every plume is the primary vessel's (`PrimaryAmbientPressureAtm`).
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 

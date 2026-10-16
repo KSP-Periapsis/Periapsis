@@ -23,6 +23,12 @@ public sealed class EffectsCheck
     public const string SmokeScenario = "smoke";
     public const string RcsScenario = "rcs";
 
+    /// <summary>
+    /// What Unity's centre nozzle plume measured on the pad in its first frames, metres (plan 277: <c>Physics.RaycastAll</c> from the exit, the ray hitting
+    /// the launch pad's ground collider 4.5 to 4.7 m below). The Godot first-frame length must lie within 10 percent of it (the owner's rule for a match).
+    /// </summary>
+    public const double UnityCentreOnPadMetres = 4.6;
+
     /// <summary>The altitude the plumes scenario flies to before it ends.</summary>
     public const double PlumesEndAltitudeMetres = 30_000.0;
 
@@ -66,6 +72,12 @@ public sealed class EffectsCheck
     private (double Distance, double Pitch)? _savedCamera;
     private double _ignitionTime = double.NaN;
     private double _lastFrameAltitude;
+    // plan 301: each nozzle's own pressure against the vessel's, and the centre nozzle's length on the pad over the first two seconds
+    private int _pressureSamples, _pressureRegimeDiffers;
+    private double _pressureMaxRelative, _pressureMaxLengthRelative;
+    private double _padFirstSeconds = double.NaN;
+    private readonly List<object> _centreTrace = new();
+    private double? _centreFirstLength;
     private double _maxAltitude;
 
     // smoke
@@ -299,6 +311,29 @@ public sealed class EffectsCheck
                     ["plumes"] = visible.Count,
                 });
             }
+        }
+
+        foreach (var plume in visible)
+        {
+            var height = (plume.ExitWorld - _vessel.Root.GlobalPosition).Dot(_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up);
+            var own = _session.PrimaryAmbientPressureAtmAbove(height);
+            _pressureSamples++;
+            if (pressure > 1e-9)
+                _pressureMaxRelative = Math.Max(_pressureMaxRelative, Math.Abs(own - pressure) / pressure);
+            if (ExhaustRules.RegimeAt(own) != ExhaustRules.RegimeAt(pressure))
+                _pressureRegimeDiffers++;
+            var a = ExhaustRules.Evaluate(plume.Style, plume.NozzleRadiusMetres, plume.Throttle, true, own).LengthMetres;
+            var b = plume.Parameters.LengthMetres;
+            if (b > 1e-9)
+                _pressureMaxLengthRelative = Math.Max(_pressureMaxLengthRelative, Math.Abs(a - b) / b);
+        }
+
+        // The centre engine's plume (the widest nozzle) on the pad over the first two seconds after ignition (plan 301).
+        if (visible.Count > 0 && !double.IsNaN(_ignitionTime) && t - _ignitionTime <= 2.0 && hud.RadarAltitudeMetres < 60.0)
+        {
+            var centre = visible.OrderByDescending(v => v.NozzleRadiusMetres).First();
+            _centreFirstLength ??= centre.LengthMetres;
+            _centreTrace.Add(new { t = Round(t - _ignitionTime, 3), radar = Round(hud.RadarAltitudeMetres, 2), groundDistance = Round(centre.GroundDistanceMetres, 2), length = Round(centre.LengthMetres, 2) });
         }
 
         // On the pad: no visible plume may be longer than the distance to the first drawn surface below its bell, or the stub of two radii.
@@ -583,6 +618,12 @@ public sealed class EffectsCheck
             fails.Add("no pad frame was checked");
         if (_padClipViolations > 0)
             fails.Add($"{_padClipViolations} pad plume samples longer than the distance to the deck");
+        if (_centreFirstLength is not { } centreLength)
+            fails.Add("the centre engine's plume was not measured on the pad");
+        else if (Math.Abs(centreLength - UnityCentreOnPadMetres) > 0.1 * UnityCentreOnPadMetres)
+            fails.Add($"the centre plume on the pad ran {centreLength:F2} m in its first frame, not within 10 percent of Unity's {UnityCentreOnPadMetres} m");
+        if (_pressureMaxLengthRelative > 0.1)
+            fails.Add($"a nozzle's own pressure changed its plume length by {_pressureMaxLengthRelative:P1}, the one-pressure shortcut no longer holds");
         if (_bloomAltitude is null)
             fails.Add("the plume never switched to the bloom regime");
         else if (_bloomPressure is > ExhaustRules.StraightPressureAtm + 1e-9 || _lastDensePressure is <= ExhaustRules.StraightPressureAtm)
@@ -618,6 +659,19 @@ public sealed class EffectsCheck
                 clippedPlumeSamples = _padClippedFrames,
                 minAllowedMinusLengthMetres = Round(_padMinClearance, 4),
                 plumesAtFrames = _padPlumes,
+            },
+            ownPressure = new
+            {
+                samples = _pressureSamples,
+                maxRelativePressureDifference = Round(_pressureMaxRelative, 6),
+                regimeDiffers = _pressureRegimeDiffers,
+                maxRelativeLengthDifference = Round(_pressureMaxLengthRelative, 6),
+            },
+            centreOnPad = new
+            {
+                firstLengthMetres = Round(_centreFirstLength ?? double.NaN, 3),
+                unityReferenceMetres = UnityCentreOnPadMetres,
+                trace = _centreTrace,
             },
             samples = _regimeSamples,
             shots = _shots,

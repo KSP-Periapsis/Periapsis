@@ -1929,6 +1929,20 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Ambient static pressure, atm, <paramref name="metresAboveVessel"/> along the radial from the primary vessel's reference point (negative below
+    /// it). The plume of a nozzle that stands above or below the reference point reads the air at its own height (plan 301); 0 as
+    /// <see cref="PrimaryAmbientPressureAtm"/> when there is no primary or no atmosphere.
+    /// </summary>
+    public double PrimaryAmbientPressureAtmAbove(double metresAboveVessel)
+    {
+        if (!TryGetPrimaryRelativeState(out var state, out var body))
+            return 0;
+        if (_atmospheresByBodyId is null || !_atmospheresByBodyId.TryGetValue(body.Id, out var atm))
+            return 0;
+        return AmbientPressureAtm(atm, System.Math.Max(0.0, state.Position.Magnitude + metresAboveVessel));
+    }
+
+    /// <summary>
     /// Sea-level altitude is <c>|r| − R</c> (the water plane / equatorial datum).
     /// Radar altitude is <c>|r| − contact</c>, where contact is dry ground or sea
     /// level, whichever is higher — so a pad on a coastal plateau does not read

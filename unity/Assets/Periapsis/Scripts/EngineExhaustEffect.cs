@@ -190,13 +190,17 @@ namespace Periapsis.UnityIntegration
             return true;
         }
 
-        /// <summary>Metres from the bell exit to the first non-vessel collider along the exhaust, or infinity when none lies within <paramref name="max"/>.</summary>
+        /// <summary>
+        /// Metres from the bell exit to the first non-vessel, non-trigger collider along the exhaust, or infinity when none lies within <paramref name="max"/>.
+        /// A trigger volume (the pad's <c>PadFXReceiver</c> box, 2.4 cm under the deck marker) is not ground: the ray used to stop at it (plan 301), 1.3 m under
+        /// the six small engines, while the Godot head, whose collision world holds no trigger, ran 6.3 m to the deck.
+        /// </summary>
         private float GroundDistanceMetres(float max)
         {
             var metre = Mathf.Max(_partRoot.lossyScale.y, 1e-9f);
             var origin = _thrust.position + _partRoot.TransformDirection(Vector3.down) * (_exitOffset * metre);
             var dir = _partRoot.TransformDirection(Vector3.down).normalized;
-            var hits = Physics.RaycastAll(origin, dir, max * metre);
+            var hits = Physics.RaycastAll(origin, dir, max * metre, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             var best = float.PositiveInfinity;
             foreach (var hit in hits)
             {
