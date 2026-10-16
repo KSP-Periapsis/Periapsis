@@ -233,7 +233,7 @@ public sealed class FlightInput
         };
         // The cycle-target key clears the target with Shift held (the Unity host's rule); the edge is read once.
         var cycle = Edge("flight.cycle_target");
-        var shift = Input.IsKeyPressed(Key.Shift);
+        var shift = Input.IsPhysicalKeyPressed(Key.Shift);
         keys.CycleTarget = cycle && !shift;
         keys.ClearTarget = cycle && shift;
         // Plan 308: the flight camera keys; Shift reverses the two cycles.
@@ -395,13 +395,12 @@ public sealed class FlightInput
             Brake: keys.Brake ? 1.0 : 0.0));
     }
 
-    private bool Held(string actionId) => _bindings.Resolve(actionId) is var key && key != Key.None && Input.IsKeyPressed(key);
+    private bool Held(string actionId) => _bindings.IsHeld(actionId);
 
     /// <summary>True on the frame an action's key goes down. Call once per action per frame (the memory is per action, so two actions on one key both see the press).</summary>
     private bool Edge(string actionId)
     {
-        var key = _bindings.Resolve(actionId);
-        var now = key != Key.None && Input.IsKeyPressed(key);
+        var now = _bindings.IsHeld(actionId);
         _previous.TryGetValue(actionId, out var was);
         _previous[actionId] = now;
         return now && !was;

@@ -61,6 +61,100 @@ public static class VesselPartCollision
     }
 
     /// <summary>
+    /// Plan 323: a sphere (a person standing or flying, radius <paramref name="radiusA"/> about <paramref name="a"/>'s position) against vessel B's part boxes.
+    /// The same contract as <see cref="TryCompute"/>, with the normal from the sphere to B's box. The sphere is pushed out of the deepest box by the way of the
+    /// closest point on the box, so it stops at the box's face with its own radius left between (a sphere against the vessel's bounding sphere stopped
+    /// a person 1.2 m short of a pod's hull).
+    /// </summary>
+    public static bool TrySphereAgainstBoxes(
+        in PhysicsState a,
+        double radiusA,
+        in PhysicsState b,
+        IReadOnlyList<PartBox> boxesB,
+        ISet<string>? skipB,
+        out Vec3 positionChangeA,
+        out Vec3 velocityChangeA,
+        out Vec3 positionChangeB,
+        out Vec3 velocityChangeB)
+    {
+        positionChangeA = velocityChangeA = positionChangeB = velocityChangeB = Vec3.Zero;
+        var bestDepth = 0.0;
+        var bestNormal = Vec3.Zero;
+        foreach (var pb in boxesB)
+        {
+            if (skipB is not null && skipB.Contains(pb.PartInstanceId))
+                continue;
+            var box = pb.Box.Translated(b.Position);
+            var d = a.Position - box.Centre;
+            var reach = box.HalfDiagonal + radiusA;
+            if (d.SqrMagnitude >= reach * reach)
+                continue;
+            var local = new[] { Vec3.Dot(d, box.AxisX), Vec3.Dot(d, box.AxisY), Vec3.Dot(d, box.AxisZ) };
+            var half = new[] { box.HalfExtents.X, box.HalfExtents.Y, box.HalfExtents.Z };
+            var axes = new[] { box.AxisX, box.AxisY, box.AxisZ };
+            var clamped = new double[3];
+            var inside = true;
+            for (var i = 0; i < 3; i++)
+            {
+                clamped[i] = System.Math.Clamp(local[i], -half[i], half[i]);
+                if (System.Math.Abs(local[i]) > half[i])
+                    inside = false;
+            }
+            double depth;
+            Vec3 normal; // from the sphere to the box
+            if (!inside)
+            {
+                var closest = box.Centre + axes[0] * clamped[0] + axes[1] * clamped[1] + axes[2] * clamped[2];
+                var gap = a.Position - closest;
+                var distance = gap.Magnitude;
+                if (distance >= radiusA)
+                    continue;
+                depth = radiusA - distance;
+                normal = distance > 1e-12 ? gap / -distance : Vec3.UnitX;
+            }
+            else
+            {
+                // The centre is inside the box: out through the nearest face.
+                var axis = 0;
+                var least = double.MaxValue;
+                for (var i = 0; i < 3; i++)
+                {
+                    var pen = half[i] - System.Math.Abs(local[i]);
+                    if (pen < least)
+                    {
+                        least = pen;
+                        axis = i;
+                    }
+                }
+                var sign = local[axis] >= 0 ? 1.0 : -1.0;
+                depth = least + radiusA;
+                normal = axes[axis] * -sign;
+            }
+            if (depth > bestDepth)
+            {
+                bestDepth = depth;
+                bestNormal = normal;
+            }
+        }
+        if (bestDepth <= 0)
+            return false;
+
+        var massA = a.Mass > 0 ? a.Mass : 1.0;
+        var massB = b.Mass > 0 ? b.Mass : 1.0;
+        var invMassSum = 1.0 / massA + 1.0 / massB;
+        positionChangeA = -bestNormal * (bestDepth * (1.0 / massA) / invMassSum);
+        positionChangeB = bestNormal * (bestDepth * (1.0 / massB) / invMassSum);
+
+        var closing = Vec3.Dot(b.Velocity - a.Velocity, bestNormal);
+        if (closing >= 0)
+            return true;
+        var impulse = -(1.0 + VesselActivationRanges.Restitution) * closing / invMassSum;
+        velocityChangeA = -bestNormal * (impulse / massA);
+        velocityChangeB = bestNormal * (impulse / massB);
+        return true;
+    }
+
+    /// <summary>
     /// The deepest overlapping box pair between the two vessels, or null. The broad phase is the larger of the given
     /// radius and the boxes' own reach (centre distance plus half-diagonal), because the bounding-sphere radius is
     /// measured from part origins and does not cover a wide part.

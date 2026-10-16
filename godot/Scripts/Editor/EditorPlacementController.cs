@@ -530,7 +530,7 @@ public sealed partial class EditorPlacementController : Node
         var bindings = _bindings();
         foreach (var (action, step) in RotationActions)
         {
-            if (bindings.Resolve(action) == key.Keycode)
+            if (bindings.Matches(action, key))
             {
                 Rotate(step, key.ShiftPressed);
                 GetViewport().SetInputAsHandled();

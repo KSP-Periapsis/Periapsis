@@ -30,4 +30,29 @@ public sealed class KeyBindings
 
     /// <summary>The key of an action. <see cref="Key.None"/> for an id that is not in the catalogue.</summary>
     public Key Resolve(string actionId) => _keys.TryGetValue(actionId, out var key) ? key : Key.None;
+
+    /// <summary>
+    /// True while the action's key is held (plan 323). Bindings are key POSITIONS (the names of <see cref="KeyNameCatalog"/> are US-layout positions), so this reads
+    /// the physical key: <c>;</c>, <c>/</c> and <c>[</c> are not single keys on a Nordic layout but their positions are.
+    /// </summary>
+    public bool IsHeld(string actionId) => Resolve(actionId) is var key && key != Key.None && Input.IsPhysicalKeyPressed(key);
+
+    /// <summary>True when <paramref name="e"/> is a press of the action's key, by the physical key (plan 323); an event with no physical key falls back to its layout key.</summary>
+    public bool Matches(string actionId, InputEventKey e)
+    {
+        var key = Resolve(actionId);
+        if (key == Key.None)
+            return false;
+        return e.PhysicalKeycode != Key.None ? e.PhysicalKeycode == key : e.Keycode == key;
+    }
+
+    /// <summary>The label of the action's key on the player's own layout (the physical position's cap: <c>Ö</c> where the US layout has <c>;</c>), for a prompt. Falls back to the neutral key's name.</summary>
+    public string Label(string actionId)
+    {
+        var key = Resolve(actionId);
+        if (key == Key.None)
+            return "";
+        var label = DisplayServer.KeyboardGetLabelFromPhysical(key);
+        return label == Key.None ? OS.GetKeycodeString(key) : OS.GetKeycodeString(label);
+    }
 }

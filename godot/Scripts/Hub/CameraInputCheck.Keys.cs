@@ -321,6 +321,53 @@ public sealed partial class CameraInputCheck
         Add(() => Check(flight.CameraFocus == MapCameraRules.CameraFocus.OnCraft(0), $"Shift+Tab from no focus must land on the craft, the focus is {flight.CameraFocus}"), 3);
         _keys["zoom"] = zoomLog;
 
+        // ---- plan 323: the time-warp keys read by key POSITION (a Nordic layout types - at the US Slash position), B brakes the craft and boards from outside ----
+        var nordic = new List<object?>();
+        Add(() => FlowCheckInput.PhysicalKey(Key.Period, Key.Period, true), 4);
+        Add(() =>
+        {
+            FlowCheckInput.PhysicalKey(Key.Period, Key.Period, false);
+            nordic.Add(new Dictionary<string, object?> { ["warpFasterPeriod"] = input.Warp });
+            Check(input.Warp > 1.0, $"the warp-faster key (the Period position) must raise the warp, it is {input.Warp}");
+        }, 3);
+        Add(() => FlowCheckInput.PhysicalKey(Key.Slash, Key.Minus, true), 4);
+        Add(() =>
+        {
+            FlowCheckInput.PhysicalKey(Key.Slash, Key.Minus, false);
+            nordic.Add(new Dictionary<string, object?> { ["warpResetNordicSlashPosition"] = input.Warp });
+            Check(Math.Abs(input.Warp - 1.0) < 1e-9, $"a key at the Slash position that types a minus sign (a Nordic layout) must reset the warp, it is {input.Warp}");
+        }, 3);
+        var brakeKey = Bind(flight, "flight.brake");
+        AddTap(Bind(flight, "camera.focus_primary_craft"), () => { });
+        Add(() => Press(brakeKey), 4);
+        Add(() =>
+        {
+            var brake = session.CurrentControls.Brake;
+            Release(brakeKey);
+            nordic.Add(new Dictionary<string, object?> { ["brakeHeldInCraft"] = brake });
+            Check(brake > 0.99, $"B in the craft must brake, the brake control is {brake}");
+        }, 3);
+        var outKey = Bind(flight, "crew.go_outside");
+        var boardKey = Bind(flight, "crew.board");
+        nordic.Add(new Dictionary<string, object?> { ["brakeKey"] = brakeKey.ToString(), ["boardKey"] = boardKey.ToString(), ["goOutsideKey"] = outKey.ToString() });
+        Check(brakeKey == boardKey && brakeKey == Key.B, $"the brake and the board key are both B by default ({brakeKey}, {boardKey})");
+        // The pod of a rocket on the pad is a long fall above the ground and a falling person is too fast to board, so B is pressed the moment the person is outside.
+        Add(() => Press(outKey), 2);
+        Add(() =>
+        {
+            Release(outKey);
+            nordic.Add(new Dictionary<string, object?> { ["afterGoOutside"] = session.PrimaryKind.ToString(), ["whyCannotBoard"] = session.WhyCannotBoard() });
+            Check(session.PrimaryKind == Periapsis.Sim.World.VesselKind.Eva, $"the go-outside key must put a person outside, the controlled vessel is {session.PrimaryKind}");
+            Press(boardKey);
+        }, 3);
+        Add(() =>
+        {
+            Release(boardKey);
+            nordic.Add(new Dictionary<string, object?> { ["kindAfterB"] = session.PrimaryKind.ToString() });
+            Check(session.PrimaryKind == Periapsis.Sim.World.VesselKind.Craft, $"B outside must board the craft again, the controlled vessel is {session.PrimaryKind}");
+        }, 3);
+        _keys["physicalKeysAndBoarding"] = nordic;
+
         // ---- last: full throttle and stage (this changes the craft count, so it is after every focus check): thrust-to-weight is a number, the fuel bar sits on a burning row ----
         AddTap(Bind(flight, "flight.throttle_max"), () => { });
         AddTap(Bind(flight, "flight.stage"), () => { });

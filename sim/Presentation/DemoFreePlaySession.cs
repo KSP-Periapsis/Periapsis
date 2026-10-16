@@ -5252,6 +5252,21 @@ public sealed partial class DemoFreePlaySession
         out Vec3 positionChangeB,
         out Vec3 velocityChangeB)
     {
+        // Plan 323: a person is a sphere of their own radius against the other vessel's part boxes (as a bounding sphere of a vessel's size they
+        // were stopped a metre or more short of a hull). Either side can be the person: a craft flown past one left standing.
+        // A person holding a ladder is held against the hull by design (plan 214): no push while they hold it.
+        if ((PersonRadius(partsA) is not null || PersonRadius(partsB) is not null) && EvaHeld)
+        {
+            positionChangeA = velocityChangeA = positionChangeB = velocityChangeB = Vec3.Zero;
+            return false;
+        }
+        if (PersonRadius(partsA) is { } personA && VesselCollisionShape.PartBoxes(partsB, _partExtentsByPartName, attitudeB, CompoundPartIds(partsB)) is { Count: > 0 } boxesOfB)
+            return VesselPartCollision.TrySphereAgainstBoxes(a, personA, b, boxesOfB, null,
+                out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB);
+        if (PersonRadius(partsB) is { } personB && VesselCollisionShape.PartBoxes(partsA, _partExtentsByPartName, attitudeA, CompoundPartIds(partsA)) is { Count: > 0 } boxesOfA)
+            return VesselPartCollision.TrySphereAgainstBoxes(b, personB, a, boxesOfA, null,
+                out positionChangeB, out velocityChangeB, out positionChangeA, out velocityChangeA);
+
         var boxesA = VesselCollisionShape.PartBoxes(partsA, _partExtentsByPartName, attitudeA, CompoundPartIds(partsA));
         var boxesB = boxesA.Count == 0
             ? boxesA
@@ -5278,6 +5293,10 @@ public sealed partial class DemoFreePlaySession
             a, b, boxesA, boxesB, radiusA, radiusB, skipA, skipB,
             out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB);
     }
+
+    /// <summary>Plan 323: the person's collision radius when these parts are one person outside (a single <see cref="EvaPartName"/> part), else null.</summary>
+    private static double? PersonRadius(IReadOnlyList<CraftAssemblyPart>? parts) =>
+        parts is { Count: 1 } && string.Equals(parts[0].PartName, EvaPartName, StringComparison.Ordinal) ? EvaMotion.RadiusMetres : null;
 
     /// <summary>
     /// The deepest part pair of the latest vessel-vessel box contact (plan 114), for the harness; null until one

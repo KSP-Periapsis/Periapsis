@@ -169,7 +169,8 @@ public class EvaSessionTests
         Run(session, 1.0);
         session.TryPrimaryPhys(out var start, out _);
 
-        session.SetEvaInputOverride(new EvaInput(Forward: 1), 250);
+        // Plan 323: the person comes out facing the pod and the pod is solid where it is, so walking forward ends at its hull; walk backwards, away from it.
+        session.SetEvaInputOverride(new EvaInput(Forward: -1), 250);
         Run(session, 5.0);
         session.TryPrimaryPhys(out var end, out _);
         // Over 5 s the ground rotates under an inertial comparison; compare body-fixed positions.

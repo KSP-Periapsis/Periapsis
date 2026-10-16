@@ -287,12 +287,12 @@ public sealed partial class MapView : Node3D
     {
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
-            if (key.Keycode == Bindings.Resolve("camera.toggle_map"))
+            if (Bindings.Matches("camera.toggle_map", key))
             {
                 Toggle();
                 GetViewport().SetInputAsHandled();
             }
-            else if (Active && key.Keycode == Bindings.Resolve("camera.cycle_focus"))
+            else if (Active && Bindings.Matches("camera.cycle_focus", key))
             {
                 CycleFocus(key.ShiftPressed ? -1 : +1);
                 GetViewport().SetInputAsHandled();

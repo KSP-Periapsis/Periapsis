@@ -34,7 +34,8 @@ public static class KeyMap
     /// </summary>
     public static string? NeutralNameOf(InputEventKey e)
     {
-        var key = e.Keycode != Key.None ? e.Keycode : e.PhysicalKeycode;
+        // Plan 323: a binding is a key position, so the physical key is what is stored (a Nordic ";" is the key at the US position of Semicolon, whatever it types).
+        var key = e.PhysicalKeycode != Key.None ? e.PhysicalKeycode : e.Keycode;
         var name = ToNeutral(key);
         if (name is null)
             return null;

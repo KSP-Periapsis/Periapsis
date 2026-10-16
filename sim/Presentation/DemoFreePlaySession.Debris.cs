@@ -249,6 +249,22 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 323: the inertial position and attitude at <paramref name="ut"/> of vessel <paramref name="index"/>, which is held on the ground (<c>LandedBodyFixed</c>):
+    /// its body-fixed point carried round by the body to that time, and its stored body-fixed attitude turned the same way (else its record's attitude).
+    /// </summary>
+    private (Vec3 Position, Quat Attitude) HeldPieceAt(int index, BodyRecord body, double ut)
+    {
+        var entry = World.Vessels[index];
+        if (entry.LandedBodyFixed is not { } fixedPoint)
+            return (entry.Vessel.RelativeState(body.Mu).Position, entry.Attitude ?? Quat.Identity);
+        var theta = body.RotationAngleAt(ut);
+        var attitude = _heldAttitudeBodyFixed.TryGetValue(index, out var stored)
+            ? (Quat.FromAxisAngle(Vec3.UnitZ, theta) * stored).Normalized
+            : entry.Attitude ?? Quat.Identity;
+        return (BodyFixedFrame.ToInertial(fixedPoint, theta), attitude);
+    }
+
+    /// <summary>
     /// Held pieces are solid (plan 067 §C): each is a static bounding sphere the primary bounces off.
     /// Static means it takes no impulse — a held piece has no velocity of its own in the body frame.
     /// </summary>
@@ -272,7 +288,9 @@ public sealed partial class DemoFreePlaySession
             var entry = World.Vessels[i];
             if (entry.Vessel.DominantBodyId != primary.DominantBodyId)
                 continue;
-            var pos = entry.Vessel.RelativeState(body.Mu).Position;
+            // Plan 323: where the held piece is at the primary's time, not where its rails record was last written. The record is one step old and a
+            // point on a turning body moves 175 m/s (home body), so a person walking to a landed pod met it about 3.5 m (one 20 ms step) to the side of where it is drawn.
+            var (pos, heldAttitude) = HeldPieceAt(i, body, primary.UniversalTime);
             var otherRadius = CollisionReach(entry.AssemblyParts);
             if ((pos - primary.Position).Magnitude >= primaryRadius + otherRadius)
             {
@@ -286,7 +304,7 @@ public sealed partial class DemoFreePlaySession
                 primary.UniversalTime, HeldPieceCollisionMassKg);
             if (!TryComputeVesselCollision(
                     snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
-                    held, entry.Attitude ?? Quat.Identity, entry.AssemblyParts, otherRadius,
+                    held, heldAttitude, entry.AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out _, out _))
                 continue;
             primaryPosition += positionA;

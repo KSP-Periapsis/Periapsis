@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
@@ -30,6 +31,15 @@ public sealed partial class PartPicker : Node
 
     /// <summary>A click landed: the part index and id (-1 and null when it hit no part), the screen position and whether it was the right button.</summary>
     public event Action<int, string?, Vector2, bool>? Clicked;
+
+    /// <summary>
+    /// Plan 323: a click landed on a part of another vessel (the craft a person left behind): the vessel's index in the frame, the part id, the screen position and whether it was
+    /// the right button. Only fired when that part is nearer the camera than anything of the controlled vessel under the cursor.
+    /// </summary>
+    public event Action<int, string, Vector2, bool>? OtherClicked;
+
+    /// <summary>The other vessels drawn now (their frame index and nodes), or null for none; the boot node sets it from <see cref="OtherVesselNodes"/>.</summary>
+    public Func<IReadOnlyList<(int Index, VesselNodes Nodes)>>? OtherVessels { get; set; }
 
     /// <summary>The part under the cursor, or null.</summary>
     public string? HoveredPartId { get; private set; }
@@ -63,6 +73,31 @@ public sealed partial class PartPicker : Node
             return null;
         var index = _vessel.PartIndexOf(mesh);
         return index < 0 || index >= _vessel.PartIds.Count ? null : (index, _vessel.PartIds[index], hit);
+    }
+
+    /// <summary>
+    /// The nearest part of another drawn vessel under a screen position (plan 323): the vessel's index in the frame, the part id, the hit point and its distance from
+    /// the camera, or null when the ray meets none.
+    /// </summary>
+    public (int Vessel, string PartId, Vector3 Hit, float Distance)? PickOtherAt(Vector2 position)
+    {
+        if (OtherVessels?.Invoke() is not { Count: > 0 } others)
+            return null;
+        var origin = _camera.ProjectRayOrigin(position);
+        var direction = _camera.ProjectRayNormal(position);
+        (int, string, Vector3, float)? best = null;
+        foreach (var (index, nodes) in others)
+        {
+            if (nodes.PartIds.Count == 0 || !_cast.TryCast(nodes.PickMeshes(), origin, direction, out var hit, out var mesh))
+                continue;
+            var part = nodes.PartIndexOf(mesh);
+            if (part < 0 || part >= nodes.PartIds.Count)
+                continue;
+            var distance = (float)origin.DistanceTo(hit);
+            if (best is null || distance < best.Value.Item4)
+                best = (index, nodes.PartIds[part], hit, distance);
+        }
+        return best;
     }
 
     /// <summary>True when a UI control that takes the mouse is under the cursor (the cursor is not over the 3D view).</summary>
@@ -102,6 +137,11 @@ public sealed partial class PartPicker : Node
         if (OverUi())
             return;
         var picked = PickAt(position);
+        if (PickOtherAt(position) is { } other && (picked is not { } own || other.Distance < _camera.ProjectRayOrigin(position).DistanceTo(own.Hit)))
+        {
+            OtherClicked?.Invoke(other.Vessel, other.PartId, position, rightButton);
+            return;
+        }
         Clicked?.Invoke(picked?.Index ?? -1, picked?.Id, position, rightButton);
     }
 

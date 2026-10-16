@@ -432,14 +432,19 @@ public partial class Boot : Node3D
         if (_hud.Docking is { } dockingPanel)
             dockingPanel.OrbitPair = () => SpawnDockingPair();
         // Plan 285: the crew panel names the go-outside key from the bindings, and says a refusal in the flight messages.
-        _hud.GoOutsideKeyName = () => OS.GetKeycodeString(_input.Bindings.Resolve("crew.go_outside"));
-        _hud.TakeControlKeyName = () => OS.GetKeycodeString(_input.Bindings.Resolve("crew.take_control"));
+        // Plan 323: the key's cap on the player's own layout (the position's label), not the US name of the position.
+        _hud.GoOutsideKeyName = () => _input.Bindings.Label("crew.go_outside");
+        _hud.TakeControlKeyName = () => _input.Bindings.Label("crew.take_control");
+        _hud.BoardKeyName = () => _input.Bindings.Label("crew.board");
         if (_hud.Crew is { } crewPanel)
             crewPanel.Message = text => _hud.Messages?.Show(text);
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
         _picker = new PartPicker(_camera, _vessel);
         AddChild(_picker);
         _picker.Clicked += (_, partId, position, _) => _hud?.Windows?.HandleWorldClick(DemoFreePlaySession.PrimaryVesselIndex, partId, position);
+        // Plan 323: a click on a part of another craft (the one a person left behind) opens that part's window too: its Board button.
+        _picker.OtherVessels = () => _others?.Drawn ?? System.Array.Empty<(int, VesselNodes)>();
+        _picker.OtherClicked += (vessel, partId, position, _) => _hud?.Windows?.HandleWorldClick(vessel, partId, position);
         // Plan 269: the map view (M). While it is shown the flight camera, the part picker and the part windows step aside.
         _map = new Map.MapView(_session, _bodies, Log);
         AddChild(_map);
@@ -521,6 +526,8 @@ public partial class Boot : Node3D
                 SaveShot, () => _harness!.FinishNow(), outDir, Log);
         if (EvaCheck.IsScenario(harnessScenario))
             _evaCheck = new EvaCheck(_session, _vessel, _flags!, _evaChute!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (_evaCheck is not null && _picker is not null)
+            _evaCheck.SetCollideSources(i => _others?.NodesFor(i), _picker);
         if (VesselsCheck.IsScenario(harnessScenario))
             _vesselsCheck = new VesselsCheck(harnessScenario!, this, craft, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (TurnCheck.IsScenario(harnessScenario))

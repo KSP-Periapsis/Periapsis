@@ -3,6 +3,23 @@
 namespace Periapsis.Data.Settings;
 
 /// <summary>
+/// Which controlled thing an action is read for (plan 323). A person outside and a craft are controlled one at a time, so two actions on one key never
+/// apply at once when one is read only for the craft and the other only for the person (<c>B</c> brakes the craft and boards from outside).
+/// </summary>
+[Flags]
+public enum ControlState
+{
+    /// <summary>Read while a craft is controlled.</summary>
+    Craft = 1,
+
+    /// <summary>Read while a person outside is controlled.</summary>
+    Eva = 2,
+
+    /// <summary>Read in both states (the default: warp, camera, and the flight axes a person's controls are built from).</summary>
+    Both = Craft | Eva,
+}
+
+/// <summary>
 /// One input action the game binds a key to.
 /// </summary>
 /// <remarks>
@@ -28,8 +45,10 @@ public sealed class InputActionDefinition
         string defaultKeyName,
         bool remappable,
         string? notRemappableReason,
-        bool isDeveloperAction)
+        bool isDeveloperAction,
+        ControlState activeWhile = ControlState.Both)
     {
+        ActiveWhile = activeWhile;
         Id = id;
         DisplayName = displayName;
         DefaultKeyName = defaultKeyName;
@@ -46,6 +65,9 @@ public sealed class InputActionDefinition
 
     /// <summary>The namespace prefix of <see cref="Id"/>, e.g. <c>flight</c>.</summary>
     public string Context { get; }
+
+    /// <summary>The controlled states the action is read in (plan 323); <see cref="ControlState.Both"/> unless it is only for a craft or only for a person.</summary>
+    public ControlState ActiveWhile { get; }
 
     /// <summary>Player-facing label.</summary>
     public string DisplayName { get; }
@@ -128,6 +150,20 @@ public static class InputActionCatalog
         return ById.TryGetValue(id, out var definition) ? definition : null;
     }
 
+    /// <summary>Contexts the flight scene reads at the same time (plan 323): a key shared by two actions of these, in states both are read in, is a real conflict.</summary>
+    public static IReadOnlyList<string> FlightSceneContexts { get; } = new[] { ContextFlight, ContextCamera, ContextCrew };
+
+    /// <summary>
+    /// True when pressing one key could trigger both actions (plan 323): they are in the same context or both in the <see cref="FlightSceneContexts"/>, and there is a
+    /// controlled state (craft or person outside) both are read in. <c>B</c> as the craft's brake and as boarding is not simultaneous: they never apply at once.
+    /// </summary>
+    public static bool AreSimultaneous(InputActionDefinition a, InputActionDefinition b)
+    {
+        var sameScene = a.Context == b.Context
+            || (FlightSceneContexts.Contains(a.Context) && FlightSceneContexts.Contains(b.Context));
+        return sameScene && (a.ActiveWhile & b.ActiveWhile) != 0;
+    }
+
     /// <summary>The actions belonging to one context, in catalog order.</summary>
     public static IEnumerable<InputActionDefinition> ByContext(string context)
     {
@@ -175,25 +211,25 @@ public static class InputActionCatalog
         list.Add(Action("flight.translate_right_negative", "Translate left", "J"));
         list.Add(Action("flight.translate_up_positive", "Translate up", "I"));
         list.Add(Action("flight.translate_up_negative", "Translate down", "K"));
-        list.Add(Action("flight.translate_forward_positive", "Translate forward", "H"));
-        list.Add(Action("flight.translate_forward_negative", "Translate backward", "N"));
+        list.Add(Action("flight.translate_forward_positive", "Translate forward", "H", ControlState.Craft));
+        list.Add(Action("flight.translate_forward_negative", "Translate backward", "N", ControlState.Craft));
         // Throttle up is a primary continuous action that happens to default to LeftShift, so unlike
         // the modifiers it IS remappable. Moving it off LeftShift leaves the Shift uses at :761
         // (target-clear qualifier) and in FreeCameraController untouched — separate call sites.
         list.Add(Action("flight.throttle_up", "Throttle up", "LeftShift"));
         list.Add(Action("flight.throttle_down", "Throttle down", "LeftCtrl"));
-        list.Add(Action("flight.throttle_max", "Throttle to max", "Z"));
-        list.Add(Action("flight.throttle_cut", "Throttle cut", "X"));
-        list.Add(Action("flight.stage", "Stage", "Space"));
+        list.Add(Action("flight.throttle_max", "Throttle to max", "Z", ControlState.Craft));
+        list.Add(Action("flight.throttle_cut", "Throttle cut", "X", ControlState.Craft));
+        list.Add(Action("flight.stage", "Stage", "Space", ControlState.Craft));
         // Plan 039f: wheel brake, while grounded and wheeled (039c). Stock's own default is a
         // dedicated key, not an overload of an existing flight or EVA binding — B is free in both.
-        list.Add(Action("flight.brake", "Brake", "B"));
-        list.Add(Action("flight.toggle_rcs", "Toggle RCS", "R"));
-        list.Add(Action("flight.toggle_stability_assist", "Toggle stability assist", "T"));
-        list.Add(Action("flight.cycle_target", "Cycle target", "Y"));
-        list.Add(Action("flight.dock_with_target", "Dock with target", "Enter"));
+        list.Add(Action("flight.brake", "Brake", "B", ControlState.Craft));
+        list.Add(Action("flight.toggle_rcs", "Toggle RCS", "R", ControlState.Craft));
+        list.Add(Action("flight.toggle_stability_assist", "Toggle stability assist", "T", ControlState.Craft));
+        list.Add(Action("flight.cycle_target", "Cycle target", "Y", ControlState.Craft));
+        list.Add(Action("flight.dock_with_target", "Dock with target", "Enter", ControlState.Craft));
         // Plan 072c: toggle all landing legs (gear). G is free in flight context.
-        list.Add(Action("flight.gear", "Toggle landing gear", "G"));
+        list.Add(Action("flight.gear", "Toggle landing gear", "G", ControlState.Craft));
         // Warp up and warp reset each accept two physical keys today (:799 and :801). A single-Key
         // lookup would have dropped the numpad alternatives silently, so each is its own action and
         // the call site keeps polling both with ||.
@@ -216,8 +252,9 @@ public static class InputActionCatalog
         list.Add(Action("camera.focus_primary_craft", "Focus primary craft", "Digit0"));
         list.Add(Action("camera.cycle_view_mode", "Cycle view mode", "V"));
         list.Add(Action("camera.toggle_map", "Toggle map view", "M"));
-        list.Add(Action("camera.zoom_in", "Zoom in", "PageUp"));
-        list.Add(Action("camera.zoom_out", "Zoom out", "PageDown"));
+        // Plan 323: the original's zoom keys (keypad plus and minus); PageUp and PageDown are its list-scroll keys.
+        list.Add(Action("camera.zoom_in", "Zoom in", "NumpadPlus"));
+        list.Add(Action("camera.zoom_out", "Zoom out", "NumpadMinus"));
 
         // ---- Free camera (FreeCameraController) ----
         list.Add(Action("freecam.move_forward", "Move forward", "W"));
@@ -232,15 +269,17 @@ public static class InputActionCatalog
         // Our own choices. B is the craft brake in flight; boarding only reads it while a person outside
         // is controlled, when there is nothing to brake. G (the plan's pick for the flag) is flight.gear,
         // so the flag is U.
-        list.Add(Action("crew.go_outside", "Go outside (first occupant)", "O"));
-        list.Add(Action("crew.board", "Board nearest free seat", "Semicolon"));
-        list.Add(Action("crew.plant_flag", "Plant flag", "U"));
-        list.Add(Action("crew.take_control", "Take control of focused vessel", "P"));
+        list.Add(Action("crew.go_outside", "Go outside (first occupant)", "O", ControlState.Craft));
+        // Plan 323: B again (the original's EVA board key). Braking reads B only with a craft controlled, boarding only with a person outside controlled.
+        list.Add(Action("crew.board", "Board nearest free seat", "B", ControlState.Eva));
+        list.Add(Action("crew.plant_flag", "Plant flag", "U", ControlState.Eva));
+        // Plan 323: Home (P is the original's EVA parachute key, below). Our own action: the original switches vessels with the bracket keys.
+        list.Add(Action("crew.take_control", "Take control of focused vessel", "Home"));
         // Plan 196: opens a stowed chute and cuts an open one while a person outside is controlled. C is only an editor key.
-        list.Add(Action("crew.eva_chute", "Open or cut the parachute (outside)", "C"));
+        list.Add(Action("crew.eva_chute", "Open or cut the parachute (outside)", "P", ControlState.Eva));
         // Plan 214: grabs a ladder within reach and lets go of one. F is also the engine viewer's fairing toggle (debug context,
         // a different scene); in flight nothing else reads it.
-        list.Add(Action("crew.grab_ladder", "Grab or let go of a ladder (outside)", "F"));
+        list.Add(Action("crew.grab_ladder", "Grab or let go of a ladder (outside)", "F", ControlState.Eva));
 
         // ---- Vessel editor (PlacementController, SymmetryToolbar, EditorOffsetGizmo) ----
         // Rotation here is EDGE-triggered, unlike the held flight axes on the same physical keys.
@@ -263,7 +302,8 @@ public static class InputActionCatalog
         // ---- Debug and viewer toggles ----
         list.Add(Action("debug.toggle_fairings", "Toggle fairings", "F"));
         list.Add(Action("debug.toggle_shrouds", "Toggle shrouds", "G"));
-        list.Add(Action("debug.toggle_force_overlay", "Toggle force-vector overlay", "F10"));
+        // Plan 323: F12 is the original's "toggle flight forces" key (F10 is its temperature gauges).
+        list.Add(Action("debug.toggle_force_overlay", "Toggle force-vector overlay", "F12"));
         list.Add(Action("debug.load_random_part", "Load random part", "N"));
 
         // ---- UI. Frozen: CraftPickerUI sets EscapeConsumedFrame (:73) and SettingsUI yields on it
@@ -275,8 +315,8 @@ public static class InputActionCatalog
         return list;
     }
 
-    private static InputActionDefinition Action(string id, string displayName, string defaultKeyName) =>
-        new(id, displayName, defaultKeyName, remappable: true, notRemappableReason: null, isDeveloperAction: false);
+    private static InputActionDefinition Action(string id, string displayName, string defaultKeyName, ControlState activeWhile = ControlState.Both) =>
+        new(id, displayName, defaultKeyName, remappable: true, notRemappableReason: null, isDeveloperAction: false, activeWhile);
 
     private static InputActionDefinition Dev(string id, string displayName, string defaultKeyName) =>
         new(id, displayName, defaultKeyName, remappable: true, notRemappableReason: null, isDeveloperAction: true);

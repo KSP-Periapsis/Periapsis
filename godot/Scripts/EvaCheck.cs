@@ -24,10 +24,10 @@ namespace Periapsis.GodotHead;
 /// drawn facing, A along the drawn side axis, Shift along the drawn up), board again.</item>
 /// </list>
 /// </summary>
-public sealed class EvaCheck
+public sealed partial class EvaCheck
 {
     public const string Scenario = "eva";
-    public const double ScenarioSeconds = 90.0;
+    public const double ScenarioSeconds = 150.0;
 
     /// <summary>The walk's target distance, m.</summary>
     public const double WalkMetres = 5.0;
@@ -177,6 +177,9 @@ public sealed class EvaCheck
             case "chuteKey" when InStage < 0.01:
                 keys.EvaChute = true;
                 break;
+            case "cWalk" or "cBoardKey" or "cBrake" or "cOut2":
+                CollideKeys(ref keys);
+                break;
             case "walk":
                 keys.PitchNoseDown = true;
                 break;
@@ -232,6 +235,7 @@ public sealed class EvaCheck
     private void Capture()
     {
         var crewPart = _session.PrimaryCrew.Keys.FirstOrDefault();
+        _crewPart = crewPart ?? "";
         var sphere = _session.GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == crewPart);
         var craft = PersonPosition();
         var centre = sphere.RadiusMetres > 0 ? _session.EffectiveAttitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres)) : Vec3.Zero;
@@ -257,7 +261,7 @@ public sealed class EvaCheck
                     // The person comes out facing the craft: the A/D keys turn them round before they walk away.
                     _facingAtStart = DrawnFacing();
                     _facingAtStartLocal = BodyLocalDirection(_facingAtStart);
-                    Go("away");
+                    Go(Collide ? "cPlace" : "away");
                 }
                 else if (InStage > 12.0)
                 {
@@ -344,6 +348,9 @@ public sealed class EvaCheck
             case "board":
                 if (InStage >= 0.3)
                     AfterBoard();
+                break;
+            case "cPlace" or "cWalk" or "cPrompt" or "cBoardKey" or "cBrake" or "cOut2" or "cRight" or "cWindow" or "cBoarded":
+                CollideSample();
                 break;
             case "chuteKey":
                 if (InStage >= 0.05)

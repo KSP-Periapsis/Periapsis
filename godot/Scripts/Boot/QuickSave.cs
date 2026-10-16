@@ -133,8 +133,7 @@ public sealed class QuickSave
     /// <summary>True on the frame an action's key goes down. Call once per action per frame.</summary>
     private bool Edge(string actionId)
     {
-        var key = Bindings.Resolve(actionId);
-        var now = key != Key.None && Input.IsKeyPressed(key);
+        var now = Bindings.IsHeld(actionId);
         _previous.TryGetValue(actionId, out var was);
         _previous[actionId] = now;
         return now && !was;

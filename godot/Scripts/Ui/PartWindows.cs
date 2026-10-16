@@ -138,6 +138,12 @@ public sealed partial class PartWindows : Control
         var error = _session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value);
         if (error is not null)
             _log("[Periapsis.Godot] Part action " + actionId + ": " + error);
+        // Plan 323: boarding moves control and the vessel indices; a window of the vessel that was boarded names a vessel that is no longer there.
+        if (error is null && actionId == DemoFreePlaySession.ActionBoard)
+        {
+            CloseAll();
+            return;
+        }
         RefreshNow(); // show the result now
     }
 }

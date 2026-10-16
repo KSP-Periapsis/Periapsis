@@ -36,6 +36,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Undock at this docking port.</summary>
     public const string ActionUndockHere = "UndockHere";
 
+    /// <summary>Plan 323: the controlled person boards this part of another craft (the part window of a craft seen from outside).</summary>
+    public const string ActionBoard = "Board";
+
     /// <summary>Prefix: <c>GoEva:&lt;crewName&gt;</c> per crew member.</summary>
     public const string ActionGoEvaPrefix = "GoEva:";
 
@@ -177,6 +180,17 @@ public sealed partial class DemoFreePlaySession
                 $"Go EVA: {name}",
                 canGoEva,
                 canGoEva ? null : "not available"));
+        }
+
+        // Board (plan 323): a person outside offered a free seat of a part of another craft; disabled, with the reason, when it is out of reach or too fast.
+        if (!isControlled && PrimaryKind == VesselKind.Eva && entry.Kind == VesselKind.Craft && CrewCapacityOf(partName) > 0)
+        {
+            var aboard = entry.Crew is { } seated && seated.TryGetValue(partInstanceId, out var inside) ? inside.Count : 0;
+            if (CrewCapacityOf(partName) > aboard)
+            {
+                var why = WhyCannotBoardPart(vesselIndex, partInstanceId);
+                actions.Add(new PartAction(ActionBoard, "Board", why is null, why));
+            }
         }
 
         // ThrustLimit: only on engine parts
@@ -395,6 +409,8 @@ public sealed partial class DemoFreePlaySession
     /// <param name="value">Continuous value for <see cref="ActionThrustLimit"/> (0..1).</param>
     public string? ExecuteAction(int vesselIndex, string partInstanceId, string actionId, double value = 0)
     {
+        if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))
+            return BoardPart(vesselIndex, partInstanceId);
         if (vesselIndex != PrimaryVesselIndex)
             return "actions only on controlled vessel";
         if (string.IsNullOrEmpty(actionId))

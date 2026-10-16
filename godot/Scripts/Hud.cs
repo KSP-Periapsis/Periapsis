@@ -59,6 +59,12 @@ public partial class Hud : CanvasLayer
     /// <summary>The display name of the go-outside key, for the crew panel's header (the boot node sets it from the bindings).</summary>
     public Func<string> GoOutsideKeyName { get; set; } = () => "O";
 
+    /// <summary>The display name of the board key, for the on-screen Board prompt (the boot node sets it from the bindings).</summary>
+    public Func<string> BoardKeyName { get; set; } = () => "B";
+
+    /// <summary>Plan 323: the "B Board" prompt, shown while the controlled person could board something now (the sim's own rule); null until the node is in the tree.</summary>
+    public Label? BoardPrompt { get; private set; }
+
     /// <summary>The display name of the take-control key, for the vessels panel (the boot node sets it from the bindings).</summary>
     public Func<string> TakeControlKeyName { get; set; } = () => "P";
 
@@ -159,6 +165,10 @@ public partial class Hud : CanvasLayer
         root.AddChild(Menu);
         Messages = new FlightMessages();
         root.AddChild(Messages);
+        BoardPrompt = UiKit.Text("B  Board", UiTheme.FontHeading, UiTheme.Text);
+        BoardPrompt.Name = "BoardPrompt";
+        BoardPrompt.Visible = false;
+        root.AddChild(BoardPrompt);
         ForceNote = UiKit.Text("Force vectors: arrow lengths are log-scaled, not proportional to the magnitude", UiTheme.FontCaption, UiTheme.TextDim);
         ForceNote.Name = "ForceNote";
         ForceNote.Visible = false;
@@ -289,6 +299,9 @@ public partial class Hud : CanvasLayer
         Readouts?.PlacePanels();
         var heatTop = Readouts is null ? UiTheme.Px(UiTheme.HeatTop) : Mathf.Max(UiTheme.Px(UiTheme.HeatTop), Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
         Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, heatTop);
+        // Plan 323: the board prompt, centred above the navball.
+        if (BoardPrompt is not null)
+            BoardPrompt.Position = new Vector2((size.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
         // Plan 286: the force overlay's note, bottom left.
         if (ForceNote is not null)
             ForceNote.Position = new Vector2(margin, size.Y - margin - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
@@ -310,6 +323,31 @@ public partial class Hud : CanvasLayer
         Manoeuvre?.Tick(deltaSeconds);
     }
 
+    private int _boardFrames;
+
+    /// <summary>Plan 323: shows or hides the board prompt from the sim's rule (null from <c>WhyCannotBoard</c> means the key would board), a few times a second.</summary>
+    private void RefreshBoardPrompt()
+    {
+        if (BoardPrompt is null)
+            return;
+        if (_session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
+        {
+            BoardPrompt.Visible = false;
+            _boardFrames = 0;
+            return;
+        }
+        if (_boardFrames++ % 6 != 0)
+            return;
+        var can = _session.WhyCannotBoard() is null;
+        if (can)
+            BoardPrompt.Text = BoardKeyName() + "  Board";
+        if (can != BoardPrompt.Visible)
+        {
+            BoardPrompt.Visible = can;
+            Place();
+        }
+    }
+
     /// <summary>Refreshes every instrument from one snapshot.</summary>
     /// <param name="snapshot">The HUD snapshot (the stage rows are in it).</param>
     /// <param name="stage">The session's current stage.</param>
@@ -320,6 +358,7 @@ public partial class Hud : CanvasLayer
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp, ResourceSummary? resources = null, double? refusedWarp = null)
     {
         Navball?.Refresh(snapshot);
+        RefreshBoardPrompt();
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
         Stack?.Refresh(snapshot.StageStack);
         WarpBar?.Refresh(warp, refusedWarp);

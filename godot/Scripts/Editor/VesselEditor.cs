@@ -638,11 +638,11 @@ public sealed partial class VesselEditor : Node
         if (@event is not InputEventKey { Pressed: true, Echo: false } key || !_placement.KeysEnabled)
             return;
         var bindings = _bindings();
-        if (bindings.Resolve("editor.symmetry_cycle_count") == key.Keycode)
+        if (bindings.Matches("editor.symmetry_cycle_count", key))
             _draft.CycleCount();
-        else if (bindings.Resolve("editor.symmetry_toggle_method") == key.Keycode)
+        else if (bindings.Matches("editor.symmetry_toggle_method", key))
             _draft.ToggleMethod();
-        else if (bindings.Resolve("editor.toggle_surface_snap") == key.Keycode)
+        else if (bindings.Matches("editor.toggle_surface_snap", key))
             _draft.ToggleSurfaceSnap();
         else
             return;

@@ -233,6 +233,12 @@ public sealed partial class DemoFreePlaySession
         var v = World.Vessels[index].Vessel;
         if (v.DominantBodyId != body.Id)
             return null;
+        // Plan 323: a held vessel is where its body-fixed point is at the primary's time; its record is a step old (175 m/s of body rotation = metres).
+        if (World.Vessels[index].LandedBodyFixed is not null && TryPrimaryPhys(out var heldRef, out _))
+        {
+            var (heldPosition, _) = HeldPieceAt(index, body, heldRef.UniversalTime);
+            return (heldPosition, BodyFixedFrame.SurfaceVelocity(heldPosition, body.RotationPeriod));
+        }
         var rel = v.RelativeState(body.Mu);
         return (rel.Position, rel.Velocity);
     }
@@ -480,22 +486,49 @@ public sealed partial class DemoFreePlaySession
     /// <see cref="BoardingMaxRelativeSpeedMetresPerSecond"/>. Their vessel is removed and control moves
     /// to the boarded craft. Returns null, or why not.
     /// </summary>
-    public string? Board()
-    {
-        if (PrimaryKind != VesselKind.Eva)
-            return "not outside";
-        if (!TryPrimaryPhys(out var phys, out var body))
-            return "no primary";
-        var self = World.Vessels[PrimaryVesselIndex];
-        var name = self.Crew?.Values.SelectMany(n => n).FirstOrDefault();
-        if (name is null)
-            return "nobody to board";
+    public string? Board() => BoardInto(null, null);
 
+    /// <summary>
+    /// Plan 323: boards <paramref name="partId"/> of vessel <paramref name="vesselIndex"/> (the part window's Board button), under the same rules as <see cref="Board()"/>
+    /// (a free seat, within <see cref="BoardingDistanceMetres"/>, slow enough). Returns null, or why not.
+    /// </summary>
+    public string? BoardPart(int vesselIndex, string partId) => BoardInto(vesselIndex, partId);
+
+    /// <summary>
+    /// Plan 323: null when the controlled person could board something right now (the nearest free seat in reach, slow enough: what the board key would do), else why not.
+    /// Reads only; the flight screen shows its "Board" prompt while this is null.
+    /// </summary>
+    public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? "not outside" : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
+
+    /// <summary>Plan 323: null when the controlled person could board this part now, else why not (the part window's Board button).</summary>
+    public string? WhyCannotBoardPart(int vesselIndex, string partId) =>
+        PrimaryKind != VesselKind.Eva ? "not outside" : FindBoardTarget(vesselIndex, partId, out _, out var refused) ? null : refused;
+
+    /// <summary>
+    /// Plan 323 (harness): the part boxes the sim collides vessel <paramref name="vesselIndex"/> by, centre-relative to its centre of mass in the world-aligned frame at the
+    /// vessel's attitude. Empty for a vessel with no parts or no extents.
+    /// </summary>
+    public IReadOnlyList<PartBox> PartBoxesOf(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return Array.Empty<PartBox>();
+        var entry = World.Vessels[vesselIndex];
+        return VesselCollisionShape.PartBoxes(entry.AssemblyParts, _partExtentsByPartName, entry.Attitude ?? Quat.Identity, CompoundPartIds(entry.AssemblyParts));
+    }
+
+    private bool FindBoardTarget(int? onlyVessel, string? onlyPart, out (int Vessel, string Part, double Distance) target, out string refused)
+    {
+        target = default;
+        refused = "no part with a free seat in reach";
+        if (!TryPrimaryPhys(out var phys, out var body))
+        {
+            refused = "no primary";
+            return false;
+        }
         (int Vessel, string Part, double Distance)? best = null;
-        var refused = "no part with a free seat in reach";
         for (var i = 0; i < World.Vessels.Count; i++)
         {
-            if (i == PrimaryVesselIndex)
+            if (i == PrimaryVesselIndex || (onlyVessel is int only && i != only))
                 continue;
             var v = World.Vessels[i];
             if (v.Kind != VesselKind.Craft || v.AssemblyParts is not { Count: > 0 } parts || PositionOf(i, body) is not { } state)
@@ -508,6 +541,8 @@ public sealed partial class DemoFreePlaySession
             foreach (var part in parts)
             {
                 var partId = part.PartInstanceId;
+                if (onlyPart is not null && !string.Equals(partId, onlyPart, StringComparison.Ordinal))
+                    continue;
                 // The part's own collision sphere; a part without one (no extents) is a 1 m sphere at its origin. [H]
                 var sphere = spheres.FirstOrDefault(c => c.PartInstanceId == partId);
                 if (sphere.RadiusMetres <= 0)
@@ -530,7 +565,21 @@ public sealed partial class DemoFreePlaySession
                     best = (i, partId, gap);
             }
         }
-        if (best is not { } b)
+        if (best is not { } found)
+            return false;
+        target = found;
+        return true;
+    }
+
+    private string? BoardInto(int? onlyVessel, string? onlyPart)
+    {
+        if (PrimaryKind != VesselKind.Eva)
+            return "not outside";
+        var self = World.Vessels[PrimaryVesselIndex];
+        var name = self.Crew?.Values.SelectMany(n => n).FirstOrDefault();
+        if (name is null)
+            return "nobody to board";
+        if (!FindBoardTarget(onlyVessel, onlyPart, out var b, out var refused))
             return refused;
 
         var target = World.Vessels[b.Vessel];

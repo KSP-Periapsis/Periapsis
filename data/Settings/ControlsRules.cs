@@ -53,9 +53,9 @@ public static class ControlsRules
         var definition = InputActionCatalog.Find(actionId);
         if (definition is null || string.IsNullOrWhiteSpace(keyName))
             return null;
-        foreach (var other in InputActionCatalog.ByContext(definition.Context))
+        foreach (var other in InputActionCatalog.All)
         {
-            if (string.Equals(other.Id, actionId, StringComparison.Ordinal))
+            if (string.Equals(other.Id, actionId, StringComparison.Ordinal) || !InputActionCatalog.AreSimultaneous(definition, other))
                 continue;
             var key = EffectiveKeyName(controls, other.Id);
             if (key is not null && string.Equals(key, keyName.Trim(), StringComparison.OrdinalIgnoreCase))

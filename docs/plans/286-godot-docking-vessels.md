@@ -31,7 +31,7 @@ Unity gets the same fix (its first frames were wrong too, unseen).
 
 ## Review follow-up (2026-10-16)
 
-- Take control is `crew.take_control`, **P** (it was never T; T is SAS). The Vessels panel names it from the bindings. New test `FlightKeyConflicts286Tests`: no two flight-scene actions (flight, camera, crew) share a default key. It found `flight.brake` and `crew.board` both on B, so `crew.board` now defaults to Semicolon (both heads read the catalogue).
+- Take control is `crew.take_control`, **P** (it was never T; T is SAS). The Vessels panel names it from the bindings. New test `FlightKeyConflicts286Tests`: no two flight-scene actions (flight, camera, crew) share a default key. It found `flight.brake` and `crew.board` both on B, so `crew.board` now defaults to Semicolon (both heads read the catalogue). Superseded by plan 323: B again, the test is context-aware.
 - After a dock the view leaves Docking for Auto (`TryDockWithTarget`); Unity kept "target velocity" showing the orbital speed with no target, so this changes both heads. This replaces the "Seen, not mine" line below.
 
 ## Outcome (2026-10-16)

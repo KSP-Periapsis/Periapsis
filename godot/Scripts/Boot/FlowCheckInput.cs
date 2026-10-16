@@ -34,6 +34,13 @@ public static class FlowCheckInput
         view.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = false });
     }
 
+    /// <summary>
+    /// A key event of one physical key that types something else on the player's layout (plan 323): <paramref name="physical"/> is the key's US position, <paramref name="layout"/> what
+    /// it types. A Nordic keyboard's key at the US Slash position types <c>-</c>; the flight must still read it as the position it is bound to.
+    /// </summary>
+    public static void PhysicalKey(Key physical, Key layout, bool pressed) =>
+        Input.ParseInputEvent(new InputEventKey { Keycode = layout, PhysicalKeycode = physical, Pressed = pressed });
+
     /// <summary>A key event through the input singleton, so <see cref="Input.IsKeyPressed(Key)"/> sees it as it would a real key.</summary>
     public static void Key(Key key, bool pressed) =>
         Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed });
