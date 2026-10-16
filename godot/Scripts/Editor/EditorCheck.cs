@@ -71,7 +71,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -95,6 +95,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _stagingMode = staging,
             _gizmoMode = gizmo,
             _planeMode = plane,
+            _nodesMode = nodes,
             _installPath = install,
             _compareGizmoPath = FlowCheckInput.Arg(args, "-compare-gizmo"),
         };
@@ -191,6 +192,13 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             OpenAndWait(CraftFacility.Vab);
             AddBuild();
             AddStagingScript();
+            return;
+        }
+
+        if (_nodesMode)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddNodesScript();
             return;
         }
 
@@ -311,6 +319,9 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         }
     }
 
+    /// <summary>The direction from the tank's axis out to a point beside it, a little above: the camera looks at a radial part from outside, so the part is the first thing the cursor ray meets.</summary>
+    private static Vec3 OutwardFrom(Vec3 point, Vec3 axisPoint) => new Vec3(point.X - axisPoint.X, 0, point.Z - axisPoint.Z).Normalized + new Vec3(0, 0.15, 0);
+
     private static Vec3 Az(double degrees) => new(Math.Cos(degrees * Math.PI / 180.0), 0.15, Math.Sin(degrees * Math.PI / 180.0));
 
     private void ClickAim(bool shift = false)
@@ -416,14 +427,15 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             text => Check(text.Contains("surface") && text.Contains("copies=2"), "the decoupler must lie on the tank hull with two copies: " + text),
             shot: () => Shot("editor-symmetry-ghost.png"));
         Place("booster", "fuelTankSmall",
-            () => Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, () => Az(-45),
-            text => Check(text.Contains("surface") && text.Contains("copies=2"), "the booster must lie on a hull with two copies: " + text),
-            before: () =>
+            () => Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, () => OutwardFrom(Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, Entry(1).AssemblyPose.Position),
+            text =>
             {
-                // Nothing is hidden: a part with no mesh collider (the radial decoupler) loses a surface hit to the tank behind it, as in the Unity editor (plan 275).
-                Check(!Editor.Models.HasMeshCollider("radialDecoupler") && Editor.Models.HasMeshCollider("fuelTank"), "the radial decoupler has no mesh collider and the tank has one");
-                _report["radialDecouplerHasMeshCollider"] = Editor.Models.HasMeshCollider("radialDecoupler");
-                _report["fuelTankHasMeshCollider"] = Editor.Models.HasMeshCollider("fuelTank");
+                // Plan 319: the nearest drawn hit wins, so the cursor on a radial decoupler mounts the booster on the decoupler (no collision-mesh rule any more).
+                Check(text.Contains("surface") && text.Contains("copies=2"), "the booster must lie on a hull with two copies: " + text);
+                var parentId = Editor.Placement.Candidate?.ParentEntryId;
+                var parentPart = parentId is not null && Editor.Draft.TryGetEntry(parentId, out var parent) ? parent.PartName : null;
+                _report["boosterParentPart"] = parentPart;
+                Check(parentPart == "radialDecoupler", "the booster must mount on the radial decoupler under the cursor, not the tank behind it: " + parentPart);
             });
 
         // Radial x2: R presses to Radial (the count clamps to 2).
@@ -771,7 +783,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        var name = _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
+        var name = _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
         File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));
         GD.Print($"[Periapsis.Godot] {name} scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);

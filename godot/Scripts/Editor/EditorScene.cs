@@ -34,6 +34,10 @@ public sealed partial class EditorScene : Node3D
     private readonly List<Node3D> _ghosts = new();
     private readonly Node3D _placed = new() { Name = "Placed" };
     private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
+    private readonly Node3D _nodeRoot = new() { Name = "NodeMarkers" };
+    private readonly List<MeshInstance3D> _nodeMarkers = new();
+    private readonly List<NodeMarker> _nodeInfo = new();
+    private readonly Dictionary<Color, StandardMaterial3D> _nodeMaterials = new();
     private readonly MeshInstance3D _floor;
     private readonly MeshInstance3D _marker;
     private readonly MeshInstance3D _comMarker;
@@ -79,6 +83,7 @@ public sealed partial class EditorScene : Node3D
         AddChild(_floor);
         AddChild(_placed);
         AddChild(_ghostRoot);
+        AddChild(_nodeRoot);
         AddChild(_marker);
         AddChild(_comMarker);
         AddChild(_cotMarker);
@@ -325,6 +330,88 @@ public sealed partial class EditorScene : Node3D
     /// <summary>The in-hand part's own holder (the first ghost), or null.</summary>
     public Node3D? InHandHolder => _ghosts.Count > 0 ? _ghosts[0] : null;
 
+    /// <summary>
+    /// True when <paramref name="node"/> is part of the ghost (the part in hand, its picked-up branch or a symmetry copy of either). A ghost is never a hit-test target
+    /// and never a parent for a snap (plan 319).
+    /// </summary>
+    public bool IsGhost(Node? node)
+    {
+        while (node is not null)
+        {
+            if (ReferenceEquals(node, _ghostRoot))
+                return true;
+            node = node.GetParent();
+        }
+        return false;
+    }
+
+    /// <summary>The attach-node markers now shown, in the order they were set (assembly-frame positions, their kind).</summary>
+    public IReadOnlyList<NodeMarker> NodeMarkers => _nodeInfo;
+
+    /// <summary>The Godot world position of the shown marker at an index in <see cref="NodeMarkers"/>.</summary>
+    public Vector3 NodeMarkerWorld(int index) => _nodeMarkers[index].GlobalPosition;
+
+    /// <summary>The apparent radius of a node marker as a fraction of the camera's distance to it (so it reads the same at any zoom), and its radius in pixels at 900 px height is about 6 (8 for a compatible one).</summary>
+    public const float NodeMarkerSizeFraction = 0.0065f;
+
+    /// <summary>
+    /// Shows one marker per entry of <paramref name="markers"/> (an empty list hides them all): unshaded spheres drawn over everything, scaled by the camera's distance
+    /// so they are the same size on screen at any zoom. Colours are the kit's: the compatible ones green, a free node of a placed part dim, the held part's own nodes
+    /// the accent.
+    /// </summary>
+    public void SetNodeMarkers(IReadOnlyList<NodeMarker> markers)
+    {
+        while (_nodeMarkers.Count > markers.Count)
+        {
+            var last = _nodeMarkers[^1];
+            _nodeMarkers.RemoveAt(_nodeMarkers.Count - 1);
+            _nodeRoot.RemoveChild(last);
+            last.QueueFree();
+        }
+        while (_nodeMarkers.Count < markers.Count)
+        {
+            var marker = new MeshInstance3D
+            {
+                Name = "NodeMarker" + _nodeMarkers.Count,
+                Mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 12, Rings = 6 },
+                Layers = EditorPartModels.EditorLayer,
+            };
+            _nodeMarkers.Add(marker);
+            _nodeRoot.AddChild(marker);
+        }
+        _nodeInfo.Clear();
+        var camera = Camera.GlobalPosition;
+        for (var i = 0; i < markers.Count; i++)
+        {
+            var m = markers[i];
+            _nodeInfo.Add(m);
+            var marker = _nodeMarkers[i];
+            marker.Position = Frames.ToGodot(m.Position);
+            var scale = Math.Max(0.004f, (float)(marker.Position.DistanceTo(camera)) * NodeMarkerSizeFraction * (m.Compatible ? 1.35f : 1f));
+            marker.Scale = new Vector3(scale, scale, scale);
+            marker.MaterialOverride = NodeMaterial(m);
+        }
+    }
+
+    /// <summary>The world radius of the shown marker at an index, in metres.</summary>
+    public float NodeMarkerRadius(int index) => (float)_nodeMarkers[index].Scale.X;
+
+    private StandardMaterial3D NodeMaterial(NodeMarker marker)
+    {
+        var colour = marker.Compatible ? UiTheme.Good : marker.Held ? UiTheme.Accent : UiTheme.TextDim;
+        if (!_nodeMaterials.TryGetValue(colour, out var material))
+        {
+            // Alpha pass (opaque alpha) with a high priority, so the markers are drawn after the see-through ghost and never sit under it.
+            material = new StandardMaterial3D
+            {
+                AlbedoColor = colour, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha, RenderPriority = 20,
+            };
+            _nodeMaterials[colour] = material;
+        }
+        return material;
+    }
+
     /// <summary>Shows the attach marker at an assembly-frame point (the node the part will mate at), or hides it.</summary>
     public void SetMarker(Vec3? point)
     {
@@ -358,3 +445,6 @@ public sealed partial class EditorScene : Node3D
             SetTransparency(child, transparency);
     }
 }
+
+/// <summary>One attach-node marker (plan 319): where it is in the assembly frame, whether it is a node of the part in hand, and whether the held part can mate there.</summary>
+public readonly record struct NodeMarker(Vec3 Position, bool Held, bool Compatible);

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
@@ -179,6 +180,7 @@ public sealed partial class EditorPlacementController : Node
         _hoverText = "";
         _scene.ClearGhost();
         _scene.SetMarker(null);
+        _scene.SetNodeMarkers(Array.Empty<NodeMarker>());
     }
 
     private void Changed()
@@ -292,24 +294,17 @@ public sealed partial class EditorPlacementController : Node
     }
 
     /// <summary>
-    /// The nearest drawn hit of the cursor ray on a placed part, in the assembly frame, or null. For a surface mount (<paramref name="forMount"/>) the Unity editor's
-    /// rule applies: a part whose model has no mesh collider (the radial decoupler) is a pick box there, which any part with a mesh collider behind it beats at any
-    /// distance, so the mount lies on the tank behind a decoupler the cursor is on. Here such a part's drawn triangles are hit only when no part with a mesh collider is.
-    /// Picking a part off the craft takes the nearest drawn hit as it always did.
+    /// The nearest drawn hit of the cursor ray on a placed part, in the assembly frame, or null (plan 319: the nearest drawn triangle wins for every part, the radial
+    /// decoupler included; plan 275's "a part with no collision mesh loses to one that has it" copied a Unity bug and is gone). Only the placed parts' meshes are cast
+    /// against: a ghost (the part in hand, its branch and symmetry copies) is never a target, see <see cref="EditorScene.IsGhost"/>.
     /// </summary>
-    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor(bool forMount = false)
+    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor()
     {
         var camera = _scene.Camera;
         var frames = _scene.Frames;
         var origin = camera.ProjectRayOrigin(_cursor);
         var direction = camera.ProjectRayNormal(_cursor);
-        var draft = _draft();
-        MeshInstance3D? mesh = null;
-        Vector3 hit = default, normal = default;
-        var found = forMount
-            && _rays.TryCast(_scene.PlacedMeshes(i => i < draft.Entries.Count && _models.HasMeshCollider(draft.Entries[i].PartName)), origin, direction, out hit, out mesh, out normal)
-            && mesh is not null;
-        if (!found && (!_rays.TryCast(_scene.PlacedMeshes(), origin, direction, out hit, out mesh, out normal) || mesh is null))
+        if (!_rays.TryCast(_scene.PlacedMeshes().Where(m => !_scene.IsGhost(m)), origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
             return null;
         var index = _scene.PartIndexOf(mesh);
         return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
@@ -319,7 +314,7 @@ public sealed partial class EditorPlacementController : Node
     {
         if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _))
             return;
-        if (SurfaceHitUnderCursor(forMount: true) is not { } hit)
+        if (SurfaceHitUnderCursor() is not { } hit)
             return;
         var entries = draft.Entries;
         if (hit.Index >= entries.Count)
@@ -373,9 +368,47 @@ public sealed partial class EditorPlacementController : Node
             AppendBranch(parts, copy.Pose);
         }
         _scene.SetGhost(parts);
+        ShowNodeMarkers(hand);
         _scene.SetMarker(_candidate is { } c && !c.Surface && _draft().TryGetEntry(c.ParentEntryId, out var parent)
             ? parent.AssemblyPose.TransformPoint(EditorPlacement.Position(c.ParentNode))
             : _candidate is { Surface: true } ? _surfaceHit.Point : null);
+    }
+
+    /// <summary>
+    /// Plan 319: while a part is in hand, a marker on every free stack node of the placed parts (green when the shared rule lets the held part mate there, dim when it
+    /// does not) and on the held part's own nodes (green when one of them is the mating node of some legal free node, or, for its surface node, when it can lie on a placed
+    /// part; the accent otherwise). Hidden when nothing is held (<see cref="Clear"/>).
+    /// </summary>
+    private void ShowNodeMarkers(PartDefinition hand)
+    {
+        var draft = _draft();
+        var markers = new List<NodeMarker>();
+        var matingKeys = new HashSet<string>(StringComparer.Ordinal);
+        var canLie = false;
+        foreach (var entry in draft.Entries)
+        {
+            if (_models.Definition(entry.PartName) is not { } parent)
+                continue;
+            if (!_wasRoot && !canLie && EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _)
+                && EditorSurfaceAttach.EvaluateMount(hand, parent, out _, out _, out _))
+                canLie = true;
+            foreach (var node in parent.GetAttachmentNodes())
+            {
+                if (AttachmentNode.IsSurfaceKey(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key))
+                    continue;
+                var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false);
+                var compatible = !_wasRoot && verdict.IsLegal;
+                if (compatible)
+                    matingKeys.Add(verdict.ChildNode.Key);
+                markers.Add(new NodeMarker(entry.AssemblyPose.TransformPoint(EditorPlacement.Position(node)), Held: false, compatible));
+            }
+        }
+        foreach (var node in hand.GetAttachmentNodes())
+        {
+            var compatible = AttachmentNode.IsSurfaceKey(node.Key) ? canLie : matingKeys.Contains(node.Key);
+            markers.Add(new NodeMarker(_ghostPose.TransformPoint(EditorPlacement.Position(node)), Held: true, compatible));
+        }
+        _scene.SetNodeMarkers(markers);
     }
 
     /// <summary>The picked-up branch's descendants keep their pose relative to the held part, under the root pose <paramref name="root"/>.</summary>
