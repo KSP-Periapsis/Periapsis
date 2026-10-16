@@ -114,6 +114,7 @@ public partial class Boot : Node3D
     private VesselsCheck? _vesselsCheck;
     private SurfaceCheck? _surfaceCheck;
     private GimbalSenseCheck? _gimbalSenseCheck;
+    private GlowCheck? _glowCheck;
     private AsymmetricPhysicsCheck? _asymPhysicsCheck;
     private SmokeNodes? _smoke;
     private RcsPuffNodes? _rcsPuffs;
@@ -189,9 +190,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -465,6 +466,8 @@ public partial class Boot : Node3D
             _surfaceCheck = new SurfaceCheck(_session, _vessel, _camera, SaveShot, outDir, ReadArg(args, "-surfaces-fault"));
         if (GimbalSenseCheck.IsScenario(harnessScenario))
             _gimbalSenseCheck = new GimbalSenseCheck(_session, _vessel, SaveShot, outDir);
+        if (GlowCheck.IsScenario(harnessScenario))
+            _glowCheck = new GlowCheck(_session, _vessel, _camera, SaveShot, outDir);
         if (AsymmetricPhysicsCheck.IsScenario(harnessScenario))
             _asymPhysicsCheck = new AsymmetricPhysicsCheck(_session, _vessel, _input, SaveShot, outDir);
         // Plan 265: the session facts the part animations read.
@@ -978,6 +981,7 @@ public partial class Boot : Node3D
             _vesselsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _surfaceCheck?.DriveBeforeStep(_harness.SimSeconds);
             _gimbalSenseCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _glowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _asymPhysicsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -1015,6 +1019,7 @@ public partial class Boot : Node3D
             _vesselsCheck?.Sample(_harness.SimSeconds, frame);
             _surfaceCheck?.Sample(_harness.SimSeconds, frame);
             _gimbalSenseCheck?.Sample(_harness.SimSeconds, frame);
+            _glowCheck?.Sample(_harness.SimSeconds, frame);
             _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
             var viewportRid = GetViewport().GetViewportRid();

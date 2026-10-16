@@ -127,6 +127,22 @@ namespace Periapsis.UnityIntegration
             return "heat tints: " + n + System.Environment.NewLine + sb;
         }
 
+        /// <summary>Plan 295: every part with a throttle or heat glow: its clip positions and the emissive colour written to each driven renderer.</summary>
+        public static string GlowReport()
+        {
+            var sb = new StringBuilder();
+            var n = 0;
+            var glowing = 0;
+            foreach (var g in Object.FindObjectsByType<PartGlowPresenter>(FindObjectsSortMode.None))
+            {
+                n++;
+                if (g.Glow != null && g.Glow.AnyActive) glowing++;
+                sb.AppendLine($"{g.name} ({g.PartInstanceId}), unresolved targets {g.UnresolvedTargets}, targets without a renderer {g.UnrenderedTargets}");
+                sb.Append(g.Describe());
+            }
+            return "glow parts: " + n + ", off rest: " + glowing + System.Environment.NewLine + sb;
+        }
+
         /// <summary>
         /// Every craft <see cref="Launch"/> can find by bare name, newest first.
         /// Plan 060: lists the active game's Ships/VAB and Ships/SPH.

@@ -428,6 +428,7 @@ public sealed class AnimationCheck
         if (!_coolShotTaken && ratio <= 0.0 && t >= 0.3)
         {
             _coolShotTaken = true;
+            _coolEmission = ReadEmission();
             _saveShot(System.IO.Path.Combine(_outDir, "harness-heat-cool.png"));
         }
         // Plan 268: the amber indicator (a ratio between the thresholds), the red one is the final shot.
@@ -443,6 +444,7 @@ public sealed class AnimationCheck
             _indicatorByRatio[ratio] = (indicator.Level, indicator.Text, indicator.BarFraction, indicator.Tint);
     }
 
+    private (int Emissive, int Glowing, int Additive)? _coolEmission;
     private bool _warningShotTaken;
     private readonly Dictionary<double, (HeatWarningLevel Level, string? Text, double Bar, Color Tint)> _indicatorByRatio = new();
 
@@ -660,11 +662,13 @@ public sealed class AnimationCheck
         var indicator = indicatorRows.Select(r => r.Row).ToList();
         var indicatorWithin = _hud?.Heat is null || (indicatorRows.Count == HeatSchedule.Length && indicatorRows.All(r => r.Within));
         // Plan 284: at rest no part's own emission may glow. Every emission-enabled part material must multiply its (black) colour by the mask.
-        var (emissiveMaterials, glowing, additiveSurfaces) = ReadEmission();
+        // Plan 295: the cool reading is the one at ratio 0; at the end of the run (ratio 1) the parts with a heat animation glow, the others do not.
+        var (emissiveMaterials, glowing, additiveSurfaces) = _coolEmission ?? ReadEmission();
+        var (_, glowingHot, _) = ReadEmission();
         var emissionWithin = emissiveMaterials > 0 && glowing == 0;
         var within = tintWithin && indicatorWithin && emissionWithin;
         Failed |= !within;
-        return new { rows, indicator, tintWithin, indicatorWithin, emissiveMaterials, glowingEmissiveMaterials = glowing, additiveSurfaces, emissionWithin, within };
+        return new { rows, indicator, tintWithin, indicatorWithin, emissiveMaterials, glowingEmissiveMaterials = glowing, glowingEmissiveMaterialsAtRatio1 = glowingHot, additiveSurfaces, emissionWithin, within };
     }
 
     /// <summary>Plan 284: counts the vessel's emission-enabled materials, those whose effective emission is not black, and the additive surfaces.</summary>
@@ -683,7 +687,9 @@ public sealed class AnimationCheck
                 continue;
             for (var s = 0; s < mesh.GetSurfaceCount(); s++)
             {
-                if (mesh.SurfaceGetMaterial(s) is not BaseMaterial3D m || !seen.Add(m))
+                // Plan 295: a part with a glow animation draws its own copy of the material (a surface override).
+                var drawn = ((MeshInstance3D)node).GetSurfaceOverrideMaterial(s) ?? mesh.SurfaceGetMaterial(s);
+                if (drawn is not BaseMaterial3D m || !seen.Add(m))
                     continue;
                 if (m.BlendMode == BaseMaterial3D.BlendModeEnum.Add)
                     additive++;

@@ -182,7 +182,10 @@ public static class ClipPose
         string.Equals(path, name, StringComparison.Ordinal)
         || path.EndsWith("/" + name, StringComparison.Ordinal);
 
-    private static double Evaluate(AnimationCurve curve, double time)
+    private static double Evaluate(AnimationCurve curve, double time) => BuildCurve(curve).Evaluate(time);
+
+    /// <summary>The evaluator of a clip curve (Hermite with the stored slopes, non-finite slopes taken as zero), built once for repeated sampling (plan 295).</summary>
+    public static HermiteCurve BuildCurve(AnimationCurve curve)
     {
         var keys = new Keyframe[curve.Keys.Count];
         for (var i = 0; i < keys.Length; i++)
@@ -192,7 +195,7 @@ public static class ClipPose
             var outSlope = float.IsFinite(k.OutSlope) ? k.OutSlope : 0.0;
             keys[i] = Keyframe.Explicit(k.Time, k.Value, inSlope, outSlope);
         }
-        return new HermiteCurve(keys).Evaluate(time);
+        return new HermiteCurve(keys);
     }
 
     private static Quat NormaliseQuat(double x, double y, double z, double w)

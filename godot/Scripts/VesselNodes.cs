@@ -66,6 +66,7 @@ public sealed class VesselNodes
     private readonly List<LinkedMeshNodes?> _linked = new();
     private readonly List<PartLightNodes?> _lights = new();
     private readonly List<PartHeatNodes?> _heat = new();
+    private readonly List<PartGlowNodes?> _glows = new();
     private readonly List<PlumeNodes?> _plumes = new();
     private readonly HashSet<int> _figureParts = new();
     private readonly Node3D _plumeContainer;
@@ -145,6 +146,9 @@ public sealed class VesselNodes
 
     /// <summary>The heat tint of each part, in the snapshot's part order (null for a placeholder part).</summary>
     public IReadOnlyList<PartHeatNodes?> HeatTints => _heat;
+
+    /// <summary>The throttle and heat emissive glow of each part, in the snapshot's part order (null for a part with no glow animation; plan 295).</summary>
+    public IReadOnlyList<PartGlowNodes?> Glows => _glows;
 
     /// <summary>The plumes of each part, in the snapshot's part order (null for a part that is not an engine).</summary>
     public IReadOnlyList<PlumeNodes?> Plumes => _plumes;
@@ -377,6 +381,17 @@ public sealed class VesselNodes
             heat.Apply(ratio);
         }
 
+        // Plan 295: the emissive glow follows the engine's throttle and the part's temperature.
+        if (index < _glows.Count && _glows[index] is { } glow)
+        {
+            var glowRatio = ForcedHeatRatio
+                ?? (heatRatios is not null && part.PartInstanceId is { } glowId && heatRatios.TryGetValue(glowId, out var gr) ? gr : 0.0);
+            var running = part.EngineRunning;
+            // A solid motor burns at full thrust whatever the throttle says; the others follow it.
+            var thrust = !running ? 0.0 : index < _plumes.Count && _plumes[index]?.Style == PlumeStyle.Solid ? 1.0 : ThrottleProvider?.Invoke() ?? 0.0;
+            glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio));
+        }
+
         if (index < _chutes.Count && _chutes[index] is { } chute)
         {
             Vector3? flow = AirflowOverride;
@@ -410,6 +425,7 @@ public sealed class VesselNodes
         _linked.Clear();
         _lights.Clear();
         _heat.Clear();
+        _glows.Clear();
         _plumes.Clear();
         _figureParts.Clear();
         foreach (var child in _plumeContainer.GetChildren().ToList())
@@ -421,6 +437,13 @@ public sealed class VesselNodes
 
     private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts)
     {
+        // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
+        var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
+        {
+            if (_glows[i] is { } oldGlow && _partIds[i].Length > 0)
+                glowCarry[_partIds[i]] = oldGlow.Glow.Positions;
+        }
         ClearChildren();
 
         foreach (var part in parts)
@@ -460,6 +483,10 @@ public sealed class VesselNodes
                 _chutes.Add(ChuteNodes.Capture(clone, def, model));
                 _lights.Add(PartLightNodes.Capture(holder, def));
                 _heat.Add(PartHeatNodes.Capture(holder));
+                var glowNodes = PartGlowNodes.Capture(clone, def, model);
+                if (glowNodes is not null && part.PartInstanceId is { } glowCarryId && glowCarry.TryGetValue(glowCarryId, out var carried))
+                    glowNodes.Glow.Restore(carried);
+                _glows.Add(glowNodes);
                 _plumes.Add(PlumeNodes.Capture(holder, clone, def, _plumeContainer));
             }
             else
@@ -473,6 +500,7 @@ public sealed class VesselNodes
                 _linked.Add(null);
                 _lights.Add(null);
                 _heat.Add(null);
+                _glows.Add(null);
             }
         }
     }

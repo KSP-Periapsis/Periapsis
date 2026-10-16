@@ -531,6 +531,18 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void RebuildChildren(int i, RenderVesselSnapshot vessel, PartRegistry registry, bool hasParts)
         {
+            // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
+            var glowCarry = new Dictionary<string, double[]>();
+            if (_vesselChildren.TryGetValue(i, out var carryChildren))
+            {
+                for (var c = 0; c < carryChildren.Count; c++)
+                {
+                    var oldGlow = carryChildren[c] != null ? carryChildren[c].GetComponent<PartGlowPresenter>() : null;
+                    if (oldGlow != null && !string.IsNullOrEmpty(oldGlow.PartInstanceId))
+                        glowCarry[oldGlow.PartInstanceId] = oldGlow.Glow.Positions;
+                }
+            }
+
             // Destroy old children
             if (_vesselChildren.TryGetValue(i, out var oldChildren))
             {
@@ -653,6 +665,14 @@ namespace Periapsis.UnityIntegration
                     // Plan 124: a ModuleLight part's model light follows the session's light switch (set per frame).
                     if (partDef != null && ModuleLightSpec.TryRead(partDef).HasValue)
                         PartLightPresenter.Attach(clone, i, partInstanceId, partName);
+
+                    // Plan 295: engines glow with throttle, cones and intakes with heat, as the part config's animations say.
+                    if (partDef != null && registry.TryGetTemplate(partName, out var glowTemplate) && glowTemplate?.Model != null)
+                    {
+                        double[] carried = null;
+                        if (partInstanceId != null) glowCarry.TryGetValue(partInstanceId, out carried);
+                        PartGlowPresenter.Attach(clone, partDef, glowTemplate.Model, partInstanceId, carried);
+                    }
 
                     // Plan 078 Block C: launch clamp tower and release, from the clamp module data.
                     if (partDef != null && Periapsis.Data.Parts.LaunchClampData.TryParse(partDef, out var clampEntry))
@@ -1041,6 +1061,15 @@ namespace Periapsis.UnityIntegration
                         heatTint = PartHeatTint.Attach(child);
                     if (heatTint != null)
                         heatTint.Apply(ratio);
+                }
+
+                // Plan 295: the throttle and heat emissive glow (the heat ratio is the one the tint reads).
+                var glowPresenter = child.GetComponent<PartGlowPresenter>();
+                if (glowPresenter != null)
+                {
+                    var glowRatio = heatRatios != null && part.PartInstanceId != null
+                        && heatRatios.TryGetValue(part.PartInstanceId, out var glowHr) ? glowHr : 0.0;
+                    glowPresenter.Apply(Time.deltaTime, part.EngineRunning, throttle, glowRatio);
                 }
 
                 // Plan 078 Block C: launch clamp tower and release. Radial up comes from the body transform.

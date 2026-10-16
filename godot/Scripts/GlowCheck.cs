@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>glow</c> scenario (plan 295): do the engines glow with the throttle? Kerbal X on the pad (<c>-craft</c>): throttle 0 for the first second (nothing
+/// glows), then staged at 1 s with full throttle until 21 s, half throttle until 41 s, and cut off until 61 s.
+/// <para>
+/// Three readings against the shared <see cref="PartGlow"/> rule, each worked out in this class on its own: (1) every frame, the position of every glow channel
+/// against a reference integrated here from the same inputs, and the emission each driven material holds against the clip's colour at that position; (2) at the
+/// end of each phase, the position of the engines that held one target for at least ten seconds against the closed form
+/// <c>target + (start - target) e^(-responseSpeed 60 t)</c>; (3) at rest, every drawn surface of the whole craft: no emission above zero.
+/// </para>
+/// </summary>
+public sealed class GlowCheck
+{
+    public const string Scenario = "glow";
+    public const double StageAtSeconds = 1.0;
+    public const double FullUntil = 21.0;
+    public const double HalfUntil = 41.0;
+    public const double ScenarioSeconds = 61.0;
+
+    private const double PositionTolerance = 1e-6;
+    private const double EmissionTolerance = 1e-5;
+    private const double ClosedFormMinSeconds = 10.0;
+
+    public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
+
+    private static readonly (string Name, double At)[] Reads = { ("rest", 0.9), ("full", FullUntil - 0.05), ("half", HalfUntil - 0.05), ("cutoff", ScenarioSeconds - 0.05) };
+
+    private readonly DemoFreePlaySession _session;
+    private readonly VesselNodes _vessel;
+    private readonly OrbitCamera? _camera;
+    private readonly Action<string> _saveShot;
+    private readonly string _outDir;
+    private bool _stageRequested;
+
+    private sealed class Track
+    {
+        public string Part = "";
+        public int Channel;
+        public string Clip = "";
+        public GlowDriverKind Kind;
+        public double Speed;
+        public double Reference;
+        public double SegmentStart, SegmentTarget = double.NaN;
+        public int SegmentFrames;
+        public bool Running;
+        public double Target;
+        public double MaxPositionError;
+        public double MaxEmissionError;
+    }
+
+    private readonly Dictionary<(string Id, int Channel), Track> _tracks = new();
+    private readonly Dictionary<string, object> _reads = new();
+    private readonly List<object> _trace = new();
+    private readonly HashSet<string> _taken = new();
+    private double _lastTrace = -10;
+    private int _restSurfacesGlowing = -1, _restSlots, _restGlowParts;
+    private double _restMaxEmission;
+    private int _framesChecked;
+
+    /// <summary>True when a measurement failed (the exit code is then 1).</summary>
+    public bool Failed { get; private set; }
+
+    public GlowCheck(DemoFreePlaySession session, VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
+    {
+        _session = session;
+        _vessel = vessel;
+        _camera = camera;
+        _saveShot = saveShot;
+        _outDir = outDir;
+    }
+
+    public void DriveBeforeStep(double t)
+    {
+        var stageNow = !_stageRequested && t >= StageAtSeconds;
+        if (stageNow)
+            _stageRequested = true;
+        var throttle = t < StageAtSeconds ? 0.0 : t < FullUntil ? 1.0 : t < HalfUntil ? 0.5 : 0.0;
+        var held = _session.CurrentControls;
+        _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow));
+    }
+
+    public void Sample(double t, RenderFrameSnapshot frame)
+    {
+        if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
+            return;
+        var dt = Harness.FixedStepSeconds;
+        var throttle = _session.CurrentControls.Throttle;
+        var heat = _vessel.HeatRatios?.Invoke();
+        var glowParts = new List<int>();
+        var live = new HashSet<(string, int)>();
+        for (var i = 0; i < parts.Count && i < _vessel.Glows.Count; i++)
+        {
+            if (_vessel.Glows[i] is not { } nodes || parts[i].PartInstanceId is not { } id)
+                continue;
+            glowParts.Add(i);
+            var solid = _vessel.Plumes.Count > i && _vessel.Plumes[i]?.Style == PlumeStyle.Solid;
+            var running = parts[i].EngineRunning;
+            var thrust = running ? (solid ? 1.0 : throttle) : 0.0;
+            var ratio = heat is not null && heat.TryGetValue(id, out var r) ? r : 0.0;
+            for (var c = 0; c < nodes.Glow.Channels.Count; c++)
+            {
+                var channel = nodes.Glow.Channels[c];
+                live.Add((id, c));
+                if (!_tracks.TryGetValue((id, c), out var track))
+                {
+                    track = new Track { Part = parts[i].PartName, Channel = c, Clip = channel.Spec.ClipName, Kind = channel.Spec.Kind, Speed = channel.Spec.ResponseSpeed };
+                    _tracks[(id, c)] = track;
+                }
+                // The reference: its own target and lag, not the rule's functions.
+                double target;
+                switch (channel.Spec.Kind)
+                {
+                    case GlowDriverKind.EngineThrottle: target = running ? Math.Clamp(thrust, 0.0, 1.0) : 0.0; break;
+                    case GlowDriverKind.EngineState: target = running ? 1.0 : 0.0; break;
+                    default: target = Math.Clamp((ratio - 0.5) / 0.5, 0.0, 1.0); break;
+                }
+                if (channel.Spec.Kind == GlowDriverKind.Heat)
+                    track.Reference = target;
+                else
+                    track.Reference += (target - track.Reference) * (1.0 - Math.Exp(-track.Speed * 60.0 * dt));
+                if (Math.Abs(target - track.SegmentTarget) > 1e-9 || double.IsNaN(track.SegmentTarget))
+                {
+                    track.SegmentTarget = target;
+                    track.SegmentStart = channel.Position;
+                    track.SegmentFrames = 0;
+                }
+                track.SegmentFrames++;
+                track.Running = running;
+                track.Target = target;
+                track.MaxPositionError = Math.Max(track.MaxPositionError, Math.Abs(channel.Position - track.Reference));
+            }
+            // The emission each driven material holds against the clip's colour at the position.
+            foreach (var slot in nodes.Slots)
+            {
+                float er = 0, eg = 0, eb = 0;
+                foreach (var (channel, target) in slot.Sources)
+                {
+                    var col = channel.ColorAt(target, channel.Position);
+                    er += col.R; eg += col.G; eb += col.B;
+                }
+                var held = slot.MaterialCopy.Emission;
+                var error = Math.Max(Math.Abs(held.R - Math.Min(er, 1f)), Math.Max(Math.Abs(held.G - Math.Min(eg, 1f)), Math.Abs(held.B - Math.Min(eb, 1f))));
+                foreach (var (channel, _) in slot.Sources)
+                {
+                    var id2 = id;
+                    var idx = nodes.Glow.Channels.ToList().IndexOf(channel);
+                    if (idx >= 0 && _tracks.TryGetValue((id2, idx), out var tr))
+                        tr.MaxEmissionError = Math.Max(tr.MaxEmissionError, error);
+                }
+            }
+        }
+        _framesChecked++;
+
+        if (_camera is not null)
+            PlaceCamera(glowParts);
+        if (t - _lastTrace >= 2.0 - 1e-9 && glowParts.Count > 0)
+        {
+            _lastTrace = t;
+            // The first engine that burns now (the stack's upper stage waits), else the first with a glow.
+            var first = glowParts.FirstOrDefault(i => parts[i].EngineRunning, glowParts[0]);
+            var nodes = _vessel.Glows[first]!;
+            _trace.Add(new { t = Math.Round(t, 2), throttle, part = parts[first].PartName, running = parts[first].EngineRunning, position = nodes.Glow.Channels.Select(ch => Math.Round(ch.Position, 5)).ToArray() });
+        }
+        foreach (var (name, at) in Reads)
+        {
+            if (t >= at - 1e-9 && _taken.Add(name))
+            {
+                _reads[name] = Read(name, parts, frame, throttle, glowParts);
+                _saveShot(System.IO.Path.Combine(_outDir, $"glow-{name}.png"));
+            }
+        }
+    }
+
+    /// <summary>A close shot of the engines from the side and slightly below, fresh each frame (the craft climbs).</summary>
+    private void PlaceCamera(List<int> glowParts)
+    {
+        var up = (_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized();
+        if (up.LengthSquared() < 0.5 || glowParts.Count == 0)
+            return;
+        // The engines of the stack that is lowest: the aim point is the lowest glowing part's mount, a little below it.
+        var lowest = glowParts.OrderBy(i => _vessel.PartNodes[i].GlobalPosition.Dot(up)).First();
+        var target = _vessel.PartNodes[lowest].GlobalPosition - up * 1.2f;
+        var side = up.Cross(_vessel.Root.GlobalBasis * GodotFrames.Direction(Periapsis.Sim.Math.Vec3.UnitX)).Normalized();
+        if (side.LengthSquared() < 0.5)
+            side = up.Cross(Vector3.Right).Normalized();
+        var back = side.Cross(up).Normalized();
+        _camera!.SetFreeView(target + side * 11.0f + back * 4.0f + up * 1.0f, target, up);
+    }
+
+    private object Read(string phase, IReadOnlyList<RenderPartSnapshot> parts, RenderFrameSnapshot frame, double throttle, List<int> glowParts)
+    {
+        // All drawn surfaces of the craft (as plan 284's heat reading): emission on and above black.
+        int emissiveSurfaces = 0, glowingSurfaces = 0;
+        double maxAll = 0;
+        void Visit(Node node)
+        {
+            if (node is MeshInstance3D { Mesh: { } mesh } instance)
+            {
+                for (var s = 0; s < mesh.GetSurfaceCount(); s++)
+                {
+                    if ((instance.GetSurfaceOverrideMaterial(s) ?? mesh.SurfaceGetMaterial(s)) is StandardMaterial3D { EmissionEnabled: true } material)
+                    {
+                        emissiveSurfaces++;
+                        var level = Math.Max(material.Emission.R, Math.Max(material.Emission.G, material.Emission.B));
+                        if (level > 0f)
+                            glowingSurfaces++;
+                        maxAll = Math.Max(maxAll, level);
+                    }
+                }
+            }
+            foreach (var child in node.GetChildren())
+                Visit(child);
+        }
+        Visit(_vessel.Root);
+
+        var rows = new List<object>();
+        double maxSlot = 0;
+        foreach (var i in glowParts)
+        {
+            var nodes = _vessel.Glows[i]!;
+            var id = parts[i].PartInstanceId!;
+            for (var c = 0; c < nodes.Glow.Channels.Count; c++)
+            {
+                var channel = nodes.Glow.Channels[c];
+                var track = _tracks[(id, c)];
+                // Closed form for a part that held its target for a while: target + (start - target) e^(-k n dt).
+                double? closed = null;
+                if (channel.Spec.Kind != GlowDriverKind.Heat && (track.SegmentFrames - 1) * Harness.FixedStepSeconds >= ClosedFormMinSeconds)
+                    closed = track.SegmentTarget + (track.SegmentStart - track.SegmentTarget) * Math.Exp(-track.Speed * 60.0 * (track.SegmentFrames - 1) * Harness.FixedStepSeconds);
+                var slotColors = nodes.Slots.Where(sl => sl.Sources.Any(src => ReferenceEquals(src.Channel, channel))).Select(sl => sl.MaterialCopy.Emission).ToList();
+                var brightest = slotColors.Count == 0 ? new Color(0, 0, 0) : slotColors.OrderByDescending(col => col.R + col.G + col.B).First();
+                maxSlot = Math.Max(maxSlot, Math.Max(brightest.R, Math.Max(brightest.G, brightest.B)));
+                var colourAtPosition = nodes.Glow.Channels[c].Targets.Select(tg => nodes.Glow.Channels[c].ColorAt(tg, channel.Position)).OrderByDescending(col => col.R + col.G + col.B).First();
+                rows.Add(new
+                {
+                    part = parts[i].PartName,
+                    clip = track.Clip,
+                    kind = track.Kind.ToString(),
+                    responseSpeed = track.Speed,
+                    running = track.Running,
+                    target = Math.Round(track.Target, 4),
+                    position = Math.Round(channel.Position, 6),
+                    referencePosition = Math.Round(track.Reference, 6),
+                    closedFormPosition = closed is null ? (double?)null : Math.Round(closed.Value, 6),
+                    closedFormError = closed is null ? (double?)null : Math.Round(Math.Abs(closed.Value - channel.Position), 9),
+                    brightestMaterialEmission = new[] { Math.Round(brightest.R, 4), Math.Round(brightest.G, 4), Math.Round(brightest.B, 4) },
+                    clipColourAtPosition = new[] { Math.Round(colourAtPosition.R, 4), Math.Round(colourAtPosition.G, 4), Math.Round(colourAtPosition.B, 4) },
+                    materials = slotColors.Count,
+                });
+            }
+        }
+        if (phase == "rest")
+        {
+            _restSurfacesGlowing = glowingSurfaces;
+            _restSlots = glowParts.Sum(i => _vessel.Glows[i]!.Slots.Count);
+            _restGlowParts = glowParts.Count;
+            _restMaxEmission = maxAll;
+        }
+        return new
+        {
+            phase,
+            sceneSeconds = Math.Round(_session.UniversalTime, 2),
+            throttle,
+            glowParts = glowParts.Count,
+            emissiveSurfaces,
+            glowingSurfaces,
+            maxEmissionOverAllSurfaces = Math.Round(maxAll, 5),
+            maxEmissionOverGlowMaterials = Math.Round(maxSlot, 5),
+            engines = rows,
+        };
+    }
+
+    /// <summary>The scenario's JSON object.</summary>
+    public object Report()
+    {
+        var maxPosition = _tracks.Values.Select(tr => tr.MaxPositionError).DefaultIfEmpty(0).Max();
+        var maxEmission = _tracks.Values.Select(tr => tr.MaxEmissionError).DefaultIfEmpty(0).Max();
+        var problems = new List<string>();
+        if (_restGlowParts == 0) problems.Add("no part with a glow was drawn at rest");
+        if (_restSurfacesGlowing != 0) problems.Add($"surfaces glowing at rest: {_restSurfacesGlowing}");
+        if (maxPosition > PositionTolerance) problems.Add($"glow position differs from the reference by {maxPosition}");
+        if (maxEmission > EmissionTolerance) problems.Add($"material emission differs from the clip colour by {maxEmission}");
+        double maxClosed = 0, fullBrightest = 0, cutoffBrightest = 0, halfBrightest = 0;
+        foreach (var (name, read) in _reads)
+        {
+            foreach (var engine in Engines(read))
+            {
+                if (engine.ClosedError is { } e)
+                    maxClosed = Math.Max(maxClosed, e);
+            }
+            var level = (double)read.GetType().GetProperty("maxEmissionOverGlowMaterials")!.GetValue(read)!;
+            if (name == "full") fullBrightest = level;
+            if (name == "half") halfBrightest = level;
+            if (name == "cutoff") cutoffBrightest = level;
+        }
+        if (maxClosed > 1e-5) problems.Add($"closed form error {maxClosed}");
+        if (fullBrightest <= 0.05) problems.Add($"no engine glows at full throttle (brightest {fullBrightest})");
+        Failed = problems.Count > 0;
+        return new
+        {
+            framesChecked = _framesChecked,
+            glowPartsAtRest = _restGlowParts,
+            glowMaterialsAtRest = _restSlots,
+            glowingSurfacesAtRest = _restSurfacesGlowing,
+            maxEmissionAtRest = _restMaxEmission,
+            maxPositionError = maxPosition,
+            maxEmissionError = maxEmission,
+            maxClosedFormError = maxClosed,
+            brightestAtFull = fullBrightest,
+            brightestAtHalf = halfBrightest,
+            brightestAfterCutoff = cutoffBrightest,
+            reads = _reads.OrderBy(kv => Array.FindIndex(Reads, rd => rd.Name == kv.Key)).Select(kv => kv.Value).ToList(),
+            trace = _trace,
+            problems,
+            failed = Failed,
+        };
+    }
+
+    private static IEnumerable<(double? ClosedError, string Part)> Engines(object read)
+    {
+        var engines = (System.Collections.IEnumerable)read.GetType().GetProperty("engines")!.GetValue(read)!;
+        foreach (var row in engines)
+        {
+            var t = row.GetType();
+            yield return ((double?)t.GetProperty("closedFormError")!.GetValue(row), (string)t.GetProperty("part")!.GetValue(row)!);
+        }
+    }
+}
