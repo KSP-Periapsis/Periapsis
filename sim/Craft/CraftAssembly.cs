@@ -19,7 +19,16 @@ public readonly record struct CraftAssemblyPart(
     IReadOnlyList<CraftAttachLink>? AttachLinks = null,
     string? FuelLineTargetInstanceId = null,
     FairingShell? Fairing = null,
-    LinkedMeshAttachment? LinkedMesh = null);
+    LinkedMeshAttachment? LinkedMesh = null,
+    Vec3? CoMOffset = null)
+{
+    /// <summary>
+    /// Where this part's mass sits (plan 297, <c>[P]</c>): the part origin plus its config <c>CoMOffset</c> (part axes) carried through the part's
+    /// rotation, in the same assembly frame as <see cref="LocalPose"/>. The centre of mass and the moment of inertia weight this point, not the origin.
+    /// Wing parts declare an offset equal to their <c>CoLOffset</c> (up to 1.2 m), so their lift and their mass act at the same place.
+    /// </summary>
+    public Vec3 MassPoint => CoMOffset is { } o ? LocalPose.Position + LocalPose.Rotation.Rotate(o) : LocalPose.Position;
+}
 
 /// <summary>
 /// One occupied attachment node of a part (plan 048): which of this part's nodes touches which
@@ -195,7 +204,8 @@ public sealed class CraftAssembly
                     ? tgtInstance
                     : null,
                 Fairing: FairingShell.FromCraftPart(cp),
-                LinkedMesh: LinkedMeshAttachment.FromCraftPart(cp, def)));
+                LinkedMesh: LinkedMeshAttachment.FromCraftPart(cp, def),
+                CoMOffset: def is null ? null : Periapsis.Sim.Aero.DragOcclusion.ReadCentreOfMassOffset(def)));
 
             foreach (var link in cp.Links)
             {
@@ -639,7 +649,7 @@ public sealed class CraftAssembly
             if (p.MassKg is double m && m > 0)
             {
                 massSum += m;
-                weighted += p.LocalPose.Position * m;
+                weighted += p.MassPoint * m;
             }
         }
 

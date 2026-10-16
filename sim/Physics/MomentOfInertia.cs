@@ -67,7 +67,7 @@ public static class MomentOfInertia
             if (part.MassKg is not double mass)
                 continue;
 
-            var offset = part.LocalPose.Position - centreOfMass;
+            var offset = part.MassPoint - centreOfMass;
             sum += mass * offset.SqrMagnitude;
 
             // Shape term: average principal-axis inertia of a solid box with this part's extent.

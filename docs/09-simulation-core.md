@@ -424,7 +424,7 @@ cannot be excluded at the table's resolution (differs under 1 % at 7°, about 1.
 wing. Whole-craft wing drag/lift is 0.02 above the lone-wing ratio across the 12 cases (mounted incidence and vertical
 surfaces); the trend with AoA and speed matches. Body lift (plan 120) is not tilted.
 
-**Centre of lift [P], plan 233.** A lifting surface's force (lift, induced drag, surface drag, control deflection) acts at the part origin plus its `CoLOffset` (part axes, through the body basis and part rotation like `CoPOffset`; 63 part files, e.g. `deltaWing` -1.2, 0.4, 0). [P]: the key name, and the stability it produces (centre of lift behind the centre of mass, the owner's reference). `CoMOffset` is not applied (follow-up).
+**Centre of lift [P], plan 233.** A lifting surface's force (lift, induced drag, surface drag, control deflection) acts at the part origin plus its `CoLOffset` (part axes, through the body basis and part rotation like `CoPOffset`; 63 part files, e.g. `deltaWing` -1.2, 0.4, 0). [P]: the key name, and the stability it produces (centre of lift behind the centre of mass, the owner's reference). **Centre of mass [P], plan 297.** A part's mass sits at its origin plus `CoMOffset` (part axes through the part rotation; 79 part files, equal to `CoLOffset` on wings); the centre of mass and the moment of inertia weight that point. The stock `Aeris 4A` is then stable in pitch at 100 / 50 / 10 % fuel.
 
 **Surface axes [P], fixed in plan 049.** The part-local axes for a lifting surface, measured from
 the stock corpus:

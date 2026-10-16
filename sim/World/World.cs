@@ -2589,6 +2589,9 @@ public sealed class World
             kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.MassKg.Value)));
         if (part.Stage.HasValue)
             kids.Add(new ConfigPair("stage", ConfigWriter.FormatInt(part.Stage.Value)));
+        // Plan 297: the part's mass offset (part axes), so a loaded vessel keeps the centre of mass it was saved with.
+        if (part.CoMOffset is { } comOffset)
+            kids.Add(new ConfigPair("comOffset", BuildVec3String(comOffset)));
         if (!string.IsNullOrEmpty(part.ParentInstanceId))
             kids.Add(new ConfigPair("parentInstanceId", part.ParentInstanceId));
         if (!string.IsNullOrEmpty(part.FuelLineTargetInstanceId))
@@ -2842,7 +2845,7 @@ public sealed class World
             if (p.MassKg is double m && m > 0)
             {
                 massSum += m;
-                weighted += p.LocalPose.Position * m;
+                weighted += p.MassPoint * m;
             }
         }
         if (massSum > 0) return weighted / massSum;

@@ -338,7 +338,9 @@ public static class FlightSave
                     linkedDir ?? (linkedPos.Magnitude > 1e-12 ? linkedPos / linkedPos.Magnitude : new Vec3(0, 1, 0)));
             }
 
+            var comOffsetStr = FirstPair(child, "comOffset");
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
+                CoMOffset: string.IsNullOrWhiteSpace(comOffsetStr) ? null : TryParseVec3(comOffsetStr),
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
                 AttachLinks: attachLinks,
                 FuelLineTargetInstanceId: string.IsNullOrWhiteSpace(fuelLineTarget) ? null : fuelLineTarget,

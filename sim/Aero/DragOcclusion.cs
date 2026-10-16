@@ -434,6 +434,13 @@ public static class DragOcclusion
     /// </summary>
     public static Vec3? ReadCentreOfLiftOffset(PartDefinition definition) => ReadOffset(definition, "CoLOffset");
 
+    /// <summary>
+    /// A part's <c>CoMOffset = x, y, z</c> (plan 297), in the part's own axes; null when absent, unparseable or zero. On 79 part files of the reference
+    /// install (every wing and control surface, equal to its <c>CoLOffset</c>). Meaning "where this part's mass sits" is [P]: the key name, and the
+    /// fuel-independent pitch stability it produces on the stock plane.
+    /// </summary>
+    public static Vec3? ReadCentreOfMassOffset(PartDefinition definition) => ReadOffset(definition, "CoMOffset");
+
     private static Vec3? ReadOffset(PartDefinition definition, string key)
     {
         var values = definition.SourceNode.GetValues(key);

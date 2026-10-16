@@ -50,11 +50,10 @@ A timing-sensitive test; consider waiting on the queue's completion signal inste
 The Unity patch-centre and focus-clamp changes are compiled but were not run in Unity (MCP was down): patch start versus vessel line end, and the camera distance after focusing the Sun, are unmeasured. The Unity ghost (manoeuvre) patch still draws about the captured body positions.
 
 
-### Body lift per shape: refit in plan 239, Aeris recheck pending
+### Body lift per shape: refit in plan 239
 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the
-15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). Open: the `Aeris 4A` pitch slope at 300 and
-1,050 m/s (owner's live recheck), since the stack-axis surface no longer lifts.
+15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). The `Aeris 4A` recheck ran in plan 297: stable pitch slope at 300 and 1,050 m/s with `CoMOffset` applied.
 
 ### Vessel editor: a loaded plane sits nose-down, and rotating it hides the nose gear — [reported, owner 2026-10-14]
 
@@ -71,48 +70,13 @@ rotates it, the nose LY-10 gear disappears. The plane looks right when launched.
 - An earlier "sits lower than the reference" impression came from this editor view; in flight the gear matches the
   reference (owner).
 
-### `Aeris 4A` pitch trim: strong nose-down where the reference only oscillates gently — [measured 2026-10-14]
+### `Aeris 4A` pitch trim: stable now, trim stiffness unverified � [plan 297, 2026-10-16]
 
-After plan 239 (body lift by shape) the stock load is statically stable: slope −1.4 kN·m/deg at 300 m/s and −9.6 at
-1,050 m/s, against +0.9 and +7 before. At 10 % fuel it is still unstable (+6.5 / +47), and the nose-down moment at AoA 0 is
-unchanged (−11.1 kN·m at 300 m/s). The reference stays stable full and empty (owner).
+Plan 297 applied `CoMOffset` (the wing's mass now sits where its lift acts): the plane is statically stable at 100 / 50 / 10 % fuel, at 300 and 1,050 m/s, and hands off it settles to AoA about -1.3 deg instead of tumbling. What stays open: the nose-down moment at AoA 0 is -28 kN.m at 300 m/s (-194 at 1,050), so the plane needs back stick to hold level, and the stability may be stiffer than the reference's ("slowly oscillates, needs small corrections"; owner). No reference pitch figure exists in `docs/`. Needed from the owner (original game or reconstruction), stock `Aeris 4A`, gear up, 5.8 km, 300 m/s, full fuel: the centre of mass in craft coordinates, the neutral-stick AoA it settles to (throttle 0, SAS off), and the period of the short pitch oscillation after a stick tap. Top-speed reference figures (1,380 m/s at 500 m, 353 kN per jet) are in `OBS`/plan 233 history and remain matched. Editor snapshots still place the mass at part origins. See `docs/plans/297-aeris-pitch-trim.md`.
 
-Top speed is settled: the reference figures below are recorded, our drag at that point is within about 10 %, and since
-plan 233 our plane reaches about 1,150 m/s before the cockpit overheats, as the reference's does. What stays open is pitch
-handling. The reference "slowly oscillates up and down and needs small corrections" (owner); ours still pulls hard
-nose-down above about 300 m/s (−10.8 kN·m at AoA 0 at 300 m/s).
+### Editor snapshots place mass at part origins - [plan 297, 2026-10-16]
 
-
-Reference (owner, stock `Aeris 4A`, jets only, gear up, heating ignored, half fuel): level top speed **1,380 m/s at
-500 m**, each jet showing **353 kN** (706 kN total), so drag = 706 kN there. It also reached **1,466 m/s at 5,656 m**. It is
-"extremely wobbly, needs constant adjustment even with SAS". There is no flame-out, so intake air does not set the top
-speed; the earlier "intake air limits it" reading is refuted.
-
-Ours (full tanks, gear up): drag at 1,380 m/s and 500 m is about 640 kN at level-flight AoA (`AeroNetAt`), within about 10 % of
-the reference. Intake supply is far above demand. Heating at that speed (≈ 600 K/s on the cockpit) matches the
-reference needing "ignore heating"; use `SetThermalScales(0)` to test. An earlier note here said the plane "breaks
-into 11 pieces at once"; that was refuted the same day. The pieces came from a harness run that let the plane fly
-unguided into the ground at 686 m/s.
-
-**The defect:** our Aeris is statically unstable in pitch.
-- `PitchMomentBreakdown` at 5.8 km gives a pitch-moment slope of **+11 kN·m/deg** at 1,050 m/s (−128 / −86 / −40 kN·m at
-  AoA −4 / 0 / +4) and +1.5 kN·m/deg at 300 m/s.
-- Hands-off from AoA 0.5° at 1,050 m/s, it reaches −13° in 1 s and tumbles.
-- Per part (kN·m/deg): structural wings +67 each, R8 winglets +65 each, cockpit body +26, delta wings −97 each,
-  elevons −24 each, standard control surfaces −20 each.
-- Near neutral, so fuel state (centre of mass) or the per-wing-type lift at Mach 3 decides the sign.
-
-Since plan 232 the CoM follows the fuel. At 100 / 50 / 10 % fuel the slope is +3.2 / +5.8 / +9.8 kN·m/deg at 300 m/s and
-+23 / +42 / +70 at 1,050 m/s, so draining fuel moves the CoM aft and makes the plane less stable. The owner reports the
-reference at full fuel and 300 m/s is "way more stable", needing only fine adjustments to hold altitude. Ours noses
-down hard there.
-Plan 233 moved wing lift to each part's `CoLOffset`. At the stock load the slope fell to +0.9 at 300 m/s and +7 at
-1,050 m/s; at 10 % fuel it is still +9.4 / +67. Per part at 300 m/s, stock load (kN·m/deg): R8 winglets (canards) +10.1
-each, structural wings +7.4 each, delta wings −9.4 each, elevons −3.1 each, standard control surfaces −2.4 each, body
-lift about +3. The layout is right.
-**Next:** check lift magnitude per wing type. Our canards (`deflectionLiftCoeff` 0.5) each out-pitch a delta wing (2.0)
-because of their arm; compare the lift-curve and Mach scaling, and `CoMOffset` (not applied; wing mass sits at the
-part origin), against a reference reading such as each surface's lift at one AoA.
+`EditorAssemblyDraft.Snapshot()` builds its parts without `CoMOffset`, so the editor's centre of mass, dV and any readout from it ignore the offset that flights, saves and docking now use (plan 297). On the stock `Aeris 4A` the flight centre of mass is 0.55 m from the editor's (assembly Z); Kerbal X differs by 0.8 mm. Fix: carry `CoMOffset` from the catalogue into the draft entries.
 
 ### Atmosphere rendering: cosmetic leftovers from plan 240 — [verified, 2026-10-14]
 

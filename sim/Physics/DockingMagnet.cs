@@ -278,7 +278,8 @@ public static class DockingMagnet
                     ? nt
                     : null,
                 Fairing: part.Fairing,
-                LinkedMesh: part.LinkedMesh));
+                LinkedMesh: part.LinkedMesh,
+                CoMOffset: part.CoMOffset));
         }
 
         return merged;
