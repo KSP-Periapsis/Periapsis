@@ -45,10 +45,6 @@ the patch starts with a gap on a moving body (the Godot head draws it about the 
 keeps its distance when focus changes, which can leave it inside the Sun; Godot clamps to 2.5-40 radii via its own camera.
 Both are Unity-only; candidates to fix through `OrbitLines` / `MapCameraRules`.
 
-### Godot map: Ap/Pe labels overlap body labels and mix units — [found 2026-10-15, plan 269]
-
-`map-patch` screenshot: "Pe 100,000 m" sits on top of "Kerbin", and Pe uses metres while Ap uses km ("Ap 11,400.0 km").
-Label placement has no overlap avoidance; the unit switch threshold differs between the two markers' values. Cosmetic.
 
 ### Godot: the centre engine's plume is clipped to its two-radius stub on the pad for about a second; Unity's runs 4.5 m — [measured 2026-10-16, plan 277]
 
@@ -62,12 +58,6 @@ over the box than Unity's. Not diagnosed: the resting height of the craft over t
 `ExhaustRules.TryMeasureBellExit` in the two heads (Unity skips a mesh that is not readable; Godot reads every face). Effect in Godot: a short centre plume at liftoff, and no launch
 cloud on the pad (the cloud needs the radar altitude under 1.5 plume lengths: 13.7 m against 3.4 m). Unity's cloud on the pad was not measured.
 
-### Godot terrain: pixel cracks at chunk-level boundaries on far ridges — [measured 2026-10-15, plan 261]
-
-Seen from 20 km up, a few pixel-wide gaps show where chunks of different levels meet on a far ridge. The Godot head hides
-them with the body sphere shrunk to R − 5 km behind the terrain. Turning off back-face culling on the terrain material made
-it worse (dark skirt backs as specks), so skirts are not simply culled. Suspect: skirt depth too shallow for the level jump
-at grazing angles. Unity unaffected as far as known.
 
 ### Body lift per shape: refit in plan 239, Aeris recheck pending
 

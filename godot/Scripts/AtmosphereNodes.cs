@@ -31,6 +31,17 @@ public sealed class AtmosphereNodes
     private readonly Dictionary<int, Shell> _shells = new();
     private readonly Dictionary<int, BodyAtmosphereVisual?> _visuals = new();
     private SphereMesh? _mesh;
+    private bool _probe;
+
+    /// <summary>
+    /// Harness probe (plan 296): a flat magenta background and no shells, so the pixels where nothing is drawn can be told from any drawn pixel. Off restores the starfield.
+    /// </summary>
+    public void SetProbe(bool on)
+    {
+        _probe = on;
+        _environment.BackgroundMode = on ? Godot.Environment.BGMode.Color : Godot.Environment.BGMode.Sky;
+        _environment.BackgroundColor = new Color(1f, 0f, 1f);
+    }
 
     /// <summary>Sky brightness straight overhead (0 in space, 1 a saturated day sky) over the body the craft is at, from the last update.</summary>
     public double ZenithBrightness { get; private set; }
@@ -95,7 +106,7 @@ public sealed class AtmosphereNodes
             }
 
             // Without a craft there is no sun direction (the hub): no sky rather than one lit from a stale direction.
-            shell.Node.Visible = towardsSunSim is not null;
+            shell.Node.Visible = towardsSunSim is not null && !_probe;
             // Shell space: the body's surface is radius 0.5, so metres from the centre are divided by twice the radius. The sun direction turns into the
             // body's own axes with the spin.
             var cameraLocal = root.ToLocal(camera.GlobalPosition) / (2.0 * shell.RadiusMetres);
@@ -114,7 +125,7 @@ public sealed class AtmosphereNodes
         ZenithBrightness = zenith;
         Sunlight = sunlight;
         StarExposure = AtmosphereRules.StarExposure(zenith);
-        _environment.BackgroundEnergyMultiplier = (float)StarExposure;
+        _environment.BackgroundEnergyMultiplier = _probe ? 1.0f : (float)StarExposure;
 
         SunLevel = craftFromBodyCentre is { } from && towardsSunSim is { } sun && from.Magnitude > 1.0 && FocusRadius(frame, focusBodyId) is { } radius
             ? AtmosphereRules.SunVisibility(from.Normalized, sun.Normalized, radius, from.Magnitude)

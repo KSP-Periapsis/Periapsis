@@ -181,7 +181,7 @@ public static class TerrainChunk
     /// on the face's (u, v, normal) handedness, so it is resolved once, on the undisplaced level-0
     /// chunk of that face, instead of by a cross product per triangle per chunk. That also makes
     /// skirt winding identical everywhere, where a per-chunk test on near-vertical skirt walls
-    /// could flip with local terrain.
+    /// could flip with local terrain. The walls are wound away from the chunk's centre (<see cref="EmitWallTriangle"/>), not by the radial test the grid uses.
     /// </summary>
     public static int[] SharedTriangles(int face, bool includeSkirt)
     {
@@ -269,8 +269,41 @@ public static class TerrainChunk
     private static void EmitSkirtQuad(
         Vec3d[] positions, Vec3d centreWorld, int[] triangles, ref int triIdx, int m0, int m1, int s0, int s1)
     {
-        EmitTriangle(positions, centreWorld, triangles, ref triIdx, m0, s0, m1);
-        EmitTriangle(positions, centreWorld, triangles, ref triIdx, m1, s0, s1);
+        EmitWallTriangle(positions, centreWorld, triangles, ref triIdx, m0, s0, m1);
+        EmitWallTriangle(positions, centreWorld, triangles, ref triIdx, m1, s0, s1);
+    }
+
+    /// <summary>
+    /// A skirt wall triangle, wound so that its front face points away from the chunk's centre (plan 296). The wall is a plane through the
+    /// radial, so its normal is perpendicular to the radial and the "outward from the body" test used for the grid is zero up to rounding: it
+    /// decided the facing of each wall by noise, and under back-face culling 182 of the 256 wall triangles of a chunk faced into the chunk and
+    /// drew nothing from the neighbouring chunk's side, which is the side a crack is seen from.
+    /// </summary>
+    private static void EmitWallTriangle(
+        Vec3d[] positions, Vec3d centreWorld, int[] triangles, ref int triIdx, int a, int b, int c)
+    {
+        var p0 = positions[a];
+        var p1 = positions[b];
+        var p2 = positions[c];
+        var normal = (p1 - p0).Cross(p2 - p0);
+
+        // Centroid relative to the chunk's centre, minus its radial part: the direction from the chunk's middle to the wall along the ground.
+        var up = centreWorld.Normalized();
+        var centroid = (p0 + p1 + p2) * (1.0 / 3.0);
+        var away = centroid - up * centroid.Dot(up);
+
+        if (normal.Dot(away) < 0)
+        {
+            triangles[triIdx++] = a;
+            triangles[triIdx++] = c;
+            triangles[triIdx++] = b;
+        }
+        else
+        {
+            triangles[triIdx++] = a;
+            triangles[triIdx++] = b;
+            triangles[triIdx++] = c;
+        }
     }
 
     private static int SkirtIndex(int edge, int k) => GridVertexCount + edge * VertsPerSide + k;

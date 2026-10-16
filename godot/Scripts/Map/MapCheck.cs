@@ -87,6 +87,31 @@ public sealed class MapCheck
         _log("[Periapsis.Godot] map check FAILED: " + what);
     }
 
+    /// <summary>Every pair of label rectangles shown in a shot must be disjoint (plan 296); the rectangles are recorded in the report.</summary>
+    private void CheckLabels(string shot)
+    {
+        var rects = _map.Markers.LabelRects;
+        var keys = new List<string>(rects.Keys);
+        var overlaps = new List<string>();
+        for (var i = 0; i < keys.Count; i++)
+        {
+            for (var j = i + 1; j < keys.Count; j++)
+            {
+                if (rects[keys[i]].Intersects(rects[keys[j]]))
+                    overlaps.Add(keys[i] + "/" + keys[j]);
+            }
+        }
+        var list = new Dictionary<string, object?>();
+        foreach (var key in keys)
+        {
+            var r = rects[key];
+            list[key] = $"{_map.Markers.Texts[key]} [{r.Position.X:F0},{r.Position.Y:F0} {r.Size.X:F0}x{r.Size.Y:F0}]";
+        }
+        _report["labels-" + shot] = new Dictionary<string, object?> { ["count"] = keys.Count, ["overlaps"] = overlaps.Count, ["rects"] = list };
+        if (overlaps.Count > 0)
+            Fail($"{shot}: label overlaps {string.Join(", ", overlaps)}");
+    }
+
     private static string Fmt(double kilometres) => kilometres.ToString("0.0", CultureInfo.InvariantCulture);
 
     // ---- orbits --------------------------------------------------------------------------------------------------------------------
@@ -194,6 +219,7 @@ public sealed class MapCheck
                 _step = 21;
                 break;
             case 21 when t >= _nextAt - 1e-9:
+                CheckLabels("map-home");
                 _saveShot(System.IO.Path.Combine(_outDir, "map-home.png"));
                 _step = 3;
                 break;
@@ -203,6 +229,7 @@ public sealed class MapCheck
                 _step = 51;
                 break;
             case 51 when t >= _nextAt - 1e-9:
+                CheckLabels("map-transfer");
                 _saveShot(System.IO.Path.Combine(_outDir, "map-transfer.png"));
                 _step = 6;
                 break;
@@ -216,6 +243,7 @@ public sealed class MapCheck
                 }
                 break;
             case 8 when t >= _nextAt - 1e-9:
+                CheckLabels("map-moon");
                 _saveShot(System.IO.Path.Combine(_outDir, "map-moon.png"));
                 // Out far enough and from above that the patch, drawn about where the moon will be at the crossing, is in view.
                 _map.Camera.OrbitMetres = 1.6e7;
@@ -224,6 +252,7 @@ public sealed class MapCheck
                 _step = 81;
                 break;
             case 81 when t >= _nextAt - 1e-9:
+                CheckLabels("map-patch");
                 _saveShot(System.IO.Path.Combine(_outDir, "map-patch.png"));
                 _nextAt = t + 0.1;
                 _step = 9;

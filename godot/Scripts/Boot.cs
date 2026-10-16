@@ -72,6 +72,7 @@ public partial class Boot : Node3D
     private string? _sunElevationArg;
     private OrbitCamera? _camera;
     private Hud? _hud;
+    private bool _hudWasVisible;
     private PartPicker? _picker;
     private Map.MapView? _map;
     private readonly FlightMessageFeed _messageFeed = new();
@@ -1160,7 +1161,16 @@ public partial class Boot : Node3D
             throw new InvalidOperationException("terrain scenario needs the elevation sampler, the home body and the camera");
         _terrainCheck = new TerrainCheck(
             _bodies, _camera, sampler, _boot.BodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!,
-            () => (_padUp, _padEast), SaveShot, msg => GD.Print(msg));
+            () => (_padUp, _padEast), SaveShot, msg => GD.Print(msg),
+            on =>
+            {
+                // The crack probe: magenta background, no shells, and no HUD over the picture.
+                _atmosphere?.SetProbe(on);
+                if (on)
+                    _hudWasVisible = _hud?.Visible ?? false;
+                if (_hud is not null)
+                    _hud.Visible = !on && _hudWasVisible;
+            });
     }
 
     private void FinishHarness(RenderFrameSnapshot frame)

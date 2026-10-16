@@ -19,6 +19,8 @@ public sealed partial class MapMarkers : Control
         public Control Label = null!;
         public Label Text = null!;
         public bool Used;
+        public Vector2 Anchor;
+        public float DotSize;
     }
 
     private readonly Dictionary<string, Item> _items = new();
@@ -28,6 +30,11 @@ public sealed partial class MapMarkers : Control
 
     /// <summary>The label text of every marker shown this frame, by key.</summary>
     public Dictionary<string, string> Texts { get; } = new();
+
+    /// <summary>The screen rectangle of every label shown this frame, by key, after overlap avoidance (for the harness).</summary>
+    public Dictionary<string, Rect2> LabelRects { get; } = new();
+
+    private readonly List<string> _order = new();
 
     public MapMarkers()
     {
@@ -42,6 +49,8 @@ public sealed partial class MapMarkers : Control
             item.Used = false;
         Screen.Clear();
         Texts.Clear();
+        LabelRects.Clear();
+        _order.Clear();
     }
 
     /// <summary>Places one marker at a world position: a dot (when <paramref name="dot"/>) and a label beside it.</summary>
@@ -77,9 +86,12 @@ public sealed partial class MapMarkers : Control
             _items[key] = item;
         }
         item.Used = true;
+        _order.Add(key);
         Screen[key] = screen;
         Texts[key] = text;
         var dotSize = UiTheme.Px(dotPixels ?? UiTheme.MapDotSize);
+        item.Anchor = screen;
+        item.DotSize = dotSize;
         if (item.Dot is { } d)
         {
             d.Visible = true;
@@ -97,9 +109,10 @@ public sealed partial class MapMarkers : Control
         }
     }
 
-    /// <summary>Ends a frame: hides the markers that were not placed.</summary>
+    /// <summary>Ends a frame: hides the markers that were not placed, then moves labels off each other (first placed keeps its spot).</summary>
     public void End()
     {
+        Declutter();
         foreach (var item in _items.Values)
         {
             if (item.Used)
@@ -137,5 +150,61 @@ public sealed partial class MapMarkers : Control
         }
         AddChild(item.Label);
         return item;
+    }
+
+    /// <summary>
+    /// Labels are settled in the order they were placed (apsides, vessel, bodies, nodes). A label that overlaps one already settled tries the left of its dot, above, below,
+    /// then steps down in label-height rows on the right, and takes the first free spot.
+    /// </summary>
+    private void Declutter()
+    {
+        var settled = new List<Rect2>();
+        foreach (var key in _order)
+        {
+            var item = _items[key];
+            if (!item.Label.Visible)
+                continue;
+            var size = item.Label.Size;
+            var gap = item.DotSize * 0.8f;
+            var a = item.Anchor;
+            var candidates = new List<Vector2>
+            {
+                a + new Vector2(gap, -size.Y * 0.5f),
+                a + new Vector2(-gap - size.X, -size.Y * 0.5f),
+                a + new Vector2(gap, -size.Y - gap),
+                a + new Vector2(gap, gap),
+                a + new Vector2(-gap - size.X, -size.Y - gap),
+                a + new Vector2(-gap - size.X, gap),
+            };
+            for (var row = 1; row <= 12; row++)
+            {
+                candidates.Add(a + new Vector2(gap, -size.Y * 0.5f + row * size.Y));
+                candidates.Add(a + new Vector2(gap, -size.Y * 0.5f - row * size.Y));
+            }
+            var chosen = candidates[0];
+            foreach (var candidate in candidates)
+            {
+                var rect = new Rect2(candidate, size);
+                if (!Overlaps(rect, settled))
+                {
+                    chosen = candidate;
+                    break;
+                }
+            }
+            item.Label.Position = chosen;
+            var final = new Rect2(chosen, size);
+            settled.Add(final);
+            LabelRects[key] = final;
+        }
+    }
+
+    private static bool Overlaps(Rect2 rect, List<Rect2> others)
+    {
+        foreach (var other in others)
+        {
+            if (rect.Intersects(other))
+                return true;
+        }
+        return false;
     }
 }

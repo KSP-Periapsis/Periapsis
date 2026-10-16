@@ -8,6 +8,18 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Hand-value cases for the shared HUD text rules (plan 266).</summary>
 public class HudTextTests
 {
+    [Theory]
+    [InlineData(99_999.6, "100.0 km")]
+    [InlineData(99_999.4, "99,999 m")]
+    [InlineData(100_000.0, "100.0 km")]
+    [InlineData(1_400_000.0, "1,400.0 km")]
+    [InlineData(250.0, "250 m")]
+    public void ApsisMarkers_UseOneUnitRule_ForBothApoapsisAndPeriapsis(double altitude, string expected)
+    {
+        Assert.Equal("Pe " + expected, OrbitLines.MarkerLabel(OrbitMarkerKind.Periapsis, altitude));
+        Assert.Equal("Ap " + expected, OrbitLines.MarkerLabel(OrbitMarkerKind.Apoapsis, altitude));
+    }
+
     [Fact]
     public void Speed_formatting()
     {
@@ -23,6 +35,9 @@ public class HudTextTests
     {
         Assert.Equal("12,345 m", HudText.FormatDistance(12345.4));
         Assert.Equal("100.0 km", HudText.FormatDistance(100000));
+        Assert.Equal("100.0 km", HudText.FormatDistance(99999.6));
+        Assert.Equal("99,999 m", HudText.FormatDistance(99999.4));
+        Assert.Equal("-100.0 km", HudText.FormatDistance(-99999.9));
         Assert.Equal("1,234.6 km", HudText.FormatDistance(1234567));
     }
 

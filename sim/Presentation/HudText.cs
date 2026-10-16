@@ -81,9 +81,9 @@ public static class HudText
             ? metresPerSecond.ToString("#,##0", Inv) + " m/s"
             : metresPerSecond.ToString("#,##0.0", Inv) + " m/s";
 
-    /// <summary>"12,345 m" below 100 km, "123.4 km" from there up.</summary>
+    /// <summary>"12,345 m" below 100 km, "123.4 km" from there up. The threshold is applied to the rounded metres, so 99,999.6 m reads "100.0 km", never "100,000 m" (plan 296).</summary>
     public static string FormatDistance(double metres) =>
-        System.Math.Abs(metres) >= 100000.0
+        System.Math.Round(System.Math.Abs(metres)) >= 100000.0
             ? (metres / 1000.0).ToString("#,##0.0", Inv) + " km"
             : metres.ToString("#,##0", Inv) + " m";
 

@@ -45,7 +45,7 @@ public sealed class TerrainCheck
     private const double RayStartAboveMetres = 3_000.0;
     private const double FloatToleranceMetres = 0.05;
 
-    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, PointSettle, PointCast, Done }
+    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Done }
 
     public sealed record PointResult(
         string Name, double LatitudeDegrees, double LongitudeDegrees, double ExpectedMetres, double? MeasuredMetres,
@@ -60,6 +60,7 @@ public sealed class TerrainCheck
     private readonly Func<(Vector3 Up, Vector3 East)> _padFrame;
     private readonly Action<string> _saveShot;
     private readonly Action<string> _log;
+    private readonly Action<bool> _probe;
     private readonly List<(string Name, double Lat, double Lon)> _points;
     private readonly List<double> _steadyMs = new();
     private readonly List<PointResult> _results = new();
@@ -77,10 +78,16 @@ public sealed class TerrainCheck
     private int _highDrawn;
     private int _highDeepest;
     private string? _error;
+    private int _crackPixels = -1;
+    private int _silhouettePixels;
+    private int _crackPixelsRidge = -1;
+    private int _silhouettePixelsRidge;
+    private int _lowDrawn;
+    private int _lowDeepest;
 
     public TerrainCheck(
         BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir,
-        Func<(Vector3 Up, Vector3 East)> padFrame, Action<string> saveShot, Action<string> log)
+        Func<(Vector3 Up, Vector3 East)> padFrame, Action<string> saveShot, Action<string> log, Action<bool> probe)
     {
         _bodies = bodies;
         _camera = camera;
@@ -91,11 +98,12 @@ public sealed class TerrainCheck
         _padFrame = padFrame;
         _saveShot = saveShot;
         _log = log;
+        _probe = probe;
         _points = ChoosePoints();
     }
 
     public bool Done => _phase == Phase.Done;
-    public bool Failed => _error is not null || (_phase == Phase.Done && _results.Any(r => !r.Within));
+    public bool Failed => _error is not null || (_phase == Phase.Done && (_results.Any(r => !r.Within) || _crackPixels != 0 || _crackPixelsRidge != 0));
 
     /// <summary>One frame. <paramref name="frameMs"/> is the main-thread time of the frame that just ran.</summary>
     public void Tick(double frameMs)
@@ -167,10 +175,53 @@ public sealed class TerrainCheck
                 break;
             case Phase.ShotHigh:
                 _saveShot(Path.Combine(_outDir, "terrain-high.png"));
-                _camera.ClearFreeView();
-                _pointIndex = 0;
-                BeginPoint();
-                Next(Phase.PointSettle);
+                _probe(true);
+                Next(Phase.ProbeHigh);
+                break;
+            case Phase.ProbeHigh:
+                // Two frames for the background and the hidden backing to reach the screen, then count the pixels where nothing is drawn.
+                if (_phaseFrames == 3)
+                {
+                    var probePath = Path.Combine(_outDir, "terrain-high-probe.png");
+                    _saveShot(probePath);
+                    (_crackPixels, _silhouettePixels) = CountCracks(probePath);
+                    _log($"[Periapsis.Godot] terrain crack probe (20 km up): {_crackPixels} background pixels inside the silhouette of {_silhouettePixels}");
+                }
+                else if (_phaseFrames > 3)
+                {
+                    // The second view: 2.5 km up at the pad looking west over the hills, so the far ridges are seen at a grazing angle.
+                    _probe(false);
+                    var (up, east) = _padFrame();
+                    _camera.SetFreeView(up * 2_500.0 + east * 3_000.0, -east * 30_000.0 - up * 500.0, up);
+                    Next(Phase.SettleLow);
+                }
+                break;
+            case Phase.SettleLow:
+                if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
+                {
+                    _lowDrawn = terrain.DrawnChunkCount;
+                    _lowDeepest = terrain.DeepestDrawnLevel;
+                    _probe(true);
+                    Next(Phase.ProbeLow);
+                }
+                break;
+            case Phase.ProbeLow:
+                if (_phaseFrames == 3)
+                {
+                    var probePath = Path.Combine(_outDir, "terrain-ridge-probe.png");
+                    _saveShot(probePath);
+                    (_crackPixelsRidge, _silhouettePixelsRidge) = CountCracks(probePath);
+                    _log($"[Periapsis.Godot] terrain crack probe (ridge view): {_crackPixelsRidge} background pixels inside the silhouette of {_silhouettePixelsRidge}, {_lowDrawn} chunks, deepest level {_lowDeepest}");
+                }
+                else if (_phaseFrames > 3)
+                {
+                    _probe(false);
+                    _saveShot(Path.Combine(_outDir, "terrain-ridge.png"));
+                    _camera.ClearFreeView();
+                    _pointIndex = 0;
+                    BeginPoint();
+                    Next(Phase.PointSettle);
+                }
                 break;
             case Phase.PointSettle:
                 if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
@@ -191,6 +242,35 @@ public sealed class TerrainCheck
                 }
                 break;
         }
+    }
+
+    /// <summary>
+    /// The crack metric (plan 296): in a probe shot (magenta background, backing sphere and shells hidden) every column's terrain starts at its
+    /// topmost non-magenta pixel; the magenta pixels below that are holes in the terrain's silhouette. Returns (holes, silhouette pixels).
+    /// </summary>
+    private static (int Cracks, int Silhouette) CountCracks(string path)
+    {
+        var image = Image.LoadFromFile(path);
+        if (image is null)
+            return (-1, 0);
+        int cracks = 0, silhouette = 0;
+        for (var x = 0; x < image.GetWidth(); x++)
+        {
+            var seen = false;
+            for (var y = 0; y < image.GetHeight(); y++)
+            {
+                var c = image.GetPixel(x, y);
+                var background = c.R > 0.8f && c.G < 0.25f && c.B > 0.8f;
+                if (!background)
+                    seen = true;
+                if (!seen)
+                    continue;
+                silhouette++;
+                if (background)
+                    cracks++;
+            }
+        }
+        return (cracks, silhouette);
     }
 
     private void Next(Phase phase)
@@ -219,6 +299,12 @@ public sealed class TerrainCheck
             highDrawnChunks = _highDrawn,
             highDeepestLevel = _highDeepest,
             highSettleSeconds = double.IsFinite(_settleHighSeconds) ? Math.Round(_settleHighSeconds, 1) : (double?)null,
+            crackPixels = _crackPixels,
+            silhouettePixels = _silhouettePixels,
+            ridgeCrackPixels = _crackPixelsRidge,
+            ridgeSilhouettePixels = _silhouettePixelsRidge,
+            ridgeDrawnChunks = _lowDrawn,
+            ridgeDeepestLevel = _lowDeepest,
             uploadMaxMs = Math.Round(_uploadMaxMs, 3),
             steadyFrames = sorted.Count,
             steadyFrameMeanMs = mean,
@@ -226,6 +312,7 @@ public sealed class TerrainCheck
             steadyFrameMaxMs = max,
             points = _results,
             allWithinTolerance = _results.Count == _points.Count && _results.All(r => r.Within),
+            noCracks = _crackPixels == 0 && _crackPixelsRidge == 0,
         };
     }
 

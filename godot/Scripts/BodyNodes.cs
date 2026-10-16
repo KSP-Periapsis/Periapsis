@@ -19,8 +19,8 @@ namespace Periapsis.GodotHead;
 /// </summary>
 /// <remarks>
 /// Terrain replaces the sphere by the same distance rule the Unity head uses (<see cref="TerrainDisplayRule"/>): from far out
-/// the textured sphere, close in the quadtree terrain. While terrain is drawn the sphere is not hidden but shrunk to sit below
-/// all of it, as a backing for the pixel-wide gaps at chunk-level boundaries.
+/// the textured sphere, close in the quadtree terrain, and the sphere is hidden while terrain is drawn (plan 296: it was a backing for
+/// cracks that came from skirt walls facing into their chunk).
 /// </remarks>
 public sealed class BodyNodes
 {
@@ -28,9 +28,6 @@ public sealed class BodyNodes
     private const int StarId = 1;
 
     private static readonly Color StarBaseColor = new(1.0f, 0.93f, 0.7f);
-
-    /// <summary>How far below the nominal radius the backing sphere sits while terrain is drawn: under the deepest sea floor.</summary>
-    private const double BackingDepthMetres = 5_000.0;
 
     private sealed class BodyEntry
     {
@@ -131,11 +128,10 @@ public sealed class BodyNodes
         entry.Terrain.Visible = want;
         if (want)
             entry.Terrain.Update(TerrainCameraOverrideBodyLocal ?? entry.Root.ToLocal(cameraWorld));
-        // Once chunks are drawn the sphere stops being the surface. It is shrunk below every height the map has instead of being
-        // hidden: the few pixels where two chunk levels meet at a grazing angle then show ground colour, not black space.
-        // A brief hole before the first chunks are built is what the Unity head has too.
+        // Once chunks are drawn the sphere stops being the surface. Plan 296: it no longer backs the terrain (the skirt walls now face the way they
+        // should, so no crack needs a backing); a brief hole before the first chunks are built is what the Unity head has too.
         var terrainShown = want && entry.Terrain.DrawnChunkCount > 0;
-        entry.Sphere.Scale = terrainShown ? Vector3.One * ((radius - BackingDepthMetres) / radius) : Vector3.One;
+        entry.Sphere.Visible = !terrainShown;
     }
 
     private BodyEntry Create(RenderBodySnapshot body)

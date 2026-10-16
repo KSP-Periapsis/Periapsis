@@ -98,3 +98,4 @@ The chunk geometry itself (`TerrainQuadtree`, `TerrainChunk`, `TerrainBuildQueue
 - Godot `terrain` height check (ray cast through uploaded triangles vs `BodyElevationSampler`): site centre 63.785 m diff 0; hill 399.191 m diff 0; sea floor −943.059 m diff 0.002 m (tolerances 0.05–0.06 m).
 - Godot `pad-idle`/`launch` sim numbers unchanged. Steady terrain frame 0.72 ms mean at the pad, 225 chunks, level 12.
 - Departure: the body sphere is kept, shrunk to R − 5 km, as backing for pixel cracks (known-bugs). Reviewer tried disabling culling; worse, reverted.
+- Plan 296 (2026-10-16) removed that departure: the cracks were skirt walls wound into their own chunk (`data/Geometry/TerrainChunk`), not a depth problem; the backing sphere is gone.
