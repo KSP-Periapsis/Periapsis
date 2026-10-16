@@ -136,6 +136,9 @@ public sealed class ModelBuilder
             {
                 material.EmissionEnabled = true;
                 material.EmissionTexture = emissiveTexture;
+                // Plan 284: Godot's default operator ADDS the colour to the texture, so the authored black colour (the at-rest state; the game drives it
+                // from heat and throttle) still drew the whole mask as glow (orange cones, white engine bells). Multiply gives colour x mask, as the Unity head has.
+                material.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
                 material.Emission = new Color(emissive[0], emissive[1], emissive[2]);
             }
         }

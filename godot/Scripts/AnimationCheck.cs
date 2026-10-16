@@ -659,9 +659,44 @@ public sealed class AnimationCheck
         var indicatorRows = _hud?.Heat is null ? new List<(bool Within, object Row)>() : _heatByRatio.Keys.OrderBy(k => k).Select(IndicatorRow).ToList();
         var indicator = indicatorRows.Select(r => r.Row).ToList();
         var indicatorWithin = _hud?.Heat is null || (indicatorRows.Count == HeatSchedule.Length && indicatorRows.All(r => r.Within));
-        var within = tintWithin && indicatorWithin;
+        // Plan 284: at rest no part's own emission may glow. Every emission-enabled part material must multiply its (black) colour by the mask.
+        var (emissiveMaterials, glowing, additiveSurfaces) = ReadEmission();
+        var emissionWithin = emissiveMaterials > 0 && glowing == 0;
+        var within = tintWithin && indicatorWithin && emissionWithin;
         Failed |= !within;
-        return new { rows, indicator, tintWithin, indicatorWithin, within };
+        return new { rows, indicator, tintWithin, indicatorWithin, emissiveMaterials, glowingEmissiveMaterials = glowing, additiveSurfaces, emissionWithin, within };
+    }
+
+    /// <summary>Plan 284: counts the vessel's emission-enabled materials, those whose effective emission is not black, and the additive surfaces.</summary>
+    private (int Emissive, int Glowing, int Additive) ReadEmission()
+    {
+        var seen = new HashSet<Material>();
+        int emissive = 0, glowing = 0, additive = 0;
+        var stack = new Stack<Node>();
+        stack.Push(_vessel.Root);
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            foreach (var child in node.GetChildren())
+                stack.Push(child);
+            if (node is not MeshInstance3D { Mesh: { } mesh })
+                continue;
+            for (var s = 0; s < mesh.GetSurfaceCount(); s++)
+            {
+                if (mesh.SurfaceGetMaterial(s) is not BaseMaterial3D m || !seen.Add(m))
+                    continue;
+                if (m.BlendMode == BaseMaterial3D.BlendModeEnum.Add)
+                    additive++;
+                if (!m.EmissionEnabled)
+                    continue;
+                emissive++;
+                var black = m.Emission.R < 1e-6f && m.Emission.G < 1e-6f && m.Emission.B < 1e-6f;
+                var effectivelyBlack = m.EmissionOperator == BaseMaterial3D.EmissionOperatorEnum.Multiply && black;
+                if (!effectivelyBlack)
+                    glowing++;
+            }
+        }
+        return (emissive, glowing, additive);
     }
 
     private object ReportLinked(IReadOnlyList<RenderPartSnapshot> parts)
