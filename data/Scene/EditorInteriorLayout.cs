@@ -94,6 +94,10 @@ public static class EditorInteriorLayout
         !string.IsNullOrEmpty(name)
         && (name.Contains("ground", StringComparison.OrdinalIgnoreCase) || name.Contains("ShadowPlane", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>A decal: a flat overlay lying just above a surface (plan 306), never the surface itself, so the floor search skips it.</summary>
+    public static bool IsDecal(string? name) =>
+        !string.IsNullOrEmpty(name) && name.Contains("decal", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The camera's start pitch, distance limits and the framing of a room of a given size, with the assembly origin <paramref name="anchorY"/> up.</summary>
     public static EditorCameraFrame FrameCamera(EditorFacility facility, (double X, double Y, double Z) roomSize, double anchorY)
     {
@@ -303,7 +307,7 @@ public static class EditorInteriorLayout
         var found = false;
         foreach (var p in walk)
         {
-            if (!p.HasMesh || IsBackdrop(p.NodeName))
+            if (!p.HasMesh || IsBackdrop(p.NodeName) || IsDecal(p.NodeName))
                 continue;
             // The node's bounds reject most nodes before a vertex is moved.
             var inside = false;
