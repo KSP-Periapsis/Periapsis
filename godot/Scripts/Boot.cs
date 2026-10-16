@@ -293,7 +293,7 @@ public partial class Boot : Node3D
                 RequestRunway = site == "runway" && !spaceCentre,
                 // Plan 280: a harness may start at a chosen sun elevation (the gear lights scenario at night); a player's game never does.
                 StartSunElevationDegrees = harnessScenario == Harness.GearLightsScenario ? -15.0
-                    : double.TryParse(ReadArg(args, "-sun-elevation"), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
+                    : double.TryParse(ReadArg(args, "-sun-elevation") ?? (harnessScenario == Harness.AtmosphereScenario ? AtmosphereCheck.DefaultSunElevationDegrees.ToString(CultureInfo.InvariantCulture) : null), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
                 SpawnOnPad = site == "pad" && !spaceCentre,
                 AltitudeMetres = PrecisionCheck.IsScenario(harnessScenario) ? 600_000.0 : 100_000.0,
                 SpaceCentre = spaceCentre,
@@ -1163,7 +1163,7 @@ public partial class Boot : Node3D
     {
         if (_siteNodes is null || _vessel is null || _camera is null || _sun is null || _hud is null || _atmosphere is null || _boot is null || _session is null)
             throw new InvalidOperationException("atmosphere scenario needs the built space centre, the vessel, the camera, the sun, the HUD and the sky");
-        var elevation = double.TryParse(_sunElevationArg, NumberStyles.Float, CultureInfo.InvariantCulture, out var e) ? e : 90.0;
+        var elevation = double.TryParse(_sunElevationArg, NumberStyles.Float, CultureInfo.InvariantCulture, out var e) ? e : AtmosphereCheck.DefaultSunElevationDegrees;
         _atmosphereCheck = new AtmosphereCheck(
             _siteNodes, _vessel, _camera, _sun, _hud, _atmosphere,
             () =>

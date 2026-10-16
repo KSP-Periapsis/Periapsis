@@ -58,6 +58,22 @@ public sealed class AtmosphereNodes
     /// <summary>Brightness of the stars, 1 in space to 0 under a bright sky (<see cref="AtmosphereRules.StarExposure"/>).</summary>
     public double StarExposure { get; private set; } = 1.0;
 
+    private int _focusBodyId = -1;
+
+    /// <summary>
+    /// The sky brightness the shared rules give straight overhead at a height over the surface of the focus body, with the sun at an elevation over the
+    /// horizon there (plan 304); null when no shell is built. The harness compares the rendered number with it instead of with a fixed brightness.
+    /// </summary>
+    public double? RulesZenithBrightness(double heightMetres, double sunElevationDegrees)
+    {
+        if (!_shells.TryGetValue(_focusBodyId, out var shell))
+            return null;
+        var e = sunElevationDegrees * System.Math.PI / 180.0;
+        var camera = new Vec3(0, 0.5 + heightMetres / (2.0 * shell.RadiusMetres), 0);
+        var sun = new Vec3(System.Math.Cos(e), System.Math.Sin(e), 0);
+        return AtmosphereRules.ZenithBrightness(camera, sun, shell.Settings);
+    }
+
     /// <summary>Number of shells built.</summary>
     public int ShellCount => _shells.Count;
 
@@ -118,6 +134,7 @@ public sealed class AtmosphereNodes
                 var c = new Vec3(cameraLocal.X, cameraLocal.Y, cameraLocal.Z);
                 var s = new Vec3(sunLocal.X, sunLocal.Y, sunLocal.Z);
                 zenith = AtmosphereRules.ZenithBrightness(c, s, shell.Settings);
+                _focusBodyId = body.Id;
                 sunlight = AtmosphereRules.SunlightColour(c, s, shell.Settings);
             }
         }

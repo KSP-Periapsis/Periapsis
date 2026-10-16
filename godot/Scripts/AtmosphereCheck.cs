@@ -21,6 +21,9 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public sealed class AtmosphereCheck
 {
+    /// <summary>The scenario's own sun elevation when none is given (plan 283 measured at 70; plan 304 keeps it fixed instead of the start time's sun).</summary>
+    public const double DefaultSunElevationDegrees = 70.0;
+
     /// <summary>Camera heights over the pad, metres. The last is above the top of the air.</summary>
     public static readonly double[] Heights = { 15.0, 5_000.0, 20_000.0, 40_000.0, 70_000.0, 150_000.0 };
 
@@ -351,8 +354,14 @@ public sealed class AtmosphereCheck
             }
             if (_zeniths.Count == Heights.Length && _zeniths[^1] > 1e-6)
                 Fail($"the zenith brightness above the air is {_zeniths[^1]:F4}, not 0");
-            if (_zeniths.Count > 0 && _zeniths[0] < 0.2)
-                Fail($"the sky at the ground is dark: zenith brightness {_zeniths[0]:F3}");
+            // Plan 304: the ground sky is held against the shared rules for the sun this run has, not a fixed brightness.
+            if (_zeniths.Count > 0 && _atmosphere.RulesZenithBrightness(Heights[0], _sunElevationHint) is { } expected)
+            {
+                if (expected < 0.1)
+                    Fail($"the rules give a dark sky at the ground for the sun at {_sunElevationHint:0.#} degrees: zenith {expected:F3}");
+                else if (Math.Abs(_zeniths[0] - expected) > 0.05 * expected + 0.01)
+                    Fail($"the sky at the ground is {_zeniths[0]:F3}, the rules give {expected:F3} for the sun at {_sunElevationHint:0.#} degrees");
+            }
             var ground = _topBands[$"{Heights[0]}:up"];
             if (!(ground[2] > ground[0] + 0.05))
                 Fail($"looking up from the ground the sky is not blue: top ({ground[0]:F3}, {ground[1]:F3}, {ground[2]:F3})");
