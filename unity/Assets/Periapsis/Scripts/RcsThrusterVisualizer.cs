@@ -10,7 +10,8 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.UnityIntegration
 {
     /// <summary>
-    /// Plan 029 Block 8: visualizes RCS thruster firing with small smoke puffs.
+    /// Plan 029 Block 8: visualizes RCS thruster firing with small smoke puffs. Plan 277: which thrusters puff, the exhaust direction, the
+    /// puff length and duration, the fade and the colour are the shared <see cref="RcsPuffRules"/>, which the Godot head calls too.
     /// Shows brief, fading effects at each firing thruster's position, oriented along its thrust direction.
     /// Uses pooled LineRenderers with the Periapsis/DebugMarker shader for visibility through geometry.
     /// </summary>
@@ -23,13 +24,13 @@ namespace Periapsis.UnityIntegration
         /// Duration of each smoke puff in seconds before it fully fades.
         /// </summary>
         [SerializeField]
-        private float puffDuration = 0.3f;
+        private float puffDuration = (float)RcsPuffRules.PuffSeconds;
 
         /// <summary>
         /// Length of the line segment representing the smoke puff, in metres.
         /// </summary>
         [SerializeField]
-        private float puffLength = 0.5f;
+        private float puffLength = (float)RcsPuffRules.PuffLengthMetres;
 
         /// <summary>
         /// Width of the line segment, in display metres.
@@ -41,7 +42,7 @@ namespace Periapsis.UnityIntegration
         /// Colour of the smoke puffs. Cyan for visibility against most backgrounds.
         /// </summary>
         [SerializeField]
-        private Color puffColor = new Color(0.5f, 1.0f, 1.0f, 1.0f);
+        private Color puffColor = new Color((float)RcsPuffRules.Colour.R, (float)RcsPuffRules.Colour.G, (float)RcsPuffRules.Colour.B, 1.0f);
 
         /// <summary>
         /// Draw puffs through solid part geometry (ZTest Always).
@@ -123,7 +124,7 @@ namespace Periapsis.UnityIntegration
             for (int i = 0; i < thrusters.Count; i++)
             {
                 var duty = combinedFiring[i];
-                if (duty <= 0.001f) continue; // Not firing
+                if (!RcsPuffRules.IsFiring(duty)) continue; // Not firing
 
                 var thruster = thrusters[i];
                 var thrusterPos = thruster.ComRelativePosition;
@@ -135,17 +136,11 @@ namespace Periapsis.UnityIntegration
                     _loggedFiring = true;
                 }
 
-                // Convert sim coordinates (right-handed, Y-up) to Unity coordinates (left-handed, Z-forward)
-                // The vessel root transform already handles the vessel's world position and orientation,
-                // so we just need to convert the body-frame thruster positions/directions to Unity local space.
+                // The vessel root's local space IS the sim body frame (see SimToUnityPosition), so the thruster's body-frame position and
+                // exhaust direction go straight in. The exhaust leaves opposite the push (plan 150); a thruster with no direction puffs along
+                // -Y: both are the shared rule.
                 var localPos = SimToUnityPosition(thrusterPos);
-                var localDir = SimToUnityDirection(thrusterDir);
-
-                // Handle zero direction (omnidirectional fallback) — use a default direction
-                if (localDir.sqrMagnitude < 0.001f)
-                {
-                    localDir = Vector3.up; // Fallback direction
-                }
+                var localExhaust = SimToUnityDirection(RcsPuffRules.ExhaustDirection(thrusterDir));
 
                 // Find or create a puff for this thruster
                 var puff = FindPuffForThruster(i);
@@ -160,7 +155,7 @@ namespace Periapsis.UnityIntegration
                 // Update puff position, direction, and reset its age
                 puff.Age = 0f;
                 puff.Duty = (float)duty;
-                UpdatePuffTransform(puff, vesselRoot, localPos, localDir);
+                UpdatePuffTransform(puff, vesselRoot, localPos, localExhaust);
             }
 
             // Age and fade all active puffs
@@ -187,21 +182,12 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Combine translation and torque firing arrays, taking the max per thruster.
+        /// Combine translation and torque firing arrays, taking the max per thruster (the shared rule).
         /// Handles null arrays and length mismatches gracefully.
         /// </summary>
         private double[] CombineFiringArrays(double[]? translation, double[]? torque, int thrusterCount)
         {
-            var combined = new double[thrusterCount];
-
-            for (int i = 0; i < thrusterCount; i++)
-            {
-                var trans = (translation != null && i < translation.Length) ? translation[i] : 0.0;
-                var torq = (torque != null && i < torque.Length) ? torque[i] : 0.0;
-                combined[i] = System.Math.Max(trans, torq);
-            }
-
-            return combined;
+            return RcsPuffRules.CombineDuty(translation, torque, thrusterCount);
         }
 
         /// <summary>
@@ -279,24 +265,14 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
-        private void UpdatePuffTransform(SmokePuff puff, Transform vesselRoot, Vector3 localPos, Vector3 localDir)
+        private void UpdatePuffTransform(SmokePuff puff, Transform vesselRoot, Vector3 localPos, Vector3 localExhaust)
         {
             if (puff.LineRenderer == null) return;
 
-            // Normalize direction
-            if (localDir.sqrMagnitude > 0.001f)
-            {
-                localDir.Normalize();
-            }
-            else
-            {
-                localDir = Vector3.up;
-            }
-
-            // Plan 150: the direction is where the nozzle PUSHES the craft (RcsThruster.Direction); the exhaust leaves
-            // the other way. Drawn along the push, every puff pointed back into the craft.
+            // Plan 150: the exhaust leaves the nozzle opposite the push direction (RcsThruster.Direction). Drawn along the push, every
+            // puff pointed back into the craft. The direction already is the exhaust one (RcsPuffRules.ExhaustDirection).
             var startPos = localPos;
-            var endPos = localPos - localDir * puffLength;
+            var endPos = localPos + localExhaust * puffLength;
 
             puff.LineRenderer.SetPosition(0, startPos);
             puff.LineRenderer.SetPosition(1, endPos);
@@ -321,7 +297,7 @@ namespace Periapsis.UnityIntegration
                 else
                 {
                     // DebugMarker ignores vertex colour — fade via the material's _Color.
-                    var alpha = 1.0f - (puff.Age / puffDuration);
+                    var alpha = (float)RcsPuffRules.Opacity(puff.Age);
                     puff.Material.color = new Color(puffColor.r, puffColor.g, puffColor.b, alpha);
                 }
             }
@@ -345,7 +321,7 @@ namespace Periapsis.UnityIntegration
                 }
                 else
                 {
-                    var alpha = 1.0f - (puff.Age / puffDuration);
+                    var alpha = (float)RcsPuffRules.Opacity(puff.Age);
                     puff.Material.color = new Color(puffColor.r, puffColor.g, puffColor.b, alpha);
                 }
             }

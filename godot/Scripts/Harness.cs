@@ -54,6 +54,10 @@ public sealed class Harness
     public const string PartWindowScenario = "partwindow";
     public const string MessagesScenario = "messages";
     public const string AscentScenario = "ascent";
+    /// <summary>Plan 277: the effects scenarios (<see cref="EffectsCheck"/>): plumes (flown to 30 km by the ascent script), smoke and rcs.</summary>
+    public const string PlumesScenario = EffectsCheck.PlumesScenario;
+    public const string SmokeScenario = EffectsCheck.SmokeScenario;
+    public const string RcsScenario = EffectsCheck.RcsScenario;
     /// <summary>Plan 269: the map view (<see cref="Map.MapCheck"/>), run with <c>-site orbit</c>; it ends itself when its measurements are done.</summary>
     public const string MapScenario = "map";
     /// <summary>Plan 270: manoeuvre nodes in the map (<see cref="Map.ManoeuvreCheck"/>), run with <c>-site orbit</c>; it ends itself when its measurements are done.</summary>
@@ -93,6 +97,8 @@ public sealed class Harness
     private readonly Action<string> _log;
     private readonly List<double> _frameMs = new();
     private readonly List<double> _probeMs = new();
+    private readonly List<double> _plumeMs = new();
+    private readonly List<double> _smokeMs = new();
     private readonly string _site;
     private SpaceCentreSiteFrame? _runwayFrame;
     private (double X, double Y, double Z) _end09, _end27;
@@ -114,7 +120,7 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
+        _endSeconds = scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
             : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
         _session = session;
@@ -276,6 +282,13 @@ public sealed class Harness
     /// <summary>Wall-clock time of one harness frame, in milliseconds.</summary>
     public void RecordFrame(double milliseconds) => _frameMs.Add(milliseconds);
 
+    /// <summary>Plan 277: the wall time of this frame's plume updates and of its smoke and RCS puff update, milliseconds.</summary>
+    public void RecordEffects(double plumeMilliseconds, double smokeMilliseconds)
+    {
+        _plumeMs.Add(plumeMilliseconds);
+        _smokeMs.Add(smokeMilliseconds);
+    }
+
     /// <summary>
     /// Writes the JSON report. Call after the nodes are posed for the final frame, so the gravity check reads the nodes as
     /// they are on screen.
@@ -358,6 +371,10 @@ public sealed class Harness
             gravityNodeDown = nodeDown is { } nd ? new[] { Round(nd.X), Round(nd.Y), Round(nd.Z) } : null,
             facilityProbeMeanMs = _probeMs.Count > 0 ? Round(_probeMs.Average(), 4) : (double?)null,
             facilityProbeMaxMs = _probeMs.Count > 0 ? Round(_probeMs.Max(), 4) : (double?)null,
+            plumesMeanMs = _plumeMs.Count > 0 ? Round(_plumeMs.Average(), 4) : (double?)null,
+            plumesMaxMs = _plumeMs.Count > 0 ? Round(_plumeMs.Max(), 4) : (double?)null,
+            smokeMeanMs = _smokeMs.Count > 0 ? Round(_smokeMs.Average(), 4) : (double?)null,
+            smokeMaxMs = _smokeMs.Count > 0 ? Round(_smokeMs.Max(), 4) : (double?)null,
             asymmetric,
             terrain,
             site,

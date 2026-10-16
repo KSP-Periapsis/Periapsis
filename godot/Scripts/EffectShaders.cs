@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The project-authored shaders of the effects (plan 277): the engine plume and the smoke puff. No textures; nothing from the install. The plume
+/// is the Godot form of the Unity head's <c>Periapsis/EnginePlume</c> (plan 241): a flared tube along local -Y, additive, a bright core seen through
+/// the middle, a hot zone at the nozzle, shock diamonds in dense air and two octaves of scrolling noise. Looks need not match the Unity head's
+/// pixel for pixel; the regimes and sizes do (<see cref="Periapsis.Sim.Presentation.ExhaustRules"/>).
+/// </summary>
+public static class EffectShaders
+{
+    /// <summary>Plume: <c>UV.x</c> around the tube, <c>UV.y</c> along it (0 at the nozzle, 1 at the tail).</summary>
+    public const string Plume = @"
+shader_type spatial;
+render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 core_color = vec3(1.0, 0.9, 0.7);
+uniform vec3 edge_color = vec3(1.0, 0.5, 0.1);
+uniform float intensity = 1.0;
+uniform float diamonds = 0.0;
+uniform float diamond_count = 5.0;
+uniform float noise_speed = 3.0;
+uniform float spread = 1.5;
+
+varying float v_facing;
+varying vec2 v_uv;
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+    float along = clamp(UV.y, 0.0, 1.0);
+    float flare = mix(1.0, spread, sqrt(along));
+    // Sea-level cells: the plume swells between the shock diamonds (the bulge peaks halfway between them) and is pinched at each one.
+    float cell = sin(fract(along * diamond_count) * 3.14159265);
+    float cell_fade = clamp(1.0 - along * 1.4, 0.0, 1.0);
+    flare *= 1.0 + 0.4 * clamp(diamonds / 1.5, 0.0, 1.0) * cell * cell * cell_fade;
+    VERTEX.xz *= flare;
+    v_uv = UV;
+    vec3 n = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
+    vec3 view_pos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_facing = abs(dot(n, normalize(-view_pos)));
+}
+
+void fragment() {
+    float along = clamp(v_uv.y, 0.0, 1.0);
+    // Seen face-on the tube shows its middle (the core); seen edge-on its rim, thin and faint.
+    float core = pow(clamp(v_facing, 0.0, 1.0), 0.6);
+    float fade = pow(clamp(1.0 - along, 0.0, 1.0), 1.6);
+    float hot = exp(-along * 10.0);
+    vec2 p = vec2(v_uv.x * 6.0, along * 4.0 - TIME * noise_speed);
+    float n = 0.65 + 0.35 * (0.6 * value_noise(p) + 0.4 * value_noise(p * 2.3 + 7.1));
+    float bands = 0.5 + 0.5 * cos(along * diamond_count * 6.2831853);
+    float dia = 1.0 + diamonds * pow(clamp(bands, 0.0, 1.0), 6.0) * (1.0 - along);
+    vec3 colour = mix(edge_color, core_color, clamp(core + hot, 0.0, 1.0));
+    float edge = smoothstep(0.0, 0.45, clamp(v_facing, 0.0, 1.0));
+    float brightness = intensity * edge * (fade * (0.35 + 0.65 * core) * n * dia + hot * 1.5 * core);
+    ALBEDO = max(colour * brightness, vec3(0.0));
+}
+";
+
+    /// <summary>Smoke puff: a camera-facing quad per multimesh instance (size in the instance basis, rotation in custom data x, colour per instance).</summary>
+    public const string Puff = @"
+shader_type spatial;
+render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 light_color = vec3(0.95, 0.93, 0.9);
+
+varying vec2 v_uv;
+varying vec4 v_color;
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+    mat4 facing = mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+    mat4 sized = mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0),
+                      vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+    MODELVIEW_MATRIX = VIEW_MATRIX * facing * sized;
+    MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+    float a = INSTANCE_CUSTOM.x;
+    vec2 c = UV - vec2(0.5);
+    v_uv = vec2(c.x * cos(a) - c.y * sin(a), c.x * sin(a) + c.y * cos(a)) + vec2(0.5);
+    v_color = COLOR;
+}
+
+void fragment() {
+    float d = length(v_uv - vec2(0.5)) * 2.0;
+    float soft = clamp(1.0 - d, 0.0, 1.0);
+    soft = soft * soft * (3.0 - 2.0 * soft);
+    float lump = value_noise(v_uv * 5.0 + vec2(v_color.r * 7.0, v_color.g * 5.0));
+    ALBEDO = v_color.rgb * light_color;
+    ALPHA = clamp(soft * (0.55 + 0.45 * lump) * v_color.a, 0.0, 1.0);
+}
+";
+}

@@ -40,7 +40,7 @@ plugins load, pull the spike forward for that step.
 | 5 | Map view and manoeuvres — **done (plans 269, 270)**: map camera, orbit lines with patched conics, Ap/Pe markers, focus cycling (269); manoeuvre nodes placed and retimed by mouse, planned-orbit lines, burn arrows, the delta-v panel, burn bar and a burn flown to the node by the `manoeuvre` harness scenario, with Unity parity (270) | Orbits are the game | L |
 | 6 | Boot flow, saves and settings | Start menu to flight and back without command-line arguments | M |
 | 7 | Vessel editor — **done (plans 274, 275, 276)**: placement, symmetry, save, load and launch (274); staging and crew (275); the offset gizmo, the editor part windows and the building interiors (276) | Building craft closes the gameplay loop | XL |
-| 8 | Effects and atmosphere | Plumes, smoke, atmosphere shell, sky, shadows | M |
+| 8 | Effects and atmosphere — **part A done (plan 277)**: engine plumes per nozzle with their regimes, smoke, RCS puffs; **part B open** (backlog stub `godot-atmosphere-sky-shadows`, will be plan 278): atmosphere shell, sky, starfield, shadows | Plumes, smoke, atmosphere shell, sky, shadows | M |
 | 9 | Crew, EVA and the rest of flight | EVA, ladders, flags, docking, other vessels | L |
 | 10 | Moddability spike | Engine consideration, not gameplay; decides ADR-011 when needed | M |
 
@@ -206,6 +206,11 @@ the atmosphere shell and sky, starfield, shadows.
 **Port from.** `EngineExhaustEffect`, `SmokeEffects`, `RcsThrusterVisualizer`, `AtmosphereShell`,
 `StarfieldSkybox`, `MenuBackdrop`, `GraphicsSettingsApplier`, plans 241 and 251–255 for the behaviour rules.
 Godot `GPUParticles3D` and its sky shaders instead of Unity's systems.
+
+**Progress.** Plan 277 (part A) moved the plume, smoke and RCS puff rules into `sim/Presentation` (`ExhaustRules`, `SmokeRules`, `RcsPuffRules`,
+called by the Unity effects too) and drew the plumes, smoke and puffs in the Godot head; the plume regime switches at the same altitude in both heads (7,271 m,
+0.3 atm), smoke stops while paused, frame time recorded. Part B (atmosphere shell, sky, starfield, shadows) is the backlog stub
+[`godot-atmosphere-sky-shadows`](../backlog/godot-atmosphere-sky-shadows.md).
 
 **Done when.** Plume regimes switch at the same altitudes as in Unity; smoke stops at pause; frame time recorded.
 After this step, run [`double-positions.md`](double-positions.md) if precision issues show up.

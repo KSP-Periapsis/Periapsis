@@ -144,6 +144,7 @@ public partial class Boot
     {
         _hubActive = true;
         _session!.Frozen = true;
+        _rcsPuffs?.Clear();
         if (_map is { Active: true })
             _map.Toggle();
         // The map's M key and the part picker belong to the flight.
@@ -349,6 +350,9 @@ public partial class Boot
         _siteName = result.Site == SpawnSite.Runway ? "runway" : "pad";
         // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
         _vessel!.Invalidate();
+        // Plan 277: the last flight's smoke hangs over the pad in the body's frame, and its RCS puffs belong to a vessel that is gone.
+        _smoke?.Clear();
+        _rcsPuffs?.Clear();
         _ground?.Reset();
         _input?.Reset();
         _siteWaitSeconds = 0.0;

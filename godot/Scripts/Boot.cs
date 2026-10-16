@@ -94,6 +94,9 @@ public partial class Boot : Node3D
     private PartWindowCheck? _partWindowCheck;
     private MessagesCheck? _messagesCheck;
     private AscentCheck? _ascentCheck;
+    private EffectsCheck? _effectsCheck;
+    private SmokeNodes? _smoke;
+    private RcsPuffNodes? _rcsPuffs;
     private Map.MapCheck? _mapCheck;
     private Map.ManoeuvreCheck? _manoeuvreCheck;
     private Vector3 _radialUp = Vector3.Up;
@@ -156,9 +159,10 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
-            && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario)
+            && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
+            && !EffectsCheck.IsEffectsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map or manoeuvre, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke or rcs, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -300,6 +304,7 @@ public partial class Boot : Node3D
         _vessel.GroundProbe = (origin, direction) =>
             _siteNodes is { } site && site.TryRayCast(origin, direction, out var hit, out _) ? hit : null;
         _vessel.UpProvider = SiteUp;
+        _vessel.PlumeGroundProbe = CollisionGroundBelow;
         try
         {
             // No facility data in the install (or one that does not parse): the flat PadGround plane stays.
@@ -376,6 +381,16 @@ public partial class Boot : Node3D
             _warpCheck = new WarpCheck(_session, _hud, _input, site, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.ResourcesScenario)
             _resourcesCheck = new ResourcesCheck(_session, _hud, () => _harness!.FinishNow(), SaveShot, outDir);
+        // Plan 277: engine plumes read the throttle, the air and the ground; smoke and RCS puffs have nodes of their own.
+        _vessel.ThrottleProvider = () => _session.CurrentControls.Throttle;
+        _vessel.AmbientPressureProvider = () => _session.PrimaryAmbientPressureAtm;
+        _vessel.RadarAltitudeProvider = () => _session.TryGetPrimaryAltitudes(out var radar, out _) ? radar : double.PositiveInfinity;
+        _vessel.RadialUpProvider = () => _radialUp;
+        _smoke = new SmokeNodes();
+        _rcsPuffs = new RcsPuffNodes();
+        _rcsPuffs.AttachTo(this);
+        if (EffectsCheck.IsEffectsScenario(harnessScenario))
+            _effectsCheck = new EffectsCheck(harnessScenario!, _session, _vessel, _smoke, _rcsPuffs, _hud, _input, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         // Plan 265: the session facts the part animations read.
         _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
         _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
@@ -442,6 +457,7 @@ public partial class Boot : Node3D
 
         var frame = _session.CaptureFrame();
         PoseNodes(frame, delta);
+        UpdateEffects(delta, warp, paused: false);
         UpdateHud(warp, delta);
 
         var frameMs = (Time.GetTicksUsec() - frameStart) / 1000.0;
@@ -731,17 +747,21 @@ public partial class Boot : Node3D
             _messagesCheck?.DriveBeforeStep(_harness.SimSeconds);
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _effectsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
             // gave; every other scenario at 1.
-            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? 1.0;
-            _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
+            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _effectsCheck?.Rate ?? 1.0;
+            // Plan 277: the smoke scenario holds the session still for its pause and warp phases; the scenario clock and the frame still run.
+            if (_effectsCheck?.StepSession ?? true)
+                _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
 
-            var frame = _session.CaptureFrame();
+            var frame = _session!.CaptureFrame();
             PoseNodes(frame);
+            var smokeMs = UpdateEffects(Harness.FixedStepSeconds, _effectsCheck?.SmokeWarp ?? stepWarp, _effectsCheck?.SmokePaused ?? false);
             _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
             if (_camera is not null)
                 _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
@@ -756,7 +776,9 @@ public partial class Boot : Node3D
             _resourcesCheck?.Sample(_harness.SimSeconds);
             _mapCheck?.Sample(_harness.SimSeconds);
             _manoeuvreCheck?.Sample(_harness.SimSeconds);
+            _effectsCheck?.Sample(frame, _harness.SimSeconds);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
+            _harness.RecordEffects(_vessel!.LastPlumeMilliseconds, smokeMs);
 
             if (_harness.Finished)
             {
@@ -788,6 +810,51 @@ public partial class Boot : Node3D
             _harnessShotSaved = true;
             GetTree().Quit(1);
         }
+    }
+
+    /// <summary>
+    /// Plan 277: the first surface of the facility collision world along a ray in the Godot world (the plume's ground), or null when the world is not complete or nothing
+    /// lies within 400 m. The world is in the body-fixed frame (sim axes); the home body's spin node maps it to the Godot world by (x, y, z) to (x, z, -y).
+    /// </summary>
+    private Vector3? CollisionGroundBelow(Vector3 originWorld, Vector3 directionWorld)
+    {
+        if (_siteNodes is not { Done: true } site || _session is null || _bodies?.NodeFor(_session.PadBodyId) is not { } body)
+            return null;
+        var local = body.ToLocal(originWorld);
+        var direction = (body.GlobalBasis.Inverse() * directionWorld).Normalized();
+        var origin = new Periapsis.Sim.Math.Vec3(local.X, -local.Z, local.Y);
+        var along = new Periapsis.Sim.Math.Vec3(direction.X, -direction.Z, direction.Y);
+        if (!site.CollisionWorld.TryRaycast(origin, along, 400.0, out var hit))
+            return null;
+        return originWorld + directionWorld.Normalized() * (float)hit.Distance;
+    }
+
+    private readonly System.Collections.Generic.List<PlumeNodes> _plumeScratch = new();
+
+    /// <summary>
+    /// Plan 277: smoke and RCS puffs for this frame, after the vessel is posed (the plumes are placed by then). <paramref name="paused"/> is true while the sim is paused:
+    /// this head has no pause of its own yet (the flight menu freezes the whole flight behind the hub, where no frame runs), so the player's loop passes false.
+    /// </summary>
+    private double UpdateEffects(double realDelta, double warp, bool paused)
+    {
+        if (_session is null || _vessel is null || _smoke is null || _rcsPuffs is null)
+            return 0.0;
+        var start = Time.GetTicksUsec();
+        var index = DemoFreePlaySession.PrimaryVesselIndex;
+        if (index >= 0 && index < _session.World.Vessels.Count
+            && _bodies?.NodeFor(_session.World.Vessels[index].Vessel.DominantBodyId) is { } bodyRoot)
+        {
+            _plumeScratch.Clear();
+            foreach (var plumes in _vessel.Plumes)
+            {
+                if (plumes is not null)
+                    _plumeScratch.Add(plumes);
+            }
+            var radar = _effectsCheck?.RadarOverride ?? (_session.TryGetPrimaryAltitudes(out var r, out _) ? r : double.PositiveInfinity);
+            _smoke.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, _session.PrimaryAmbientPressureAtm, radar);
+        }
+        _rcsPuffs.Update(_vessel.Root, _session.LastRcsThrusters, _session.LastRcsTranslationFiringThrusters, _session.LastRcsTorqueFiringThrusters, realDelta);
+        return (Time.GetTicksUsec() - start) / 1000.0;
     }
 
     private void BeginSiteCheck()
@@ -822,9 +889,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report(), _effectsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;

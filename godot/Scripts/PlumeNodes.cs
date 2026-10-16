@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The engine plumes of one part (plan 277, the Godot form of the Unity <c>EngineExhaustEffect</c>): one flared tube per nozzle, drawn with the
+/// project-authored <see cref="EffectShaders.Plume"/>. Which transforms emit (the engine's <c>thrustVectorTransformName</c>, every node of that name
+/// in the model is a nozzle, plan 254), the style, the nozzle size, the regimes by ambient pressure, the length by throttle, the ground clip
+/// and the bell exit are the shared <see cref="ExhaustRules"/>; this class places and draws them.
+/// </summary>
+/// <remarks>
+/// <para>The plume leaves along the part frame's -Y (the clone's model -Y, docs/18 section 10.9), not along the thrust transform's own rotation. In the Godot
+/// frames that is <c>clone.GlobalBasis * GodotFrames.ModelTranslationDelta((0, -1, 0))</c>: the same direction the Unity head gets from
+/// <c>partRoot.TransformDirection(Vector3.down)</c>, through the one reflection of the import. The tube is drawn in the world straight from that axis,
+/// the bell exit and the clipped length, so no parent scale (the part's model scale, a nozzle's own) can touch its size, which is in metres.</para>
+/// <para>The tubes are not children of the part: a click picks every visible mesh under a part, and the plume is not part of the part.
+/// <see cref="VesselNodes"/> keeps them in one container node of its own.</para>
+/// </remarks>
+public sealed class PlumeNodes
+{
+    /// <summary>One nozzle's plume.</summary>
+    public sealed class Plume
+    {
+        internal Node3D Thrust = null!;
+        internal MeshInstance3D Tube = null!;
+        internal ShaderMaterial Material = null!;
+
+        /// <summary>The nozzle (bell exit) radius in metres.</summary>
+        public double NozzleRadiusMetres { get; internal set; }
+
+        /// <summary>Metres from the thrust transform to the bell exit along the exhaust (0 when the model shows no bell).</summary>
+        public double ExitOffsetMetres { get; internal set; }
+
+        /// <summary>The parameters of the last <see cref="Apply"/>.</summary>
+        public PlumeParameters Parameters { get; internal set; }
+
+        /// <summary>The drawn length after the ground clip, metres, from the last <see cref="Apply"/>.</summary>
+        public double LengthMetres { get; internal set; }
+
+        /// <summary>The ground distance the clip used (infinity when nothing was in reach), metres.</summary>
+        public double GroundDistanceMetres { get; internal set; } = double.PositiveInfinity;
+
+        /// <summary>The throttle of the last <see cref="Apply"/>.</summary>
+        public double Throttle { get; internal set; }
+
+        /// <summary>World position of the bell exit (where the plume starts).</summary>
+        public Vector3 ExitWorld { get; internal set; }
+
+        /// <summary>World unit direction the exhaust leaves in.</summary>
+        public Vector3 ExhaustWorld { get; internal set; }
+
+        /// <summary>True while the plume is drawn.</summary>
+        public bool Visible => Tube.Visible;
+
+        /// <summary>The tube node (harness).</summary>
+        public MeshInstance3D Node => Tube;
+
+        /// <summary>The thrust transform this plume starts at.</summary>
+        public Node3D ThrustNode => Thrust;
+    }
+
+    private const int Segments = 24;
+    private const int Rings = 60;
+    private static ArrayMesh? _sharedTube;
+    private static Shader? _sharedShader;
+
+    private readonly Node3D _clone;
+    private readonly List<Plume> _plumes = new();
+
+    /// <summary>The nozzles of the part, in the order the model lists them (the thrust transform's first).</summary>
+    public IReadOnlyList<Plume> Nozzles => _plumes;
+
+    /// <summary>The plume style of the engine.</summary>
+    public PlumeStyle Style { get; }
+
+    private PlumeNodes(Node3D clone, PlumeStyle style)
+    {
+        _clone = clone;
+        Style = style;
+    }
+
+    /// <summary>
+    /// Builds the plumes of an engine part under <paramref name="container"/>, or returns null when the part is not an engine or the model has
+    /// no transform to emit from. <paramref name="holder"/> and <paramref name="clone"/> are the part's nodes (the clone is the model root).
+    /// </summary>
+    public static PlumeNodes? Capture(Node3D holder, Node3D clone, PartDefinition definition, Node3D container)
+    {
+        if (!ExhaustRules.HasEngineModule(definition))
+            return null;
+        var thrustName = ExhaustRules.ThrustVectorTransformName(definition);
+        var nozzles = FindNozzles(clone, definition, thrustName);
+        if (nozzles.Count == 0)
+            return null;
+
+        var style = ExhaustRules.StyleOf(definition);
+        // maxThrust is kilonewtons; a twin-nozzle engine's nozzles each take their share for the sizing (plan 254).
+        var perNozzleNewtons = ExhaustRules.MaxThrustKilonewtons(definition) * 1000.0 / nozzles.Count;
+        var down = DownInHolder(holder, clone);
+        var plumes = new PlumeNodes(clone, style);
+        foreach (var thrust in nozzles)
+        {
+            var radius = ExhaustRules.NozzleRadiusMetres(perNozzleNewtons);
+            var exitOffset = 0.0;
+            if (TryMeasure(holder, thrust, down, radius, out var offset, out var exitRadius))
+            {
+                exitOffset = offset;
+                radius = exitRadius;
+            }
+            var material = new ShaderMaterial { Shader = SharedShader };
+            var (core, edge) = ExhaustRules.Colours(style);
+            material.SetShaderParameter("core_color", new Vector3((float)core.R, (float)core.G, (float)core.B));
+            material.SetShaderParameter("edge_color", new Vector3((float)edge.R, (float)edge.G, (float)edge.B));
+            var tube = new MeshInstance3D
+            {
+                Name = "EnginePlume",
+                Mesh = SharedTube,
+                MaterialOverride = material,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Visible = false,
+                ExtraCullMargin = 4096f,
+            };
+            container.AddChild(tube);
+            plumes._plumes.Add(new Plume { Thrust = thrust, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset });
+        }
+        return plumes;
+    }
+
+    /// <summary>
+    /// Poses and draws every nozzle for this frame. <paramref name="throttle"/> is the part's throttle (0 for an engine that is not burning),
+    /// <paramref name="ambientPressureAtm"/> the static pressure at the vessel. <paramref name="groundProbe"/> casts a ray against the drawn
+    /// facilities (the first hit's point); <paramref name="radarAltitudeMetres"/> is the height of the centre of mass over the terrain and
+    /// <paramref name="radialUp"/> the world up there, for the terrain below.
+    /// </summary>
+    public void Apply(bool firing, double throttle, double ambientPressureAtm, Func<Vector3, Vector3, Vector3?>? groundProbe,
+        double radarAltitudeMetres, Vector3 radialUp, Vector3 vesselOrigin, double timeSeconds)
+    {
+        var down = (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
+        foreach (var plume in _plumes)
+        {
+            var p = ExhaustRules.Evaluate(Style, plume.NozzleRadiusMetres, throttle, firing, ambientPressureAtm);
+            plume.Parameters = p;
+            plume.Throttle = throttle;
+            if (plume.Tube.Visible != p.Visible)
+                plume.Tube.Visible = p.Visible;
+            if (!p.Visible)
+            {
+                plume.LengthMetres = 0.0;
+                continue;
+            }
+
+            var exit = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
+            var distance = double.PositiveInfinity;
+            // The facility ray first, only when the ground can be near (the pad and its trench are under 300 m): where a facility lies below the bell
+            // it is the ground (the flame trench runs 11 m below the deck, under the terrain's own surface, which the site lowers). Only where no
+            // facility is hit is the ground the terrain, from the radar altitude and the plume's angle to the local up.
+            if (radarAltitudeMetres < 300.0 && groundProbe?.Invoke(exit, down) is { } hit)
+                distance = (hit - exit).Length();
+            else if (radialUp.LengthSquared() > 0.5 && double.IsFinite(radarAltitudeMetres))
+            {
+                var height = radarAltitudeMetres + (exit - vesselOrigin).Dot(radialUp);
+                distance = ExhaustRules.DistanceToGroundAlongAxis(height, down.Dot(-radialUp));
+            }
+            var length = ExhaustRules.ClipToGround(p.LengthMetres, plume.NozzleRadiusMetres, distance);
+            plume.LengthMetres = length;
+            plume.GroundDistanceMetres = distance;
+            plume.ExitWorld = exit;
+            plume.ExhaustWorld = down;
+
+            // Local +Y runs against the exhaust, so the tube (authored along -Y) leaves along it; right-handed.
+            var ey = -down;
+            var reference = Math.Abs(ey.Dot(Vector3.Up)) > 0.99 ? Vector3.Right : Vector3.Up;
+            var ex = reference.Cross(ey).Normalized();
+            var ez = ex.Cross(ey);
+            var r = (float)plume.NozzleRadiusMetres;
+            plume.Tube.GlobalTransform = new Transform3D(new Basis(ex * r, ey * (float)length, ez * r), exit);
+
+            var flicker = ExhaustRules.Flicker(timeSeconds);
+            plume.Material.SetShaderParameter("spread", (float)p.Spread);
+            plume.Material.SetShaderParameter("intensity", (float)(p.Intensity * flicker));
+            plume.Material.SetShaderParameter("diamonds", (float)p.DiamondStrength);
+        }
+    }
+
+    /// <summary>Hides every plume (the part is gone or the effects are off).</summary>
+    public void HideAll()
+    {
+        foreach (var plume in _plumes)
+            plume.Tube.Visible = false;
+    }
+
+    // ---- nozzles ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The nodes that emit: the model transform the engine names, and every other node of that name in the model (a twin-nozzle engine, plan 254);
+    /// else the gimbal transform; else the lowest direct child of the model root; else the root itself (the Unity head's cascade).
+    /// </summary>
+    private static List<Node3D> FindNozzles(Node3D clone, PartDefinition definition, string? thrustName)
+    {
+        var found = new List<Node3D>();
+        if (!string.IsNullOrEmpty(thrustName))
+        {
+            CollectByName(clone, thrustName, found);
+            if (found.Count > 0)
+                return found;
+        }
+        if (EnginePartData.TryParseGimbal(definition, out var gimbals) && gimbals.Count > 0 && !string.IsNullOrEmpty(gimbals[0].GimbalTransformName))
+        {
+            CollectByName(clone, gimbals[0].GimbalTransformName, found);
+            if (found.Count > 0)
+            {
+                found.RemoveRange(1, found.Count - 1);
+                return found;
+            }
+        }
+        Node3D? lowest = null;
+        var lowestY = double.MaxValue;
+        foreach (var child in GodotClipTree.Children(clone))
+        {
+            var y = GodotFrames.ToModelTrs(child.Transform).Position.Y;
+            if (y < lowestY)
+            {
+                lowestY = y;
+                lowest = child;
+            }
+        }
+        found.Add(lowest ?? clone);
+        return found;
+    }
+
+    private static void CollectByName(Node3D node, string name, List<Node3D> into)
+    {
+        if (node.HasMeta(ModelBuilder.ModelNodeNameMeta) && node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString() == name)
+            into.Add(node);
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D n && n.HasMeta(ModelBuilder.ModelNodeNameMeta))
+                CollectByName(n, name, into);
+        }
+    }
+
+    // ---- bell exit -------------------------------------------------------------------------------------------
+
+    /// <summary>The transform of a node relative to an ancestor, from the local transforms (the part is not posed yet when it is built).</summary>
+    private static Transform3D RelativeTo(Node3D ancestor, Node3D node)
+    {
+        var t = Transform3D.Identity;
+        for (Node? n = node; n is Node3D n3 && !ReferenceEquals(n, ancestor); n = n.GetParent())
+            t = n3.Transform * t;
+        return t;
+    }
+
+    /// <summary>The exhaust direction in the holder's own frame (the clone's model -Y).</summary>
+    private static Vector3 DownInHolder(Node3D holder, Node3D clone) =>
+        (RelativeTo(holder, clone).Basis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
+
+    private static bool TryMeasure(Node3D holder, Node3D thrust, Vector3 down, double thrustRadius, out double offset, out double radius)
+    {
+        var origin = RelativeTo(holder, thrust).Origin;
+        var points = new List<(double Below, double Lateral)>();
+        CollectVertices(holder, holder, origin, down, points);
+        return ExhaustRules.TryMeasureBellExit(points, thrustRadius, out offset, out radius);
+    }
+
+    private static void CollectVertices(Node3D holder, Node node, Vector3 origin, Vector3 down, List<(double, double)> points)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D { Mesh: { } mesh } instance)
+            {
+                var toHolder = RelativeTo(holder, instance);
+                foreach (var v in mesh.GetFaces())
+                {
+                    var q = toHolder * v - origin;
+                    var below = q.Dot(down);
+                    points.Add((below, (q - down * below).Length()));
+                }
+            }
+            if (child is Node3D)
+                CollectVertices(holder, child, origin, down, points);
+        }
+    }
+
+    // ---- shared resources ------------------------------------------------------------------------------------
+
+    private static Shader SharedShader => _sharedShader ??= new Shader { Code = EffectShaders.Plume };
+
+    /// <summary>A unit tube along -Y: radius 1 at y = 0 (the nozzle), y = -1 at the tail. UV: x around, y along.</summary>
+    private static ArrayMesh SharedTube
+    {
+        get
+        {
+            if (_sharedTube is not null)
+                return _sharedTube;
+            var verts = new Vector3[(Segments + 1) * (Rings + 1)];
+            var normals = new Vector3[verts.Length];
+            var uvs = new Vector2[verts.Length];
+            for (var ring = 0; ring <= Rings; ring++)
+            {
+                var t = (float)ring / Rings;
+                for (var s = 0; s <= Segments; s++)
+                {
+                    var a = s * Mathf.Pi * 2f / Segments;
+                    var i = ring * (Segments + 1) + s;
+                    verts[i] = new Vector3(Mathf.Cos(a), -t, Mathf.Sin(a));
+                    normals[i] = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                    uvs[i] = new Vector2((float)s / Segments, t);
+                }
+            }
+            var indices = new int[Segments * Rings * 6];
+            var k = 0;
+            for (var ring = 0; ring < Rings; ring++)
+            {
+                for (var s = 0; s < Segments; s++)
+                {
+                    var a0 = ring * (Segments + 1) + s;
+                    var b0 = a0 + Segments + 1;
+                    indices[k++] = a0; indices[k++] = b0; indices[k++] = a0 + 1;
+                    indices[k++] = a0 + 1; indices[k++] = b0; indices[k++] = b0 + 1;
+                }
+            }
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = verts;
+            arrays[(int)Mesh.ArrayType.Normal] = normals;
+            arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+            arrays[(int)Mesh.ArrayType.Index] = indices;
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            // The flare widens the tube in the shader, past the authored bounds.
+            mesh.CustomAabb = new Aabb(new Vector3(-6, -1.2f, -6), new Vector3(12, 1.4f, 12));
+            _sharedTube = mesh;
+            return mesh;
+        }
+    }
+}

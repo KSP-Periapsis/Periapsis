@@ -44,7 +44,7 @@ namespace Periapsis.GodotHead;
 /// <see cref="LaunchClampNodes"/> (plan 264). Plan 265 adds the rest of a part's state: deploy animation and sun tracking
 /// (<see cref="DeployNodes"/>), chute canopies (<see cref="ChuteNodes"/>), linked meshes (<see cref="LinkedMeshNodes"/>), the shroud and variant
 /// objects (<see cref="PartVisibility"/>), part lights (<see cref="PartLightNodes"/>) and the reentry heat tint (<see cref="PartHeatNodes"/>).
-/// Plumes are not applied yet.</para>
+/// Plan 277 adds the engine plumes (<see cref="PlumeNodes"/>), kept in a container of their own so a click on a part never picks one.</para>
 /// </remarks>
 public sealed class VesselNodes
 {
@@ -65,6 +65,10 @@ public sealed class VesselNodes
     private readonly List<LinkedMeshNodes?> _linked = new();
     private readonly List<PartLightNodes?> _lights = new();
     private readonly List<PartHeatNodes?> _heat = new();
+    private readonly List<PlumeNodes?> _plumes = new();
+    private readonly Node3D _plumeContainer;
+    private double _plumeTime;
+    private ulong _plumeUsec;
     private readonly Dictionary<string, ModelExtract> _modelExtracts = new(StringComparer.Ordinal);
     private const string ProbeLayout = "probe";
     private string? _layout;
@@ -119,6 +123,9 @@ public sealed class VesselNodes
     /// <summary>The posed transforms of each part, in the snapshot's part order (null for a part with nothing to pose).</summary>
     public IReadOnlyList<PartPoseNodes?> PartPoses => _partPoses;
 
+    /// <summary>The parsed model of a part by name, or null (placeholder parts; harness checks count nozzles from it).</summary>
+    public ModelExtract? ModelExtractFor(string partName) => _modelExtracts.TryGetValue(partName, out var model) ? model : null;
+
     /// <summary>The catalogue definition of the part at a snapshot index, or null (placeholder parts).</summary>
     public PartDefinition? PartDefinitionAt(int index) => index >= 0 && index < _definitions.Count ? _definitions[index] : null;
 
@@ -136,6 +143,24 @@ public sealed class VesselNodes
 
     /// <summary>The heat tint of each part, in the snapshot's part order (null for a placeholder part).</summary>
     public IReadOnlyList<PartHeatNodes?> HeatTints => _heat;
+
+    /// <summary>The plumes of each part, in the snapshot's part order (null for a part that is not an engine).</summary>
+    public IReadOnlyList<PlumeNodes?> Plumes => _plumes;
+
+    /// <summary>Wall time of the plume updates of the last <see cref="Update"/>, milliseconds (harness cost reading).</summary>
+    public double LastPlumeMilliseconds => _plumeUsec / 1000.0;
+
+    /// <summary>The throttle the engines burn at (the session's current controls). Set by <see cref="Boot"/>.</summary>
+    public Func<double>? ThrottleProvider { get; set; }
+
+    /// <summary>Ambient static pressure at the vessel, atm (<c>PrimaryAmbientPressureAtm</c>). Set by <see cref="Boot"/>.</summary>
+    public Func<double>? AmbientPressureProvider { get; set; }
+
+    /// <summary>Height of the centre of mass over the terrain, metres (radar altitude); infinity when unknown. Set by <see cref="Boot"/>.</summary>
+    public Func<double>? RadarAltitudeProvider { get; set; }
+
+    /// <summary>The world up at the vessel (away from the body centre), for the ground under a plume. Set by <see cref="Boot"/>.</summary>
+    public Func<Vector3>? RadialUpProvider { get; set; }
 
     /// <summary>The part model's clone node under the holder of the part at an index.</summary>
     public Node3D? CloneAt(int index) =>
@@ -174,6 +199,12 @@ public sealed class VesselNodes
     /// </summary>
     public Func<Vector3, Vector3, Vector3?>? GroundProbe { get; set; }
 
+    /// <summary>
+    /// First collision surface below an origin along a direction, in the Godot world, for the plumes (plan 277): the same triangles the Unity head's colliders are,
+    /// from the facility collision world, so a visual-only mesh (the grating over the flame trench) is not ground. Null until the head can answer.
+    /// </summary>
+    public Func<Vector3, Vector3, Vector3?>? PlumeGroundProbe { get; set; }
+
     /// <summary>Radial up at the vessel's site in the Godot world, for the clamp towers; null until the head can answer.</summary>
     public Func<Vector3>? UpProvider { get; set; }
 
@@ -192,6 +223,8 @@ public sealed class VesselNodes
         _models = new ModelBuilder(new TextureCache(log));
         Root = new Node3D { Name = "Vessel" };
         _parent.AddChild(Root);
+        _plumeContainer = new Node3D { Name = "Plumes" };
+        _parent.AddChild(_plumeContainer);
     }
 
     /// <summary>
@@ -241,6 +274,12 @@ public sealed class VesselNodes
             GodotFrames.Position(vessel.CameraLocalPosition));
 
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
+        _plumeTime += deltaSeconds;
+        _plumeUsec = 0;
+        var throttle = ThrottleProvider?.Invoke() ?? 0.0;
+        var pressure = AmbientPressureProvider?.Invoke() ?? 0.0;
+        var radar = RadarAltitudeProvider?.Invoke() ?? double.PositiveInfinity;
+        var up = RadialUpProvider?.Invoke() ?? Vector3.Zero;
         for (var i = 0; i < parts.Count && i < _partNodes.Count; i++)
         {
             var part = parts[i];
@@ -249,6 +288,14 @@ public sealed class VesselNodes
                 new Basis(GodotFrames.Rotation(q)),
                 GodotFrames.Position(part.VesselBodyLocalPosition));
             PosePart(i, part, vessel, deltaSeconds, heatRatios);
+            if (i < _plumes.Count && _plumes[i] is { } plumes)
+            {
+                // An engine burns when the sim says it did on the last step (plan 046), at the vessel's throttle.
+                var firing = part.EngineRunning;
+                var plumeStart = Time.GetTicksUsec();
+                plumes.Apply(firing, firing ? throttle : 0.0, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, Root.GlobalPosition, _plumeTime);
+                _plumeUsec += Time.GetTicksUsec() - plumeStart;
+            }
         }
 
         if (rebuilt)
@@ -320,6 +367,12 @@ public sealed class VesselNodes
         _linked.Clear();
         _lights.Clear();
         _heat.Clear();
+        _plumes.Clear();
+        foreach (var child in _plumeContainer.GetChildren().ToList())
+        {
+            _plumeContainer.RemoveChild(child);
+            child.Free();
+        }
     }
 
     private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts)
@@ -358,9 +411,11 @@ public sealed class VesselNodes
                 _chutes.Add(ChuteNodes.Capture(clone, def, model));
                 _lights.Add(PartLightNodes.Capture(holder, def));
                 _heat.Add(PartHeatNodes.Capture(holder));
+                _plumes.Add(PlumeNodes.Capture(holder, clone, def, _plumeContainer));
             }
             else
             {
+                _plumes.Add(null);
                 _definitions.Add(null);
                 _partPoses.Add(null);
                 _clamps.Add(null);

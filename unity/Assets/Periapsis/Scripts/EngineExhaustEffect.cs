@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using UnityEngine;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -8,7 +9,8 @@ namespace Periapsis.UnityIntegration
     /// Engine plume (plan 241): a flared tube drawn with the project-authored <c>Periapsis/EnginePlume</c> shader,
     /// replacing the Block 8 placeholder quad. The style (colours, diamonds) comes from the engine's propellants, the
     /// nozzle size from its maximum thrust, the length and brightness from throttle, and the spread from the ambient
-    /// pressure: tight and diamond-banded in dense air, wide and faint in vacuum.
+    /// pressure: tight and diamond-banded in dense air, wide and faint in vacuum. Plan 277: the style, nozzle size, regimes, length, intensity,
+    /// ground clip and bell exit are the shared <see cref="ExhaustRules"/>, which the Godot head's plumes call as well; this class only draws.
     /// </summary>
     /// <remarks>
     /// The plume points along the part frame's −Y, the engines' thrust axis in every engine (docs/18 §10.9), not along
@@ -17,23 +19,6 @@ namespace Periapsis.UnityIntegration
     /// </remarks>
     public class EngineExhaustEffect : MonoBehaviour
     {
-        /// <summary>Plume look per propellant family. Project choices (plan 241).</summary>
-        public enum PlumeStyle
-        {
-            /// <summary>Liquid fuel and oxidizer: orange edge, pale core, shock diamonds at sea level.</summary>
-            LiquidFuelOxidizer,
-            /// <summary>Solid fuel: dense yellow-white, no diamonds.</summary>
-            Solid,
-            /// <summary>Liquid fuel alone (a nuclear-thermal engine): pale blue-white.</summary>
-            LiquidFuelOnly,
-            /// <summary>Xenon (an ion engine): thin, faint blue.</summary>
-            Ion,
-            /// <summary>Monopropellant: faint white.</summary>
-            Monopropellant,
-            /// <summary>Air-breathing (intake air): a faint heat shimmer.</summary>
-            AirBreathing,
-        }
-
         /// <summary>Plumes currently drawn (enabled), for the smoke emitters (plan 242).</summary>
         public static readonly System.Collections.Generic.List<EngineExhaustEffect> Active =
             new System.Collections.Generic.List<EngineExhaustEffect>();
@@ -69,9 +54,6 @@ namespace Periapsis.UnityIntegration
         private void OnEnable() { if (!Active.Contains(this)) Active.Add(this); }
 
         private void OnDisable() { Active.Remove(this); }
-
-        /// <summary>Ambient pressure, atm, at which the plume is a straight column (no diamonds, no bloom). Project choice.</summary>
-        private const float StraightPressureAtm = 0.3f;
 
         private const int Segments = 24;
         private const int Rings = 60; // enough for the rounded sea-level cells between diamonds (plan 251)
@@ -113,10 +95,8 @@ namespace Periapsis.UnityIntegration
             effect._partRoot = partRoot != null ? partRoot : thrustTransform;
             effect._material = material;
             effect._style = style;
-            // Nozzle radius from thrust, metres: about 0.3 m at 200 kN, growing with the square root (thrust goes with
-            // nozzle area). Project choice.
-            var kN = Mathf.Max(0.1f, (float)(maxThrustNewtons / 1000.0));
-            effect._nozzleRadius = Mathf.Clamp(0.3f * Mathf.Sqrt(kN / 200f), 0.05f, 1.5f);
+            // Nozzle radius from the thrust one nozzle makes (shared rule): 0.3 m at 200 kN, growing with the square root.
+            effect._nozzleRadius = (float)ExhaustRules.NozzleRadiusMetres(maxThrustNewtons);
             effect._thrust = thrustTransform;
             // Start the plume at the bell exit, as wide as the bell, when the model shows one (owner review: plumes
             // starting at the thrust transform, deep inside a bell, cut through its sides).
@@ -140,28 +120,24 @@ namespace Periapsis.UnityIntegration
                 if (sibling != null) sibling.UpdateEffect(throttle, isFiring, ambientPressureAtm);
             if (_visual == null)
                 return;
-            var on = isFiring && throttle > 0.001f;
+            // Plan 277: the regime, length, brightness and diamonds come from the shared rule; the ground clip shortens the length.
+            var par = ExhaustRules.Evaluate(_style, _nozzleRadius, throttle, isFiring, ambientPressureAtm);
+            var on = par.Visible;
             if (_visual.gameObject.activeSelf != on)
                 _visual.gameObject.SetActive(on);
             if (!on)
                 return;
 
-            // Thrust axis: the part frame's −Y, in the thrust transform's local frame. The tube is authored along −Y.
+            // Thrust axis: the part frame's -Y, in the thrust transform's local frame. The tube is authored along -Y.
             var worldDown = _partRoot.TransformDirection(Vector3.down);
             _visual.rotation = Quaternion.FromToRotation(Vector3.down, worldDown);
             _visual.position = _thrust.position + worldDown * (_exitOffset * _partRoot.lossyScale.y);
 
-            // Dense air squeezes the plume; vacuum lets it fan out. 0 = vacuum, 1 = sea level and above.
-            var p = Mathf.Clamp01((float)ambientPressureAtm);
-            // Three regimes (owner review, plan 251): at sea level the exhaust is under-expanded, so it forms shock
-            // diamonds with rounded cells between them; around StraightPressureAtm it leaves the bell as a straight
-            // column with no diamonds; below that it blooms outward, widest in vacuum.
-            var spread = Mathf.Lerp(3.5f, 1.08f, Mathf.SmoothStep(0f, 1f, p / StraightPressureAtm)); // tail / nozzle radius
-            var diamondPressure = Mathf.SmoothStep(0f, 1f, (p - StraightPressureAtm) / (1f - StraightPressureAtm));
-            var length = Mathf.Lerp(18f, 24f, p) * _nozzleRadius * (0.4f + 0.6f * throttle);
+            var p = (float)par.PressureAtm;
+            var spread = (float)par.Spread;
             // Plan 255: stop at the ground. The first hit along the exhaust that is not part of any vessel (terrain, the pad,
             // buildings) shortens the plume; the launch cloud spreads the smoke there.
-            length = Mathf.Min(length, GroundDistanceMetres(length));
+            var length = (float)ExhaustRules.ClipToGround(par.LengthMetres, _nozzleRadius, GroundDistanceMetres((float)par.LengthMetres));
             var r = _nozzleRadius;
             LastThrottle = throttle;
             LastPressureAtm = p;
@@ -174,10 +150,8 @@ namespace Periapsis.UnityIntegration
             _visual.localScale = Vector3.Scale(new Vector3(r, length, r), toLocal);
             _material.SetFloat(SpreadId, spread);
 
-            var flicker = 1f + 0.04f * Mathf.Sin(Time.time * 37f) + 0.03f * Mathf.Sin(Time.time * 23f);
-            var vacuumFade = Mathf.Lerp(2.2f, 1f, Mathf.Sqrt(p)); // the wide vacuum bloom spreads the same light: brighten it to read against space
-            _material.SetFloat(IntensityId, BaseIntensity(_style) * throttle * flicker * vacuumFade);
-            _material.SetFloat(DiamondsId, DiamondStrength(_style) * diamondPressure);
+            _material.SetFloat(IntensityId, (float)(par.Intensity * ExhaustRules.Flicker(Time.time)));
+            _material.SetFloat(DiamondsId, (float)par.DiamondStrength);
         }
 
         private static readonly int IntensityId = Shader.PropertyToID("_Intensity");
@@ -195,8 +169,9 @@ namespace Periapsis.UnityIntegration
             exitOffset = 0f;
             exitRadius = 0f;
             var axisOrigin = partRoot.InverseTransformPoint(thrust.position);
-            var reach = Mathf.Max(0.6f, 2f * thrustRadius);
-            var points = new System.Collections.Generic.List<Vector3>();
+            // Every model vertex as (distance below the thrust transform along the exhaust axis, distance from the axis), in part-frame units;
+            // the shared rule picks the bell exit from them.
+            var vertices = new System.Collections.Generic.List<(double Below, double Lateral)>();
             foreach (var filter in partRoot.GetComponentsInChildren<MeshFilter>(true))
             {
                 if (filter.sharedMesh == null || filter.GetComponent<EngineExhaustEffect>() != null) continue;
@@ -205,39 +180,30 @@ namespace Periapsis.UnityIntegration
                 foreach (var v in filter.sharedMesh.vertices)
                 {
                     var q = toPart.MultiplyPoint3x4(v) - axisOrigin;
-                    if (q.y >= 0f) continue;
-                    if (new Vector2(q.x, q.z).magnitude > reach) continue;
-                    points.Add(q);
+                    vertices.Add((-q.y, new Vector2(q.x, q.z).magnitude));
                 }
             }
-            if (points.Count == 0) return false;
-            var minY = 0f;
-            foreach (var q in points) minY = Mathf.Min(minY, q.y);
-            if (minY > -0.01f) return false;
-            var band = minY * 0.75f;
-            foreach (var q in points)
-                if (q.y <= band) exitRadius = Mathf.Max(exitRadius, new Vector2(q.x, q.z).magnitude);
-            if (exitRadius < 0.02f) return false;
-            exitOffset = -minY;
-            exitRadius *= 0.9f; // just inside the lip
+            if (!ExhaustRules.TryMeasureBellExit(vertices, thrustRadius, out var offset, out var radius))
+                return false;
+            exitOffset = (float)offset;
+            exitRadius = (float)radius;
             return true;
         }
 
-        /// <summary>Metres from the bell exit to the first non-vessel collider along the exhaust, or <paramref name="max"/>.</summary>
+        /// <summary>Metres from the bell exit to the first non-vessel collider along the exhaust, or infinity when none lies within <paramref name="max"/>.</summary>
         private float GroundDistanceMetres(float max)
         {
             var metre = Mathf.Max(_partRoot.lossyScale.y, 1e-9f);
             var origin = _thrust.position + _partRoot.TransformDirection(Vector3.down) * (_exitOffset * metre);
             var dir = _partRoot.TransformDirection(Vector3.down).normalized;
             var hits = Physics.RaycastAll(origin, dir, max * metre);
-            var best = max;
+            var best = float.PositiveInfinity;
             foreach (var hit in hits)
             {
                 if (IsUnderVessel(hit.collider.transform)) continue;
                 best = Mathf.Min(best, hit.distance / metre);
             }
-            // Keep a short stub so the plume never vanishes into the pad.
-            return Mathf.Max(best, 2f * _nozzleRadius);
+            return best;
         }
 
         private static bool IsUnderVessel(Transform t)
@@ -251,34 +217,10 @@ namespace Periapsis.UnityIntegration
 
         private static void ApplyStyle(Material m, PlumeStyle style)
         {
-            Color core, edge;
-            switch (style)
-            {
-                case PlumeStyle.Solid: core = new Color(1f, 0.95f, 0.8f); edge = new Color(1f, 0.6f, 0.2f); break;
-                case PlumeStyle.LiquidFuelOnly: core = new Color(0.85f, 0.92f, 1f); edge = new Color(0.4f, 0.6f, 1f); break;
-                case PlumeStyle.Ion: core = new Color(0.6f, 0.8f, 1f); edge = new Color(0.15f, 0.35f, 1f); break;
-                case PlumeStyle.Monopropellant: core = new Color(0.95f, 0.95f, 1f); edge = new Color(0.6f, 0.65f, 0.7f); break;
-                case PlumeStyle.AirBreathing: core = new Color(1f, 0.8f, 0.6f); edge = new Color(0.5f, 0.3f, 0.2f); break;
-                default: core = new Color(1f, 0.85f, 0.6f); edge = new Color(1f, 0.45f, 0.12f); break;
-            }
-            m.SetColor("_CoreColor", core);
-            m.SetColor("_EdgeColor", edge);
+            var (core, edge) = ExhaustRules.Colours(style);
+            m.SetColor("_CoreColor", new Color((float)core.R, (float)core.G, (float)core.B));
+            m.SetColor("_EdgeColor", new Color((float)edge.R, (float)edge.G, (float)edge.B));
         }
-
-        private static float BaseIntensity(PlumeStyle style)
-        {
-            switch (style)
-            {
-                case PlumeStyle.Solid: return 0.5f;
-                case PlumeStyle.Ion: return 0.5f;
-                case PlumeStyle.Monopropellant: return 0.35f;
-                case PlumeStyle.AirBreathing: return 0.25f;
-                default: return 0.22f;
-            }
-        }
-
-        private static float DiamondStrength(PlumeStyle style)
-            => style == PlumeStyle.LiquidFuelOxidizer || style == PlumeStyle.LiquidFuelOnly ? 1.5f : 0f;
 
         /// <summary>
         /// A unit tube along −Y: radius 1 at y = 0 (the nozzle), y = −1 at the tail. The shader widens it towards the
@@ -326,50 +268,7 @@ namespace Periapsis.UnityIntegration
             if (_material != null) Destroy(_material);
         }
 
-        /// <summary>
-        /// Plume style from the engine module's propellants (plan 241). Reads the first <c>ModuleEngines</c> or
-        /// <c>ModuleEnginesFX</c> module's <c>PROPELLANT</c> names; names are data literals the config defines.
-        /// </summary>
-        public static PlumeStyle GetPlumeStyle(Periapsis.Data.Parts.PartDefinition partDef)
-        {
-            if (partDef == null)
-                return PlumeStyle.LiquidFuelOxidizer;
-            foreach (var child in partDef.SourceNode.Nodes)
-            {
-                if (child.Name != "MODULE")
-                    continue;
-                var names = child.GetValues("name");
-                if (names.Count == 0)
-                    continue;
-                var moduleName = names[0].Trim();
-                if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX")
-                    continue;
-                bool lf = false, ox = false, solid = false, xenon = false, mono = false, air = false;
-                foreach (var prop in child.Nodes)
-                {
-                    if (prop.Name != "PROPELLANT")
-                        continue;
-                    var pn = prop.GetValues("name");
-                    if (pn.Count == 0)
-                        continue;
-                    switch (pn[0].Trim())
-                    {
-                        case "LiquidFuel": lf = true; break;
-                        case "Oxidizer": ox = true; break;
-                        case "SolidFuel": solid = true; break;
-                        case "XenonGas": xenon = true; break;
-                        case "MonoPropellant": mono = true; break;
-                        case "IntakeAir": air = true; break;
-                    }
-                }
-                if (solid) return PlumeStyle.Solid;
-                if (xenon) return PlumeStyle.Ion;
-                if (air) return PlumeStyle.AirBreathing;
-                if (mono) return PlumeStyle.Monopropellant;
-                if (lf && !ox) return PlumeStyle.LiquidFuelOnly;
-                return PlumeStyle.LiquidFuelOxidizer;
-            }
-            return PlumeStyle.LiquidFuelOxidizer;
-        }
+        /// <summary>Plume style from the engine module's propellants (plan 241; the rule is shared, plan 277).</summary>
+        public static PlumeStyle GetPlumeStyle(Periapsis.Data.Parts.PartDefinition partDef) => ExhaustRules.StyleOf(partDef);
     }
 }

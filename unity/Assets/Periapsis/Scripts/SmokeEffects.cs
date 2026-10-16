@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using UnityEngine;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -20,7 +21,8 @@ namespace Periapsis.UnityIntegration
     /// </remarks>
     public class SmokeEffects : MonoBehaviour
     {
-        private const int MaxParticles = 4000;
+        // The cap is the shared rule's (plan 277): the Godot head keeps the same number of puffs.
+        private const int MaxParticles = SmokeRules.MaxParticles;
 
         private DemoFreePlayHost _host;
         private BodyRenderer _bodies;
@@ -35,9 +37,9 @@ namespace Periapsis.UnityIntegration
         private double _lastImpactTime = double.NegativeInfinity;
         private Vector3 _crashLocal;
         private float _crashSmokeUntil;
-        private readonly System.Collections.Generic.Dictionary<EngineExhaustEffect, float> _carry =
-            new System.Collections.Generic.Dictionary<EngineExhaustEffect, float>();
-        private float _groundCarry;
+        private readonly System.Collections.Generic.Dictionary<EngineExhaustEffect, double> _carry =
+            new System.Collections.Generic.Dictionary<EngineExhaustEffect, double>();
+        private double _groundCarry;
 
         private void Awake()
         {
@@ -65,11 +67,9 @@ namespace Periapsis.UnityIntegration
             KeepMetreScale(bodyRoot);
             UpdateLight();
 
-            // Plan 253: smoke lives in sim time, so it ages and drifts at the warp rate (at 4x a trail is a quarter as long
-            // in real seconds). Paused: nothing moves.
-            var warp = SettingsUI.IsPaused ? 0f : Mathf.Max(0f, _host.timeScale);
-            // Capped at 1 s of smoke per frame: a big warp step must not emit or age thousands of puffs at once.
-            var dt = Mathf.Min(Time.deltaTime * warp, 1f);
+            // Plan 253: smoke lives in sim time, so it ages and drifts at the warp rate (at 4x a trail is a quarter as long in real seconds).
+            // Paused: nothing moves. Capped at 1 s of smoke per frame. The rule is shared with the Godot head (plan 277).
+            var dt = (float)SmokeRules.StepSeconds(Time.deltaTime, _host.timeScale, SettingsUI.IsPaused);
             if (dt <= 0f) return;
             var pressure = (float)session.PrimaryAmbientPressureAtm;
             EmitEngineSmoke(dt, pressure);
@@ -153,47 +153,30 @@ namespace Periapsis.UnityIntegration
 
         // -- emitters ------------------------------------------------------------------------------------------
 
-        /// <summary>Puffs per second at full throttle in sea-level air, per style. Project choices.</summary>
-        private static float SmokeRate(EngineExhaustEffect.PlumeStyle style)
-        {
-            switch (style)
-            {
-                case EngineExhaustEffect.PlumeStyle.Solid: return 40f;
-                case EngineExhaustEffect.PlumeStyle.LiquidFuelOxidizer: return 25f;
-                case EngineExhaustEffect.PlumeStyle.LiquidFuelOnly: return 12f;
-                case EngineExhaustEffect.PlumeStyle.AirBreathing: return 2f;
-                default: return 0f;
-            }
-        }
-
         private void EmitEngineSmoke(float dt, float pressureAtm)
         {
-            // Smoke needs air to show: none in vacuum, full from about 0.3 atm.
-            var air = Mathf.Clamp01(pressureAtm / 0.3f);
             foreach (var plume in EngineExhaustEffect.Active)
             {
-                var rate = SmokeRate(plume.Style) * plume.LastThrottle * air;
+                // Amounts, sizes and lifetimes: the shared SmokeRules (none in vacuum, full from about 0.3 atm).
+                var rate = SmokeRules.EmissionRate(plume.Style, plume.LastThrottle, pressureAtm);
                 _carry.TryGetValue(plume, out var carry);
-                carry += rate * dt;
-                var count = (int)carry;
-                carry -= count;
+                var count = SmokeRules.TakeWhole(ref carry, rate, dt);
                 _carry[plume] = carry;
                 if (count <= 0) continue;
-                var r = Mathf.Max(0.3f, plume.NozzleRadiusMetres);
+                var spec = SmokeRules.EngineSpec(plume.Style, plume.NozzleRadiusMetres);
                 var exhaust = plume.ExhaustWorldDirection;
                 var dirLocal = _space.transform.InverseTransformDirection(exhaust).normalized;
                 // Start where the bright plume fades out (smoke space is in metres).
-                var startLocal = _space.transform.InverseTransformPoint(plume.ExitWorldPosition) + dirLocal * (plume.LastLengthMetres * 0.3f);
-                var solid = plume.Style == EngineExhaustEffect.PlumeStyle.Solid;
+                var startLocal = _space.transform.InverseTransformPoint(plume.ExitWorldPosition) + dirLocal * (float)(plume.LastLengthMetres * spec.StartOffsetFraction);
                 for (var i = 0; i < count; i++)
                 {
                     var p = new SmokePool.Particle
                     {
-                        position = startLocal + Random.insideUnitSphere * r,
-                        velocity = dirLocal * Random.Range(15f, 30f) + Random.insideUnitSphere * 3f,
-                        startSize = r * (solid ? 16f : 12f) * Random.Range(0.8f, 1.3f),
-                        startLifetime = solid ? Random.Range(10f, 16f) : Random.Range(6f, 10f),
-                        startColor = solid ? new Color(0.92f, 0.91f, 0.9f, 0.85f) : new Color(0.85f, 0.85f, 0.88f, 0.6f),
+                        position = startLocal + Random.insideUnitSphere * (float)spec.SpawnRadiusMetres,
+                        velocity = dirLocal * (float)spec.Speed.At(Random.value) + Random.insideUnitSphere * (float)spec.Scatter,
+                        startSize = (float)spec.StartSize.At(Random.value),
+                        startLifetime = (float)spec.Lifetime.At(Random.value),
+                        startColor = new Color((float)spec.Red, (float)spec.Green, (float)spec.Blue, (float)spec.Alpha),
                         rotation = Random.Range(0f, 360f),
                     };
                     _system.Emit(p);
@@ -207,23 +190,20 @@ namespace Periapsis.UnityIntegration
         {
             if (EngineExhaustEffect.Active.Count == 0) return;
             if (!session.TryGetPrimaryAltitudes(out var radar, out _)) return;
-            var reach = 0f;
-            var strength = 0f;
+            var reach = 0.0;
+            var strength = 0.0;
             var anchor = Vector3.zero;
             foreach (var plume in EngineExhaustEffect.Active)
             {
-                reach = Mathf.Max(reach, plume.LastLengthMetres * 1.5f);
-                strength += plume.LastThrottle * Mathf.Max(0.5f, SmokeRate(plume.Style) / 10f) * plume.NozzleRadiusMetres;
+                reach = System.Math.Max(reach, SmokeRules.LaunchCloudReach(plume.LastLengthMetres));
+                strength += SmokeRules.LaunchCloudStrength(plume.Style, plume.LastThrottle, plume.NozzleRadiusMetres);
                 anchor += plume.ExitWorldPosition;
             }
             anchor /= EngineExhaustEffect.Active.Count;
-            if (radar > reach || strength <= 0f) return;
-            // Closer to the ground, more cloud.
-            var nearness = 1f - Mathf.Clamp01((float)radar / Mathf.Max(reach, 1f));
-            _groundCarry += 30f * strength * nearness * dt;
-            var count = (int)_groundCarry;
-            _groundCarry -= count;
+            // While the plume can reach the ground: closer to the ground, more cloud (shared rule).
+            var count = SmokeRules.TakeWhole(ref _groundCarry, SmokeRules.LaunchCloudRate(radar, reach, strength), dt);
             if (count <= 0) return;
+            var spec = SmokeRules.LaunchCloudSpec;
 
             // Ground point under the vessel, in smoke-space metres; "up" is away from the body centre.
             var anchorLocal = _space.transform.InverseTransformPoint(anchor);
@@ -237,10 +217,10 @@ namespace Periapsis.UnityIntegration
                 var p = new SmokePool.Particle
                 {
                     position = ground + outward * Random.Range(1f, 4f) + up * Random.Range(0.5f, 2f),
-                    velocity = outward * Random.Range(12f, 30f) + up * Random.Range(1f, 5f),
-                    startSize = Random.Range(10f, 20f),
-                    startLifetime = Random.Range(8f, 14f),
-                    startColor = new Color(0.9f, 0.89f, 0.87f, 0.8f),
+                    velocity = outward * (float)spec.Speed.At(Random.value) + up * Random.Range(1f, 5f),
+                    startSize = (float)spec.StartSize.At(Random.value),
+                    startLifetime = (float)spec.Lifetime.At(Random.value),
+                    startColor = new Color((float)spec.Red, (float)spec.Green, (float)spec.Blue, (float)spec.Alpha),
                     rotation = Random.Range(0f, 360f),
                     buoyancy = 1.5f,
                 };
