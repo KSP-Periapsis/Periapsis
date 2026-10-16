@@ -21,6 +21,8 @@ namespace Periapsis.GodotHead;
 /// <c>hub-overview.png</c>, <c>hub-hover.png</c>, <c>hub-picker.png</c>, <c>hub-pad-flight.png</c>, <c>hub-return.png</c>, <c>hub-runway-picker.png</c>, <c>hub-runway-flight.png</c>.
 /// Arguments: <c>-install &lt;dir&gt;</c>, <c>-saves &lt;dir&gt;</c> and <c>-content-settings &lt;file&gt;</c> (all required: the scenario never touches the player's saves or settings; the settings
 /// file is written with the install so the picker is skipped), <c>-out &lt;dir&gt;</c>. Exit 1 on a failed check.
+/// <para>Plan 310: <c>-hub-tier N</c> (1 to 3) writes that facility tier into the new temp game's <c>game.json</c> before the space centre is built; the hub must then build that tier (the active
+/// game's tier, not a fixed 3): the tier the head reports, and how many tiered facilities chose a prefab other than their tier 3 one (zero at tier 3, more than zero below it).</para>
 /// </summary>
 public sealed partial class HubCheck : Node, IBootFlowCheck
 {
@@ -53,6 +55,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
     private Vector2 _runwayPoint;
     private Vector2 _padPoint;
     private DateTime _gameStartedUtc;
+    private int? _tier;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
     public static HubCheck? Create(BootFlow flow, string[] args)
@@ -73,6 +76,8 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         var check = new HubCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
+        if (int.TryParse(FlowCheckInput.Arg(args, "-hub-tier"), out var tier) && tier is >= GameInfo.MinFacilityTier and <= GameInfo.MaxFacilityTier)
+            check._tier = tier;
         // The install is remembered in the (temp) settings file, so the flow goes straight to the menu.
         ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
         check._report["savesRoot"] = Path.GetFullPath(saves);
@@ -114,6 +119,15 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 _report["gameSettingsFile"] = _flow.Settings.Path;
                 _gameStartedUtc = DateTime.UtcNow;
                 _menu.CreateGame(GameName);
+                if (_tier is { } tier)
+                {
+                    // The flow has made the game and is still loading: the tier is on disk before the space centre is built.
+                    var folder = new GameFolder(_flow.SavesRoot);
+                    var game = folder.FindGameByName(GameName)!;
+                    game.Info.FacilityTier = tier;
+                    folder.WriteGameInfo(game.Slug, game.Info);
+                    _report["tierWrittenToGameJson"] = tier;
+                }
                 Next(Step.WaitHub);
                 break;
             case Step.WaitHub:
@@ -205,6 +219,17 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         _report["facilityCount"] = site.FacilityCount;
         _report["facilityNames"] = site.BuiltFacilityNames.OrderBy(n => n, StringComparer.Ordinal).ToArray();
         _report["activeGame"] = flight.ActiveGameSlug;
+        _report["facilityTierBuilt"] = flight.FacilityTierBuilt;
+        _report["siteTier"] = site.Tier;
+        _report["tieredFacilitiesBelowTier3"] = site.TieredFacilitiesBelowTier3;
+        _report["tieredFacilitiesBuilt"] = site.ChosenTierPrefabs.Count;
+        _report["runwayEndsSiteOffset"] = flight.RunwayEndsSiteOffset is { } ends
+            ? new[] { new[] { ends.End09.X, ends.End09.Y, ends.End09.Z }, new[] { ends.End27.X, ends.End27.Y, ends.End27.Z } }
+            : null;
+        _report["padSpawnMarkerSiteOffset"] = flight.PadSpawnMarker is { } marker ? new[] { marker.X, marker.Y, marker.Z } : null;
+        var expectedTier = _tier ?? GameInfo.MaxFacilityTier;
+        Check(flight.FacilityTierBuilt == expectedTier && site.Tier == expectedTier, $"the space centre must be built at the active game's tier {expectedTier}");
+        Check(expectedTier < 3 ? site.TieredFacilitiesBelowTier3 > 0 : site.TieredFacilitiesBelowTier3 == 0, "tier 1 and 2 must pick other prefabs than tier 3 for some facility, tier 3 none");
         _report["titleLine"] = flight.Hub!.View.StatusText;
         Check(flight.HubActive && session.VesselCount == 0 && session.Frozen, "a new game must enter the hub with no vessel and a frozen session");
         Check(!flight.FlightHud!.Visible, "the flight HUD is hidden in the hub");
@@ -419,7 +444,10 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         Check(session.VesselCount == 1, $"Aeris 4A must be the one vessel, got {session.VesselCount}");
         Check(session.PrimaryLaunchSite == "Runway", $"the launch site must be the runway, got '{session.PrimaryLaunchSite}'");
         Check(session.IsLanded, "Aeris 4A must stand on the runway");
-        Check(error <= 1.0, $"Aeris 4A's heading must be 090 degrees within 1, got {heading:F2} (error {error:F2})");
+        // The sim aims a runway launch along the tier 3 strip (DemoFreePlaySession.StockRunway* constants); another tier's runway is a different strip, so the heading is only a check at tier 3.
+        _report["runwayHeadingCheckSkippedBelowTier3"] = (_tier ?? GameInfo.MaxFacilityTier) < GameInfo.MaxFacilityTier;
+        if ((_tier ?? GameInfo.MaxFacilityTier) == GameInfo.MaxFacilityTier)
+            Check(error <= 1.0, $"Aeris 4A's heading must be 090 degrees within 1, got {heading:F2} (error {error:F2})");
         Shot("hub-runway-flight.png");
         Finish();
     }

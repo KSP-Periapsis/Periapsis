@@ -231,13 +231,33 @@ public partial class BootFlow : Node
         ClearScreen();
         var folder = new GameFolder(_savesRoot);
         var menu = new StartMenu(folder);
-        menu.NewGameRequested += name =>
+        menu.NewGameRequested += (name, overwrite) =>
         {
+            // Plan 310: the menu asked and the player agreed; the old game of that name goes first (only that folder).
+            if (overwrite && folder.DeleteGameByName(name))
+                GD.Print($"[Periapsis.Godot] overwriting: the game '{name}' was deleted");
             var slug = folder.CreateGame(name);
             folder.TouchLastPlayed(slug);
             GD.Print($"[Periapsis.Godot] new game '{name}' created, slug {slug}");
             // Plan 273: a new game starts at the space-centre hub, where a craft is picked and launched.
             StartFlight(new BootRequest(_installRoot, _savesRoot, slug, null, null, SpaceCentre: true));
+        };
+        menu.DeleteGameConfirmed += slug =>
+        {
+            try
+            {
+                var name = folder.TryGetGame(slug)?.Info.Name ?? slug;
+                folder.DeleteGame(slug);
+                GD.Print($"[Periapsis.Godot] game '{name}' (slug {slug}) deleted");
+                menu.RefreshGames();
+                menu.ShowMessage($"Deleted the game '{name}'.", false);
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[Periapsis.Godot] could not delete game {slug}: {ex.Message}");
+                menu.RefreshGames();
+                menu.ShowMessage($"Could not delete the game: {ex.Message}", true);
+            }
         };
         menu.ResumeRequested += (slug, point) =>
         {

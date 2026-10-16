@@ -16,12 +16,9 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`animated-crew`](animated-crew.md) | Crew figures move |
 | [`godot-view-mode-cycle`](godot-view-mode-cycle.md) | Godot: V cycles the view mode |
 | [`godot-editor-autosave-craft`](godot-editor-autosave-craft.md) | Godot: editor autosave craft |
-| [`godot-interval-autosave`](godot-interval-autosave.md) | Godot: flight autosave every 300 s |
 | [`godot-flight-camera-keys`](godot-flight-camera-keys.md) | Godot: flight camera focus and zoom keys |
 | [`godot-flight-readouts`](godot-flight-readouts.md) | Godot: Ap/Pe, TWR, attitude, total delta-v readouts |
 | [`godot-editor-clear-and-com`](godot-editor-clear-and-com.md) | Godot: editor Clear and CoM/CoT markers |
-| [`godot-facility-tier`](godot-facility-tier.md) | Godot: facility tier from the active game |
-| [`godot-start-menu-delete`](godot-start-menu-delete.md) | Godot: start menu delete and overwrite confirm |
 | [`godot-settings-resolution-shadows`](godot-settings-resolution-shadows.md) | Godot: resolution with revert, shadow levels |
 | [`sound-both-heads`](sound-both-heads.md) | Sound in both heads |
 

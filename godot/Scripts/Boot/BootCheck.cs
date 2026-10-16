@@ -16,8 +16,10 @@ namespace Periapsis.GodotHead;
 /// <c>harness-boot.json</c> plus <c>boot-picker.png</c>, <c>boot-picker-invalid.png</c>, <c>boot-picker-valid.png</c>, <c>boot-menu.png</c>, <c>boot-load.png</c> and
 /// <c>boot-flight.png</c> (plan 273: after New Game the picture is the space-centre hub, with no vessel). Arguments: <c>-content-settings &lt;file&gt;</c> (a file that does not exist yet, so no install is remembered) and <c>-saves &lt;dir&gt;</c>
 /// (both required: the scenario refuses to run against the player's own settings and games), <c>-pick-install &lt;dir&gt;</c> (the folder entered in the picker),
-/// <c>-out &lt;dir&gt;</c>, and either <c>-boot-load &lt;game slug&gt;/&lt;save point&gt;</c> (enter that save through the menu; nothing is seeded) or nothing (two games are
-/// seeded, the Load page is read, and New Game is pressed).
+/// <c>-out &lt;dir&gt;</c>, and either <c>-boot-load &lt;game slug&gt;/&lt;save point&gt;</c> (enter that save through the menu; nothing is seeded) or nothing (three games are
+/// seeded and the Load page is read; plan 310 then deletes one game (the confirm page is cancelled once, then confirmed: only that game's folder goes), asks for a new game named like
+/// another existing one (the confirm page is cancelled once, then confirmed: only that game is replaced), and enters the hub through it). Extra pictures:
+/// <c>boot-delete-confirm.png</c>, <c>boot-deleted.png</c>, <c>boot-overwrite-confirm.png</c>.
 /// </summary>
 public sealed partial class BootCheck : Node, IBootFlowCheck
 {
@@ -27,7 +29,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
     private const int FlightFrames = 120;
     private const double FlightTimeoutSeconds = 240.0;
 
-    private enum Step { WaitScreen, PickerShot, InvalidShot, ValidShot, MenuShot, LoadShot, PointsShot, FlightWait, Finished }
+    private enum Step { WaitScreen, PickerShot, InvalidShot, ValidShot, MenuShot, LoadShot, PointsShot, DeleteConfirmShot, DeleteDone, OverwriteConfirmShot, FlightWait, Finished }
 
     private BootFlow _flow = null!;
     private string _outDir = "";
@@ -150,6 +152,15 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             case Step.PointsShot when _frames >= SettleFrames:
                 OnPointsPage();
                 break;
+            case Step.DeleteConfirmShot when _frames >= SettleFrames:
+                OnDeleteConfirm();
+                break;
+            case Step.DeleteDone when _frames >= SettleFrames:
+                OnDeleteDone();
+                break;
+            case Step.OverwriteConfirmShot when _frames >= SettleFrames:
+                OnOverwriteConfirm();
+                break;
             case Step.FlightWait:
                 FlightTick(delta);
                 break;
@@ -171,19 +182,72 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         _report["listedSavePoints"] = menu.ListedSavePoints.ToArray();
         if (_bootLoad is null)
         {
-            _report["seededGamesPresent"] = _seeded && menu.ListedGames.Count == 2 && menu.ListedGames[0] == SeedEmptyName && menu.ListedGames[1] == SeedWithPointsName;
+            _report["seededGamesPresent"] = _seeded && menu.ListedGames.Count == 3 && menu.ListedGames[0] == SeedOtherName && menu.ListedGames[1] == SeedEmptyName
+                && menu.ListedGames[2] == SeedWithPointsName;
             _report["seededPointsPresent"] = menu.ListedSavePoints.Count == 2 && menu.ListedSavePoints.Contains(SeedPointA) && menu.ListedSavePoints.Contains(SeedPointB);
         }
         _flow.SaveShot(Path.Combine(_outDir, "boot-load.png"));
         if (_bootLoad is null)
         {
-            menu.CreateGame(NewGameName);
+            // Plan 310: delete the empty seeded game through its confirm page.
+            menu.RequestDeleteGame(SeedEmptySlug);
+            Next(Step.DeleteConfirmShot);
+            return;
         }
-        else
-        {
-            var parts = _bootLoad.Split('/');
-            menu.Load(parts[0], parts[1]);
-        }
+        var parts = _bootLoad.Split('/');
+        menu.Load(parts[0], parts[1]);
+        Next(Step.FlightWait);
+    }
+
+    private GameFolder Disk => new(_flow.SavesRoot);
+
+    private string[] SlugsOnDisk() => Disk.EnumerateGames().Select(g => g.Slug).OrderBy(s => s, StringComparer.Ordinal).ToArray();
+
+    /// <summary>The delete confirm page is up: its question is read, Cancel keeps the game, then Delete removes only that game.</summary>
+    private void OnDeleteConfirm()
+    {
+        var menu = _menu!;
+        _report["deletePrompt"] = menu.PendingConfirmation;
+        _report["deleteButton"] = menu.PendingConfirmationButton;
+        _flow.SaveShot(Path.Combine(_outDir, "boot-delete-confirm.png"));
+        menu.CancelPending();
+        _report["deleteCancelKeptAllGames"] = SlugsOnDisk().SequenceEqual(new[] { SeedWithPoints, SeedEmptySlug, SeedOtherSlug }.OrderBy(s => s, StringComparer.Ordinal));
+        _report["deleteCancelClosedPrompt"] = menu.PendingConfirmation is null;
+        menu.RequestDeleteGame(SeedEmptySlug);
+        menu.ConfirmPending();
+        Next(Step.DeleteDone);
+    }
+
+    /// <summary>Delete is done: only the chosen game is gone, the others untouched, the list refreshed; then a new game is named like an existing one.</summary>
+    private void OnDeleteDone()
+    {
+        var menu = _menu!;
+        var disk = Disk;
+        _report["gamesAfterDelete"] = SlugsOnDisk();
+        _report["listedGamesAfterDelete"] = menu.ListedGames.ToArray();
+        _report["deletedGameFolderGone"] = !Directory.Exists(disk.GameDirectoryPath(SeedEmptySlug));
+        _report["deleteKeptOtherGames"] = disk.TryGetGame(SeedWithPoints) is not null && disk.TryGetGame(SeedOtherSlug) is not null
+            && disk.ListSavePoints(SeedWithPoints).Count == 2;
+        _report["deleteMessage"] = menu.MessageText;
+        _flow.SaveShot(Path.Combine(_outDir, "boot-deleted.png"));
+        menu.OpenNewGame();
+        menu.CreateGame(SeedWithPointsName.ToUpperInvariant());
+        Next(Step.OverwriteConfirmShot);
+    }
+
+    /// <summary>The overwrite confirm page is up (nothing created or deleted yet): Cancel keeps everything, then Overwrite replaces only that game and enters the hub.</summary>
+    private void OnOverwriteConfirm()
+    {
+        var menu = _menu!;
+        var disk = Disk;
+        _report["overwritePrompt"] = menu.PendingConfirmation;
+        _report["overwriteButton"] = menu.PendingConfirmationButton;
+        _report["overwriteAskedBeforeTouching"] = disk.ListSavePoints(SeedWithPoints).Count == 2 && SlugsOnDisk().Length == 2;
+        _flow.SaveShot(Path.Combine(_outDir, "boot-overwrite-confirm.png"));
+        menu.CancelPending();
+        _report["overwriteCancelKeptGame"] = disk.ListSavePoints(SeedWithPoints).Count == 2 && menu.PendingConfirmation is null;
+        menu.CreateGame(SeedWithPointsName);
+        menu.ConfirmPending();
         Next(Step.FlightWait);
     }
 
@@ -193,7 +257,9 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         _frames = 0;
     }
 
-    private const string NewGameName = "Boot harness game";
+    private const string SeedEmptySlug = "beta-base";
+    private const string SeedOtherName = "Gamma Outpost";
+    private const string SeedOtherSlug = "gamma-outpost";
     private const string SeedWithPoints = "alpha-station";
     private const string SeedWithPointsName = "Alpha Station";
     private const string SeedEmptyName = "Beta Base";
@@ -206,6 +272,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         folder.WriteSavePoint(slug, SeedPointA, "", new GameSave(120.0, 1, "Flight"));
         folder.WriteSavePoint(slug, SeedPointB, "", new GameSave(5400.0, 2, "Flight"));
         folder.CreateGame(SeedEmptyName);
+        folder.CreateGame(SeedOtherName);
         _seeded = true;
     }
 
@@ -232,10 +299,17 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             _report["restoredVessels"] = restored.VesselCount;
             _report["restoredPosition"] = restored.VesselCount > 0 ? new[] { restored.X, restored.Y, restored.Z } : null;
         }
-        _report["enteredVia"] = _bootLoad is null ? "new game" : "load " + _bootLoad;
+        _report["enteredVia"] = _bootLoad is null ? "new game over an existing name (overwrite confirmed)" : "load " + _bootLoad;
         // Plan 273: a new game starts at the space-centre hub (no vessel); a loaded save with a vessel is a flight.
         _report["enteredHub"] = flight.HubActive;
         _report["gamesOnDisk"] = new GameFolder(_flow.SavesRoot).EnumerateGames().Select(g => g.Info.Name).ToArray();
+        if (_bootLoad is null)
+        {
+            var disk = Disk;
+            _report["overwrittenGameIsNew"] = disk.TryGetGame(SeedWithPoints) is not null && disk.ListSavePoints(SeedWithPoints).Count == 0;
+            _report["overwriteKeptOtherGame"] = disk.TryGetGame(SeedOtherSlug) is not null;
+            _report["gamesAfterOverwrite"] = SlugsOnDisk();
+        }
         _flow.SaveShot(Path.Combine(_outDir, "boot-flight.png"));
         Finish(_bootLoad is null ? !(flight.HubActive && now.VesselCount == 0) : now.VesselCount < 1 && !flight.HubActive);
     }
@@ -257,6 +331,14 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             return false;
         if (!Equals(_report.GetValueOrDefault("invalidCode"), InstallValidationCode.MissingGameData.ToString()))
             return false;
-        return _bootLoad is not null || (B("seededGamesPresent") && B("seededPointsPresent") && B("canContinue"));
+        if (_bootLoad is not null)
+            return true;
+        // Plan 310: delete and overwrite each ask first, act only on the confirm, and touch only the chosen game.
+        var deleteOk = (_report.GetValueOrDefault("deleteButton") as string) == "Delete" && ((_report.GetValueOrDefault("deletePrompt") as string)?.Contains(SeedEmptyName, StringComparison.Ordinal) ?? false)
+            && B("deleteCancelKeptAllGames") && B("deleteCancelClosedPrompt") && B("deletedGameFolderGone") && B("deleteKeptOtherGames")
+            && _report.GetValueOrDefault("listedGamesAfterDelete") is string[] listed && listed.SequenceEqual(new[] { SeedOtherName, SeedWithPointsName });
+        var overwriteOk = (_report.GetValueOrDefault("overwriteButton") as string) == "Overwrite" && B("overwriteAskedBeforeTouching") && B("overwriteCancelKeptGame")
+            && B("overwrittenGameIsNew") && B("overwriteKeptOtherGame");
+        return B("seededGamesPresent") && B("seededPointsPresent") && B("canContinue") && deleteOk && overwriteOk;
     }
 }

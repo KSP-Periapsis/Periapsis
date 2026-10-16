@@ -17,6 +17,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Runway launch at facility tier 1 or 2 stands off the strip - [found 2026-10-16, plan 310]
+Sim runway launch uses the tier 3 strip (`DemoFreePlaySession.StockRunway*` constants); a tier 1 or 2 game has a different runway (End09 at x = -1153 and -1185 against -1303; End27 at 981 and 1006 against 1125). Godot hub run at tier 1: HUD heading 089.7, pitch -9.8. Unity uses the same constants. Needs its own plan.
+
 ### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
 
 - `ModuleColorChanger` (36 modules, 33 parts) is not driven: 28 are cabin, pod and docking-port lights toggled in flight (`_EmissiveColor`, `animRate 0.8`), for which the sim keeps no switch state (only `ModuleLight` parts have one); 8 are heat-shield char (`_BurnColor`, from the ablator). Both draw black. A plan of its own once the sim has the light switch and the char.

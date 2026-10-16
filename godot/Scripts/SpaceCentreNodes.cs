@@ -58,6 +58,17 @@ public sealed class SpaceCentreNodes
     /// <summary>True once every roster node has been built or skipped.</summary>
     public bool Done { get; private set; }
 
+    /// <summary>The tier the roster is built at.</summary>
+    public int Tier => _tier;
+
+    /// <summary>Built tiered facilities (the ones with a tier array) by name, with the tier prefab reference chosen for each (plan 310).</summary>
+    public IReadOnlyDictionary<string, (int FileId, long PathId)> ChosenTierPrefabs => _chosenTierPrefabs;
+
+    /// <summary>How many tiered facilities chose a prefab other than their tier 3 one: zero when everything is built at tier 3.</summary>
+    public int TieredFacilitiesBelowTier3 { get; private set; }
+
+    private readonly Dictionary<string, (int FileId, long PathId)> _chosenTierPrefabs = new();
+
     /// <summary>Roster nodes completed so far.</summary>
     public int FacilitiesBuilt { get; private set; }
 
@@ -180,6 +191,9 @@ public sealed class SpaceCentreNodes
             if (node.Tiers is not null)
             {
                 prefab = FacilitySelection.ChosenTierRef(node, _tier);
+                _chosenTierPrefabs[node.Name] = prefab;
+                if (prefab != FacilitySelection.ChosenTierRef(node, 3))
+                    TieredFacilitiesBelowTier3++;
                 placement = GodotFrames.ModelNodeTransform(
                     new Vector3(node.LocalPosition.X, node.LocalPosition.Y, node.LocalPosition.Z),
                     new Quaternion(node.LocalRotation.X, node.LocalRotation.Y, node.LocalRotation.Z, node.LocalRotation.W),

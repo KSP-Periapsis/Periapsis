@@ -105,6 +105,13 @@ namespace Periapsis.UnityIntegration
             return folder.FindOrCreateSandbox();
         }
 
+        /// <summary>The flight camera's pose to keep beside a save, or null when the host has no solar-system camera.</summary>
+        public static FlightCameraPose? CameraPoseOf(DemoFreePlayHost host)
+        {
+            var solarCam = host != null ? host.GetComponent<SolarSystemCamera>() : null;
+            return solarCam != null ? new FlightCameraPose(solarCam.orbitMetres, solarCam.pitch, solarCam.yaw) : (FlightCameraPose?)null;
+        }
+
         /// <summary>
         /// Shared save routine used by autosave, quicksave, and the Esc-menu Save button.
         /// Prepares the world, writes the save point (persistent.sfs + camera + meta) into the
@@ -117,10 +124,7 @@ namespace Periapsis.UnityIntegration
             if (host == null) return "No flight host.";
 
             // Camera state — presentation, lives here not in the sim's save text (ADR-002).
-            FlightCameraPose? camera = null;
-            var solarCam = host.GetComponent<SolarSystemCamera>();
-            if (solarCam != null)
-                camera = new FlightCameraPose(solarCam.orbitMetres, solarCam.pitch, solarCam.yaw);
+            var camera = CameraPoseOf(host);
 
             // Plan 272: which files a save point holds, and how, is FlightSavePoint (shared with the Godot head).
             var error = FlightSavePoint.Write(GetGameFolder(), gameSlug, savePointName, host.Session, WorldState.CurrentMode.ToString(), camera);

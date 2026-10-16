@@ -569,9 +569,10 @@ namespace Periapsis.UnityIntegration
         }
 
         [Tooltip("Flight autosave interval in real seconds; 0 disables the timer (quit still saves).")]
-        public float flightAutosaveIntervalSeconds = 300f;
+        public float flightAutosaveIntervalSeconds = (float)AutosavePolicy.DefaultIntervalSeconds;
 
-        private float _flightAutosaveTimer;
+        // Plan 310: the cadence is the shared policy (sim/Presentation); this host only feeds it real seconds.
+        private readonly AutosavePolicy _autosavePolicy = new AutosavePolicy();
 
         // Plan 089: real seconds spent holding a site launch until the site's colliders exist, and the
         // cap after which the sim steps anyway (a site that never reports ready must not freeze the game).
@@ -695,22 +696,19 @@ namespace Periapsis.UnityIntegration
 
         private void AutosaveFlight(string reason)
         {
-            if (WorldState.CurrentMode != WorldMode.Flight || Session == null || Session.VesselCount == 0)
+            if (WorldState.CurrentMode != WorldMode.Flight || Session == null)
                 return;
 
-            var folder = GameSaveService.GetGameFolder();
-            var slug = WorldState.ActiveGameSlug;
-            if (slug == null)
-            {
-                slug = GameSaveService.FindOrCreateSandbox(folder);
-                WorldState.ActiveGameSlug = slug;
-            }
-
-            var error = GameSaveService.SaveToSlot(slug, Periapsis.Sim.Save.GameFolder.PersistentName, this);
-            if (error != null)
-                Debug.LogWarning($"[Periapsis] Autosave ({reason}) failed: {error}");
+            // Plan 310: which game, the sandbox rule and the write are FlightSaveService's (shared with the Godot head).
+            var result = FlightSaveService.Autosave(GameSaveService.GetGameFolder(), WorldState.ActiveGameSlug, true, true,
+                Session, GameSaveService.CameraPoseOf(this), WorldState.CurrentMode.ToString());
+            if (result.Outcome == FlightSaveOutcome.Skipped)
+                return;
+            WorldState.ActiveGameSlug = result.GameSlug;
+            if (result.Error != null)
+                Debug.LogWarning($"[Periapsis] Autosave ({reason}) failed: {result.Error}");
             else
-                Debug.Log($"[Periapsis] Autosaved ({reason}) to game '{slug}' at UT={Session.World.UniversalTime:F1}");
+                Debug.Log($"[Periapsis] Autosaved ({reason}) to game '{result.GameSlug}' at UT={Session.World.UniversalTime:F1}");
         }
 
         void OnDestroy()
@@ -723,20 +721,14 @@ namespace Periapsis.UnityIntegration
         void OnApplicationQuit()
         {
             // Also runs when Play mode stops in the Editor.
-            AutosaveFlight("quit");
+            AutosaveFlight(AutosavePolicy.QuitReason);
         }
 
         void Update()
         {
-            if (flightAutosaveIntervalSeconds > 0f)
-            {
-                _flightAutosaveTimer += Time.unscaledDeltaTime;
-                if (_flightAutosaveTimer >= flightAutosaveIntervalSeconds)
-                {
-                    _flightAutosaveTimer = 0f;
-                    AutosaveFlight("interval");
-                }
-            }
+            _autosavePolicy.IntervalSeconds = flightAutosaveIntervalSeconds;
+            if (_autosavePolicy.Tick(Time.unscaledDeltaTime))
+                AutosaveFlight(AutosavePolicy.IntervalReason);
 
             // Anchor placement needs BodyRenderer's body transform, which does not exist yet
             // when Start() enters hub mode. Retry until it does.
@@ -1597,17 +1589,17 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public void RevertToPad()
         {
-            var path = WorldState.SelectedCraftPath;
-            if (string.IsNullOrEmpty(path))
+            // Plan 310: the site and the craft are RevertRule's (shared with the Godot head).
+            if (!RevertRule.TryResolve(WorldState.SelectedCraftPath, Session?.PrimaryLaunchSite, LastLaunchSpawnSite, null, out var target, out var reason))
             {
-                Debug.LogWarning("[Periapsis] Revert to pad: no craft path recorded for this flight");
+                Debug.LogWarning("[Periapsis] Revert to pad: " + reason);
                 return;
             }
 
             // Despite the method's name (kept for the existing Settings-menu button binding),
             // this reverts onto whichever building the flight actually launched from — see
             // WorldState.LastLaunchSite.
-            SpawnVesselFromPath(path, CurrentLaunchSite);
+            SpawnVesselFromPath(target.CraftPath, target.Site == SpawnSite.Runway ? LaunchSite.Runway : LaunchSite.Pad);
         }
 
         /// <summary>
@@ -1615,9 +1607,9 @@ namespace Periapsis.UnityIntegration
         /// save remembers it), otherwise <see cref="WorldState.LastLaunchSite"/>.
         /// </summary>
         public LaunchSite CurrentLaunchSite =>
-            System.Enum.TryParse<LaunchSite>(Session?.PrimaryLaunchSite, out var saved)
-                ? saved
-                : WorldState.LastLaunchSite;
+            RevertRule.ResolveSite(Session?.PrimaryLaunchSite, LastLaunchSpawnSite) == SpawnSite.Runway ? LaunchSite.Runway : LaunchSite.Pad;
+
+        private static SpawnSite LastLaunchSpawnSite => WorldState.LastLaunchSite == LaunchSite.Runway ? SpawnSite.Runway : SpawnSite.Pad;
 
         /// <summary>
         /// Wipes the current vessels and puts two copies of the docking craft (dock.craft, else the selected
@@ -2078,46 +2070,30 @@ namespace Periapsis.UnityIntegration
             if (session == null || session.World == null)
                 return;
 
-            var folder = GameSaveService.GetGameFolder();
-            var slug = WorldState.ActiveGameSlug;
-            if (slug == null)
-            {
-                slug = GameSaveService.FindOrCreateSandbox(folder);
-                WorldState.ActiveGameSlug = slug;
-            }
-
-            var error = GameSaveService.SaveToSlot(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName, this);
-            if (error != null)
-            {
-                FlightMessage.Show(HudText.QuicksaveFailedMessage(error));
-                Debug.LogError($"[Periapsis] Quicksave failed: {error}");
-            }
+            // Plan 310: which game, the sandbox rule, the write and the line are FlightSaveService's (shared with the Godot head).
+            var result = FlightSaveService.Quicksave(GameSaveService.GetGameFolder(), WorldState.ActiveGameSlug, session,
+                GameSaveService.CameraPoseOf(this), WorldState.CurrentMode.ToString());
+            if (result.Outcome == FlightSaveOutcome.Skipped)
+                return;
+            WorldState.ActiveGameSlug = result.GameSlug;
+            FlightMessage.Show(result.Message);
+            if (result.Error != null)
+                Debug.LogError($"[Periapsis] Quicksave failed: {result.Error}");
             else
-            {
-                FlightMessage.Show(HudText.QuicksavedMessage);
-                Debug.Log($"[Periapsis] Quicksaved to game '{slug}'");
-            }
+                Debug.Log($"[Periapsis] Quicksaved to game '{result.GameSlug}'");
         }
 
         internal void HandleQuickload()
         {
-            var slug = WorldState.ActiveGameSlug;
-            if (string.IsNullOrEmpty(slug))
+            var found = FlightSaveService.Quickload(GameSaveService.GetGameFolder(), WorldState.ActiveGameSlug);
+            if (!found.Found)
             {
-                FlightMessage.Show(HudText.NoQuicksaveMessage);
+                FlightMessage.Show(found.Message);
                 return;
             }
 
-            var folder = GameSaveService.GetGameFolder();
-            var sfsContent = folder.ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
-            if (string.IsNullOrEmpty(sfsContent))
-            {
-                FlightMessage.Show(HudText.NoQuicksaveMessage);
-                return;
-            }
-
-            FlightMessage.ShowAfterSceneLoad(HudText.QuickloadedMessage);
-            EditorLaunchHandoff.RequestResume(slug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
+            FlightMessage.ShowAfterSceneLoad(found.Message);
+            EditorLaunchHandoff.RequestResume(found.GameSlug, Periapsis.Sim.Save.GameFolder.QuicksaveName);
             SceneManager.LoadScene("WorldScene");
         }
     }

@@ -12,7 +12,8 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The start menu (plan 272): Continue (the newest save point of the most recently played game), New Game, Load Game (the games, then the save
 /// points of the chosen one) and a way back to the install folder. The Godot counterpart of the Unity <c>StartMenuUI</c>, in the kit style only. It
-/// lists and asks: what a choice does (create the game, enter flight) is <see cref="BootFlow"/>'s.
+/// lists and asks: what a choice does (create the game, enter flight, delete a game) is <see cref="BootFlow"/>'s. Plan 310: a game in the Load list has a delete button, and both deleting a
+/// game and giving a new game the name of an existing one ask first (a confirm page with the question and a Delete or Overwrite button); nothing is raised until the player confirms.
 /// </summary>
 public sealed partial class StartMenu : Control
 {
@@ -21,6 +22,11 @@ public sealed partial class StartMenu : Control
     private readonly VBoxContainer _mainPage = new();
     private readonly VBoxContainer _newPage = new();
     private readonly VBoxContainer _loadPage = new();
+    private readonly VBoxContainer _confirmPage = new();
+    private readonly Label _confirmText = UiKit.Text("", UiTheme.FontBody);
+    private Button _confirmYes = null!;
+    private Control _confirmBack = null!;
+    private Action? _confirmed;
     private readonly LineEdit _newName = new();
     private readonly VBoxContainer _gameList = new();
     private readonly VBoxContainer _pointList = new();
@@ -31,8 +37,11 @@ public sealed partial class StartMenu : Control
 
     public StartMenu(GameFolder folder) => _folder = folder;
 
-    /// <summary>Raised with the name the player typed when New Game is confirmed.</summary>
-    public event Action<string>? NewGameRequested;
+    /// <summary>Raised with the name the player typed when New Game is confirmed; the second argument is true when a game of that name exists and the player agreed to replace it.</summary>
+    public event Action<string, bool>? NewGameRequested;
+
+    /// <summary>Raised with the slug of the game the player confirmed deleting (the flow deletes it, then calls <see cref="RefreshGames"/>).</summary>
+    public event Action<string>? DeleteGameConfirmed;
 
     /// <summary>Raised with the game and save point to enter.</summary>
     public event Action<string, string>? ResumeRequested;
@@ -51,6 +60,12 @@ public sealed partial class StartMenu : Control
 
     /// <summary>The text of the message line (an error from a failed load, or empty).</summary>
     public string MessageText => _message.Text;
+
+    /// <summary>The question the confirm page is asking, or null when no confirmation is pending.</summary>
+    public string? PendingConfirmation => _confirmPage.Visible ? _confirmText.Text : null;
+
+    /// <summary>The caption of the confirm page's yes button (Delete or Overwrite), or null when no confirmation is pending.</summary>
+    public string? PendingConfirmationButton => _confirmPage.Visible ? _confirmYes.Text : null;
 
     /// <summary>The caption of the Continue button.</summary>
     public string ContinueText => _continue.Text;
@@ -82,9 +97,11 @@ public sealed partial class StartMenu : Control
         BuildMain();
         BuildNew();
         BuildLoad();
+        BuildConfirm();
         column.AddChild(_mainPage);
         column.AddChild(_newPage);
         column.AddChild(_loadPage);
+        column.AddChild(_confirmPage);
         _message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         column.AddChild(_message);
         centre.AddChild(UiKit.Panel(column, active: true));
@@ -108,7 +125,7 @@ public sealed partial class StartMenu : Control
     /// <summary>Opens the Load page with the games listed.</summary>
     public void OpenLoad()
     {
-        RefreshGames();
+        RefreshGameList();
         ClearList(_pointList);
         _listedPoints.Clear();
         _pointCaption.Text = "SAVE POINTS";
@@ -148,7 +165,10 @@ public sealed partial class StartMenu : Control
         _newName.GrabFocus();
     }
 
-    /// <summary>Confirms New Game with <paramref name="name"/> (blank is refused with a message).</summary>
+    /// <summary>
+    /// Confirms New Game with <paramref name="name"/> (blank is refused with a message). When a game of that name already exists (the shared
+    /// <see cref="GameFolder.FindGameByName"/> rule) the menu asks before replacing it and raises <see cref="NewGameRequested"/> only on Overwrite.
+    /// </summary>
     public void CreateGame(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -156,7 +176,62 @@ public sealed partial class StartMenu : Control
             ShowMessage("Give the game a name.", true);
             return;
         }
-        NewGameRequested?.Invoke(name.Trim());
+        name = name.Trim();
+        if (_folder.FindGameByName(name) is { } existing)
+        {
+            var captured = name;
+            Ask($"A game named '{existing.Info.Name}' already exists. Overwrite it? Its saves are deleted.", "Overwrite", _newPage, () => NewGameRequested?.Invoke(captured, true));
+            return;
+        }
+        NewGameRequested?.Invoke(name, false);
+    }
+
+    /// <summary>The delete button of a game in the Load list: asks first, and raises <see cref="DeleteGameConfirmed"/> only on Delete.</summary>
+    public void RequestDeleteGame(string slug)
+    {
+        var game = _folder.TryGetGame(slug);
+        var points = _folder.ListSavePoints(slug).Count;
+        var name = game?.Info.Name ?? slug;
+        Ask($"Delete the game '{name}' and its {points} save point(s)? This cannot be undone.", "Delete", _loadPage, () => DeleteGameConfirmed?.Invoke(slug));
+    }
+
+    /// <summary>The confirm page's yes button (Delete or Overwrite): runs what was asked.</summary>
+    public void ConfirmPending()
+    {
+        var action = _confirmed;
+        if (action is null)
+            return;
+        _confirmed = null;
+        action();
+    }
+
+    /// <summary>The confirm page's Cancel: nothing happens, the page it came from is shown again.</summary>
+    public void CancelPending()
+    {
+        if (_confirmed is null)
+            return;
+        _confirmed = null;
+        ShowPage(_confirmBack);
+    }
+
+    /// <summary>Lists the games again and returns to the Load page (after the flow deleted one).</summary>
+    public void RefreshGames()
+    {
+        RefreshGameList();
+        ClearList(_pointList);
+        _listedPoints.Clear();
+        _pointCaption.Text = "SAVE POINTS";
+        ShowPage(_loadPage);
+    }
+
+    private void Ask(string question, string yesText, Control back, Action onYes)
+    {
+        _message.Text = "";
+        _confirmText.Text = question;
+        _confirmYes.Text = yesText;
+        _confirmBack = back;
+        _confirmed = onYes;
+        ShowPage(_confirmPage);
     }
 
     private void BuildMain()
@@ -192,6 +267,19 @@ public sealed partial class StartMenu : Control
         _loadPage.AddChild(MenuButton("Back", () => ShowPage(_mainPage)));
     }
 
+    private void BuildConfirm()
+    {
+        _confirmPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _confirmPage.AddChild(UiKit.Section("Are you sure?"));
+        _confirmText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _confirmPage.AddChild(_confirmText);
+        _confirmYes = MenuButton("Delete", ConfirmPending);
+        _confirmYes.AddThemeColorOverride("font_color", UiTheme.Danger);
+        _confirmYes.AddThemeColorOverride("font_hover_color", UiTheme.Danger);
+        _confirmPage.AddChild(_confirmYes);
+        _confirmPage.AddChild(MenuButton("Cancel", CancelPending));
+    }
+
     private static Button MenuButton(string text, Action pressed)
     {
         var button = UiKit.ActionButton(text);
@@ -213,7 +301,7 @@ public sealed partial class StartMenu : Control
         return box;
     }
 
-    private void RefreshGames()
+    private void RefreshGameList()
     {
         ClearList(_gameList);
         _listedGames.Clear();
@@ -228,7 +316,18 @@ public sealed partial class StartMenu : Control
             button.Alignment = HorizontalAlignment.Left;
             button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             button.Pressed += () => SelectGame(slug);
-            _gameList.AddChild(button);
+            var delete = UiKit.ActionButton("x", "Delete this game");
+            delete.Name = "Delete_" + slug;
+            delete.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+            delete.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.MenuButtonHeight), UiTheme.Px(UiTheme.MenuButtonHeight));
+            delete.AddThemeColorOverride("font_color", UiTheme.Danger);
+            delete.AddThemeColorOverride("font_hover_color", UiTheme.Danger);
+            delete.Pressed += () => RequestDeleteGame(slug);
+            var row = new HBoxContainer { Name = "Game_" + slug };
+            row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            row.AddChild(button);
+            row.AddChild(delete);
+            _gameList.AddChild(row);
         }
     }
 
@@ -255,6 +354,7 @@ public sealed partial class StartMenu : Control
         _mainPage.Visible = page == _mainPage;
         _newPage.Visible = page == _newPage;
         _loadPage.Visible = page == _loadPage;
+        _confirmPage.Visible = page == _confirmPage;
         if (page == _mainPage)
             RefreshContinue();
     }

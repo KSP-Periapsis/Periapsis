@@ -137,8 +137,29 @@ public partial class Boot : Node3D
     private const double MaxSiteCollisionWaitSeconds = 180.0;
     private string _siteName = "pad";
 
-    /// <summary>The facility tier built (the Unity head reads it from the active game, default 3).</summary>
-    private const int FacilityTier = 3;
+    /// <summary>The facility tier built: the active game's (plan 310, as the Unity head reads it), the highest when the flight belongs to no game or the game cannot be read.</summary>
+    private int FacilityTier => _facilityTier ??= ReadFacilityTier();
+
+    private int? _facilityTier;
+
+    /// <summary>The facility tier the space centre was (or will be) built at (plan 310); read from the active game on first use.</summary>
+    public int FacilityTierBuilt => FacilityTier;
+
+    /// <summary>Where the pad's spawn marker sits in the site frame at the built tier (null until the site is tried); its height is the deck the craft stands on.</summary>
+    public (double X, double Y, double Z)? PadSpawnMarker { get; private set; }
+
+    /// <summary>Where the runway's two ends sit in the site frame at the built tier (End09, End27); null until the site is tried or when the tier has no runway markers.</summary>
+    public ((double X, double Y, double Z) End09, (double X, double Y, double Z) End27)? RunwayEndsSiteOffset { get; private set; }
+
+    private int ReadFacilityTier()
+    {
+        var slug = ActiveGameSlug;
+        var tier = GameFolderOrOpen().ReadFacilityTier(slug, GameInfo.MaxFacilityTier, out var error);
+        if (error is not null)
+            GD.PushWarning($"[Periapsis.Godot] could not read the facility tier of game '{slug}': {error}");
+        GD.Print($"[Periapsis.Godot] facility tier {tier} (game {slug ?? "none"})");
+        return tier;
+    }
     private Vector3 _padUp = Vector3.Up;
     private Vector3 _padEast = Vector3.Right;
     private RenderFrameSnapshot? _lastHarnessFrame;
@@ -435,8 +456,21 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harnessScenario))
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
         if (quickScenario)
+        {
+            var autosaveRun = ReadArg(args, "-quicksave-autosave") == "1";
+            // Plan 310: the autosave variant writes games, so it never runs against the player's own saves.
+            if (autosaveRun && ReadArg(args, "-saves") is null)
+            {
+                GD.PushError("-quicksave-autosave 1 needs -saves <temp dir>: it never runs against the player's own games.");
+                GetTree().Quit(1);
+                return;
+            }
+            if (autosaveRun && ReadArg(args, "-autosave-interval") is { } interval
+                && double.TryParse(interval, NumberStyles.Float, CultureInfo.InvariantCulture, out var intervalSeconds))
+                _quick.AutosavePolicy.IntervalSeconds = intervalSeconds;
             _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log,
-                idle: ReadArg(args, "-quicksave-idle") == "1");
+                idle: autosaveRun || ReadArg(args, "-quicksave-idle") == "1", autosave: autosaveRun);
+        }
         if (Request?.StartMessage is { } startMessage)
             _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
@@ -556,7 +590,11 @@ public partial class Boot : Node3D
         try
         {
             if (!WaitingForSite(delta))
+            {
                 _session.Step(delta * warp, warp);
+                // Plan 310: the interval autosave counts real play time (not warped), into the active game only.
+                _quick?.Tick(delta);
+            }
         }
         catch (ArgumentOutOfRangeException ex)
         {
@@ -671,6 +709,7 @@ public partial class Boot : Node3D
         }
         _quickCheck.DriveBeforeStep();
         _session!.Step(Harness.FixedStepSeconds, 1.0);
+        _quick.Tick(Harness.FixedStepSeconds);
         var frame = _session.CaptureFrame();
         PoseNodes(frame);
         UpdateHud(1.0, Harness.FixedStepSeconds);
@@ -844,9 +883,13 @@ public partial class Boot : Node3D
                         FacilitySelection.LaunchPadNodeName, FacilityTier, "LaunchPad_spawn", null, out var marker))
                     throw new InvalidOperationException("no LaunchPad_spawn marker at the chosen tier");
                 var pad = _session.PadBodyFixedPosition;
+                PadSpawnMarker = (marker.X, marker.Y, marker.Z);
                 var siteFrame = SpaceCentreSiteFrame.Create(
                     new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.X, marker.Y, marker.Z));
                 _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, FacilityTier, msg => GD.Print(msg));
+                if (_facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End09", out var e09)
+                    && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End27", out var e27))
+                    RunwayEndsSiteOffset = ((e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
                 if (_harness is not null && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End09", out var end09)
                     && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End27", out var end27))
                     _harness.ConfigureRunway(siteFrame, (end09.X, end09.Y, end09.Z), (end27.X, end27.Y, end27.Z));

@@ -81,19 +81,20 @@ public partial class Boot
         _report = null;
     }
 
-    private bool FromRunway() => string.Equals(_session?.PrimaryLaunchSite, "Runway", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Plan 310: the revert site is the shared <see cref="RevertRule"/>: the site saved with the flight, else the pad.</summary>
+    private bool FromRunway() => RevertRule.FromRunway(_session?.PrimaryLaunchSite, SpawnSite.Pad);
 
     /// <summary>The report's "Revert to pad" or "Revert to runway": the craft of this flight is launched again at its site, as a hub launch does.</summary>
     private void RevertToLaunch()
     {
         CloseFlightReport();
-        var path = _session?.CraftSource;
-        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        if (!RevertRule.TryResolve(_session?.CraftSource, _session?.PrimaryLaunchSite, SpawnSite.Pad, File.Exists, out var target, out var reason))
         {
-            _hud?.Messages?.Show("Cannot revert: the craft file is not known");
+            _hud?.Messages?.Show(reason!);
             return;
         }
-        var runway = FromRunway();
+        var path = target.CraftPath;
+        var runway = target.Site == SpawnSite.Runway;
         var entry = new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, runway ? CraftFacility.Sph : CraftFacility.Vab, DateTime.UtcNow);
         LaunchFromHub(entry, runway ? SpawnSite.Runway : SpawnSite.Pad);
         RevertCount++;

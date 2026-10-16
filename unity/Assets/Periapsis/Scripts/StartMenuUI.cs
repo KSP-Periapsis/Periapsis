@@ -311,15 +311,11 @@ namespace Periapsis.UnityIntegration
             // Check if a game with this name already exists — if so, ask before overwriting
             // rather than silently creating a duplicate.
             var folder = GameSaveService.GetGameFolder();
-            var existing = folder.EnumerateGames();
-            foreach (var game in existing)
+            if (folder.FindGameByName(displayName) != null)
             {
-                if (string.Equals(game.Info.Name, displayName, System.StringComparison.OrdinalIgnoreCase))
-                {
-                    _pendingNewGameName = displayName;
-                    _overwritePanel.SetActive(true);
-                    return;
-                }
+                _pendingNewGameName = displayName;
+                _overwritePanel.SetActive(true);
+                return;
             }
 
             CreateAndLaunchNewGame(displayName);
@@ -331,22 +327,13 @@ namespace Periapsis.UnityIntegration
             if (!string.IsNullOrWhiteSpace(_pendingNewGameName))
             {
                 // Delete the existing game's directory, then create a fresh one with the same name.
-                var folder = GameSaveService.GetGameFolder();
-                var games = folder.EnumerateGames();
-                foreach (var game in games)
+                try
                 {
-                    if (string.Equals(game.Info.Name, _pendingNewGameName, System.StringComparison.OrdinalIgnoreCase))
-                    {
-                        try
-                        {
-                            folder.DeleteGame(game.Slug);
-                        }
-                        catch (System.Exception ex)
-                        {
-                            Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete old game: " + ex.Message);
-                        }
-                        break;
-                    }
+                    GameSaveService.GetGameFolder().DeleteGameByName(_pendingNewGameName);
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning("[Periapsis.StartMenuUI] Failed to delete old game: " + ex.Message);
                 }
                 CreateAndLaunchNewGame(_pendingNewGameName);
                 _pendingNewGameName = null;

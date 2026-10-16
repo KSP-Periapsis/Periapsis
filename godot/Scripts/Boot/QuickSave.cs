@@ -49,6 +49,9 @@ public sealed class QuickSave
     /// <summary>Raised when F9 found a quicksave and asked the boot flow to enter it.</summary>
     public event Action? LoadRequested;
 
+    /// <summary>The saves root the games live in.</summary>
+    public GameFolder Folder => _folder;
+
     /// <summary>The slug of the game the flight belongs to; null until the first F5 creates or finds the sandbox game.</summary>
     public string? ActiveGame { get; private set; }
 
@@ -64,6 +67,18 @@ public sealed class QuickSave
             Load();
     }
 
+    /// <summary>The autosave cadence (plan 310: the shared <see cref="AutosavePolicy"/>, 300 s of real play time unless a harness run shortens it).</summary>
+    public AutosavePolicy AutosavePolicy { get; } = new();
+
+    /// <summary>Raised after an autosave wrote the persistent save point, with the reason (<c>interval</c>, <c>quit</c>, <c>space centre</c>).</summary>
+    public event Action<string>? Autosaved;
+
+    /// <summary>
+    /// Counts <paramref name="seconds"/> of real play time (not scaled by time warp) and autosaves when the interval is due (plan 310). Call once per flight frame
+    /// that steps, with that frame's real duration. False when nothing was due or nothing was written.
+    /// </summary>
+    public bool Tick(double seconds) => AutosavePolicy.Tick(seconds) && Autosave(AutosavePolicy.IntervalReason);
+
     /// <summary>
     /// Writes the game's <see cref="GameFolder.PersistentName"/> save point (what the Unity host's autosave writes), into the active game only. False, and nothing
     /// written, when the flight belongs to no game (a run started from the command line): this head never invents a game to save into (plan 273).
@@ -71,33 +86,32 @@ public sealed class QuickSave
     /// <param name="reason">Said in the log.</param>
     public bool Autosave(string reason)
     {
-        if (string.IsNullOrEmpty(ActiveGame) || _session() is not { } session)
+        var session = _session();
+        var result = FlightSaveService.Autosave(_folder, ActiveGame, createSandboxIfNone: false, skipWhenNoVessels: false, session, _camera());
+        if (result.Outcome == FlightSaveOutcome.Failed)
+            _log($"[Periapsis.Godot] Autosave ({reason}) failed: {result.Error}");
+        if (!result.Saved)
             return false;
-        var error = FlightSavePoint.Write(_folder, ActiveGame, GameFolder.PersistentName, session, "Flight", _camera());
-        if (error is not null)
-        {
-            _log($"[Periapsis.Godot] Autosave ({reason}) failed: {error}");
-            return false;
-        }
-        _log($"[Periapsis.Godot] Autosaved ({reason}) to game '{ActiveGame}' at UT {session.UniversalTime:F1}");
+        _log($"[Periapsis.Godot] Autosaved ({reason}) to game '{ActiveGame}' at UT {session!.UniversalTime:F1}");
+        Autosaved?.Invoke(reason);
         return true;
     }
 
     /// <summary>The F5 action. True when the save point was written.</summary>
     public bool Save()
     {
-        if (_session() is not { } session)
+        var session = _session();
+        var result = FlightSaveService.Quicksave(_folder, ActiveGame, session, _camera());
+        if (result.Outcome == FlightSaveOutcome.Skipped)
             return false;
-        ActiveGame ??= _folder.FindOrCreateSandbox();
-        var error = FlightSavePoint.Write(_folder, ActiveGame, GameFolder.QuicksaveName, session, "Flight", _camera());
-        if (error is not null)
+        ActiveGame = result.GameSlug;
+        _message(result.Message!);
+        if (!result.Saved)
         {
-            _message(HudText.QuicksaveFailedMessage(error));
-            _log("[Periapsis.Godot] Quicksave failed: " + error);
+            _log("[Periapsis.Godot] Quicksave failed: " + result.Error);
             return false;
         }
-        _message(HudText.QuicksavedMessage);
-        _log($"[Periapsis.Godot] Quicksaved to game '{ActiveGame}' at UT {session.UniversalTime:F1}");
+        _log($"[Periapsis.Godot] Quicksaved to game '{ActiveGame}' at UT {session!.UniversalTime:F1}");
         Saved?.Invoke();
         return true;
     }
@@ -105,13 +119,14 @@ public sealed class QuickSave
     /// <summary>The F9 action. True when a quicksave exists and the boot flow was asked to enter it.</summary>
     public bool Load()
     {
-        if (string.IsNullOrEmpty(ActiveGame) || string.IsNullOrEmpty(_folder.ReadSavePointSfs(ActiveGame, GameFolder.QuicksaveName)))
+        var found = FlightSaveService.Quickload(_folder, ActiveGame);
+        if (!found.Found)
         {
-            _message(HudText.NoQuicksaveMessage);
+            _message(found.Message);
             return false;
         }
         LoadRequested?.Invoke();
-        _requestLoad(ActiveGame, GameFolder.QuicksaveName);
+        _requestLoad(found.GameSlug!, GameFolder.QuicksaveName);
         return true;
     }
 

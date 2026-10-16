@@ -1004,18 +1004,11 @@ namespace Periapsis.UnityIntegration
         /// <summary>Plan 252: the active game's facility tier, or <paramref name="fallback"/> when no game can be read.</summary>
         public static int ActiveGameFacilityTier(int fallback)
         {
-            try
-            {
-                var slug = WorldState.ActiveGameSlug;
-                if (string.IsNullOrEmpty(slug)) return fallback;
-                var game = GameSaveService.GetGameFolder().TryGetGame(slug);
-                return game != null ? game.Info.ClampedFacilityTier : fallback;
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning("[Periapsis] SC: could not read the game's facility tier: " + ex.Message);
-                return fallback;
-            }
+            // Plan 310: the read is GameFolder.ReadFacilityTier's (shared with the Godot head).
+            var tier = GameSaveService.GetGameFolder().ReadFacilityTier(WorldState.ActiveGameSlug, fallback, out var error);
+            if (error != null)
+                Debug.LogWarning("[Periapsis] SC: could not read the game's facility tier: " + error);
+            return tier;
         }
 
         /// <summary>

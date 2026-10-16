@@ -187,6 +187,54 @@ public sealed class GameFolder
         WriteGameInfo(slug, game.Info);
     }
 
+    /// <summary>
+    /// The game whose display name is <paramref name="displayName"/> (trimmed, case-insensitive), or null. Plan 310: the rule a new game's name is checked with
+    /// before it replaces an existing one (moved from the Unity start menu).
+    /// </summary>
+    public GameEntry? FindGameByName(string displayName)
+    {
+        var wanted = displayName.Trim();
+        foreach (var game in EnumerateGames())
+        {
+            if (string.Equals(game.Info.Name, wanted, StringComparison.OrdinalIgnoreCase))
+                return game;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Deletes the game named <paramref name="displayName"/> (the first match, as <see cref="FindGameByName"/>), the step before a new game takes its name.
+    /// False when there is none. Only that game's folder is touched.
+    /// </summary>
+    public bool DeleteGameByName(string displayName)
+    {
+        if (FindGameByName(displayName) is not { } game)
+            return false;
+        DeleteGame(game.Slug);
+        return true;
+    }
+
+    /// <summary>
+    /// The facility tier of the game <paramref name="slug"/> (plan 310, moved from the Unity <c>SpaceCenterController.ActiveGameFacilityTier</c>):
+    /// <see cref="GameInfo.ClampedFacilityTier"/>, or <paramref name="fallback"/> when there is no slug or no readable game. <paramref name="error"/> says why a
+    /// read threw (null otherwise).
+    /// </summary>
+    public int ReadFacilityTier(string? slug, int fallback, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrEmpty(slug))
+            return fallback;
+        try
+        {
+            return TryGetGame(slug)?.Info.ClampedFacilityTier ?? fallback;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return fallback;
+        }
+    }
+
     /// <summary>Delete an entire game folder.</summary>
     public void DeleteGame(string slug)
     {
