@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>What the crew tool shows.</summary>
+public enum CrewPanelMode
+{
+    /// <summary>A craft with nobody aboard (or no controlled vessel).</summary>
+    NoCrew = 0,
+
+    /// <summary>A craft with people aboard: a row each, with an EVA button.</summary>
+    Aboard = 1,
+
+    /// <summary>A person outside is controlled: who, and how they move.</summary>
+    Outside = 2,
+}
+
+/// <summary>One person aboard: their name and role ("" when the roster does not know them).</summary>
+public readonly record struct CrewPanelRow(string Name, string Role);
+
+/// <summary>
+/// The crew tool's content (plan 285; the texts and the rule the Unity tool held inline, now shared): the header, the hint line, the rows, the rail badge and a
+/// signature that changes when the rows must be rebuilt.
+/// </summary>
+/// <param name="Mode">Which of the three states.</param>
+/// <param name="Header">The header line.</param>
+/// <param name="Hint">Outside: how the person moves; empty otherwise.</param>
+/// <param name="Rows">Aboard: one row per person, in seat order.</param>
+/// <param name="Badge">The rail button's small text: the first name of the person outside, or "N crew" aboard.</param>
+/// <param name="Signature">Equal for two states that draw the same.</param>
+public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hint, IReadOnlyList<CrewPanelRow> Rows, string Badge, string Signature)
+{
+    /// <summary>Builds the model from the session.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="goOutsideKeyName">The display name of the go-outside key, for the header (the head knows its bindings).</param>
+    public static CrewPanelModel Build(DemoFreePlaySession session, string goOutsideKeyName)
+    {
+        if (session.PrimaryKind == VesselKind.Eva)
+        {
+            var name = OutsideName(session);
+            var space = name.IndexOf(' ');
+            var first = space > 0 ? name.Substring(0, space) : name;
+            return new CrewPanelModel(
+                CrewPanelMode.Outside,
+                "Outside: " + name,
+                session.EvaOnGround ? "On the ground" : "Jetpack",
+                new List<CrewPanelRow>(),
+                first,
+                "eva|" + name + "|" + session.EvaOnGround.ToString());
+        }
+
+        var rows = new List<CrewPanelRow>();
+        var signature = new StringBuilder("aboard|");
+        foreach (var names in session.PrimaryCrew.Values)
+        {
+            foreach (var crewName in names)
+            {
+                var member = session.Roster.Find(crewName);
+                rows.Add(new CrewPanelRow(crewName, member is null ? "" : member.Role.ToString()));
+                signature.Append(crewName).Append('|');
+            }
+        }
+        if (rows.Count == 0)
+            return new CrewPanelModel(CrewPanelMode.NoCrew, "no crew", "", rows, "", "none");
+        return new CrewPanelModel(
+            CrewPanelMode.Aboard,
+            goOutsideKeyName + ": first one outside",
+            "",
+            rows,
+            rows.Count.ToString(CultureInfo.InvariantCulture) + " crew",
+            signature.ToString());
+    }
+
+    private static string OutsideName(DemoFreePlaySession session)
+    {
+        if (session.World.Vessels.Count == 0)
+            return "?";
+        if (session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Crew is { } crew)
+        {
+            foreach (var names in crew.Values)
+            {
+                if (names.Count > 0)
+                    return names[0];
+            }
+        }
+        return "?";
+    }
+}

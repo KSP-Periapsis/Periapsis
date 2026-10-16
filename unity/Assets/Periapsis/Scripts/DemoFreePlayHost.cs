@@ -616,120 +616,52 @@ namespace Periapsis.UnityIntegration
                 Debug.LogWarning(warning);
         }
 
-        private string _lastPrimaryKey;
-        private int _flagsPlanted;
+        private readonly Periapsis.Sim.Presentation.CameraSwitchRules _cameraSwitch = new Periapsis.Sim.Presentation.CameraSwitchRules();
 
-        /// <summary>Camera distance for a person outside, m. [H]</summary>
-        public const double EvaCameraMetres = 6.0;
+        /// <summary>Camera distance for a person outside, m. [H] (the shared rule, plan 285)</summary>
+        public const double EvaCameraMetres = Periapsis.Sim.Presentation.CameraSwitchRules.EvaCameraMetres;
 
-        /// <summary>Camera distance when control returns to a craft from a person outside, m. [H]</summary>
-        public const double CraftCameraMetres = 25.0;
+        /// <summary>Camera distance when control returns to a craft from a person outside, m. [H] (the shared rule, plan 285)</summary>
+        public const double CraftCameraMetres = Periapsis.Sim.Presentation.CameraSwitchRules.CraftCameraMetres;
 
         /// <summary>
         /// Plan 071c §15/§17: crew keys, and while a person outside is controlled, their controls built
-        /// straight from the keys (ground: W/S walk, A/D turn; free flight: W/S, A/D, Shift/Ctrl thrust,
-        /// Q/E roll, I/K pitch, J/L turn). Returns true when the craft controls must not be applied.
-        /// Also refocuses the camera when control moves to another vessel.
+        /// straight from the keys. Plan 285: the key-to-control mapping and the crew actions are the shared
+        /// <see cref="CrewInputRules"/> (the Godot head calls the same); this head only maps its keys and shows the
+        /// messages. Returns true when the craft controls must not be applied. Also refocuses the camera when
+        /// control moves to another vessel.
         /// </summary>
         private bool HandleCrewInput(Keyboard keyboard, SolarSystemCamera solarCam)
         {
             RetargetCameraOnSwitch(solarCam);
 
-            if (keyboard[InputBindings.Crew.TakeControl].wasPressedThisFrame && solarCam != null
-                && solarCam.focusVesselIndex > DemoFreePlaySession.PrimaryVesselIndex)
+            var frame = new CrewKeyFrame
             {
-                var failed = Session.SwitchControlTo(solarCam.focusVesselIndex);
-                if (failed != null)
-                    FlightMessage.Show("Cannot take control: " + failed);
-                RetargetCameraOnSwitch(solarCam);
-            }
-
-            if (Session.PrimaryKind == Periapsis.Sim.World.VesselKind.Craft)
-            {
-                if (keyboard[InputBindings.Crew.GoOutside].wasPressedThisFrame)
-                {
-                    string first = null;
-                    foreach (var names in Session.PrimaryCrew.Values)
-                    {
-                        if (names.Count > 0)
-                        {
-                            first = names[0];
-                            break;
-                        }
-                    }
-                    var failed = first == null ? "nobody aboard" : Session.GoEva(first);
-                    if (failed != null)
-                        FlightMessage.Show("Cannot go outside: " + failed);
-                    RetargetCameraOnSwitch(solarCam);
-                }
-                return false;
-            }
-
-            if (Session.PrimaryKind != Periapsis.Sim.World.VesselKind.Eva)
-                return false;
-
-            if (keyboard[InputBindings.Crew.Board].wasPressedThisFrame)
-            {
-                var failed = Session.Board();
-                if (failed != null)
-                    FlightMessage.Show("Cannot board: " + failed);
-                RetargetCameraOnSwitch(solarCam);
-                return true;
-            }
-            if (keyboard[InputBindings.Crew.PlantFlag].wasPressedThisFrame)
-            {
-                _flagsPlanted++;
-                var failed = Session.PlantFlag("Flag " + _flagsPlanted.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                if (failed != null)
-                    FlightMessage.Show("Cannot plant a flag: " + failed);
-            }
-
-            if (keyboard[InputBindings.Crew.GrabLadder].wasPressedThisFrame)
-            {
-                var holding = Session.EvaHeld;
-                var failed = holding ? Session.ReleaseLadder() : Session.GrabLadder();
-                if (failed != null)
-                    FlightMessage.Show((holding ? "Cannot let go: " : "Cannot grab: ") + failed);
-            }
-
-            if (keyboard[InputBindings.Crew.EvaChute].wasPressedThisFrame)
-            {
-                var failed = Session.ToggleEvaChute();
-                if (failed != null)
-                    FlightMessage.Show("Chute: " + failed);
-            }
-
-            var forward = KeyAxis(keyboard, InputBindings.Flight.PitchNoseDown, InputBindings.Flight.PitchNoseUp);
-            var sideways = KeyAxis(keyboard, InputBindings.Flight.YawPositive, InputBindings.Flight.YawNegative);
-            Periapsis.Sim.Physics.EvaInput input;
-            if (Session.EvaHeld)
-            {
-                // Holding a ladder: W and S climb, and the jetpack-up key jumps off.
-                input = new Periapsis.Sim.Physics.EvaInput(Forward: forward,
-                    Up: keyboard[InputBindings.Flight.ThrottleUp].isPressed ? 1 : 0);
-            }
-            else if (Session.EvaOnGround)
-            {
-                input = new Periapsis.Sim.Physics.EvaInput(Forward: forward, Turn: sideways,
-                    Up: keyboard[InputBindings.Flight.ThrottleUp].isPressed ? 1 : 0);
-            }
-            else
-            {
-                input = new Periapsis.Sim.Physics.EvaInput(
-                    Forward: forward,
-                    Right: sideways,
-                    Up: KeyAxis(keyboard, InputBindings.Flight.ThrottleUp, InputBindings.Flight.ThrottleDown),
-                    Pitch: KeyAxis(keyboard, InputBindings.Flight.TranslateUpPositive, InputBindings.Flight.TranslateUpNegative),
-                    Turn: KeyAxis(keyboard, InputBindings.Flight.TranslateRightPositive, InputBindings.Flight.TranslateRightNegative),
-                    Roll: KeyAxis(keyboard, InputBindings.Flight.RollPositive, InputBindings.Flight.RollNegative));
-            }
-            // Two steps: a frame may run more than one sim step; the next frame replaces it.
-            Session.SetEvaInputOverride(input, 2);
-            return true;
+                GoOutsidePressed = keyboard[InputBindings.Crew.GoOutside].wasPressedThisFrame,
+                BoardPressed = keyboard[InputBindings.Crew.Board].wasPressedThisFrame,
+                PlantFlagPressed = keyboard[InputBindings.Crew.PlantFlag].wasPressedThisFrame,
+                TakeControlPressed = keyboard[InputBindings.Crew.TakeControl].wasPressedThisFrame,
+                EvaChutePressed = keyboard[InputBindings.Crew.EvaChute].wasPressedThisFrame,
+                GrabLadderPressed = keyboard[InputBindings.Crew.GrabLadder].wasPressedThisFrame,
+                PitchNoseDownHeld = keyboard[InputBindings.Flight.PitchNoseDown].isPressed,
+                PitchNoseUpHeld = keyboard[InputBindings.Flight.PitchNoseUp].isPressed,
+                YawPositiveHeld = keyboard[InputBindings.Flight.YawPositive].isPressed,
+                YawNegativeHeld = keyboard[InputBindings.Flight.YawNegative].isPressed,
+                ThrottleUpHeld = keyboard[InputBindings.Flight.ThrottleUp].isPressed,
+                ThrottleDownHeld = keyboard[InputBindings.Flight.ThrottleDown].isPressed,
+                TranslateUpPositiveHeld = keyboard[InputBindings.Flight.TranslateUpPositive].isPressed,
+                TranslateUpNegativeHeld = keyboard[InputBindings.Flight.TranslateUpNegative].isPressed,
+                TranslateRightPositiveHeld = keyboard[InputBindings.Flight.TranslateRightPositive].isPressed,
+                TranslateRightNegativeHeld = keyboard[InputBindings.Flight.TranslateRightNegative].isPressed,
+                RollPositiveHeld = keyboard[InputBindings.Flight.RollPositive].isPressed,
+                RollNegativeHeld = keyboard[InputBindings.Flight.RollNegative].isPressed,
+            };
+            var outcome = CrewInputRules.Apply(Session, frame, solarCam != null ? solarCam.focusVesselIndex : (int?)null);
+            foreach (var message in outcome.Messages)
+                FlightMessage.Show(message);
+            RetargetCameraOnSwitch(solarCam);
+            return outcome.BlockCraftControls;
         }
-
-        private static double KeyAxis(Keyboard keyboard, Key positive, Key negative) =>
-            (keyboard[positive].isPressed ? 1.0 : 0.0) - (keyboard[negative].isPressed ? 1.0 : 0.0);
 
         /// <summary>
         /// Plan 123: the Vessels tool's switch button. Same body as the take-control key: switch, tell the player
@@ -744,30 +676,21 @@ namespace Periapsis.UnityIntegration
             RetargetCameraOnSwitch(GetComponent<SolarSystemCamera>());
         }
 
-        /// <summary>When control has moved to another vessel, focus the camera on it (closer for a person outside).</summary>
+        /// <summary>When control has moved to another vessel, focus the camera on it (closer for a person outside). The rule is the shared <see cref="CameraSwitchRules"/>.</summary>
         private void RetargetCameraOnSwitch(SolarSystemCamera solarCam)
         {
-            if (Session == null || Session.World.Vessels.Count == 0)
+            if (Session == null)
                 return;
-            var primary = Session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
-            var parts = primary.AssemblyParts;
-            // The switch count is in the key: two copies of one craft share part ids and a name (plan 122).
-            var key = primary.Kind + "|" + (parts != null && parts.Count > 0 ? parts[0].PartInstanceId : primary.Vessel.Name)
-                + "|" + Session.ControlSwitchCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (key == _lastPrimaryKey)
-                return;
-            var first = _lastPrimaryKey == null;
-            var wasEva = _lastPrimaryKey != null && _lastPrimaryKey.StartsWith("Eva|", System.StringComparison.Ordinal);
-            _lastPrimaryKey = key;
-            if (first || solarCam == null)
+            var retarget = _cameraSwitch.Observe(Session);
+            if (retarget == Periapsis.Sim.Presentation.CameraRetarget.None || solarCam == null)
                 return;
             solarCam.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex, keepOrbitDistance: true);
-            if (primary.Kind == Periapsis.Sim.World.VesselKind.Eva)
+            if (retarget == Periapsis.Sim.Presentation.CameraRetarget.FocusPerson)
             {
                 solarCam.orbitMetres = EvaCameraMetres;
                 solarCam.distance = (float)(EvaCameraMetres * WorldScale.Factor);
             }
-            else if (wasEva)
+            else if (retarget == Periapsis.Sim.Presentation.CameraRetarget.FocusCraft)
             {
                 solarCam.orbitMetres = CraftCameraMetres;
                 solarCam.distance = (float)(CraftCameraMetres * WorldScale.Factor);

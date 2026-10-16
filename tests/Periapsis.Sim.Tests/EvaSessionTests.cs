@@ -63,7 +63,7 @@ public class EvaSessionTests
         }
         """;
 
-    private static DemoFreePlaySession CreatePodOnTheGround()
+    internal static DemoFreePlaySession CreatePodOnTheGround()
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));

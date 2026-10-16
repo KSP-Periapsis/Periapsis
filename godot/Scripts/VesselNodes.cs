@@ -67,6 +67,7 @@ public sealed class VesselNodes
     private readonly List<PartLightNodes?> _lights = new();
     private readonly List<PartHeatNodes?> _heat = new();
     private readonly List<PlumeNodes?> _plumes = new();
+    private readonly HashSet<int> _figureParts = new();
     private readonly Node3D _plumeContainer;
     private double _plumeTime;
     private ulong _plumeUsec;
@@ -150,6 +151,12 @@ public sealed class VesselNodes
 
     /// <summary>Wall time of the plume updates of the last <see cref="Update"/>, milliseconds (harness cost reading).</summary>
     public double LastPlumeMilliseconds => _plumeUsec / 1000.0;
+
+    /// <summary>
+    /// The role of the person this vessel is (plan 285), for the colour of their suit; null for a craft or when the roster does not know them. Set by <see cref="Boot"/>.
+    /// A person outside and a flag are drawn as the shared project-authored figures (<see cref="CrewFigureNodes"/>), never with the install's models.
+    /// </summary>
+    public Func<string?>? CrewRole { get; set; }
 
     /// <summary>The throttle the engines burn at (the session's current controls). Set by <see cref="Boot"/>.</summary>
     public Func<double>? ThrottleProvider { get; set; }
@@ -262,6 +269,8 @@ public sealed class VesselNodes
         }
 
         var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
+        if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
+            layout += "|" + (CrewRole?.Invoke() ?? "");
         var rebuilt = false;
         if (layout != _layout)
         {
@@ -284,6 +293,12 @@ public sealed class VesselNodes
         for (var i = 0; i < parts.Count && i < _partNodes.Count; i++)
         {
             var part = parts[i];
+            if (_figureParts.Contains(i))
+            {
+                // A figure is built in the root's own frame (plan 285), so its holder stays at the root.
+                _partNodes[i].Transform = Transform3D.Identity;
+                continue;
+            }
             var q = part.VesselBodyLocalRotation * CraftAssembly.AssemblyToBodyBasis;
             _partNodes[i].Transform = GodotFrames.VesselPartTransform(part.VesselBodyLocalPosition, q);
             PosePart(i, part, vessel, deltaSeconds, heatRatios);
@@ -370,6 +385,7 @@ public sealed class VesselNodes
         _lights.Clear();
         _heat.Clear();
         _plumes.Clear();
+        _figureParts.Clear();
         foreach (var child in _plumeContainer.GetChildren().ToList())
         {
             _plumeContainer.RemoveChild(child);
@@ -385,11 +401,16 @@ public sealed class VesselNodes
         {
             var holder = new Node3D { Name = part.PartName };
             Root.AddChild(holder);
-            var clone = InstancePart(part.PartName);
+            var figure = CrewFigureRules.IsCrewOrFlagPart(part.PartName);
+            var clone = figure
+                ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag() : CrewFigureNodes.BuildPerson(CrewRole?.Invoke()))
+                : InstancePart(part.PartName);
             holder.AddChild(clone);
+            if (figure)
+                _figureParts.Add(_partNodes.Count);
             _partNodes.Add(holder);
             _partIds.Add(part.PartInstanceId ?? string.Empty);
-            if (_catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
+            if (!figure && _catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
             {
                 _definitions.Add(def);
                 _modelExtracts.TryGetValue(part.PartName, out var model);

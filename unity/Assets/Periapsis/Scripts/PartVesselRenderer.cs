@@ -1120,8 +1120,7 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>Part names whose install model must not be used (plan 071 §16).</summary>
         internal static bool IsCrewOrFlagPart(string partName) =>
-            partName.StartsWith(Periapsis.Sim.Presentation.DemoFreePlaySession.EvaPartName, System.StringComparison.Ordinal)
-            || string.Equals(partName, Periapsis.Sim.Presentation.DemoFreePlaySession.FlagPartName, System.StringComparison.Ordinal);
+            Periapsis.Sim.Presentation.CrewFigureRules.IsCrewOrFlagPart(partName);
 
         private GameObject TryLoadPartClone(string partName, PartRegistry registry)
         {

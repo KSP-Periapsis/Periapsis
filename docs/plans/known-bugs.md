@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Godot: the EVA parachute canopy is not drawn — [found 2026-10-16, plan 285]
+
+The sim deploys the EVA chute and the person's drag changes, but the Godot head draws no canopy (Unity draws the project-authored `EvaChuteCanopy`).
+
+### EVA in the Unity head not re-checked after plan 285 — [not run, plan 285]
+
+Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
+
 ### Unity sky reads ~10 levels brighter than the shared rule; hub has no sky in Godot — [measured 2026-10-16, plan 283]
 
 Noon sky (sun 70°) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height

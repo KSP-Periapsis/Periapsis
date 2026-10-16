@@ -22,34 +22,22 @@ namespace Periapsis.UnityIntegration
         /// <summary>The person's facing in the part frame (body +Z = part +Y).</summary>
         public static Vector3 FacingAxis = new Vector3(0f, 1f, 0f);
 
-        /// <summary>Suit colour per role. [H] — our choice.</summary>
+        /// <summary>Suit colour per role (the shared rule, plan 285).</summary>
         public static Color RoleColour(string role)
         {
-            switch (role)
-            {
-                case "Engineer": return new Color(0.95f, 0.65f, 0.15f);
-                case "Scientist": return new Color(0.25f, 0.75f, 0.35f);
-                case "Tourist": return new Color(0.75f, 0.75f, 0.8f);
-                default: return new Color(0.2f, 0.45f, 0.95f);
-            }
+            var c = Periapsis.Sim.Presentation.CrewFigureRules.RoleColour(role);
+            return new Color((float)c.R, (float)c.G, (float)c.B);
         }
 
         /// <summary>
         /// A figure about 1.25 m tall whose origin is its centre of mass, 0.35 m above its feet (the sim's
-        /// EVA radius): a capsule body, a sphere helmet with a dark visor and a backpack box behind.
+        /// EVA radius). The pieces are the shared <see cref="Periapsis.Sim.Presentation.CrewFigureRules.Person"/>.
         /// </summary>
         public static GameObject BuildPerson(Color suit)
         {
             var root = new GameObject("CrewFigure");
-            var up = UpAxis.normalized;
-            var facing = FacingAxis.normalized;
-            var toUp = Quaternion.LookRotation(facing, up);
-
-            var feet = -0.35f;
-            Part(root, PrimitiveType.Capsule, "Body", up * (feet + 0.45f), toUp, new Vector3(0.42f, 0.45f, 0.36f), suit);
-            Part(root, PrimitiveType.Sphere, "Helmet", up * (feet + 1.05f), toUp, new Vector3(0.38f, 0.38f, 0.38f), new Color(0.92f, 0.92f, 0.95f));
-            Part(root, PrimitiveType.Cube, "Visor", up * (feet + 1.06f) + facing * 0.15f, toUp, new Vector3(0.26f, 0.16f, 0.1f), new Color(0.08f, 0.1f, 0.15f));
-            Part(root, PrimitiveType.Cube, "Backpack", up * (feet + 0.62f) - facing * 0.24f, toUp, new Vector3(0.36f, 0.48f, 0.18f), new Color(0.35f, 0.36f, 0.4f));
+            var colour = new Periapsis.Sim.Presentation.FigureColour(suit.r, suit.g, suit.b);
+            Build(root, Periapsis.Sim.Presentation.CrewFigureRules.Person(colour));
             return root;
         }
 
@@ -57,14 +45,24 @@ namespace Periapsis.UnityIntegration
         public static GameObject BuildFlag()
         {
             var root = new GameObject("FlagFigure");
-            var up = UpAxis.normalized;
-            var facing = FacingAxis.normalized;
-            var toUp = Quaternion.LookRotation(facing, up);
-            var side = Vector3.Cross(up, facing).normalized;
-            Part(root, PrimitiveType.Cylinder, "Pole", up * 1.2f, toUp, new Vector3(0.05f, 1.2f, 0.05f), new Color(0.8f, 0.8f, 0.82f));
-            Part(root, PrimitiveType.Cube, "Cloth", up * 2.0f + side * 0.45f, toUp, new Vector3(0.9f, 0.6f, 0.02f), new Color(0.15f, 0.35f, 0.75f));
-            Part(root, PrimitiveType.Cube, "Stripe", up * 2.0f + side * 0.45f + facing * 0.012f, toUp, new Vector3(0.9f, 0.12f, 0.01f), new Color(0.95f, 0.85f, 0.2f));
+            Build(root, Periapsis.Sim.Presentation.CrewFigureRules.Flag());
             return root;
+        }
+
+        private static void Build(GameObject root, System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Presentation.FigurePiece> pieces)
+        {
+            // The figure's own frame (+X right, +Y up, +Z facing) maps onto the part frame the renderer places a clone in.
+            var toUp = Quaternion.LookRotation(FacingAxis.normalized, UpAxis.normalized);
+            foreach (var piece in pieces)
+            {
+                var type = piece.Shape == Periapsis.Sim.Presentation.FigureShape.Capsule ? PrimitiveType.Capsule
+                    : piece.Shape == Periapsis.Sim.Presentation.FigureShape.Sphere ? PrimitiveType.Sphere
+                    : piece.Shape == Periapsis.Sim.Presentation.FigureShape.Cylinder ? PrimitiveType.Cylinder
+                    : PrimitiveType.Cube;
+                Part(root, type, piece.Name, toUp * new Vector3((float)piece.X, (float)piece.Y, (float)piece.Z), toUp,
+                    new Vector3((float)piece.SX, (float)piece.SY, (float)piece.SZ),
+                    new Color((float)piece.Colour.R, (float)piece.Colour.G, (float)piece.Colour.B));
+            }
         }
 
         private static void Part(GameObject root, PrimitiveType type, string name, Vector3 position, Quaternion rotation, Vector3 scale, Color colour)

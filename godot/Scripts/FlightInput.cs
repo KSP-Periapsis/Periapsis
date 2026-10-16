@@ -25,12 +25,16 @@ public struct FlightKeyState
     // Pressed this frame.
     public bool ThrottleMax, ThrottleCut, Stage, ToggleRcs, ToggleStabilityAssist, Gear, WarpFaster, WarpSlower, WarpReset;
 
+    /// <summary>Plan 285: the crew keys (go outside, board, plant a flag, take control, the person's parachute, grab or let go of a ladder), pressed this frame.</summary>
+    public bool GoOutside, Board, PlantFlag, TakeControl, EvaChute, GrabLadder;
+
     /// <summary>True when any key is held or pressed.</summary>
     public readonly bool Any =>
         ThrottleUp || ThrottleDown || PitchNoseDown || PitchNoseUp || YawPositive || YawNegative || RollPositive || RollNegative
         || TranslateRightPositive || TranslateRightNegative || TranslateUpPositive || TranslateUpNegative
         || TranslateForwardPositive || TranslateForwardNegative || Brake
-        || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || WarpFaster || WarpSlower || WarpReset;
+        || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || WarpFaster || WarpSlower || WarpReset
+        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder;
 }
 
 /// <summary>
@@ -148,6 +152,12 @@ public sealed class FlightInput
         ToggleStabilityAssist = Edge("flight.toggle_stability_assist"),
         Gear = Edge("flight.gear"),
         Stage = Edge("flight.stage"),
+        GoOutside = Edge("crew.go_outside"),
+        Board = Edge("crew.board"),
+        PlantFlag = Edge("crew.plant_flag"),
+        TakeControl = Edge("crew.take_control"),
+        EvaChute = Edge("crew.eva_chute"),
+        GrabLadder = Edge("crew.grab_ladder"),
     };
 
     /// <summary>Sets the session's controls and warp from one frame of keys. The keyboard path and the harness both come through here.</summary>
@@ -156,6 +166,40 @@ public sealed class FlightInput
     public void Apply(in FlightKeyState keys, double dt)
     {
         AgeRefusal(dt);
+
+        // Plan 285: the crew keys and, with a person outside controlled, their own controls (the shared rules; the Unity host calls the same). The craft's controls
+        // are then not applied (a person has no throttle or staging); only the warp keys still count.
+        var crew = CrewInputRules.Apply(_session, new CrewKeyFrame
+        {
+            GoOutsidePressed = keys.GoOutside,
+            BoardPressed = keys.Board,
+            PlantFlagPressed = keys.PlantFlag,
+            TakeControlPressed = keys.TakeControl,
+            EvaChutePressed = keys.EvaChute,
+            GrabLadderPressed = keys.GrabLadder,
+            PitchNoseDownHeld = keys.PitchNoseDown,
+            PitchNoseUpHeld = keys.PitchNoseUp,
+            YawPositiveHeld = keys.YawPositive,
+            YawNegativeHeld = keys.YawNegative,
+            ThrottleUpHeld = keys.ThrottleUp,
+            ThrottleDownHeld = keys.ThrottleDown,
+            TranslateUpPositiveHeld = keys.TranslateUpPositive,
+            TranslateUpNegativeHeld = keys.TranslateUpNegative,
+            TranslateRightPositiveHeld = keys.TranslateRightPositive,
+            TranslateRightNegativeHeld = keys.TranslateRightNegative,
+            RollPositiveHeld = keys.RollPositive,
+            RollNegativeHeld = keys.RollNegative,
+        }, focusVesselIndex: null);
+        foreach (var message in crew.Messages)
+        {
+            Message?.Invoke(message);
+            _log("[Periapsis.Godot] " + message);
+        }
+        if (crew.BlockCraftControls)
+        {
+            _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
+            return;
+        }
 
         if (keys.ToggleRcs)
             _log("[Periapsis.Godot] RCS " + (_session.ToggleRcs() ? "enabled" : "disabled"));

@@ -7,8 +7,8 @@ using Godot;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The tool rail (plan 267): a vertical pill of icon-over-label buttons. Resources opens its panel, and (plan 270) Manoeuvre opens the manoeuvre panel; the others
-/// (Transfer, Docking, Crew, Vessels) are drawn disabled with a tooltip naming the roadmap step that brings them (<c>docs/plans/godot/README.md</c>).
+/// The tool rail (plan 267): a vertical pill of icon-over-label buttons. Resources opens its panel, (plan 270) Manoeuvre opens the manoeuvre panel and (plan 285) Crew the crew panel; the others
+/// (Transfer, Docking, Vessels) are drawn disabled with a tooltip naming the roadmap step that brings them (<c>docs/plans/godot/README.md</c>).
 /// </summary>
 public sealed partial class ToolRail : VBoxContainer
 {
@@ -18,6 +18,9 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the manoeuvre tool (plan 270).</summary>
     public const string ManoeuvreId = "manoeuvre";
 
+    /// <summary>The id of the crew tool (plan 285).</summary>
+    public const string CrewId = "crew";
+
     private readonly record struct Tool(string Id, string Label, string Icon, string Tooltip, bool Enabled);
 
     private static readonly Tool[] Tools =
@@ -26,7 +29,7 @@ public sealed partial class ToolRail : VBoxContainer
         new(ManoeuvreId, "Manoeuvre", ToolIcons.Manoeuvre, "Manoeuvre: the plan's nodes and their delta-v (place a node by clicking the orbit in the map, M)", true),
         new("transfer", "Transfer", ToolIcons.Transfer, "Transfer: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
         new("docking", "Docking", ToolIcons.Docking, "Docking: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
-        new("crew", "Crew", ToolIcons.Crew, "Crew: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
+        new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (B)", true),
         new("vessels", "Vessels", ToolIcons.Vessels, "Vessels: arrives with roadmap step 9 (crew, EVA and the rest of flight)", false),
     };
 

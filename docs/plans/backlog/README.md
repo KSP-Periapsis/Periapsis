@@ -16,3 +16,4 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`animated-crew`](animated-crew.md) | Crew figures move |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).
+| [`godot-docking-vessels-report`](godot-docking-vessels-report.md) | Godot step 9 part B: docking, vessels, flight report, force overlay (planned as 286) |

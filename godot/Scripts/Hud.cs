@@ -41,6 +41,12 @@ public partial class Hud : CanvasLayer
     /// <summary>The resources panel; null until the node is in the tree.</summary>
     public ResourcesPanel? Resources { get; private set; }
 
+    /// <summary>The crew panel (plan 285); null until the node is in the tree.</summary>
+    public CrewPanel? Crew { get; private set; }
+
+    /// <summary>The display name of the go-outside key, for the crew panel's header (the boot node sets it from the bindings).</summary>
+    public Func<string> GoOutsideKeyName { get; set; } = () => "O";
+
     /// <summary>The part windows (plan 268); null until the node is in the tree.</summary>
     public PartWindows? Windows { get; private set; }
 
@@ -67,6 +73,9 @@ public partial class Hud : CanvasLayer
 
     /// <summary>True while the manoeuvre panel is open.</summary>
     public bool ManoeuvreOpen => Manoeuvre is { Visible: true };
+
+    /// <summary>True while the crew panel is open.</summary>
+    public bool CrewOpen => Crew is { Visible: true };
 
     /// <summary>True while the resources panel is open.</summary>
     public bool ResourcesOpen => Resources is { Visible: true };
@@ -105,9 +114,13 @@ public partial class Hud : CanvasLayer
         root.AddChild(WarpBar);
         Resources = new ResourcesPanel();
         root.AddChild(Resources);
+        Crew = new CrewPanel(_session, () => GoOutsideKeyName());
+        root.AddChild(Crew);
         Rail = new ToolRail(id =>
         {
-            if (id == ToolRail.ResourcesId)
+            if (id == ToolRail.CrewId)
+                ToggleCrew();
+            else if (id == ToolRail.ResourcesId)
                 ToggleResources();
             else if (id == ToolRail.ManoeuvreId)
                 ShowManoeuvre(!ManoeuvreOpen);
@@ -133,6 +146,7 @@ public partial class Hud : CanvasLayer
         WarpBar.Resized += Place;
         Rail.Resized += Place;
         Resources.Resized += Place;
+        Crew.Resized += Place;
         Heat.Resized += Place;
         Menu.Resized += Place;
         Manoeuvre.Resized += Place;
@@ -161,6 +175,18 @@ public partial class Hud : CanvasLayer
             Manoeuvre.CancelDrag();
     }
 
+    /// <summary>Opens or closes the crew panel (the rail's Crew button).</summary>
+    public void ToggleCrew()
+    {
+        if (Crew is null || Rail is null)
+            return;
+        Crew.Visible = !Crew.Visible;
+        Rail.SetOpen(ToolRail.CrewId, Crew.Visible);
+        if (Crew.Visible)
+            Crew.Refresh();
+        Place();
+    }
+
     /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
     public void ToggleResources()
     {
@@ -168,11 +194,12 @@ public partial class Hud : CanvasLayer
             return;
         Resources.Visible = !Resources.Visible;
         Rail.SetOpen(ToolRail.ResourcesId, Resources.Visible);
+        Place();
     }
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null || Menu is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null || Menu is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -186,6 +213,9 @@ public partial class Hud : CanvasLayer
         var stackBottom = WarpBar.Position.Y - gap;
         Stack.Position = new Vector2(stackLeft, Mathf.Max(margin, stackBottom - Stack.Size.Y));
         Resources.Position = new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
+        // Plan 285: the crew panel in the same place, left of the resources panel when both are open.
+        var crewLeft = stackLeft - gap - Crew.Size.X - (Resources.Visible ? Resources.Size.X + gap : 0f);
+        Crew.Position = new Vector2(crewLeft, UiTheme.Px(UiTheme.ResourcesPanelTop));
         // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
         Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
         Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, UiTheme.Px(UiTheme.HeatTop));
@@ -221,5 +251,7 @@ public partial class Hud : CanvasLayer
         Burn?.Refresh(snapshot);
         if (resources is not null && Resources is { Visible: true })
             Resources.Refresh(resources, universalTime);
+        if (Crew is { Visible: true })
+            Crew.Refresh();
     }
 }

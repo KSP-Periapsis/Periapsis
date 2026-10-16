@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.World;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>eva</c> scenario (plan 285): a person outside, read from the drawn nodes of the Godot head and not from the sim alone. Every key goes through
+/// <see cref="FlightInput.Apply(in FlightKeyState, double)"/>, the code a player's keyboard runs, so the shared crew rules (<see cref="CrewInputRules"/>) and
+/// the camera rule (<see cref="CameraSwitchRules"/>) are exercised as the player meets them. Three scripts (<c>-site orbit</c>, or <c>-eva-script hatch|ground</c>, default ground):
+/// <list type="bullet">
+/// <item><c>ground</c> (a vehicle with a low seat on the pad, the Crater Crawler): settle; the go-outside key (one person, a figure drawn, the camera at 6 m, the person beside the pod); fall to the ground; walk with W until 5 m
+/// are covered, the displacement against the drawn facing (within 10 degrees); the figure's drawn facing against the sim's; the flag key (one flag vessel, one flag drawn about
+/// 1 m ahead); the ladder (a person put beside a usable ladder, grab key, W climbs: the height rises; let go); board (the crew aboard again, one person vessel gone, the camera back at 25 m).</item>
+/// <item><c>hatch</c> (Kerbal X on the pad, whose pod is a lethal fall above the ground): the go-outside key, the person beside the pod and the figure drawn, then the board key at once.</item>
+/// <item><c>orbit</c>: the go-outside key; the jetpack keys one at a time, each for a second: the velocity change against the drawn figure's axes (forward W along the
+/// drawn facing, A along the drawn side axis, Shift along the drawn up), board again.</item>
+/// </list>
+/// </summary>
+public sealed class EvaCheck
+{
+    public const string Scenario = "eva";
+    public const double ScenarioSeconds = 90.0;
+
+    /// <summary>The walk's target distance, m.</summary>
+    public const double WalkMetres = 5.0;
+
+    /// <summary>The largest angle between the walk's displacement and the drawn facing, degrees.</summary>
+    public const double WalkAngleLimitDegrees = 10.0;
+
+    public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
+
+    private readonly DemoFreePlaySession _session;
+    private readonly VesselNodes _vessel;
+    private readonly FlagNodes _flags;
+    private readonly FlightInput _input;
+    private readonly OrbitCamera _camera;
+    private readonly Hud _hud;
+    private readonly Func<Node3D?> _bodyNode;
+    /// <summary><c>orbit</c> (jetpack), <c>hatch</c> (the pod of a rocket on the pad: out and straight back in) or <c>ground</c> (a vehicle with a low seat: walk, flag, ladder, board).</summary>
+    private readonly string _site;
+    private bool _orbit => _site == "orbit";
+    private readonly Action _finish;
+    private readonly Action<string> _saveShot;
+    private readonly string _outDir;
+    private readonly Action<string> _log;
+
+    private readonly List<Dictionary<string, object?>> _steps = new();
+    private string _stage = "settle";
+    private double _stageStart;
+    private double _now;
+    private int _aboardBefore;
+    private int _vesselsBefore;
+    private Vec3 _hatchCentre;
+    private double _hatchRadius;
+    private Vector3 _walkStartLocal, _walkFacingLocal;
+    private double _heightStart;
+    private Vec3 _velocityStart;
+    private string _jetKey = "";
+    private int _jetIndex;
+    private Vec3 _flagPersonStart;
+
+    /// <summary>True when a measurement failed (the exit code is then 1).</summary>
+    public bool Failed { get; private set; }
+
+    public EvaCheck(DemoFreePlaySession session, VesselNodes vessel, FlagNodes flags, FlightInput input, OrbitCamera camera, Hud hud, Func<Node3D?> bodyNode, string site,
+        Action finish, Action<string> saveShot, string outDir, Action<string> log)
+    {
+        _session = session;
+        _vessel = vessel;
+        _flags = flags;
+        _input = input;
+        _camera = camera;
+        _hud = hud;
+        _bodyNode = bodyNode;
+        _site = site;
+        _finish = finish;
+        _saveShot = saveShot;
+        _outDir = outDir;
+        _log = log;
+    }
+
+    private static int CrewAboard(DemoFreePlaySession session) => session.PrimaryCrew.Values.Sum(names => names.Count);
+
+    private int Persons() => _session.World.Vessels.Count(v => v.Kind == VesselKind.Eva);
+
+    private int Flags() => _session.World.Vessels.Count(v => v.Kind == VesselKind.Flag);
+
+    /// <summary>The figure drawn for the controlled person: the number of figure pieces under the vessel root.</summary>
+    private int DrawnPieces() => _vessel.Root.GetChildren().OfType<Node3D>().SelectMany(h => h.GetChildren().OfType<Node3D>())
+        .Where(n => n.Name == "CrewFigure").Sum(n => n.GetChildCount());
+
+    private Vector3 DrawnFacing() => (_vessel.Root.GlobalBasis * CrewFigureNodes.FacingLocal).Normalized();
+
+    private Vector3 DrawnUp() => (_vessel.Root.GlobalBasis * CrewFigureNodes.UpLocal).Normalized();
+
+    private Vector3 DrawnSide() => (_vessel.Root.GlobalBasis * Vector3.Right).Normalized();
+
+    /// <summary>The sim's facing carried to the Godot world the way the renderer carries a body axis.</summary>
+    private Vector3 SimFacing() => GodotFrames.Direction(_session.EffectiveAttitude.Rotate(Vec3.UnitZ)).Normalized();
+
+    private Vector3 PersonLocal() => _bodyNode()?.ToLocal(_vessel.Root.GlobalPosition) ?? Vector3.Zero;
+
+    private Vector3 BodyLocalDirection(Vector3 world) => _bodyNode() is { } body ? (body.GlobalBasis.Inverse() * world).Normalized() : world;
+
+    private Vec3 PersonPosition()
+    {
+        _session.TryPrimaryPhys(out var phys, out _);
+        return phys.Position;
+    }
+
+    /// <summary>The person's velocity relative to the craft they left (both fall together in orbit, so the pack's push is what is left).</summary>
+    private Vec3 PersonVelocity()
+    {
+        _session.TryPrimaryPhys(out var phys, out _);
+        for (var i = 1; i < _session.World.Vessels.Count; i++)
+        {
+            if (_session.World.Vessels[i].Kind == VesselKind.Craft && _session.TryHostPose(i, out _, out var hostVelocity, out _, out _))
+                return phys.Velocity - hostVelocity;
+        }
+        return phys.Velocity;
+    }
+
+    private double Altitude()
+    {
+        _session.TryPrimaryPhys(out var phys, out _);
+        return phys.Position.Magnitude;
+    }
+
+    private void Step(string name, Dictionary<string, object?> values, bool pass)
+    {
+        values["step"] = name;
+        values["pass"] = pass;
+        _steps.Add(values);
+        Failed |= !pass;
+        _log($"[Periapsis.Godot] eva {name}: {(pass ? "ok" : "FAILED")} {string.Join(", ", values.Where(kv => kv.Key is not ("step" or "pass")).Select(kv => kv.Key + "=" + kv.Value))}");
+    }
+
+    private void Go(string stage)
+    {
+        _stage = stage;
+        _stageStart = _now;
+    }
+
+    private double InStage => _now - _stageStart;
+
+    /// <summary>The keys of this frame.</summary>
+    public void DriveBeforeStep(double t)
+    {
+        _now = t;
+        var keys = new FlightKeyState();
+        switch (_stage)
+        {
+            case "settle" when t >= 1.5:
+                _aboardBefore = CrewAboard(_session);
+                _vesselsBefore = _session.World.Vessels.Count;
+                Capture();
+                if (_site == "hatch")
+                {
+                    // The panel path: the rail's Crew button opens the panel, and the EVA button of the first person sends them outside.
+                    _hud.Rail!.ButtonFor(Ui.ToolRail.CrewId).EmitSignal(BaseButton.SignalName.Pressed);
+                    Go("panelWait");
+                    break;
+                }
+                keys.GoOutside = true;
+                Go("went");
+                break;
+            case "walk":
+                keys.PitchNoseDown = true;
+                break;
+            case "away":
+                keys.YawPositive = true;
+                break;
+            case "flag" when InStage < 0.01:
+                keys.PlantFlag = true;
+                break;
+            case "grab" when InStage < 0.01:
+                keys.GrabLadder = true;
+                break;
+            case "climb":
+                keys.PitchNoseDown = true;
+                break;
+            case "letgo" when InStage < 0.01:
+                keys.GrabLadder = true;
+                break;
+            case "board" when InStage < 0.01:
+                if (_site == "hatch")
+                {
+                    // The panel path: the Board button of the panel shown while a person is outside.
+                    _hud.Crew!.Refresh();
+                    var board = _hud.Crew.BoardButton;
+                    _boardButtonFound = board is not null;
+                    board?.EmitSignal(BaseButton.SignalName.Pressed);
+                }
+                else
+                {
+                    keys.Board = true;
+                }
+                break;
+            case "jet":
+                switch (_jetKey)
+                {
+                    case "forward": keys.PitchNoseDown = true; break;
+                    case "back": keys.PitchNoseUp = true; break;
+                    case "right": keys.YawPositive = true; break;
+                    case "up": keys.ThrottleUp = true; break;
+                }
+                break;
+        }
+        _input.Apply(keys, Harness.FixedStepSeconds);
+        if (_stage == "went" && InStage < 1e-9)
+            _gapRightAfterKey = (PersonPosition() - _hatchCentre).Magnitude - _hatchRadius - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
+    }
+
+    private double _gapRightAfterKey = double.NaN;
+    private bool _finishedJets;
+    private bool _boardButtonFound;
+
+    /// <summary>The hatch: where the person should come out, from the craft as it is before going outside (the pod's sphere, as the sim's go-outside rule uses it).</summary>
+    private void Capture()
+    {
+        var crewPart = _session.PrimaryCrew.Keys.FirstOrDefault();
+        var sphere = _session.GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == crewPart);
+        var craft = PersonPosition();
+        var centre = sphere.RadiusMetres > 0 ? _session.EffectiveAttitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres)) : Vec3.Zero;
+        _hatchCentre = craft + centre;
+        _hatchRadius = sphere.RadiusMetres > 0 ? sphere.RadiusMetres : 1.0;
+    }
+
+    /// <summary>Reads the state after the step and moves the script on.</summary>
+    public void Sample(double t)
+    {
+        _now = t;
+        switch (_stage)
+        {
+            case "went":
+                AfterWentOutside();
+                break;
+            case "land":
+                if (_session.EvaOnGround)
+                {
+                    Step("landed", new Dictionary<string, object?> { ["seconds"] = Math.Round(InStage, 2), ["clearance"] = Math.Round(_session.LastEvaClearanceMetres ?? double.NaN, 3),
+                        ["camPos"] = _camera.GlobalPosition, ["camUpAxis"] = _camera.GlobalBasis.Y, ["orbitUp"] = _camera.Up, ["rootPos"] = _vessel.Root.GlobalPosition, ["drawnUp"] = DrawnUp() }, true);
+                    _saveShot(System.IO.Path.Combine(_outDir, "eva-ground.png"));
+                    // The person comes out facing the craft: the A/D keys turn them round before they walk away.
+                    _facingAtStart = DrawnFacing();
+                    _facingAtStartLocal = BodyLocalDirection(_facingAtStart);
+                    Go("away");
+                }
+                else if (InStage > 12.0)
+                {
+                    Step("landed", new Dictionary<string, object?> { ["seconds"] = Math.Round(InStage, 2), ["error"] = "never reached the ground" }, false);
+                    Go("end");
+                }
+                break;
+            case "walk":
+                var moved = PersonLocal() - _walkStartLocal;
+                if (moved.Length() >= WalkMetres || InStage > 15.0)
+                {
+                    var up = BodyLocalDirection(DrawnUp());
+                    var flat = moved - up * moved.Dot(up);
+                    var facingFlat = _walkFacingLocal - up * _walkFacingLocal.Dot(up);
+                    var angle = flat.Length() > 1e-6 && facingFlat.Length() > 1e-6 ? Mathf.RadToDeg(flat.AngleTo(facingFlat)) : 180.0;
+                    Step("walk", new Dictionary<string, object?>
+                    {
+                        ["metres"] = Math.Round(moved.Length(), 2),
+                        ["angleToDrawnFacingDegrees"] = Math.Round(angle, 2),
+                        ["seconds"] = Math.Round(InStage, 2),
+                    }, moved.Length() >= WalkMetres && angle <= WalkAngleLimitDegrees);
+                    _flagPersonStart = PersonPosition();
+                    Go("flag");
+                }
+                break;
+            case "away":
+                if (BodyLocalDirection(DrawnFacing()).Dot(_facingAtStartLocal) < -0.97 || InStage > 5.0)
+                {
+                    var drawn = DrawnFacing();
+                    var turned = Mathf.RadToDeg(BodyLocalDirection(drawn).AngleTo(_facingAtStartLocal));
+                    var gap = Mathf.RadToDeg(drawn.AngleTo(SimFacing()));
+                    Step("turn", new Dictionary<string, object?> { ["turnedDegrees"] = Math.Round(turned, 1), ["seconds"] = Math.Round(InStage, 2), ["drawnVsSimFacingDegrees"] = Math.Round(gap, 3) }, turned > 150.0 && gap < 1.0);
+                    _walkStartLocal = PersonLocal();
+                    _walkFacingLocal = BodyLocalDirection(DrawnFacing());
+                    Go("walk");
+                }
+                break;
+            case "flag":
+                if (InStage >= 0.5)
+                {
+                    var drawnFlags = _flags.Count;
+                    var distance = double.NaN;
+                    if (drawnFlags > 0)
+                        distance = (_flags.Nodes[0].GlobalPosition - _vessel.Root.GlobalPosition).Length();
+                    Step("flag", new Dictionary<string, object?>
+                    {
+                        ["flagVessels"] = Flags(),
+                        ["flagNodesDrawn"] = drawnFlags,
+                        ["metresFromPerson"] = Math.Round(distance, 2),
+                    }, Flags() == 1 && drawnFlags == 1 && distance > 0.5 && distance < 2.0);
+                    _saveShot(System.IO.Path.Combine(_outDir, "eva-flag.png"));
+                    Go("ladder");
+                }
+                break;
+            case "ladder":
+                BeginLadder();
+                break;
+            case "grab":
+                if (InStage >= 0.2)
+                {
+                    Step("grab", new Dictionary<string, object?> { ["held"] = _session.EvaHeld }, _session.EvaHeld);
+                    _heightStart = Altitude();
+                    Go("climb");
+                }
+                break;
+            case "climb":
+                if (InStage >= 2.0)
+                {
+                    var rise = Altitude() - _heightStart;
+                    Step("climb", new Dictionary<string, object?> { ["riseMetres"] = Math.Round(rise, 3), ["held"] = _session.EvaHeld }, rise > 0.5);
+                    Go("letgo");
+                }
+                break;
+            case "letgo":
+                if (InStage >= 0.2)
+                {
+                    Step("letgo", new Dictionary<string, object?> { ["held"] = _session.EvaHeld }, !_session.EvaHeld);
+                    Go("toBoard");
+                }
+                break;
+            case "toBoard":
+                BeginBoard();
+                break;
+            case "board":
+                if (InStage >= 0.3)
+                    AfterBoard();
+                break;
+            case "panelWait":
+                if (InStage >= 0.15)
+                    PressPanelEva();
+                break;
+            case "hatchWait":
+                if (InStage >= 0.1)
+                {
+                    // The frame drawn since the key is in the viewport now.
+                    _saveShot(System.IO.Path.Combine(_outDir, "eva-hatch.png"));
+                    Go("board");
+                }
+                break;
+            case "jetSettle":
+                if (InStage >= 0.5)
+                {
+                    _jetIndex = 0;
+                    _jetKey = JetKeys[0];
+                    _velocityStart = PersonVelocity();
+                    Go("jet");
+                }
+                break;
+            case "jet":
+                AfterJet();
+                break;
+            case "end":
+                _saveShot(System.IO.Path.Combine(_outDir, "eva-end.png"));
+                _finish();
+                Go("done");
+                break;
+        }
+    }
+
+    private Vector3 _facingAtStart, _facingAtStartLocal;
+
+    /// <summary>The crew panel opened by the rail button: its rows against the people aboard, then the first person's EVA button.</summary>
+    private void PressPanelEva()
+    {
+        var panel = _hud.Crew!;
+        var first = CrewInputRules.FirstCrewName(_session)!;
+        var names = _session.PrimaryCrew.Values.SelectMany(n => n).ToList();
+        var button = panel.EvaButtonFor(first);
+        Step("crewPanel", new Dictionary<string, object?>
+        {
+            ["open"] = _hud.CrewOpen,
+            ["header"] = panel.HeaderText,
+            ["rows"] = string.Join(",", panel.RowNames),
+            ["aboard"] = string.Join(",", names),
+            ["evaButtonOfFirst"] = button is not null,
+        }, _hud.CrewOpen && panel.RowNames.SequenceEqual(names) && button is not null && panel.HeaderText.Contains("first one outside", StringComparison.Ordinal));
+        _saveShot(System.IO.Path.Combine(_outDir, "eva-crew-panel.png"));
+        // The hatch is measured again at this instant: the pad turns with the planet, so the point taken a moment ago is no longer where the pod is.
+        Capture();
+        button?.EmitSignal(BaseButton.SignalName.Pressed);
+        _gapRightAfterKey = (PersonPosition() - _hatchCentre).Magnitude - _hatchRadius - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
+        Go("went");
+    }
+
+    private void AfterWentOutside()
+    {
+        // The gap is read right after the key (<see cref="_gapRightAfterKey"/>): the craft and the person move together over the next step, and the
+        // inertial hatch point taken before it does not.
+        var gapMetres = _gapRightAfterKey;
+        var drawn = DrawnPieces();
+        Step("wentOutside", new Dictionary<string, object?>
+        {
+            ["kind"] = _session.PrimaryKind.ToString(),
+            ["persons"] = Persons(),
+            ["vessels"] = _session.World.Vessels.Count,
+            ["vesselsBefore"] = _vesselsBefore,
+            ["aboardBefore"] = _aboardBefore,
+            ["aboardNow"] = CrewAboardOfCraft(),
+            ["figurePiecesDrawn"] = drawn,
+            ["cameraMetres"] = Math.Round(_camera.Distance, 2),
+            ["gapToHatchMetres"] = Math.Round(gapMetres, 3),
+            ["panelNow"] = _hud.Crew?.HeaderText,
+            ["drawnFacingVsSimDegrees"] = Math.Round(Mathf.RadToDeg(DrawnFacing().AngleTo(SimFacing())), 3),
+        },
+            _session.PrimaryKind == VesselKind.Eva && Persons() == 1 && _session.World.Vessels.Count == _vesselsBefore + 1 && CrewAboardOfCraft() == _aboardBefore - 1
+            && drawn == CrewFigureRules.Person(CrewFigureRules.RoleColour(null)).Count && Math.Abs(_camera.Distance - CameraSwitchRules.EvaCameraMetres) < 1e-6
+            && gapMetres > 0.1 && gapMetres < 0.3);
+        _hud.Crew?.Refresh();
+        if (_orbit)
+        {
+            Go("jetSettle");
+        }
+        else if (_site == "hatch")
+        {
+            // The pod of a rocket on the pad is a long fall above the ground: only the hatch and the way back in are measured.
+            Go("hatchWait");
+        }
+        else
+        {
+            Go("land");
+        }
+    }
+
+    private int CrewAboardOfCraft()
+    {
+        var total = 0;
+        foreach (var v in _session.World.Vessels)
+        {
+            if (v.Kind == VesselKind.Craft && v.Crew is { } crew)
+                total += crew.Values.Sum(n => n.Count);
+        }
+        return total;
+    }
+
+    private void BeginLadder()
+    {
+        var failed = _session.PlaceEvaNearLadder();
+        if (failed is not null)
+        {
+            Step("ladder", new Dictionary<string, object?> { ["note"] = "no ladder to climb on this craft: " + failed, ["skipped"] = true }, true);
+            Go("toBoard");
+            return;
+        }
+        Go("grab");
+    }
+
+    private void BeginBoard()
+    {
+        // A person is put beside the pod again by the same rule going outside used, so the board key has a seat within reach.
+        Go("board");
+    }
+
+    private void AfterBoard()
+    {
+        Step("board", new Dictionary<string, object?>
+        {
+            ["kind"] = _session.PrimaryKind.ToString(),
+            ["persons"] = Persons(),
+            ["aboardNow"] = CrewAboard(_session),
+            ["aboardBefore"] = _aboardBefore,
+            ["cameraMetres"] = Math.Round(_camera.Distance, 2),
+            ["message"] = _session.LastCrewEvent?.Message,
+            ["viaPanelButton"] = _site == "hatch" ? _boardButtonFound : null,
+        }, _session.PrimaryKind == VesselKind.Craft && Persons() == 0 && CrewAboard(_session) == _aboardBefore && Math.Abs(_camera.Distance - CameraSwitchRules.CraftCameraMetres) < 1e-6);
+        Go("end");
+    }
+
+    // ---- orbit ----------------------------------------------------------------------------------------------------
+
+    private static readonly string[] JetKeys = { "back", "forward", "right", "up" };
+
+    private void AfterJet()
+    {
+        if (InStage < 1.0)
+            return;
+        var dv = PersonVelocity() - _velocityStart;
+        var world = GodotFrames.Direction(dv);
+        var axis = _jetKey switch
+        {
+            "forward" => DrawnFacing(),
+            "back" => -DrawnFacing(),
+            "right" => DrawnSide(),
+            _ => DrawnUp(),
+        };
+        var along = world.Dot(axis);
+        var magnitude = world.Length();
+        Step("jet-" + _jetKey, new Dictionary<string, object?>
+        {
+            ["deltaV"] = Math.Round(magnitude, 3),
+            ["alongDrawnAxis"] = Math.Round(along, 3),
+        }, magnitude > 0.05 && along > 0.9 * magnitude);
+        _jetIndex++;
+        if (_jetIndex >= JetKeys.Length)
+        {
+            _saveShot(System.IO.Path.Combine(_outDir, "eva-orbit.png"));
+            _finishedJets = true;
+            Go("end");
+            return;
+        }
+        _jetKey = JetKeys[_jetIndex];
+        _velocityStart = PersonVelocity();
+        Go("jet");
+    }
+
+    /// <summary>The scenario's JSON object.</summary>
+    public object Report()
+    {
+        var done = _stage == "done";
+        if (!done)
+            Failed = true;
+        return new { site = _orbit ? "orbit" : "pad", finished = done, stage = _stage, steps = _steps, pass = done && !Failed };
+    }
+}
