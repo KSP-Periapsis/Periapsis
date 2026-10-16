@@ -153,6 +153,13 @@ public sealed partial class VesselEditor : Node
     /// <summary>The building interior (it is built a moment after the editor first exists: see <see cref="InteriorReady"/>).</summary>
     public EditorInterior Interior => _interior;
 
+    /// <summary>Shows or hides the editor's panels (the harness measures the lit scene without them).</summary>
+    public void SetUiVisible(bool visible)
+    {
+        _ui.Visible = visible;
+        _modal.Visible = visible;
+    }
+
     /// <summary>True once the building interior is drawn and the assembly origin is at its anchor.</summary>
     public bool InteriorReady => _interior.IsReady;
 

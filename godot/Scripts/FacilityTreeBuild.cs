@@ -170,6 +170,8 @@ public sealed class FacilityTreeBuild
         var tint = (Color?)null;
         float? cutoff = null;
         var glow = false;
+        Color? emissive = null;
+        var emission = 1f;
         foreach (var p in entry.Material.Properties)
         {
             switch (p.Kind)
@@ -177,9 +179,13 @@ public sealed class FacilityTreeBuild
                 case MaterialPropertyKind.Color when p.Floats is { Length: >= 4 } f:
                     if (p.Name == "_Color") tint = new Color(f[0], f[1], f[2], f[3]);
                     else if (p.Name == "_TintColor") glow = true;
+                    else if (p.Name == "_EmissiveColor") emissive = new Color(f[0], f[1], f[2], 1f);
                     break;
                 case MaterialPropertyKind.Scalar when p.Floats is { Length: >= 1 } f && p.Name == "_Cutoff":
                     cutoff = f[0];
+                    break;
+                case MaterialPropertyKind.Scalar when p.Floats is { Length: >= 1 } f && p.Name == "_Emission":
+                    emission = f[0];
                     break;
             }
         }
@@ -193,6 +199,19 @@ public sealed class FacilityTreeBuild
         else
         {
             material.AlbedoColor = tint ?? color;
+        }
+
+        // Plan 318: an emissive scenery shader (the interiors' lamp and window panes) glows by its emissive colour, through the main texture, at the shared rule's energy.
+        if (emissive is { } glowColour && entry.Material.ShaderName?.Contains("Emissive", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            material.EmissionEnabled = true;
+            material.Emission = glowColour;
+            material.EmissionEnergyMultiplier = (float)EditorLightRules.EmissiveEnergy(emission);
+            if (texture is not null)
+            {
+                material.EmissionOperator = BaseMaterial3D.EmissionOperatorEnum.Multiply;
+                material.EmissionTexture = texture;
+            }
         }
 
         if (isDecal)

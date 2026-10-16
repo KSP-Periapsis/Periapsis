@@ -15,7 +15,7 @@ namespace Periapsis.GodotHead;
 /// (<see cref="EditorInteriorCatalogue.ExtractInterior"/>, a few hundred milliseconds) runs on a worker thread; the shared <see cref="EditorInteriorLayout"/> then works out where the room
 /// goes (its shift, the floor, the build volume's anchor height, the key lights, the camera frame) and the object tree is built under a per-frame budget by <see cref="FacilityTreeBuild"/>
 /// (the space centre's builder, with the batched-object rule of an interior). The room is drawn in the Unity-numbered world mirrored once in X, as the editor's parts are
-/// (<see cref="EditorFrames"/>): the holder's basis is the sim-to-Godot rotation's inverse and its origin the layout's shift, mirrored. It sits on the editor's own visual layer and is lit by the kept lights alone.
+/// (<see cref="EditorFrames"/>): the holder's basis is the sim-to-Godot rotation's inverse and its origin the layout's shift, mirrored. It sits on the editor's own visual layer and is lit by the interior's own lights (plan 318: all of them, by <see cref="EditorLightRules"/>) and the editor's ambient.
 /// </summary>
 public sealed partial class EditorInterior : Node3D
 {
@@ -46,6 +46,9 @@ public sealed partial class EditorInterior : Node3D
     /// <summary>Raised once the room is built and lit (the plan is the shared layout's).</summary>
     public event Action<EditorInteriorPlan>? RoomReady;
 
+    /// <summary>The extraction the room was built from (materials, lights), or null until it finished.</summary>
+    public FacilityModelResult? Extraction { get; private set; }
+
     /// <summary>The shared layout of the room, or null until the extraction finished.</summary>
     public EditorInteriorPlan? Plan { get; private set; }
 
@@ -58,7 +61,13 @@ public sealed partial class EditorInterior : Node3D
     /// <summary>The room's node (the shift applied), or null.</summary>
     public Node3D? Holder => _holder;
 
-    /// <summary>The lights the room keeps (the shared layout's pick), in its order.</summary>
+    /// <summary>The authored lights the shared rule chose (plan 318), in the interior's order.</summary>
+    public IReadOnlyList<EditorKeptLight> Chosen { get; private set; } = Array.Empty<EditorKeptLight>();
+
+    /// <summary>The key rig's lights (empty when the authored lights light the build centre).</summary>
+    public IReadOnlyList<EditorRigLight> Rig { get; private set; } = Array.Empty<EditorRigLight>();
+
+    /// <summary>Every light drawn: the chosen authored ones, then the rig's.</summary>
     public IReadOnlyList<Light3D> Lights => _lights;
 
     /// <summary>The seconds from the start of the extraction to the room being ready (0 before).</summary>
@@ -106,6 +115,7 @@ public sealed partial class EditorInterior : Node3D
             return;
         }
         Plan = plan;
+        Extraction = result;
         // Room frame -> editor world: the Unity world mirrored once in X. A node's chain gives F·(T·v) with F = M·S the import map, so a holder with basis M^-1 and the mirrored shift
         // takes it to S·(shift + T·v).
         _holder = new Node3D
@@ -135,11 +145,21 @@ public sealed partial class EditorInterior : Node3D
             return;
         SetLayer(_holder);
         AddChild(_holder);
-        foreach (var kept in Plan.KeptLights)
+        // Plan 318: every authored positional light (up to the rule's cap) with its own type, colour, range and angle, and the build volume's key rig when they leave the craft dark.
+        // The earlier four kept lights with a brightening (plan 276, the Unity editor's rule) left the hall dark; the clustered renderer takes them all.
+        Chosen = EditorLightRules.Select(Plan.AllLights);
+        foreach (var kept in Chosen)
         {
-            var light = BuildLight(kept, Plan.IntensityScale);
+            var light = BuildLight(kept);
             if (light is null)
                 continue;
+            AddChild(light);
+            _lights.Add(light);
+        }
+        Rig = EditorLightRules.KeyRig(Chosen, Plan.Volume, Plan.AnchorY);
+        foreach (var rig in Rig)
+        {
+            var light = new OmniLight3D { Name = rig.Name, OmniRange = (float)rig.Range, OmniAttenuation = 1f, LightEnergy = (float)rig.Energy, Layers = EditorPartModels.EditorLayer, LightCullMask = EditorPartModels.EditorLayer, ShadowEnabled = false, Position = new Vector3(-(float)rig.X, (float)rig.Y, (float)rig.Z) };
             AddChild(light);
             _lights.Add(light);
         }
@@ -150,29 +170,31 @@ public sealed partial class EditorInterior : Node3D
         RoomReady?.Invoke(Plan);
     }
 
-    /// <summary>A light from a kept authored light: the same type, colour, range and (compensated) intensity, at its place in the mirrored world, on the editor's layer.</summary>
-    private static Light3D? BuildLight(EditorKeptLight kept, double scale)
+    /// <summary>A light from an authored light: the same type, colour, range and cone, the shared rule's energy, at its place in the mirrored world, on the editor's layer.</summary>
+    private static Light3D? BuildLight(EditorKeptLight kept)
     {
         var data = kept.Node.Light;
         if (data is null)
             return null;
-        var range = data.Range > 0f ? data.Range : 10f;
-        var energy = (float)(data.Intensity * scale);
+        var range = (float)EditorLightRules.RangeOf(data.Range);
+        var energy = (float)EditorLightRules.Energy(data.Intensity);
         var colour = new Color(data.ColorR, data.ColorG, data.ColorB);
         var position = new Vector3(-(float)kept.WorldX, (float)kept.WorldY, (float)kept.WorldZ);
         Light3D light;
-        if (data.Type == 2 || data.Type == 3)
+        if (!EditorLightRules.IsSpot(data.Type))
         {
             light = new OmniLight3D { OmniRange = range, OmniAttenuation = 1f };
         }
         else
         {
-            var spot = new SpotLight3D { SpotRange = range, SpotAngle = Mathf.Clamp(data.SpotAngle * 0.5f, 1f, 89f), SpotAttenuation = 1f };
+            var spot = new SpotLight3D { SpotRange = range, SpotAngle = (float)EditorLightRules.SpotHalfAngle(data.SpotAngle), SpotAttenuation = 1f };
             light = spot;
         }
-        light.Name = $"Key_{kept.Node.Name}";
+        light.Name = $"Light_{kept.Node.Name}";
         light.LightColor = colour;
         light.LightEnergy = energy;
+        // A light is culled by the camera's mask like any visual instance: on the default layer it never reached the editor camera (which sees only the editor layer), and the interior had no light at all (plan 318).
+        light.Layers = EditorPartModels.EditorLayer;
         light.LightCullMask = EditorPartModels.EditorLayer;
         light.ShadowEnabled = false;
         if (light is SpotLight3D)

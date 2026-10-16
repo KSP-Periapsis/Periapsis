@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>editor-light</c> scenario (plan 318): the lighting of the assembly building's and the hangar's interiors. For each building a stock craft is loaded (the Kerbal X, the Aeris 4A), the panels are
+/// hidden, and the camera is put on each of the craft's four sides in turn (looking at the middle of the craft's drawn bounds); every view is rendered twice, with the room and without it, so the craft's pixels are
+/// the ones that differ from the empty background and the hall's are the rest. Checks, per building: the lights created are the shared rule's selection (<see cref="EditorLightRules.Select"/> plus the key rig),
+/// the hall's mean luminance and the craft's lie inside stated bounds (not dark, not blown out), the craft is lit on all four sides (each side's mean above a threshold and the darkest side at least
+/// <c>SideRatio</c> of the brightest), and the frame time with the lights on is recorded against the same scene with them off. Arguments as for <c>editor</c>. Writes
+/// <c>harness-editor-light.json</c> and <c>editor-light-*.png</c>.
+/// </summary>
+public sealed partial class EditorCheck
+{
+    /// <summary>The interior lighting scenario (plan 318, <c>EditorCheck.Light.cs</c>).</summary>
+    public const string LightScenario = "editor-light";
+
+    // Stated bounds (mean relative luminance of the rendered sRGB picture, 0 to 1).
+    private const double HallMin = 0.18, HallMax = 0.55;
+    private const double CraftMin = 0.25, CraftMax = 0.70;
+    private const double SideMin = 0.22;
+    private const double SideRatio = 0.5;
+    private const double BlownFraction = 0.08;
+
+    private bool _lightMode;
+    private readonly List<double> _lightFrames = new();
+    private bool _lightCollecting;
+    private Image? _lightWith;
+    private Vector3 _lightCentre;
+    private double _lightRadius;
+    private double _hallSum, _hallCount, _blown, _craftPixels;
+    private readonly List<double> _sideMeans = new();
+
+    private void LightFrame(double delta)
+    {
+        if (_lightCollecting)
+            _lightFrames.Add(delta * 1000.0);
+    }
+
+    private static Image GrabRgba(Viewport view)
+    {
+        var image = view.GetTexture().GetImage();
+        image.Convert(Image.Format.Rgba8);
+        return image;
+    }
+
+    private static double Luma(byte[] d, int i) => (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255.0;
+
+    private void AddLightScript()
+    {
+        AddLightBuilding(CraftFacility.Vab, "Kerbal X.craft", "VAB");
+        Do(() => Flight!.CloseEditor());
+        AddLightBuilding(CraftFacility.Sph, "Aeris 4A.craft", "SPH");
+    }
+
+    private void AddLightBuilding(CraftFacility facility, string craftFile, string tag)
+    {
+        var report = new Dictionary<string, object?>();
+        _report[tag] = report;
+        OpenAndWait(facility);
+        Do(() =>
+        {
+            var path = Path.Combine(_installPath, "Ships", facility == CraftFacility.Vab ? "VAB" : "SPH", craftFile);
+            Check(Editor.LoadFile(path), $"{tag}: {craftFile} must load");
+            Editor.SetUiVisible(false);
+            var plan = Editor.Interior.Plan!;
+            var chosen = EditorLightRules.Select(plan.AllLights);
+            report["lightsAuthored"] = plan.LightCount;
+            report["lightsPositional"] = plan.AllLights.Count;
+            report["lightsChosen"] = chosen.Count;
+            report["rigLights"] = Editor.Interior.Rig.Count;
+            report["lightsCreated"] = Editor.Interior.Lights.Count;
+            report["ambientEnergy"] = EditorLightRules.AmbientEnergy;
+            report["lightList"] = plan.AllLights.Select(l => $"{l.Node.Name} t{l.Node.Light!.Type} I{l.Node.Light.Intensity:F2} R{l.Node.Light.Range:F1} spot{l.Node.Light.SpotAngle:F0} col({l.Node.Light.ColorR:F2},{l.Node.Light.ColorG:F2},{l.Node.Light.ColorB:F2}) at({l.WorldX:F1},{l.WorldY:F1},{l.WorldZ:F1}) shadow{l.Node.Light.ShadowType}").ToArray();
+            if (Editor.Interior.Extraction is { } extraction)
+            {
+                report["emissiveMaterials"] = extraction.MaterialsByGoName.Select(kv => (kv.Key, e: kv.Value)).SelectMany(t => t.e.Select(x => (t.Key, x.Material)))
+                    .Where(t => t.Material.ShaderName?.Contains("Emissive") == true)
+                    .Select(t => $"{t.Key}/{t.Material.Name} {t.Material.ShaderName} " + string.Join(" ", t.Material.Properties.Where(p => p.Name.Contains("Emiss") || p.Name is "_Illum" or "_Color" or "_Brightness").Select(p => p.Name + "=" + (p.Floats is null ? "tex" + p.TextureIndex : string.Join(",", p.Floats.Select(f => f.ToString("F2")))))))
+                    .Distinct().ToArray();
+                report["shaders"] = extraction.MaterialsByGoName.Values.SelectMany(e => e).Select(e => e.Material)
+                    .GroupBy(m => $"{m.ShaderName} [{m.Family}]")
+                    .OrderByDescending(g => g.Count())
+                    .ToDictionary(g => g.Key, g => (object?)new { count = g.Count(), properties = g.SelectMany(m => m.Properties).Select(p => p.Name).Distinct().OrderBy(x => x).ToArray() });
+            }
+            Check(Editor.Interior.Chosen.Count == chosen.Count, $"{tag}: the lights chosen must be the rule's selection ({chosen.Count})");
+            Check(Editor.Interior.Lights.Count == chosen.Count + Editor.Interior.Rig.Count, $"{tag}: every chosen light and the rig must be created, {Editor.Interior.Lights.Count} of {chosen.Count} + {Editor.Interior.Rig.Count}");
+            Check(chosen.Count == Math.Min(plan.AllLights.Count(l => l.Node.Light!.Intensity > 0f), EditorLightRules.MaxLights), $"{tag}: all usable lights up to the cap must be chosen");
+            if (facility == CraftFacility.Vab)
+                Check(chosen.Count > EditorInteriorPlan.KeyLightCount, $"{tag}: the assembly building must use more than the earlier {EditorInteriorPlan.KeyLightCount} lights");
+            Check(Editor.Interior.Lights.All(l => !l.ShadowEnabled), $"{tag}: no light casts shadows (cost)");
+            _hallSum = _hallCount = _blown = _craftPixels = 0;
+            _sideMeans.Clear();
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var any = false;
+            var box = new Aabb();
+            foreach (var mesh in Editor.Scene.PlacedMeshes())
+            {
+                var b = mesh.GlobalTransform * mesh.GetAabb();
+                box = any ? box.Merge(b) : b;
+                any = true;
+            }
+            Check(any, $"{tag}: the loaded craft must draw meshes");
+            _lightCentre = box.GetCenter();
+            _lightRadius = Math.Max(box.Size.X, Math.Max(box.Size.Y, box.Size.Z)) * 0.5;
+            report["craftCentre"] = new[] { Math.Round(_lightCentre.X, 2), Math.Round(_lightCentre.Y, 2), Math.Round(_lightCentre.Z, 2) };
+            report["craftSize"] = new[] { Math.Round(box.Size.X, 2), Math.Round(box.Size.Y, 2), Math.Round(box.Size.Z, 2) };
+        });
+        for (var side = 0; side < 4; side++)
+        {
+            var s = side;
+            Do(() => PointLightCamera(s));
+            Add(() => _stepSeconds > 0.3);
+            Do(() => _lightWith = GrabRgba(View));
+            Do(() => Editor.Interior.Holder!.Visible = false);
+            Add(() => _stepSeconds > 0.3);
+            Do(() =>
+            {
+                var empty = GrabRgba(View);
+                Editor.Interior.Holder!.Visible = true;
+                MeasureLightView(tag, s, _lightWith!, empty);
+            });
+        }
+        Do(() =>
+        {
+            var hall = _hallSum / Math.Max(1.0, _hallCount);
+            var craft = _sideMeans.Average();
+            report["hallMeanLuminance"] = Math.Round(hall, 4);
+            report["craftMeanLuminance"] = Math.Round(craft, 4);
+            report["craftSideMeans"] = _sideMeans.Select(v => Math.Round(v, 4)).ToArray();
+            report["craftPixelsPerView"] = Math.Round(_craftPixels / 4.0);
+            report["craftBlownFraction"] = Math.Round(_blown / Math.Max(1.0, _craftPixels), 4);
+            Check(hall >= HallMin && hall <= HallMax, $"{tag}: the hall's mean luminance {hall:F3} must be within {HallMin} to {HallMax}");
+            Check(craft >= CraftMin && craft <= CraftMax, $"{tag}: the craft's mean luminance {craft:F3} must be within {CraftMin} to {CraftMax}");
+            Check(_sideMeans.All(v => v >= SideMin), $"{tag}: every side of the craft must be above {SideMin}: {string.Join(", ", _sideMeans.Select(v => v.ToString("F3")))}");
+            Check(_sideMeans.Min() >= SideRatio * _sideMeans.Max(), $"{tag}: the darkest side must be at least {SideRatio} of the brightest: {string.Join(", ", _sideMeans.Select(v => v.ToString("F3")))}");
+            Check(_blown / Math.Max(1.0, _craftPixels) <= BlownFraction, $"{tag}: at most {BlownFraction:P0} of the craft's pixels may be blown out");
+        });
+        // The same last view with every light off: what the lights add (the ambient alone is what remains).
+        Do(() =>
+        {
+            foreach (var l in Editor.Interior.Lights)
+                l.Visible = false;
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var off = GrabRgba(View);
+            foreach (var l in Editor.Interior.Lights)
+                l.Visible = true;
+            var (craftOff, hallOff) = MeanOverMask(off, _lightEmpty!);
+            report["craftMeanLightsOff"] = Math.Round(craftOff, 4);
+            report["hallMeanLightsOff"] = Math.Round(hallOff, 4);
+            report["craftMeanLastSideLightsOn"] = Math.Round(_sideMeans[^1], 4);
+            report["hallMeanLastSideLightsOn"] = Math.Round(MeanOverMask(_lightWith!, _lightEmpty!).Hall, 4);
+            Check(_sideMeans[^1] > craftOff * 1.05, $"{tag}: the lights must add at least 5 % to the craft ({_sideMeans[^1]:F3} on, {craftOff:F3} off)");
+        });
+        // The editor's own view, with the panels (what the player sees), and the frame time with the lights on and off.
+        Do(() =>
+        {
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.FrameDraft();
+            Editor.SetUiVisible(true);
+        });
+        Add(() => _stepSeconds > 0.5);
+        Do(() =>
+        {
+            Shot($"editor-light-{tag.ToLowerInvariant()}-view.png");
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled); // frame times mean something only when the frame rate is not held at the display's
+            _lightFrames.Clear();
+            _lightCollecting = true;
+        });
+        Add(() => _stepSeconds > 3.0);
+        Do(() =>
+        {
+            _lightCollecting = false;
+            var on = _lightFrames.Skip(10).OrderBy(x => x).ToArray();
+            report["frameMsLightsOnMean"] = Math.Round(on.Average(), 2);
+            report["frameMsLightsOnP95"] = Math.Round(on[(int)(on.Length * 0.95)], 2);
+            report["frameSamplesOn"] = on.Length;
+            foreach (var l in Editor.Interior.Lights)
+                l.Visible = false;
+            _lightFrames.Clear();
+            _lightCollecting = true;
+        });
+        Add(() => _stepSeconds > 3.0);
+        Do(() =>
+        {
+            _lightCollecting = false;
+            var off = _lightFrames.Skip(10).OrderBy(x => x).ToArray();
+            report["frameMsLightsOffMean"] = Math.Round(off.Average(), 2);
+            report["frameMsLightsOffP95"] = Math.Round(off[(int)(off.Length * 0.95)], 2);
+            foreach (var l in Editor.Interior.Lights)
+                l.Visible = true;
+            Check((double)report["frameMsLightsOnMean"]! < 33.3, $"{tag}: the frame time with the lights on, {report["frameMsLightsOnMean"]} ms, must stay under 33 ms");
+        });
+    }
+
+    private void PointLightCamera(int side)
+    {
+        var yaw = side * Math.PI * 0.5 + 0.35;
+        var pitch = 10.0 * Math.PI / 180.0;
+        var distance = Math.Max(_lightRadius * 3.0, 6.0);
+        var direction = new Vector3((float)(Math.Sin(yaw) * Math.Cos(pitch)), (float)Math.Sin(pitch), (float)(Math.Cos(yaw) * Math.Cos(pitch)));
+        Editor.Scene.Camera.SetFreeView(_lightCentre + direction * (float)distance, _lightCentre);
+    }
+
+    private Image? _lightEmpty;
+
+    private static (double Craft, double Hall) MeanOverMask(Image with, Image empty)
+    {
+        var a = with.GetData();
+        var b = empty.GetData();
+        var count = with.GetWidth() * with.GetHeight();
+        double craft = 0, craftN = 0, hall = 0, hallN = 0;
+        for (var p = 0; p < count; p++)
+        {
+            var i = p * 4;
+            var isCraft = Math.Abs(b[i] - b[0]) + Math.Abs(b[i + 1] - b[1]) + Math.Abs(b[i + 2] - b[2]) > 12;
+            if (isCraft) { craft += Luma(a, i); craftN++; }
+            else { hall += Luma(a, i); hallN++; }
+        }
+        return (craft / Math.Max(1, craftN), hall / Math.Max(1, hallN));
+    }
+
+    private void MeasureLightView(string tag, int side, Image with, Image empty)
+    {
+        _lightEmpty = empty;
+        var a = with.GetData();
+        var b = empty.GetData();
+        var w = with.GetWidth();
+        var h = with.GetHeight();
+        var bg = (b[0], b[1], b[2]);
+        double craftSum = 0, craftCount = 0, hallSum = 0, hallCount = 0, blown = 0;
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                var i = (y * w + x) * 4;
+                var isCraft = Math.Abs(b[i] - bg.Item1) + Math.Abs(b[i + 1] - bg.Item2) + Math.Abs(b[i + 2] - bg.Item3) > 12;
+                var l = Luma(a, i);
+                if (isCraft)
+                {
+                    craftSum += l;
+                    craftCount++;
+                    if (l > 0.97)
+                        blown++;
+                }
+                else
+                {
+                    hallSum += l;
+                    hallCount++;
+                }
+            }
+        }
+        _hallSum += hallSum;
+        _hallCount += hallCount;
+        _blown += blown;
+        _craftPixels += craftCount;
+        _sideMeans.Add(craftCount > 50 ? craftSum / craftCount : 0.0);
+        Check(craftCount > 50, $"{tag}: side {side}: the craft must show (it covers {craftCount} pixels)");
+        with.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-side{side}.png"));
+    }
+}

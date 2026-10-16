@@ -174,8 +174,9 @@ public sealed partial class EditorScene : Node3D
     {
         Interior = interior;
         _floor.Visible = false;
-        if (plan.KeptLights.Count > 0)
+        if (interior.Lights.Count > 0)
             _sun.Visible = false;
+        Camera.UseInteriorAmbient();
         Frames.SetOriginHeight(plan.AnchorY);
         Rebuild(draft);
     }

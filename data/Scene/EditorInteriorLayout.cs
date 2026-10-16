@@ -76,6 +76,9 @@ public sealed class EditorInteriorPlan
     /// <summary>The kept lights, strongest first (empty when none reaches the build centre: the head keeps all of them).</summary>
     public IReadOnlyList<EditorKeptLight> KeptLights { get; init; } = Array.Empty<EditorKeptLight>();
 
+    /// <summary>Every enabled positional light (point, spot, area) with a positive intensity, in the room frame, in the walk's order (plan 318: the Godot head lights the hall with them by <see cref="EditorLightRules"/>).</summary>
+    public IReadOnlyList<EditorKeptLight> AllLights { get; init; } = Array.Empty<EditorKeptLight>();
+
     /// <summary>How many lights are enabled on the interior at all.</summary>
     public int LightCount { get; init; }
 
@@ -158,7 +161,7 @@ public static class EditorInteriorLayout
         var anchorY = volume?.CentreY ?? 0.0;
         var size = (maxX - minX, maxY - minY, maxZ - minZ);
 
-        var (kept, total, scale) = KeyLights(walk, (offsetX, offsetY, offsetZ), (0.0, anchorY, 0.0));
+        var (kept, total, scale, all) = KeyLights(walk, (offsetX, offsetY, offsetZ), (0.0, anchorY, 0.0));
         return new EditorInteriorPlan
         {
             HasRoom = true,
@@ -172,6 +175,7 @@ public static class EditorInteriorLayout
             AnchorY = anchorY,
             Volume = volume,
             KeptLights = kept,
+            AllLights = all,
             LightCount = total,
             IntensityScale = scale,
             Camera = FrameCamera(facility, size, anchorY),
@@ -376,11 +380,12 @@ public static class EditorInteriorLayout
 
     private sealed record Candidate(Placed Placed, (double X, double Y, double Z) Dir, double Strength, (double X, double Y, double Z) World, (double X, double Y, double Z) Forward);
 
-    private static (IReadOnlyList<EditorKeptLight> Kept, int Total, double Scale) KeyLights(
+    private static (IReadOnlyList<EditorKeptLight> Kept, int Total, double Scale, IReadOnlyList<EditorKeptLight> All) KeyLights(
         List<Placed> walk, (double X, double Y, double Z) offset, (double X, double Y, double Z) buildCentre)
     {
         var total = 0;
         var candidates = new List<Candidate>();
+        var all = new List<EditorKeptLight>();
         foreach (var p in walk)
         {
             if (p.Node.Light is not { Enabled: true } light)
@@ -390,6 +395,8 @@ public static class EditorInteriorLayout
                 continue; // directional lights have no position
             var at = p.World.Point(0, 0, 0);
             var world = (X: at.X + offset.X, Y: at.Y + offset.Y, Z: at.Z + offset.Z);
+            var aim = p.World.Forward();
+            all.Add(new EditorKeptLight(p.Node, false, world.X, world.Y, world.Z, aim.X, aim.Y, aim.Z));
             var tx = buildCentre.X - world.X; var ty = buildCentre.Y - world.Y; var tz = buildCentre.Z - world.Z;
             var d = System.Math.Sqrt(tx * tx + ty * ty + tz * tz);
             var range = light.Range > 0f ? light.Range : 10.0; // the engine's default range
@@ -433,7 +440,7 @@ public static class EditorInteriorLayout
             candidates.RemoveAt(best);
         }
         if (kept.Count == 0)
-            return (Array.Empty<EditorKeptLight>(), total, 1.0);
+            return (Array.Empty<EditorKeptLight>(), total, 1.0, all);
 
         double totalStrength = 0, keptStrength = 0;
         foreach (var c in candidates)
@@ -447,6 +454,6 @@ public static class EditorInteriorLayout
         var result = new List<EditorKeptLight>();
         for (var i = 0; i < kept.Count; i++)
             result.Add(new EditorKeptLight(kept[i].Placed.Node, i == 0, kept[i].World.X, kept[i].World.Y, kept[i].World.Z, kept[i].Forward.X, kept[i].Forward.Y, kept[i].Forward.Z));
-        return (result, total, compensation);
+        return (result, total, compensation, all);
     }
 }

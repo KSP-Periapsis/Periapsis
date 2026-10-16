@@ -101,6 +101,14 @@ public sealed partial class EditorCamera : Camera3D
     /// <summary>Returns to the orbit.</summary>
     public void ClearFreeView() => _free = null;
 
+    /// <summary>The interior's ambient light (plan 318, the shared <see cref="Periapsis.Data.Scene.EditorLightRules"/> constants): the hall's baked bounce light that the realtime lights do not carry.</summary>
+    public void UseInteriorAmbient()
+    {
+        var (r, g, b) = Periapsis.Data.Scene.EditorLightRules.AmbientColour;
+        Environment!.AmbientLightColor = new Color((float)r, (float)g, (float)b);
+        Environment.AmbientLightEnergy = (float)Periapsis.Data.Scene.EditorLightRules.AmbientEnergy;
+    }
+
     public override void _Ready()
     {
         Near = 0.05f;
