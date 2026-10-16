@@ -61,8 +61,8 @@ public sealed class PadGround
     {
         if (double.IsNaN(lowestPointMetres))
             return;
-        var centre = ToVec3(body.CameraLocalPosition);
-        var root = ToVec3(vessel.CameraLocalPosition);
+        var centre = GodotFrames.LocalSim(body);
+        var root = GodotFrames.LocalSim(vessel);
         var fromCentre = root - centre;
         var distance = fromCentre.Magnitude;
         if (distance <= 0)
@@ -78,11 +78,10 @@ public sealed class PadGround
         if (_dir0 is not { } dir0)
             return;
         var dir = Quat.FromAxisAngle(Vec3.UnitZ, body.RotationAngle - _theta0).Rotate(dir0);
-        var centre = ToVec3(body.CameraLocalPosition) + dir * _radiusMetres;
-        _node.Position = GodotFrames.Position(centre);
+        var centre = GodotFrames.LocalSim(body) + dir * _radiusMetres;
+        _node.Position = GodotFrames.WorldFromLocal(centre);
         UpNormal = GodotFrames.Direction(dir);
         _node.Basis = new Basis(new Quaternion(Vector3.Up, UpNormal));
     }
 
-    private static Vec3 ToVec3(Float3 f) => new(f.X, f.Y, f.Z);
 }

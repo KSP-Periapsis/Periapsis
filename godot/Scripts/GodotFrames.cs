@@ -52,6 +52,35 @@ public static class GodotFrames
     /// <summary>Camera-local snapshot position (sim frame, float32) → Godot.</summary>
     public static Vector3 Position(Float3 v) => new(v.X, v.Z, -v.Y);
 
+    /// <summary>
+    /// Plan 300: draw positions from the snapshot's float64 camera-local fields (<c>CameraLocalPositionExact</c>) instead of the float32 ones. Needs the double-precision
+    /// engine build, which this head already requires. Default false: the float32 camera-local path.
+    /// </summary>
+    public static bool ExactPositions { get; set; }
+
+    /// <summary>
+    /// Plan 300: where the camera-local origin sits in the Godot world, metres (double). Zero (default) is the floating origin: the controlled vessel stands at the scene origin.
+    /// The head sets it each frame to the home body's negated place so the body stands still at the scene origin and the vessel is at its true place (<c>-precision *-abs</c>).
+    /// </summary>
+    public static Vector3 SceneOrigin { get; set; }
+
+    /// <summary>A body's camera-local position as the scene draws it (float32 or float64 by <see cref="ExactPositions"/>), in sim axes.</summary>
+    public static Vec3 LocalSim(Periapsis.Sim.Presentation.RenderBodySnapshot b) =>
+        ExactPositions ? b.CameraLocalPositionExact : new Vec3(b.CameraLocalPosition.X, b.CameraLocalPosition.Y, b.CameraLocalPosition.Z);
+
+    /// <summary>A vessel's camera-local position as the scene draws it (float32 or float64 by <see cref="ExactPositions"/>), in sim axes.</summary>
+    public static Vec3 LocalSim(Periapsis.Sim.Presentation.RenderVesselSnapshot v) =>
+        ExactPositions ? v.CameraLocalPositionExact : new Vec3(v.CameraLocalPosition.X, v.CameraLocalPosition.Y, v.CameraLocalPosition.Z);
+
+    /// <summary>A camera-local sim position (already double) in the Godot world: the scene origin plus the axis map.</summary>
+    public static Vector3 WorldFromLocal(Vec3 cameraLocal) => SceneOrigin + Position(cameraLocal);
+
+    /// <summary>A body's place in the Godot world this frame (<see cref="LocalSim(Periapsis.Sim.Presentation.RenderBodySnapshot)"/> placed by <see cref="SceneOrigin"/>).</summary>
+    public static Vector3 Position(Periapsis.Sim.Presentation.RenderBodySnapshot b) => WorldFromLocal(LocalSim(b));
+
+    /// <summary>A vessel's place in the Godot world this frame.</summary>
+    public static Vector3 Position(Periapsis.Sim.Presentation.RenderVesselSnapshot v) => WorldFromLocal(LocalSim(v));
+
     /// <summary>Sim orientation → Godot orientation: b·q·b⁻¹ with b the sim→Godot basis.</summary>
     public static Quaternion Rotation(Quat q)
     {

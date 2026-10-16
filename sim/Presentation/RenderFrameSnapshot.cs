@@ -10,8 +10,9 @@ namespace Periapsis.Sim.Presentation;
 /// </summary>
 public readonly struct RenderBodySnapshot
 {
-    public RenderBodySnapshot(int id, string? name, Float3 cameraLocalPosition, float radiusMetres, double rotationAngle = 0.0)
+    public RenderBodySnapshot(int id, string? name, Float3 cameraLocalPosition, float radiusMetres, double rotationAngle = 0.0, Vec3? cameraLocalPositionExact = null)
     {
+        _exact = cameraLocalPositionExact;
         Id = id;
         Name = name;
         CameraLocalPosition = cameraLocalPosition;
@@ -24,6 +25,14 @@ public readonly struct RenderBodySnapshot
 
     /// <summary>float32 position relative to the frame camera origin.</summary>
     public Float3 CameraLocalPosition { get; }
+
+    private readonly Vec3? _exact;
+
+    /// <summary>
+    /// Plan 300: the same position as <see cref="CameraLocalPosition"/> before the float32 rounding (<c>world - origin</c> in float64). A head that renders
+    /// in double precision reads this; Unity keeps <see cref="CameraLocalPosition"/>. A snapshot built without it (a test fixture) widens the float.
+    /// </summary>
+    public Vec3 CameraLocalPositionExact => _exact ?? new Vec3(CameraLocalPosition.X, CameraLocalPosition.Y, CameraLocalPosition.Z);
 
     /// <summary>
     /// Equatorial radius in metres when known; 0 if unknown.
@@ -188,8 +197,10 @@ public readonly struct RenderVesselSnapshot
         VesselForceSnapshot? forceSnapshot = null,
         Float3? cameraLocalAirflow = null,
         double airspeedMetresPerSecond = 0.0,
-        Float3? cameraLocalSunDirection = null)
+        Float3? cameraLocalSunDirection = null,
+        Vec3? cameraLocalPositionExact = null)
     {
+        _exact = cameraLocalPositionExact;
         CameraLocalAirflow = cameraLocalAirflow;
         AirspeedMetresPerSecond = airspeedMetresPerSecond;
         Index = index;
@@ -208,6 +219,11 @@ public readonly struct RenderVesselSnapshot
     public int Index { get; }
     public string? Name { get; }
     public Float3 CameraLocalPosition { get; }
+
+    private readonly Vec3? _exact;
+
+    /// <summary>Plan 300: <see cref="CameraLocalPosition"/> before the float32 rounding (see <see cref="RenderBodySnapshot.CameraLocalPositionExact"/>).</summary>
+    public Vec3 CameraLocalPositionExact => _exact ?? new Vec3(CameraLocalPosition.X, CameraLocalPosition.Y, CameraLocalPosition.Z);
 
     /// <summary>Camera-local unit forward (placeholder prograde or +Z).</summary>
     public Float3 CameraLocalForward { get; }

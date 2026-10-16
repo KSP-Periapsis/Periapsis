@@ -50,7 +50,7 @@ public static class SimPresentationAdapter
             var local = CameraProjection.ProjectToCameraLocal(centre, origin);
             var radius = body.EquatorialRadius is double r && r > 0 ? (float)r : 0f;
             var rotAngle = body.RotationAngleAt(world.UniversalTime);
-            bodies.Add(new RenderBodySnapshot(body.Id, body.Name, local, radius, rotAngle));
+            bodies.Add(new RenderBodySnapshot(body.Id, body.Name, local, radius, rotAngle, centre - origin));
         }
 
         var vessels = new List<RenderVesselSnapshot>(world.Vessels.Count);
@@ -99,7 +99,8 @@ public static class SimPresentationAdapter
                 airspeedMetresPerSecond: airspeed,
                 cameraLocalSunDirection: sunDir,
                 controlSurfaceDeflectionsByInstanceId: i == primaryVesselIndex ? primaryControlSurfaceDeflections : null,
-                controlFrame: i == primaryVesselIndex ? primaryControlFrame : null));
+                controlFrame: i == primaryVesselIndex ? primaryControlFrame : null,
+                cameraLocalPositionExact: inertial - origin));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -176,7 +177,8 @@ public static class SimPresentationAdapter
         double airspeedMetresPerSecond = 0.0,
         Float3? cameraLocalSunDirection = null,
         IReadOnlyDictionary<string, double>? controlSurfaceDeflectionsByInstanceId = null,
-        Quat? controlFrame = null)
+        Quat? controlFrame = null,
+        Vec3? cameraLocalPositionExact = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
@@ -185,7 +187,7 @@ public static class SimPresentationAdapter
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
-            cameraLocalSunDirection);
+            cameraLocalSunDirection, cameraLocalPositionExact);
     }
 
     private static IReadOnlyList<string>? DerivePartNames(IReadOnlyList<CraftAssemblyPart>? assemblyParts)

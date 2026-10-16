@@ -43,7 +43,7 @@ public sealed class FlagNodes
             flag.Visible = true;
             flag.Transform = new Transform3D(
                 GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
-                GodotFrames.Position(vessel.CameraLocalPosition));
+                GodotFrames.Position(vessel));
         }
         for (var i = used; i < _pool.Count; i++)
             _pool[i].Visible = false;

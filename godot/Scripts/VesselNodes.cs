@@ -294,7 +294,7 @@ public sealed class VesselNodes
             }
             Root.Transform = new Transform3D(
                 GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
-                GodotFrames.Position(vessel.CameraLocalPosition));
+                GodotFrames.Position(vessel));
             return;
         }
 
@@ -311,7 +311,7 @@ public sealed class VesselNodes
 
         Root.Transform = new Transform3D(
             GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
-            GodotFrames.Position(vessel.CameraLocalPosition));
+            GodotFrames.Position(vessel));
 
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
         _plumeTime += deltaSeconds;

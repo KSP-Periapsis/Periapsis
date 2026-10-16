@@ -96,7 +96,7 @@ public sealed class BodyNodes
                 _nodes[body.Id] = entry;
             }
 
-            entry.Root.Position = GodotFrames.Position(body.CameraLocalPosition);
+            entry.Root.Position = GodotFrames.Position(body);
             entry.Root.Basis = new Basis(Vector3.Up, body.RotationAngle);
             UpdateTerrain(body, entry, cameraWorld);
         }

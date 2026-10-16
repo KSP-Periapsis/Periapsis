@@ -18,7 +18,7 @@ to space, the starfield, and the sun's shadows on the craft and the space centre
 
 **Done when.** Atmosphere and sky from the ground to space read as in the Unity head in the same screenshots; the starfield shows
 above the atmosphere; shadows fall on the craft and the pad; frame time recorded. If precision issues show up, run
-[`../godot/double-positions.md`](../godot/double-positions.md).
+[`300-godot-double-positions.md`](300-godot-double-positions.md).
 
 **Process (owner rule, 2026-10-16):** targeted tests while working; full `dotnet test` and the regression list once at the end.
 

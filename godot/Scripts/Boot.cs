@@ -115,6 +115,9 @@ public partial class Boot : Node3D
     private SurfaceCheck? _surfaceCheck;
     private GimbalSenseCheck? _gimbalSenseCheck;
     private GlowCheck? _glowCheck;
+    private PrecisionCheck? _precisionCheck;
+    private bool _absoluteScene;
+    private string _precisionMode = "float";
     private AsymmetricPhysicsCheck? _asymPhysicsCheck;
     private SmokeNodes? _smoke;
     private RcsPuffNodes? _rcsPuffs;
@@ -190,9 +193,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, precision, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -214,6 +217,21 @@ public partial class Boot : Node3D
             _camHeadingDegrees ??= 90.0;
 
         _sunElevationArg = ReadArg(args, "-sun-elevation");
+        // Plan 300: how the snapshot's positions reach the scene. double (default) = camera-local float64; float = camera-local float32 (before plan 300); the -abs modes also put the
+        // home body at the scene origin and the vessel at its true place (no floating origin in the scene).
+        var precision = (ReadArg(args, "-precision") ?? "double").ToLowerInvariant();
+        if (precision is not ("float" or "double" or "float-abs" or "double-abs"))
+        {
+            GD.PushError($"-precision must be float, double, float-abs or double-abs, got '{precision}'.");
+            GetTree().Quit(2);
+            return;
+        }
+        _precisionMode = precision;
+        GodotFrames.ExactPositions = precision.StartsWith("double", StringComparison.Ordinal);
+        _absoluteScene = precision.EndsWith("-abs", StringComparison.Ordinal);
+        GodotFrames.SceneOrigin = Vector3.Zero;
+        if (ReadArg(args, "-precision-frames") is { } pf && int.TryParse(pf, out var pfn) && pfn > 10)
+            PrecisionCheck.MeasureFrames = pfn;
         _shotPath = ReadArg(args, "-shot");
         if (ReadArg(args, "-shot-after") is { } shotAfter
             && double.TryParse(shotAfter, NumberStyles.Float, CultureInfo.InvariantCulture, out var shotSeconds))
@@ -277,6 +295,7 @@ public partial class Boot : Node3D
                 StartSunElevationDegrees = harnessScenario == Harness.GearLightsScenario ? -15.0
                     : double.TryParse(ReadArg(args, "-sun-elevation"), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
                 SpawnOnPad = site == "pad" && !spaceCentre,
+                AltitudeMetres = PrecisionCheck.IsScenario(harnessScenario) ? 600_000.0 : 100_000.0,
                 SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
                 BodyId = FlightSessionBootstrap.HomeBodyId,
@@ -468,6 +487,9 @@ public partial class Boot : Node3D
             _gimbalSenseCheck = new GimbalSenseCheck(_session, _vessel, SaveShot, outDir);
         if (GlowCheck.IsScenario(harnessScenario))
             _glowCheck = new GlowCheck(_session, _vessel, _camera, SaveShot, outDir);
+        if (PrecisionCheck.IsScenario(harnessScenario))
+            _precisionCheck = new PrecisionCheck(_vessel, _camera!, _bodies!.NodeFor, _boot!.BodyId, _precisionMode, site, ReadArg(args, "-precision-readback") != "0",
+                () => GetViewport().GetTexture().GetImage(), SaveShot, outDir);
         if (AsymmetricPhysicsCheck.IsScenario(harnessScenario))
             _asymPhysicsCheck = new AsymmetricPhysicsCheck(_session, _vessel, _input, SaveShot, outDir);
         // Plan 265: the session facts the part animations read.
@@ -696,6 +718,8 @@ public partial class Boot : Node3D
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
     private void PoseNodes(RenderFrameSnapshot frame, double deltaSeconds = Harness.FixedStepSeconds)
     {
+        if (_absoluteScene && _boot is not null && FindBody(frame, _boot.BodyId) is { } homeBody)
+            GodotFrames.SceneOrigin = -GodotFrames.Position(GodotFrames.LocalSim(homeBody));
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
         _flags?.Update(frame);
@@ -747,8 +771,8 @@ public partial class Boot : Node3D
         }
         // Plan 286: the camera orbits the focused vessel; the controlled one stands at the origin, another at its own camera-local place.
         _focusTarget = _input is { FocusIndex: > 0 } focus && focus.FocusIndex < frame.Vessels.Count
-            ? GodotFrames.Position(frame.Vessels[focus.FocusIndex].CameraLocalPosition)
-            : Vector3.Zero;
+            ? GodotFrames.Position(frame.Vessels[focus.FocusIndex])
+            : frame.Vessels.Count > 0 ? GodotFrames.Position(frame.Vessels[0]) : Vector3.Zero;
         _camera?.UpdateOrbit(_focusTarget);
         UpdateSky(frame);
         UpdateEvaChute(frame);
@@ -996,7 +1020,9 @@ public partial class Boot : Node3D
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
 
             var frame = _session!.CaptureFrame();
+            var poseStart = Time.GetTicksUsec();
             PoseNodes(frame);
+            _precisionCheck?.RecordPose(_harness.SimSeconds, (Time.GetTicksUsec() - poseStart) / 1000.0);
             var smokeMs = UpdateEffects(Harness.FixedStepSeconds, _effectsCheck?.SmokeWarp ?? stepWarp, _effectsCheck?.SmokePaused ?? false);
             _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
             if (_camera is not null)
@@ -1020,6 +1046,7 @@ public partial class Boot : Node3D
             _surfaceCheck?.Sample(_harness.SimSeconds, frame);
             _gimbalSenseCheck?.Sample(_harness.SimSeconds, frame);
             _glowCheck?.Sample(_harness.SimSeconds, frame);
+            _precisionCheck?.Sample(_harness.SimSeconds, frame);
             _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
             var viewportRid = GetViewport().GetViewportRid();
@@ -1183,9 +1210,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;

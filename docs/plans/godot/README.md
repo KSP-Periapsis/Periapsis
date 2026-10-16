@@ -10,7 +10,7 @@ for how to build and run the Godot head, and plan 258 for the architecture and t
   next plan number and moves to `docs/plans/NNN-godot-<slug>.md` with a task doc, per
   `../how-to-implement-a-plan.md`. Delete its section here and link the plan instead.
 - Detailed stubs that already exist live next to this file: [plan 288](../288-godot-moddability-spike.md),
-  [`double-positions.md`](double-positions.md).
+  [`300-godot-double-positions.md`](../300-godot-double-positions.md) (plan 300, done: float64 positions are the default, `-precision float` goes back).
 - **Shared logic first.** A step that would copy game logic from a Unity script moves that logic into
   `sim/`/`data/` first, so both heads use one copy. Godot gets presentation code only. Plan 258's seam audit
   (end of `258-godot-presentation-head-task.md`) lists what is already known to need moving.
@@ -214,7 +214,7 @@ called by the Unity effects too) and drew the plumes, smoke and puffs in the God
 0.3 atm), smoke stops while paused, frame time recorded. Part B (atmosphere shell, sky, starfield, sun level) is plan 283; shadows were plan 280.
 
 **Done when.** Plume regimes switch at the same altitudes as in Unity; smoke stops at pause; frame time recorded.
-After this step, run [`double-positions.md`](double-positions.md) if precision issues show up.
+After this step, run [`300-godot-double-positions.md`](../300-godot-double-positions.md) (plan 300, done: float64 positions are the default, `-precision float` goes back) if precision issues show up.
 
 ---
 

@@ -45,6 +45,40 @@ public class PresentationAdapterTests
     }
 
     [Fact]
+    public void Plan300_exact_positions_are_the_float64_difference_and_the_float_is_its_rounding()
+    {
+        var session = DemoFreePlaySession.Create(bodiesConfigText: TestBodies, bodyId: 2);
+        var vesselWorld = SimPresentationAdapter.VesselInertialPosition(session.World, session.World.Vessels[0].Vessel);
+        // An origin a little off the vessel, so no component is a round number.
+        var origin = vesselWorld + new Vec3(1.0123456789, -2.0234567891, 3.0345678912);
+        var frame = SimPresentationAdapter.Capture(session.World, origin);
+
+        var vessel = frame.Vessels[0];
+        var exact = vesselWorld - origin;
+        Assert.True((vessel.CameraLocalPositionExact - exact).Magnitude < 1e-12);
+        Assert.Equal((float)exact.X, vessel.CameraLocalPosition.X);
+        Assert.Equal((float)exact.Y, vessel.CameraLocalPosition.Y);
+        Assert.Equal((float)exact.Z, vessel.CameraLocalPosition.Z);
+
+        // The body centre is hundreds of kilometres away, where a float32 step is several centimetres: the exact field keeps what the float lost.
+        var body = frame.Bodies[0];
+        var bodyExact = session.World.BodyPositions[body.Id] - origin;
+        Assert.True((body.CameraLocalPositionExact - bodyExact).Magnitude < 1e-9);
+        var lost = (body.CameraLocalPositionExact - new Vec3(body.CameraLocalPosition.X, body.CameraLocalPosition.Y, body.CameraLocalPosition.Z)).Magnitude;
+        Assert.True(lost < 0.1, $"float32 rounding of the body centre is at most a few centimetres, got {lost}");
+    }
+
+    [Fact]
+    public void Plan300_a_snapshot_built_without_the_exact_field_widens_the_float()
+    {
+        var body = new RenderBodySnapshot(1, "b", new Float3(1.5f, -2.5f, 3.5f), 100f);
+        Assert.Equal(1.5, body.CameraLocalPositionExact.X, precision: 9);
+        Assert.Equal(-2.5, body.CameraLocalPositionExact.Y, precision: 9);
+        var vessel = new RenderVesselSnapshot(0, "v", new Float3(4f, 5f, 6f), new Float3(0, 0, 1), new Float3(0, 1, 0));
+        Assert.Equal(6.0, vessel.CameraLocalPositionExact.Z, precision: 9);
+    }
+
+    [Fact]
     public void Step_advances_universal_time_and_frame_ut()
     {
         var session = DemoFreePlaySession.Create(bodiesConfigText: TestBodies, bodyId: 2);
