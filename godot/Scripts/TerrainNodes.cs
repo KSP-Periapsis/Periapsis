@@ -22,8 +22,7 @@ namespace Periapsis.GodotHead;
 /// <para><b>Precision.</b> Each chunk is a node at its centre (a double-precision position under the double-precision engine
 /// build) with float vertex offsets from that centre, as <see cref="TerrainChunk.MeshData"/> gives them. The body node moves
 /// camera-relative every frame like the sphere, so no extra rebasing is done here.</para>
-/// <para><b>Not done.</b> No disk cache of elevation grids (every run samples), no sun shadow on terrain, no slope or height
-/// colouring: the body's colour map is used on the chunk UVs.</para>
+/// <para><b>Not done.</b> No disk cache of elevation grids (every run samples), no sun shadow on terrain. Shading is the colour map with detail textures (plan 316, <see cref="TerrainShader"/>).</para>
 /// </remarks>
 public sealed class TerrainNodes : IDisposable
 {
@@ -43,6 +42,7 @@ public sealed class TerrainNodes : IDisposable
         public Vector3[]? Faces;
     }
 
+    private readonly int _bodyId;
     private readonly Node3D _root;
     private readonly Material _terrainMaterial;
     private readonly Material? _waterMaterial;
@@ -56,9 +56,11 @@ public sealed class TerrainNodes : IDisposable
     /// <param name="elevation">(lat, lon) → drawn elevation in metres; called from worker threads.</param>
     /// <param name="terrainMaterial">The body's colour-map material.</param>
     /// <param name="withWater">Sea-level water chunks where a chunk dips below 0 m.</param>
+    /// <param name="bodyId">The body, for the detail family rule (<see cref="TerrainShadingRules"/>).</param>
     public TerrainNodes(
-        Node3D parent, double radiusMetres, Func<double, double, double> elevation, Material terrainMaterial, bool withWater)
+        Node3D parent, double radiusMetres, Func<double, double, double> elevation, Material terrainMaterial, bool withWater, int bodyId = 0)
     {
+        _bodyId = bodyId;
         _terrainMaterial = terrainMaterial;
         if (withWater)
         {
@@ -213,10 +215,10 @@ public sealed class TerrainNodes : IDisposable
     {
         var chunk = new ChunkMeshes
         {
-            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true), _terrainMaterial, result.Terrain.CentreWorld),
+            Terrain = MakeNode("TerrainChunk", BuildMesh(result.Terrain, withUv: true, _bodyId), _terrainMaterial, result.Terrain.CentreWorld),
         };
         if (result.Water is { } water && _waterMaterial is not null)
-            chunk.Water = MakeNode("TerrainChunkWater", BuildMesh(water, withUv: false), _waterMaterial, water.CentreWorld);
+            chunk.Water = MakeNode("TerrainChunkWater", BuildMesh(water, withUv: false, _bodyId), _waterMaterial, water.CentreWorld);
         return chunk;
     }
 
@@ -257,7 +259,7 @@ public sealed class TerrainNodes : IDisposable
     /// One mesh from chunk data: positions are the chunk-local offsets mapped to Godot, normals are radial, UV is the
     /// equirectangular map coordinate and UV2 carries the elevation in metres in x (the same channel the Unity head uses).
     /// </summary>
-    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv)
+    private static ArrayMesh BuildMesh(TerrainChunk.MeshData data, bool withUv, int bodyId)
     {
         var count = data.PositionsLocal.Length;
         var centre = data.CentreWorld;
@@ -274,25 +276,53 @@ public sealed class TerrainNodes : IDisposable
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = positions;
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
+        var flags = (Mesh.ArrayFormat)0;
         if (withUv)
         {
+            // Plan 316: smooth surface normals (relief lighting) instead of radial ones, the detail family weights per vertex and the
+            // tiling position (body-local metres modulo the tile period) for the shader. Water chunks keep radial normals.
+            var surfaceNormals = TerrainShadingRules.VertexNormals(data.PositionsLocal, centre);
             var uvs = new Vector2[count];
             var elevations = new Vector2[count];
+            var weights = new float[count * 4];
+            var tile = new float[count * 3];
+            var period = TerrainShadingRules.TilePeriodMetres;
+            var originX = Mod(centre.X, period);
+            var originY = Mod(centre.Y, period);
+            var originZ = Mod(-centre.Z, period);
             for (var i = 0; i < count; i++)
             {
+                var n = surfaceNormals[i];
+                normals[i] = new Vector3((float)n.X, (float)n.Y, (float)-n.Z);
+                var radial = normals[i];
+                var world = new Vector3(centre.X + data.PositionsLocal[i].X, centre.Y + data.PositionsLocal[i].Y, -(centre.Z + data.PositionsLocal[i].Z)).Normalized();
+                var cosSlope = Math.Clamp(radial.Dot(world), 0.0f, 1.0f);
                 uvs[i] = new Vector2(data.Uvs[i].U, data.Uvs[i].V);
-                elevations[i] = new Vector2(data.ElevationsMetres[i], 0.0);
+                elevations[i] = new Vector2(data.ElevationsMetres[i], cosSlope);
+                var w = TerrainShadingRules.FamilyWeights(bodyId, data.ElevationsMetres[i], cosSlope);
+                weights[i * 4] = (float)w.Grass;
+                weights[i * 4 + 1] = (float)w.Rock;
+                weights[i * 4 + 2] = (float)w.Sand;
+                weights[i * 4 + 3] = (float)w.Snow;
+                tile[i * 3] = (float)(originX + data.PositionsLocal[i].X);
+                tile[i * 3 + 1] = (float)(originY + data.PositionsLocal[i].Y);
+                tile[i * 3 + 2] = (float)(originZ - data.PositionsLocal[i].Z);
             }
             arrays[(int)Mesh.ArrayType.TexUV] = uvs;
             arrays[(int)Mesh.ArrayType.TexUV2] = elevations;
+            arrays[(int)Mesh.ArrayType.Custom0] = weights;
+            arrays[(int)Mesh.ArrayType.Custom1] = tile;
+            flags = TerrainShader.CustomFlags;
         }
+        arrays[(int)Mesh.ArrayType.Normal] = normals;
         arrays[(int)Mesh.ArrayType.Index] = data.Triangles;
 
         var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, flags);
         return mesh;
     }
+
+    private static double Mod(double value, double period) => value - Math.Floor(value / period) * period;
 
     /// <summary>Stops the build workers. Nodes go with the scene.</summary>
     public void Dispose() => _scheduler.Dispose();

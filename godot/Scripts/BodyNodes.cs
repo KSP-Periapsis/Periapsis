@@ -35,6 +35,7 @@ public sealed class BodyNodes
         public MeshInstance3D Sphere = null!;
         public StandardMaterial3D Material = null!;
         public TerrainNodes? Terrain;
+        public ShaderMaterial? TerrainMaterial;
     }
 
     private readonly Node3D _parent;
@@ -114,11 +115,19 @@ public sealed class BodyNodes
         {
             var id = body.Id;
             var sampler = _sampler;
+            Material surface = entry.Material;
+            if (entry.Material.AlbedoTexture is { } colourMap)
+            {
+                // Plan 316: the colour map shaded close up with detail textures (colour-matched, mean-preserving).
+                var (detail, means) = DetailTextures(id);
+                entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means);
+                surface = entry.TerrainMaterial;
+            }
             entry.Terrain = new TerrainNodes(
                 entry.Root, radius,
                 (lat, lon) => sampler.TryGetRenderElevationMetres(id, lat, lon, out var elevation) ? elevation : 0.0,
-                entry.Material,
-                withWater: TerrainDisplayRule.OceanBodyIds.Contains(id));
+                surface,
+                withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id);
             _log($"[Periapsis.Godot] terrain for body '{body.Name ?? id.ToString()}' (id {id}): max level {TerrainNodes.MaxLevel}, "
                 + $"radius {radius:F0} m");
         }
@@ -167,6 +176,125 @@ public sealed class BodyNodes
         root.AddChild(node);
         _parent.AddChild(root);
         return new BodyEntry { Root = root, Sphere = node, Material = material };
+    }
+
+    /// <summary>The terrain shading material of a body (plan 316), or null before its terrain exists or when it has no colour map.</summary>
+    public ShaderMaterial? TerrainMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.TerrainMaterial : null;
+
+    private readonly Dictionary<string, (ImageTexture? Texture, double MeanLuminance)> _detailTextures = new();
+
+    /// <summary>The four detail textures of a body (grass, rock, sand, snow) by the shared rule; a missing one is null (logged) and contributes no detail.</summary>
+    private (ImageTexture?[] Textures, float[] MeanLuminance) DetailTextures(int bodyId)
+    {
+        var result = new ImageTexture?[4];
+        var means = new float[] { 1f, 1f, 1f, 1f };
+        foreach (DetailFamily family in Enum.GetValues(typeof(DetailFamily)))
+        {
+            foreach (var name in TerrainShadingRules.TextureNames(bodyId, family))
+            {
+                if (!_detailTextures.TryGetValue(name, out var loaded))
+                {
+                    loaded = LoadDetail(name);
+                    _detailTextures[name] = loaded;
+                }
+                if (loaded.Texture is not null)
+                {
+                    result[(int)family] = loaded.Texture;
+                    means[(int)family] = (float)loaded.MeanLuminance;
+                    break;
+                }
+            }
+            if (result[(int)family] is null)
+                _log($"[Periapsis.Godot] terrain detail texture for {family} on body {bodyId} not found; no detail from that family");
+        }
+        return (result, means);
+    }
+
+    /// <summary>
+    /// A detail image by texture name: of the catalogue's entries with that name, the biggest in DXT1/DXT5 up to 1024 square, turned into the detail image
+    /// (<see cref="BuildDetailImage"/>).
+    /// </summary>
+    private (ImageTexture? Texture, double MeanLuminance) LoadDetail(string name)
+    {
+        var catalog = Catalog();
+        if (catalog is null)
+            return (null, 1.0);
+        TextureEntry? best = null;
+        foreach (var entry in catalog.FindByName(name))
+        {
+            if (entry.TextureFormat is not (10 or 12) || entry.Width > 1024)
+                continue;
+            if (best is null || entry.Width > best.Width)
+                best = entry;
+        }
+        if (best is null)
+        {
+            _log($"[Periapsis.Godot] terrain detail texture '{name}': no entry with mips in DXT1/DXT5 up to 1024");
+            return (null, 1.0);
+        }
+        var image = CatalogImages.Decode(catalog, best, name, _log);
+        if (image is null)
+            return (null, 1.0);
+        var (detail, mean) = BuildDetailImage(image);
+        _log($"[Periapsis.Godot] terrain detail texture '{name}': {best.Width}x{best.Height} read, detail image mean ratio {mean:F4}");
+        return (ImageTexture.CreateFromImage(detail), mean);
+    }
+
+    /// <summary>
+    /// The detail image of a texture (plan 316): per texel, the linear luminance divided by the average of its <see cref="TerrainShadingRules.ReferenceBlockTexels"/> square
+    /// block (a high-pass, so blotches larger than the block cancel), limited to <see cref="TerrainShadingRules.MaxDetailRatio"/>, in a one-channel half-float image
+    /// with a mip chain (so the far field averages to the same mean). The second result is the mean of that image, which the shader divides by so a patch averages 1.
+    /// </summary>
+    private static (Image Detail, double Mean) BuildDetailImage(Image source)
+    {
+        var image = (Image)source.Duplicate();
+        if (image.IsCompressed())
+            image.Decompress();
+        image.Convert(Image.Format.Rgba8);
+        image.ClearMipmaps();
+        var data = image.GetData();
+        var table = new double[256];
+        for (var i = 0; i < 256; i++)
+        {
+            var c = i / 255.0;
+            table[i] = c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        int w = image.GetWidth(), h = image.GetHeight();
+        const int block = TerrainShadingRules.ReferenceBlockTexels;
+        var lum = new double[w * h];
+        for (var p = 0; p < lum.Length; p++)
+            lum[p] = 0.2126 * table[data[p * 4]] + 0.7152 * table[data[p * 4 + 1]] + 0.0722 * table[data[p * 4 + 2]];
+        // The block average is wrapped (the texture tiles), so the ratio is defined for every texel.
+        var bytes = new byte[w * h * 2];
+        var ratios = new double[w * h];
+        for (var by = 0; by < h; by += block)
+        {
+            for (var bx = 0; bx < w; bx += block)
+            {
+                double sum = 0.0;
+                var n = 0;
+                for (var y = by; y < Math.Min(by + block, h); y++)
+                    for (var x = bx; x < Math.Min(bx + block, w); x++)
+                    {
+                        sum += lum[y * w + x];
+                        n++;
+                    }
+                var average = Math.Max(sum / n, 1e-4);
+                for (var y = by; y < Math.Min(by + block, h); y++)
+                    for (var x = bx; x < Math.Min(bx + block, w); x++)
+                        ratios[y * w + x] = Math.Min(lum[y * w + x] / average, TerrainShadingRules.MaxDetailRatio);
+            }
+        }
+        double total = 0.0;
+        for (var p = 0; p < ratios.Length; p++)
+        {
+            var half = (Half)ratios[p];
+            total += (double)half;
+            BitConverter.TryWriteBytes(new Span<byte>(bytes, p * 2, 2), half);
+        }
+        var detail = Image.CreateFromData(w, h, false, Image.Format.Rh, bytes);
+        detail.GenerateMipmaps();
+        return (detail, Math.Max(total / ratios.Length, 1e-4));
     }
 
     private ImageTexture? LoadFirst(IEnumerable<string> names)

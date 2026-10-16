@@ -45,7 +45,7 @@ public sealed class TerrainCheck
     private const double RayStartAboveMetres = 3_000.0;
     private const double FloatToleranceMetres = 0.05;
 
-    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Done }
+    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Done }
 
     public sealed record PointResult(
         string Name, double LatitudeDegrees, double LongitudeDegrees, double ExpectedMetres, double? MeasuredMetres,
@@ -78,6 +78,8 @@ public sealed class TerrainCheck
     private int _highDrawn;
     private int _highDeepest;
     private string? _error;
+    private TerrainShadingCheck? _shading;
+    private bool _shadingProbeOn;
     private int _crackPixels = -1;
     private int _silhouettePixels;
     private int _crackPixelsRidge = -1;
@@ -103,7 +105,7 @@ public sealed class TerrainCheck
     }
 
     public bool Done => _phase == Phase.Done;
-    public bool Failed => _error is not null || (_phase == Phase.Done && (_results.Any(r => !r.Within) || _crackPixels != 0 || _crackPixelsRidge != 0));
+    public bool Failed => _error is not null || (_phase == Phase.Done && (_results.Any(r => !r.Within) || _crackPixels != 0 || _crackPixelsRidge != 0 || _shading is { Failed: true }));
 
     /// <summary>One frame. <paramref name="frameMs"/> is the main-thread time of the frame that just ran.</summary>
     public void Tick(double frameMs)
@@ -227,13 +229,25 @@ public sealed class TerrainCheck
                 if (terrain.IsSettled && _phaseFrames >= MinSettleFrames)
                     Next(Phase.PointCast);
                 break;
+            case Phase.Shading:
+                _shading!.Tick(frameMs, terrain, SetShadingModes);
+                if (_shading.Done)
+                {
+                    if (_shadingProbeOn)
+                        _probe(false);
+                    _shadingProbeOn = false;
+                    Next(Phase.Done);
+                }
+                break;
             case Phase.PointCast:
                 CastPoint(terrain);
                 _pointIndex++;
                 if (_pointIndex >= _points.Count)
                 {
-                    _bodies.TerrainCameraOverrideBodyLocal = null;
-                    Next(Phase.Done);
+                    // Plan 316: the shading measurements, on the hills.
+                    _shading = new TerrainShadingCheck(_bodies, _camera, _sampler, _bodyId, _radius, _outDir, _saveShot, _log);
+                    _shading.Begin();
+                    Next(_shading.Done ? Phase.Done : Phase.Shading);
                 }
                 else
                 {
@@ -271,6 +285,17 @@ public sealed class TerrainCheck
             }
         }
         return (cracks, silhouette);
+    }
+
+    private void SetShadingModes(bool probeOn, bool albedoOnly, bool detail, bool smoothing)
+    {
+        if (probeOn != _shadingProbeOn)
+        {
+            _probe(probeOn);
+            _shadingProbeOn = probeOn;
+        }
+        if (_bodies.TerrainMaterialFor(_bodyId) is { } material)
+            TerrainShader.SetModes(material, albedoOnly, detail, smoothing);
     }
 
     private void Next(Phase phase)
@@ -311,6 +336,7 @@ public sealed class TerrainCheck
             steadyFrameP95Ms = p95,
             steadyFrameMaxMs = max,
             points = _results,
+            shading = _shading?.Report(),
             allWithinTolerance = _results.Count == _points.Count && _results.All(r => r.Within),
             noCracks = _crackPixels == 0 && _crackPixelsRidge == 0,
         };

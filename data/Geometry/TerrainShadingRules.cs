@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+namespace Periapsis.Data.Geometry;
+
+/// <summary>The four ground detail families a terrain surface can show (plan 316).</summary>
+public enum DetailFamily
+{
+    Grass = 0,
+    Rock = 1,
+    Sand = 2,
+    Snow = 3,
+}
+
+/// <summary>Per-vertex weights of the detail families; they sum to 1.</summary>
+public readonly record struct DetailWeights(double Grass, double Rock, double Sand, double Snow)
+{
+    public double Sum => Grass + Rock + Sand + Snow;
+
+    public double Of(DetailFamily family) => family switch
+    {
+        DetailFamily.Grass => Grass,
+        DetailFamily.Rock => Rock,
+        DetailFamily.Sand => Sand,
+        _ => Snow,
+    };
+}
+
+/// <summary>
+/// How terrain is shaded close up (plan 316), for every head that draws the quadtree. The rule is a colour-matched one: the
+/// terrain's hue and brightness come from the body's colour map (the one seen from orbit), and the close-range detail is
+/// a <b>mean-preserving luminance modulation</b> of that colour by tiling detail textures taken from the install. Slope and
+/// height decide only <i>which</i> detail texture is used (<see cref="FamilyWeights"/>), never the hue. The detail fades out
+/// with distance (<see cref="DetailFade"/>), and so does the smoothing of the colour map's coarse texels
+/// (<see cref="SmoothFade"/>), so far terrain is exactly the colour map.
+/// </summary>
+/// <remarks>
+/// <para>A detail texture's value <c>d</c> is its luminance divided by its own mean luminance, so the average of <c>d</c> over a large patch is 1.
+/// <see cref="Modulation"/> is <c>1 + strength * fade * (d - 1)</c>: linear in <c>d</c>, so its average over such a patch is exactly 1 and the shaded
+/// colour's average equals the colour map's. Two scales (fine and coarse) multiply; their product averages 1 when the two patterns are
+/// uncorrelated, which the differing tile sizes give.</para>
+/// <para>All tile sizes are powers of two that divide <see cref="TilePeriodMetres"/>, so a mesh can carry its tiling coordinates modulo that
+/// period and every chunk still lines up with its neighbours.</para>
+/// <para>Numbers (thresholds, strengths, tile sizes, distances) are an original design chosen by eye against the colour map; none is read from another
+/// program.</para>
+/// </remarks>
+public static class TerrainShadingRules
+{
+    /// <summary>Tiling coordinates are kept modulo this many metres per axis (a multiple of every tile size below).</summary>
+    public const double TilePeriodMetres = 4096.0;
+
+    /// <summary>Tile size in metres for each family, indexed by <see cref="DetailFamily"/>: the fine detail layer.</summary>
+    public static readonly double[] FineTileMetres = { 16.0, 16.0, 16.0, 16.0 };
+
+    /// <summary>The detail is the texture's luminance over its own average over a block this many texels wide (a high-pass: the pattern's structure finer than the block, none of its blotches larger), limited to <see cref="MaxDetailRatio"/>.</summary>
+    public const int ReferenceBlockTexels = 32;
+
+    /// <summary>The largest luminance-to-local-average ratio a detail value can take.</summary>
+    public const double MaxDetailRatio = 4.0;
+
+    /// <summary>The coarse layer repeats this many times less often than the fine one.</summary>
+    public const double CoarseTileFactor = 16.0;
+
+    /// <summary>Strength of the fine layer per family (0 = none, 1 = the texture's full contrast).</summary>
+    public static readonly double[] FineStrength = { 0.65, 0.8, 0.6, 0.45 };
+
+    /// <summary>Strength of the coarse layer per family.</summary>
+    public static readonly double[] CoarseStrength = { 0.35, 0.45, 0.3, 0.25 };
+
+    /// <summary>Fine detail is whole inside <c>FineFadeNear</c> metres of the camera and gone beyond <c>FineFadeFar</c>.</summary>
+    public const double FineFadeNear = 60.0, FineFadeFar = 700.0;
+
+    /// <summary>The coarse layer's fade distances.</summary>
+    public const double CoarseFadeNear = 500.0, CoarseFadeFar = 6_000.0;
+
+    /// <summary>The colour map's smoothing (a cubic filter that hides its coarse texels) is whole inside the first and gone beyond the second distance.</summary>
+    public const double SmoothFadeNear = 1_500.0, SmoothFadeFar = 8_000.0;
+
+    /// <summary>Slope: the surface is rock from this angle from the vertical up (degrees), and fully rock by the steep angle.</summary>
+    public const double RockStartDegrees = 22.0, RockFullDegrees = 38.0;
+
+    /// <summary>Snow line on the home body (metres): none below the first, all above the second.</summary>
+    public const double SnowStartMetres = 1_800.0, SnowFullMetres = 2_600.0;
+
+    /// <summary>Beach on the home body: sand at and below the first elevation, grass from the second.</summary>
+    public const double BeachFullMetres = 8.0, BeachEndMetres = 40.0;
+
+    /// <summary>Layer strengths stay under this so <see cref="Modulation"/> never goes negative.</summary>
+    public const double MaxStrength = 0.85;
+
+    private const int HomeBodyId = 5;
+
+    /// <summary>The family a body shows on flat ground: grass on the home body, sand on the desert-like bodies, bare rock elsewhere.</summary>
+    public static DetailFamily BaseFamily(int bodyId) => bodyId switch
+    {
+        HomeBodyId => DetailFamily.Grass,
+        3 or 8 or 12 => DetailFamily.Sand,
+        _ => DetailFamily.Rock,
+    };
+
+    /// <summary>Hermite smooth step.</summary>
+    public static double SmoothStep(double edge0, double edge1, double x)
+    {
+        var width = edge1 - edge0;
+        var t = Math.Abs(width) < 1e-12 ? (x < edge0 ? 0.0 : 1.0) : Math.Clamp((x - edge0) / width, 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    /// <summary>
+    /// Which detail texture shows at a surface point: <paramref name="cosSlope"/> is the cosine of the angle between the surface normal and the
+    /// local vertical, <paramref name="elevationMetres"/> the height above the body's sea level. Rock on steep ground, snow above the snow line
+    /// (home body only), sand on the beach (home body) or everywhere flat on a desert body, the base family elsewhere. The weights sum to 1.
+    /// </summary>
+    public static DetailWeights FamilyWeights(int bodyId, double elevationMetres, double cosSlope)
+    {
+        var cosStart = Math.Cos(RockStartDegrees * Math.PI / 180.0);
+        var cosFull = Math.Cos(RockFullDegrees * Math.PI / 180.0);
+        var rock = 1.0 - SmoothStep(cosFull, cosStart, cosSlope);
+        var snow = bodyId == HomeBodyId ? SmoothStep(SnowStartMetres, SnowFullMetres, elevationMetres) * (1.0 - 0.6 * rock) : 0.0;
+        var rest = Math.Max(0.0, 1.0 - rock - snow);
+        double grass = 0.0, sand = 0.0;
+        switch (BaseFamily(bodyId))
+        {
+            case DetailFamily.Grass:
+                var beach = 1.0 - SmoothStep(BeachFullMetres, BeachEndMetres, elevationMetres);
+                sand = rest * beach;
+                grass = rest - sand;
+                break;
+            case DetailFamily.Sand:
+                sand = rest;
+                break;
+            default:
+                rock += rest;
+                break;
+        }
+        var sum = grass + rock + sand + snow;
+        return sum <= 1e-12 ? new DetailWeights(0, 1, 0, 0) : new DetailWeights(grass / sum, rock / sum, sand / sum, snow / sum);
+    }
+
+    /// <summary>Fraction of a layer's strength left at a camera distance: 1 inside <paramref name="near"/>, 0 beyond <paramref name="far"/>, smooth between.</summary>
+    public static double DetailFade(double distanceMetres, double near, double far) => 1.0 - SmoothStep(near, far, distanceMetres);
+
+    /// <summary>The fade of the fine layer.</summary>
+    public static double FineFade(double distanceMetres) => DetailFade(distanceMetres, FineFadeNear, FineFadeFar);
+
+    /// <summary>The fade of the coarse layer.</summary>
+    public static double CoarseFade(double distanceMetres) => DetailFade(distanceMetres, CoarseFadeNear, CoarseFadeFar);
+
+    /// <summary>The fraction of the colour map's smoothing left at a camera distance.</summary>
+    public static double SmoothFade(double distanceMetres) => DetailFade(distanceMetres, SmoothFadeNear, SmoothFadeFar);
+
+    /// <summary>
+    /// The brightness factor of one detail layer for a normalised detail value (luminance over the texture's mean luminance): linear in the value,
+    /// so it averages 1 wherever the value averages 1. <paramref name="fade"/> is the layer's distance fade.
+    /// </summary>
+    public static double Modulation(double normalisedDetail, double strength, double fade) => 1.0 + strength * fade * (normalisedDetail - 1.0);
+
+    /// <summary>The install texture names for a family on a body, in priority order (data literals the install's catalogue is searched for).</summary>
+    public static IReadOnlyList<string> TextureNames(int bodyId, DetailFamily family) => family switch
+    {
+        DetailFamily.Grass => GrassNames,
+        DetailFamily.Sand => SandNames,
+        DetailFamily.Snow => SnowNames,
+        _ => AirlessBodies.Contains(bodyId) ? AirlessRockNames : RockNames,
+    };
+
+    private static readonly string[] GrassNames = { "terrain_grass00_new", "terrain_grass00" };
+    private static readonly string[] SandNames = { "terrain_sand00", "SandyGround" };
+    private static readonly string[] SnowNames = { "diffuse_005_snow", "SnowSheet" };
+    private static readonly string[] RockNames = { "terrain_rock00", "rock00" };
+    private static readonly string[] AirlessRockNames = { "RockyGround", "terrain_rock00" };
+    private static readonly HashSet<int> AirlessBodies = new() { 2, 4, 6, 7, 9, 10, 15, 16 };
+
+    /// <summary>
+    /// Smooth per-vertex surface normals for a chunk, in the chunk's own (mesh) space and pointing out of the body. The grid
+    /// (<see cref="TerrainChunk.VertsPerSide"/> squared, row-major) uses central differences inside and one-sided differences on the edge, which is
+    /// the same surface slope an adjacent chunk gets, so chunks match at their seams to within the difference's order. Skirt vertices (after the
+    /// grid) get the radial direction. <paramref name="centreWorld"/> orients the result outward.
+    /// </summary>
+    public static Vec3d[] VertexNormals(Vec3d[] positionsLocal, Vec3d centreWorld)
+    {
+        const int n = TerrainChunk.VertsPerSide;
+        var normals = new Vec3d[positionsLocal.Length];
+        for (var r = 0; r < n; r++)
+        {
+            for (var c = 0; c < n; c++)
+            {
+                var c0 = Math.Max(0, c - 1);
+                var c1 = Math.Min(n - 1, c + 1);
+                var r0 = Math.Max(0, r - 1);
+                var r1 = Math.Min(n - 1, r + 1);
+                var du = Sub(positionsLocal[r * n + c1], positionsLocal[r * n + c0]);
+                var dv = Sub(positionsLocal[r1 * n + c], positionsLocal[r0 * n + c]);
+                var normal = Normalise(Cross(du, dv));
+                var world = Add(centreWorld, positionsLocal[r * n + c]);
+                if (Dot(normal, world) < 0.0)
+                    normal = new Vec3d(-normal.X, -normal.Y, -normal.Z);
+                normals[r * n + c] = normal;
+            }
+        }
+        for (var i = n * n; i < positionsLocal.Length; i++)
+            normals[i] = Normalise(Add(centreWorld, positionsLocal[i]));
+        return normals;
+    }
+
+    private static Vec3d Sub(Vec3d a, Vec3d b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    private static Vec3d Add(Vec3d a, Vec3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    private static double Dot(Vec3d a, Vec3d b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+    private static Vec3d Cross(Vec3d a, Vec3d b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+
+    private static Vec3d Normalise(Vec3d v)
+    {
+        var length = Math.Sqrt(Dot(v, v));
+        return length < 1e-12 ? new Vec3d(0, 1, 0) : new Vec3d(v.X / length, v.Y / length, v.Z / length);
+    }
+}

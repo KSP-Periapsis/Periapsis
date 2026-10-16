@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Geometry;
+
+namespace Periapsis.Data.Tests;
+
+/// <summary>Plan 316: the colour-matched terrain shading rule. Expected values are written out by hand.</summary>
+public class TerrainShadingRulesTests
+{
+    private static readonly double FlatCos = 1.0;
+    private static readonly double SteepCos = Math.Cos(60.0 * Math.PI / 180.0);
+
+    [Theory]
+    [InlineData(5, 100.0, 1.0)]
+    [InlineData(5, 3.0, 0.97)]
+    [InlineData(5, 2200.0, 0.8)]
+    [InlineData(6, 100.0, 0.5)]
+    [InlineData(8, 50.0, 0.9)]
+    public void Weights_are_never_negative_and_sum_to_one(int body, double elevation, double cosSlope)
+    {
+        var w = TerrainShadingRules.FamilyWeights(body, elevation, cosSlope);
+        Assert.True(w.Grass >= 0 && w.Rock >= 0 && w.Sand >= 0 && w.Snow >= 0);
+        Assert.InRange(w.Sum, 1.0 - 1e-9, 1.0 + 1e-9);
+    }
+
+    [Fact]
+    public void Flat_inland_home_ground_is_grass_the_beach_is_sand_steep_ground_is_rock_and_high_flat_ground_is_snow()
+    {
+        var inland = TerrainShadingRules.FamilyWeights(5, 100.0, FlatCos);
+        Assert.InRange(inland.Grass, 0.999, 1.0);
+
+        var beach = TerrainShadingRules.FamilyWeights(5, 2.0, FlatCos);
+        Assert.InRange(beach.Sand, 0.999, 1.0);
+
+        // Half way up the beach ramp (24 m, the middle of 8..40) the smooth step is 0.5.
+        var midBeach = TerrainShadingRules.FamilyWeights(5, 24.0, FlatCos);
+        Assert.InRange(midBeach.Sand, 0.499, 0.501);
+        Assert.InRange(midBeach.Grass, 0.499, 0.501);
+
+        var cliff = TerrainShadingRules.FamilyWeights(5, 100.0, SteepCos);
+        Assert.InRange(cliff.Rock, 0.999, 1.0);
+
+        var summit = TerrainShadingRules.FamilyWeights(5, 3000.0, FlatCos);
+        Assert.InRange(summit.Snow, 0.999, 1.0);
+    }
+
+    [Fact]
+    public void Other_bodies_have_no_snow_and_their_flat_ground_is_their_base_family()
+    {
+        Assert.Equal(DetailFamily.Rock, TerrainShadingRules.BaseFamily(6));
+        Assert.Equal(DetailFamily.Sand, TerrainShadingRules.BaseFamily(8));
+        Assert.Equal(DetailFamily.Grass, TerrainShadingRules.BaseFamily(5));
+        var mun = TerrainShadingRules.FamilyWeights(6, 3000.0, FlatCos);
+        Assert.InRange(mun.Rock, 0.999, 1.0);
+        var duna = TerrainShadingRules.FamilyWeights(8, 100.0, FlatCos);
+        Assert.InRange(duna.Sand, 0.999, 1.0);
+    }
+
+    [Fact]
+    public void Detail_fades_to_nothing_with_distance_and_the_far_terrain_is_the_colour_map()
+    {
+        Assert.InRange(TerrainShadingRules.FineFade(10.0), 0.999999, 1.0);
+        Assert.InRange(TerrainShadingRules.FineFade(700.0), 0.0, 1e-9);
+        Assert.InRange(TerrainShadingRules.FineFade(50_000.0), 0.0, 1e-9);
+        Assert.InRange(TerrainShadingRules.CoarseFade(6_000.0), 0.0, 1e-9);
+        Assert.InRange(TerrainShadingRules.SmoothFade(8_000.0), 0.0, 1e-9);
+        // Half way between 60 and 700 m the fade is 0.5.
+        Assert.InRange(TerrainShadingRules.FineFade(380.0), 0.499, 0.501);
+        // Beyond the far distance the modulation is exactly 1 whatever the detail value.
+        Assert.InRange(TerrainShadingRules.Modulation(3.7, 0.75, TerrainShadingRules.FineFade(2_000.0)), 1.0 - 1e-12, 1.0 + 1e-12);
+    }
+
+    [Fact]
+    public void Layer_strengths_keep_the_modulation_positive_and_tile_sizes_divide_the_period()
+    {
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.True(TerrainShadingRules.FineStrength[i] < TerrainShadingRules.MaxStrength);
+            Assert.True(TerrainShadingRules.CoarseStrength[i] < TerrainShadingRules.MaxStrength);
+            var coarse = TerrainShadingRules.FineTileMetres[i] * TerrainShadingRules.CoarseTileFactor;
+            Assert.InRange(TerrainShadingRules.TilePeriodMetres % TerrainShadingRules.FineTileMetres[i], 0.0, 1e-9);
+            Assert.InRange(TerrainShadingRules.TilePeriodMetres % coarse, 0.0, 1e-9);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void A_large_patch_shades_to_the_colour_map_colour_within_three_percent(int family)
+    {
+        // A synthetic detail texture, normalised to a mean of exactly 1 (luminance over its own mean), sampled over a large patch with two scales
+        // whose phases differ. The shaded colour is map * modulation(fine) * modulation(coarse); its patch mean must be the map colour.
+        const int count = 200_000;
+        var rng = new Random(316);
+        var fine = new double[count];
+        var coarse = new double[count];
+        double fineSum = 0, coarseSum = 0;
+        for (var i = 0; i < count; i++)
+        {
+            // Skewed, non-symmetric values like a real texture (many darks, a few bright).
+            fine[i] = Math.Pow(rng.NextDouble(), 2.0);
+            coarse[i] = Math.Pow(rng.NextDouble(), 0.5);
+            fineSum += fine[i];
+            coarseSum += coarse[i];
+        }
+        var fineMean = fineSum / count;
+        var coarseMean = coarseSum / count;
+        double[] map = { 0.31, 0.52, 0.18 };
+        var shadedSum = new double[3];
+        for (var i = 0; i < count; i++)
+        {
+            var m = TerrainShadingRules.Modulation(fine[i] / fineMean, TerrainShadingRules.FineStrength[family], 1.0)
+                * TerrainShadingRules.Modulation(coarse[i] / coarseMean, TerrainShadingRules.CoarseStrength[family], 1.0);
+            Assert.True(m > 0.0);
+            for (var c = 0; c < 3; c++)
+                shadedSum[c] += map[c] * m;
+        }
+        for (var c = 0; c < 3; c++)
+            Assert.InRange(shadedSum[c] / count / map[c], 0.97, 1.03);
+    }
+
+    [Fact]
+    public void The_fine_layer_alone_preserves_the_mean_exactly()
+    {
+        double[] d = { 0.2, 0.5, 1.0, 1.3 };
+        var mean = d.Average();
+        var sum = d.Sum(x => TerrainShadingRules.Modulation(x / mean, 0.75, 1.0));
+        Assert.InRange(sum / d.Length, 1.0 - 1e-12, 1.0 + 1e-12);
+    }
+
+    [Fact]
+    public void Texture_names_are_per_family_and_airless_bodies_use_their_own_rock()
+    {
+        Assert.Equal("terrain_grass00_new", TerrainShadingRules.TextureNames(5, DetailFamily.Grass)[0]);
+        Assert.Equal("terrain_rock00", TerrainShadingRules.TextureNames(5, DetailFamily.Rock)[0]);
+        Assert.Equal("RockyGround", TerrainShadingRules.TextureNames(6, DetailFamily.Rock)[0]);
+        Assert.Equal("terrain_sand00", TerrainShadingRules.TextureNames(8, DetailFamily.Sand)[0]);
+        Assert.Equal("diffuse_005_snow", TerrainShadingRules.TextureNames(5, DetailFamily.Snow)[0]);
+    }
+
+    [Fact]
+    public void Vertex_normals_of_a_tilted_plane_are_its_normal_and_point_outward()
+    {
+        const int n = TerrainChunk.VertsPerSide;
+        // A plane through (0, 1000, 0) tilted 30 degrees about X: height y = 1000 + tan(30) * z, spacing 2 m.
+        var tilt = Math.Tan(30.0 * Math.PI / 180.0);
+        var positions = new Vec3d[n * n + 4];
+        for (var r = 0; r < n; r++)
+            for (var c = 0; c < n; c++)
+            {
+                var x = (c - 16) * 2.0;
+                var z = (r - 16) * 2.0;
+                positions[r * n + c] = new Vec3d(x, tilt * z, z);
+            }
+        for (var i = n * n; i < positions.Length; i++)
+            positions[i] = new Vec3d(0, -5, 0);
+        var centre = new Vec3d(0, 1000.0, 0);
+        var normals = TerrainShadingRules.VertexNormals(positions, centre);
+        // Plane normal: (0, 1, -tilt) normalised.
+        var len = Math.Sqrt(1.0 + tilt * tilt);
+        foreach (var index in new[] { 0, 16 * n + 16, n * n - 1, 5 * n + 31 })
+        {
+            Assert.InRange(normals[index].X, -1e-9, 1e-9);
+            Assert.InRange(normals[index].Y, 1.0 / len - 1e-9, 1.0 / len + 1e-9);
+            Assert.InRange(normals[index].Z, -tilt / len - 1e-9, -tilt / len + 1e-9);
+        }
+        // Skirt vertices are radial: up here.
+        Assert.InRange(normals[n * n].Y, 0.99, 1.0);
+    }
+}
