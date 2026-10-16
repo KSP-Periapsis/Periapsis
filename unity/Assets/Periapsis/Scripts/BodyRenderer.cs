@@ -1388,7 +1388,9 @@ namespace Periapsis.UnityIntegration
             // Always aim from inertial Sun → target (Y↔Z). Display-space sun can sit
             // at 1e5 units or coincide with the focus and produced a dummy +Z light
             // that looked fine on a distant Mun and wrong on close Kerbin.
-            if (!TryInertialSunDirection(out var sunToFocus))
+            // Plan 302: the snapshot's sun direction first (the one the parts, the shared sun rules and the Godot head use); the inertial
+            // rebuild only when there is no craft snapshot (hub, a body in focus).
+            if (!TrySnapshotSunDirection(out var sunToFocus) && !TryInertialSunDirection(out sunToFocus))
             {
                 var focusPos = Vector3.zero;
                 if (_camera == null || !_camera.HasCraftFocus)
@@ -1454,6 +1456,28 @@ namespace Periapsis.UnityIntegration
             // lies at this height (the horizon dips as the craft climbs).
             // The elevation, the dip and the fade across the horizon are the shared rule's (plan 283).
             return (float)Periapsis.Sim.Presentation.AtmosphereRules.SunVisibility(fromCentre / distance, toSun / toSun.Magnitude, radius, distance);
+        }
+
+        /// <summary>
+        /// Plan 302: sun → craft in Unity axes from the primary vessel's snapshot direction (<c>CameraLocalSunDirection</c>, vessel to sun), through
+        /// <see cref="SunLightRules.DirectionToSun"/> and the display angle the vessel's own pose uses. False without a craft focus or a snapshot.
+        /// The sky shell reads this light's direction, so the light and the sky share one sun.
+        /// </summary>
+        bool TrySnapshotSunDirection(out Vector3 sunToTargetUnity)
+        {
+            sunToTargetUnity = Vector3.zero;
+            var frame = _host?.LastFrame;
+            if (frame == null || _camera == null || !_camera.HasCraftFocus || frame.Vessels.Count <= DemoFreePlaySession.PrimaryVesselIndex)
+                return false;
+            var snapshot = frame.Vessels[DemoFreePlaySession.PrimaryVesselIndex].CameraLocalSunDirection;
+            if (snapshot == null)
+                return false;
+            var toSun = SunLightRules.DirectionToSun(snapshot, Vec3.Zero, _displayThetaRadians);
+            if (toSun is not { } d)
+                return false;
+            // The light shines from the sun towards the craft: the reverse of the direction to the sun, in Unity axes (Y and Z swapped, as SimDirToDisplay).
+            sunToTargetUnity = new Vector3((float)-d.X, (float)-d.Z, (float)-d.Y);
+            return true;
         }
 
         /// <summary>

@@ -28,17 +28,15 @@ Entries are marked with how much confidence to place in them:
 
 Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
 
-### Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over 2026-10-16, plan 293]
+### Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over plan 293; fixed in code plan 302, NOT measured in Unity]
 
-Noon sky (sun 70 degrees) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height (15 m to 40 km), which matches the shared
-`AtmosphereRules` within 1-2 levels once removed; Unity's sun light read 88 degrees up while the site sun was 70. Read over, not run (plan 293); none of it is established:
+Noon sky (sun 70 degrees) away from the sun: Unity was a near-constant 9-11 (of 255) higher per channel than Godot at every height up to 40 km, nothing above the air; the light read 88 degrees up while the site sun was 70.
 
-- Sun direction: Unity aims its light from `BodyRenderer.TryInertialSunDirection` (the inertial sun-to-camera-origin vector turned by `_displayThetaRadians`), not from the snapshot's
-  `CameraLocalSunDirection` that the Godot head (and Unity's own part code) uses. An 18 degree error is about 1,080 s of a 6 h body rotation, so a stale or mismatched display angle is
-  the first suspect. Check: log both directions and the angle in one frame at the pad.
-- Brightness: the shell is `Blend One One` over whatever is behind it, in a Gamma colour space (`m_ActiveColorSpace: 0`); the Godot shell converts the tone-mapped colour to linear first.
-  A constant offset of about 0.04 fits something additive behind the shell in Unity (skybox exposure floor, a clear colour, or ambient on the ground). Check: capture the shell over a black solid clear colour.
-- Fix, once found, belongs in Unity (the shared rules agree with Godot).
+Plan 302 (code only, the MCP was down): **one cause.** The shell's sun is `-light.forward` (`BodyRenderer.RefreshAtmospheres`), and the light was aimed from `TryInertialSunDirection` (camera origin and a display angle), not
+the snapshot's sun direction. A sun too high puts the sun halo's wide lobe (0.15 c^30 x 6, a neutral white, only inside the air) into a view looking away from it: on the CPU twin, view 75 degrees up, sun 70 -> under 1 level;
+sun 79 -> +10 neutral at 15 m and at 40 km (11,12,13 against 1,1,3); sun 88 -> +60. That is the measured signature (neutral, height-independent, zero above the air). Nothing behind the shell adds it (the skybox is black
+faces with sparse stars, the shell is unlit, ambient never touches it). The light now takes the snapshot direction (`SunLightRules.DirectionToSun`, `BodyRenderer.TrySnapshotSunDirection`), falling back to the inertial rebuild
+only with no craft snapshot. Still to do with the MCP up: log the light's elevation and capture `CaptureSky` at 15 m and 40 km; if a 70 degree light still leaves a gap, the display angle (`_displayThetaRadians`) is next.
 
 ### `TerrainBuildQueueTests.Prebake_RunsOnTheBackgroundThread_AndFillsTheCache` can time out under load — [seen 2026-10-16, plan 280]
 

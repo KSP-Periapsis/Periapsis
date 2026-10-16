@@ -99,23 +99,33 @@ public static class AtmosphereRules
         var camDistance = cameraLocal.Magnitude;
         if (camDistance < 1e-9)
             return 0.0;
-        var dir = cameraLocal / camDistance;
+        var c = SkyColour(cameraLocal, cameraLocal / camDistance, sunDirLocal, s);
+        return SysMath.Clamp((c.X + c.Y + c.Z) / 3.0, 0.0, 1.0);
+    }
 
+    /// <summary>
+    /// The sky colour along one view direction (no sun halo): the shader's sky integral from the camera to the top of the air (or the ground), tone-mapped,
+    /// each channel 0..1 (display value / 255 in the gamma Unity project). Black in vacuum or with the camera above the air. Plan 302: the check that a sun
+    /// direction error shows in the sky (88 degrees instead of 70 moved a 45 degree view by levels, not by rounding).
+    /// </summary>
+    /// <param name="cameraLocal">Camera position in shell space.</param>
+    /// <param name="viewDirUnit">Unit view direction.</param>
+    /// <param name="sunDirLocal">Unit direction towards the sun in shell space.</param>
+    public static Vec3 SkyColour(Vec3 cameraLocal, Vec3 viewDirUnit, Vec3 sunDirLocal, AtmosphereScatter s)
+    {
+        var dir = viewDirUnit;
         if (!RaySphere(cameraLocal, dir, s.OuterR, out var outerNear, out var outerFar))
-            return 0.0;
+            return Vec3.Zero;
         var tStart = SysMath.Max(outerNear, 0.0);
         var tEnd = outerFar;
-        // Straight up never meets the surface, but keep the clip to match the shader.
+        // A view that meets the surface ends there; straight up never does.
         if (RaySphere(cameraLocal, dir, s.InnerR, out var innerNear, out _) && innerNear > tStart)
             tEnd = SysMath.Min(tEnd, innerNear);
         if (tEnd <= tStart)
-            return 0.0;
+            return Vec3.Zero;
 
         var c = InScatter(cameraLocal, dir, tStart, tEnd, sunDirLocal, s);
-        var r = 1.0 - SysMath.Exp(-s.Exposure * c.X);
-        var g = 1.0 - SysMath.Exp(-s.Exposure * c.Y);
-        var b = 1.0 - SysMath.Exp(-s.Exposure * c.Z);
-        return SysMath.Clamp((r + g + b) / 3.0, 0.0, 1.0);
+        return new Vec3(1.0 - SysMath.Exp(-s.Exposure * c.X), 1.0 - SysMath.Exp(-s.Exposure * c.Y), 1.0 - SysMath.Exp(-s.Exposure * c.Z));
     }
 
     /// <summary>
