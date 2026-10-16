@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>editor-catalogue</c> scenario (plan 317): the assembly building's part catalogue as a grid. For every category the icon bar offers: its icon is clicked (a real mouse event), the grid
+/// must show that category with as many tiles as <see cref="PartCatalogueQuery"/> lists, and every tile must get a rendered preview that is not a uniform colour (coverage and distinct colours),
+/// within a time limit. Then a tile is clicked and the part must be in hand, and a search must list what the shared filter lists with pictures. Frame times are recorded while pictures generate
+/// (mean, 95th percentile, maximum, and the longest stage set-up of the renderer). Arguments as for <c>editor</c>. Writes <c>harness-editor-catalogue.json</c>, <c>editor-catalogue-*.png</c>.
+/// </summary>
+public sealed partial class EditorCheck
+{
+    /// <summary>The part catalogue grid scenario (plan 317, <c>EditorCheck.Catalogue.cs</c>).</summary>
+    public const string CatalogueScenario = "editor-catalogue";
+
+    private const double PreviewTimeoutSeconds = 90.0;
+
+    private bool _catalogueMode;
+    private readonly List<double> _generatingFrames = new();
+    private readonly List<double> _idleFrames = new();
+    private readonly Dictionary<string, object?> _categoryReport = new();
+
+    private void CatalogueFrame(double delta)
+    {
+        if (_catalogueMode && Flight?.ActiveEditor is { } ed)
+            (ed.Previews.Pending > 0 ? _generatingFrames : _idleFrames).Add(delta * 1000.0);
+    }
+
+    private void AddCatalogueScript()
+    {
+        OpenAndWait(CraftFacility.Vab);
+        Do(() =>
+        {
+            Editor.Previews.ResetStats();
+            var categories = Editor.Catalogue.Categories;
+            Check(categories.SequenceEqual(PartCatalogueQuery.CategoriesWithParts(Editor.PartCatalogue.ListedParts)), "the icon bar must offer the categories that have parts, in the shared order");
+            _report["categories"] = categories.ToArray();
+            _report["columns"] = Editor.Catalogue.TileColumns;
+            _report["categoriesWithInstallGlyph"] = categories.Count(c => Editor.Catalogue.CategoryHasGlyph(c));
+            _report["perCategory"] = _categoryReport;
+            Shot("editor-catalogue-first.png");
+        });
+        // Each category through its icon.
+        for (var index = 0; index < 20; index++)
+        {
+            var i = index;
+            Do(() =>
+            {
+                if (i >= Editor.Catalogue.Categories.Count)
+                    return;
+                // Go to another category first when this is the one shown, so the click is a switch.
+                var name = Editor.Catalogue.Categories[i];
+                var other = Editor.Catalogue.Categories[(i + 1) % Editor.Catalogue.Categories.Count];
+                if (Editor.Catalogue.Category == name && other != name)
+                    Editor.Catalogue.SelectCategory(other);
+                FlowCheckInput.Click(View, Editor.Catalogue.CategoryButton(name)!.GetGlobalRect().GetCenter());
+            });
+            Add(() =>
+            {
+                if (i >= Editor.Catalogue.Categories.Count)
+                    return true;
+                var name = Editor.Catalogue.Categories[i];
+                if (Editor.Catalogue.Category != name)
+                    return _stepSeconds > 2 && FailOnce($"the icon of {name} must switch the grid to it");
+                var expected = PartCatalogueQuery.GroupByCategory(Editor.PartCatalogue.ListedParts, p => p.Name)[name].Count;
+                var tiles = Editor.Catalogue.ListedPartNames;
+                if (tiles.Count != expected)
+                    return FailOnce($"{name}: {tiles.Count} tiles, the shared query lists {expected}");
+                var missing = tiles.Count(t => Editor.Catalogue.TilePicture(t) is null);
+                if (missing > 0)
+                    return _stepSeconds > PreviewTimeoutSeconds && FailOnce($"{name}: {missing} of {tiles.Count} previews not ready after {PreviewTimeoutSeconds} s");
+                var flat = tiles.Where(t => !PictureLooksRendered(Editor.Catalogue.TilePicture(t)!)).ToArray();
+                foreach (var part in flat)
+                    Editor.Catalogue.TilePicture(part)!.GetImage().SavePng(System.IO.Path.Combine(_outDir, $"flat-{part}.png"));
+                foreach (var part in flat)
+                    Check(false, $"{name}/{part}: the preview is empty or one colour");
+                _categoryReport[name] = new Dictionary<string, object?> { ["tiles"] = tiles.Count, ["secondsToAllPreviews"] = Math.Round(_stepSeconds, 2), ["flat"] = flat };
+                return true;
+            });
+            Do(() =>
+            {
+                if (i is 0 or 2 or 3 or 5)
+                    Shot($"editor-catalogue-{i}.png");
+            });
+        }
+        // A tile click holds that part.
+        Do(() => Editor.Catalogue.SelectCategory(Editor.Catalogue.Categories[0]));
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var name = Editor.Catalogue.ListedPartNames[0];
+            _report["clickedTile"] = name;
+            FlowCheckInput.Click(View, Editor.Catalogue.ButtonFor(name)!.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 0.2);
+        Do(() =>
+        {
+            // The first part of an empty draft is the root: it is placed at once, as a click on the old list did.
+            Check(Editor.Draft.Entries.Count == 1 && Editor.Draft.Entries[0].PartName == (string?)_report["clickedTile"], "a click on a tile in an empty draft must place that part as the root");
+            var name = Editor.Catalogue.ListedPartNames[1];
+            _report["clickedTileInHand"] = name;
+            FlowCheckInput.Click(View, Editor.Catalogue.ButtonFor(name)!.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 0.2);
+        Do(() =>
+        {
+            Check(Editor.Placement.Placing && Editor.Placement.Hand?.Name == (string?)_report["clickedTileInHand"], "a click on a tile must put that part in hand");
+            Shot("editor-catalogue-holding.png");
+            Editor.Placement.Cancel();
+        });
+        // A search lists the shared filter's parts with pictures.
+        Do(() => Editor.Catalogue.SetSearch("tank"));
+        Add(() => Editor.Catalogue.ListedPartNames.All(t => Editor.Catalogue.TilePicture(t) is not null) || (_stepSeconds > PreviewTimeoutSeconds && FailOnce("search previews not ready")));
+        Do(() =>
+        {
+            var tiles = Editor.Catalogue.ListedPartNames;
+            var expected = PartCatalogueQuery.Filter(Editor.PartCatalogue.ListedParts, p => p.Name, "tank").Count;
+            _report["searchTank"] = new Dictionary<string, int> { ["tiles"] = tiles.Count, ["expected"] = expected };
+            Check(tiles.Count > 0 && tiles.Count == expected, "searching tank must list what the shared filter lists");
+            Shot("editor-catalogue-search.png");
+        });
+        Do(() =>
+        {
+            Editor.Catalogue.SetSearch("");
+            _report["previewsRendered"] = Editor.Previews.Rendered;
+            var frames = _generatingFrames.OrderBy(x => x).ToArray();
+            if (frames.Length > 0)
+            {
+                _report["generatingFrames"] = frames.Length;
+                _report["frameMsMean"] = Math.Round(frames.Average(), 1);
+                _report["frameMsP95"] = Math.Round(frames[(int)(frames.Length * 0.95)], 1);
+                _report["frameMsMax"] = Math.Round(frames[^1], 1);
+            }
+            var idle = _idleFrames.Skip(30).OrderBy(x => x).ToArray();
+            if (idle.Length > 0)
+            {
+                _report["idleFrames"] = idle.Length;
+                _report["idleFrameMsMean"] = Math.Round(idle.Average(), 1);
+                _report["idleFrameMsP95"] = Math.Round(idle[(int)(idle.Length * 0.95)], 1);
+            }
+            var setup = Editor.Previews.SetupSamples.OrderBy(x => x).ToArray();
+            if (setup.Length > 0)
+            {
+                _report["setupFrames"] = setup.Length;
+                _report["setupMsMean"] = Math.Round(setup.Average(), 1);
+                _report["setupMsP95"] = Math.Round(setup[(int)(setup.Length * 0.95)], 1);
+            }
+            _report["stageSetupMsMax"] = Math.Round(Editor.Previews.MaxSetupMilliseconds, 1);
+        });
+    }
+
+    private bool FailOnce(string what)
+    {
+        Check(false, what);
+        return true;
+    }
+
+    /// <summary>True when the picture has opaque coverage and more than a handful of distinct colours (not blank, not one flat colour).</summary>
+    private static bool PictureLooksRendered(Texture2D texture)
+    {
+        var image = texture.GetImage();
+        if (image is null || image.IsEmpty())
+            return false;
+        var opaque = 0;
+        var colours = new HashSet<int>();
+        for (var y = 0; y < image.GetHeight(); y += 2)
+        {
+            for (var x = 0; x < image.GetWidth(); x += 2)
+            {
+                var c = image.GetPixel(x, y);
+                if (c.A < 0.12f)
+                    continue;
+                opaque++;
+                colours.Add(((int)(c.R * 15) << 8) | ((int)(c.G * 15) << 4) | (int)(c.B * 15));
+            }
+        }
+        var total = (image.GetWidth() / 2) * (image.GetHeight() / 2);
+        return opaque > total * 0.03 && colours.Count >= 6;
+    }
+}

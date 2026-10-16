@@ -294,7 +294,10 @@ public partial class Boot
                 () => slug is null ? null : folder.EditorPath(slug),
                 () => CraftFor(facility),
                 () => _boot?.ResourceDensities,
-                () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName));
+                () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName))
+            {
+                TextureCatalog = _bodies?.SharedCatalog,
+            };
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);
             _editors[facility] = editor;

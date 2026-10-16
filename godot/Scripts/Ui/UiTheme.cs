@@ -317,7 +317,12 @@ public static class UiTheme
     public const float SettingsButtonWidth = 96f;
     /// <summary>The flight menu pill (Space Centre, Settings) sits this far from the left edge: right of the status readout.</summary>
     /// <summary>The vessel editor's panels (plan 274): the catalogue on the left, the top bar, the symmetry bar and the status line.</summary>
-    public const float EditorCatalogueWidth = 300f;
+    public const float EditorCatalogueWidth = 420f;
+    /// <summary>The catalogue's category icon bar (plan 317): square icon buttons left of the part tiles; a part tile is a preview over its name.</summary>
+    public const float EditorIconButton = 40f;
+    public const float EditorTileWidth = 104f;
+    public const float EditorTilePreview = 92f;
+    public const int EditorTileColumns = 3;
     public const float EditorCatalogueTop = 62f;
     public const float EditorRowHeight = 28f;
     public const float EditorTopBarTop = 12f;

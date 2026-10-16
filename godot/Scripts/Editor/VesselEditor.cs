@@ -51,6 +51,7 @@ public sealed partial class VesselEditor : Node
     private EditorPartWindows _partWindows = null!;
     private EditorInterior _interior = null!;
     private CataloguePanel _cataloguePanel = null!;
+    private PartPreviewRenderer _previews = null!;
     private SymmetryBar _symmetry = null!;
     private EditorTopBar _topBar = null!;
     private CanvasLayer _ui = null!;
@@ -115,6 +116,12 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>The catalogue panel.</summary>
     public CataloguePanel Catalogue => _cataloguePanel;
+
+    /// <summary>The renders of the catalogue tiles (plan 317).</summary>
+    public PartPreviewRenderer Previews => _previews;
+
+    /// <summary>The install's texture catalogue (the category glyphs come from it), or null; set before the editor is added to the tree.</summary>
+    public BodyTextureCatalog? TextureCatalog { get; init; }
 
     /// <summary>The symmetry bar.</summary>
     public SymmetryBar Symmetry => _symmetry;
@@ -203,7 +210,9 @@ public sealed partial class VesselEditor : Node
         _modal = new CanvasLayer { Layer = 31, Name = "EditorModal" };
         AddChild(_modal);
 
-        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName);
+        _previews = new PartPreviewRenderer(_models);
+        AddChild(_previews);
+        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)));
         _cataloguePanel.PartPicked += part => _placement.Pick(part);
         _cataloguePanel.BackgroundPressed += () => _placement.Discard();
         _ui.AddChild(_cataloguePanel);
