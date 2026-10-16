@@ -78,6 +78,18 @@ public partial class BootFlow : Node
         }
 
         _menuMode = true;
+        if (bootHarness && string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+        {
+            // Plan 288: the moddability scenario needs no install, no game and no boot screen.
+            var mods = ModsCheck.Create(_args);
+            if (mods is null)
+            {
+                GetTree().Quit(2);
+                return;
+            }
+            AddChild(mods);
+            return;
+        }
         if (bootHarness)
         {
             var check = CreateCheck(harness!);
@@ -163,6 +175,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.StagingScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.GizmoScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase);
 

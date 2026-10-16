@@ -9,7 +9,7 @@ for how to build and run the Godot head, and plan 258 for the architecture and t
 - Each step below is a **stub**: goal, what to port, what "done" means. When one is picked up it gets the
   next plan number and moves to `docs/plans/NNN-godot-<slug>.md` with a task doc, per
   `../how-to-implement-a-plan.md`. Delete its section here and link the plan instead.
-- Detailed stubs that already exist live next to this file: [`moddability-spike.md`](moddability-spike.md),
+- Detailed stubs that already exist live next to this file: [plan 288](../288-godot-moddability-spike.md),
   [`double-positions.md`](double-positions.md).
 - **Shared logic first.** A step that would copy game logic from a Unity script moves that logic into
   `sim/`/`data/` first, so both heads use one copy. Godot gets presentation code only. Plan 258's seam audit
@@ -232,7 +232,7 @@ docking, vessel switching, debris and other vessels, the flight report, force-ve
 
 ## 10. Moddability spike
 
-**Goal.** Show that plugins and runtime assets work on the Godot head. See [`moddability-spike.md`](moddability-spike.md).
+**Goal.** Show that plugins and runtime assets work on the Godot head. See [plan 288](../288-godot-moddability-spike.md).
 
 **Work.** Start `Periapsis.Api` (the thinnest surface that one custom module needs); load a plugin into a collectible
 `AssemblyLoadContext`, run it, unload it and measure that the context is collected; load a part model (glTF or

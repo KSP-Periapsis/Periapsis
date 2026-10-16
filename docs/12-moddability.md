@@ -240,6 +240,8 @@ workflows.
 modding build** (or documented JIT-capable configuration) for DLL plugins; keep IL2CPP as an optional
 non-modding or content-only channel if needed for stores.
 
+**Evidence (plan 288, 2026-10-16):** on the Godot head (.NET 8) a plugin built against `Periapsis.Api` (`api/`) loads into a collectible `AssemblyLoadContext` through `modhost/`, runs and unloads with the context collected; failing plugins are isolated; glTF, text shaders and `.pck` packs load from a mod folder at run time. The numbers, API decisions and a proposed ADR-011 text are in `docs/plans/288-godot-moddability-spike.md` (Outcome). The decision stays open until the owner accepts it.
+
 **Decision status:** still **open** (ADR-011). Implementation of M6 example mod must pick R1 or R4
 explicitly and record the ADR as accepted.
 

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <Description>Test fixture for plan 288: a plugin written against Periapsis.Api only. No game content.</Description>
+  </PropertyGroup>
+
+  <!-- Built against the API alone. Private=false: the host's copy of Periapsis.Api is the one that runs, a plugin never ships its own. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\api\Periapsis.Api.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

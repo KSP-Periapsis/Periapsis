@@ -22,6 +22,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\sim\Periapsis.Sim.csproj" />
     <ProjectReference Include="..\..\tools\Headless\Periapsis.Headless.csproj" />
+    <!-- Plan 288: the plugin host, and the fixture builder (which builds the demo plugins and writes the demo mod folders). -->
+    <ProjectReference Include="..\..\modhost\Periapsis.ModHost.csproj" />
+    <ProjectReference Include="..\Periapsis.Mods.Fixtures\Periapsis.Mods.Fixtures.csproj" />
   </ItemGroup>
 
   <!--

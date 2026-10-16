@@ -16,6 +16,8 @@
   <ItemGroup>
     <ProjectReference Include="..\sim\Periapsis.Sim.csproj" />
     <ProjectReference Include="..\data\Periapsis.Data.csproj" />
+    <!-- Plan 288: the plugin host (collectible load contexts) and the API it serves; the head loads mods through it. -->
+    <ProjectReference Include="..\modhost\Periapsis.ModHost.csproj" />
   </ItemGroup>
 
 </Project>

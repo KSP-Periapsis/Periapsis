@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.ModHost</RootNamespace>
+    <AssemblyName>Periapsis.ModHost</AssemblyName>
+    <Description>Loads plugin assemblies into collectible AssemblyLoadContexts (plan 288). Engine-free; needs a runtime that can unload (.NET 8, not Unity's Mono).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\api\Periapsis.Api.csproj" />
+  </ItemGroup>
+
+</Project>

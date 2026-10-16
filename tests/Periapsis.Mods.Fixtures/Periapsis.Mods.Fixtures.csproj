@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <Description>Plan 288: writes the demo mod folders (plugins built from the sibling projects, an authored glTF, a shader) for the tests and the Godot mods scenario. dotnet run -- &lt;output dir&gt;</Description>
+  </PropertyGroup>
+
+  <!-- The plugin projects are built with this one and their DLLs land next to it; ModFixtures copies them into the mod folders. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Periapsis.Mods.DemoPlugin\Periapsis.Mods.DemoPlugin.csproj" />
+    <ProjectReference Include="..\Periapsis.Mods.ThrowingPlugin\Periapsis.Mods.ThrowingPlugin.csproj" />
+    <ProjectReference Include="..\Periapsis.Mods.FuturePlugin\Periapsis.Mods.FuturePlugin.csproj" />
+  </ItemGroup>
+
+</Project>
