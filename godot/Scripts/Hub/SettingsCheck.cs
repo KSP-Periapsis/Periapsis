@@ -34,6 +34,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
     private const int SettleFrames = 6;
     private const string GameName = "Settings harness game";
     private const double ScaleChosen = 1.5;
+    private const double MasterChosen = 0.5;
     private const double RevertWaitSeconds = 5.6;
 
     private enum Step
@@ -297,6 +298,11 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         general.ScaleSlider.EmitSignal(Godot.Range.SignalName.ValueChanged, ScaleChosen);
         _report["scaleTextWhileDragging"] = general.ScaleText;
         general.ScaleSlider.EmitSignal(Slider.SignalName.DragEnded, true);
+        // Plan 315: the master volume moved to 50 % and let go (the shared file must hold it; the effects and interface sliders keep their defaults).
+        general.MasterSlider.Value = MasterChosen;
+        general.MasterSlider.EmitSignal(Godot.Range.SignalName.ValueChanged, MasterChosen);
+        _report["masterTextWhileDragging"] = general.MasterText;
+        general.MasterSlider.EmitSignal(Slider.SignalName.DragEnded, true);
         Next(Step.ScaleApplied);
     }
 
@@ -611,6 +617,9 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         _report["finalFile"] = File.ReadAllText(_gameSettings);
         _report["unityReadsThrottleUp"] = ControlsRules.EffectiveKeyName(file.Controls, "flight.throttle_up");
         _report["unityReadsUiScale"] = file.Ui?.UiScale;
+        _report["uiClicksPlayed"] = _flow.Flight?.Sound?.ShotsStarted;
+        _report["unityReadsSound"] = file.Sound is { } snd ? new[] { snd.Master, snd.Effects, snd.Ui } : null;
+        Check(file.Sound is { } sound && Math.Abs(sound.Master - MasterChosen) < 1e-6 && Math.Abs(sound.Effects - SoundSettings.DefaultEffects) < 1e-6 && Math.Abs(sound.Ui - SoundSettings.DefaultUi) < 1e-6, "the shared sound category must hold the master volume and the default effects and interface volumes");
         Check(ControlsRules.EffectiveKeyName(file.Controls, "flight.throttle_up") == "Y", "the shared controls category must read throttle up as Y");
         Check(ControlsRules.EffectiveKeyName(file.Controls, "flight.throttle_down") == "LeftCtrl", "an unchanged action must stay on its default");
         Check(file.Ui is { } ui && Math.Abs(ui.UiScale - ScaleChosen) < 1e-6, "the shared UI category must hold the scale");
@@ -671,6 +680,8 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         Check(window is not null, "the pause menu's Settings button must open the settings window in flight");
         if (window is not null)
         {
+            _report["verifyMasterSlider"] = window.General.MasterSlider.Value;
+            Check(Math.Abs(window.General.MasterSlider.Value - MasterChosen) < 1e-6, "the restarted settings window must show the stored master volume");
             window.TabFor("controls").EmitSignal(BaseButton.SignalName.Pressed);
             _report["verifyKeyText"] = window.Controls.KeyTextFor("flight.throttle_up");
             Check(window.Controls.KeyTextFor("flight.throttle_up") == "Y", "the restarted settings window must show Y for throttle up");

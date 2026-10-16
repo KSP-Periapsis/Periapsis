@@ -879,6 +879,12 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public int CurrentStage => PrimaryInventory?.CurrentStage ?? 0;
 
+    /// <summary>How many times the stage key has fired so far (plan 315: the sound of a staging is one event per rise).</summary>
+    public int StagingSerial { get; private set; }
+
+    /// <summary>How many decouplers the latest staging cut (0 when it only lit engines or opened chutes).</summary>
+    public int LastStagingDecouplers { get; private set; }
+
     /// <summary>
     /// When true, a powered step still burns for thrust but the pre-step inventory
     /// is written back (FreePlay debug). Default false so tests drain normally.
@@ -3190,6 +3196,7 @@ public sealed partial class DemoFreePlaySession
                 World.ReplaceInventory(PrimaryVesselIndex,
                     Staging.ActivateStage(staged, droppedDryMass: 0, onlyUnownedTanks: true));
 
+            var decouplersCut = 0;
             // Decoupler split (plan 045 Phase B): cut the tree at every decoupler in the fired
             // stage in ONE split, the same path "decouple here" uses for a single part.
             if (World.Vessels.Count > PrimaryVesselIndex && _decouplerPartNames is not null
@@ -3203,8 +3210,13 @@ public sealed partial class DemoFreePlaySession
                         decouplerIds.Add(part.PartInstanceId);
                 }
                 if (decouplerIds.Count > 0)
+                {
                     SplitAtParts(PrimaryVesselIndex, decouplerIds, withEjection: true);
+                    decouplersCut = decouplerIds.Count;
+                }
             }
+            LastStagingDecouplers = decouplersCut;
+            StagingSerial++;
 
             // Recompute thruster from activated engines (after split, so each vessel has its own)
             RecomputeThrusterFromActivated();

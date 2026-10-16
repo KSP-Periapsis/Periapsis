@@ -12,6 +12,11 @@ namespace Periapsis.GodotHead.Ui;
 /// </summary>
 public static class UiKit
 {
+    /// <summary>
+    /// Called when a kit button is pressed (plan 315: the click sound); set once by the flight node. A button the kit does not build (a raw <see cref="Button"/>) has no click.
+    /// </summary>
+    public static System.Action? Clicked { get; set; }
+
     /// <summary>How a hold-style button is drawn.</summary>
     public enum ButtonLook
     {
@@ -203,6 +208,7 @@ public static class UiKit
             FocusMode = Control.FocusModeEnum.None,
         };
         button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton));
+        button.Pressed += () => Clicked?.Invoke();
         return button;
     }
 
@@ -324,6 +330,7 @@ public static class UiKit
         column.AddChild(glyph);
         column.AddChild(caption);
         button.AddChild(column);
+        button.Pressed += () => Clicked?.Invoke();
         return (button, glyph);
     }
 
@@ -373,6 +380,7 @@ public static class UiKit
             ClipText = true,
         };
         button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        button.Pressed += () => Clicked?.Invoke();
         return button;
     }
 
@@ -396,6 +404,7 @@ public static class UiKit
             button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
             button.Pressed += () =>
             {
+                Clicked?.Invoke();
                 SetSegment(row, index);
                 chosen(index);
             };

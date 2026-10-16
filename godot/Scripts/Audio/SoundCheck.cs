@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>sound</c> scenario (plan 315): what the Godot head's players hold during a Kerbal X launch, against the sound rules worked out in this class on their own.
+/// Needs no audio device (the players keep their volume, pitch and play state under Godot's dummy driver). Throttle 0 for 1 s, staged at 1 s with full throttle until
+/// 11 s, half until 21 s, cut off until 31 s, then a second stage press and idle to 41 s.
+/// <para>
+/// Every frame: (1) the set of loops the head holds equals the set the config implies (each running engine's looping engine voices, the air when it is loud enough),
+/// with no engine loop for an engine that is not burning; (2) each loop player's <c>VolumeDb</c> and <c>PitchScale</c>, read from the node, against the volume and pitch
+/// worked out here from the config's curves (or, for a legacy voice, the power), the air gain <c>0.1 + 0.9 sqrt(p)</c> and the settings, and against the wind
+/// from <c>0.5 * 1.225 * p * v^2</c>. At the events: the engage voices start on the frame an engine first burns, the disengage voices when the throttle is cut, a staging
+/// that cut a decoupler starts the staging clip once.
+/// </para>
+/// </summary>
+public sealed class SoundCheck
+{
+    public const string Scenario = "sound";
+    public const double StageAtSeconds = 1.0;
+    public const double FullUntil = 11.0;
+    public const double HalfUntil = 21.0;
+    public const double SecondStageAt = 31.0;
+    public const double ScenarioSeconds = 41.0;
+
+    private const double VolumeTolerance = 2e-3; // a 1e-4 linear floor and float decibels
+    private const double PitchTolerance = 1e-4;
+
+    public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
+
+    private readonly DemoFreePlaySession _session;
+    private readonly FlightSound _sound;
+    private readonly VesselNodes _vessel;
+    private readonly string _outDir;
+    private bool _stage1, _stage2;
+    private int _frames, _framesWithLoops;
+    private double _maxVolumeError, _maxPitchError;
+    private int _setMismatches, _burningWithoutLoop, _loopWithoutBurning;
+    private int _maxLoopsListed, _maxLoopsPlaying, _maxEngineLoops;
+    private int _engageShots, _disengageShots, _flameoutShots, _stagingShots, _otherShots;
+    private int _prevRunning;
+    private double _lastTrace = -10;
+    private readonly List<object> _trace = new();
+    private readonly Dictionary<string, object> _reads = new();
+    private readonly SortedDictionary<string, int> _clipsSeen = new();
+    private readonly SortedSet<string> _unplayable = new();
+    private double _firstLoopTime = double.NaN, _lastLoopTime = double.NaN;
+    private readonly List<string> _problems = new();
+
+    /// <summary>True when a measurement failed (the exit code is then 1).</summary>
+    public bool Failed { get; private set; }
+
+    public SoundCheck(DemoFreePlaySession session, FlightSound sound, VesselNodes vessel, string outDir)
+    {
+        _session = session;
+        _sound = sound;
+        _vessel = vessel;
+        _outDir = outDir;
+    }
+
+    public void DriveBeforeStep(double t)
+    {
+        var stageNow = !_stage1 && t >= StageAtSeconds;
+        if (stageNow)
+            _stage1 = true;
+        var stage2Now = !_stage2 && t >= SecondStageAt;
+        if (stage2Now)
+            _stage2 = true;
+        var throttle = t < StageAtSeconds ? 0.0 : t < FullUntil ? 1.0 : t < HalfUntil ? 0.5 : 0.0;
+        var held = _session.CurrentControls;
+        _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow || stage2Now));
+    }
+
+    private static double Interp(IReadOnlyList<SoundCurvePoint> pts, double x, double absent)
+    {
+        // Worked out here: the end values outside the range, a straight line between two keys.
+        if (pts.Count == 0)
+            return absent;
+        if (pts.Count == 1)
+            return pts[0].Y;
+        if (x <= pts[0].X)
+            return pts[0].Y;
+        for (var i = 1; i < pts.Count; i++)
+        {
+            if (x <= pts[i].X)
+                return pts[i - 1].Y + (pts[i].Y - pts[i - 1].Y) * (x - pts[i - 1].X) / (pts[i].X - pts[i - 1].X);
+        }
+        return pts[^1].Y;
+    }
+
+    public void Sample(double t, RenderFrameSnapshot frame)
+    {
+        if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
+            return;
+        _frames++;
+        var mix = _sound.Director.Mix;
+        var gain = mix.Master * mix.Effects;
+        var pressure = Math.Clamp(_session.PrimaryAmbientPressureAtm, 0.0, 1.0);
+        var air = 0.1 + 0.9 * Math.Sqrt(pressure);
+        var throttle = _session.CurrentControls.Throttle;
+
+        // What the config implies.
+        var expected = new Dictionary<string, (double Volume, double Pitch, string Clip)>();
+        var running = 0;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var def = _vessel.PartDefinitionAt(i);
+            if (def is null || parts[i].PartInstanceId is not { } id || !ExhaustRules.HasEngineModule(def))
+                continue;
+            if (PartSoundData.TryParse(def) is not { } spec)
+                continue;
+            if (parts[i].EngineRunning)
+                running++;
+            var solid = ExhaustRules.StyleOf(def) == PlumeStyle.Solid;
+            for (var v = 0; v < spec.Voices.Count; v++)
+            {
+                var voice = spec.Voices[v];
+                if (!voice.Loop || !(voice.Role is SoundRole.Running or SoundRole.Power or SoundRole.Spool) || !parts[i].EngineRunning)
+                    continue;
+                var power = solid ? 1.0 : Math.Clamp(throttle, 0.0, 1.0);
+                double vol, pitch;
+                if (!voice.FromEffects && voice.Volume.Count == 0)
+                {
+                    vol = power;
+                    pitch = Interp(voice.Pitch, power, 1.0);
+                }
+                else
+                {
+                    vol = Math.Max(0.0, Interp(voice.Volume, power, 1.0));
+                    pitch = Math.Max(0.0, Interp(voice.Pitch, power, 1.0));
+                }
+                vol *= air * gain;
+                if (vol > 0.0)
+                    expected[id + "/" + v] = (vol, pitch, voice.Clip);
+            }
+        }
+        var speed = frame.Vessels[0].AirspeedMetresPerSecond;
+        var q = 0.5 * 1.225 * pressure * speed * speed;
+        var windVolume = Math.Min(1.0, Math.Sqrt(q / 20000.0));
+        if (windVolume * mix.Effects * mix.Master > 0.0)
+            expected["air"] = (windVolume * gain, 0.8 + 0.4 * windVolume, SoundRules.WindClip);
+
+        // What the head holds: read from the nodes.
+        var players = _sound.ReadPlayers().ToDictionary(p => p.Key);
+        var listed = _sound.Voices.Where(v => v.Loop).Select(v => v.Key).ToHashSet();
+        var engineLoops = 0;
+        var playing = 0;
+        foreach (var (key, want) in expected)
+        {
+            if (!players.TryGetValue(key, out var p))
+            {
+                _setMismatches++;
+                if (key != "air" || _setMismatches < 5)
+                    _problems.Add($"t={t:F2}: expected loop {key} ({want.Clip}) is not held");
+                continue;
+            }
+            var volume = Math.Pow(10.0, p.VolumeDb / 20.0);
+            _maxVolumeError = Math.Max(_maxVolumeError, Math.Abs(volume - want.Volume));
+            _maxPitchError = Math.Max(_maxPitchError, Math.Abs(p.PitchScale - want.Pitch));
+            if (p.Playing)
+                playing++;
+            if (key != "air")
+                engineLoops++;
+            if (p.Clip != want.Clip)
+                _problems.Add($"t={t:F2}: loop {key} plays {p.Clip}, the config says {want.Clip}");
+        }
+        foreach (var key in players.Keys)
+        {
+            if (!expected.ContainsKey(key))
+            {
+                _setMismatches++;
+                if (key == "air")
+                    _problems.Add($"t={t:F2}: an air loop is held with no wind");
+                else
+                {
+                    _loopWithoutBurning++;
+                    _problems.Add($"t={t:F2}: loop {key} is held but its engine is not burning");
+                }
+            }
+        }
+        if (running > 0 && engineLoops == 0 && expected.Keys.Any(k => k != "air"))
+            _burningWithoutLoop++;
+        _maxLoopsListed = Math.Max(_maxLoopsListed, listed.Count);
+        _maxLoopsPlaying = Math.Max(_maxLoopsPlaying, playing);
+        _maxEngineLoops = Math.Max(_maxEngineLoops, engineLoops);
+        if (players.Count > 0)
+        {
+            _framesWithLoops++;
+            if (double.IsNaN(_firstLoopTime))
+                _firstLoopTime = t;
+            _lastLoopTime = t;
+        }
+        foreach (var p in players.Values)
+        {
+            if (p.Clip.Length > 0 && !p.Playing)
+                _unplayable.Add(p.Clip);
+        }
+
+        // The one-shots of this frame.
+        foreach (var voice in _sound.Voices.Where(v => !v.Loop))
+        {
+            _clipsSeen[voice.Clip] = _clipsSeen.GetValueOrDefault(voice.Clip) + 1;
+            if (!voice.Playing)
+                _unplayable.Add(voice.Clip);
+            if (voice.Clip == SoundRules.StagingClip)
+                _stagingShots++;
+        }
+        var burning = running;
+        var edgeShots = _sound.Voices.Count(v => !v.Loop && v.Clip != SoundRules.StagingClip);
+        if (burning > _prevRunning && t >= StageAtSeconds)
+            _engageShots += edgeShots;
+        else if (burning < _prevRunning && throttle <= SoundRules.ThrottleUpThreshold)
+            _disengageShots += edgeShots;
+        else if (burning < _prevRunning)
+            _flameoutShots += edgeShots;
+        else
+            _otherShots += edgeShots;
+        _prevRunning = burning;
+
+        foreach (var (name, at) in new[] { ("rest", 0.9), ("full", FullUntil - 0.05), ("half", HalfUntil - 0.05), ("cutoff", SecondStageAt - 0.05) })
+        {
+            if (!_reads.ContainsKey(name) && t >= at)
+            {
+                _reads[name] = new
+                {
+                    phase = name,
+                    t = Math.Round(t, 2),
+                    throttle,
+                    pressureAtm = Math.Round(pressure, 4),
+                    airspeed = Math.Round(speed, 2),
+                    burningEngines = running,
+                    loops = players.Values.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new
+                    {
+                        p.Key,
+                        p.Clip,
+                        p.Positional,
+                        p.Playing,
+                        volume = Math.Round(Math.Pow(10.0, p.VolumeDb / 20.0), 5),
+                        volumeDb = Math.Round(p.VolumeDb, 3),
+                        pitch = Math.Round(p.PitchScale, 5),
+                        expectedVolume = expected.TryGetValue(p.Key, out var e) ? Math.Round(e.Volume, 5) : (double?)null,
+                        expectedPitch = expected.TryGetValue(p.Key, out e) ? Math.Round(e.Pitch, 5) : (double?)null,
+                        stereo = p.Stereo,
+                        looping = p.Looping,
+                        seconds = Math.Round(p.LengthSeconds, 3),
+                    }).ToList(),
+                };
+            }
+        }
+        if (t - _lastTrace >= 0.5)
+        {
+            _lastTrace = t;
+            _trace.Add(new
+            {
+                t = Math.Round(t, 2),
+                throttle,
+                pressure = Math.Round(pressure, 4),
+                airspeed = Math.Round(speed, 1),
+                burning = running,
+                loops = players.Count,
+                playing,
+                loudestEngine = Math.Round(expected.Where(kv => kv.Key != "air").Select(kv => kv.Value.Volume).DefaultIfEmpty(0).Max(), 4),
+                wind = Math.Round(expected.TryGetValue("air", out var w) ? w.Volume : 0.0, 4),
+            });
+        }
+    }
+
+    /// <summary>The scenario's JSON object.</summary>
+    public object Report()
+    {
+        if (_frames == 0) _problems.Add("no frame was checked");
+        if (_maxEngineLoops == 0) _problems.Add("no engine loop was ever held");
+        if (_maxLoopsPlaying == 0) _problems.Add("no loop was ever playing");
+        if (_setMismatches > 0) _problems.Add($"{_setMismatches} loop set mismatches");
+        if (_burningWithoutLoop > 0) _problems.Add($"{_burningWithoutLoop} frames with a burning engine and no engine loop");
+        if (_maxVolumeError > VolumeTolerance) _problems.Add($"loop volume differs from the rule by {_maxVolumeError}");
+        if (_maxPitchError > PitchTolerance) _problems.Add($"loop pitch differs from the rule by {_maxPitchError}");
+        if (_engageShots == 0) _problems.Add("no engage voice was started at ignition");
+        if (_disengageShots == 0) _problems.Add("no disengage voice was started at the throttle cut");
+        Failed = _problems.Count > 0;
+        return new
+        {
+            framesChecked = _frames,
+            framesWithLoops = _framesWithLoops,
+            firstLoopAt = _firstLoopTime,
+            lastLoopAt = _lastLoopTime,
+            maxLoopsListed = _maxLoopsListed,
+            maxLoopsPlaying = _maxLoopsPlaying,
+            maxEngineLoops = _maxEngineLoops,
+            maxVolumeError = _maxVolumeError,
+            maxPitchError = _maxPitchError,
+            loopSetMismatches = _setMismatches,
+            burningWithoutLoopFrames = _burningWithoutLoop,
+            engageVoicesStarted = _engageShots,
+            disengageVoicesStarted = _disengageShots,
+            flameoutVoicesStarted = _flameoutShots,
+            stagingClipStarts = _stagingShots,
+            otherShotVoices = _otherShots,
+            stagingSerial = _session.StagingSerial,
+            lastStagingDecouplers = _session.LastStagingDecouplers,
+            oneShotClipsSeen = _clipsSeen,
+            clipsNotPlayable = _unplayable.ToList(),
+            reads = new[] { "rest", "full", "half", "cutoff" }.Where(_reads.ContainsKey).Select(k => _reads[k]).ToList(),
+            trace = _trace,
+            problems = _problems.Take(40).ToList(),
+            failed = Failed,
+        };
+    }
+}

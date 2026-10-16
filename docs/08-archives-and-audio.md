@@ -344,6 +344,8 @@ those headers is a distinct and much larger task than anything in this document.
 where each clip's bytes are, how many there are, at what rate and in how many channels, and which of the two
 codecs applies. That is the container work; the codec work is separate and unstarted.
 
+> **What the implementation does about it (plan 315, 2026-10-16).** `data/Audio` decodes loose `.wav` files (16/24/32-bit integer, 32/64-bit float) and the embedded PCM16 banks (114 clips; checked against the loose copy of `sound_decoupler_fire`: same frames, max sample difference 0). The 73 Vorbis banks are reported and not played, except that two engine-loop names resolve to loose clips as a project-chosen stand-in. The cost is audible: every engine ignition, shutdown and flameout voice, both jet loops and the ion engine are Vorbis. Decoding them is open question 4 below and the largest gap in the sound of the engine.
+
 No audio has been extracted, written to disk, or reproduced in this document, per `CONTRIBUTING.md` §1's
 "no game data redistributed, ever". The analysis tool prints counts and clip names only (`14` §7.20.8).
 

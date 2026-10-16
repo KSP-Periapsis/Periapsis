@@ -35,6 +35,9 @@ public sealed class GameSettingsFile
     /// <summary>UI preferences (plan 077; the scale since plan 273), or null when the player has never customised the UI.</summary>
     public UiSettings? Ui { get; init; }
 
+    /// <summary>Volume preferences (plan 315), or null when the player has never set a volume.</summary>
+    public SoundSettings? Sound { get; init; }
+
     /// <summary>
     /// The settings each presentation head keeps for itself, by head name (<see cref="GodotGraphicsSettings.HeadName"/>), or null when no head has stored any.
     /// </summary>
@@ -58,19 +61,25 @@ public sealed class GameSettingsFile
     /// own category would silently erase whatever the other categories had stored — a player changing
     /// their resolution would lose every keybinding. Always go through these.
     /// </remarks>
-    public GameSettingsFile WithGraphics(GraphicsSettings? graphics) => Copy(graphics, Controls, Ui, Heads);
+    public GameSettingsFile WithGraphics(GraphicsSettings? graphics) => Copy(graphics, Controls, Ui, Sound, Heads);
 
     /// <summary>
     /// A copy of this file with the controls category replaced, carrying every other category across.
     /// See <see cref="WithGraphics"/> for why the carry-across matters.
     /// </summary>
-    public GameSettingsFile WithControls(ControlsSettings? controls) => Copy(Graphics, controls, Ui, Heads);
+    public GameSettingsFile WithControls(ControlsSettings? controls) => Copy(Graphics, controls, Ui, Sound, Heads);
 
     /// <summary>
     /// A copy of this file with the UI category replaced, carrying every other category across.
     /// See <see cref="WithGraphics"/> for why the carry-across matters.
     /// </summary>
-    public GameSettingsFile WithUi(UiSettings? ui) => Copy(Graphics, Controls, ui, Heads);
+    public GameSettingsFile WithUi(UiSettings? ui) => Copy(Graphics, Controls, ui, Sound, Heads);
+
+    /// <summary>
+    /// A copy of this file with the sound category replaced, carrying every other category across.
+    /// See <see cref="WithGraphics"/> for why the carry-across matters.
+    /// </summary>
+    public GameSettingsFile WithSound(SoundSettings? sound) => Copy(Graphics, Controls, Ui, sound, Heads);
 
     /// <summary>
     /// A copy of this file with one head's section replaced (null or empty removes it), carrying every other category and every other head's section across.
@@ -83,7 +92,7 @@ public sealed class GameSettingsFile
             heads.Remove(headName.Trim());
         else
             heads[headName.Trim()] = settings;
-        return Copy(Graphics, Controls, Ui, heads.Count == 0 ? null : heads);
+        return Copy(Graphics, Controls, Ui, Sound, heads.Count == 0 ? null : heads);
     }
 
     /// <summary>One head's section, or null when it has none.</summary>
@@ -91,12 +100,13 @@ public sealed class GameSettingsFile
         Heads is not null && Heads.TryGetValue(headName, out var section) ? section : null;
 
     private GameSettingsFile Copy(
-        GraphicsSettings? graphics, ControlsSettings? controls, UiSettings? ui, IReadOnlyDictionary<string, HeadSettings>? heads) => new()
+        GraphicsSettings? graphics, ControlsSettings? controls, UiSettings? ui, SoundSettings? sound, IReadOnlyDictionary<string, HeadSettings>? heads) => new()
     {
         SchemaVersion = SchemaVersion,
         Graphics = graphics,
         Controls = controls,
         Ui = ui,
+        Sound = sound,
         Heads = heads,
         UnknownKeys = UnknownKeys,
     };

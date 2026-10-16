@@ -14,6 +14,9 @@ namespace Periapsis.UnityIntegration.Ui
     /// </summary>
     public static class UiKit
     {
+        /// <summary>Called when a kit button is pressed (plan 315: the click sound); set once by the sound player's owner. A button the kit does not build has no click.</summary>
+        public static System.Action Clicked { get; set; }
+
         private static Sprite _defaultButtonSprite;
 
         /// <summary>Lazy 4×4 white texture used as the default button / image sprite.</summary>
@@ -187,6 +190,7 @@ namespace Periapsis.UnityIntegration.Ui
 
             var btn = go.AddComponent<Button>();
             btn.targetGraphic = img;
+            btn.onClick.AddListener(() => Clicked?.Invoke());
 
             var colors = btn.colors;
             colors.normalColor = UiTheme.ButtonIdle;

@@ -51,7 +51,7 @@ flight report, force overlay, transfer tool.
 
 ## 3. Neither head has it
 
-Sound: no `AudioSource` or `AudioStreamPlayer` anywhere (engine, staging, UI). Gameplay rank, L. Not a parity gap; listed so it is not mistaken for one.
+Sound: no `AudioSource` or `AudioStreamPlayer` anywhere (engine, staging, UI). Gameplay rank, L. Not a parity gap; listed so it is not mistaken for one. Part A (controlled vessel's engines, air, staging, button clicks, volume settings, both heads) is plan 315; the rest is the backlog stub `sound-part-b`.
 
 ## 4. Game rules still duplicated in Unity scripts (seam audit continuation)
 
@@ -85,4 +85,4 @@ Rules 1 to 10 are real duplicates: **10 duplicated rules**. Row 11 needs a close
 7. Facility tier from the active game (gap 7), S
 8. Start menu delete and overwrite (gap 8), S
 9. Settings resolution and shadow levels (gap 10), M (done, plan 313)
-10. Sound, both heads (section 3), L
+10. Sound, both heads (section 3), L (part A done, plan 315; part B in the backlog)

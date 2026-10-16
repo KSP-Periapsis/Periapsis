@@ -46,6 +46,9 @@ public partial class Boot : Node3D
     /// <summary>The session, null until it is built. The boot check reads it.</summary>
     public DemoFreePlaySession? Session => _session;
 
+    /// <summary>The flight's sound (plan 315), or null before the flight is built.</summary>
+    public FlightSound? Sound => _sound;
+
     /// <summary>The session's state right after a resume, before any step; null for a launch.</summary>
     public QuickSaveExpectation? Restored { get; private set; }
 
@@ -115,6 +118,8 @@ public partial class Boot : Node3D
     private SurfaceCheck? _surfaceCheck;
     private GimbalSenseCheck? _gimbalSenseCheck;
     private GlowCheck? _glowCheck;
+    private SoundCheck? _soundCheck;
+    private FlightSound? _sound;
     private PrecisionCheck? _precisionCheck;
     private bool _absoluteScene;
     private string _precisionMode = "float";
@@ -214,9 +219,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, precision, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -376,6 +381,10 @@ public partial class Boot : Node3D
         _atmosphere = new AtmosphereNodes(environment);
         _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
+        // Plan 315: the engine, air and staging sound; a harness run reads the settings file only when the flow opened one (never the player's own).
+        _sound = new FlightSound(roots.InstallRoot, Settings, Log);
+        AddChild(_sound);
+        UiKit.Clicked = _sound.PlayUiClick;
         _vessel.CrewRole = PrimaryCrewRole;
         // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
         _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf };
@@ -522,6 +531,8 @@ public partial class Boot : Node3D
             _gimbalSenseCheck = new GimbalSenseCheck(_session, _vessel, SaveShot, outDir);
         if (GlowCheck.IsScenario(harnessScenario))
             _glowCheck = new GlowCheck(_session, _vessel, _camera, SaveShot, outDir);
+        if (SoundCheck.IsScenario(harnessScenario))
+            _soundCheck = new SoundCheck(_session, _sound!, _vessel, outDir);
         if (PrecisionCheck.IsScenario(harnessScenario))
             _precisionCheck = new PrecisionCheck(_vessel, _camera!, _bodies!.NodeFor, _boot!.BodyId, _precisionMode, site, ReadArg(args, "-precision-readback") != "0",
                 () => GetViewport().GetTexture().GetImage(), SaveShot, outDir);
@@ -605,6 +616,7 @@ public partial class Boot : Node3D
         var frame = _session.CaptureFrame();
         PoseNodes(frame, delta);
         UpdateEffects(delta, warp, paused: false);
+        _sound?.Update(frame, _vessel!, _session, silent: warp > 1.0 + 1e-9);
         UpdateHud(warp, delta);
 
         var frameMs = (Time.GetTicksUsec() - frameStart) / 1000.0;
@@ -632,6 +644,7 @@ public partial class Boot : Node3D
         var frame = _session!.CaptureFrame();
         PoseNodes(frame, 0.0);
         UpdateEffects(delta, _input!.Warp, paused: true);
+        _sound?.Update(frame, _vessel!, _session, silent: true);
         UpdateHud(_input.Warp, 0.0);
         CheckShotAndRun();
     }
@@ -1050,6 +1063,7 @@ public partial class Boot : Node3D
             _surfaceCheck?.DriveBeforeStep(_harness.SimSeconds);
             _gimbalSenseCheck?.DriveBeforeStep(_harness.SimSeconds);
             _glowCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _soundCheck?.DriveBeforeStep(_harness.SimSeconds);
             _asymPhysicsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -1068,6 +1082,7 @@ public partial class Boot : Node3D
             PoseNodes(frame);
             _precisionCheck?.RecordPose(_harness.SimSeconds, (Time.GetTicksUsec() - poseStart) / 1000.0);
             var smokeMs = UpdateEffects(Harness.FixedStepSeconds, _effectsCheck?.SmokeWarp ?? stepWarp, _effectsCheck?.SmokePaused ?? false);
+            _sound?.Update(frame, _vessel!, _session, silent: stepWarp > 1.0 + 1e-9 || (_effectsCheck?.SmokePaused ?? false));
             _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
             if (_camera is not null)
                 _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
@@ -1090,6 +1105,7 @@ public partial class Boot : Node3D
             _surfaceCheck?.Sample(_harness.SimSeconds, frame);
             _gimbalSenseCheck?.Sample(_harness.SimSeconds, frame);
             _glowCheck?.Sample(_harness.SimSeconds, frame);
+            _soundCheck?.Sample(_harness.SimSeconds, frame);
             _precisionCheck?.Sample(_harness.SimSeconds, frame);
             _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
@@ -1255,10 +1271,10 @@ public partial class Boot : Node3D
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
             _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
-                ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
+                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
         if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
-            || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
+            || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;
     }
 

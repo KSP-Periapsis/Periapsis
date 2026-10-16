@@ -19,6 +19,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Most engine sounds are silent: embedded Vorbis clips cannot be decoded - [found 2026-10-16, plan 315]
+The Vorbis banks in the player files have no setup headers (`docs/08` section 2.2.7), so engage, disengage, flameout, jet, ion and vent clips (130 of 193 engine voices in the census) play nothing; only PCM16 and loose WAVE clips sound, with two stand-ins for the heavy engines' loop. The Unity head's sound player has not been run in the Editor. Backlog `sound-part-b`. [verified]
+
 ### Godot editor has no 30 s periodic autosave - [found 2026-10-16, plan 309]
 Unity's editor also autosaves the draft every 30 s; the Godot editor writes `autosave-<facility>.craft` on Launch and Return only, so a crash or kill mid-edit loses the draft. [verified]
 

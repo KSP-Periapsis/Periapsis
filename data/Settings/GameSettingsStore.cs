@@ -85,6 +85,7 @@ public static class GameSettingsStore
                 Graphics = ToModel(dto.Graphics),
                 Controls = ToModel(dto.Controls),
                 Ui = ToModel(dto.Ui),
+                Sound = ToModel(dto.Sound),
                 Heads = ToModel(dto.Heads),
                 UnknownKeys = ToUnknownKeys(dto.Unknown),
             };
@@ -130,6 +131,7 @@ public static class GameSettingsStore
             Graphics = ToDto(settings.Graphics),
             Controls = ToDto(settings.Controls),
             Ui = ToDto(settings.Ui),
+            Sound = ToDto(settings.Sound),
             Heads = ToDto(settings.Heads),
             Unknown = ToUnknownDto(settings.UnknownKeys),
         };
@@ -264,6 +266,33 @@ public static class GameSettingsStore
         };
     }
 
+    private static SoundSettings? ToModel(SoundDto? dto)
+    {
+        if (dto is null)
+            return null;
+
+        return new SoundSettings
+        {
+            Master = dto.Master ?? SoundSettings.DefaultMaster,
+            Effects = dto.Effects ?? SoundSettings.DefaultEffects,
+            Ui = dto.Ui ?? SoundSettings.DefaultUi,
+        };
+    }
+
+    private static SoundDto? ToDto(SoundSettings? model)
+    {
+        if (model is null)
+            return null;
+
+        // A volume is written only when it differs from the default, as the UI scale is.
+        return new SoundDto
+        {
+            Master = Math.Abs(model.Master - SoundSettings.DefaultMaster) < 1e-9 ? null : model.Master,
+            Effects = Math.Abs(model.Effects - SoundSettings.DefaultEffects) < 1e-9 ? null : model.Effects,
+            Ui = Math.Abs(model.Ui - SoundSettings.DefaultUi) < 1e-9 ? null : model.Ui,
+        };
+    }
+
     private static IReadOnlyDictionary<string, HeadSettings>? ToModel(Dictionary<string, Dictionary<string, string>?>? dto)
     {
         if (dto is null || dto.Count == 0)
@@ -343,6 +372,7 @@ public static class GameSettingsStore
         public GraphicsDto? Graphics { get; set; }
         public ControlsDto? Controls { get; set; }
         public UiDto? Ui { get; set; }
+        public SoundDto? Sound { get; set; }
         public Dictionary<string, Dictionary<string, string>?>? Heads { get; set; }
 
         /// <summary>Every top-level key this build has no property for (plan 273): carried across a save as it was read.</summary>
@@ -377,5 +407,12 @@ public static class GameSettingsStore
 
         /// <summary>Null when the file has no key (the default scale).</summary>
         public double? UiScale { get; set; }
+    }
+
+    private sealed class SoundDto
+    {
+        public double? Master { get; set; }
+        public double? Effects { get; set; }
+        public double? Ui { get; set; }
     }
 }

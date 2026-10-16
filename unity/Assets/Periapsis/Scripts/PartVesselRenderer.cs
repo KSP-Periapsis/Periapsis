@@ -1094,6 +1094,32 @@ namespace Periapsis.UnityIntegration
                 if (chuteMap != null && chuteMap.TryGetValue(p, out var chute) && chute != null)
                     chute.Apply(part.Parachute, airflowWorld, vessel.AirspeedMetresPerSecond, Time.deltaTime);
             }
+
+            // Plan 315: the engine, air and staging sound of the controlled vessel.
+            if (i == DemoFreePlaySession.PrimaryVesselIndex && _host != null && _host.Session != null)
+                FeedSound(vessel, children, partDefs);
+        }
+
+        private FlightSoundPlayer _sound;
+        private string _installRoot;
+
+        /// <summary>Hands the controlled vessel to the sound player (plan 315). Silent while the menu is open or time is warped.</summary>
+        private void FeedSound(RenderVesselSnapshot vessel, List<GameObject> children, Dictionary<int, PartDefinition> partDefs)
+        {
+            if (_installRoot == null)
+            {
+                var service = FindFirstObjectByType<ContentRootService>();
+                _installRoot = service != null && service.Roots != null && !string.IsNullOrEmpty(service.Roots.InstallRoot) ? service.Roots.InstallRoot : null;
+                if (_installRoot == null)
+                    return;
+            }
+            if (_sound == null)
+            {
+                var go = new GameObject("FlightSound");
+                go.transform.SetParent(transform, false);
+                _sound = go.AddComponent<FlightSoundPlayer>();
+            }
+            _sound.Feed(_installRoot, _host.Session, vessel, children, partDefs, SettingsUI.IsPaused || _host.timeScale > 1.0001f);
         }
 
         /// <summary>

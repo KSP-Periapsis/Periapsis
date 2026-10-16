@@ -435,7 +435,7 @@ namespace Periapsis.UnityIntegration
             tabBarLayout.childForceExpandWidth = true;
             tabBarLayout.childForceExpandHeight = true;
 
-            string[] labels = { "Install Path", "Cache", "Graphics", "Controls" };
+            string[] labels = { "Install Path", "Cache", "Graphics", "Controls", "Audio" };
             _tabButtons = new Button[labels.Length];
             _tabBackgrounds = new Image[labels.Length];
             _tabIndicators = new GameObject[labels.Length];
@@ -650,8 +650,8 @@ namespace Periapsis.UnityIntegration
             contentAreaImage.raycastTarget = false;
 
             // Section containers — one per tab, all filling the content area.
-            _sectionContainers = new GameObject[4];
-            string[] sectionNames = { "InstallPath", "Cache", "Graphics", "Controls" };
+            _sectionContainers = new GameObject[5];
+            string[] sectionNames = { "InstallPath", "Cache", "Graphics", "Controls", "Audio" };
             for (int i = 0; i < sectionNames.Length; i++)
             {
                 var sectionGo = new GameObject("Section_" + sectionNames[i]);
@@ -675,6 +675,7 @@ namespace Periapsis.UnityIntegration
             BuildCacheSection(_sectionContainers[1].transform);
             BuildGraphicsSection(_sectionContainers[2].transform);
             BuildControlsSection(_sectionContainers[3].transform);
+            BuildAudioSection(_sectionContainers[4].transform);
 
             // Default to the first tab (Install Path).
             ShowSection(0);
@@ -2261,6 +2262,72 @@ namespace Periapsis.UnityIntegration
 
             /// <summary>The button's own child label, so it can read "Cancel" while listening.</summary>
             public TextMeshProUGUI RemapLabel;
+        }
+
+        // ===== Audio (plan 315) =====
+
+        private Slider _masterVolumeSlider, _effectsVolumeSlider, _uiVolumeSlider;
+
+        /// <summary>Master, effects and interface volume sliders (0 to 100 %), stored in the shared settings file the other heads read.</summary>
+        private void BuildAudioSection(Transform parent)
+        {
+            CreateSectionHeader(parent, "Sound");
+            var mix = FlightSoundPlayer.Mix;
+            _masterVolumeSlider = BuildVolumeRow(parent, "Master volume", "MasterVolumeSlider", mix.Master);
+            _effectsVolumeSlider = BuildVolumeRow(parent, "Effects volume", "EffectsVolumeSlider", mix.Effects);
+            _uiVolumeSlider = BuildVolumeRow(parent, "Interface volume", "UiVolumeSlider", mix.Ui);
+            var note = UiKit.Label(
+                parent, "AudioNoteText", "Engines, wind and staging follow the effects volume, button clicks the interface volume; the master scales both. The other heads read the same settings.",
+                UiTheme.FontSmall, UiTheme.TextDim, TextAlignmentOptions.TopLeft);
+            note.raycastTarget = false;
+            note.textWrappingMode = TextWrappingModes.Normal;
+        }
+
+        private Slider BuildVolumeRow(Transform parent, string label, string sliderName, double value)
+        {
+            var row = new GameObject("Row_" + sliderName);
+            row.transform.SetParent(parent, false);
+            row.AddComponent<RectTransform>();
+            var rowElement = row.AddComponent<LayoutElement>();
+            rowElement.flexibleWidth = 1;
+            rowElement.flexibleHeight = 0;
+            rowElement.minHeight = DropdownRowHeight;
+            rowElement.preferredHeight = DropdownRowHeight;
+            var layout = row.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = 9;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = true;
+
+            var text = CreateText(row.transform, "Label", label, UiTheme.FontBody, FontStyles.Normal, UiTheme.Text);
+            var textElement = text.gameObject.AddComponent<LayoutElement>();
+            textElement.flexibleWidth = 1;
+            textElement.flexibleHeight = 0;
+            text.alignment = TextAlignmentOptions.Left;
+            text.raycastTarget = false;
+
+            var slider = UiKit.Slider(
+                row.transform, sliderName, (float)value, v => SoundSettings.FormatPercent(v), _ => OnVolumeChanged());
+            var sliderElement = slider.gameObject.GetComponent<LayoutElement>();
+            if (sliderElement == null)
+                sliderElement = slider.gameObject.AddComponent<LayoutElement>();
+            sliderElement.minWidth = DropdownControlWidth;
+            sliderElement.preferredWidth = DropdownControlWidth;
+            sliderElement.flexibleWidth = 0;
+            return slider;
+        }
+
+        private void OnVolumeChanged()
+        {
+            if (_masterVolumeSlider == null || _effectsVolumeSlider == null || _uiVolumeSlider == null)
+                return;
+            FlightSoundPlayer.SetMix(new SoundSettings
+            {
+                Master = _masterVolumeSlider.value,
+                Effects = _effectsVolumeSlider.value,
+                Ui = _uiVolumeSlider.value,
+            });
         }
 
         private void BuildControlsSection(Transform parent)
