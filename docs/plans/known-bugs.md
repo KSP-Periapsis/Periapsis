@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Godot editor has no 30 s periodic autosave - [found 2026-10-16, plan 309]
+Unity's editor also autosaves the draft every 30 s; the Godot editor writes `autosave-<facility>.craft` on Launch and Return only, so a crash or kill mid-edit loses the draft. [verified]
+
+### Godot editor thrust-centre marker sits at engine part origins, not nozzle transforms - [found 2026-10-16, plan 309]
+Unity's flight CoT marker sits at each engine's thrust-vector transform; the shared `CraftAssembly.ThrustCentre` (and so the Godot editor marker) uses part origins, the sim's own thrust anchor, so the marker can sit a little off the nozzle. Flight physics apply thrust from the same part origins. [verified]
+
 ### Runway launch at facility tier 1 or 2 stands off the strip - [found 2026-10-16, plan 310]
 Sim runway launch uses the tier 3 strip (`DemoFreePlaySession.StockRunway*` constants); a tier 1 or 2 game has a different runway (End09 at x = -1153 and -1185 against -1303; End27 at 981 and 1006 against 1125). Godot hub run at tier 1: HUD heading 089.7, pitch -9.8. Unity uses the same constants. Needs its own plan.
 

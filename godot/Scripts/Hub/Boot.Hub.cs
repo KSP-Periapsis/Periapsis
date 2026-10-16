@@ -298,6 +298,8 @@ public partial class Boot
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);
             _editors[facility] = editor;
             AddChild(editor);
+            // Entering the building brings back the craft last left or launched (plan 309).
+            editor.RestoreAutosave();
         }
         _editor = editor;
         _hub!.View.Visible = false;
@@ -306,6 +308,19 @@ public partial class Boot
         editor.Enter();
         GD.Print($"[Periapsis.Godot] vessel editor opened: {facility}, {editor.Draft.Entries.Count} part(s) in the draft");
         return editor;
+    }
+
+    /// <summary>Drops the built editors (not while one is open), so the next entry builds a fresh one and restores its autosave: what a new session of the game does.</summary>
+    public void ForgetEditors()
+    {
+        if (_editor is not null)
+            return;
+        foreach (var editor in _editors.Values)
+        {
+            RemoveChild(editor);
+            editor.QueueFree();
+        }
+        _editors.Clear();
     }
 
     /// <summary>Gives the screen back to the hub; the editor keeps its draft.</summary>

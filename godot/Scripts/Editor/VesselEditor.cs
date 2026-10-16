@@ -56,6 +56,9 @@ public sealed partial class VesselEditor : Node
     private CanvasLayer _ui = null!;
     private CanvasLayer _modal = null!;
     private CraftPicker? _picker;
+    private ConfirmDialog? _confirm;
+    private bool _showCentres;
+    private EditorCentres.Centres? _centres;
     private string _lastNote = "";
     private bool _wasPlacing;
 
@@ -121,6 +124,15 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>The craft picker Load opened, or null.</summary>
     public CraftPicker? OpenPicker => _picker;
+
+    /// <summary>The Clear confirmation while it is up (plan 309), or null.</summary>
+    public ConfirmDialog? OpenConfirm => _confirm;
+
+    /// <summary>True while the centre-of-mass and centre-of-thrust markers are shown.</summary>
+    public bool CentresShown => _showCentres;
+
+    /// <summary>The centres the markers were last put at (the shared <see cref="EditorCentres"/> of the draft), or null for an empty draft.</summary>
+    public EditorCentres.Centres? Centres => _centres;
 
     /// <summary>The offset gizmo.</summary>
     public EditorGizmo Gizmo => _gizmo;
@@ -206,6 +218,8 @@ public sealed partial class VesselEditor : Node
         _ui.AddChild(_crewWindow);
 
         _toolStrip = new EditorToolStrip(() => _draft);
+        _toolStrip.ClearRequested += RequestClear;
+        _toolStrip.MarkersToggled += () => ShowCentres(!_showCentres);
         _toolStrip.ToolChosen += tool =>
         {
             if (tool == EditorHangarTool.Place)
@@ -214,7 +228,11 @@ public sealed partial class VesselEditor : Node
         };
         _ui.AddChild(_toolStrip);
         _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName);
-        _partWindows.SettingChanged += _ => UpdateStatus();
+        _partWindows.SettingChanged += _ =>
+        {
+            UpdateStatus();
+            RefreshCentres(); // a fuel amount moves the centre of mass
+        };
         _placement.PartWindowRequested += (index, position) =>
             _partWindows.HandleClick(index >= 0 && index < _draft.Entries.Count ? _draft.Entries[index].EntryId : null, position);
         _ui.AddChild(_partWindows);
@@ -225,7 +243,7 @@ public sealed partial class VesselEditor : Node
         _topBar.SaveRequested += name => Save(name);
         _topBar.LoadRequested += OpenLoad;
         _topBar.LaunchRequested += () => Launch();
-        _topBar.ReturnRequested += () => ReturnRequested?.Invoke();
+        _topBar.ReturnRequested += Return;
         _topBar.CrewRequested += () => _crewWindow.Toggle();
         _ui.AddChild(_topBar);
 
@@ -242,6 +260,7 @@ public sealed partial class VesselEditor : Node
     private void OnInteriorReady(EditorInteriorPlan plan)
     {
         _scene.UseInterior(_interior, plan, _draft);
+        RefreshCentres();
         if (plan.Camera is { } frame)
             _scene.Camera.FrameRoom(frame);
         FrameDraft();
@@ -287,6 +306,7 @@ public sealed partial class VesselEditor : Node
         _partWindows.CloseAll();
         ClosePicker();
         _crewWindow.Close();
+        CloseConfirm();
         _scene.SetHighlight(Array.Empty<int>());
         Active = false;
         _scene.Visible = false;
@@ -356,6 +376,7 @@ public sealed partial class VesselEditor : Node
         _topBar.SetShipName(Path.GetFileNameWithoutExtension(path));
         _scene.Rebuild(_draft);
         FrameDraft();
+        RefreshCentres();
         Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : ""));
         GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
         return true;
@@ -370,7 +391,113 @@ public sealed partial class VesselEditor : Node
         _draft = new EditorAssemblyDraft(_facility);
         _crew.Reset();
         _scene.Rebuild(_draft);
+        RefreshCentres();
         Note("Cleared.");
+    }
+
+    /// <summary>The Clear button (plan 309): asks first, because it throws the craft away. An empty draft has nothing to clear.</summary>
+    public void RequestClear()
+    {
+        if (_confirm is not null)
+            return;
+        if (_draft.Entries.Count == 0)
+        {
+            Note("Nothing to clear: the craft is empty.");
+            return;
+        }
+        _placement.Cancel();
+        var count = _draft.Entries.Count;
+        _confirm = new ConfirmDialog("Clear the craft?", $"All {count} part{(count == 1 ? "" : "s")} are removed from the editor. A craft you saved is not touched.", "Clear");
+        _confirm.Confirmed += () =>
+        {
+            CloseConfirm();
+            Clear();
+        };
+        _confirm.Cancelled += CloseConfirm;
+        _modal.AddChild(_confirm);
+        SetWindowOpen(true);
+    }
+
+    private void CloseConfirm()
+    {
+        if (_confirm is null)
+            return;
+        _modal.RemoveChild(_confirm);
+        _confirm.QueueFree();
+        _confirm = null;
+        SetWindowOpen(false);
+    }
+
+    // ---- centre markers --------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows or hides the centre-of-mass (yellow) and centre-of-thrust (cyan) markers (plan 309; hidden by default as in the Unity editor).</summary>
+    public void ShowCentres(bool show)
+    {
+        _showCentres = show;
+        _toolStrip.SetMarkersShown(show);
+        RefreshCentres();
+    }
+
+    /// <summary>Puts the markers at the shared <see cref="EditorCentres"/> of the draft as it stands.</summary>
+    public void RefreshCentres()
+    {
+        if (_scene is null)
+            return;
+        if (_draft.Entries.Count == 0)
+        {
+            _centres = null;
+            _scene.SetCentres(null, null, _showCentres);
+            return;
+        }
+        var centres = EditorCentres.Compute(_draft, _catalogue);
+        _centres = centres;
+        _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, _showCentres);
+    }
+
+    // ---- autosave (plan 309) -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Writes the draft as the building's autosave, <c>autosave-&lt;VAB|SPH&gt;.craft</c> in the active game's Editor folder (the shared <see cref="EditorCraftFiles"/> rule the Unity
+    /// editor follows). Nothing is written for an empty draft or with no game. Returns the path, or null.
+    /// </summary>
+    public string? WriteAutosave()
+    {
+        if (_draft.Entries.Count == 0 || _editorDirectory() is not { } directory)
+            return null;
+        try
+        {
+            var path = EditorCraftFiles.WriteAutosave(_draft, _catalogue, directory);
+            GD.Print($"[Periapsis.Godot] editor autosave {path}");
+            return path;
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[Periapsis.Godot] editor autosave failed: {ex}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Entering the building again: the craft last left or launched is loaded from the autosave, as the Unity editor does on entry. Only an empty draft is replaced (a craft
+    /// already on the floor is newer than the file). False when there is no autosave or it does not load.
+    /// </summary>
+    public bool RestoreAutosave()
+    {
+        if (_draft.Entries.Count > 0 || _editorDirectory() is not { } directory)
+            return false;
+        var path = EditorCraftFiles.AutosavePath(directory, _facility);
+        if (!File.Exists(path) || !LoadFile(path))
+            return false;
+        _topBar.SetShipName("");
+        Note("Restored the craft you left (autosave).");
+        return true;
+    }
+
+    /// <summary>Return (plan 309): the craft is autosaved, then the host gives the screen back to the hub.</summary>
+    public void Return()
+    {
+        WriteAutosave();
+        ReturnRequested?.Invoke();
     }
 
     /// <summary>
@@ -394,6 +521,8 @@ public sealed partial class VesselEditor : Node
         {
             var path = EditorCraftFiles.WriteLaunch(_draft, _catalogue, directory);
             GD.Print($"[Periapsis.Godot] editor launch file {path}");
+            // The launched craft is what the building shows next time (plan 309; the Unity editor copies launch.craft the same way).
+            EditorCraftFiles.CopyLaunchToAutosave(path, directory, _facility);
             LaunchRequested?.Invoke(path);
             return path;
         }
@@ -446,7 +575,11 @@ public sealed partial class VesselEditor : Node
 
     // ---- state ---------------------------------------------------------------------------------------------------------------
 
-    private void OnDraftChanged() => UpdateStatus();
+    private void OnDraftChanged()
+    {
+        UpdateStatus();
+        RefreshCentres();
+    }
 
     private void Note(string text)
     {

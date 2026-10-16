@@ -45,8 +45,9 @@ namespace Periapsis.UnityIntegration
             get
             {
                 var folder = GameSaveService.GetGameFolder();
-                return Path.Combine(folder.EditorPath(GameSaveService.EnsureActiveGame()),
-                    "autosave-" + _currentFacility + ".craft");
+                // Plan 309: the name and place are the shared rule (EditorCraftFiles), the Godot editor writes the same file.
+                return EditorCraftFiles.AutosavePath(folder.EditorPath(GameSaveService.EnsureActiveGame()),
+                    _currentFacility == "SPH" ? EditorFacility.SPH : EditorFacility.VAB);
             }
         }
 

@@ -139,6 +139,23 @@ public static class DemoEngineModule
     }
 
     /// <summary>
+    /// The max thrust (kN) of every engine part, keyed by the part's join key: the table flight and the editor's thrust centre both read (plan 309).
+    /// Parts without a positive <c>maxThrust</c> are left out.
+    /// </summary>
+    public static Dictionary<string, double> BuildMaxThrustByPartName(IEnumerable<PartDefinition> parts)
+    {
+        Guard.ThrowIfNull(parts);
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var def in parts)
+        {
+            var maxThrust = TryReadStockEngineThrust(def);
+            if (maxThrust > 0)
+                map[def.JoinKey] = maxThrust;
+        }
+        return map;
+    }
+
+    /// <summary>
     /// Find the first stock engine thrust in a craft (walks parts in document order).
     /// </summary>
     public static double FindFirstStockEngineThrust(

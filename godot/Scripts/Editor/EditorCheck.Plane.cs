@@ -40,6 +40,10 @@ public sealed partial class EditorCheck
             Check(Math.Abs((double)load["pitchDegrees"]!) < 1.0, $"the loaded plane must stand level, its fuselage is pitched {load["pitchDegrees"]} degrees");
             Shot("editor-plane-load.png");
         });
+        // The markers in the hangar (the rotated root): where the shared centres of the loaded plane project.
+        Do(() => Editor.ShowCentres(true));
+        Add(() => _stepSeconds > 0.3);
+        Do(() => CheckCentres("plane"));
 
         // The plane turned by the Rotate tool's own operation: 20 degrees about each of the root's axes in turn, the way a ring drag stores it.
         Do(() =>

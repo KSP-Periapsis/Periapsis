@@ -893,31 +893,11 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>
-        /// Parse <c>maxThrust</c> from the first <c>ModuleEngines</c>/<c>ModuleEnginesFX</c> module in
-        /// a part definition. Returns 0 if not found — mirrors the small parsing pattern already used
-        /// by <c>sim/Craft/DemoEngineModule.cs</c>'s <c>TryReadStockEngineThrust</c>, reimplemented
-        /// locally here (rather than depending on that sim-side type, which parses considerably more
-        /// than this needs) since this is Unity-side presentation code, not simulation code.
+        /// The <c>maxThrust</c> of the first <c>ModuleEngines</c>/<c>ModuleEnginesFX</c> module with a positive value, 0 when there is none: the shared
+        /// <c>DemoEngineModule.TryReadStockEngineThrust</c> (plan 309; this method used to carry its own copy of the parse).
         /// </summary>
-        private static double GetMaxThrust(PartDefinition partDef)
-        {
-            if (partDef?.SourceNode == null) return 0;
-            foreach (var child in partDef.SourceNode.Nodes)
-            {
-                if (child.Name != "MODULE") continue;
-                var names = child.GetValues("name");
-                if (names.Count == 0) continue;
-                var moduleName = names[0].Trim();
-                if (moduleName != "ModuleEngines" && moduleName != "ModuleEnginesFX") continue;
-
-                var vals = child.GetValues("maxThrust");
-                if (vals.Count > 0 &&
-                    double.TryParse(vals[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var thrust) &&
-                    thrust > 0)
-                    return thrust;
-            }
-            return 0;
-        }
+        private static double GetMaxThrust(PartDefinition partDef) =>
+            partDef == null ? 0 : Periapsis.Sim.Craft.DemoEngineModule.TryReadStockEngineThrust(partDef);
 
         /// <summary>
         /// Update children localPosition and localRotation from the sim part snapshots.

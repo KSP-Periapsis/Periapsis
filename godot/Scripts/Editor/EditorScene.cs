@@ -25,6 +25,7 @@ public sealed partial class EditorScene : Node3D
     public const float GhostTransparency = 0.35f;
 
     private const float MarkerRadius = 0.07f;
+    private const float CentreMarkerRadius = 0.2f;
     private const float FloorSize = 120f;
     private const float FloorClearance = 0.02f;
 
@@ -35,6 +36,8 @@ public sealed partial class EditorScene : Node3D
     private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
     private readonly MeshInstance3D _floor;
     private readonly MeshInstance3D _marker;
+    private readonly MeshInstance3D _comMarker;
+    private readonly MeshInstance3D _cotMarker;
     private readonly DirectionalLight3D _sun;
     private double _placedLowest;
     private readonly List<int> _highlighted = new();
@@ -62,6 +65,8 @@ public sealed partial class EditorScene : Node3D
             Layers = EditorPartModels.EditorLayer,
             Visible = false,
         };
+        _comMarker = CentreMarker("CentreOfMassMarker", Colors.Yellow);
+        _cotMarker = CentreMarker("CentreOfThrustMarker", Colors.Cyan);
         _sun = new DirectionalLight3D
         {
             Name = "EditorLight",
@@ -75,7 +80,39 @@ public sealed partial class EditorScene : Node3D
         AddChild(_placed);
         AddChild(_ghostRoot);
         AddChild(_marker);
+        AddChild(_comMarker);
+        AddChild(_cotMarker);
         PlaceFloor(0);
+    }
+
+    /// <summary>A debug sphere drawn over everything, so it shows even inside a tank (the Unity editor's yellow and cyan markers).</summary>
+    private static MeshInstance3D CentreMarker(string name, Color colour) => new()
+    {
+        Name = name,
+        Mesh = new SphereMesh { Radius = CentreMarkerRadius, Height = CentreMarkerRadius * 2f, RadialSegments = 16, Rings = 8 },
+        MaterialOverride = new StandardMaterial3D { AlbedoColor = colour, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true },
+        Layers = EditorPartModels.EditorLayer,
+        Visible = false,
+    };
+
+    /// <summary>The centre-of-mass marker (yellow).</summary>
+    public MeshInstance3D CentreOfMassMarker => _comMarker;
+
+    /// <summary>The centre-of-thrust marker (cyan).</summary>
+    public MeshInstance3D CentreOfThrustMarker => _cotMarker;
+
+    /// <summary>
+    /// Puts the two markers at assembly-frame points (plan 309, the shared <see cref="EditorCentres"/>). The thrust marker is hidden when the craft has no engine
+    /// (<paramref name="thrust"/> null), the mass marker when the draft is empty; both are hidden while <paramref name="show"/> is false.
+    /// </summary>
+    public void SetCentres(Vec3? mass, Vec3? thrust, bool show)
+    {
+        _comMarker.Visible = show && mass is not null;
+        _cotMarker.Visible = show && thrust is not null;
+        if (mass is { } m)
+            _comMarker.Position = Frames.ToGodot(m);
+        if (thrust is { } t)
+            _cotMarker.Position = Frames.ToGodot(t);
     }
 
     /// <summary>The frames of this building.</summary>

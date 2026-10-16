@@ -16,14 +16,35 @@ public sealed partial class EditorToolStrip : Control
 
     private readonly Func<EditorAssemblyDraft> _draft;
     private HBoxContainer? _row;
+    private Button? _clear;
+    private Button? _markers;
 
     public EditorToolStrip(Func<EditorAssemblyDraft> draft) => _draft = draft;
 
     /// <summary>Raised after the user chose a tool (the draft's tool is already set).</summary>
     public event Action<EditorHangarTool>? ToolChosen;
 
+    /// <summary>Raised when Clear is pressed (plan 309): the editor asks before it empties the draft.</summary>
+    public event Action? ClearRequested;
+
+    /// <summary>Raised when the CoM/CoT button is pressed (plan 309): the editor shows or hides the two markers.</summary>
+    public event Action? MarkersToggled;
+
     /// <summary>The segmented row of buttons (the harness presses its buttons).</summary>
     public HBoxContainer? Row => _row;
+
+    /// <summary>The Clear button (plan 309).</summary>
+    public Button? ClearButton => _clear;
+
+    /// <summary>The CoM/CoT button (plan 309).</summary>
+    public Button? MarkersButton => _markers;
+
+    /// <summary>Lights the CoM/CoT button while the markers are shown.</summary>
+    public void SetMarkersShown(bool shown)
+    {
+        if (_markers is not null)
+            UiKit.SetButtonLook(_markers, shown ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
 
     public override void _Ready()
     {
@@ -32,7 +53,23 @@ public sealed partial class EditorToolStrip : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _row = UiKit.Segmented(new[] { "Place", "Move", "Rotate" }, 0, i => Choose(Tools[i]));
         _row.Name = "Tools";
-        var panel = UiKit.Panel(_row);
+        var strip = new HBoxContainer();
+        strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        strip.AddChild(_row);
+        _clear = UiKit.ActionButton("Clear", "Empty the craft (asks first)");
+        _clear.Name = "Clear";
+        _clear.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        StripStyle(_clear);
+        _clear.AddThemeColorOverride("font_color", new Color(1f, 0.6f, 0.55f));
+        _clear.Pressed += () => ClearRequested?.Invoke();
+        strip.AddChild(_clear);
+        _markers = UiKit.ActionButton("CoM/CoT", "Show the centre of mass (yellow) and the centre of thrust (cyan)");
+        _markers.Name = "Markers";
+        _markers.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        StripStyle(_markers);
+        _markers.Pressed += () => MarkersToggled?.Invoke();
+        strip.AddChild(_markers);
+        var panel = UiKit.Panel(strip);
         panel.Name = "ToolStripPanel";
         panel.MouseFilter = MouseFilterEnum.Stop;
         panel.SetAnchorsPreset(LayoutPreset.CenterTop);
@@ -40,6 +77,14 @@ public sealed partial class EditorToolStrip : Control
         panel.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop);
         AddChild(panel);
         Refresh();
+    }
+
+    /// <summary>A strip button the size of the tool buttons beside it: the text is never clipped.</summary>
+    private static void StripStyle(Button button)
+    {
+        button.ClipText = false;
+        button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight));
+        button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
     }
 
     /// <summary>Sets the tool as a click on its button does.</summary>

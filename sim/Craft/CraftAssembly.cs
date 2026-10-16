@@ -640,6 +640,27 @@ public sealed class CraftAssembly
             BodyToAssemblyOrientation(bodyPose.Rotation));
 
     /// <summary>
+    /// The thrust centre in the assembly frame (plan 309): the mean of the engine parts' origins, each weighted by its max thrust (<paramref name="maxThrustByPartName"/>,
+    /// keyed by the parts' names, as flight's <see cref="DemoEngineModule.BuildMaxThrustByPartName"/> table is). Null when no part is an engine. The flight thrust arrow's anchor
+    /// (<c>DemoFreePlaySession</c>) and the editor's thrust-centre marker both read it. It uses part origins, not nozzle transforms.
+    /// </summary>
+    public static Vec3? ThrustCentre(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, double> maxThrustByPartName)
+    {
+        var weighted = Vec3.Zero;
+        var totalThrust = 0.0;
+        foreach (var part in parts)
+        {
+            if (part.PartName is null
+                || !maxThrustByPartName.TryGetValue(part.PartName, out var thrust)
+                || thrust <= 0)
+                continue;
+            weighted += part.LocalPose.Position * thrust;
+            totalThrust += thrust;
+        }
+        return totalThrust > 0 ? weighted / totalThrust : (Vec3?)null;
+    }
+
+    /// <summary>
     /// Mass-weighted CoM rule shared with <c>EditorAssemblyDraft.Snapshot</c>
     /// (docs/plans/017-editor-catalogue-and-attach.md Block 2) — <c>internal</c>, not
     /// <c>private</c>, purely so that in-assembly reuse does not need a second copy of this

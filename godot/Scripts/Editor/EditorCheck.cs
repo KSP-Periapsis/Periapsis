@@ -243,6 +243,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         Do(() => CheckLoadUnity());
         Do(() => Shot("editor-unity-craft.png"));
         Do(() => ReloadBuilt());
+        AddCentresAndAutosave();
         AddLaunch();
     }
 
@@ -647,6 +648,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             Check(_launchParts == 12, $"the launch must stand 12 parts, got {_launchParts}");
         });
         Do(() => Shot("editor-launched.png"));
+        Do(() => CheckAutosaveAfterLaunch());
     }
 
     private double DryMassOfFile(string? path)

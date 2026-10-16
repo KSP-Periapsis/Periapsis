@@ -72,6 +72,45 @@ public static class EditorCraftFiles
         return path;
     }
 
+    /// <summary>The name of an autosave file: <c>autosave-&lt;VAB|SPH&gt;.craft</c>, one per building (plan 309; the Unity editor's rule since plan 060).</summary>
+    public static string AutosaveFileName(EditorFacility facility) => "autosave-" + TypeOf(facility) + ".craft";
+
+    /// <summary>Where a building's autosave is: in the game's editor folder (<paramref name="editorDirectory"/>), never in a <c>Ships</c> list.</summary>
+    public static string AutosavePath(string editorDirectory, EditorFacility facility) =>
+        Path.Combine(editorDirectory, AutosaveFileName(facility));
+
+    /// <summary>Writes the draft as the building's autosave (the launch file's content: ship name <see cref="LaunchShipName"/>). Returns the path.</summary>
+    public static string WriteAutosave(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory)
+    {
+        Directory.CreateDirectory(editorDirectory);
+        var path = AutosavePath(editorDirectory, draft.Facility);
+        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, LaunchShipName);
+        ConfigWriter.WriteFile(document.ToConfigFile(), path);
+        return path;
+    }
+
+    /// <summary>Mirrors a written launch file to the building's autosave, so returning to the building restores the craft just flown. Returns the autosave path.</summary>
+    public static string CopyLaunchToAutosave(string launchPath, string editorDirectory, EditorFacility facility)
+    {
+        Directory.CreateDirectory(editorDirectory);
+        var path = AutosavePath(editorDirectory, facility);
+        File.Copy(launchPath, path, overwrite: true);
+        return path;
+    }
+
+    /// <summary>Loads the building's autosave from the game's editor folder; null (with <paramref name="error"/> empty) when there is none.</summary>
+    public static EditorAssemblyDraft? LoadAutosave(string editorDirectory, EditorFacility facility, PartCatalogue catalogue, out IReadOnlyList<string> warnings, out string error)
+    {
+        var path = AutosavePath(editorDirectory, facility);
+        if (!File.Exists(path))
+        {
+            warnings = Array.Empty<string>();
+            error = "";
+            return null;
+        }
+        return Load(path, catalogue, out warnings, out error);
+    }
+
     /// <summary>
     /// Loads a craft file into a new draft. On failure <paramref name="error"/> holds the parse diagnostics or the loader's problems, one per line.
     /// </summary>

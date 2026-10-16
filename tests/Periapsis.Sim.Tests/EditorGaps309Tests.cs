@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>Plan 309: the editor's shared centres (mass and thrust) and the autosave file rule both heads use.</summary>
+public class EditorGaps309Tests
+{
+    private static AttachmentNode Node(string key)
+    {
+        Assert.True(AttachmentNode.TryParse(key, "0,0,0,0,-1,0", out var n));
+        return n;
+    }
+
+    private static PartCatalogue Catalogue() => new(new[]
+    {
+        PartDefinition.Parse("PART\n{\n    name = pod\n    mass = 1\n}"),
+        PartDefinition.Parse("PART\n{\n    name = big\n    mass = 1\n    MODULE\n    {\n        name = ModuleEngines\n        maxThrust = 200\n    }\n}"),
+        PartDefinition.Parse("PART\n{\n    name = small\n    mass = 1\n    MODULE\n    {\n        name = ModuleEngines\n        maxThrust = 100\n    }\n}"),
+        PartDefinition.Parse("PART\n{\n    name = tank\n    mass = 2\n}"),
+    });
+
+    private static EditorAssemblyDraft ThreePart(EditorFacility facility = EditorFacility.VAB)
+    {
+        var draft = new EditorAssemblyDraft(facility);
+        var root = draft.PlaceRoot("pod", 1.0);
+        var big = draft.AttachAt(root, Node("node_stack_bottom"), "big", Node("node_stack_top"), new Pose(new Vec3(0, -2, 0), Quat.Identity), 1.0);
+        draft.AttachAt(big, Node("node_stack_bottom"), "small", Node("node_stack_top"), new Pose(new Vec3(0, -5, 0), Quat.Identity), 1.0);
+        return draft;
+    }
+
+    [Fact]
+    public void Thrust_centre_is_the_thrust_weighted_engine_origin()
+    {
+        // 200 kN at y = -2 and 100 kN at y = -5: (-2*200 + -5*100) / 300 = -3. The pod (no engine) does not count; the mass centre is the plain mean (-7/3).
+        var centres = EditorCentres.Compute(ThreePart(), Catalogue());
+        Assert.NotNull(centres.CentreOfThrust);
+        Assert.Equal(-3.0, centres.CentreOfThrust!.Value.Y, 9);
+        Assert.Equal(0.0, centres.CentreOfThrust.Value.X, 9);
+        Assert.Equal(-7.0 / 3.0, centres.CentreOfMass.Y, 9);
+    }
+
+    [Fact]
+    public void A_draft_without_an_engine_has_no_thrust_centre()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("pod", 1.0);
+        var centres = EditorCentres.Compute(draft, Catalogue());
+        Assert.Null(centres.CentreOfThrust);
+        Assert.Equal(0.0, centres.CentreOfMass.Y, 9);
+    }
+
+    [Fact]
+    public void Autosave_name_and_place_are_per_building_in_the_editor_folder()
+    {
+        Assert.Equal("autosave-VAB.craft", EditorCraftFiles.AutosaveFileName(EditorFacility.VAB));
+        Assert.Equal("autosave-SPH.craft", EditorCraftFiles.AutosaveFileName(EditorFacility.SPH));
+        Assert.Equal(Path.Combine("x", "Editor", "autosave-SPH.craft"), EditorCraftFiles.AutosavePath(Path.Combine("x", "Editor"), EditorFacility.SPH));
+    }
+
+    [Fact]
+    public void Autosave_writes_and_loads_back_an_equal_draft_and_launch_copies_to_it()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-309-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var catalogue = Catalogue();
+            Assert.Null(EditorCraftFiles.LoadAutosave(dir, EditorFacility.VAB, catalogue, out _, out var none));
+            Assert.Equal("", none);
+
+            var draft = ThreePart();
+            var path = EditorCraftFiles.WriteAutosave(draft, catalogue, dir);
+            Assert.Equal(EditorCraftFiles.AutosavePath(dir, EditorFacility.VAB), path);
+            var loaded = EditorCraftFiles.LoadAutosave(dir, EditorFacility.VAB, catalogue, out _, out var error);
+            Assert.True(loaded is not null, error);
+            Assert.Equal(3, loaded!.Entries.Count);
+            var before = EditorCentres.Compute(draft, catalogue);
+            var after = EditorCentres.Compute(loaded, catalogue);
+            Assert.True((before.CentreOfMass - after.CentreOfMass).Magnitude < 1e-6);
+
+            var launch = EditorCraftFiles.WriteLaunch(draft, catalogue, dir);
+            File.Delete(path);
+            EditorCraftFiles.CopyLaunchToAutosave(launch, dir, EditorFacility.VAB);
+            Assert.Equal(File.ReadAllText(launch), File.ReadAllText(path));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, true);
+        }
+    }
+}

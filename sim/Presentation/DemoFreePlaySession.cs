@@ -2574,13 +2574,7 @@ public sealed partial class DemoFreePlaySession
             wheelsByPartName = Data.Parts.WheelPartData.BuildByPartName(catalogue.Parts);
 
             // Max thrust per engine part, for apportioning gimbal mount thrust shares.
-            var thrustMap = new Dictionary<string, double>(StringComparer.Ordinal);
-            foreach (var def in catalogue.Parts)
-            {
-                var maxThrust = DemoEngineModule.TryReadStockEngineThrust(def);
-                if (maxThrust > 0)
-                    thrustMap[def.JoinKey] = maxThrust;
-            }
+            var thrustMap = DemoEngineModule.BuildMaxThrustByPartName(catalogue.Parts);
             maxThrustByPartName = thrustMap.Count > 0 ? thrustMap : null;
 
             // Drag cubes. The authoritative source is PartDatabase.cfg (498 parts, joining 351 of
@@ -4512,22 +4506,10 @@ public sealed partial class DemoFreePlaySession
         if (parts is not { Count: > 0 } || _maxThrustByPartName is not { Count: > 0 })
             return null;
 
-        var centreOfMass = CraftAssembly.ComputeCom(parts);
-        var weighted = Vec3.Zero;
-        var totalThrust = 0.0;
-
-        foreach (var part in parts)
-        {
-            if (part.PartName is null
-                || !_maxThrustByPartName.TryGetValue(part.PartName, out var thrust)
-                || thrust <= 0)
-                continue;
-
-            weighted += CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - centreOfMass) * thrust;
-            totalThrust += thrust;
-        }
-
-        return totalThrust > 0 ? weighted / totalThrust : (Vec3?)null;
+        // The thrust-weighted centroid is the shared rule (plan 309: the editor's thrust-centre marker reads it too); the map is linear, so it carries through.
+        if (CraftAssembly.ThrustCentre(parts, _maxThrustByPartName) is not { } centroid)
+            return null;
+        return CraftAssembly.AssemblyToBodyPosition(centroid - CraftAssembly.ComputeCom(parts));
     }
 
     /// <summary>
