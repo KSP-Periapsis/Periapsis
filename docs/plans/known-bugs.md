@@ -17,10 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Godot: the EVA parachute canopy is not drawn — [found 2026-10-16, plan 285]
-
-The sim deploys the EVA chute and the person's drag changes, but the Godot head draws no canopy (Unity draws the project-authored `EvaChuteCanopy`).
-
 ### EVA in the Unity head not re-checked after plan 285 — [not run, plan 285]
 
 Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
@@ -29,11 +25,17 @@ Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation
 
 Seen while checking the pad geometry: a 0.12 m gap between the pad deck and the surface the craft rests on. Not traced.
 
-### Unity sky reads ~10 levels brighter than the shared rule; hub has no sky in Godot — [measured 2026-10-16, plan 283]
+### Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over 2026-10-16, plan 293]
 
-Noon sky (sun 70°) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height
-(15 m to 40 km), which matches the shared `AtmosphereRules` within 1-2 levels once removed; Unity's sun light read 88° up while
-the site sun was 70°. Not traced. Separately, the Godot hub draws no sky (no sun direction there), so it shows black above the site.
+Noon sky (sun 70 degrees) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height (15 m to 40 km), which matches the shared
+`AtmosphereRules` within 1-2 levels once removed; Unity's sun light read 88 degrees up while the site sun was 70. Read over, not run (plan 293); none of it is established:
+
+- Sun direction: Unity aims its light from `BodyRenderer.TryInertialSunDirection` (the inertial sun-to-camera-origin vector turned by `_displayThetaRadians`), not from the snapshot's
+  `CameraLocalSunDirection` that the Godot head (and Unity's own part code) uses. An 18 degree error is about 1,080 s of a 6 h body rotation, so a stale or mismatched display angle is
+  the first suspect. Check: log both directions and the angle in one frame at the pad.
+- Brightness: the shell is `Blend One One` over whatever is behind it, in a Gamma colour space (`m_ActiveColorSpace: 0`); the Godot shell converts the tone-mapped colour to linear first.
+  A constant offset of about 0.04 fits something additive behind the shell in Unity (skybox exposure floor, a clear colour, or ambient on the ground). Check: capture the shell over a black solid clear colour.
+- Fix, once found, belongs in Unity (the shared rules agree with Godot).
 
 ### `TerrainBuildQueueTests.Prebake_RunsOnTheBackgroundThread_AndFillsTheCache` can time out under load — [seen 2026-10-16, plan 280]
 

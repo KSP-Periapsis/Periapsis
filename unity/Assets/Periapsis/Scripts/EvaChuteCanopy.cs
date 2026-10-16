@@ -15,10 +15,10 @@ namespace Periapsis.UnityIntegration
     /// </remarks>
     public class EvaChuteCanopy : MonoBehaviour
     {
-        private const float FullRadiusMetres = 2f;
-        private const float RiserMetres = 3f;
-        private const int Gores = 12;
-        private const int Rings = 6;
+        private const float FullRadiusMetres = (float)Periapsis.Sim.Presentation.EvaChuteCanopyRules.FullRadiusMetres;
+        private const float RiserMetres = (float)Periapsis.Sim.Presentation.EvaChuteCanopyRules.RiserMetres;
+        private const int Gores = Periapsis.Sim.Presentation.EvaChuteCanopyRules.Gores;
+        private const int Rings = Periapsis.Sim.Presentation.EvaChuteCanopyRules.Rings;
 
         private DemoFreePlayHost _host;
         private BodyRenderer _bodies;
@@ -65,12 +65,12 @@ namespace Periapsis.UnityIntegration
 
             var metre = person.transform.lossyScale.x;
             // Semi-deployed: a narrow streamer; deployed: the full dome. DeployFraction runs 0..1 across both phases.
-            var f = Mathf.Clamp01((float)state.Value.DeployFraction);
-            var radius = Mathf.Lerp(0.35f, 1f, f) * FullRadiusMetres;
+            var (radiusMetres, heightScale) = Periapsis.Sim.Presentation.EvaChuteCanopyRules.Size(state.Value.DeployFraction);
+            var radius = (float)radiusMetres;
             var t = _canopy.transform;
             t.position = person.transform.position + up * (RiserMetres * metre);
             t.rotation = Quaternion.FromToRotation(Vector3.up, up);
-            t.localScale = new Vector3(radius, radius * Mathf.Lerp(1.4f, 0.7f, f), radius) * metre;
+            t.localScale = new Vector3(radius, radius * (float)heightScale, radius) * metre;
         }
 
         private void EnsureCanopy()

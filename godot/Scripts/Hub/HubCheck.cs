@@ -35,7 +35,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, LowShot, Overview2, Hover, ClickPad, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, Hover, ClickPad, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, Finished,
     }
 
@@ -124,6 +124,11 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 break;
             case Step.Overview when _frames >= SettleFrames:
                 Shot("hub-overview.png");
+                PlaceSky(flight!);
+                Next(Step.Sky);
+                break;
+            case Step.Sky when _frames >= SettleFrames:
+                MeasureSky(flight!);
                 // A second framing, low and near, for the screenshots (the harness's camera moves are the player's own: distance, pitch and yaw of the orbit).
                 flight!.FlightCamera!.Distance = 380.0;
                 flight.FlightCamera.PitchDegrees = 9.0;
@@ -205,6 +210,73 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         Check(!flight.FlightHud!.Visible, "the flight HUD is hidden in the hub");
         Next(Step.Overview);
     }
+
+    /// <summary>
+    /// Plan 293: a free view 15 m over the pad looking straight up (the screen's up pointing away from the sun), so the picture is the sky overhead.
+    /// </summary>
+    private void PlaceSky(Boot flight)
+    {
+        var camera = flight.FlightCamera!;
+        var up = camera.Up.Normalized();
+        var toSun = flight.Sun!.DirectionToSun;
+        var horizontal = toSun - up * toSun.Dot(up);
+        var screenUp = horizontal.LengthSquared() > 1e-6 ? -horizontal.Normalized() : Vector3.Right;
+        var position = up * 15f;
+        camera.SetFreeView(position, position + up * 1000f, screenUp);
+        _report["skySunElevationDegrees"] = Math.Round(Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(toSun.Dot(up), -1f, 1f))), 2);
+    }
+
+    /// <summary>
+    /// Reads the sky: the mean colour of the middle band of the picture looking straight up must match the shared rule's sky brightness for the hub's sun
+    /// (<see cref="AtmosphereNodes.ZenithBrightness"/>, the mean of the three tone-mapped channels), the picture must be blue over red, the sun light must be on and
+    /// the starfield dimmed by the sky. Numbers in the report; the limit is the plan's 10 percent of the display range.
+    /// </summary>
+    private void MeasureSky(Boot flight)
+    {
+        var path = Path.Combine(_outDir, "hub-sky.png");
+        Shot("hub-sky.png");
+        var image = Image.LoadFromFile(path);
+        image.Convert(Image.Format.Rgb8);
+        var data = image.GetData();
+        int w = image.GetWidth(), h = image.GetHeight();
+        double[] Band(int band)
+        {
+            double r = 0, g = 0, b = 0;
+            long n = 0;
+            for (var y = h * band / 3; y < h * (band + 1) / 3; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    var i = (y * w + x) * 3;
+                    r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+                }
+            return new[] { r / n / 255.0, g / n / 255.0, b / n / 255.0 };
+        }
+        var top = Band(0);
+        var mid = Band(1);
+        var atmosphere = flight.Atmosphere!;
+        var midMean = (mid[0] + mid[1] + mid[2]) / 3.0;
+        var topMean = (top[0] + top[1] + top[2]) / 3.0;
+        _report["skyTopBand"] = top.Select(v => Math.Round(v, 4)).ToArray();
+        _report["skyMiddleBand"] = mid.Select(v => Math.Round(v, 4)).ToArray();
+        _report["skyZenithBrightnessRule"] = Math.Round(atmosphere.ZenithBrightness, 4);
+        _report["skyMiddleMean"] = Math.Round(midMean, 4);
+        _report["skyTopMean"] = Math.Round(topMean, 4);
+        _report["skyStarExposure"] = Math.Round(atmosphere.StarExposure, 4);
+        _report["skySunLevel"] = Math.Round(atmosphere.SunLevel, 4);
+        _report["skyShells"] = atmosphere.ShellCount;
+        var elevation = (double)_report["skySunElevationDegrees"]!;
+        if (elevation >= 20.0)
+        {
+            Check(atmosphere.ShellCount >= 1, "the hub must build the home body's atmosphere shell");
+            Check(atmosphere.ZenithBrightness > 0.1, "with the sun up the rule's sky brightness over the pad must be above 0.1");
+            Check(Math.Abs(midMean - atmosphere.ZenithBrightness) < 0.10, "the picture overhead must match the rule's sky brightness within 0.10");
+            Check(mid[2] > mid[0], "the sky overhead must be blue over red");
+            Check(midMean > 0.1, "the hub sky must not be black with the sun up");
+        }
+        RestoreCamera(flight);
+    }
+
+    private static void RestoreCamera(Boot flight) => flight.FlightCamera!.ClearFreeView();
 
     private void OnHover(Boot flight)
     {

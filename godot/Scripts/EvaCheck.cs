@@ -40,6 +40,7 @@ public sealed class EvaCheck
     private readonly DemoFreePlaySession _session;
     private readonly VesselNodes _vessel;
     private readonly FlagNodes _flags;
+    private readonly EvaChuteNodes _chute;
     private readonly FlightInput _input;
     private readonly OrbitCamera _camera;
     private readonly Hud _hud;
@@ -70,12 +71,13 @@ public sealed class EvaCheck
     /// <summary>True when a measurement failed (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
 
-    public EvaCheck(DemoFreePlaySession session, VesselNodes vessel, FlagNodes flags, FlightInput input, OrbitCamera camera, Hud hud, Func<Node3D?> bodyNode, string site,
+    public EvaCheck(DemoFreePlaySession session, VesselNodes vessel, FlagNodes flags, EvaChuteNodes chute, FlightInput input, OrbitCamera camera, Hud hud, Func<Node3D?> bodyNode, string site,
         Action finish, Action<string> saveShot, string outDir, Action<string> log)
     {
         _session = session;
         _vessel = vessel;
         _flags = flags;
+        _chute = chute;
         _input = input;
         _camera = camera;
         _hud = hud;
@@ -171,6 +173,9 @@ public sealed class EvaCheck
                 }
                 keys.GoOutside = true;
                 Go("went");
+                break;
+            case "chuteKey" when InStage < 0.01:
+                keys.EvaChute = true;
                 break;
             case "walk":
                 keys.PitchNoseDown = true;
@@ -340,6 +345,13 @@ public sealed class EvaCheck
                 if (InStage >= 0.3)
                     AfterBoard();
                 break;
+            case "chuteKey":
+                if (InStage >= 0.05)
+                    Go("chuteWatch");
+                break;
+            case "chuteWatch":
+                WatchChute();
+                break;
             case "panelWait":
                 if (InStage >= 0.15)
                     PressPanelEva();
@@ -425,6 +437,10 @@ public sealed class EvaCheck
         {
             Go("jetSettle");
         }
+        else if (_site == "chute")
+        {
+            Go("chuteKey");
+        }
         else if (_site == "hatch")
         {
             // The pod of a rocket on the pad is a long fall above the ground: only the hatch and the way back in are measured.
@@ -480,6 +496,72 @@ public sealed class EvaCheck
         Go("end");
     }
 
+    // ---- chute ----------------------------------------------------------------------------------------------------
+
+    private readonly HashSet<string> _chutePhasesSeen = new();
+    private double _maxRadius;
+    private bool _shotSemi, _shotFull;
+    private double _worstScaleError;
+    private int _drawnFrames;
+    private bool _everHiddenWhileOpen;
+
+    /// <summary>
+    /// The chute key was pressed (the person falls from the pod): while the chute is open the canopy must be drawn at the radius and height the shared rule gives for the
+    /// deploy fraction it was drawn with, the rim plane the rule's riser above the person, along the radial up; the screenshots are taken in the semi-deployed and the
+    /// fully deployed phase. Ends when the person is on the ground (the chute is cut there) or after 20 seconds.
+    /// </summary>
+    private void WatchChute()
+    {
+        var state = _session.EvaChuteState;
+        if (state is { } s)
+        {
+            _chutePhasesSeen.Add(s.Phase.ToString());
+            if (s.IsOpen)
+            {
+                if (_chute.Canopy is not { Visible: true })
+                {
+                    _everHiddenWhileOpen = true;
+                }
+                else
+                {
+                    _drawnFrames++;
+                    var (radius, heightScale) = EvaChuteCanopyRules.Size(_chute.FractionDrawn);
+                    _worstScaleError = Math.Max(_worstScaleError, Math.Max(Math.Abs(_chute.RadiusNow - radius), Math.Abs(_chute.HeightScaleNow - heightScale)));
+                    _maxRadius = Math.Max(_maxRadius, _chute.RadiusNow);
+                    var phaseNow = s.Phase;
+                    if (!_shotSemi && phaseNow is Periapsis.Sim.Craft.ParachutePhase.SemiDeployed or Periapsis.Sim.Craft.ParachutePhase.SemiDeploying && s.DeployFraction > 0.5)
+                    {
+                        _shotSemi = true;
+                        _saveShot(System.IO.Path.Combine(_outDir, "eva-chute-semi.png"));
+                    }
+                    if (!_shotFull && phaseNow is Periapsis.Sim.Craft.ParachutePhase.Deployed)
+                    {
+                        _shotFull = true;
+                        _saveShot(System.IO.Path.Combine(_outDir, "eva-chute-full.png"));
+                    }
+                }
+            }
+        }
+        if (_session.EvaOnGround || InStage > 20.0)
+        {
+            var riserOk = Math.Abs(_chute.RiserNow) < 1e-9 || Math.Abs(_chute.RiserNow - EvaChuteCanopyRules.RiserMetres) < 1e-6;
+            Step("chute", new Dictionary<string, object?>
+            {
+                ["seconds"] = Math.Round(InStage, 2),
+                ["phasesSeen"] = _chutePhasesSeen.OrderBy(x => x, StringComparer.Ordinal).ToArray(),
+                ["framesCanopyDrawn"] = _drawnFrames,
+                ["hiddenWhileOpen"] = _everHiddenWhileOpen,
+                ["maxRadiusMetres"] = Math.Round(_maxRadius, 3),
+                ["ruleFullRadiusMetres"] = EvaChuteCanopyRules.FullRadiusMetres,
+                ["worstScaleErrorVsRule"] = _worstScaleError,
+                ["canopyVisibleAtEnd"] = _chute.Canopy is { Visible: true },
+                ["screenshotSemi"] = _shotSemi,
+                ["screenshotFull"] = _shotFull,
+            }, _drawnFrames > 0 && !_everHiddenWhileOpen && _worstScaleError < 1e-4 && _maxRadius > 0.35 * EvaChuteCanopyRules.FullRadiusMetres && riserOk && _shotSemi);
+            Go("end");
+        }
+    }
+
     // ---- orbit ----------------------------------------------------------------------------------------------------
 
     private static readonly string[] JetKeys = { "back", "forward", "right", "up" };
@@ -523,6 +605,6 @@ public sealed class EvaCheck
         var done = _stage == "done";
         if (!done)
             Failed = true;
-        return new { site = _orbit ? "orbit" : "pad", finished = done, stage = _stage, steps = _steps, pass = done && !Failed };
+        return new { site = _orbit ? "orbit" : _site, finished = done, stage = _stage, steps = _steps, pass = done && !Failed };
     }
 }

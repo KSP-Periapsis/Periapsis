@@ -66,6 +66,12 @@ public partial class Boot
     /// <summary>The orbit camera.</summary>
     public OrbitCamera? FlightCamera => _camera;
 
+    /// <summary>The sky's nodes and numbers (plan 293: the hub draws the sky too).</summary>
+    public AtmosphereNodes? Atmosphere => _atmosphere;
+
+    /// <summary>The sun light.</summary>
+    public SunLight? Sun => _sun;
+
     /// <summary>The flight HUD.</summary>
     public Hud? FlightHud => _hud;
 
@@ -514,6 +520,7 @@ public partial class Boot
         if (frame.Vessels.Count > 0 && _vessel is not null)
             _vessel.Update(frame.Vessels[0], deltaSeconds);
         // The sun: the star's direction from the pad (the flight takes it from the vessel's snapshot).
+        Float3? sunDirection = null;
         foreach (var body in frame.Bodies)
         {
             if (body.Id != 1)
@@ -521,9 +528,36 @@ public partial class Boot
             var s = body.CameraLocalPosition;
             var length = Math.Sqrt((double)s.X * s.X + (double)s.Y * s.Y + (double)s.Z * s.Z);
             if (length > 0)
-                _sun?.Update(new Float3((float)(s.X / length), (float)(s.Y / length), (float)(s.Z / length)));
+            {
+                sunDirection = new Float3((float)(s.X / length), (float)(s.Y / length), (float)(s.Z / length));
+                _sun?.Update(sunDirection);
+            }
         }
         _camera!.SetUp(up);
         _camera.UpdateOrbit(_hub!.Frame(up));
+        UpdateHubSky(frame, sunDirection);
+    }
+
+    /// <summary>
+    /// Plan 293: the hub's sky. The hub has no vessel, so the rules that the flight takes from a vessel's snapshot are fed the pad instead: its position from the home body's
+    /// centre (the body is below the origin) and the star's direction from the pad. The shells, the starfield and the sun light then follow the same rules as in flight.
+    /// </summary>
+    private void UpdateHubSky(RenderFrameSnapshot frame, Float3? sunDirection)
+    {
+        if (_atmosphere is null || _camera is null || _session is null || _sun is null || _bodies is null || _boot is null)
+            return;
+        var focus = _boot.BodyId;
+        Vec3? padFromCentre = null;
+        Vec3? towardsSunSim = null;
+        if (FindBody(frame, focus) is { } home)
+        {
+            var c = home.CameraLocalPosition;
+            padFromCentre = new Vec3(-c.X, -c.Y, -c.Z);
+        }
+        if (sunDirection is { } s)
+            towardsSunSim = new Vec3(s.X, s.Y, s.Z);
+        _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, padFromCentre, towardsSunSim);
+        _sun.Level = _atmosphere.SunLevel;
+        _bodies.SetStarTint(_atmosphere.Sunlight);
     }
 }

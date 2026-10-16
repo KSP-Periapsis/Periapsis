@@ -59,6 +59,7 @@ public partial class Boot : Node3D
     private BodyNodes? _bodies;
     private VesselNodes? _vessel;
     private FlagNodes? _flags;
+    private EvaChuteNodes? _evaChute;
     private readonly CameraSwitchRules _cameraSwitch = new();
     private PadGround? _ground;
     private SunLight? _sun;
@@ -329,6 +330,7 @@ public partial class Boot : Node3D
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         _vessel.CrewRole = PrimaryCrewRole;
         _flags = new FlagNodes(this);
+        _evaChute = new EvaChuteNodes(this);
         _ground = new PadGround(this);
         // Plan 264: the clamp towers unfold against the drawn facility surfaces, along the pad's radial up.
         _vessel.GroundProbe = (origin, direction) =>
@@ -437,7 +439,7 @@ public partial class Boot : Node3D
             _mirrorCheck = new MirrorParityCheck(_session, _vessel, _camera, () => _siteNodes, () => _radialUp, this, roots.InstallRoot, ReadArg(args, "-parity-ref"), ReadArg(args, "-mp-views"),
                 SaveShot, () => _harness!.FinishNow(), outDir, Log);
         if (EvaCheck.IsScenario(harnessScenario))
-            _evaCheck = new EvaCheck(_session, _vessel, _flags!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log);
+            _evaCheck = new EvaCheck(_session, _vessel, _flags!, _evaChute!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (TurnCheck.IsScenario(harnessScenario))
             _turnCheck = new TurnCheck(_session, _vessel, _input, SaveShot, outDir);
         if (SurfaceCheck.IsScenario(harnessScenario))
@@ -714,7 +716,24 @@ public partial class Boot : Node3D
         }
         _camera?.UpdateOrbit(Vector3.Zero);
         UpdateSky(frame);
+        UpdateEvaChute(frame);
         _map?.Update();
+    }
+
+    /// <summary>Plan 293: the canopy of the controlled person's chute, above them along the radial up (away from the centre of the body they are over).</summary>
+    private void UpdateEvaChute(RenderFrameSnapshot frame)
+    {
+        if (_evaChute is null || _session is null || _vessel is null)
+            return;
+        var open = _session.EvaChuteState is { IsOpen: true };
+        var up = Vector3.Up;
+        if (open && frame.Vessels.Count > 0 && _session.World.Vessels.Count > DemoFreePlaySession.PrimaryVesselIndex
+            && FindBody(frame, _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.DominantBodyId) is { } body)
+        {
+            var away = frame.Vessels[0].CameraLocalPosition - body.CameraLocalPosition;
+            up = GodotFrames.Direction(away).Normalized();
+        }
+        _evaChute.Update(_session.EvaChuteState, _vessel.Root.GlobalPosition, up);
     }
 
     /// <summary>
