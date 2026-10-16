@@ -221,8 +221,7 @@ public sealed class ModelBuilder
         var first = submeshCursor;
         AppendSurfaces(mesh, md, k =>
         {
-            var cursor = first + k;
-            var materialIndex = materialIndices is not null && cursor < materialIndices.Count ? materialIndices[cursor] : 0;
+            var materialIndex = PartMaterialRules.SubmeshMaterial(materialIndices, md, first, k);
             return MaterialFor(materialIndex, model, dir, materials);
         });
         submeshCursor += md.Submeshes.Count;

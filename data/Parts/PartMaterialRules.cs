@@ -51,6 +51,25 @@ public static class PartMaterialRules
     private static readonly float[] White = { 1f, 1f, 1f, 1f };
     private static readonly float[] AdditiveDefaultTint = { 0.5f, 0.5f, 0.5f, 0.5f };
 
+    /// <summary>
+    /// Plan 325: the material-table index of submesh <paramref name="k"/> of <paramref name="mesh"/>. The object's renderer list (tag 8) wins; a skinned mesh
+    /// (tag 9) carries its own list instead and its object has none, so it was drawn with material 0 (MiniDrill: the dust particle material, a see-through
+    /// drill). The Unity head's part loader reads the mesh's own list the same way.
+    /// </summary>
+    /// <param name="nodeIndices">The object's renderer list, or null.</param>
+    /// <param name="mesh">The mesh.</param>
+    /// <param name="cursor">The ordinal of the mesh's first submesh within the object's meshes.</param>
+    /// <param name="k">The submesh ordinal within the mesh.</param>
+    public static int SubmeshMaterial(System.Collections.Generic.IReadOnlyList<int>? nodeIndices, MeshData mesh, int cursor, int k)
+    {
+        if (nodeIndices is not null)
+            return cursor + k < nodeIndices.Count ? nodeIndices[cursor + k] : 0;
+        var own = mesh.MaterialIndices;
+        if (own is { Length: > 0 })
+            return k < own.Length ? own[k] : own[own.Length - 1];
+        return 0;
+    }
+
     /// <summary>Reads a material record.</summary>
     public static PartSurface Describe(MaterialData material)
     {
