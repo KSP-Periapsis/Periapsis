@@ -207,7 +207,7 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harness) && !quickScenario && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
-            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
+            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
@@ -1115,7 +1115,7 @@ public partial class Boot : Node3D
                     BeginTerrainCheck();
                 else if (_harness.Scenario == Harness.SiteScenario)
                     BeginSiteCheck();
-                else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GearLightsScenario)
+                else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GearLightsScenario or Harness.DecalFightScenario)
                     BeginLookCheck();
                 else if (_harness.Scenario == Harness.AtmosphereScenario)
                     BeginAtmosphereCheck();

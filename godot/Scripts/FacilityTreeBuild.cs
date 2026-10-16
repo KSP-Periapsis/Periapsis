@@ -196,17 +196,8 @@ public sealed class FacilityTreeBuild
         }
 
         if (isDecal)
-        {
-            // Plan 287: a facility decal is a flat overlay on the ground (the pad scorch, the building footprints). Multiply decals darken what is under them
-            // by the texture; edge decals blend by the texture alpha. Neither writes depth, and both draw after the ground.
-            material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
-            material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-            material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
-            material.RenderPriority = 1;
-            material.AlbedoColor = Colors.White;
-            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-        }
-        else if (glow)
+            return DecalShader.CreateMaterial(entry.Material.Name ?? "decal", texture);
+        if (glow)
         {
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             material.BlendMode = BaseMaterial3D.BlendModeEnum.Add;

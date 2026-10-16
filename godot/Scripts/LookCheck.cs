@@ -119,6 +119,8 @@ public sealed class LookCheck
                 TickGrass();
             else if (_scenario == Harness.GearLightsScenario)
                 TickGearLights();
+            else if (_scenario == Harness.DecalFightScenario)
+                TickDecalFight();
         }
         catch (Exception ex)
         {
@@ -415,6 +417,140 @@ public sealed class LookCheck
             ["pass"] = pass,
         };
         _log($"[Periapsis.Godot] grass: green {greenShare:P1}, grey {greySharePart:P1} of {total} ground pixels; {splatWithMask} of {splat} ground splat surfaces have their blend mask; {_site.TexturesUnavailable} textures without a loader");
+        _done = true;
+    }
+
+    // ---- decalfight (plan 312) ----------------------------------------------------------------------------------------------------------
+
+    /// <summary>The camera distances of <c>decalfight</c>, metres.</summary>
+    public static readonly double[] DecalDistances = { 2.0, 60.0, 400.0, 2000.0 };
+
+    private const int DecalFrames = 60;
+    private const double FlipThreshold = 0.06;
+
+    private MeshInstance3D? _decalMesh;
+    private Vector3 _decalCentre;
+    private int _decalCase;
+    private int _decalFrame;
+    private Image? _decalPrev;
+    private long _decalFlips;
+    private long _decalPixels;
+    private double _decalWithDecal;
+    private readonly List<Dictionary<string, object?>> _decalResults = new();
+
+    private static bool IsDecal(Material? m) => m?.ResourceName?.Contains("decal", StringComparison.OrdinalIgnoreCase) == true;
+
+    private void TickDecalFight()
+    {
+        if (_decalMesh is null)
+        {
+            // The decal vertex nearest the vessel (the pad scorch): the camera looks at a point on a decal, so even 2 m away the view is full of it.
+            var origin = _vessel.Root.GlobalPosition;
+            var best = double.MaxValue;
+            foreach (var mesh in _site.Meshes())
+            {
+                for (var sIdx = 0; sIdx < mesh.Mesh.GetSurfaceCount(); sIdx++)
+                {
+                    if (!IsDecal(mesh.Mesh.SurfaceGetMaterial(sIdx)) && !IsDecal(mesh.GetActiveMaterial(sIdx)))
+                        continue;
+                    var vertices = mesh.Mesh.SurfaceGetArrays(sIdx)[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                    foreach (var v in vertices)
+                    {
+                        var world = mesh.GlobalTransform * v;
+                        var d = (world - origin).Length();
+                        if (d > 3.0 && d < best) { best = d; _decalMesh = mesh; _decalCentre = world; }
+                    }
+                }
+            }
+            if (_decalMesh is null)
+                throw new InvalidOperationException("no decal mesh in the space centre");
+            _log($"[Periapsis.Godot] decalfight: decal {_decalMesh.Name}, nearest vertex {best:F1} m from the vessel");
+            _frames = 0;
+            _decalFrame = -SettleFrames;
+            return;
+        }
+        var cases = DecalDistances.Length * 2;
+        if (_decalCase >= cases)
+        {
+            FinishDecalFight();
+            return;
+        }
+        var distance = DecalDistances[_decalCase / 2];
+        var decalOn = _decalCase % 2 == 0;
+        _decalMesh.Visible = decalOn;
+        var up = SiteUp();
+        var east = SiteEast();
+        // 20 degrees above the horizon (grazing: the worst case), drifting sideways by a twentieth of a percent of the distance per frame.
+        var drift = System.Math.Max(distance * 0.0005, 0.002) * System.Math.Max(_decalFrame, 0);
+        var dir = (east * System.Math.Cos(0.35) + up * System.Math.Sin(0.35)).Normalized();
+        var along = up.Cross(east).Normalized();
+        _camera.SetFreeView(_decalCentre + dir * distance + along * drift, _decalCentre, up);
+        if (_decalFrame < 0)
+        {
+            _decalFrame++;
+            _decalPrev = null;
+            return;
+        }
+        var image = _grab();
+        var w = image.GetWidth();
+        var h = image.GetHeight();
+        if (_decalPrev is not null)
+        {
+            for (var y = h / 3; y < h * 2 / 3; y += 2)
+            {
+                for (var x = w / 3; x < w * 2 / 3; x += 2)
+                {
+                    _decalPixels++;
+                    if (System.Math.Abs(Luminance(image.GetPixel(x, y)) - Luminance(_decalPrev.GetPixel(x, y))) > FlipThreshold)
+                        _decalFlips++;
+                }
+            }
+        }
+        if (_decalFrame == DecalFrames / 2)
+            image.SavePng(System.IO.Path.Combine(_outDir, $"decalfight-{distance:F0}m-{(decalOn ? "decal" : "nodecal")}.png"));
+        _decalPrev = image;
+        _decalFrame++;
+        if (_decalFrame < DecalFrames)
+            return;
+        var rate = _decalPixels > 0 ? (double)_decalFlips / _decalPixels : 0;
+        if (decalOn)
+            _decalWithDecal = rate;
+        else
+        {
+            // The decal's own flicker: what the drift changes with it drawn, over what the drift changes without it.
+            var excess = System.Math.Max(0, _decalWithDecal - rate);
+            var pass = excess < 0.002;
+            _failed |= !pass;
+            _decalResults.Add(new Dictionary<string, object?>
+            {
+                ["distanceMetres"] = distance,
+                ["frames"] = DecalFrames,
+                ["pixelsPerFrameRegion"] = _decalPixels / (DecalFrames - 1),
+                ["flipRateWithDecal"] = System.Math.Round(_decalWithDecal, 5),
+                ["flipRateWithoutDecal"] = System.Math.Round(rate, 5),
+                ["excessFlipRate"] = System.Math.Round(excess, 5),
+                ["maxExcess"] = 0.002,
+                ["pass"] = pass,
+            });
+            _log($"[Periapsis.Godot] decalfight at {distance:F0} m: flips with decal {_decalWithDecal:P3}, without {rate:P3}, excess {excess:P3}, pass {pass}");
+        }
+        _decalCase++;
+        _decalFrame = -SettleFrames;
+        _decalPixels = 0;
+        _decalFlips = 0;
+        _decalPrev = null;
+    }
+
+    private void FinishDecalFight()
+    {
+        _decalMesh!.Visible = true;
+        _report = new Dictionary<string, object?>
+        {
+            ["decalBiasMetres"] = DecalShader.BiasMetres,
+            ["decalBiasPerMetre"] = DecalShader.BiasPerMetre,
+            ["flipThreshold"] = FlipThreshold,
+            ["cases"] = _decalResults,
+        };
         _done = true;
     }
 
