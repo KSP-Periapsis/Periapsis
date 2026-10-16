@@ -161,4 +161,23 @@ public class SpaceCentreSiteFrameTests
         var d = f.LocalToBodyFixed(end27) - f.LocalToBodyFixed(end09);
         Assert.InRange(f.HeadingDegrees(d), 90.0 - 0.5, 90.0 + 0.5);
     }
+
+    [Fact]
+    public void SwappedAxes_GiveTheUnityAnchorBasis_WithoutAYawCorrection()
+    {
+        // Plan 294: the Unity head builds the anchor with LookRotation(forward = north, up = up) on the Z-up to Y-up swapped
+        // axes. Unity's LookRotation puts right = cross(up, forward) (left-handed component formula), and the swap mirrors, so
+        // for the basis to be (east, up, north) that cross product must be the swapped east exactly.
+        var f = PadFrame();
+        static (double X, double Y, double Z) Swap(GVec v) => (v.X, v.Z, v.Y);
+        var up = Swap(f.Up);
+        var fwd = Swap(f.North);
+        var right = (X: up.Y * fwd.Z - up.Z * fwd.Y, Y: up.Z * fwd.X - up.X * fwd.Z, Z: up.X * fwd.Y - up.Y * fwd.X);
+        var east = Swap(f.East);
+        Assert.True(Math.Abs(right.X - east.X) < 1e-12 && Math.Abs(right.Y - east.Y) < 1e-12 && Math.Abs(right.Z - east.Z) < 1e-12,
+            $"cross(up, north) {right} vs east {east}");
+        // East is true east: horizontal, no pole component, pointing toward increasing longitude.
+        Assert.Equal(0.0, f.East.Z, 12);
+        Assert.True(f.East.Dot(new GVec(-Math.Sin(f.LongitudeRadians), Math.Cos(f.LongitudeRadians), 0)) > 1 - 1e-12);
+    }
 }

@@ -103,10 +103,6 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private Quaternion _kscAnchorSurfaceAlign = Quaternion.identity;
 
-        /// <summary>Yaw applied to the space-centre site about its local up (plan 059); see the
-        /// remarks where <see cref="_kscAnchorSurfaceAlign"/> is set for the measurement.</summary>
-        private const float SiteHeadingCorrectionDegrees = 90f;
-
         /// <summary>
         /// True once <see cref="PlaceKscAnchor"/> has succeeded and <see cref="KscTransform"/> is
         /// being driven per-frame. Consumers must gate on THIS rather than on the anchor's world
@@ -1986,17 +1982,15 @@ namespace Periapsis.UnityIntegration
             //
             // The body mesh is a sphere centred on its own origin, so the outward radial in
             // mesh-local space is simply the normalized local position.
-            var localUp = localPos.normalized;
-            var localTangent = Vector3.Cross(localUp, Vector3.right);
-            if (localTangent.sqrMagnitude < 1e-8f)
-                localTangent = Vector3.Cross(localUp, Vector3.forward);
-            // Plan 059: the tangent above is an arbitrary mesh axis, and it left the site turned 90°:
-            // runway End09 → End27 measured heading 000° and VAB → pad bearing 000° in the navball
-            // frame (harness, 2026-09-28), where the original runs the runway east–west (End09 at the
-            // west end, heading 090°) with the pad east of the VAB. Yaw the site about its own up by
-            // SiteHeadingCorrectionDegrees (about the anchor, i.e. the pad, so the pad stays put).
-            _kscAnchorSurfaceAlign = Quaternion.LookRotation(localTangent.normalized, localUp)
-                * Quaternion.AngleAxis(SiteHeadingCorrectionDegrees, Vector3.up);
+            // Plan 294: the site's axes come from the shared body-fixed site frame (SpaceCentreSiteFrame: geodetic east, up and
+            // north at the pad), carried through the same Z-up to Y-up swap as the position. Plans 059 and 262 had built the
+            // heading from an arbitrary mesh axis and a +90 degree yaw, which left +X 0.029 degrees off east (0.51 m at the
+            // far buildings). The swap mirrors, so cross(up, north) of the swapped vectors is the swapped east: LookRotation
+            // with forward = north and up = up puts site +X on east, +Y on up, +Z on north, with no yaw correction.
+            var siteFrame = Periapsis.Data.Scene.SpaceCentreSiteFrame.Create(
+                new Periapsis.Data.Geometry.Vec3d(padPos.X, padPos.Y, padPos.Z), (0, 0, 0));
+            Vector3 ToMeshAxes(Periapsis.Data.Geometry.Vec3d v) => new Vector3((float)v.X, (float)v.Z, (float)v.Y).normalized;
+            _kscAnchorSurfaceAlign = Quaternion.LookRotation(ToMeshAxes(siteFrame.North), ToMeshAxes(siteFrame.Up));
 
             RefreshKscAnchorPlacement();
 

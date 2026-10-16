@@ -33,6 +33,9 @@ public sealed class SiteCheck
 {
     /// <summary>Held tolerances: deck gap, threshold east/north, heading.</summary>
     public const double DeckGapToleranceMetres = 0.1;
+
+    /// <summary>How close the pad contact must be to <c>DemoFreePlaySession.PadMarkerAboveDeckMetres</c> over the deck (plan 294).</summary>
+    public const double PadDeckExpectationToleranceMetres = 0.005;
     public const double ThresholdToleranceMetres = 5.0;
     public const double HeadingToleranceDegrees = 0.5;
 
@@ -203,20 +206,25 @@ public sealed class SiteCheck
         var origin = contact + up * 3.0;
         var hit = _site.TryRayCast(origin, -up, out var hitWorld, out var mesh, facility);
         double? gap = hit ? (contact - hitWorld).Dot(up) : null;
-        var within = gap is { } g && Math.Abs(g) < DeckGapToleranceMetres;
+        // The pad's contact stands where the install's spawn marker puts it, PadMarkerAboveDeckMetres over the drawn deck plate
+        // (plan 294); the runway's lowest vertex is held to the surface itself.
+        var expectedGap = onPad ? DemoFreePlaySession.PadMarkerAboveDeckMetres : 0.0;
+        var tolerance = onPad ? PadDeckExpectationToleranceMetres : DeckGapToleranceMetres;
+        var within = gap is { } g && Math.Abs(g - expectedGap) < tolerance;
         _failed |= !within;
 
         // The lowest rendered vertex against the same deck: negative when geometry hangs below it.
         double? vertexAboveDeck = hit ? (lowest - hitWorld).Dot(up) : null;
         _log($"[Periapsis.Godot] deck gap ({facility}): contact ({(onPad ? "sim rest point" : "lowest vertex")}) above deck "
-            + $"{(gap is { } gv ? gv.ToString("F4") : "no deck")} m (limit {DeckGapToleranceMetres} m), deck on '{mesh?.GetParent()?.Name}'; "
+            + $"{(gap is { } gv ? gv.ToString("F4") : "no deck")} m (expected {expectedGap:F4} m, within {tolerance} m), deck on '{mesh?.GetParent()?.Name}'; "
             + $"lowest rendered vertex above deck {(vertexAboveDeck is { } va ? va.ToString("F3") : "n/a")} m (part {lowestPart})");
         return new
         {
             facility,
             contactKind = onPad ? "sim rest point (root less PadRestClearanceMetres)" : "lowest rendered vertex",
             gapMetres = gap is { } gm ? Math.Round(gm, 4) : (double?)null,
-            toleranceMetres = DeckGapToleranceMetres,
+            expectedGapMetres = expectedGap,
+            toleranceMetres = tolerance,
             within,
             deckObject = mesh?.GetParent()?.Name.ToString(),
             lowestVertexPart = lowestPart,

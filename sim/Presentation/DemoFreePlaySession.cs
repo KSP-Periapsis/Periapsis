@@ -132,6 +132,16 @@ public sealed partial class DemoFreePlaySession
     public const double PadMarkerAboveSiteApronMetres = 4.85;
 
     /// <summary>
+    /// How far the pad's spawn marker stands above the top of the drawn pad deck (<c>obj_pad</c>, tier 3), measured by ray cast
+    /// over the built site (plan 294: 0.1208 m; the marker is at 4.9 above the apron, the deck top at 4.779). The install authors
+    /// the marker, not the deck, as the place a craft is put: the sim rests the lowest part box (launch clamps left out) on the
+    /// marker, the clamp feet then stand within 0.03 m of the trench floor, and no solid collider is under the craft (the
+    /// <c>PadFXReceiver</c> box there is a trigger). So a craft on the pad stands this far above the deck plate on purpose, and a
+    /// check of its contact against the deck holds it to this value, not to zero.
+    /// </summary>
+    public const double PadMarkerAboveDeckMetres = 0.1208;
+
+    /// <summary>
     /// How far below the levelled ground the terrain under the space centre is <i>drawn</i>
     /// (<c>BodyElevationSampler.SiteFlatten.RenderDropMetres</c>). Nothing rests on this - contact
     /// stays on the levelled ground, which is the apron plane.
@@ -2336,7 +2346,7 @@ public sealed partial class DemoFreePlaySession
     /// CORRECTION (plan 059): the measurement above was taken on a site turned 90° by an arbitrary
     /// mesh tangent in the anchor placement, so the strip came out north–south and this remark used
     /// to set docs/17 §7.1's "east–west from End09/End27" aside. §7.1 was right. With the site yawed
-    /// +90° about the pad (<c>DemoFreePlayHost.SiteHeadingCorrectionDegrees</c>; measured after: End09
+    /// +90° about the pad (a yaw plan 294 later replaced by the shared <c>SpaceCentreSiteFrame</c> basis; measured after: End09
     /// → End27 heading 090.0°, VAB → pad 090.0°), these values are the earlier measurement's
     /// offsets from the pad rotated by exactly +90° (clockwise seen from above) in the local
     /// east/north plane — an exact transform of a 2e-6° measurement, rather than a re-read of the

@@ -131,7 +131,9 @@ public sealed class FacilityCollisionWorldBuilder
                 var size = new V(System.Math.Abs(box.SizeX), System.Math.Abs(box.SizeY), System.Math.Abs(box.SizeZ));
                 var scaled = ((float)(size.X * pose.Scale.X), (float)(size.Y * pose.Scale.Y), (float)(size.Z * pose.Scale.Z));
                 var ground = collision.GroundByName || FacilityCollisionClassification.IsGroundSlabBox(pose.RotationQuaternion, scaled, ((float)rootUp.X, (float)rootUp.Y, (float)rootUp.Z));
-                if (!box.Common.Enabled)
+                // A trigger volume (the pad's PadFXReceiver) is not a surface: Unity's physics lets a craft through it, so it is
+                // counted as authored but gives no shape (plan 294: it had been a solid plane 2.4 cm under the pad marker).
+                if (!box.Common.Enabled || box.Common.IsTrigger)
                     tally.DisabledBoxes++;
                 else
                 {
@@ -161,7 +163,7 @@ public sealed class FacilityCollisionWorldBuilder
                 var centre = pose.Position + pose.Rotation.Apply(new V(capsule.CenterX * pose.Scale.X, capsule.CenterY * pose.Scale.Y, capsule.CenterZ * pose.Scale.Z));
                 var radius = System.Math.Abs(capsule.Radius) * across;
                 var height = System.Math.Max(System.Math.Abs(capsule.Height) * along, radius * 2);
-                if (!capsule.Common.Enabled)
+                if (!capsule.Common.Enabled || capsule.Common.IsTrigger)
                     tally.DisabledCapsules++;
                 else
                 {

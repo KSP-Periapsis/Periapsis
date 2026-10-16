@@ -21,10 +21,6 @@ Entries are marked with how much confidence to place in them:
 
 Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
 
-### Launch pad deck sits 0.12 m off the craft contact in the Godot head — [reported 2026-10-16, plan 287]
-
-Seen while checking the pad geometry: a 0.12 m gap between the pad deck and the surface the craft rests on. Not traced.
-
 ### Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over 2026-10-16, plan 293]
 
 Noon sky (sun 70 degrees) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height (15 m to 40 km), which matches the shared
@@ -74,16 +70,6 @@ when the craft has risen 4.4 m). The numbers are not at the same frames, but the
 over the box than Unity's. Not diagnosed: the resting height of the craft over the pad (plan 263 holds the contact point to 0.1 m, not the bell), or the bell exit measured by
 `ExhaustRules.TryMeasureBellExit` in the two heads (Unity skips a mesh that is not readable; Godot reads every face). Effect in Godot: a short centre plume at liftoff, and no launch
 cloud on the pad (the cloud needs the radar altitude under 1.5 plume lengths: 13.7 m against 3.4 m). Unity's cloud on the pad was not measured.
-
-### Unity space-centre anchor is tilted 0.029 deg against true east/north — [measured 2026-10-15, plan 262]
-
-`DemoFreePlayHost.PlaceKscAnchor` builds the site's heading from the mesh X axis (tangent = up x mesh right), then yaws it 90 deg
-(`SiteHeadingCorrectionDegrees`). At the pad latitude (-0.097 deg) that is not true east: against `SpaceCentreSiteFrame` (geodetic
-east/north/up) the built site's +X is 0.0288 deg off east and +Z 0.0280 deg off north; up agrees (0.0000 deg). Over the site that is
-metres-scale drift with distance from the pad: 0.0012 m at the pad, 0.16 m at the Crawlerway, 0.51 m at Administration (about 1 km
-west), 0.47 m at the FlagPole (`PeriapsisHarness.SiteFrameAgreement()`, Kerbal X on the pad, tier 3). The plan 262 limits were 0.05 m
-and 0.1 deg, so the origin check fails. Fix by building the anchor from `SpaceCentreSiteFrame` (convert its east/north/up through the
-display swap), then re-run the harness method.
 
 ### Godot terrain: pixel cracks at chunk-level boundaries on far ridges — [measured 2026-10-15, plan 261]
 
