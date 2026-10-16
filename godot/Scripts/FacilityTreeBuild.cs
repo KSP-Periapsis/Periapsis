@@ -204,14 +204,27 @@ public sealed class FacilityTreeBuild
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
             material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         }
-        else if (cutoff is { } threshold)
+        else if (cutoff is { } threshold && IsCutout(entry.Material))
         {
             material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
             material.AlphaScissorThreshold = threshold;
             material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         }
+        else if (entry.Material.Family == MaterialFamily.Transparent)
+        {
+            // Plan 320: a shader that blends by alpha (the launch pad's service bars, window panes) is blended, not drawn opaque.
+            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+        }
         return material;
     }
+
+    /// <summary>
+    /// Plan 320: whether a material's shader cuts pixels out by alpha. The shader decides, not the presence of a <c>_Cutoff</c> value: the launch pad's deck material is a
+    /// <c>KSP/Scenery/Bumped Specular</c> that carries one nothing reads, and cutting it by its texture's alpha (a gloss map) discarded most of the pad. Without a resolved shader name the
+    /// value is all there is to go on.
+    /// </summary>
+    private static bool IsCutout(MaterialData material) =>
+        material.ShaderName is null || material.Family == MaterialFamily.Cutout;
 
     /// <summary>The ground splat of the space centre (plan 280): the shared rule's parameters and the family's four textures in <see cref="GroundSplatShader"/>.</summary>
     private Material BuildGround(SceneMaterialEntry entry)

@@ -37,6 +37,8 @@ public sealed class SiteCheck
     /// <summary>How close the pad contact must be to <c>DemoFreePlaySession.PadMarkerAboveDeckMetres</c> over the deck (plan 294).</summary>
     public const double PadDeckExpectationToleranceMetres = 0.005;
     public const double ThresholdToleranceMetres = 5.0;
+    /// <summary>Plan 320: how far under the deck's edge vertex the base top may sit for the ray cast down from the edge.</summary>
+    public const double PadBaseToleranceMetres = 0.5;
     public const double HeadingToleranceDegrees = 0.5;
 
     /// <summary>Plan 286: the ground plane's up (the camera's up) against the site's up, degrees. The runway is 2.4 km from the pad on a 600 km sphere (0.23 deg of curvature), so 1 deg is far inside.</summary>
@@ -146,6 +148,12 @@ public sealed class SiteCheck
         else
         {
             // East of the pad, looking west past the craft to the assembly building.
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "crawler")
+            {
+                // Plan 320: from the crawlerway side (west), high, looking at the deck over the ramp: the owner's view.
+                _camera.SetFreeView(vessel - east * 62.0 + up * 34.0, vessel - up * 4.0, up);
+                return;
+            }
             if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "1")
             {
                 // Plan 287: close and high over the deck, the pad's own geometry filling the frame.
@@ -168,6 +176,7 @@ public sealed class SiteCheck
                 ["facilityCount"] = _site.FacilityCount,
                 ["deck"] = MeasureDeck(),
                 ["runway"] = MeasureRunway(),
+                ["padBase"] = _siteName == "runway" ? null : MeasurePadBase(),
                 ["groundUp"] = MeasureGroundUp(),
             };
         }
@@ -255,6 +264,79 @@ public sealed class SiteCheck
             vesselLowestPointMetresFromRoot = Math.Round(_vessel.LowestPointMetres, 4),
             simRestClearanceMetres = Math.Round(_session.PadRestClearanceMetres, 4),
         };
+    }
+
+    /// <summary>
+    /// Plan 320: the pad's base. The deck plate's edge is the extreme top vertices of the drawn <c>obj_pad</c> mesh along the site's east and north axes; a ray cast down from just
+    /// inside each must hit the base top within <see cref="PadBaseToleranceMetres"/> of that vertex (before the fix the whole base was cut away and the ray fell to the
+    /// ground, or hit nothing under the deck plate). No surface of the base meshes may be alpha-cut: the geometry was always drawn, and the base was cut away by the draw mode (a cutout rule read off a stray <c>_Cutoff</c> value), so the
+    /// ray cast alone passes with or without the fix.
+    /// </summary>
+    private object MeasurePadBase()
+    {
+        var up = SiteUp();
+        var east = (_site.SiteRoot.GlobalBasis * new Vector3(-1, 0, 0)).Normalized();
+        var north = up.Cross(east).Normalized();
+        var pad = _site.Facility("LaunchPad");
+        var holder = pad is null ? null : Find(pad, "obj_pad");
+        var instance = holder?.GetChildren().OfType<MeshInstance3D>().FirstOrDefault();
+        if (instance?.Mesh is null)
+        {
+            _failed = true;
+            return new { error = "no drawn obj_pad mesh in the launch pad" };
+        }
+
+        var world = new List<Vector3>();
+        var toWorld = instance.GlobalTransform;
+        foreach (var v in instance.Mesh.GetFaces())
+            world.Add(toWorld * v);
+        var top = world.Max(w => w.Dot(up));
+        var bottom = world.Min(w => w.Dot(up));
+        var topVertices = world.Where(w => w.Dot(up) > top - 0.05).ToList();
+        var centre = topVertices.Aggregate(Vector3.Zero, (a, w) => a + w) / topVertices.Count;
+        var edges = new (string Name, Vector3 Dir, Vector3 Vertex)[]
+        {
+            ("east", east, topVertices.OrderByDescending(w => w.Dot(east)).First()),
+            ("west", -east, topVertices.OrderBy(w => w.Dot(east)).First()),
+            ("north", north, topVertices.OrderByDescending(w => w.Dot(north)).First()),
+            ("south", -north, topVertices.OrderBy(w => w.Dot(north)).First()),
+        };
+
+        var results = new List<object>();
+        var allOk = true;
+        foreach (var (name, dir, vertex) in edges)
+        {
+            var inside = vertex + (centre - vertex).Normalized() * 0.5f;
+            var hit = _site.TryRayCast(inside + up * 3.0f, -up, out var hitWorld, out var hitMesh, "LaunchPad");
+            double? drop = hit ? (vertex - hitWorld).Dot(up) : null;
+            var ok = drop is { } d && Math.Abs(d) <= PadBaseToleranceMetres;
+            allOk &= ok;
+            results.Add(new
+            {
+                edge = name,
+                edgeVertexAboveBaseTopMetres = drop is { } dv ? Math.Round(dv, 4) : (double?)null,
+                hitObject = hitMesh?.GetParent()?.Name.ToString(),
+                pass = ok,
+            });
+        }
+
+        // The geometry was always there: what cut the base away was the draw mode. No surface of the pad's own meshes may be alpha-cut.
+        var cutSurfaces = new List<string>();
+        foreach (var name in new[] { "obj_pad", "launchpad_shoulders", "launchpad_ramps" })
+        {
+            var node = Find(pad!, name);
+            if (node?.GetChildren().OfType<MeshInstance3D>().FirstOrDefault() is not { Mesh: { } mesh })
+                continue;
+            for (var i = 0; i < mesh.GetSurfaceCount(); i++)
+                if (mesh.SurfaceGetMaterial(i) is BaseMaterial3D { Transparency: not BaseMaterial3D.TransparencyEnum.Disabled })
+                    cutSurfaces.Add($"{name}[{i}]");
+        }
+        allOk &= cutSurfaces.Count == 0;
+        _failed |= !allOk;
+        _log($"[Periapsis.Godot] pad base: alpha-cut surfaces [{string.Join(", ", cutSurfaces)}]; pad base: deck top to base bottom {top - bottom:F3} m; edge vertex above the base top: "
+            + string.Join(", ", edges.Zip(results, (e, r) => $"{e.Name} {r.GetType().GetProperty("edgeVertexAboveBaseTopMetres")!.GetValue(r)}"))
+            + $" (limit {PadBaseToleranceMetres} m) {(allOk ? "ok" : "FAILED")}");
+        return new { deckTopToBaseBottomMetres = Math.Round(top - bottom, 3), toleranceMetres = PadBaseToleranceMetres, edges = results, alphaCutSurfaces = cutSurfaces, pass = allOk };
     }
 
     private object MeasureRunway()

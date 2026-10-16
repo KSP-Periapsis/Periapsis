@@ -811,9 +811,15 @@ public sealed class FacilityModelExtractor
                 texturePPtrs.Add(normalised);
             }
 
+            // Plan 320: the shader's name decides how the surface is drawn (a material may carry a _Cutoff value its shader never reads).
+            var materialData = sceneMat.ToMaterialData(goName);
+            var shaderName = ResolveShaderName(matOwner, sceneMat.Shader);
+            if (shaderName != null)
+                materialData = new MaterialData(materialData.Name, shaderName, materialData.Properties, materialData.ShaderIndex, MuMeshExtractor.FamilyFromShaderName(shaderName));
+
             var entry = new SceneMaterialEntry
             {
-                Material = sceneMat.ToMaterialData(goName),
+                Material = materialData,
                 RawBytes = matBytes,
                 TexturePPtrs = texturePPtrs,
                 ShaderSource = ResolveShaderSource(matOwner, sceneMat.Shader),
@@ -833,6 +839,42 @@ public sealed class FacilityModelExtractor
                 existing.AddRange(materialList);
             }
         }
+    }
+
+    private readonly Dictionary<(string File, long PathId), string?> _shaderNames = new();
+
+    /// <summary>
+    /// The declared name of the shader a material points at (<see cref="ShaderObjectName"/>, plan 320), or null when the pointer does not resolve to a Shader
+    /// object. Cached per (file, path id); a shader is read once per extractor.
+    /// </summary>
+    private string? ResolveShaderName(SerializedFile owner, (int FileId, long PathId) shader)
+    {
+        if (shader.PathId == 0) return null;
+        SerializedFile? targetFile;
+        ObjectEntry? targetObject = null;
+        if (shader.FileId == 0)
+        {
+            targetFile = owner;
+            foreach (var obj in owner.Objects)
+                if (obj.PathId == shader.PathId) { targetObject = obj; break; }
+        }
+        else
+        {
+            var result = _workspace.Resolve(owner, shader.FileId, shader.PathId);
+            if (!result.IsSuccess) return null;
+            targetFile = result.Reference!.TargetFile;
+            targetObject = result.Reference.TargetObject;
+        }
+        if (targetObject == null || targetObject.TypeId < 0 || targetObject.TypeId >= targetFile.Types.Count || targetFile.Types[targetObject.TypeId].ClassId != 48)
+            return null;
+        var source = ResolveShaderSource(owner, shader);
+        var key = (source?.File ?? targetFile.GetHashCode().ToString(), shader.PathId);
+        if (!_shaderNames.TryGetValue(key, out var name))
+        {
+            name = ShaderObjectName.Read(targetFile.ReadObjectBytes(targetObject));
+            _shaderNames[key] = name;
+        }
+        return name;
     }
 
     /// <summary>

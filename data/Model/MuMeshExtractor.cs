@@ -1115,16 +1115,16 @@ public static class MuMeshExtractor
     };
 
     /// <summary>
-    /// Derive <see cref="MaterialFamily"/> from a new-format shader name string.
+    /// Derive <see cref="MaterialFamily"/> from a shader name string (a new-format model's, or a scene material's resolved shader, plan 320).
     /// </summary>
-    private static MaterialFamily FamilyFromShaderName(string? shader)
+    public static MaterialFamily FamilyFromShaderName(string? shader)
     {
         if (shader == null) return MaterialFamily.Opaque;
         // Shader names are data literals the loader must match (plan 104).
         if (shader == "DepthMask") return MaterialFamily.DepthMask;
         if (shader.Contains("Translucent Additive", StringComparison.Ordinal)) return MaterialFamily.Additive;
         if (shader.Contains("Particles/Alpha Blended", StringComparison.Ordinal)) return MaterialFamily.Transparent;
-        if (shader.Contains("Cutoff", StringComparison.Ordinal)) return MaterialFamily.Cutout;
+        if (shader.Contains("Cutoff", StringComparison.Ordinal) || shader.Contains("Cutout", StringComparison.Ordinal)) return MaterialFamily.Cutout; // Cutout: the engine's own Transparent/Cutout family (plan 320)
         if (shader.Contains("Particles/Additive", StringComparison.Ordinal)) return MaterialFamily.Additive;
         if (shader.Contains("Transparent", StringComparison.Ordinal)
             || shader.Contains("Translucent", StringComparison.Ordinal))
