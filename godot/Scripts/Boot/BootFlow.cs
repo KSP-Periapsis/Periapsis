@@ -160,6 +160,7 @@ public partial class BootFlow : Node
         string.Equals(harness, BootCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, HubCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, EditorCheck.StagingScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase);
 
     private Node? CreateCheck(string harness)
@@ -168,6 +169,8 @@ public partial class BootFlow : Node
             return HubCheck.Create(this, _args);
         if (string.Equals(harness, EditorCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args);
+        if (string.Equals(harness, EditorCheck.StagingScenario, StringComparison.OrdinalIgnoreCase))
+            return EditorCheck.Create(this, _args, staging: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
         return BootCheck.Create(this, _args);

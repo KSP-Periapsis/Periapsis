@@ -2,8 +2,8 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
 using System.Linq;
-using Periapsis.Data.Config;
 using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
 using Periapsis.UnityIntegration.Ui;
 using TMPro;
@@ -19,17 +19,16 @@ namespace Periapsis.UnityIntegration
     /// which is the craft file's part order) travels with the launch through <see cref="EditorLaunchHandoff"/>.
     /// It is not saved into the craft file.
     /// Plan 073b: the manifest is shown in a pinnable UiWindow instead of an inline collapsible panel.
+    /// Plan 275: which people can be chosen, what a press does and the manifest are the shared <see cref="EditorCrewAssignment"/>'s (the Godot head's crew
+    /// window uses it too); this window draws the seats.
     /// </summary>
     [RequireComponent(typeof(VesselEditorController))]
     public class EditorCrewUI : MonoBehaviour
     {
-        private const string Auto = "(default)";
-        private const string Empty = "(empty)";
         private const string Kind = "editor-crew";
 
         private VesselEditorController _controller;
-        private CrewRoster _roster;
-        private readonly Dictionary<int, string[]> _choices = new Dictionary<int, string[]>();
+        private EditorCrewAssignment _crew;
         private readonly Dictionary<string, int> _capacityByPartName = new Dictionary<string, int>();
 
         // The open crew window (null when closed). Tracked so the tool-strip button can toggle it
@@ -52,7 +51,7 @@ namespace Periapsis.UnityIntegration
         void Start()
         {
             _controller = GetComponent<VesselEditorController>();
-            _roster = LoadGameRoster();
+            _crew = new EditorCrewAssignment(LoadGameRoster());
             EditorLaunchHandoff.CrewManifestByPartIndex = null;
         }
 
@@ -97,28 +96,16 @@ namespace Periapsis.UnityIntegration
             }
         }
 
-        /// <summary>The active game's roster from its persistent save, else the default roster.</summary>
+        /// <summary>The active game's roster from its persistent save, else the default roster (the parsing is the shared rule's).</summary>
         private static CrewRoster LoadGameRoster()
         {
             try
             {
                 var slug = WorldState.ActiveGameSlug;
-                if (!string.IsNullOrEmpty(slug))
-                {
-                    var text = GameSaveService.GetGameFolder().ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.PersistentName);
-                    if (!string.IsNullOrEmpty(text))
-                    {
-                        var parsed = ConfigParser.Parse(text);
-                        if (parsed.Success && parsed.File != null)
-                        {
-                            var node = parsed.File.Nodes.FirstOrDefault(n => n.Name == CrewRosterConfig.RosterNode)
-                                       ?? parsed.File.Nodes.Where(n => n.Name == "GAME").SelectMany(n => n.Nodes)
-                                           .FirstOrDefault(n => n.Name == CrewRosterConfig.RosterNode);
-                            if (node != null)
-                                return CrewRosterConfig.Read(node);
-                        }
-                    }
-                }
+                var text = string.IsNullOrEmpty(slug)
+                    ? null
+                    : GameSaveService.GetGameFolder().ReadSavePointSfs(slug, Periapsis.Sim.Save.GameFolder.PersistentName);
+                return EditorCrewAssignment.RosterFromSave(text);
             }
             catch (System.Exception e)
             {
@@ -137,11 +124,6 @@ namespace Periapsis.UnityIntegration
             _capacityByPartName[partName] = c;
             return c;
         }
-
-        /// <summary>Crew that can be chosen: player crew not lost or missing (anyone a save still shows aboard is released at launch).</summary>
-        private List<string> Eligible() => _roster.Members
-            .Where(m => m.IsPlayerCrew && m.Status != CrewStatus.Lost && m.Status != CrewStatus.Missing)
-            .Select(m => m.Name).ToList();
 
         /// <summary>True when the crew window is open.</summary>
         public bool IsWindowOpen => _window != null && _window.IsAlive;
@@ -173,32 +155,24 @@ namespace Periapsis.UnityIntegration
             scrollLe.preferredHeight = ListHeight;
             scrollLe.flexibleWidth = 1f;
 
-            var entries = _controller.Draft.Entries;
             var any = false;
-            for (var i = 0; i < entries.Count; i++)
+            foreach (var part in EditorCrewAssignment.SeatedParts(_controller.Draft, CapacityOf))
             {
-                var capacity = CapacityOf(entries[i].PartName);
-                if (capacity <= 0)
-                    continue;
                 any = true;
+                var seats = _crew.SeatsOf(part.PartIndex, part.Capacity);
 
-                if (!_choices.TryGetValue(i, out var seats) || seats.Length != capacity)
-                {
-                    seats = Enumerable.Repeat(Auto, capacity).ToArray();
-                    _choices[i] = seats;
-                }
-
-                UiKit.Label(scrollContent, "PartHeader_" + i,
-                    entries[i].PartName + "  (" + capacity + " seat" + (capacity == 1 ? "" : "s") + ")",
+                UiKit.Label(scrollContent, "PartHeader_" + part.PartIndex,
+                    part.PartName + "  (" + part.Capacity + " seat" + (part.Capacity == 1 ? "" : "s") + ")",
                     UiTheme.FontBody, UiTheme.Text, TextAlignmentOptions.MidlineLeft);
 
-                for (var s = 0; s < capacity; s++)
+                for (var s = 0; s < part.Capacity; s++)
                 {
-                    var partIdx = i;
+                    var partIdx = part.PartIndex;
                     var seatIdx = s;
+                    var capacity = part.Capacity;
                     var key = partIdx + "_" + seatIdx;
                     var btn = UiKit.Button(scrollContent, "Seat_" + key, seats[s]);
-                    btn.onClick.AddListener(() => OnSeatClicked(partIdx, seatIdx));
+                    btn.onClick.AddListener(() => OnSeatClicked(partIdx, seatIdx, capacity));
                     _seatButtons[key] = btn;
                 }
             }
@@ -213,10 +187,9 @@ namespace Periapsis.UnityIntegration
             UpdateStatusLabel();
         }
 
-        private void OnSeatClicked(int partIndex, int seatIndex)
+        private void OnSeatClicked(int partIndex, int seatIndex, int capacity)
         {
-            var seats = _choices[partIndex];
-            seats[seatIndex] = Next(seats[seatIndex], partIndex, seatIndex);
+            var choice = _crew.Cycle(partIndex, seatIndex, capacity);
             Publish();
 
             var key = partIndex + "_" + seatIndex;
@@ -224,14 +197,32 @@ namespace Periapsis.UnityIntegration
             {
                 var tmp = btn.GetComponentInChildren<TextMeshProUGUI>();
                 if (tmp != null)
-                    tmp.text = seats[seatIndex];
+                    tmp.text = choice;
             }
             UpdateStatusLabel();
         }
 
+        /// <summary>
+        /// Harness seam (plan 275): puts a person (or "(empty)" or "(default)") in a seat by cycling it, as presses of the seat button would, and publishes the
+        /// manifest. Returns the seat's choice after, or a message when it is not reachable.
+        /// </summary>
+        public string SeatCrew(int partIndex, int seatIndex, string choice)
+        {
+            var part = EditorCrewAssignment.SeatedParts(_controller.Draft, CapacityOf).FirstOrDefault(p => p.PartIndex == partIndex);
+            if (part.Capacity <= 0 || seatIndex < 0 || seatIndex >= part.Capacity)
+                return "no seat " + partIndex + "/" + seatIndex;
+            var reached = _crew.Choose(partIndex, seatIndex, part.Capacity, choice);
+            Publish();
+            _shownSignature = null; // the open window, if any, redraws its buttons
+            return (reached ? "" : "not reachable: ") + _crew.SeatsOf(partIndex, part.Capacity)[seatIndex];
+        }
+
+        /// <summary>Harness seam (plan 275): the manifest as text (<see cref="EditorCrewAssignment.Describe"/>), one line per crewed part by name.</summary>
+        public string DescribeManifest() => EditorCrewAssignment.Describe(EditorLaunchHandoff.CrewManifestByPartIndex, _controller.Draft);
+
         private void OnResetClicked()
         {
-            _choices.Clear();
+            _crew.Reset();
             EditorLaunchHandoff.CrewManifestByPartIndex = null;
             // Deferred: this runs inside the reset button's own onClick, which a rebuild destroys.
             _shownSignature = null;
@@ -246,29 +237,7 @@ namespace Periapsis.UnityIntegration
                 _resetButton.gameObject.SetActive(chosen);
         }
 
-        /// <summary>The seat's next choice: default → each eligible person not seated elsewhere → empty → default.</summary>
-        private string Next(string current, int part, int seat)
-        {
-            var taken = new HashSet<string>(_choices.SelectMany(kv => kv.Value.Where((n, k) => !(kv.Key == part && k == seat))));
-            var cycle = new List<string> { Auto };
-            cycle.AddRange(Eligible().Where(n => !taken.Contains(n)));
-            cycle.Add(Empty);
-            var at = cycle.IndexOf(current);
-            return cycle[(at + 1) % cycle.Count];
-        }
-
-        /// <summary>Any seat chosen → a manifest of every crewed part (default and empty seats left out).</summary>
-        private void Publish()
-        {
-            if (_choices.Values.All(seats => seats.All(n => n == Auto)))
-            {
-                EditorLaunchHandoff.CrewManifestByPartIndex = null;
-                return;
-            }
-            var manifest = new Dictionary<int, IReadOnlyList<string>>();
-            foreach (var kv in _choices)
-                manifest[kv.Key] = kv.Value.Where(n => n != Auto && n != Empty).ToList();
-            EditorLaunchHandoff.CrewManifestByPartIndex = manifest;
-        }
+        /// <summary>Any seat chosen: the manifest of every crewed part goes with the launch (default and empty seats left out); none: the default fill.</summary>
+        private void Publish() => EditorLaunchHandoff.CrewManifestByPartIndex = _crew.Manifest();
     }
 }

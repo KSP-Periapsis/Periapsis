@@ -268,7 +268,9 @@ public partial class Boot
                 sceneFacility, catalogue, Path.Combine(_installRoot, "GameData"), _session!.Localization, () => _bindings,
                 () => slug is null ? null : facility == CraftFacility.Sph ? folder.ShipsSphPath(slug) : folder.ShipsVabPath(slug),
                 () => slug is null ? null : folder.EditorPath(slug),
-                () => CraftFor(facility));
+                () => CraftFor(facility),
+                () => _boot?.ResourceDensities,
+                () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName));
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);
             _editors[facility] = editor;
@@ -301,8 +303,10 @@ public partial class Boot
     private void LaunchFromEditor(VesselEditor editor, string path)
     {
         var facility = editor.Facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab;
+        // The crew chosen in the editor goes with the launch (it is not in the craft file).
+        var manifest = editor.CrewManifest;
         CloseEditor();
-        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), editor.LaunchSite);
+        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), editor.LaunchSite, manifest);
     }
 
     private void CloseCraftPicker()
@@ -316,7 +320,7 @@ public partial class Boot
     }
 
     /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
-    private void LaunchFromHub(CraftListEntry entry, SpawnSite site)
+    private void LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null)
     {
         CloseCraftPicker();
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site);
@@ -329,6 +333,19 @@ public partial class Boot
         if (result.RunwayFellBack)
             GD.PushWarning("[Periapsis.Godot] hub launch: the runway could not be resolved; launched from the pad");
         LastLaunchedCraft = entry.Path;
+        // The craft's seats are filled from the active game's roster, by the editor's manifest when one was chosen (the shared rule, plan 260).
+        var slug = ActiveGameSlug;
+        string? saveText = null;
+        try
+        {
+            saveText = slug is null ? null : GameFolderOrOpen().ReadSavePointSfs(slug, GameFolder.PersistentName);
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[Periapsis.Godot] launch crew: could not read the game's roster, using the default: {ex.Message}");
+        }
+        if (_session.UseGameRosterForLaunch(crewManifest, slug, saveText) is { } rosterWarning)
+            GD.PushWarning(rosterWarning);
         _siteName = result.Site == SpawnSite.Runway ? "runway" : "pad";
         // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
         _vessel!.Invalidate();

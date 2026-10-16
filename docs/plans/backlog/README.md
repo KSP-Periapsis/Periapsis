@@ -14,7 +14,6 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
 | [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |
 | [`animated-crew`](animated-crew.md) | Crew figures move |
-| [`godot-editor-staging-crew`](godot-editor-staging-crew.md) | Godot vessel editor, part B: staging editor and crew assignment (planned as 275) |
 | [`godot-editor-gizmo-windows-interiors`](godot-editor-gizmo-windows-interiors.md) | Godot vessel editor, part C: offset and rotate gizmo, part windows, building interiors (planned as 276) |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).

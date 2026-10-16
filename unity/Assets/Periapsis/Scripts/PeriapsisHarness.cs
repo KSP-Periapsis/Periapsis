@@ -11503,6 +11503,69 @@ namespace Periapsis.UnityIntegration
             return log.ToString();
         }
 
+        /// <summary>
+        /// Plan 275: swaps in an empty draft, so the staging panel starts watching it. Call <see cref="EditorStageProbeFill"/> in a LATER frame: parts
+        /// added to a draft the panel has already seen are auto-staged (a draft that arrives with its parts counts as staged by its file).
+        /// </summary>
+        public static string EditorStageProbeBegin()
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            controller.ReplaceDraft(new Periapsis.Sim.Craft.EditorAssemblyDraft(controller.Draft.Facility));
+            return "empty draft";
+        }
+
+        /// <summary>Plan 275: adds the parts of a craft file to the current (empty, already watched) draft, as placing them would, for the auto-staging probe.</summary>
+        public static string EditorStageProbeFill(string craftPath)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            var catalogueUI = Object.FindObjectOfType<PartCatalogueUI>();
+            if (controller == null || catalogueUI == null || catalogueUI.Catalogue == null) return "no editor";
+            var parsed = Periapsis.Data.Config.ConfigParser.ParseFile(craftPath);
+            if (!parsed.Success || parsed.File == null) return "parse failed: " + craftPath;
+            var result = Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.Load(
+                Periapsis.Data.Craft.CraftDocument.Parse(parsed.File), catalogueUI.Catalogue);
+            if (!(result is Periapsis.Sim.Craft.EditorAssemblyDraftCraftLoader.LoadResult.Success ok)) return "load failed";
+            controller.Draft.RestoreEntries(ok.Draft.Entries, true);
+            return "filled " + controller.Draft.Entries.Count;
+        }
+
+        /// <summary>
+        /// Plan 275: puts a person (or "(empty)" / "(default)") in a seat of a crewed part (the part's index in the draft) as presses of the crew window's seat button
+        /// would, publishing the manifest. Returns the seat's choice after.
+        /// </summary>
+        public static string EditorSeatCrew(int partIndex, int seatIndex, string choice)
+        {
+            var ui = Object.FindObjectOfType<EditorCrewUI>();
+            return ui != null ? ui.SeatCrew(partIndex, seatIndex, choice) : "no EditorCrewUI";
+        }
+
+        /// <summary>Plan 275: the crew manifest that would go with a launch, one line per crewed part by name (the form the Godot head's harness writes).</summary>
+        public static string EditorDescribeCrew()
+        {
+            var ui = Object.FindObjectOfType<EditorCrewUI>();
+            return ui != null ? ui.DescribeManifest() : "no EditorCrewUI";
+        }
+
+        /// <summary>
+        /// Plan 275: re-stages the draft as drops on the staging panel would (the shared <c>EditorStaging.DropPart</c>): a new stage on top and the first part named
+        /// <paramref name="partName"/> dropped into it. For the file the Godot head opens to check the Unity-staged craft.
+        /// </summary>
+        public static string EditorStageIntoNewStage(string partName)
+        {
+            var controller = Object.FindObjectOfType<VesselEditorController>();
+            if (controller == null) return "no VesselEditorController";
+            var draft = controller.Draft;
+            foreach (var e in draft.Entries)
+            {
+                if (e.PartName != partName) continue;
+                var stage = draft.AddStage();
+                Periapsis.Sim.Craft.EditorStaging.DropPart(draft, e.EntryId, stage);
+                return "stage " + stage + " <- " + partName;
+            }
+            return "no part " + partName;
+        }
+
         /// <summary>Plan 075: close all editor part windows.</summary>
         public static string EditorClosePartWindows()
         {

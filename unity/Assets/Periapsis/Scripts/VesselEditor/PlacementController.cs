@@ -416,7 +416,8 @@ namespace Periapsis.UnityIntegration
         /// Plan 134: read-only report of what <see cref="EditorPlacement.FindStackCandidate"/> would decide for every node of
         /// the entry <paramref name="targetEntryId"/> with <paramref name="partName"/> in hand. Takes the
         /// catalogue definition directly, so no ghost, no mouse and no state change. One line per node:
-        /// key, kind, occupied (and by which entry), mating node, compatibility verdict, world position.
+        /// key, kind, occupied (and by which entry), mating node, compatibility verdict, position in the parent's frame.
+        /// The text is the shared <see cref="EditorPlacement.Diagnose"/> (plan 275); it no longer carries the world position.
         /// The 0.5 m snap radius is a hover test and is not part of the report (see the last line).
         /// </summary>
         public string DiagnoseAttach(string partName, string targetEntryId)
@@ -427,92 +428,9 @@ namespace Periapsis.UnityIntegration
                 return "no editor controller or catalogue";
             if (!catalogueUI.TryGetPartByName(partName, out var held) || held == null)
                 return "held part not in catalogue: " + partName;
-
-            var draft = controller.Draft;
-            var entries = draft.Entries;
-            var parentIndex = -1;
-            for (var i = 0; i < entries.Count; i++)
-            {
-                if (string.Equals(entries[i].EntryId, targetEntryId, System.StringComparison.Ordinal))
-                {
-                    parentIndex = i;
-                    break;
-                }
-            }
-            if (parentIndex < 0)
-                return "no entry " + targetEntryId + " (entries=" + entries.Count + ")";
-
-            var parentEntry = entries[parentIndex];
-            if (!catalogueUI.TryGetPartByName(parentEntry.PartName, out var parentPart) || parentPart == null)
-                return "target part not in catalogue: " + parentEntry.PartName;
-
-            var renderer = PreviewRenderer;
-            Transform instance = null;
-            if (renderer != null && parentIndex < renderer.Instances.Count && renderer.Instances[parentIndex] != null)
-                instance = renderer.Instances[parentIndex].transform;
-
-            var ci = System.Globalization.CultureInfo.InvariantCulture;
-            var sb = new System.Text.StringBuilder();
-            sb.Append("DiagnoseAttach held=").Append(partName)
-              .Append(" target=").Append(targetEntryId).Append(' ').Append(parentEntry.PartName)
-              .Append(" entries=").Append(entries.Count)
-              .Append(" instance=").Append(instance != null ? "yes" : "NO")
-              .Append(" heldRules=").Append(RulesText(held.AttachRules))
-              .Append(" targetRules=").Append(RulesText(parentPart.AttachRules)).Append('\n');
-
-            var nodes = parentPart.GetAttachmentNodes();
-            if (nodes.Count == 0)
-                sb.Append("  (target part has no attach nodes)\n");
-            foreach (var node in nodes)
-            {
-                var surface = AttachmentNode.IsSurfaceKey(node.Key);
-                sb.Append("  ").Append(node.Key).Append(surface ? " surface" : " stack");
-
-                var occupiedBy = FindOccupant(entries, parentEntry.EntryId, node.Key);
-                sb.Append(" occupied=").Append(occupiedBy ?? (surface ? "n/a" : "no"));
-
-                if (surface)
-                {
-                    sb.Append(" skipped=surface-node\n");
-                    continue;
-                }
-
-                if (TryGetMatingNode(held, node, out var childNode))
-                    sb.Append(" mate=").Append(childNode.Key);
-                else
-                {
-                    sb.Append(" mate=NONE\n");
-                    continue;
-                }
-
-                var compat = AttachmentCompatibility.Evaluate(
-                    inHandNode: childNode,
-                    inHandAttachRules: held.AttachRules,
-                    placedNode: node,
-                    placedAttachRules: parentPart.AttachRules);
-                sb.Append(" legal=").Append(compat.IsLegal ? "yes" : "NO")
-                  .Append(" confidence=").Append(compat.Confidence);
-
-                var local = NodeLocalPosition(node);
-                sb.Append(" local=(").Append(local.x.ToString("F3", ci)).Append(',')
-                  .Append(local.y.ToString("F3", ci)).Append(',').Append(local.z.ToString("F3", ci)).Append(')');
-                if (instance != null)
-                {
-                    var w = instance.TransformPoint(local);
-                    sb.Append(" world=(").Append(w.x.ToString("F3", ci)).Append(',')
-                      .Append(w.y.ToString("F3", ci)).Append(',').Append(w.z.ToString("F3", ci)).Append(')');
-                }
-                sb.Append(" wouldSnap=").Append(occupiedBy == null && compat.IsLegal ? "yes" : "NO").Append('\n');
-            }
-            sb.Append("  note: hover also needs the held node within 0.5 m of the target node (not evaluated here)\n");
-            return sb.ToString();
+            // The report is the shared rule's (plan 275): the same text the Godot head's editor gives.
+            return EditorPlacement.Diagnose(controller.Draft, name => catalogueUI.TryGetPartByName(name, out var part) ? part : null, held, targetEntryId);
         }
-
-        private static string RulesText(bool[] rules) => EditorPlacement.RulesText(rules);
-
-        /// <summary>Describes which draft entry holds <paramref name="nodeKey"/> of <paramref name="entryId"/>, or null.</summary>
-        private static string FindOccupant(IReadOnlyList<EditorAssemblyDraftEntry> entries, string entryId, string nodeKey) =>
-            EditorPlacement.FindOccupant(entries, entryId, nodeKey);
 
         /// <summary>
         /// Compute a free-floating ghost position when not snapped to a candidate node.
@@ -1005,41 +923,53 @@ namespace Periapsis.UnityIntegration
             if (keyboard == null)
                 return;
 
-            var angle = (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed)
-                ? 180f
-                : 90f;
+            var flip = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+            var angle = (float)EditorPlacement.StepDegrees(flip);
 
-            // On a surface, W/A/S/D tilt in the surface frame instead of about world axes, which
-            // the surface pose ignores (plan 057 rebuilds it from the normal every frame).
-            if (_surfaceAttach)
+            // Each key is a step of the shared rule (the angle, the axis and the sign are EditorPlacement's); the axes are the Unity world's (the assembly
+            // frame's X, Y, Z as right, up, forward).
+            foreach (var step in RotationSteps)
             {
-                if (keyboard[InputBindings.Editor.RotateXPositive].wasPressedThisFrame)
-                    _surfaceTilt = Quaternion.AngleAxis(angle, Vector3.right) * _surfaceTilt;
-                if (keyboard[InputBindings.Editor.RotateXNegative].wasPressedThisFrame)
-                    _surfaceTilt = Quaternion.AngleAxis(-angle, Vector3.right) * _surfaceTilt;
-                if (keyboard[InputBindings.Editor.RotateZPositive].wasPressedThisFrame)
-                    _surfaceTilt = Quaternion.AngleAxis(angle, Vector3.up) * _surfaceTilt;
-                if (keyboard[InputBindings.Editor.RotateZNegative].wasPressedThisFrame)
-                    _surfaceTilt = Quaternion.AngleAxis(-angle, Vector3.up) * _surfaceTilt;
-                if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
-                    _surfaceRoll = (_surfaceRoll + angle) % 360f;
-                if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
-                    _surfaceRoll = (_surfaceRoll - angle) % 360f;
-                return;
-            }
+                if (!keyboard[StepKey(step)].wasPressedThisFrame)
+                    continue;
+                var signed = EditorPlacement.StepIsNegative(step) ? -angle : angle;
+                var axis = EditorPlacement.StepAxis(step);
 
-            if (keyboard[InputBindings.Editor.RotateXPositive].wasPressedThisFrame)
-                _inHandRotation = Quaternion.AngleAxis(angle, Vector3.right) * _inHandRotation;
-            if (keyboard[InputBindings.Editor.RotateXNegative].wasPressedThisFrame)
-                _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.right) * _inHandRotation;
-            if (keyboard[InputBindings.Editor.RotateZPositive].wasPressedThisFrame)
-                _inHandRotation = Quaternion.AngleAxis(angle, Vector3.forward) * _inHandRotation;
-            if (keyboard[InputBindings.Editor.RotateZNegative].wasPressedThisFrame)
-                _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.forward) * _inHandRotation;
-            if (keyboard[InputBindings.Editor.RotateYPositive].wasPressedThisFrame)
-                _inHandRotation = Quaternion.AngleAxis(angle, Vector3.up) * _inHandRotation;
-            if (keyboard[InputBindings.Editor.RotateYNegative].wasPressedThisFrame)
-                _inHandRotation = Quaternion.AngleAxis(-angle, Vector3.up) * _inHandRotation;
+                // On a surface, W/A/S/D tilt in the surface frame instead of about world axes, which
+                // the surface pose ignores (plan 057 rebuilds it from the normal every frame).
+                if (_surfaceAttach)
+                {
+                    if (step == EditorRotationStep.XPositive || step == EditorRotationStep.XNegative)
+                        _surfaceTilt = Quaternion.AngleAxis(signed, Vector3.right) * _surfaceTilt;
+                    else if (step == EditorRotationStep.ZPositive || step == EditorRotationStep.ZNegative)
+                        _surfaceTilt = Quaternion.AngleAxis(signed, Vector3.up) * _surfaceTilt;
+                    else
+                        _surfaceRoll = (_surfaceRoll + signed) % 360f;
+                    continue;
+                }
+
+                var unityAxis = axis.X > 0.5 ? Vector3.right : axis.Z > 0.5 ? Vector3.forward : Vector3.up;
+                _inHandRotation = Quaternion.AngleAxis(signed, unityAxis) * _inHandRotation;
+            }
+        }
+
+        private static readonly EditorRotationStep[] RotationSteps =
+        {
+            EditorRotationStep.XPositive, EditorRotationStep.XNegative, EditorRotationStep.ZPositive,
+            EditorRotationStep.ZNegative, EditorRotationStep.YPositive, EditorRotationStep.YNegative,
+        };
+
+        private static Key StepKey(EditorRotationStep step)
+        {
+            switch (step)
+            {
+                case EditorRotationStep.XPositive: return InputBindings.Editor.RotateXPositive;
+                case EditorRotationStep.XNegative: return InputBindings.Editor.RotateXNegative;
+                case EditorRotationStep.ZPositive: return InputBindings.Editor.RotateZPositive;
+                case EditorRotationStep.ZNegative: return InputBindings.Editor.RotateZNegative;
+                case EditorRotationStep.YPositive: return InputBindings.Editor.RotateYPositive;
+                default: return InputBindings.Editor.RotateYNegative;
+            }
         }
 
         /// <summary>
@@ -1077,9 +1007,6 @@ namespace Periapsis.UnityIntegration
         }
 
         /// <summary>The in-hand part's node that mates with <paramref name="parentNode"/> (the shared rule).</summary>
-        private static bool TryGetMatingNode(PartDefinition inHandPart, AttachmentNode parentNode, out AttachmentNode childNode) =>
-            EditorPlacement.TryGetMatingNode(inHandPart.GetAttachmentNodes(), parentNode, out childNode);
-
         // ── Harness seam (plan 274 block 0) ───────────────────────────────────────────
         // Lets PeriapsisHarness drive the same pipeline a player's cursor does (candidate search,
         // ghost pose, commit with symmetry) with a scripted screen position, no mouse needed.

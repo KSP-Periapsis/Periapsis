@@ -20,6 +20,7 @@ public sealed partial class EditorTopBar : Control
     private Button? _load;
     private Button? _launch;
     private Button? _return;
+    private Button? _crew;
 
     /// <param name="title">The building's name.</param>
     /// <param name="launchCaption">The Launch button's text (where it launches: the pad or the runway).</param>
@@ -41,6 +42,9 @@ public sealed partial class EditorTopBar : Control
     /// <summary>Raised when Return is pressed.</summary>
     public event Action? ReturnRequested;
 
+    /// <summary>Raised when Crew is pressed (plan 275): the crew window opens or closes.</summary>
+    public event Action? CrewRequested;
+
     /// <summary>The ship-name field (the editor stops its keys while it has the keyboard).</summary>
     public LineEdit? NameField => _name;
 
@@ -49,6 +53,9 @@ public sealed partial class EditorTopBar : Control
     public Button? LoadButton => _load;
     public Button? LaunchButton => _launch;
     public Button? ReturnButton => _return;
+
+    /// <summary>The Crew button (plan 275).</summary>
+    public Button? CrewButton => _crew;
 
     /// <summary>The status line's text.</summary>
     public string StatusText => _status?.Text ?? "";
@@ -93,8 +100,10 @@ public sealed partial class EditorTopBar : Control
         _load = Button("Load", "Load a craft into the editor", () => LoadRequested?.Invoke());
         _launch = Button(_launchCaption, "Save and launch the craft", () => LaunchRequested?.Invoke());
         _return = Button("Return", "Back to the space centre", () => ReturnRequested?.Invoke());
+        _crew = Button("Crew", "Choose who sits in the craft's seats", () => CrewRequested?.Invoke());
         row.AddChild(_save);
         row.AddChild(_load);
+        row.AddChild(_crew);
         row.AddChild(_launch);
         row.AddChild(_return);
 

@@ -29,8 +29,7 @@ namespace Periapsis.UnityIntegration
             var stageDrag = eventData.pointerDrag.GetComponent<EditorStagingStageDragItem>();
             if (stageDrag != null)
             {
-                if (Stage.HasValue)
-                    Draft.MoveStage(stageDrag.StageIndex, Stage.Value);
+                EditorStaging.DropStage(Draft, stageDrag.StageIndex, Stage);
                 return;
             }
 
@@ -38,10 +37,7 @@ namespace Periapsis.UnityIntegration
             if (partDrag == null || string.IsNullOrEmpty(partDrag.EntryId))
                 return;
 
-            if (Stage.HasValue)
-                Draft.AssignStage(partDrag.EntryId, Stage.Value);
-            else
-                Draft.ClearStage(partDrag.EntryId);
+            EditorStaging.DropPart(Draft, partDrag.EntryId, Stage);
         }
     }
 }

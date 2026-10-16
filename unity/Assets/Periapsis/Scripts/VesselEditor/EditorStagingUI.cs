@@ -27,7 +27,8 @@ namespace Periapsis.UnityIntegration
     /// where the row-build order is reversed to achieve that). <see cref="BuildStageRow"/> is the
     /// one place the number/highlight conversion happens; every other stage-index plumbing in
     /// this file (drop zones, drag identity, remove/move calls) works in raw indices and does not
-    /// need to care. Drag-and-drop only —
+    /// need to care. Since plan 275 the staging rules (auto-staging, which members a row shows, the drops, the analysis) are the shared
+    /// <see cref="EditorStaging"/>'s, which the Godot head's column uses too; this panel draws them. Drag-and-drop only —
     /// there is no 3D-viewport
     /// click-to-select and no "Assign" button. Two things are draggable, both resolved by
     /// <see cref="EditorStagingDropZone.OnDrop"/> reading whichever component it finds on the
@@ -46,13 +47,13 @@ namespace Periapsis.UnityIntegration
     /// "a stage is also the passive parts up the stack, up to the next stage"), so the fuel tank
     /// an engine actually draws from lights up with it. A single part chip's hover highlights only
     /// that one part — no chain — so an engine and its paired decoupler (which can sit on either
-    /// side of it, see <see cref="FindDecouplerEnginePartner"/>) behave identically to hover
+    /// side of it, see <see cref="EditorStaging.FindDecouplerEnginePartner"/>) behave identically to hover
     /// regardless of which one has a longer passive-ancestor chain toward the root.
     ///
     /// Two tiers of part share the same rows and the same drag/drop mechanism — there is no
     /// separate panel section: <b>primary</b> parts (<see cref="PartStagingEligibility.HasStageAction"/>
     /// — engines, decouplers, parachutes, launch clamps, fairings/service modules) are
-    /// auto-assigned a fresh stage the moment they're attached (<see cref="AutoStagePrimaryParts"/>),
+    /// auto-assigned a fresh stage the moment they're attached (<see cref="EditorStaging.AutoStagePrimaryParts"/>),
     /// because a craft cannot fly without staging them correctly. <b>Secondary</b> parts
     /// (<see cref="PartStagingEligibility.IsActionGroupCandidate"/> — solar panels, landing legs,
     /// antennas, and similar parts more commonly bound to an action group, a mechanism this
@@ -79,37 +80,14 @@ namespace Periapsis.UnityIntegration
         private IReadOnlyDictionary<string, double> _densityMap;
         private TextMeshProUGUI _footerText;
 
-        // Sum of the per-stage Δv from the latest analysis, or null when there is none. Shown in
-        // the panel footer, so the total always agrees with the rows it sums.
-        private double? _totalDeltaV;
+        // The analysis of the latest rebuild by raw stage, and the craft total (plan 275: the staging rules and the analysis are the shared
+        // EditorStaging's; this panel only draws).
+        private EditorStageReadout _readout;
 
         private readonly Dictionary<int, EditorStageAnalysis.StageAnalysisRow> _stageAnalysis =
             new Dictionary<int, EditorStageAnalysis.StageAnalysisRow>();
 
-        // Sea-level TWR reference: the home body's gravitational parameter and radius.
-        private const double HomeBodyMu = 3.5316e12;
-        private const double HomeBodyRadiusMetres = 600000;
-
-        // Built once from the catalogue: decouplers cut the fuel feed, so the analysis needs them.
-        private HashSet<string> _decouplerNames;
-        private HashSet<string> _parachuteNames;
-
-        /// <summary>
-        /// Entry ids that have already been through <see cref="AutoStagePrimaryParts"/> once —
-        /// prevents re-auto-staging a primary part the player deliberately dragged back to
-        /// Unstaged. Not persisted (session-local, per <see cref="EditorAssemblyDraft"/> instance
-        /// lifetime); cleared whenever the draft goes empty so ids aren't stale after a Clear.
-        /// </summary>
-        private readonly HashSet<string> _autoStagedIds = new HashSet<string>();
-
-        /// <summary>
-        /// The draft <see cref="_autoStagedIds"/> belongs to. When the controller swaps in another draft (a
-        /// craft loaded from file), every part already in it counts as staged by the file: auto-staging is for
-        /// parts the player places afterwards. Without this, a loaded stock craft's unstaged heat shield got a
-        /// new first stage that cut the pod off the rocket, and every stage read 0 m/s (plan 081 review).
-        /// </summary>
-        private EditorAssemblyDraft _autoStagedDraft;
-
+        private EditorStaging _staging;
         private string _lastSignature;
 
         void Start()
@@ -287,20 +265,20 @@ namespace Periapsis.UnityIntegration
                 return;
 
             var draft = _controller.Draft;
-            if (!ReferenceEquals(draft, _autoStagedDraft))
+            var staging = Staging();
+            if (staging != null)
             {
-                _autoStagedDraft = draft;
-                _autoStagedIds.Clear();
-                foreach (var e in draft.Entries)
-                    _autoStagedIds.Add(e.EntryId);
+                // Follows the draft: auto-stages what the player placed, and says whether the rows changed.
+                if (!staging.Sync(draft, force))
+                    return;
             }
-            var preSignature = ComputeSignature(draft);
-            if (!force && preSignature == _lastSignature)
-                return;
-
-            AutoStagePrimaryParts(draft);
-
-            _lastSignature = ComputeSignature(draft);
+            else
+            {
+                var signature = EditorStaging.Signature(draft);
+                if (!force && signature == _lastSignature)
+                    return;
+                _lastSignature = signature;
+            }
 
             foreach (var go in _rowObjects)
             {
@@ -310,184 +288,15 @@ namespace Periapsis.UnityIntegration
 
             _rowObjects.Clear();
 
-            // GetStages() returns highest-raw-index (fires first, displayed as "Stage 0") first —
-            // the right order for a firing-priority API, but the opposite of what belongs at the
-            // top of this panel: real KSP puts the active stage ("0") at the BOTTOM, closest to
-            // the launch control, with later stages stacked above it. Build in reverse so the
-            // on-screen order matches that, without changing what GetStages() itself returns.
+            // The stage that fires first is the bottom row (the shared EditorStaging.ColumnRows).
             RefreshStageAnalysis(draft);
             if (_footerText != null)
-                _footerText.text = _totalDeltaV is double total && total > 0
-                    ? $"Total dV {(int)total} m/s"
-                    : "Total dV -";
+                _footerText.text = EditorStaging.TotalText(_readout ?? new EditorStageReadout(_stageAnalysis, null));
 
-            var stages = draft.GetStages();
-            for (var i = stages.Count - 1; i >= 0; i--)
-                BuildStageRow(draft, stages[i]);
+            foreach (var stageRow in EditorStaging.ColumnRows(draft))
+                BuildStageRow(draft, stageRow);
 
             BuildUnstagedRow(draft, draft.GetUnstagedEntries());
-        }
-
-        /// <summary>
-        /// Every currently-unstaged, root-connected part carrying a primary stage-action module
-        /// gets staged automatically. A parachute always joins one dedicated stage at the very
-        /// bottom of the raw sequence — fires last, found or created by
-        /// <see cref="FindOrCreateParachuteStage"/> — since it deploys at the end of the flight,
-        /// not alongside whatever engine/decoupler is currently claiming the top. Everything else
-        /// gets a fresh stage of its own (highest first — the same "new stage above the current
-        /// top" <see cref="EditorAssemblyDraft.AddStage"/> already means) — unless it pairs with a
-        /// directly node-connected decoupler/clamp-or-engine partner (<see cref="FindDecouplerEnginePartner"/>),
-        /// in which case both share one stage: a decoupler separating and the engine it releases
-        /// (or that releases it) igniting happen at the same moment, not two consecutive ones.
-        /// Runs to a fixed point: each pass re-reads <see cref="EditorAssemblyDraft.GetUnstagedEntries"/>
-        /// rather than working off a stale snapshot, so a symmetry group fanned out by
-        /// <see cref="EditorAssemblyDraft.AssignStage"/> on an earlier iteration is not
-        /// double-processed. Parked (not root-connected) parts and secondary/action-group
-        /// parts are left alone — secondary parts default to Unstaged and stay there unless the
-        /// player drags them into a stage themselves.
-        /// </summary>
-        private void AutoStagePrimaryParts(EditorAssemblyDraft draft)
-        {
-            if (draft.Entries.Count == 0)
-            {
-                _autoStagedIds.Clear();
-                return;
-            }
-
-            var catalogue = _catalogueUi != null ? _catalogueUi.Catalogue : null;
-            if (catalogue == null)
-                return;
-
-            while (true)
-            {
-                EditorAssemblyDraftEntry? next = null;
-                PartDefinition nextDef = null;
-                foreach (var e in draft.GetUnstagedEntries())
-                {
-                    if (_autoStagedIds.Contains(e.EntryId) || !draft.IsConnectedToRoot(e.EntryId))
-                        continue;
-                    if (!catalogue.TryGet(e.PartName, out var def) || def == null)
-                        continue;
-                    if (PartStagingEligibility.HasStageAction(def))
-                    {
-                        next = e;
-                        nextDef = def;
-                        break;
-                    }
-                }
-
-                if (next is not EditorAssemblyDraftEntry entry)
-                    break;
-
-                int stage;
-                EditorAssemblyDraftEntry? partner = null;
-
-                if (PartStagingEligibility.IsParachute(nextDef))
-                {
-                    stage = FindOrCreateParachuteStage(draft, catalogue);
-                }
-                else
-                {
-                    partner = FindDecouplerEnginePartner(draft, catalogue, entry, nextDef);
-
-                    // Join the partner's existing stage if it was already staged in an earlier
-                    // pass (e.g. a decoupler staged before its engine was even attached);
-                    // otherwise start a fresh one, shared with the partner if it's unstaged too.
-                    stage = partner is EditorAssemblyDraftEntry existingPartner && existingPartner.Stage is int existingStage
-                        ? existingStage
-                        : draft.AddStage();
-                }
-
-                draft.AssignStage(entry.EntryId, stage);
-                foreach (var member in draft.GetGroupMembers(entry.EntryId))
-                    _autoStagedIds.Add(member.EntryId);
-
-                if (partner is EditorAssemblyDraftEntry unstagedPartner && unstagedPartner.Stage is null)
-                {
-                    draft.AssignStage(unstagedPartner.EntryId, stage);
-                    foreach (var member in draft.GetGroupMembers(unstagedPartner.EntryId))
-                        _autoStagedIds.Add(member.EntryId);
-                }
-            }
-        }
-
-        /// <summary>
-        /// The raw stage index of the dedicated parachute stage — an existing stage whose members
-        /// are all parachutes (found freshly on every call rather than cached, so it stays correct
-        /// even if the player drags it to a different position or removes it), or a freshly
-        /// created one at the very bottom of the raw sequence
-        /// (<see cref="EditorAssemblyDraft.InsertStageAtBottom"/>) if none exists yet.
-        /// </summary>
-        private static int FindOrCreateParachuteStage(EditorAssemblyDraft draft, PartCatalogue catalogue)
-        {
-            foreach (var row in draft.GetStages())
-            {
-                if (row.Members.Count == 0)
-                    continue;
-
-                var allParachutes = true;
-                foreach (var member in row.Members)
-                {
-                    if (!catalogue.TryGet(member.PartName, out var def) || def == null || !PartStagingEligibility.IsParachute(def))
-                    {
-                        allParachutes = false;
-                        break;
-                    }
-                }
-
-                if (allParachutes)
-                    return row.Index;
-            }
-
-            return draft.InsertStageAtBottom();
-        }
-
-        /// <summary>
-        /// The directly stack-node-connected neighbor (parent or child; never a surface
-        /// attachment) that pairs with <paramref name="entry"/> as a decoupler↔engine pair —
-        /// whichever role <paramref name="entryDef"/> is not, the neighbor must be. Checked in
-        /// both directions since "decoupler below engine" and "engine below decoupler" are both
-        /// real configurations and either should still share one stage.
-        /// </summary>
-        private static EditorAssemblyDraftEntry? FindDecouplerEnginePartner(
-            EditorAssemblyDraft draft, PartCatalogue catalogue, EditorAssemblyDraftEntry entry, PartDefinition entryDef)
-        {
-            var entryIsEngine = PartStagingEligibility.IsEngine(entryDef);
-            var entryIsDecoupler = !entryIsEngine && PartStagingEligibility.IsDecouplerOrClamp(entryDef);
-            if (!entryIsEngine && !entryIsDecoupler)
-                return null;
-
-            if (entry.ParentEntryId != null && entry.ParentNodeKey != null
-                && !AttachmentNode.IsSurfaceKey(entry.ParentNodeKey)
-                && draft.TryGetEntry(entry.ParentEntryId, out var parent)
-                && catalogue.TryGet(parent.PartName, out var parentDef) && parentDef != null
-                && IsOppositeRole(entryIsEngine, entryIsDecoupler, parentDef))
-            {
-                return parent;
-            }
-
-            foreach (var candidate in draft.Entries)
-            {
-                if (!string.Equals(candidate.ParentEntryId, entry.EntryId, StringComparison.Ordinal))
-                    continue;
-                if (candidate.ParentNodeKey == null || AttachmentNode.IsSurfaceKey(candidate.ParentNodeKey))
-                    continue;
-                if (!catalogue.TryGet(candidate.PartName, out var childDef) || childDef == null)
-                    continue;
-                if (IsOppositeRole(entryIsEngine, entryIsDecoupler, childDef))
-                    return candidate;
-            }
-
-            return null;
-        }
-
-        private static bool IsOppositeRole(bool entryIsEngine, bool entryIsDecoupler, PartDefinition otherDef)
-        {
-            if (entryIsEngine)
-                return PartStagingEligibility.IsDecouplerOrClamp(otherDef);
-            if (entryIsDecoupler)
-                return PartStagingEligibility.IsEngine(otherDef);
-            return false;
         }
 
         /// <summary>
@@ -525,35 +334,27 @@ namespace Periapsis.UnityIntegration
             }
         }
 
+        /// <summary>The shared staging rules, once the catalogue exists (null before).</summary>
+        private EditorStaging Staging()
+        {
+            if (_staging == null && _catalogueUi != null && _catalogueUi.Catalogue != null)
+                _staging = new EditorStaging(_catalogueUi.Catalogue);
+            return _staging;
+        }
+
         private void RefreshStageAnalysis(EditorAssemblyDraft draft)
         {
             _stageAnalysis.Clear();
-            _totalDeltaV = null;
+            _readout = null;
             EnsureDensityMap();
-            var catalogue = _catalogueUi != null ? _catalogueUi.Catalogue : null;
-            if (catalogue == null || draft.StageCount == 0)
+            var staging = Staging();
+            if (staging == null || draft.StageCount == 0)
                 return;
-            if (_decouplerNames == null)
-            {
-                _decouplerNames = new HashSet<string>(StringComparer.Ordinal);
-                _parachuteNames = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var def in catalogue.Parts)
-                {
-                    if (PartStagingEligibility.IsDecouplerOrClamp(def))
-                        _decouplerNames.Add(def.Name);
-                    if (PartStagingEligibility.IsParachute(def))
-                        _parachuteNames.Add(def.Name);
-                }
-            }
             try
             {
-                var rows = EditorStageAnalysis.Analyse(
-                    draft, catalogue.ByName, _densityMap,
-                    bodyMu: HomeBodyMu, bodyRadius: HomeBodyRadiusMetres,
-                    decouplerPartNames: _decouplerNames, parachutePartNames: _parachuteNames);
-                foreach (var a in rows)
-                    _stageAnalysis[a.Stage] = a;
-                _totalDeltaV = EditorStageAnalysis.TotalDeltaV(rows);
+                _readout = staging.Analyse(draft, _densityMap);
+                foreach (var kv in _readout.ByStage)
+                    _stageAnalysis[kv.Key] = kv.Value;
             }
             catch (System.Exception ex)
             {
@@ -569,17 +370,10 @@ namespace Periapsis.UnityIntegration
             // the model is unchanged. Only the player-facing NUMBER is inverted here: the raw-
             // highest stage (fires first) is displayed as "Stage 0", the active one, matching
             // the real stock UI convention rather than the raw istg-style value directly.
-            var displayNumber = draft.StageCount - 1 - row.Index;
-            var isActive = row.Index == draft.StageCount - 1;
+            var isActive = EditorStaging.IsActive(draft, row.Index);
 
             // Per-stage Δv and TWR, computed once per rebuild in RefreshStageAnalysis (plan 052 Block 6).
-            double stageDv = 0;
-            double stageTwr = 0;
-            if (_stageAnalysis.TryGetValue(row.Index, out var analysisRow))
-            {
-                stageDv = analysisRow.DeltaVMetresPerSecond;
-                stageTwr = analysisRow.ThrustToWeightRatio;
-            }
+            var hasAnalysis = _stageAnalysis.TryGetValue(row.Index, out var analysisRow);
 
             var rowGo = new GameObject("Stage" + row.Index);
             rowGo.transform.SetParent(_listRoot, false);
@@ -614,12 +408,12 @@ namespace Periapsis.UnityIntegration
             headLayout.childForceExpandWidth = false;
             headLayout.childForceExpandHeight = true;
             headLayout.childControlWidth = true;
-            var title = isActive ? "Stage " + displayNumber + " (current)" : "Stage " + displayNumber;
+            var title = EditorStaging.Title(draft, row.Index);
             var stageDrag = headGo.AddComponent<EditorStagingStageDragItem>();
             stageDrag.StageIndex = row.Index;
             stageDrag.DisplayLabel = title;
             var stageIndex = row.Index;
-            stageDrag.OnHoverChanged = on => HighlightEntries(GetEntryIds(draft.GetStageHighlightSet(stageIndex)), on);
+            stageDrag.OnHoverChanged = on => HighlightEntries(EditorStaging.HighlightIds(draft, stageIndex), on);
             AddLabel(headGo.transform, title, 140, TextAlignmentOptions.Left);
 
             // Flexible spacer: pushes the Δv/TWR readout and the remove button to the right edge.
@@ -630,12 +424,12 @@ namespace Periapsis.UnityIntegration
             spacerGo.AddComponent<LayoutElement>().flexibleWidth = 1;
 
             // Δv and TWR readout (plan 052 Block 6)
-            if (stageDv > 0 || stageTwr > 0)
+            var dvTwrText = hasAnalysis ? EditorStaging.ReadoutText(analysisRow) : "";
+            if (dvTwrText.Length > 0)
             {
-                var dvTwrText = $"dV {(int)stageDv}  TWR {stageTwr:F1}";
                 var dvLabel = AddLabel(headGo.transform, dvTwrText, 100, TextAlignmentOptions.Right);
                 // TWR red below 1.0 on the first-firing (active) stage
-                if (isActive && stageTwr > 0 && stageTwr < 1.0)
+                if (isActive && analysisRow.ThrustToWeightRatio > 0 && analysisRow.ThrustToWeightRatio < EditorStaging.LowTwr)
                     dvLabel.color = UiTheme.Danger;
             }
 
@@ -645,7 +439,7 @@ namespace Periapsis.UnityIntegration
             });
             UiKit.Danger(removeButton);
 
-            var eligibleMembers = FilterShowable(row.Members);
+            var eligibleMembers = Showable(row.Members);
             if (eligibleMembers.Count == 0)
                 AddLabel(rowGo.transform, "  (drop a part here)", 200, TextAlignmentOptions.Left, UiTheme.FontSmall);
             else
@@ -675,7 +469,7 @@ namespace Periapsis.UnityIntegration
             _rowObjects.Add(rowGo);
 
             AddLabel(rowGo.transform, "Unstaged", 200, TextAlignmentOptions.Left);
-            var eligibleMembers = FilterShowable(members);
+            var eligibleMembers = Showable(members);
             foreach (var member in eligibleMembers)
                 BuildMemberChip(rowGo.transform, member);
         }
@@ -691,7 +485,7 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private void BuildMemberChip(Transform parent, EditorAssemblyDraftEntry member)
         {
-            var secondary = IsSecondary(member);
+            var secondary = _staging != null && _staging.IsSecondary(member);
             var displayName = _catalogueUi != null
                 ? _catalogueUi.ResolveDisplayName(member.PartName)
                 : member.PartName;
@@ -719,47 +513,9 @@ namespace Periapsis.UnityIntegration
                 secondary ? UiTheme.EditorSecondaryText : UiTheme.Text);
         }
 
-        /// <summary>
-        /// Keeps parts that carry either a primary stage-action module
-        /// (<see cref="PartStagingEligibility.HasStageAction"/>) or a secondary/action-group
-        /// module (<see cref="PartStagingEligibility.IsActionGroupCandidate"/>) — both tiers show
-        /// in the same rows (see class doc). A part the catalogue can't resolve (missing/modded)
-        /// is kept rather than hidden — this panel should never make a part disappear because we
-        /// failed to classify it, only because we positively know it is dead mass for staging.
-        /// </summary>
-        private IReadOnlyList<EditorAssemblyDraftEntry> FilterShowable(IReadOnlyList<EditorAssemblyDraftEntry> entries)
-        {
-            var catalogue = _catalogueUi != null ? _catalogueUi.Catalogue : null;
-            if (catalogue == null || entries.Count == 0)
-                return entries;
-
-            var result = new List<EditorAssemblyDraftEntry>(entries.Count);
-            foreach (var e in entries)
-            {
-                if (!catalogue.TryGet(e.PartName, out var def) || def == null
-                    || PartStagingEligibility.HasStageAction(def)
-                    || PartStagingEligibility.IsActionGroupCandidate(def))
-                    result.Add(e);
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        /// True if <paramref name="member"/> is a secondary/action-group-candidate part and not
-        /// also a primary one (primary takes precedence for styling — a part carrying both kinds
-        /// of module, none exist today, would render as primary, not dimmed). Unresolvable parts
-        /// render as primary (not dimmed) — same "don't hide/downgrade what we can't classify"
-        /// rule as <see cref="FilterShowable"/>.
-        /// </summary>
-        private bool IsSecondary(EditorAssemblyDraftEntry member)
-        {
-            var catalogue = _catalogueUi != null ? _catalogueUi.Catalogue : null;
-            if (catalogue == null || !catalogue.TryGet(member.PartName, out var def) || def == null)
-                return false;
-
-            return !PartStagingEligibility.HasStageAction(def) && PartStagingEligibility.IsActionGroupCandidate(def);
-        }
+        /// <summary>The members a row shows (the shared EditorStaging.FilterShowable); every member before the catalogue exists.</summary>
+        private IReadOnlyList<EditorAssemblyDraftEntry> Showable(IReadOnlyList<EditorAssemblyDraftEntry> entries) =>
+            _staging != null ? _staging.FilterShowable(entries) : entries;
 
         /// <summary>
         /// Forwards a hover on/off to <see cref="VesselEditorController.SetHighlight"/> so the
@@ -772,41 +528,6 @@ namespace Periapsis.UnityIntegration
         {
             if (_controller != null)
                 _controller.SetHighlight(entryIds, on);
-        }
-
-        private static List<string> GetEntryIds(IReadOnlyList<EditorAssemblyDraftEntry> entries)
-        {
-            var ids = new List<string>(entries.Count);
-            foreach (var e in entries)
-                ids.Add(e.EntryId);
-            return ids;
-        }
-
-        /// <summary>
-        /// Cheap change signature over stage assignments — the only thing this panel's rows
-        /// depend on now that selection is gone. Not a hash; a plain concatenation is fine at
-        /// hangar part counts.
-        /// </summary>
-        private static string ComputeSignature(EditorAssemblyDraft draft)
-        {
-            var sb = new StringBuilder();
-            sb.Append(draft.StageCount).Append('|');
-            foreach (var e in draft.Entries)
-            {
-                sb.Append(e.EntryId).Append(':').Append(e.Stage?.ToString() ?? "u");
-                // Plan 075: launch settings change dV/TWR/mass, so they are part of the signature.
-                if (e.LaunchSettings is { } ls && !ls.IsEmpty)
-                {
-                    sb.Append(':').Append((int)ls.Deploy).Append(':')
-                        .Append(ls.ThrustLimit?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? "-");
-                    if (ls.ResourceFills != null)
-                        foreach (var kv in ls.ResourceFills)
-                            sb.Append(':').Append(kv.Key).Append('=')
-                                .Append(kv.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
-                }
-                sb.Append(',');
-            }
-            return sb.ToString();
         }
 
         private static Button AddButton(Transform parent, string caption, float width, UnityEngine.Events.UnityAction onClick)

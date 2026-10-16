@@ -283,14 +283,25 @@ public sealed partial class EditorPlacementController : Node
         return t < 0 ? anchor : origin + direction * t;
     }
 
-    /// <summary>The nearest drawn hit of the cursor ray on a placed part, in the assembly frame, or null.</summary>
-    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor()
+    /// <summary>
+    /// The nearest drawn hit of the cursor ray on a placed part, in the assembly frame, or null. For a surface mount (<paramref name="forMount"/>) the Unity editor's
+    /// rule applies: a part whose model has no mesh collider (the radial decoupler) is a pick box there, which any part with a mesh collider behind it beats at any
+    /// distance, so the mount lies on the tank behind a decoupler the cursor is on. Here such a part's drawn triangles are hit only when no part with a mesh collider is.
+    /// Picking a part off the craft takes the nearest drawn hit as it always did.
+    /// </summary>
+    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor(bool forMount = false)
     {
         var camera = _scene.Camera;
         var frames = _scene.Frames;
         var origin = camera.ProjectRayOrigin(_cursor);
         var direction = camera.ProjectRayNormal(_cursor);
-        if (!_rays.TryCast(_scene.PlacedMeshes(), origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
+        var draft = _draft();
+        MeshInstance3D? mesh = null;
+        Vector3 hit = default, normal = default;
+        var found = forMount
+            && _rays.TryCast(_scene.PlacedMeshes(i => i < draft.Entries.Count && _models.HasMeshCollider(draft.Entries[i].PartName)), origin, direction, out hit, out mesh, out normal)
+            && mesh is not null;
+        if (!found && (!_rays.TryCast(_scene.PlacedMeshes(), origin, direction, out hit, out mesh, out normal) || mesh is null))
             return null;
         var index = _scene.PartIndexOf(mesh);
         return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
@@ -300,7 +311,7 @@ public sealed partial class EditorPlacementController : Node
     {
         if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _))
             return;
-        if (SurfaceHitUnderCursor() is not { } hit)
+        if (SurfaceHitUnderCursor(forMount: true) is not { } hit)
             return;
         var entries = draft.Entries;
         if (hit.Index >= entries.Count)

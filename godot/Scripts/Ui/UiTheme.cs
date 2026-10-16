@@ -319,6 +319,12 @@ public static class UiTheme
     public const float EditorButtonWidth = 104f;
     public const float EditorSymmetryBottom = 52f;
     public const float EditorStatusBottom = 14f;
+    /// <summary>The staging column and the crew window (plan 275): the column on the right edge under the top bar, a chip is one part in a stage card, the crew window sits left of the column.</summary>
+    public const float EditorStagingWidth = 340f;
+    public const float EditorStagingTop = 62f;
+    public const float EditorChipHeight = 24f;
+    public const float EditorCrewWidth = 340f;
+    public const float EditorCrewListHeight = 320f;
 
     public const float FlightMenuLeft = 206f;
     /// <summary>The hub's title pill, and how far under the cursor the facility label opens.</summary>

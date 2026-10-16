@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Scene;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 
@@ -35,6 +36,8 @@ public sealed partial class EditorScene : Node3D
     private readonly MeshInstance3D _floor;
     private readonly MeshInstance3D _marker;
     private double _placedLowest;
+    private readonly List<int> _highlighted = new();
+    private StandardMaterial3D? _highlightMaterial;
 
     public EditorScene(EditorFacility facility, EditorPartModels models)
     {
@@ -86,6 +89,31 @@ public sealed partial class EditorScene : Node3D
     /// <summary>The holder of the entry at an index (the draft's order), or null.</summary>
     public Node3D? HolderAt(int index) => index >= 0 && index < _holders.Count ? _holders[index] : null;
 
+    /// <summary>The indices of the placed parts lit by the staging column's hover (empty when none).</summary>
+    public IReadOnlyList<int> Highlighted => _highlighted;
+
+    /// <summary>Lights the placed parts at the given indices with the kit's part highlight (an additive overlay over their own materials), and clears the rest; an empty list clears it.</summary>
+    public void SetHighlight(IReadOnlyList<int> indices)
+    {
+        _highlightMaterial ??= UiKit.PartHighlightMaterial();
+        foreach (var i in _highlighted)
+            Overlay(i, null);
+        _highlighted.Clear();
+        foreach (var i in indices)
+        {
+            if (i < 0 || i >= _holders.Count || _highlighted.Contains(i))
+                continue;
+            _highlighted.Add(i);
+            Overlay(i, _highlightMaterial);
+        }
+    }
+
+    private void Overlay(int index, Material? material)
+    {
+        foreach (var mesh in MeshesOf(index))
+            mesh.MaterialOverlay = material;
+    }
+
     /// <summary>The ghost holders now shown.</summary>
     public IReadOnlyList<Node3D> Ghosts => _ghosts;
 
@@ -104,6 +132,7 @@ public sealed partial class EditorScene : Node3D
             holder.QueueFree();
         }
         _holders.Clear();
+        _highlighted.Clear();
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count; i++)
         {
@@ -136,6 +165,18 @@ public sealed partial class EditorScene : Node3D
         foreach (var holder in _holders)
         {
             foreach (var mesh in EditorPartModels.Meshes(holder))
+                yield return mesh;
+        }
+    }
+
+    /// <summary>Every visible mesh of the placed parts for which <paramref name="include"/> is true (called with the part's index in the draft's order).</summary>
+    public IEnumerable<MeshInstance3D> PlacedMeshes(Func<int, bool> include)
+    {
+        for (var i = 0; i < _holders.Count; i++)
+        {
+            if (!include(i))
+                continue;
+            foreach (var mesh in EditorPartModels.Meshes(_holders[i]))
                 yield return mesh;
         }
     }

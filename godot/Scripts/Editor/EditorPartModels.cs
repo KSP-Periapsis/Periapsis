@@ -26,6 +26,7 @@ public sealed class EditorPartModels
     private readonly Action<string> _log;
     private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
     private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _boxOnly = new(StringComparer.Ordinal);
 
     public EditorPartModels(PartCatalogue catalogue, string gameDataDirectory, Action<string> log)
     {
@@ -33,6 +34,34 @@ public sealed class EditorPartModels
         _gameData = gameDataDirectory;
         _log = log;
         _builder = new ModelBuilder(new TextureCache(log));
+    }
+
+    /// <summary>
+    /// Whether the part's model has a mesh collider anywhere in its object tree. A part with none (the radial decoupler) is a pick box in the Unity editor: it is hit
+    /// only when no part with a mesh collider is behind it. A part whose model could not be read counts as having one (the Unity rule for the unknown).
+    /// </summary>
+    public bool HasMeshCollider(string partName)
+    {
+        Template(partName);
+        return !_boxOnly.Contains(partName);
+    }
+
+    private static bool AnyMeshCollider(ObjectNode? node)
+    {
+        if (node is null)
+            return false;
+        // A collision mesh is a mesh chunk the model marks as collision (the visual meshes are the others).
+        foreach (var mesh in node.Meshes)
+        {
+            if (mesh.IsCollision)
+                return true;
+        }
+        foreach (var child in node.Children)
+        {
+            if (AnyMeshCollider(child))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>The catalogue definition of a part, or null.</summary>
@@ -136,6 +165,8 @@ public sealed class EditorPartModels
                 try
                 {
                     var model = MuMeshExtractor.ExtractFile(path);
+                    if (!AnyMeshCollider(model.RootObject))
+                        _boxOnly.Add(partName);
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     return _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null);
                 }

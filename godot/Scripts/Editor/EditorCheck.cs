@@ -25,12 +25,16 @@ namespace Periapsis.GodotHead;
 /// Checks: the shared hover rules snap where they should; the saved <c>.craft</c> matches the Unity baseline file given with <c>-compare</c> (1e-4); the file loads
 /// back to an equal draft; a part picked off the craft goes back on cancel, a copy leaves the original; the Unity baseline loads here to an equal draft; launching the saved
 /// file stands the same number of parts on the pad. A short run in the spaceplane hangar checks the rotated root: the same two-part stack stores the same poses.
+/// With <c>editor-staging</c> (plan 275) the build is followed by the staging column and the crew window, see <c>EditorCheck.Staging.cs</c>.
 /// Arguments: <c>-install</c>, <c>-saves</c>, <c>-content-settings</c> (required, as for <c>hub</c>), <c>-compare &lt;unity .craft&gt;</c>, <c>-out</c>. Writes
 /// <c>harness-editor.json</c> and <c>editor-*.png</c>. Exit 1 on a failed check.
 /// </summary>
 public sealed partial class EditorCheck : Node, IBootFlowCheck
 {
     public const string Scenario = "editor";
+
+    /// <summary>The staging and crew scenario (plan 275, <c>EditorCheck.Staging.cs</c>): the same build, then the staging column and the crew window.</summary>
+    public const string StagingScenario = "editor-staging";
 
     private const int GapFrames = 3;
     private const double TimeoutSeconds = 600.0;
@@ -42,6 +46,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private BootFlow _flow = null!;
     private string _outDir = "";
     private string? _comparePath;
+    private string? _compareStagedPath;
+    private bool _stagingMode;
     private StartMenu? _menu;
     private int _frames;
     private int _wait;
@@ -61,7 +67,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -81,6 +87,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _flow = flow,
             _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir(),
             _comparePath = FlowCheckInput.Arg(args, "-compare"),
+            _compareStagedPath = FlowCheckInput.Arg(args, "-compare-staged"),
+            _stagingMode = staging,
         };
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
@@ -88,6 +96,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         check._report["savesRoot"] = Path.GetFullPath(saves);
         check._report["contentSettingsFile"] = Path.GetFullPath(settings);
         check._report["comparePath"] = check._comparePath;
+        check._report["compareStagedPath"] = check._compareStagedPath;
         return check;
     }
 
@@ -168,6 +177,14 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         // The hub: wait until it is up (the session frozen, the home body there).
         Add(() => Flight is { HubActive: true } && _frames > 10 && Flight.Hub is not null && Flight.Session is not null);
         Do(() => _report["hubVessels"] = Flight!.Session!.VesselCount);
+
+        if (_stagingMode)
+        {
+            Do(() => Open(CraftFacility.Vab));
+            AddBuild();
+            AddStagingScript();
+            return;
+        }
 
         // 1. The spaceplane hangar: a two-part stack, as a check on the root's quarter turn.
         Do(() => Open(CraftFacility.Sph));
@@ -359,9 +376,10 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             text => Check(text.Contains("surface") && text.Contains("copies=2"), "the booster must lie on a hull with two copies: " + text),
             before: () =>
             {
-                // The three decouplers hide so the ray reaches the tank behind them, where the Unity script's ray lands (its pick boxes do not exist yet in that frame).
-                for (var i = 3; i < Editor.Draft.Entries.Count; i++)
-                    Editor.Scene.Hide(i, true);
+                // Nothing is hidden: a part with no mesh collider (the radial decoupler) loses a surface hit to the tank behind it, as in the Unity editor (plan 275).
+                Check(!Editor.Models.HasMeshCollider("radialDecoupler") && Editor.Models.HasMeshCollider("fuelTank"), "the radial decoupler has no mesh collider and the tank has one");
+                _report["radialDecouplerHasMeshCollider"] = Editor.Models.HasMeshCollider("radialDecoupler");
+                _report["fuelTankHasMeshCollider"] = Editor.Models.HasMeshCollider("fuelTank");
             });
 
         // Radial x2: R presses to Radial (the count clamps to 2).
@@ -708,8 +726,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        File.WriteAllText(Path.Combine(_outDir, "harness-editor.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
-        GD.Print($"[Periapsis.Godot] editor scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        File.WriteAllText(Path.Combine(_outDir, _stagingMode ? "harness-editor-staging.json" : "harness-editor.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"[Periapsis.Godot] {(_stagingMode ? StagingScenario : Scenario)} scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }
 }

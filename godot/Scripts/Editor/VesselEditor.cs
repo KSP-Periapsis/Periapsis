@@ -11,6 +11,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
@@ -19,8 +20,9 @@ namespace Periapsis.GodotHead;
 /// The vessel editor of one building (plan 274, roadmap step 7 in the Godot head): the draft being built, the scene that draws it, the part in hand
 /// (<see cref="EditorPlacementController"/>), the catalogue, the symmetry bar and the top bar with Save, Load, Launch and Return. The hub opens it from the assembly
 /// building or the spaceplane hangar and it keeps its draft while hidden. A craft is saved into the active game's <c>Ships/&lt;building&gt;</c> folder and launched through the
-/// game's <c>Editor/launch.craft</c>, the files the Unity editor writes, by the shared <see cref="EditorCraftFiles"/>. It draws no building interior yet (plan 276) and has no
-/// staging editor or crew (plan 275).
+/// game's <c>Editor/launch.craft</c>, the files the Unity editor writes, by the shared <see cref="EditorCraftFiles"/>. It draws no building interior yet (plan 276). Plan 275 added the staging column
+/// (<see cref="EditorStagingColumn"/>, the shared <see cref="EditorStaging"/> rules) and the crew window (<see cref="EditorCrewWindow"/>, the shared
+/// <see cref="EditorCrewAssignment"/>): the crew manifest is not saved into the craft file, it goes with the launch (<see cref="CrewManifest"/>).
 /// </summary>
 public sealed partial class VesselEditor : Node
 {
@@ -31,7 +33,13 @@ public sealed partial class VesselEditor : Node
     private readonly Func<string?> _shipsDirectory;
     private readonly Func<string?> _editorDirectory;
     private readonly Func<IReadOnlyList<CraftListEntry>> _craftList;
+    private readonly Func<IReadOnlyDictionary<string, double>?> _densities;
+    private readonly Func<string?> _persistentSave;
     private readonly EditorPartModels _models;
+    private readonly EditorStaging _staging;
+    private EditorCrewAssignment _crew;
+    private EditorStagingColumn _stagingColumn = null!;
+    private EditorCrewWindow _crewWindow = null!;
     private EditorAssemblyDraft _draft;
     private EditorScene _scene = null!;
     private EditorPlacementController _placement = null!;
@@ -52,10 +60,17 @@ public sealed partial class VesselEditor : Node
     /// <param name="shipsDirectory">The active game's <c>Ships/&lt;building&gt;</c> folder (Save writes here), or null with no game.</param>
     /// <param name="editorDirectory">The active game's <c>Editor</c> folder (Launch writes here), or null with no game.</param>
     /// <param name="craftList">The craft Load offers.</param>
+    /// <param name="densities">The install's resource densities (kg per unit), for the stage readout.</param>
+    /// <param name="persistentSave">The text of the active game's persistent save (its roster is the crew the seats choose from), or null.</param>
     public VesselEditor(
         EditorFacility facility, PartCatalogue catalogue, string gameDataDirectory, LocalizationDictionary? localization, Func<KeyBindings> bindings,
-        Func<string?> shipsDirectory, Func<string?> editorDirectory, Func<IReadOnlyList<CraftListEntry>> craftList)
+        Func<string?> shipsDirectory, Func<string?> editorDirectory, Func<IReadOnlyList<CraftListEntry>> craftList,
+        Func<IReadOnlyDictionary<string, double>?> densities, Func<string?> persistentSave)
     {
+        _densities = densities;
+        _persistentSave = persistentSave;
+        _staging = new EditorStaging(catalogue);
+        _crew = new EditorCrewAssignment(CrewRoster.Default());
         _facility = facility;
         _catalogue = catalogue;
         _localization = localization;
@@ -98,6 +113,27 @@ public sealed partial class VesselEditor : Node
     /// <summary>The craft picker Load opened, or null.</summary>
     public CraftPicker? OpenPicker => _picker;
 
+    /// <summary>The staging column.</summary>
+    public EditorStagingColumn StagingColumn => _stagingColumn;
+
+    /// <summary>The crew window.</summary>
+    public EditorCrewWindow CrewWindow => _crewWindow;
+
+    /// <summary>The shared staging rules this editor follows.</summary>
+    public EditorStaging Staging => _staging;
+
+    /// <summary>The crew assignment: the seats chosen so far.</summary>
+    public EditorCrewAssignment Crew => _crew;
+
+    /// <summary>The crew manifest that goes with a launch (part index in the draft to names), or null while every seat is the default fill.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<string>>? CrewManifest => _crew.Manifest();
+
+    /// <summary>The install's resource densities the stage readout uses (the harness re-runs the analysis with them).</summary>
+    public IReadOnlyDictionary<string, double>? Densities => _densities();
+
+    /// <summary>The seats of a part by name (0 for none).</summary>
+    public int CapacityOf(string partName) => PartCrewCapacity.Read(_models.Definition(partName));
+
     /// <summary>The part catalogue.</summary>
     public PartCatalogue PartCatalogue => _catalogue;
 
@@ -131,6 +167,12 @@ public sealed partial class VesselEditor : Node
         _symmetry = new SymmetryBar(() => _draft);
         _ui.AddChild(_symmetry);
 
+        _stagingColumn = new EditorStagingColumn(() => _draft, _staging, _densities, name => _models.Definition(name) is { } def ? DisplayName(def) : name);
+        _stagingColumn.Hovered += ids => _scene.SetHighlight(IndicesOf(ids));
+        _ui.AddChild(_stagingColumn);
+        _crewWindow = new EditorCrewWindow(() => _draft, () => _crew, CapacityOf, name => _models.Definition(name) is { } def ? DisplayName(def) : name);
+        _ui.AddChild(_crewWindow);
+
         _topBar = new EditorTopBar(
             _facility == EditorFacility.SPH ? "Spaceplane Hangar" : "Vehicle Assembly Building",
             _facility == EditorFacility.SPH ? "Launch runway" : "Launch pad");
@@ -138,6 +180,7 @@ public sealed partial class VesselEditor : Node
         _topBar.LoadRequested += OpenLoad;
         _topBar.LaunchRequested += () => Launch();
         _topBar.ReturnRequested += () => ReturnRequested?.Invoke();
+        _topBar.CrewRequested += () => _crewWindow.Toggle();
         _ui.AddChild(_topBar);
 
         _scene.Rebuild(_draft);
@@ -149,9 +192,25 @@ public sealed partial class VesselEditor : Node
 
     // ---- showing and hiding ------------------------------------------------------------------------------------------------
 
-    /// <summary>Shows the editor: it takes input, its camera is current and its panels are up.</summary>
+    /// <summary>The indices in the draft of the entries with the given ids (those that are not in it are left out).</summary>
+    private List<int> IndicesOf(IReadOnlyList<string> ids)
+    {
+        var indices = new List<int>();
+        for (var i = 0; i < _draft.Entries.Count; i++)
+        {
+            foreach (var id in ids)
+            {
+                if (string.Equals(_draft.Entries[i].EntryId, id, StringComparison.Ordinal))
+                    indices.Add(i);
+            }
+        }
+        return indices;
+    }
+
+    /// <summary>Shows the editor: it takes input, its camera is current and its panels are up. The crew is chosen from the game's roster as the save has it now.</summary>
     public void Enter()
     {
+        _crew = new EditorCrewAssignment(EditorCrewAssignment.RosterFromSave(_persistentSave()));
         Active = true;
         ProcessMode = ProcessModeEnum.Inherit;
         _scene.Visible = true;
@@ -167,6 +226,8 @@ public sealed partial class VesselEditor : Node
     {
         _placement.Cancel();
         ClosePicker();
+        _crewWindow.Close();
+        _scene.SetHighlight(Array.Empty<int>());
         Active = false;
         _scene.Visible = false;
         _ui.Visible = false;
@@ -229,6 +290,7 @@ public sealed partial class VesselEditor : Node
             return false;
         }
         _draft = loaded;
+        _crew.Reset(); // the seats are by part index: another craft, other seats
         _topBar.SetShipName(Path.GetFileNameWithoutExtension(path));
         _scene.Rebuild(_draft);
         FrameDraft();
@@ -242,6 +304,7 @@ public sealed partial class VesselEditor : Node
     {
         _placement.Cancel();
         _draft = new EditorAssemblyDraft(_facility);
+        _crew.Reset();
         _scene.Rebuild(_draft);
         Note("Cleared.");
     }
