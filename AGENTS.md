@@ -150,6 +150,7 @@ wants no physics config passes `allowInstallPhysicsFallback: false`.
   build `godot/` too (`dotnet build godot/Periapsis.Godot.csproj`).
 - Session assembly lives in `sim/Presentation/FlightSessionBootstrap.cs`. Do not add new session-setup logic
   to `DemoFreePlayHost` or to the Godot `Boot.cs`; put it in the bootstrap so both heads get it.
+- Godot harness runs are always in background mode (plan 311): `-harness` implies `-background` (no focus, minimised, still rendering), so an agent's run never steals the owner's desktop focus. Never pass `-foreground` in an agent run.
 - There is no MCP bridge for Godot. Verify with the harness: `-harness <scenario>` writes JSON and a PNG.
 **`dotnet test Periapsis.sln` must print two `Passed!` lines (Data and Sim).** A test project that fails to compile
 prints no result line at all, and the other line then reads as "all green". Plan 193 nearly merged a Data test file

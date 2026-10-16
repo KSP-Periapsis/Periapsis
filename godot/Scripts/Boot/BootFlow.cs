@@ -59,8 +59,9 @@ public partial class BootFlow : Node
 
     public override void _Ready()
     {
-        AddChild(_layer);
         _args = OS.GetCmdlineUserArgs();
+        BackgroundWindow.Apply(_args); // plan 311: first thing, before any window work
+        AddChild(_layer);
         _settingsPath = ReadArg("-content-settings");
         _savesRoot = SavesLocation.ResolveForCurrentOs(ReadArg("-saves"));
         var harness = ReadArg("-harness");
