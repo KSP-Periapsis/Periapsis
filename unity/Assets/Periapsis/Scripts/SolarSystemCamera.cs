@@ -459,6 +459,9 @@ namespace Periapsis.UnityIntegration
             var r = EquatorialRadiusMetres(world, bodyId);
             if (r > 0.0 && !_mapView)
                 orbitMetres = CloseUpFactor.MapOrbitMetres(r);
+            else if (r > 0.0)
+                // Map view keeps the distance but never inside the body or a dot (plan 298; the Godot head's rule): 2.5 to 40 radii.
+                orbitMetres = MapCameraRules.ClampOrbitMetres(MapCameraRules.FocusBodyOrbitMetres(orbitMetres, r), true, false, r);
         }
 
         public void FocusVessel(int index)

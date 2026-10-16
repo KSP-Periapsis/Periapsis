@@ -45,12 +45,9 @@ Noon sky (sun 70 degrees) away from the sun: Unity is a near-constant 9-11 (of 2
 A 20 s wall-clock limit; failed once in a full `dotnet test` run while other heavy work ran, passed alone and on the rerun.
 A timing-sensitive test; consider waiting on the queue's completion signal instead of wall time.
 
-### Map view: Unity patch drawn about the body's present position; focusing a body can put the camera inside the Sun — [found 2026-10-15, plan 269]
+### Unity map: patch start and Sun-focus camera distance not measured in the Editor — [plan 298]
 
-Unity's `OrbitLineRenderer` draws an SOI patch about where the next body is now, not where it will be at the crossing, so
-the patch starts with a gap on a moving body (the Godot head draws it about the body at the crossing UT). Unity's map camera
-keeps its distance when focus changes, which can leave it inside the Sun; Godot clamps to 2.5-40 radii via its own camera.
-Both are Unity-only; candidates to fix through `OrbitLines` / `MapCameraRules`.
+The Unity patch-centre and focus-clamp changes are compiled but were not run in Unity (MCP was down): patch start versus vessel line end, and the camera distance after focusing the Sun, are unmeasured. The Unity ghost (manoeuvre) patch still draws about the captured body positions.
 
 
 ### Godot: the centre engine's plume is clipped to its two-radius stub on the pad for about a second; Unity's runs 4.5 m — [measured 2026-10-16, plan 277]

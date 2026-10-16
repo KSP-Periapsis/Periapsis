@@ -231,6 +231,13 @@ public sealed class OrbitLines
 
     public const double DefaultCloseMultiplier = 8.0;
     public const double DefaultSoiMultiplier = 15.0;
+
+    /// <summary>
+    /// Where the next body is, in inertial metres, at the crossing the current segment ends at: the centre that puts the patch's first point on the current
+    /// segment's last point (plan 298; both heads draw the patch about it, so it starts where the line ends on a moving body).
+    /// </summary>
+    public static Vec3 PatchCentre(Vec3 currentCentre, IReadOnlyList<ForwardOrbitPath.Point> current, IReadOnlyList<ForwardOrbitPath.Point> next) =>
+        currentCentre + current[current.Count - 1].Relative - next[0].Relative;
     public const double DefaultCraftOrbitHideMetres = 400.0;
 
     /// <summary>Moon orbits are not drawn farther out than this (sim metres; the Unity head's 120 display units at its 1e-6 map factor).</summary>
@@ -680,8 +687,7 @@ public sealed class OrbitLines
             if (segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
             {
                 // About the next body where it will be at the crossing (the same anchoring as the vessel's own patch).
-                var crossing = segment.Current[segment.Current.Count - 1].Relative;
-                var nextCentre = centre + crossing - segment.Next[0].Relative;
+                var nextCentre = PatchCentre(centre, segment.Current, segment.Next);
                 var patch = Line(OrbitLineKind.GhostPatch, i);
                 FillPath(patch, segment.Next, nextId, nextCentre, query.Origin, ut, loop: false);
                 if (patch.Count >= 2)
@@ -850,8 +856,7 @@ public sealed class OrbitLines
         {
             // The patch is about the next body where it will be when the path gets there, not where it is now: the centre that makes the patch's first
             // point the crossing, which is the last point of the current segment. (The Unity head draws it about the body's present position.)
-            var crossing = path.Current[path.Current.Count - 1].Relative;
-            var nextCentre = centre + crossing - path.Next[0].Relative;
+            var nextCentre = PatchCentre(centre, path.Current, path.Next);
             var patch = Line(OrbitLineKind.Patch, index);
             FillPath(patch, path.Next, nextId, nextCentre, query.Origin, ut, loop: false);
             if (patch.Count >= 2)

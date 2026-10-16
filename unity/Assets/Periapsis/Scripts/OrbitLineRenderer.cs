@@ -1064,7 +1064,10 @@ namespace Periapsis.UnityIntegration
                 if (path.Next.Count >= 2 && path.NextBodyId is int nextId)
                 {
                     patch.gameObject.SetActive(true);
-                    DrawForwardSegment(patch, path.Next, nextId, world, origin, ut, loop: false);
+                    // About the next body where it will be at the crossing, so the patch starts where the vessel line ends (plan 298).
+                    var currentCentre = DisplayScale.ResolveBodyInertial(vessel.DominantBodyId, world);
+                    DrawForwardSegment(patch, path.Next, nextId, world, origin, ut, loop: false,
+                        centreOverride: OrbitLines.PatchCentre(currentCentre, path.Current, path.Next));
                 }
                 else
                 {
@@ -1191,12 +1194,13 @@ namespace Periapsis.UnityIntegration
             Sim.World.World world,
             Vec3 originFallback,
             double ut,
-            bool loop)
+            bool loop,
+            Vec3? centreOverride = null)
         {
             var _sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                DrawForwardSegmentCore(line, pts, attractorId, world, originFallback, ut, loop);
+                DrawForwardSegmentCore(line, pts, attractorId, world, originFallback, ut, loop, centreOverride);
             }
             finally
             {
@@ -1212,7 +1216,8 @@ namespace Periapsis.UnityIntegration
             Sim.World.World world,
             Vec3 originFallback,
             double ut,
-            bool loop)
+            bool loop,
+            Vec3? centreOverride = null)
         {
             var start = 0;
             if (!loop)
@@ -1246,7 +1251,7 @@ namespace Periapsis.UnityIntegration
             if (_projectBuffer.Length < n)
                 _projectBuffer = new Vector3[n];
 
-            var parent = DisplayScale.ResolveBodyInertial(attractorId, world);
+            var parent = centreOverride ?? DisplayScale.ResolveBodyInertial(attractorId, world);
             var origin = DisplayScale.ResolveOrigin(originFallback);
             var writeIdx = 0;
             for (var i = 0; i < n; i++)
