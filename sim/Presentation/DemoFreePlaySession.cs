@@ -3649,7 +3649,9 @@ public sealed partial class DemoFreePlaySession
 
         return SimPresentationAdapter.Capture(World, cameraOriginInertial, primaryVesselIndex, EffectiveAttitude,
             _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0,
-            primaryForceSnapshot, wheelStatesByInstanceId, _burningEnginePartIds);
+            primaryForceSnapshot, wheelStatesByInstanceId, _burningEnginePartIds,
+            _controlSurfaces.DeflectionsRadians,
+            ControlFrame);
     }
 
     /// <summary>

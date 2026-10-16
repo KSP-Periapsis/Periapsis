@@ -114,6 +114,32 @@ namespace Periapsis.UnityIntegration
         private readonly Dictionary<int, Dictionary<string, Vector3>> _wheelRestPositions =
             new Dictionary<int, Dictionary<string, Vector3>>();
 
+        /// <summary>Plan 282: one control surface's deflecting transform, its rest rotation and the hinge the shared rule found.</summary>
+        internal sealed class SurfaceRig
+        {
+            public Transform Transform;
+            public Quaternion Rest;
+            public Periapsis.Sim.Presentation.ControlSurfaceHinge Hinge;
+        }
+
+        /// <summary>
+        /// Plan 282: vessel index → part index → gimbal transform name → the rotation from the part's model-root frame into that transform's frame
+        /// (<see cref="ModelFrames"/>), so the shared gimbal rule can turn the nozzle about the vessel's own pitch and yaw axes.
+        /// </summary>
+        private readonly Dictionary<int, Dictionary<int, Dictionary<string, Periapsis.Sim.Math.Quat>>> _gimbalPartToNode =
+            new Dictionary<int, Dictionary<int, Dictionary<string, Periapsis.Sim.Math.Quat>>>();
+
+        /// <summary>Plan 282: vessel index → part index → the part's control-surface rig. Built in <see cref="RebuildChildren"/>, cleared with the other part state.</summary>
+        private readonly Dictionary<int, Dictionary<int, SurfaceRig>> _surfaceRigs =
+            new Dictionary<int, Dictionary<int, SurfaceRig>>();
+
+        /// <summary>Plan 282 harness: pose the parts from <paramref name="frame"/> now, without waiting for the next Unity frame (the harness steps the session synchronously).</summary>
+        internal void RefreshNow(RenderFrameSnapshot frame) => UpdateVessels(frame);
+
+        /// <summary>Plan 282: the control-surface rigs of vessel <paramref name="i"/> by part index (harness readout); null when it has none.</summary>
+        internal IReadOnlyDictionary<int, SurfaceRig> SurfaceRigsOf(int i) =>
+            _surfaceRigs.TryGetValue(i, out var rigs) ? rigs : null;
+
         /// <summary>
         /// Vessel index → part index → exhaust effect component.
         /// </summary>
@@ -485,6 +511,8 @@ namespace Periapsis.UnityIntegration
             // Clean up Block 6/7/8 tracking state
             _vesselPartDefs.Remove(i);
             _gimbalRestRotations.Remove(i);
+            _surfaceRigs.Remove(i);
+            _gimbalPartToNode.Remove(i);
             _exhaustEffects.Remove(i);
             _chutePresenters.Remove(i);
             _deployPresenters.Remove(i);
@@ -524,6 +552,8 @@ namespace Periapsis.UnityIntegration
             _gimbalRestRotations.Remove(i);
             _wheelRestRotations.Remove(i);
             _wheelRestPositions.Remove(i);
+            _surfaceRigs.Remove(i);
+            _gimbalPartToNode.Remove(i);
             _exhaustEffects.Remove(i);
             _chutePresenters.Remove(i);
             _deployPresenters.Remove(i);
@@ -545,6 +575,8 @@ namespace Periapsis.UnityIntegration
             // Plan 054: canopy presenters for chute parts.
             var chuteMap = new Dictionary<int, ChuteCanopyPresenter>();
             var deployMap = new Dictionary<int, DeployAnimationPresenter>();
+            var surfaceRigs = new Dictionary<int, SurfaceRig>();
+            var gimbalPartToNode = new Dictionary<int, Dictionary<string, Periapsis.Sim.Math.Quat>>();
 
             if (hasParts && vessel.Parts != null)
             {
@@ -683,7 +715,29 @@ namespace Periapsis.UnityIntegration
                                 if (gimbalT != null)
                                     gimbalRestRotations[gimbalKey] = gimbalT.localRotation;
                             }
+
+                            // Plan 282: where each gimbal transform's own axes lie in the part's model frame.
+                            if (registry.TryGetTemplate(partName, out var gimbalTemplate) && gimbalTemplate?.Model != null)
+                            {
+                                var toNodes = new Dictionary<string, Periapsis.Sim.Math.Quat>();
+                                foreach (var gimbalSpec in gimbalSpecs)
+                                    if (!string.IsNullOrEmpty(gimbalSpec.GimbalTransformName)
+                                        && ModelFrames.TryPartToNode(gimbalTemplate.Model, gimbalSpec.GimbalTransformName, out var toNode))
+                                        toNodes[gimbalSpec.GimbalTransformName] = toNode;
+                                if (toNodes.Count > 0)
+                                    gimbalPartToNode[p] = toNodes;
+                            }
                         }
+                    }
+
+                    // Plan 282: a control surface turns about the hinge the shared rule finds in its model; capture the rest pose now.
+                    if (partDef != null && Periapsis.Data.Parts.LiftingSurfaceData.TryReadEntry(partDef, out var surfaceEntry)
+                        && registry.TryGetTemplate(partName, out var surfaceTemplate) && surfaceTemplate?.Model != null
+                        && ControlSurfaceHinges.TryResolve(surfaceEntry, surfaceTemplate.Model, out var surfaceHinge))
+                    {
+                        var surfaceT = FindChildInHierarchy(clone.transform, surfaceHinge.TransformName);
+                        if (surfaceT != null)
+                            surfaceRigs[p] = new SurfaceRig { Transform = surfaceT, Rest = surfaceT.localRotation, Hinge = surfaceHinge };
                     }
 
                     // Plan 039e: capture the wheel's steering hinge, spin axle, and suspension
@@ -765,6 +819,8 @@ namespace Periapsis.UnityIntegration
             if (chuteMap.Count > 0) _chutePresenters[i] = chuteMap;
             if (deployMap.Count > 0) _deployPresenters[i] = deployMap;
             if (engines.Count > 0) _vesselEngines[i] = engines;
+            if (surfaceRigs.Count > 0) _surfaceRigs[i] = surfaceRigs;
+            if (gimbalPartToNode.Count > 0) _gimbalPartToNode[i] = gimbalPartToNode;
             if (gimbalRestRotations.Count > 0) _gimbalRestRotations[i] = gimbalRestRotations;
             if (wheelRestRotations.Count > 0) _wheelRestRotations[i] = wheelRestRotations;
             if (wheelRestPositions.Count > 0) _wheelRestPositions[i] = wheelRestPositions;
@@ -875,6 +931,8 @@ namespace Periapsis.UnityIntegration
             _exhaustEffects.TryGetValue(i, out var exhaustMap);
             _chutePresenters.TryGetValue(i, out var chuteMap);
             _deployPresenters.TryGetValue(i, out var deployMap);
+            _surfaceRigs.TryGetValue(i, out var surfaceRigMap);
+            _gimbalPartToNode.TryGetValue(i, out var gimbalPartToNodeMap);
             Vector3? airflowWorld = null;
             if (chuteMap != null && vessel.CameraLocalAirflow is Periapsis.Sim.Math.Float3 flow)
             {
@@ -935,7 +993,9 @@ namespace Periapsis.UnityIntegration
                     ApplyGimbalAnimation(child, gimbalDef,
                         burning ? vessel.GimbalPitchRadians : 0.0,
                         burning ? vessel.GimbalYawRadians : 0.0,
-                        gimbalRestRotations);
+                        gimbalRestRotations,
+                        part.ControlAxes,
+                        gimbalPartToNodeMap != null && gimbalPartToNodeMap.TryGetValue(p, out var toNodeMap) ? toNodeMap : null);
                 }
 
                 // Plan 039e: wheel animation — per-PART steering/spin/compression, unlike gimbal's
@@ -1001,6 +1061,14 @@ namespace Periapsis.UnityIntegration
                     ApplyWheelAnimation(child, wheelDef, part.WheelSteeringAngleRadians,
                         part.WheelSpinAngleRadians, part.WheelCompressionMetres,
                         wheelRestRotations, wheelRestPositions, deploy);
+                }
+
+                // Plan 282: control surface about its hinge (shared rule; the sim's deflection and the forward direction in this part's frame).
+                if (surfaceRigMap != null && surfaceRigMap.TryGetValue(p, out var surfaceRig) && surfaceRig.Transform != null)
+                {
+                    var surfaceDelta = PartPoseRules.ControlSurface(
+                        surfaceRig.Hinge, part.ControlSurfaceDeflectionRadians, part.ControlSurfaceForwardPart);
+                    surfaceRig.Transform.localRotation = surfaceRig.Rest * ToUnity(surfaceDelta.Rotation);
                 }
 
                 // Block 8: exhaust effect update (plan 046: per-part engine running flag)
@@ -1183,14 +1251,20 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static void ApplyGimbalAnimation(GameObject clone, PartDefinition partDef,
             double gimbalPitchRadians, double gimbalYawRadians,
-            Dictionary<string, Quaternion> gimbalRestRotations)
+            Dictionary<string, Quaternion> gimbalRestRotations,
+            PartControlAxes controlAxes,
+            Dictionary<string, Periapsis.Sim.Math.Quat> partToNode)
         {
             if (!EnginePartData.TryParseGimbal(partDef, out var gimbals))
                 return;
 
             // Plan 264: the clamp to each nozzle's range and the Euler composition are the shared rule in
             // sim/Presentation; this method only finds the transforms and composes onto their rest rotation.
-            foreach (var delta in PartPoseRules.Gimbal(gimbals, gimbalPitchRadians, gimbalYawRadians))
+            // Plan 282: about the vessel's own pitch and yaw axes as they lie in each node's frame (the older rule turned about the node's own X and Y,
+            // which is the vessel's only for an engine mounted unturned, and had the sense wrong across the craft-file reflection).
+            var deltas = PartPoseRules.Gimbal(gimbals, gimbalPitchRadians, gimbalYawRadians, controlAxes,
+                partToNode ?? new Dictionary<string, Periapsis.Sim.Math.Quat>());
+            foreach (var delta in deltas)
             {
                 var gimbal = delta;
                 var gimbalTransform = FindChildInHierarchy(clone.transform, gimbal.TransformName);

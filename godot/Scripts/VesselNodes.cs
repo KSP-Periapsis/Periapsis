@@ -308,7 +308,7 @@ public sealed class VesselNodes
         {
             // The deflection is vessel-wide, so only engines that are burning swivel (plan 046); the rest get zero, which is the rest pose.
             var burning = part.EngineRunning;
-            poses.ApplyGimbal(burning ? vessel.GimbalPitchRadians : 0.0, burning ? vessel.GimbalYawRadians : 0.0);
+            poses.ApplyGimbal(burning ? vessel.GimbalPitchRadians : 0.0, burning ? vessel.GimbalYawRadians : 0.0, part.ControlAxes);
         }
 
         // Plan 265: the deploy pose first; the wheel offsets compose onto it (docs/21 section 3.5).
@@ -321,7 +321,10 @@ public sealed class VesselNodes
             deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
         }
         if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)
+        {
             wheelPoses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
+            wheelPoses.ApplySurface(part.ControlSurfaceDeflectionRadians, part.ControlSurfaceForwardPart);
+        }
 
         if (index < _lights.Count && _lights[index] is { } lights)
             lights.Apply(part.PartInstanceId is { } lightId && LightOn?.Invoke(lightId) == true);
@@ -389,13 +392,13 @@ public sealed class VesselNodes
             if (_catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null)
             {
                 _definitions.Add(def);
-                var poses = PartPoseNodes.Capture(holder, def);
+                _modelExtracts.TryGetValue(part.PartName, out var model);
+                var poses = PartPoseNodes.Capture(holder, def, model);
                 _partPoses.Add(poses);
                 _clamps.Add(LaunchClampNodes.Capture(holder, def));
 
                 // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
                 // the deploy pose, chute, light and heat are posed each frame.
-                _modelExtracts.TryGetValue(part.PartName, out var model);
                 PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow);
                 var linked = LinkedMeshNodes.Capture(clone, def);
                 linked?.Apply(part.LinkedMesh);

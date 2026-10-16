@@ -94,6 +94,18 @@ public sealed class LiftingSurfaceData
             ? null : new InlineLiftCurves(lift, liftMach, drag, dragMach);
     }
 
+    /// <summary>Plan 282: the lifting-surface entry of one part, or false when it has no surface module (what a head asks before posing a control surface).</summary>
+    public static bool TryReadEntry(PartDefinition part, out LiftingSurfaceEntry entry)
+    {
+        if (TryParse(part, out var parsed) && parsed is { } value)
+        {
+            entry = value;
+            return true;
+        }
+        entry = default;
+        return false;
+    }
+
     private static bool TryParse(PartDefinition part, out LiftingSurfaceEntry? entry)
     {
         Guard.ThrowIfNull(part);

@@ -40,6 +40,15 @@ public readonly struct RenderBodySnapshot
 }
 
 /// <summary>
+/// The vessel's control axes in one part's model-root frame (plan 282): the axes a part pose rule that works in the vessel's own directions needs, carried through the
+/// part's rotation and the craft-file reflection (<c>q^-1 * BodyToAssemblyPosition(K * axis)</c>). Zero vectors when the snapshot carries none.
+/// </summary>
+/// <param name="Forward">The control frame's nose: the direction the air arrives from in forward flight (a control surface's flow).</param>
+/// <param name="Pitch">The control frame's pitch axis (+X): what a gimbal's pitch deflection turns about.</param>
+/// <param name="Yaw">The control frame's yaw axis (+Y): what a gimbal's yaw deflection turns about.</param>
+public readonly record struct PartControlAxes(Vec3 Forward, Vec3 Pitch, Vec3 Yaw);
+
+/// <summary>
 /// One part in a vessel-body-local render frame (vessel-body axes: +Z forward, +Y up).
 /// Position is in metres from the vessel origin (first part at local origin after rebase).
 /// Orientation is the part's own rotation in the vessel body frame.
@@ -59,8 +68,12 @@ public readonly struct RenderPartSnapshot
         string? partInstanceId = null,
         double? deployFraction = null,
         string? variantName = null,
-        Craft.LinkedMeshAttachment? linkedMesh = null)
+        Craft.LinkedMeshAttachment? linkedMesh = null,
+        double controlSurfaceDeflectionRadians = 0.0,
+        PartControlAxes controlAxes = default)
     {
+        ControlSurfaceDeflectionRadians = controlSurfaceDeflectionRadians;
+        ControlAxes = controlAxes;
         LinkedMesh = linkedMesh;
         Parachute = parachute;
         PartName = partName;
@@ -139,6 +152,21 @@ public readonly struct RenderPartSnapshot
     /// (and for a line not yet linked in the editor, which keeps the model's rest pose).
     /// </summary>
     public Craft.LinkedMeshAttachment? LinkedMesh { get; }
+
+    /// <summary>
+    /// This control surface's live deflection, radians (plan 282), in the angle-of-attack sense the aero sampler uses
+    /// (<see cref="Aero.ControlSurfaceState"/>): positive moves the trailing edge toward the surface's lift normal, so the
+    /// lift change and the picture agree. Already includes the control law's roll/pitch/yaw mixing and the surface's side, so
+    /// a mirror pair of ailerons carries opposite signs for roll. Zero for a part that is not a control surface.
+    /// <see cref="PartPoseRules.ControlSurface"/> turns it into the hinge rotation.
+    /// </summary>
+    public double ControlSurfaceDeflectionRadians { get; }
+
+    /// <summary>The vessel's control axes in this part's model-root frame (plan 282); zero when the snapshot carries none.</summary>
+    public PartControlAxes ControlAxes { get; }
+
+    /// <summary>The vessel's forward direction in this part's model-root frame: which way the air arrives from, so which way a surface turns for a positive deflection.</summary>
+    public Vec3 ControlSurfaceForwardPart => ControlAxes.Forward;
 }
 
 /// <summary>

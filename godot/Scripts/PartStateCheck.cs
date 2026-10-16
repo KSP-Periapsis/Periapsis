@@ -118,7 +118,17 @@ public sealed class PartStateCheck
                 var range = spec.GimbalRangeDegrees * Math.PI / 180.0;
                 var pitch = Math.Clamp(vessel.GimbalPitchRadians, -range, range);
                 var yaw = Math.Clamp(vessel.GimbalYawRadians, -range, range);
+                // Plan 282: about the vessel's pitch and yaw axes as they lie in the node's own frame, by minus the angle (a rotation carried across the craft-file reflection),
+                // composed here with Godot quaternions from the snapshot's axes; with no axes or node frame it is the older turn about the node's own X then Y.
+                var axes = parts[i].ControlAxes;
                 var expected = new Quaternion(Vector3.Up, yaw) * new Quaternion(Vector3.Right, pitch);
+                if (axes.Pitch.SqrMagnitude > 0.5 && poses.GimbalPartToNode.TryGetValue(posed.ModelName, out var toNode))
+                {
+                    var pitchAxis = toNode.Rotate(axes.Pitch).Normalized;
+                    var yawAxis = toNode.Rotate(axes.Yaw).Normalized;
+                    expected = new Quaternion(new Vector3((float)yawAxis.X, (float)yawAxis.Y, (float)yawAxis.Z).Normalized(), -yaw)
+                        * new Quaternion(new Vector3((float)pitchAxis.X, (float)pitchAxis.Y, (float)pitchAxis.Z).Normalized(), -pitch);
+                }
                 var measured = ModelDelta(posed.Rest, posed.Node.Transform);
                 var angleErr = Math.Abs(AngleDeg(measured) - AngleDeg(expected));
                 var orientationErr = AngleDeg((measured.Inverse() * expected).Normalized());

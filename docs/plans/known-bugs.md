@@ -22,11 +22,6 @@ Entries are marked with how much confidence to place in them:
 A 20 s wall-clock limit; failed once in a full `dotnet test` run while other heavy work ran, passed alone and on the rerun.
 A timing-sensitive test; consider waiting on the queue's completion signal instead of wall time.
 
-### Gimbal yaw: drawn nozzle swing vs the sim's thrust sense not measured — [found 2026-10-16, plan 281]
-
-Since plan 281 the sim holds the craft as built (a reflection of the file's numbers). The nozzle is drawn by turning it with the sim's pitch and yaw numbers about the model's own axes (`PartPoseRules.Gimbal`). A reflection reverses the sense of a turn about an axis it does not lie along, so the yaw swing may
-now (or may before) point the opposite way from the thrust the sim applies; pitch (about X) is unaffected. Measure the nozzle's tip against `ThrustAcceleration` with a yaw command held (a first Godot scenario gave unusable numbers: the tip moved by the same amount in yaw and pitch), and flip the yaw sign in `PartPoseRules` if they agree.
-
 ### Editor stage dV differs from flight by 1.5 % with a thrust limit set — [measured 2026-10-16, plan 276]
 
 Plan 276's `editor-gizmo` harness: with a 50 % thrust limit set in the editor part window, the editor's stage analysis read

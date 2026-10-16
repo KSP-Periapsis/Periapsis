@@ -3,13 +3,14 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// The animated transforms of one part (plan 264): gimbal nozzles, and a wheel's steering hinge, spin axle and suspension strut.
+/// The animated transforms of one part (plan 264): gimbal nozzles, a wheel's steering hinge, spin axle and suspension strut, and (plan 282) a control surface's hinge.
 /// The rest transform of each is captured when the part is built; every frame the shared rule
 /// (<see cref="PartPoseRules"/>, deltas in the model's own Unity-authored axes) is composed onto it through
 /// <see cref="GodotFrames.ModelRotationDelta"/>, so the pose is exactly what the Unity head's <c>PartVesselRenderer</c> composes.
@@ -22,14 +23,28 @@ public sealed class PartPoseNodes
     private readonly IReadOnlyList<GimbalSpec>? _gimbals;
     private readonly WheelSpec? _wheel;
     private readonly List<Posed> _gimbalNodes = new();
-    private Posed? _steering, _spin, _suspension;
+    private Posed? _steering, _spin, _suspension, _surface;
+    private ControlSurfaceHinge? _surfaceHinge;
+    private readonly Dictionary<string, Periapsis.Sim.Math.Quat> _gimbalPartToNode = new();
 
     /// <summary>Gimbal nodes of the part, in the order of the part definition's gimbal modules.</summary>
     public IReadOnlyList<Posed> GimbalNodes => _gimbalNodes;
 
+    /// <summary>Plan 282: per gimbal transform name, the rotation from the part's model-root frame into that transform's local frame (<see cref="ModelFrames"/>).</summary>
+    public IReadOnlyDictionary<string, Periapsis.Sim.Math.Quat> GimbalPartToNode => _gimbalPartToNode;
+
     public Posed? Steering => _steering;
     public Posed? Spin => _spin;
     public Posed? Suspension => _suspension;
+
+    /// <summary>Plan 282: the deflecting control-surface transform, or null when the part has none (or it is an airbrake or a blade).</summary>
+    public Posed? Surface => _surface;
+
+    /// <summary>Plan 282 harness only: a surface the callback names is turned the wrong way on purpose (the <c>surfaces</c> scenario's <c>-surfaces-fault</c>), to show its check fails on a mirrored pair.</summary>
+    public static Func<Node3D, bool>? SurfaceFault { get; set; }
+
+    /// <summary>Plan 282: the hinge the shared rule found for <see cref="Surface"/>.</summary>
+    public ControlSurfaceHinge? SurfaceHinge => _surfaceHinge;
     public WheelSpec? Wheel => _wheel;
 
     /// <summary>
@@ -51,11 +66,13 @@ public sealed class PartPoseNodes
     }
 
     /// <summary>Captures the rest poses under a freshly built part, or null when the part has nothing to pose.</summary>
-    public static PartPoseNodes? Capture(Node3D holder, PartDefinition definition)
+    public static PartPoseNodes? Capture(Node3D holder, PartDefinition definition, ModelExtract? model = null)
     {
         var hasGimbal = EnginePartData.TryParseGimbal(definition, out var gimbals);
         var hasWheel = WheelPartData.TryParseWheel(definition, out var wheel);
-        if (!hasGimbal && !hasWheel)
+        var hasSurface = model is not null && LiftingSurfaceData.TryReadEntry(definition, out var entry)
+            && ControlSurfaceHinges.TryResolve(entry, model, out var surfaceHinge);
+        if (!hasGimbal && !hasWheel && !hasSurface)
             return null;
 
         var poses = new PartPoseNodes(hasGimbal ? gimbals : null, hasWheel ? wheel : null);
@@ -64,7 +81,11 @@ public sealed class PartPoseNodes
             foreach (var spec in gimbals)
             {
                 if (poses.Find(holder, spec.GimbalTransformName) is { } posed)
+                {
                     poses._gimbalNodes.Add(posed);
+                    if (model is not null && ModelFrames.TryPartToNode(model, spec.GimbalTransformName, out var toNode))
+                        poses._gimbalPartToNode[spec.GimbalTransformName] = toNode;
+                }
             }
         }
         if (hasWheel)
@@ -73,7 +94,13 @@ public sealed class PartPoseNodes
             poses._spin = poses.Find(holder, wheel.WheelName);
             poses._suspension = poses.Find(holder, wheel.SuspensionTransformName);
         }
-        return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null
+        if (hasSurface && LiftingSurfaceData.TryReadEntry(definition, out var surfaceEntry) && ControlSurfaceHinges.TryResolve(surfaceEntry, model!, out var hinge)
+            && poses.Find(holder, hinge.TransformName) is { } surfaceNode)
+        {
+            poses._surface = surfaceNode;
+            poses._surfaceHinge = hinge;
+        }
+        return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null || poses._surface is not null
             ? poses
             : null;
     }
@@ -85,12 +112,13 @@ public sealed class PartPoseNodes
         return holder.FindChild(name, true, false) is Node3D node ? new Posed(name, node, node.Transform) : null;
     }
 
-    /// <summary>Poses the gimbal nozzles from the vessel-wide deflection (zero for a part that is not burning).</summary>
-    public void ApplyGimbal(double pitchRadians, double yawRadians)
+    /// <summary>Poses the gimbal nozzles from the vessel-wide deflection (zero for a part that is not burning) about the vessel's own axes (<paramref name="axes"/>, plan 282).</summary>
+    public void ApplyGimbal(double pitchRadians, double yawRadians, PartControlAxes axes = default)
     {
         if (_gimbals is null)
             return;
-        var deltas = PartPoseRules.Gimbal(_gimbals, pitchRadians, yawRadians);
+        // Plan 282: about the vessel's pitch and yaw axes as they lie in each node's own frame (the older rule turned about the node's own X and Y).
+        var deltas = PartPoseRules.Gimbal(_gimbals, pitchRadians, yawRadians, axes, _gimbalPartToNode);
         foreach (var delta in deltas)
         {
             foreach (var posed in _gimbalNodes)
@@ -131,6 +159,20 @@ public sealed class PartPoseNodes
                 travel = Math.Min(travel, stroked.Length());
             strut.Node.Transform = new Transform3D(rest.Basis, rest.Origin + travelDirection * travel);
         }
+    }
+
+    /// <summary>
+    /// Plan 282: poses the control surface about its hinge from the part's own deflection (the sim's angle-of-attack sense) and the vessel's forward direction in the part's
+    /// model frame; the shared rule signs it. Zero deflection is the rest pose.
+    /// </summary>
+    public void ApplySurface(double deflectionRadians, Periapsis.Sim.Math.Vec3 forwardPart)
+    {
+        if (_surface is not { } surface || _surfaceHinge is not { } hinge)
+            return;
+        if (SurfaceFault?.Invoke(surface.Node) == true)
+            deflectionRadians = -deflectionRadians;
+        var delta = PartPoseRules.ControlSurface(hinge, deflectionRadians, forwardPart);
+        surface.Node.Transform = Rotated(surface.Rest, delta.Rotation);
     }
 
     /// <summary>The rest transform with a model-space rotation delta composed after its rotation (the origin does not move).</summary>

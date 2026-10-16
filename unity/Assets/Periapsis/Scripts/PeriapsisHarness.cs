@@ -3545,6 +3545,161 @@ namespace Periapsis.UnityIntegration
         /// vessel), the control forward and up in world terms, and the navball heading, pitch and roll. A rocket
         /// reads K = identity and thrust up; an SPH plane on the runway reads thrust along its nose, pitch ~0.
         /// </summary>
+        /// <summary>
+        /// Plan 282: do the DRAWN control surfaces of the primary vessel move the way a real aircraft's do? Run with the Aeris 4A on the runway
+        /// (<c>LaunchStock("Aeris 4A", "runway")</c>, after <c>UseSavesRoot(temp)</c>): full throttle with one stage request for <paramref name="accelerateSeconds"/>, then roll right,
+        /// pitch nose-up and yaw right are each held for <paramref name="holdSeconds"/> through the shared input rules (the session is stepped synchronously, the parts posed with
+        /// <c>RefreshNow</c>), each followed by a neutral gap. The Godot head's <c>surfaces</c> scenario is the same measurement: the oracle is read from the drawn meshes, not from the pose
+        /// rule. A surface's trailing edge is the rearmost fifth of its drawn vertices at rest (its hinge transform's own rest rotation); where it moved, relative to the hinge origin, in the craft's own
+        /// axes (right-handed body frame: nose = K z, up = K y, right = minus K x), says which way it pushes the air: the force change is minus that movement, the torque about the
+        /// centre of mass (the root's origin) is <c>r x (-d)</c>. A command passes when the summed torque about the commanded axis has the commanded sign (roll right: about the
+        /// nose; pitch up: about the right axis; yaw right: about minus up); roll also needs the right-most surface's trailing edge up and the left-most one's down.
+        /// <paramref name="faultSide"/> ("right" or "left") turns that side's surfaces the wrong way on purpose, to show the check fails on a mirrored pair.
+        /// </summary>
+        public static string SurfacesReport(double accelerateSeconds = 12.0, double holdSeconds = 0.9, double dt = 0.02, string faultSide = null)
+        {
+            var host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            var session = host != null ? host.Session : null;
+            var renderer = host != null ? host.GetComponent<PartVesselRenderer>() : null;
+            if (session == null || renderer == null || host.LastFrame == null)
+                return "no session / renderer";
+            var rigs = renderer.SurfaceRigsOf(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex);
+            var children = renderer.GetVesselChildren(Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex);
+            if (rigs == null || rigs.Count == 0 || children == null || children.Count == 0 || children[0] == null)
+                return "no control-surface rigs on the primary vessel (launch the Aeris 4A: LaunchStock(\"Aeris 4A\", \"runway\"))";
+            var root = children[0].transform.parent;
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            var sb = new StringBuilder();
+
+            // Craft axes in the right-handed body frame, from the control frame. Drawn points go root-local, then to the body frame (the root's X is mirrored, BodyToRootLocal).
+            var k = session.ControlFrame;
+            var noseB = k.Rotate(Sim.Math.Vec3.UnitZ);
+            var upB = k.Rotate(Sim.Math.Vec3.UnitY);
+            var rightB = -1.0 * k.Rotate(Sim.Math.Vec3.UnitX);
+            Sim.Math.Vec3 ToBody(Vector3 world)
+            {
+                var local = root.InverseTransformPoint(world);
+                return new Sim.Math.Vec3(-local.x, local.y, local.z);
+            }
+            List<Sim.Math.Vec3> Vertices(Transform hinge)
+            {
+                var result = new List<Sim.Math.Vec3>();
+                foreach (var mf in hinge.GetComponentsInChildren<MeshFilter>())
+                {
+                    if (mf.sharedMesh == null || !mf.gameObject.activeInHierarchy) continue;
+                    foreach (var v in mf.sharedMesh.vertices)
+                        result.Add(ToBody(mf.transform.TransformPoint(v)));
+                }
+                return result;
+            }
+            Sim.Math.Vec3 Mean(IEnumerable<Sim.Math.Vec3> points)
+            {
+                var sum = Sim.Math.Vec3.Zero; var n = 0;
+                foreach (var p in points) { sum += p; n++; }
+                return n == 0 ? Sim.Math.Vec3.Zero : sum / n;
+            }
+            void Pose()
+            {
+                var frame = session.CaptureFrame();
+                renderer.RefreshNow(frame);
+            }
+
+            // Rest: each hinge transform at its own rest rotation.
+            Pose();
+            var rest = new Dictionary<int, (List<Sim.Math.Vec3> Vertices, List<int> Trailing, Sim.Math.Vec3 Origin)>();
+            foreach (var pair in rigs)
+            {
+                var rig = pair.Value;
+                var posed = rig.Transform.localRotation;
+                rig.Transform.localRotation = rig.Rest;
+                var vertices = Vertices(rig.Transform);
+                var origin = ToBody(rig.Transform.position);
+                rig.Transform.localRotation = posed;
+                if (vertices.Count == 0) continue;
+                var order = Enumerable.Range(0, vertices.Count).OrderBy(i => Sim.Math.Vec3.Dot(vertices[i], noseB)).ToList();
+                rest[pair.Key] = (vertices, order.Take(System.Math.Max(3, vertices.Count / 5)).ToList(), origin);
+            }
+            sb.AppendLine($"surfaces: {rest.Count} drawn control surface(s) of {rigs.Count} rigs");
+
+            var stage = true;
+            void Fly(double seconds, bool rollKey, bool pitchUpKey, bool yawKey)
+            {
+                var steps = System.Math.Max(1, (int)System.Math.Round(seconds / dt));
+                for (var i = 0; i < steps; i++)
+                {
+                    var keys = Periapsis.Sim.Presentation.FlightInputRules.Evaluate(new Periapsis.Sim.Presentation.FlightInputFrame
+                    {
+                        RollPositiveHeld = rollKey, PitchNoseUpHeld = pitchUpKey, YawPositiveHeld = yawKey,
+                        DeltaTime = dt, PreviousThrottle = 1.0, CurrentWarp = 1.0,
+                    });
+                    var c = session.CurrentControls;
+                    session.SetControls(new Sim.Physics.FlightControls(1.0, c.Attitude, keys.PitchRate, keys.YawRate, keys.RollRate, StageRequested: stage));
+                    stage = false;
+                    session.Step(dt);
+                }
+            }
+
+            Fly(accelerateSeconds, false, false, false);
+            var failed = false;
+            foreach (var phase in new[] { "roll", "pitch", "yaw" })
+            {
+                Fly(holdSeconds, phase == "roll", phase == "pitch", phase == "yaw");
+                Pose();
+                var torque = Sim.Math.Vec3.Zero;
+                double rightUp = double.NaN, leftUp = double.NaN, rightSide = double.NegativeInfinity, leftSide = double.PositiveInfinity;
+                var moved = 0;
+                var frameNow = host.LastFrame != null ? host.LastFrame : session.CaptureFrame();
+                sb.AppendLine($"  {phase} held {holdSeconds:F1} s:");
+                foreach (var pair in rest.OrderBy(p => p.Key))
+                {
+                    var rig = rigs[pair.Key];
+                    var now = Vertices(rig.Transform);
+                    var origin = ToBody(rig.Transform.position);
+                    var (vertices, trailing, restOrigin) = pair.Value;
+                    if (now.Count != vertices.Count) continue;
+                    var d = (Mean(trailing.Select(i => now[i])) - origin) - (Mean(trailing.Select(i => vertices[i])) - restOrigin);
+                    if (faultSide != null)
+                    {
+                        // The deliberate fault: this side's surfaces turned the wrong way (the movement negated).
+                        var side = Sim.Math.Vec3.Dot(restOrigin, rightB);
+                        if (faultSide == "right" ? side > 0.05 : side < -0.05) d = -1.0 * d;
+                    }
+                    var r = Mean(trailing.Select(i => vertices[i]));
+                    var t = Sim.Math.Vec3.Cross(r, -1.0 * d);
+                    var dUp = Sim.Math.Vec3.Dot(d, upB);
+                    var didMove = d.Magnitude > 0.02;
+                    var sideNow = Sim.Math.Vec3.Dot(restOrigin, rightB);
+                    if (didMove)
+                    {
+                        moved++;
+                        torque += t;
+                        if (sideNow > rightSide) { rightSide = sideNow; rightUp = dUp; }
+                        if (sideNow < leftSide) { leftSide = sideNow; leftUp = dUp; }
+                    }
+                    var partId = frameNow.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].Parts[pair.Key].PartInstanceId ?? "";
+                    session.ControlSurfaceDeflectionsRadians.TryGetValue(partId, out var sim);
+                    sb.AppendLine(string.Format(ci,
+                        "    {0} sim {1,6:F1} deg  at nose {2,5:F2} right {3,5:F2}  trailing edge moved: up {4,6:F3} right {5,6:F3} nose {6,6:F3} m {7}",
+                        children[pair.Key].name, sim * 180.0 / System.Math.PI,
+                        Sim.Math.Vec3.Dot(restOrigin, noseB), sideNow,
+                        dUp, Sim.Math.Vec3.Dot(d, rightB), Sim.Math.Vec3.Dot(d, noseB), didMove ? "moved" : "-"));
+                }
+                var axisTorque = phase == "roll" ? Sim.Math.Vec3.Dot(torque, noseB)
+                    : phase == "pitch" ? Sim.Math.Vec3.Dot(torque, rightB)
+                    : -Sim.Math.Vec3.Dot(torque, upB);
+                var pass = moved > 0 && axisTorque > 0.01;
+                if (phase == "roll")
+                    pass &= !double.IsNaN(rightUp) && !double.IsNaN(leftUp) && rightSide > leftSide + 0.5 && rightUp > 0.01 && leftUp < -0.01;
+                failed |= !pass;
+                sb.AppendLine(string.Format(ci, "    summed torque about the commanded axis {0:F3}  =>  {1}", axisTorque, pass ? "PASS" : "FAIL"));
+                Fly(1.5, false, false, false);
+            }
+            sb.AppendLine(failed ? "RESULT: FAIL" : "RESULT: PASS");
+            var text = sb.ToString();
+            Debug.Log("[Periapsis.Harness] " + text);
+            return text;
+        }
+
         public static string FlightAxesReport()
         {
             var host = Object.FindFirstObjectByType<DemoFreePlayHost>();

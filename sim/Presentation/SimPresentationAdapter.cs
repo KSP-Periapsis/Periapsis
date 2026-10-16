@@ -34,7 +34,9 @@ public static class SimPresentationAdapter
         double primaryGimbalYawRadians = 0.0,
         VesselForceSnapshot? primaryForceSnapshot = null,
         IReadOnlyDictionary<string, WheelState>? primaryWheelStatesByInstanceId = null,
-        HashSet<string>? primaryBurningPartIds = null)
+        HashSet<string>? primaryBurningPartIds = null,
+        IReadOnlyDictionary<string, double>? primaryControlSurfaceDeflections = null,
+        Quat? primaryControlFrame = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -95,7 +97,9 @@ public static class SimPresentationAdapter
                 selectedVariantsByInstanceId: entry.SelectedVariants,
                 cameraLocalAirflow: airflow,
                 airspeedMetresPerSecond: airspeed,
-                cameraLocalSunDirection: sunDir));
+                cameraLocalSunDirection: sunDir,
+                controlSurfaceDeflectionsByInstanceId: i == primaryVesselIndex ? primaryControlSurfaceDeflections : null,
+                controlFrame: i == primaryVesselIndex ? primaryControlFrame : null));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -144,6 +148,13 @@ public static class SimPresentationAdapter
     /// docs/plans/025-force-vector-overlay-task.md). Null for non-physics vessels or when no
     /// step has been completed.
     /// </param>
+    /// <param name="controlSurfaceDeflectionsByInstanceId">
+    /// Plan 282: each control surface's live deflection (radians, <see cref="Aero.ControlSurfaceState"/>'s angle-of-attack sense), keyed
+    /// by part instance id; a part not in it is at rest.
+    /// </param>
+    /// <param name="controlFrame">
+    /// The vessel's control frame (<see cref="ControlFrames"/>); each part carries its nose, pitch and yaw axes in its own model-root frame (<see cref="PartControlAxes"/>).
+    /// </param>
     public static RenderVesselSnapshot BuildVesselSnapshot(
         int index,
         string? name,
@@ -163,12 +174,14 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, string>? selectedVariantsByInstanceId = null,
         Float3? cameraLocalAirflow = null,
         double airspeedMetresPerSecond = 0.0,
-        Float3? cameraLocalSunDirection = null)
+        Float3? cameraLocalSunDirection = null,
+        IReadOnlyDictionary<string, double>? controlSurfaceDeflectionsByInstanceId = null,
+        Quat? controlFrame = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId);
+        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
@@ -227,7 +240,9 @@ public static class SimPresentationAdapter
         bool rebaseToCentreOfMass = true,
         IReadOnlyDictionary<string, Craft.ParachuteState>? parachuteStatesByInstanceId = null,
         IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null,
-        IReadOnlyDictionary<string, string>? selectedVariantsByInstanceId = null)
+        IReadOnlyDictionary<string, string>? selectedVariantsByInstanceId = null,
+        IReadOnlyDictionary<string, double>? controlSurfaceDeflectionsByInstanceId = null,
+        Quat? controlFrame = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -252,6 +267,17 @@ public static class SimPresentationAdapter
             var local = parentPart.LocalPose.Rotation.Inverse.Rotate(c.LocalPose.Position - parentPart.LocalPose.Position);
             if (local.Y < -1e-3 && local.X * local.X + local.Z * local.Z < 0.05 * 0.05)
                 hasChildBelow.Add(pid);
+        }
+
+        // The control axes in the assembly frame (plan 282): the control frame's nose, pitch (+X) and yaw (+Y) axes, through the craft-file reflection.
+        var forwardAssembly = Vec3.Zero;
+        var pitchAssembly = Vec3.Zero;
+        var yawAssembly = Vec3.Zero;
+        if (controlFrame is { } k)
+        {
+            forwardAssembly = CraftAssembly.BodyToAssemblyPosition(k.Rotate(Vec3.UnitZ));
+            pitchAssembly = CraftAssembly.BodyToAssemblyPosition(k.Rotate(Vec3.UnitX));
+            yawAssembly = CraftAssembly.BodyToAssemblyPosition(k.Rotate(Vec3.UnitY));
         }
 
         var render = new List<RenderPartSnapshot>(rebased.Count);
@@ -292,7 +318,16 @@ public static class SimPresentationAdapter
                 p.PartInstanceId, deployFraction,
                 selectedVariantsByInstanceId != null && selectedVariantsByInstanceId.TryGetValue(p.PartInstanceId, out var variantName)
                     ? variantName : null,
-                p.LinkedMesh));
+                p.LinkedMesh,
+                controlSurfaceDeflectionsByInstanceId != null
+                && controlSurfaceDeflectionsByInstanceId.TryGetValue(p.PartInstanceId, out var surfaceDeflection)
+                    ? surfaceDeflection : 0.0,
+                controlFrame is not null
+                    ? new PartControlAxes(
+                        p.LocalPose.Rotation.Inverse.Rotate(forwardAssembly),
+                        p.LocalPose.Rotation.Inverse.Rotate(pitchAssembly),
+                        p.LocalPose.Rotation.Inverse.Rotate(yawAssembly))
+                    : default));
         }
         return render;
     }
