@@ -14,7 +14,8 @@ public sealed record QuickSaveExpectation(
     double Y,
     double Z,
     double MovedMetres,
-    double MovedSeconds)
+    double MovedSeconds,
+    bool RestingOnPad = false)
 {
     /// <summary>The session's state now (position NaN when there is no primary vessel).</summary>
     public static QuickSaveExpectation Capture(Periapsis.Sim.Presentation.DemoFreePlaySession session)
@@ -22,6 +23,6 @@ public sealed record QuickSaveExpectation(
         var ok = session.TryGetPrimaryRelativeState(out var state, out _);
         return new QuickSaveExpectation(
             session.UniversalTime, session.World.Vessels.Count,
-            ok ? state.Position.X : double.NaN, ok ? state.Position.Y : double.NaN, ok ? state.Position.Z : double.NaN, 0.0, 0.0);
+            ok ? state.Position.X : double.NaN, ok ? state.Position.Y : double.NaN, ok ? state.Position.Z : double.NaN, 0.0, 0.0, session.IsRestingOnPad);
     }
 }

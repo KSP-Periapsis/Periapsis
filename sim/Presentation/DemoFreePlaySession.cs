@@ -1083,6 +1083,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private const double PadDeckFacilityToleranceMetres = 0.5;
 
+    /// <summary>Plan 290: how far from the deck plane a landed pad-footprint save may sit and still resume latched to the deck.</summary>
+    private const double ResumePadDeckToleranceMetres = 1.0;
+
     /// <summary>
     /// Body-fixed radius of the raised surface the vessel is currently resting on, or 0 for none
     /// (plan 042b Block 1). This is the general form of what <see cref="_standingOnPadDeck"/> does
@@ -1453,6 +1456,7 @@ public sealed partial class DemoFreePlaySession
         var attitude = vessel.Attitude ?? EffectiveAttitude;
         var attitudeState = new AttitudeState(attitude, Vec3.Zero);
         var onPad = false;
+        var onDeck = false;
         var restoreLanded = false;
         if (vessel.OnRails)
         {
@@ -1473,6 +1477,9 @@ public sealed partial class DemoFreePlaySession
             if (string.Equals(vessel.Sit, "LANDED", StringComparison.Ordinal) && vessel.Kind == VesselKind.Craft)
             {
                 restoreLanded = true;
+                // Plan 290: tracked point on the deck plane means it stood on the deck: the latch comes back (it was cleared
+                // here, so the craft settled on the terrain under the pad, 0.46 m lower in the owner's save).
+                onDeck = onPad && System.Math.Abs(phys.Position.Magnitude - PadRestBodyFixedPosition.Magnitude) <= ResumePadDeckToleranceMetres;
                 phys = phys with { Velocity = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod) };
                 _flight = FlightSession.FromPhysics(phys, _flight.Policy, vessel.Vessel.Name)
                     .WithAttitude(attitudeState);
@@ -1485,7 +1492,10 @@ public sealed partial class DemoFreePlaySession
         // A resumed flight starts its engines at the target, so a quickload mid-flight does not cut them (plan 092).
         ResetEngineSpool(vessel.Throttle ?? 0);
         SpawnedOnPad = onPad;
-        ClearPadDeckLatch("loaded vessel state applied");
+        if (onDeck)
+            _standingOnPadDeck = true;
+        else
+            ClearPadDeckLatch("loaded vessel state applied");
         IsLanded = restoreLanded;
 
         RecomputeThrusterFromActivated();

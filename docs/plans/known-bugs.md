@@ -93,16 +93,6 @@ them with the body sphere shrunk to R − 5 km behind the terrain. Turning off b
 it worse (dark skirt backs as specks), so skirts are not simply culled. Suspect: skirt depth too shallow for the level jump
 at grazing angles. Unity unaffected as far as known.
 
-### Resume from a pad quicksave drops the craft 0.46 m and loses the pad latch — [measured 2026-10-15, on main and plan 258]
-
-`Kerbal X` launched to the pad, quicksaved idle, quickloaded (`PeriapsisHarness.Quicksave`/`Quickload`), then
-`Describe()` ~15 s later. Before the save: `restingOnPad True`, `aftClearance 7.850 m`, contact radius 600077.493 m,
-lowest geometry −10.341 m. After the load: `restingOnPad False`, `aftClearance 0.000 m`, contact radius 600077.033 m
-(0.46 m lower), lowest geometry −9.881 m; still landed, not crashed, crew and all 73 parts present. Main's Unity code
-(plan 258's three Unity edits stashed) gives the same after-load numbers within 2 mm, so this predates 258. Suspect:
-the resume path does not restore the pad-deck latch (`ClearPadDeckLatch`/`IsOnPadDeck`), so the craft settles on the
-terrain contact under the pad instead of the deck.
-
 ### Body lift per shape: refit in plan 239, Aeris recheck pending
 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the

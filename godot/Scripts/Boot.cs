@@ -390,7 +390,8 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harnessScenario))
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
         if (quickScenario)
-            _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log);
+            _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log,
+                idle: ReadArg(args, "-quicksave-idle") == "1");
         if (Request?.StartMessage is { } startMessage)
             _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)
