@@ -2,18 +2,18 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using Godot;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// Orbits the vessel root. Left-drag rotates, the wheel zooms. "Up" is the local radial direction at the pad (the ground
+/// Orbits the vessel root. A drag with the right button (the Unity head's orbit button; the left one also works) rotates, the wheel zooms. "Up" is the local radial direction at the pad (the ground
 /// normal), so the view stays upright over the planet's surface, not along the Godot world Y axis, which is the sim pole.
 /// </summary>
 public partial class OrbitCamera : Camera3D
 {
     private const double DefaultMinDistance = 3.0;
     private const double DefaultMaxDistance = 2000.0;
-    private const double RadiansPerPixel = 0.005;
 
     /// <summary>The closest the camera may come, in metres (the hub keeps its own, plan 273).</summary>
     public double MinDistanceMetres { get; set; } = DefaultMinDistance;
@@ -25,7 +25,8 @@ public partial class OrbitCamera : Camera3D
     private double _pitch = 0.25;
     private double _distance = 30.0;
     private Vector3 _up = Vector3.Up;
-    private bool _dragging;
+    private bool _dragLeft;
+    private bool _dragRight;
     private Vector3? _fixedHorizontal;
     private (Vector3 Position, Vector3 Target, Vector3 Up)? _freeView;
 
@@ -42,6 +43,29 @@ public partial class OrbitCamera : Camera3D
         var r = degrees * Math.PI / 180.0;
         _fixedHorizontal = (Math.Cos(r) * north + Math.Sin(r) * east).Normalized();
     }
+
+    /// <summary>
+    /// Turns the camera to a compass bearing from its target (plan 279; <see cref="CameraFramingRules"/> defines the bearing): the horizontal part of its offset
+    /// points along <c>cos(b) north + sin(b) east</c>. <see cref="SetUp"/> must have been called with the site's up first.
+    /// </summary>
+    /// <param name="degrees">The bearing from the target to the camera, degrees clockwise from north.</param>
+    /// <param name="north">Surface north, Godot world, unit length.</param>
+    /// <param name="east">Surface east, Godot world, unit length.</param>
+    public void SetBearing(double degrees, Vector3 north, Vector3 east)
+    {
+        var r = degrees * Math.PI / 180.0;
+        var horizontal = Math.Cos(r) * north + Math.Sin(r) * east;
+        var frame = new Basis(new Quaternion(Vector3.Up, _up));
+        var sideways = frame * Vector3.Right;
+        var forward = frame * Vector3.Back;
+        _yaw = Math.Atan2(horizontal.Dot(sideways), horizontal.Dot(forward));
+    }
+
+    /// <summary>True once the player turned or zoomed the camera since <see cref="ClearUserMoved"/> (the hub then stops reframing on its own).</summary>
+    public bool UserMoved { get; private set; }
+
+    /// <summary>Forgets that the player moved the camera.</summary>
+    public void ClearUserMoved() => UserMoved = false;
 
     /// <summary>Puts the camera at a fixed world position looking at a target, for harness shots from far away (plan 261).</summary>
     public void SetFreeView(Vector3 position, Vector3 target, Vector3 up) => _freeView = (position, target, up);
@@ -83,6 +107,9 @@ public partial class OrbitCamera : Camera3D
         set => _yaw = value * Math.PI / 180.0;
     }
 
+    /// <summary>The local up direction the orbit is upright about (the harness reads it).</summary>
+    public Vector3 Up => _up;
+
     /// <summary>Sets the local up direction (the pad's ground normal in Godot world space).</summary>
     public void SetUp(Vector3 up)
     {
@@ -123,23 +150,30 @@ public partial class OrbitCamera : Camera3D
     {
         if (!InputEnabled)
         {
-            _dragging = false;
+            _dragLeft = false;
+            _dragRight = false;
             return;
         }
         switch (@event)
         {
-            case InputEventMouseButton button when button.ButtonIndex == MouseButton.Left:
-                _dragging = button.Pressed;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
+                _dragLeft = button.Pressed;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right } button:
+                _dragRight = button.Pressed;
                 break;
             case InputEventMouseButton wheel when wheel.Pressed && wheel.ButtonIndex == MouseButton.WheelUp:
                 _distance = Math.Max(MinDistanceMetres, _distance * 0.9);
+                UserMoved = true;
                 break;
             case InputEventMouseButton wheel when wheel.Pressed && wheel.ButtonIndex == MouseButton.WheelDown:
                 _distance = Math.Min(MaxDistanceMetres, _distance * 1.1);
+                UserMoved = true;
                 break;
-            case InputEventMouseMotion motion when _dragging:
-                _yaw -= motion.Relative.X * RadiansPerPixel;
-                _pitch = Math.Clamp(_pitch + motion.Relative.Y * RadiansPerPixel, -1.5, 1.5);
+            case InputEventMouseMotion motion when _dragLeft || _dragRight:
+                _yaw = CameraFramingRules.YawAfterDrag(_yaw, motion.Relative.X);
+                _pitch = CameraFramingRules.PitchAfterDrag(_pitch, motion.Relative.Y);
+                UserMoved = true;
                 break;
         }
     }

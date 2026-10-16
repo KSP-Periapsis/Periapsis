@@ -57,6 +57,12 @@ public partial class Boot
     /// <summary>The space-centre site built so far (the harness projects facilities through it), or null.</summary>
     public SpaceCentreNodes? Site => _siteNodes;
 
+    /// <summary>The vessel's radial up in the Godot world (from the body's centre; the harness compares it with the camera's up).</summary>
+    public Vector3 RadialUp => _radialUp;
+
+    /// <summary>The space centre site's up in the Godot world (zero before the site exists).</summary>
+    public Vector3 SiteUpDirection => SiteUp();
+
     /// <summary>The orbit camera.</summary>
     public OrbitCamera? FlightCamera => _camera;
 
@@ -360,6 +366,8 @@ public partial class Boot
         LeaveHub();
         _camera!.Distance = 30.0;
         _camera.PitchDegrees = 14.0;
+        // Plan 279: behind the nose, not wherever the hub's orbit left the yaw (the runway's camera started in front of the craft).
+        _flightBearingPending = true;
         GD.Print($"[Periapsis.Godot] hub launch: {entry.Name} ({(entry.Source == CraftSource.Game ? "game" : "install")}) at the {_siteName}, {_session.VesselCount} vessel(s)");
     }
 
@@ -399,12 +407,62 @@ public partial class Boot
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        // Escape opens the settings (the map and the manoeuvre panel take it first for their own use; a window that is open takes it itself).
-        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && _settingsWindow is null && _craftPicker is null)
-        {
+        if (@event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || _settingsWindow is not null || _craftPicker is not null || _editor is not null)
+            return;
+        // Escape in the hub opens the settings; in flight it opens the pause menu, and again closes it (plan 279). The map and the manoeuvre panel take it first for
+        // their own use, and a window that is open takes it itself.
+        if (_hubActive)
             OpenSettings();
-            GetViewport().SetInputAsHandled();
-        }
+        else if (_pauseMenu is null)
+            OpenPauseMenu();
+        else
+            ClosePauseMenu();
+        GetViewport().SetInputAsHandled();
+    }
+
+    // ---- the pause menu (plan 279) ----------------------------------------------------------------------------------------------
+
+    private PauseMenu? _pauseMenu;
+
+    /// <summary>True while the pause menu is shown: the session is not stepped, the effects stand still.</summary>
+    public bool Paused => _pauseMenu is not null;
+
+    /// <summary>The pause menu, or null while the flight runs.</summary>
+    public PauseMenu? OpenPauseMenuWindow => _pauseMenu;
+
+    /// <summary>Opens the pause menu over the flight. The session stops stepping until <see cref="ClosePauseMenu"/>.</summary>
+    public void OpenPauseMenu()
+    {
+        if (_pauseMenu is not null || _hubActive || _modalLayer is null)
+            return;
+        _pauseMenu = new PauseMenu(ClosePauseMenu, OpenSettings, PauseToHub, QuitGame);
+        _modalLayer.AddChild(_pauseMenu);
+        GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    /// <summary>Closes the pause menu and lets the flight go on.</summary>
+    public void ClosePauseMenu()
+    {
+        if (_pauseMenu is null)
+            return;
+        _modalLayer!.RemoveChild(_pauseMenu);
+        _pauseMenu.QueueFree();
+        _pauseMenu = null;
+        GD.Print($"[Periapsis.Godot] resumed at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    private void PauseToHub()
+    {
+        ClosePauseMenu();
+        ReturnToHub();
+    }
+
+    /// <summary>The pause menu's Quit: saves the game (when the flight belongs to one) and ends the process.</summary>
+    private void QuitGame()
+    {
+        if (_quick is not null && !_quick.Autosave("quit"))
+            GD.Print("[Periapsis.Godot] quit: nothing saved (the flight belongs to no game)");
+        GetTree().Quit(0);
     }
 
     // ---- the hub's frame --------------------------------------------------------------------------------------------------------
@@ -456,6 +514,6 @@ public partial class Boot
                 _sun?.Update(new Float3((float)(s.X / length), (float)(s.Y / length), (float)(s.Z / length)));
         }
         _camera!.SetUp(up);
-        _camera.UpdateOrbit(up * (float)HubController.LookHeightMetres);
+        _camera.UpdateOrbit(_hub!.Frame(up));
     }
 }

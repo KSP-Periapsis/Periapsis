@@ -124,6 +124,9 @@ public partial class Boot : Node3D
     private double? _camHeadingDegrees;
     private bool _camHeadingSet;
 
+    /// <summary>True until the flight camera has taken its first bearing, behind the nose (plan 279); set again by every launch from the hub.</summary>
+    private bool _flightBearingPending;
+
     public override void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();
@@ -419,6 +422,8 @@ public partial class Boot : Node3D
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
                     ? settleSeconds : Harness.ContactsSettleSeconds);
+        // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
+        _flightBearingPending = resumeContent?.Camera is null && _camHeadingDegrees is null && !startInHub;
         if (startInHub)
             EnterHub();
     }
@@ -441,6 +446,11 @@ public partial class Boot : Node3D
         if (_quickCheck is not null)
         {
             RunQuickFrame(delta);
+            return;
+        }
+        if (_pauseMenu is not null)
+        {
+            RunPausedFrame(delta);
             return;
         }
         if (_settingsWindow is null)
@@ -480,6 +490,20 @@ public partial class Boot : Node3D
             GD.Print($"UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)} s");
         }
 
+        CheckShotAndRun();
+    }
+
+    /// <summary>
+    /// One frame while the pause menu is shown (plan 279): the session is not stepped and no key is read, so the universal time stands still; the scene is posed from the
+    /// last state, the smoke and RCS puffs hold (the plan 277 pause rule), and the HUD still draws.
+    /// </summary>
+    private void RunPausedFrame(double delta)
+    {
+        _elapsed += delta;
+        var frame = _session!.CaptureFrame();
+        PoseNodes(frame, 0.0);
+        UpdateEffects(delta, _input!.Warp, paused: true);
+        UpdateHud(_input.Warp, 0.0);
         CheckShotAndRun();
     }
 
@@ -585,6 +609,17 @@ public partial class Boot : Node3D
             }
             _sun.Update(primary.CameraLocalSunDirection);
             _camera?.SetUp(_ground.UpNormal);
+            if (_flightBearingPending && _ground.IsCalibrated && _camera is not null && _session!.BuildFlightHudSnapshot() is { } startHud)
+            {
+                // Behind the nose, from the shared rule; north and east as the -cam-heading pin takes them.
+                var up = _ground.UpNormal.Normalized();
+                var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+                var east = north.Cross(up).Normalized();
+                var bearing = CameraFramingRules.InitialFlightBearingDegrees(startHud.HeadingDegrees, startHud.PitchDegrees);
+                _camera.SetBearing(bearing, north, east);
+                _flightBearingPending = false;
+                GD.Print($"[Periapsis.Godot] flight camera bearing {bearing:F1} deg (nose heading {startHud.HeadingDegrees:F1}, pitch {startHud.PitchDegrees:F1})");
+            }
             if (_camHeadingDegrees is { } heading && !_camHeadingSet && _ground.IsCalibrated && _camera is not null)
             {
                 // Surface north is the projection of the sim pole (Godot +Y) onto the tangent plane; east = north × up (ENU).
@@ -866,7 +901,7 @@ public partial class Boot : Node3D
             var radar = _effectsCheck?.RadarOverride ?? (_session.TryGetPrimaryAltitudes(out var r, out _) ? r : double.PositiveInfinity);
             _smoke.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, _session.PrimaryAmbientPressureAtm, radar);
         }
-        _rcsPuffs.Update(_vessel.Root, _session.LastRcsThrusters, _session.LastRcsTranslationFiringThrusters, _session.LastRcsTorqueFiringThrusters, realDelta);
+        _rcsPuffs.Update(_vessel.Root, _session.LastRcsThrusters, _session.LastRcsTranslationFiringThrusters, _session.LastRcsTorqueFiringThrusters, paused ? 0.0 : realDelta);
         return (Time.GetTicksUsec() - start) / 1000.0;
     }
 

@@ -162,7 +162,9 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.StagingScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.GizmoScenario, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase);
 
     private Node? CreateCheck(string harness)
     {
@@ -176,6 +178,9 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, gizmo: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
+        if (string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase))
+            return CameraInputCheck.Create(this, _args, harness);
         return BootCheck.Create(this, _args);
     }
 

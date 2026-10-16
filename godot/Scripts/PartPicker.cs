@@ -24,6 +24,9 @@ public sealed partial class PartPicker : Node
     private ulong _leftDownMs;
     private Vector2 _leftDownPosition;
     private bool _leftDown;
+    private ulong _rightDownMs;
+    private Vector2 _rightDownPosition;
+    private bool _rightDown;
 
     /// <summary>A click landed: the part index and id (-1 and null when it hit no part), the screen position and whether it was the right button.</summary>
     public event Action<int, string?, Vector2, bool>? Clicked;
@@ -136,9 +139,22 @@ public sealed partial class PartPicker : Node
     {
         if (!Enabled || @event is not InputEventMouseButton button)
             return;
-        if (button.ButtonIndex == MouseButton.Right && button.Pressed)
+        if (button.ButtonIndex == MouseButton.Right)
         {
-            ClickAt(button.Position, rightButton: true);
+            // A right press may start an orbit drag (plan 279): it is a click only when it is short and still, as the left one is.
+            if (button.Pressed)
+            {
+                _rightDown = true;
+                _rightDownMs = Time.GetTicksMsec();
+                _rightDownPosition = button.Position;
+            }
+            else if (_rightDown)
+            {
+                _rightDown = false;
+                var seconds = (Time.GetTicksMsec() - _rightDownMs) / 1000.0;
+                if (seconds < UiTheme.ClickSeconds && button.Position.DistanceTo(_rightDownPosition) < UiTheme.ClickPixels)
+                    ClickAt(button.Position, rightButton: true);
+            }
         }
         else if (button.ButtonIndex == MouseButton.Left)
         {

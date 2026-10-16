@@ -15,11 +15,8 @@ namespace Periapsis.GodotHead;
 public sealed partial class HubController : Node
 {
     /// <summary>The Unity hub's default orbit distance in metres (<c>HubCameraOrbit.DefaultDistance</c>) and pitch in degrees.</summary>
-    public const double DefaultDistanceMetres = 676.0;
-    public const double DefaultPitchDegrees = 30.0;
-
-    /// <summary>The yaw the hub opens at, in degrees (the zero of this head's orbit camera): the pad with the assembly buildings behind it.</summary>
-    public const double DefaultYawDegrees = 300.0;
+    public const double DefaultDistanceMetres = CameraFramingRules.HubDistanceMetres;
+    public const double DefaultPitchDegrees = CameraFramingRules.HubPitchDegrees;
 
     /// <summary>How near and far the hub camera may go: the whole space centre, from a building's wall to the runway's far end.</summary>
     public const double MinDistanceMetres = 30.0;
@@ -32,6 +29,7 @@ public sealed partial class HubController : Node
     private readonly Func<SpaceCentreNodes?> _site;
     private readonly Func<bool> _vesselInWorld;
     private bool _active;
+    private bool _bearingPending;
 
     public HubController(OrbitCamera camera, Func<SpaceCentreNodes?> site, Func<bool> vesselInWorld)
     {
@@ -92,7 +90,30 @@ public sealed partial class HubController : Node
     {
         _camera.Distance = DefaultDistanceMetres;
         _camera.PitchDegrees = DefaultPitchDegrees;
-        _camera.YawDegrees = DefaultYawDegrees;
+        // The bearing needs the site's up and north, which the scene knows when it is posed (<see cref="Frame"/>).
+        _bearingPending = true;
+        _camera.ClearUserMoved();
+    }
+
+    /// <summary>The flag pole's centre in the Godot world once it is drawn, or null.</summary>
+    public Vector3? FlagCentre => _site()?.FacilityCentre("FlagPole");
+
+    /// <summary>
+    /// Called each frame the hub is posed, after the camera's up is set: turns a pending framing to the shared bearing (south-west of the flag, plan 279) and returns the point
+    /// the camera orbits: the flag pole's centre, else (before it is built) the pad's point <see cref="LookHeightMetres"/> above the scene origin.
+    /// </summary>
+    /// <param name="up">The site's radial up in the Godot world.</param>
+    public Vector3 Frame(Vector3 up)
+    {
+        if (_bearingPending)
+        {
+            // Surface north is the projection of the sim pole (Godot +Y) onto the tangent plane; east = north x up.
+            var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+            var east = north.Cross(up).Normalized();
+            _camera.SetBearing(CameraFramingRules.HubFlagBearingDegrees, north, east);
+            _bearingPending = false;
+        }
+        return FlagCentre ?? up * (float)LookHeightMetres;
     }
 
     /// <summary>Stops the facilities taking the mouse while a window (the craft picker, the settings) is over the hub.</summary>

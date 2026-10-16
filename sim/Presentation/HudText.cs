@@ -178,6 +178,9 @@ public static class HudText
         return active ? HoldButtonState.Active : HoldButtonState.Idle;
     }
 
+    /// <summary>The state word of the SAS and RCS indicators (plan 279): "ON" or "OFF". The caption is the indicator's own ("SAS", "RCS").</summary>
+    public static string ToggleStateText(bool on) => on ? "ON" : "OFF";
+
     // ---- flight messages (plan 268): the texts of the short on-screen messages ----
 
     /// <summary>How long a flight message stays on screen, in seconds, before it fades.</summary>

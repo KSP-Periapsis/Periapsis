@@ -96,6 +96,18 @@ public sealed class SpaceCentreNodes
     /// <summary>The holder node of a built facility (by roster name; a connector is <c>node_piece</c>), or null.</summary>
     public Node3D? Facility(string name) => _holders.TryGetValue(name, out var holder) ? holder : null;
 
+    /// <summary>The centre of the drawn meshes of a built facility's bounding box, Godot world, or null when it is not built or has no mesh (plan 279: the hub looks at the flag pole).</summary>
+    public Vector3? FacilityCentre(string name)
+    {
+        Aabb? box = null;
+        foreach (var mesh in Meshes(name))
+        {
+            var world = mesh.GlobalTransform * mesh.GetAabb();
+            box = box is { } known ? known.Merge(world) : world;
+        }
+        return box?.GetCenter();
+    }
+
     /// <summary>
     /// The roster name of the facility a drawn node belongs to (the holder it sits under), or null. A connector piece is <c>node_piece</c>, as in
     /// <see cref="Facility"/> (plan 273: the hub maps a ray hit to the facility it clicked).

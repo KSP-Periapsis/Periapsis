@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>camera</c> and <c>input</c> scenarios (plan 279), both over the boot flow with a new game, the way a player gets to a flight. Every event is a synthetic one pushed
+/// through the viewport or the input singleton, so it takes the real input path (<see cref="Input.IsKeyPressed(Key)"/> polling for the flight keys, the GUI and the unhandled
+/// input for the mouse).
+/// <para><c>camera</c>: in the hub the camera must sit south-west of the flag pole (bearing 200 to 250 degrees from the flag) with the flag within 5 % of the screen centre; a
+/// right-drag of 100 px across and 40 px down must turn the yaw by -0.5 rad and raise the pitch by 0.2 rad (to 0.01 degrees); motion after the release must change nothing.
+/// Kerbal X is launched on the pad (bearing 270 from the craft, the pad's), the drag is repeated; the flight is left for the hub and Aeris 4A launched on the runway: the camera
+/// must look along the nose (angle between camera-to-craft and the nose under 30 degrees) and the drag is repeated.</para>
+/// <para><c>input</c>: Kerbal X on the pad. T must flip the stability assist twice with the indicator following; R must flip the RCS twice with the indicator following; Escape must open
+/// the pause menu (not the settings), the universal time must stand still for a second, the Settings button must open the settings with the flight still paused, and Escape
+/// again (after closing the settings) must resume, with the universal time advancing again.</para>
+/// Arguments: <c>-install</c>, <c>-saves</c>, <c>-content-settings</c> (all required, temp roots only), <c>-out</c>. Writes <c>harness-camera.json</c> / <c>harness-input.json</c> and
+/// screenshots. Exit 1 on a failed check.
+/// </summary>
+public sealed partial class CameraInputCheck : Node, IBootFlowCheck
+{
+    public const string CameraScenario = "camera";
+    public const string InputScenario = "input";
+
+    private const int SettleFrames = 6;
+    private const double Timeout = 420.0;
+    private const double FlightSettleSeconds = 4.0;
+    private const string GameName = "Camera input harness game";
+    private const double DragX = 100.0;
+    private const double DragY = 40.0;
+
+    private enum Step
+    {
+        WaitMenu, WaitHub, HubMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
+        InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
+        PressEsc2, CheckResumed, WaitResumed, Finished,
+    }
+
+    private BootFlow _flow = null!;
+    private string _scenario = CameraScenario;
+    private string _outDir = "";
+    private StartMenu? _menu;
+    private Step _step = Step.WaitMenu;
+    private int _frames;
+    private double _seconds;
+    private double _stepSeconds;
+    private readonly Dictionary<string, object?> _report = new();
+    private readonly List<string> _failures = new();
+    private double _ut0;
+    private bool _wasAssist;
+    private bool _wasRcs;
+
+    public static CameraInputCheck? Create(BootFlow flow, string[] args, string scenario)
+    {
+        var install = FlowCheckInput.Arg(args, "-install");
+        var settings = FlowCheckInput.Arg(args, "-content-settings");
+        var saves = FlowCheckInput.Arg(args, "-saves");
+        if (string.IsNullOrWhiteSpace(install) || string.IsNullOrWhiteSpace(settings) || string.IsNullOrWhiteSpace(saves))
+        {
+            GD.PushError($"-harness {scenario} needs -install <dir>, -saves <dir> and -content-settings <file>: it never runs against the player's own settings or games.");
+            return null;
+        }
+        if (!InstallValidator.Validate(install).IsValid)
+        {
+            GD.PushError($"-install '{install}' is not a valid install folder.");
+            return null;
+        }
+        var check = new CameraInputCheck { _flow = flow, _scenario = scenario.ToLowerInvariant(), _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
+        Directory.CreateDirectory(check._outDir);
+        Directory.CreateDirectory(saves);
+        ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
+        check._report["savesRoot"] = Path.GetFullPath(saves);
+        check._report["contentSettingsFile"] = Path.GetFullPath(settings);
+        return check;
+    }
+
+    public void OnScreen(Control screen)
+    {
+        if (screen is StartMenu menu && _step == Step.WaitMenu)
+        {
+            _menu = menu;
+            _frames = 0;
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        try
+        {
+            Tick(delta);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[Periapsis.Godot] {_scenario} scenario step {_step} failed: {ex}");
+            Fail($"step {_step} threw {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private bool IsCamera => _scenario == CameraScenario;
+
+    private void Tick(double delta)
+    {
+        _frames++;
+        _seconds += delta;
+        _stepSeconds += delta;
+        var flight = _flow.Flight;
+        if (_step != Step.Finished && _seconds > Timeout * 2)
+        {
+            Fail("the scenario timed out");
+            return;
+        }
+        switch (_step)
+        {
+            case Step.WaitMenu when _menu is not null && _frames >= SettleFrames:
+                _menu.CreateGame(GameName);
+                Next(Step.WaitHub);
+                break;
+            case Step.WaitHub:
+                if (flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
+                    Next(IsCamera ? Step.HubMeasure : Step.InputSettle);
+                else if (_stepSeconds > Timeout)
+                    Fail("the hub did not come up in time");
+                break;
+
+            // ---- camera ----
+            case Step.HubMeasure when _frames >= SettleFrames:
+                HubMeasure(flight!);
+                break;
+            case Step.HubDrag:
+                DragCheck(flight!, "hub");
+                Shot("camera-hub-dragged.png");
+                Launch(flight!, "Kerbal X", CraftFacility.Vab, SpawnSite.Pad);
+                Next(Step.PadMeasure);
+                break;
+            case Step.PadMeasure when _stepSeconds >= FlightSettleSeconds:
+                FlightMeasure(flight!, "pad");
+                break;
+            case Step.PadDrag:
+                DragCheck(flight!, "pad");
+                Shot("camera-pad-dragged.png");
+                flight!.FlightHud!.Menu!.SpaceCentreButton.EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.ToHub);
+                break;
+            case Step.ToHub when _frames >= 3:
+                Check(flight!.HubActive, "Space Centre must return to the hub");
+                Next(Step.LaunchRunway);
+                break;
+            case Step.LaunchRunway when _frames >= 3:
+                Launch(flight!, "Aeris 4A", CraftFacility.Sph, SpawnSite.Runway);
+                Next(Step.RunwayMeasure);
+                break;
+            case Step.RunwayMeasure when _stepSeconds >= FlightSettleSeconds:
+                FlightMeasure(flight!, "runway");
+                break;
+            case Step.RunwayDrag:
+                DragCheck(flight!, "runway");
+                Shot("camera-runway-dragged.png");
+                Finish();
+                break;
+
+            // ---- input ----
+            case Step.InputSettle:
+                if (_frames == 1)
+                {
+                    Launch(flight!, "Kerbal X", CraftFacility.Vab, SpawnSite.Pad);
+                    _stepSeconds = 0;
+                }
+                else if (_stepSeconds >= FlightSettleSeconds)
+                {
+                    var session = flight!.Session!;
+                    _report["padFlight"] = new Dictionary<string, object?> { ["landed"] = session.IsLanded, ["ut"] = session.UniversalTime, ["hubActive"] = flight.HubActive };
+                    Check(!flight.HubActive && session.IsLanded, "Kerbal X must be in flight on the pad");
+                    Shot("input-start.png");
+                    _wasAssist = session.StabilityAssistEnabled;
+                    _report["assistAtStart"] = _wasAssist;
+                    Press(Key.T);
+                    Next(Step.CheckT1);
+                }
+                break;
+            case Step.CheckT1 when _frames >= 4:
+                Release(Key.T);
+                CheckToggle("T", flight!.Session!.StabilityAssistEnabled, !_wasAssist, flight.FlightHud!.Readouts!.SasIndicator, "stability assist");
+                Shot("input-sas-after-t.png");
+                Next(Step.PressT2);
+                break;
+            case Step.PressT2 when _frames >= 3:
+                Press(Key.T);
+                Next(Step.CheckT2);
+                break;
+            case Step.CheckT2 when _frames >= 4:
+                Release(Key.T);
+                CheckToggle("T again", flight!.Session!.StabilityAssistEnabled, _wasAssist, flight.FlightHud!.Readouts!.SasIndicator, "stability assist");
+                _wasRcs = flight.Session.RcsEnabled;
+                _report["rcsAtStart"] = _wasRcs;
+                Next(Step.PressR1);
+                break;
+            case Step.PressR1 when _frames >= 3:
+                Press(Key.R);
+                Next(Step.CheckR1);
+                break;
+            case Step.CheckR1 when _frames >= 4:
+                Release(Key.R);
+                CheckToggle("R", flight!.Session!.RcsEnabled, !_wasRcs, flight.FlightHud!.Readouts!.RcsIndicator, "RCS");
+                Shot("input-rcs-after-r.png");
+                Next(Step.PressR2);
+                break;
+            case Step.PressR2 when _frames >= 3:
+                Press(Key.R);
+                Next(Step.CheckR2);
+                break;
+            case Step.CheckR2 when _frames >= 4:
+                Release(Key.R);
+                CheckToggle("R again", flight!.Session!.RcsEnabled, _wasRcs, flight.FlightHud!.Readouts!.RcsIndicator, "RCS");
+                _ut0 = flight.Session.UniversalTime;
+                Next(Step.RunBeforeEsc);
+                break;
+            case Step.RunBeforeEsc when _stepSeconds >= 1.0:
+                {
+                    var advanced = flight!.Session!.UniversalTime - _ut0;
+                    _report["utAdvancedBeforeEscape"] = advanced;
+                    Check(advanced > 0.5, $"the universal time must advance while flying, advanced {advanced:F3} s in 1 s");
+                    Next(Step.PressEsc);
+                    break;
+                }
+            case Step.PressEsc:
+                Press(Key.Escape);
+                Release(Key.Escape);
+                Next(Step.CheckPaused);
+                break;
+            case Step.CheckPaused when _frames >= 3:
+                _report["pausedAfterEscape"] = flight!.Paused;
+                _report["settingsOpenAfterEscape"] = flight.OpenSettingsWindow is not null;
+                Check(flight.Paused && flight.OpenPauseMenuWindow is not null, "Escape in flight must open the pause menu");
+                Check(flight.OpenSettingsWindow is null, "Escape in flight must not open the settings");
+                _ut0 = flight.Session!.UniversalTime;
+                Shot("input-paused.png");
+                Next(Step.WaitPaused);
+                break;
+            case Step.WaitPaused when _stepSeconds >= 1.0:
+                {
+                    var moved = flight!.Session!.UniversalTime - _ut0;
+                    _report["utAdvancedWhilePaused"] = moved;
+                    Check(Math.Abs(moved) < 1e-9, $"the universal time must stand still while paused, moved {moved:F6} s");
+                    flight.OpenPauseMenuWindow?.SettingsButton.EmitSignal(BaseButton.SignalName.Pressed);
+                    Next(Step.CheckSettings);
+                    break;
+                }
+            case Step.CheckSettings when _frames >= 4:
+                _report["settingsFromPause"] = flight!.OpenSettingsWindow is not null;
+                _report["pausedWithSettings"] = flight.Paused;
+                Check(flight.OpenSettingsWindow is not null, "the pause menu's Settings button must open the settings");
+                Check(flight.Paused, "the flight must stay paused while the settings are open over the pause menu");
+                Shot("input-pause-settings.png");
+                flight.CloseSettings();
+                Next(Step.CloseSettings);
+                break;
+            case Step.CloseSettings when _frames >= 3:
+                Check(flight!.Paused, "closing the settings must leave the pause menu open");
+                Next(Step.PressEsc2);
+                break;
+            case Step.PressEsc2:
+                _ut0 = flight!.Session!.UniversalTime;
+                Press(Key.Escape);
+                Release(Key.Escape);
+                Next(Step.CheckResumed);
+                break;
+            case Step.CheckResumed when _frames >= 3:
+                _report["pausedAfterSecondEscape"] = flight!.Paused;
+                Check(!flight.Paused, "Escape again must resume the flight");
+                Next(Step.WaitResumed);
+                break;
+            case Step.WaitResumed when _stepSeconds >= 1.0:
+                {
+                    var advanced = flight!.Session!.UniversalTime - _ut0;
+                    _report["utAdvancedAfterResume"] = advanced;
+                    Check(advanced > 0.5, $"the universal time must advance again after resuming, advanced {advanced:F3} s");
+                    Shot("input-resumed.png");
+                    Finish();
+                    break;
+                }
+        }
+    }
+
+    // ---- camera steps ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Surface north and east at a site's up, as the scene takes them: the sim pole (Godot +Y) projected on the tangent plane, east = north x up.</summary>
+    private static (Vector3 North, Vector3 East) NorthEast(Vector3 up)
+    {
+        up = up.Normalized();
+        var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+        return (north, north.Cross(up).Normalized());
+    }
+
+    private static double BearingOf(Vector3 offset, Vector3 up)
+    {
+        var (north, east) = NorthEast(up);
+        var degrees = Math.Atan2(offset.Dot(east), offset.Dot(north)) * 180.0 / Math.PI;
+        return CameraFramingRules.Wrap(degrees);
+    }
+
+    private void HubMeasure(Boot flight)
+    {
+        var camera = flight.FlightCamera!;
+        if (flight.Hub!.FlagCentre is not { } flag)
+        {
+            Fail("the flag pole must be built and drawn");
+            return;
+        }
+        var offset = camera.GlobalPosition - flag;
+        var bearing = BearingOf(offset, camera.Up);
+        var screen = camera.UnprojectPosition(flag);
+        var size = flight.GetViewport().GetVisibleRect().Size;
+        var dx = Math.Abs(screen.X - size.X * 0.5f) / size.X;
+        var dy = Math.Abs(screen.Y - size.Y * 0.5f) / size.Y;
+        _report["hubBearingFromFlagDegrees"] = bearing;
+        _report["hubFlagScreenPoint"] = new[] { screen.X, screen.Y };
+        _report["hubFlagOffCentreFractionX"] = dx;
+        _report["hubFlagOffCentreFractionY"] = dy;
+        _report["hubCameraDistanceFromFlagMetres"] = offset.Length();
+        _report["hubFlagBehindCamera"] = camera.IsPositionBehind(flag);
+        Check(bearing is >= 200.0 and <= 250.0, $"the hub camera's bearing from the flag must be 200-250 degrees, got {bearing:F1}");
+        Check(!camera.IsPositionBehind(flag) && dx <= 0.05 && dy <= 0.05, $"the flag must be within 5 % of the screen centre, off by {dx:P1} x {dy:P1}");
+        Shot("camera-hub.png");
+        Next(Step.HubDrag);
+    }
+
+    /// <summary>
+    /// A right drag of (<see cref="DragX"/>, <see cref="DragY"/>) px as events (move, press, move with the relative motion, release), then more motion with no button, which must
+    /// change nothing.
+    /// </summary>
+    private void DragCheck(Boot flight, string where)
+    {
+        var camera = flight.FlightCamera!;
+        var view = flight.GetViewport();
+        var at = view.GetVisibleRect().Size * 0.5f + new Vector2(0, 120);
+        var yaw0 = camera.YawDegrees;
+        var pitch0 = camera.PitchDegrees;
+        view.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+        view.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Right, Pressed = true, ButtonMask = MouseButtonMask.Right });
+        var to = at + new Vector2((float)DragX, (float)DragY);
+        view.PushInput(new InputEventMouseMotion { Position = to, GlobalPosition = to, Relative = new Vector2((float)DragX, (float)DragY), ButtonMask = MouseButtonMask.Right });
+        view.PushInput(new InputEventMouseButton { Position = to, GlobalPosition = to, ButtonIndex = MouseButton.Right, Pressed = false });
+        var yaw1 = camera.YawDegrees;
+        var pitch1 = camera.PitchDegrees;
+        // After the release, motion with no button must not turn it.
+        var later = to + new Vector2(60, 60);
+        view.PushInput(new InputEventMouseMotion { Position = later, GlobalPosition = later, Relative = new Vector2(60, 60) });
+        var yaw2 = camera.YawDegrees;
+        var pitch2 = camera.PitchDegrees;
+
+        var expectedYaw = CameraFramingRules.YawAfterDrag(0, DragX) * 180.0 / Math.PI;
+        var expectedPitch = CameraFramingRules.PitchAfterDrag(0, DragY) * 180.0 / Math.PI;
+        var dYaw = yaw1 - yaw0;
+        var dPitch = pitch1 - pitch0;
+        _report[where + "DragYawDegrees"] = dYaw;
+        _report[where + "DragExpectedYawDegrees"] = expectedYaw;
+        _report[where + "DragPitchDegrees"] = dPitch;
+        _report[where + "DragExpectedPitchDegrees"] = expectedPitch;
+        _report[where + "MotionAfterReleaseYawDegrees"] = yaw2 - yaw1;
+        Check(Math.Abs(dYaw - expectedYaw) < 0.01, $"{where}: a right-drag of {DragX} px must turn the yaw by {expectedYaw:F3} degrees, got {dYaw:F3}");
+        Check(Math.Abs(dPitch - expectedPitch) < 0.01, $"{where}: a right-drag of {DragY} px must tilt the pitch by {expectedPitch:F3} degrees, got {dPitch:F3}");
+        Check(Math.Abs(yaw2 - yaw1) < 1e-9 && Math.Abs(pitch2 - pitch1) < 1e-9, $"{where}: motion after the release must not move the camera");
+    }
+
+    private void Launch(Boot flight, string craft, CraftFacility facility, SpawnSite site)
+    {
+        var entry = flight.CraftFor(facility).FirstOrDefault(e => string.Equals(e.Name, craft, StringComparison.OrdinalIgnoreCase));
+        if (entry is null)
+        {
+            Fail($"'{craft}' is not in the craft list");
+            return;
+        }
+        flight.LaunchCraft(entry, site);
+    }
+
+    private void FlightMeasure(Boot flight, string where)
+    {
+        var session = flight.Session!;
+        var camera = flight.FlightCamera!;
+        var hud = session.BuildFlightHudSnapshot();
+        // The craft is the scene origin; the camera's offset from it gives the bearing.
+        var offset = camera.GlobalPosition;
+        var bearing = BearingOf(offset, camera.Up);
+        _report[where + "Launched"] = new Dictionary<string, object?>
+        {
+            ["landed"] = session.IsLanded, ["launchSite"] = session.PrimaryLaunchSite, ["hudHeadingDegrees"] = hud?.HeadingDegrees, ["hudPitchDegrees"] = hud?.PitchDegrees,
+        };
+        _report[where + "CameraBearingFromCraftDegrees"] = bearing;
+        _report[where + "UpVectors"] = new Dictionary<string, object?>
+        {
+            ["cameraUp"] = new[] { camera.Up.X, camera.Up.Y, camera.Up.Z }, ["radialUp"] = new[] { flight.RadialUp.X, flight.RadialUp.Y, flight.RadialUp.Z },
+            ["siteUp"] = new[] { flight.SiteUpDirection.X, flight.SiteUpDirection.Y, flight.SiteUpDirection.Z },
+            ["cameraUpVsRadialDegrees"] = Math.Acos(Math.Clamp(camera.Up.Normalized().Dot(flight.RadialUp.Normalized()), -1, 1)) * 180 / Math.PI,
+            ["cameraUpVsSiteDegrees"] = Math.Acos(Math.Clamp(camera.Up.Normalized().Dot(flight.SiteUpDirection.Normalized()), -1, 1)) * 180 / Math.PI,
+        };
+        _report[where + "CameraDistanceMetres"] = offset.Length();
+        Check(!flight.HubActive && session.VesselCount == 1 && session.IsLanded, $"{where}: the craft must stand landed in flight");
+        if (where == "runway")
+        {
+            // The nose in the Godot world: the control frame's +Z is the pilot's nose (docs/23), and the attitude is inertial like the scene's axes.
+            var nose = GodotFrames.Direction(session.ControlAttitude.Rotate(Vec3.UnitZ)).Normalized();
+            var toCraft = (-offset).Normalized();
+            var angle = Math.Acos(Math.Clamp(toCraft.Dot(nose), -1.0, 1.0)) * 180.0 / Math.PI;
+            _report["runwayNoseWorld"] = new[] { nose.X, nose.Y, nose.Z };
+            _report["runwayAngleCameraToCraftVsNoseDegrees"] = angle;
+            Check(angle < 30.0, $"the runway camera must look along the nose (under 30 degrees), got {angle:F1}");
+        }
+        else
+        {
+            Check(CameraFramingRules.BearingDifferenceDegrees(bearing, CameraFramingRules.PadBearingDegrees) < 1.0, $"the pad camera must start at bearing {CameraFramingRules.PadBearingDegrees}, got {bearing:F1}");
+        }
+        Shot($"camera-{where}.png");
+        Next(where == "runway" ? Step.RunwayDrag : Step.PadDrag);
+    }
+
+    // ---- input and bookkeeping -----------------------------------------------------------------------------------------------------
+
+    private void CheckToggle(string key, bool now, bool expected, Label indicator, string what)
+    {
+        var text = indicator.Text;
+        var colour = indicator.GetThemeColor("font_color");
+        var dim = colour.IsEqualApprox(UiTheme.TextDim);
+        var good = colour.IsEqualApprox(UiTheme.Good);
+        _report[$"{key}Result"] = new Dictionary<string, object?> { ["state"] = now, ["expected"] = expected, ["indicatorText"] = text, ["indicatorDim"] = dim, ["indicatorGood"] = good };
+        Check(now == expected, $"{key} must set the {what} to {expected}, it is {now}");
+        Check(text == HudText.ToggleStateText(expected), $"after {key} the {what} indicator must read {HudText.ToggleStateText(expected)}, it reads {text}");
+        Check(expected ? good : dim, $"after {key} the {what} indicator must be {(expected ? "lit" : "dim")}");
+    }
+
+    private static void Press(Key key) => FlowCheckInput.Key(key, true);
+
+    private static void Release(Key key) => FlowCheckInput.Key(key, false);
+
+    private void Shot(string name) => _flow.SaveShot(Path.Combine(_outDir, name));
+
+    private void Next(Step step)
+    {
+        _step = step;
+        _frames = 0;
+        _stepSeconds = 0;
+    }
+
+    private void Check(bool ok, string what)
+    {
+        if (!ok)
+            _failures.Add(what);
+    }
+
+    private void Fail(string what)
+    {
+        _failures.Add(what);
+        Finish();
+    }
+
+    private void Finish()
+    {
+        if (_step == Step.Finished)
+            return;
+        _step = Step.Finished;
+        _report["totalSeconds"] = Math.Round(_seconds, 1);
+        _report["failures"] = _failures.ToArray();
+        _report["passed"] = _failures.Count == 0;
+        File.WriteAllText(Path.Combine(_outDir, $"harness-{_scenario}.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"[Periapsis.Godot] {_scenario} scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+}

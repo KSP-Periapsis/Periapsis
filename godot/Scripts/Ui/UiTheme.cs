@@ -296,6 +296,9 @@ public static class UiTheme
 
     /// <summary>The craft picker's panel width, and the height of its list before it scrolls.</summary>
     public const float PickerWidth = 520f;
+
+    /// <summary>Width of the pause menu (plan 279).</summary>
+    public const float PauseMenuWidth = 320f;
     public const float PickerListHeight = 300f;
     /// <summary>What the picker needs besides its list: the title, the line, the dividers, Cancel and the panel's padding.</summary>
     public const float PickerChrome = 190f;

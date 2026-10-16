@@ -21,7 +21,7 @@ namespace Periapsis.GodotHead;
 /// must cancel without closing the window); the graphics page set to 4x antialiasing and sun shadows; the cache page read and cleared on a temp folder. Writes <c>harness-settings.json</c>
 /// and <c>settings-*.png</c>.</para>
 /// <para><b>verify</b>: a restart over the same settings file. The window comes up at 150 % and 4x antialiasing, a new game's Kerbal X is launched, the old key (Shift) must not throttle
-/// and Y must; Escape opens the settings window and it shows Y. Writes <c>harness-settings-verify.json</c>.</para>
+/// and Y must; Escape opens the pause menu (plan 279), its Settings button the settings window, and it shows Y. Writes <c>harness-settings-verify.json</c>.</para>
 /// Arguments: <c>-install</c>, <c>-saves</c>, <c>-content-settings</c>, <c>-game-settings</c> and <c>-cache</c> (all required: the scenario never touches the player's saves, settings or cache),
 /// <c>-settings-phase rebind|verify</c>, <c>-out</c>. Exit 1 on a failed check.
 /// </para>
@@ -493,16 +493,28 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         _report["throttleAfterHoldingY"] = throttle;
         Check(throttle > 0.1, $"after the restart Y must throttle up, throttle is {throttle:F3}");
         Shot("settings-verify-flight.png");
-        // Escape opens the settings, which must show Y for throttle up.
+        // Escape opens the pause menu (plan 279); its Settings button opens the settings, which must show Y for throttle up.
         FlowCheckInput.Key(Key.Escape, true);
         FlowCheckInput.Key(Key.Escape, false);
         Next(Step.VerifyEscape);
     }
 
+    private bool _verifyMenuPressed;
+
     private void OnVerifyEscape(Boot flight)
     {
+        if (!_verifyMenuPressed)
+        {
+            Check(flight.OpenPauseMenuWindow is not null, "Escape in flight must open the pause menu");
+            flight.OpenPauseMenuWindow?.SettingsButton.EmitSignal(BaseButton.SignalName.Pressed);
+            _verifyMenuPressed = true;
+            _frames = 0;
+            return;
+        }
+        if (_frames < 2)
+            return;
         var window = flight.OpenSettingsWindow;
-        Check(window is not null, "Escape must open the settings window in flight");
+        Check(window is not null, "the pause menu's Settings button must open the settings window in flight");
         if (window is not null)
         {
             window.TabFor("controls").EmitSignal(BaseButton.SignalName.Pressed);
