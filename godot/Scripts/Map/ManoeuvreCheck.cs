@@ -760,10 +760,67 @@ public sealed class ManoeuvreCheck
         _input.Apply(keys, Harness.FixedStepSeconds);
     }
 
+    // Plan 321: the navball's burn-timer arc against the fraction the shared BurnInfo rule gives for the same snapshot, through the approach and the burn.
+    private double _nextArcAt;
+    private int _arcSamples, _arcBurningSamples, _arcApproachFilling;
+    private double _arcMaxError, _arcMin = 1.0, _arcMax;
+    private bool _arcShotFilling, _arcShotBurning;
+    private readonly List<double[]> _arcTrace = new();
+
+    private void SampleArc(double t)
+    {
+        _nextArcAt = t + 0.25;
+        if (_session.BuildFlightHudSnapshot() is not { } hud || hud.ManoeuvreNodeRemainingDeltaV is null)
+            return;
+        var burning = hud.BurnActive && hud.BurnRemainingDeltaV.HasValue && hud.BurnOriginalDeltaV is > 0.0;
+        var expected = BurnInfo.TimerArcFraction(burning, hud.BurnCountdownSeconds, hud.BurnRemainingDeltaV, hud.BurnOriginalDeltaV);
+        var shown = _hud.Navball?.BurnArcFraction;
+        if (shown is not { } value)
+        {
+            Fail("the burn arc is hidden while a node is selected");
+            return;
+        }
+        _arcSamples++;
+        if (burning)
+            _arcBurningSamples++;
+        else if (value > 0.0 && value < 1.0)
+            _arcApproachFilling++;
+        if (!_arcShotFilling && !burning && value is > 0.4 and < 0.6)
+        {
+            _arcShotFilling = true;
+            _saveShot(System.IO.Path.Combine(_outDir, "manoeuvre-arc-filling.png"));
+        }
+        if (!_arcShotBurning && burning && value is > 0.4 and < 0.6)
+        {
+            _arcShotBurning = true;
+            _saveShot(System.IO.Path.Combine(_outDir, "manoeuvre-arc-burning.png"));
+        }
+        _arcMaxError = Math.Max(_arcMaxError, Math.Abs(value - expected));
+        _arcMin = Math.Min(_arcMin, value);
+        _arcMax = Math.Max(_arcMax, value);
+        if (Math.Abs(value - expected) > 1e-6)
+            Fail($"the burn arc shows {value:F4}, the shared rule gives {expected:F4} (countdown {hud.BurnCountdownSeconds?.ToString("F1", CultureInfo.InvariantCulture) ?? "none"}, burning {burning})");
+        if (_arcTrace.Count < 400 && _arcSamples % 4 == 1)
+            _arcTrace.Add(new[] { Math.Round(t, 2), Math.Round(hud.BurnCountdownSeconds ?? -1.0, 2), Math.Round(hud.BurnRemainingDeltaV ?? -1.0, 2), Math.Round(value, 4), burning ? 1 : 0 });
+    }
+
     private void SampleBurn(double t)
     {
+        if (_burn is Burn.Align or Burn.Coast or Burn.Throttle && t >= _nextArcAt - 1e-9)
+            SampleArc(t);
         if (_burn == Burn.Done && !_done && t >= _nextAt - 1e-9)
         {
+            var hidden = _hud.Navball?.BurnArcFraction is null;
+            if (!hidden)
+                Fail("the burn arc is still shown after the node was flown");
+            if (_arcSamples < 10 || _arcBurningSamples < 3 || _arcApproachFilling < 3)
+                Fail($"too few arc samples (all {_arcSamples}, burning {_arcBurningSamples}, filling {_arcApproachFilling})");
+            _report["burnArc"] = new Dictionary<string, object?>
+            {
+                ["samples"] = _arcSamples, ["burningSamples"] = _arcBurningSamples, ["fillingSamples"] = _arcApproachFilling,
+                ["maxAbsErrorAgainstSharedRule"] = _arcMaxError, ["minShown"] = _arcMin, ["maxShown"] = _arcMax,
+                ["hiddenAfterNodeFlown"] = hidden, ["traceTimeCountdownRemainingDvShownBurning"] = _arcTrace,
+            };
             _saveShot(System.IO.Path.Combine(_outDir, "manoeuvre-final.png"));
             _done = true;
             _finish();

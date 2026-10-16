@@ -55,7 +55,7 @@ public sealed partial class FlightReadouts : Control
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
 
-        // Altitude (top centre) with the situation line.
+        // Altitude (top, left of the centre) with the situation line.
         var altitude = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         var (radarRow, radar) = UiKit.Row("RADAR ALTITUDE", "0 m");
         var (seaRow, sea) = UiKit.Row("SEA LEVEL", "0 m");
@@ -153,14 +153,32 @@ public sealed partial class FlightReadouts : Control
     {
         var size = GetViewportRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
+        var gap = UiTheme.Px(UiTheme.Gap);
+        // Plan 321: the screen centre stays clear. The altitude box ends just left of the clear region, the orbit, thrust and attitude box starts just right of it.
+        var centre = UiTheme.CentreClearRegion(size);
+        _statusPanel.ResetSize();
         _statusPanel.Position = new Vector2(margin, margin);
         _altitudePanel.ResetSize();
-        _altitudePanel.Position = new Vector2((size.X - _altitudePanel.Size.X) * 0.5f, margin);
+        double altitudeTop = margin;
+        var altitudeLeft = centre.Position.X - gap - _altitudePanel.Size.X;
+        // A narrow screen: the box would land on the status panel, so it goes under it (still left of the clear region).
+        if (altitudeLeft < _statusPanel.Position.X + _statusPanel.Size.X + gap)
+            altitudeTop = _statusPanel.Position.Y + _statusPanel.Size.Y + gap;
+        _altitudePanel.Position = new Vector2(altitudeLeft, altitudeTop);
         _dataPanel.ResetSize();
-        _dataPanel.Position = new Vector2((size.X - _dataPanel.Size.X) * 0.5f, _altitudePanel.Position.Y + _altitudePanel.Size.Y + UiTheme.Px(UiTheme.Gap));
+        _dataPanel.Position = new Vector2(centre.End.X + gap, margin);
         _holdPanel.ResetSize();
         _holdPanel.Position = new Vector2(margin, size.Y - margin - _holdPanel.Size.Y);
     }
+
+    /// <summary>The altitude and situation box (the harness reads its place and size).</summary>
+    public Control AltitudePanel => _altitudePanel;
+
+    /// <summary>The status panel (stage, UT, warp, SAS, RCS).</summary>
+    public Control StatusPanel => _statusPanel;
+
+    /// <summary>The hold-button column.</summary>
+    public Control HoldPanel => _holdPanel;
 
     /// <summary>The stability-assist indicator's value label (the harness reads its text and colour).</summary>
     public Label SasIndicator => _sas;

@@ -160,6 +160,8 @@ public static class UiTheme
     public const float TileRadius = 6f;
     public const float StageCardWidth = 224f;
     public const float StageTitleWidth = 84f;
+    /// <summary>Plan 321: the narrowest a stage card may be made to keep the centre clear.</summary>
+    public const float StageCardMinWidth = 150f;
     public const float StageCardGap = 4f;
     public const float StageCardHeight = 44f;
     public const float WarpButtonWidth = 26f;
@@ -286,11 +288,33 @@ public static class UiTheme
     /// <summary>The width of a Δv axis's value readout, and the half-angle of the burn arrow's head in radians.</summary>
     public const float ManoeuvreValueWidth = 64f;
     public const float MapBurnArrowHeadAngle = 0.45f;
-    public const float BurnBarWidth = 27f;
-    public const float BurnBarHeight = 240f;
+    /// <summary>Plan 321: the burn readout's lines (cues, countdown, burn time) sit right of the navball under the vertical-velocity readout; this is their box.</summary>
+    public const float BurnBarHeight = 76f;
     public const float BurnBarTextWidth = 124f;
-    /// <summary>Gap between the navball and the burn bar (to its left), in pixels.</summary>
-    public const float BurnBarGap = 12f;
+
+    // ---- HUD layout (plan 321) ----
+
+    /// <summary>The screen centre is the focus of the spacecraft: no HUD panel enters this central share of the viewport's width and height (the navball, anchored to the bottom, is the one instrument that may).</summary>
+    public const float CentreClearWidthFraction = 0.30f;
+    public const float CentreClearHeightFraction = 0.40f;
+
+    /// <summary>The smallest screen, in unscaled pixels (the viewport divided by the UI scale), the HUD is laid out for without its panels overlapping; below it the layout still keeps the centre clear but panels may meet.</summary>
+    public const float HudMinLogicalWidth = 960f;
+    public const float HudMinLogicalHeight = 540f;
+
+    /// <summary>The central rectangle (in viewport pixels) the HUD keeps clear.</summary>
+    public static Rect2 CentreClearRegion(Vector2 viewport) =>
+        new((viewport.X - viewport.X * CentreClearWidthFraction) * 0.5f, (viewport.Y - viewport.Y * CentreClearHeightFraction) * 0.5f, viewport.X * CentreClearWidthFraction, viewport.Y * CentreClearHeightFraction);
+
+    /// <summary>How far left of the screen centre the navball's centre sits, in unscaled pixels.</summary>
+    public const float NavballShiftLeft = 150f;
+
+    /// <summary>The burn-timer arc on the navball's right bezel (mirrors the throttle arc on the left): the fill colour.</summary>
+    public static Color BurnArc => Warning;
+
+    /// <summary>The time-warp bar: the rate label's fixed width (so the buttons do not move as the rate changes) and the widest the bar may be (the harness holds to it).</summary>
+    public const float WarpLabelWidth = 92f;
+    public const float WarpBarMaxWidth = 190f;
 
     // ---- hub, craft picker, settings (plan 273) ----
 
@@ -354,7 +378,6 @@ public static class UiTheme
     /// <summary>Where the cluster sits: past the part's box by this factor, along the diagonal away from it, so it stands clear of the stack.</summary>
     public const float GizmoClearance = 1.3f;
 
-    public const float FlightMenuLeft = 206f;
     /// <summary>The hub's title pill, and how far under the cursor the facility label opens.</summary>
     public const float HubLabelOffset = 18f;
     public const float HubNoticeBottom = 56f;

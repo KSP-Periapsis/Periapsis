@@ -48,6 +48,7 @@ public sealed partial class NavballView : Control
 
     private NavballPose.NavballOrientation _orientation = new(new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1));
     private double _throttle;
+    private double? _burnArc;
     private readonly Dictionary<NavballSymbols.Symbol, Vec3> _display = new();
 
     /// <summary>Builds the instrument. <paramref name="assets"/> is the install's ball.</summary>
@@ -222,6 +223,24 @@ public sealed partial class NavballView : Control
         _markers[symbol].Visible = false;
     }
 
+    /// <summary>
+    /// Plan 321: sets the burn-timer arc's fill (<see cref="Periapsis.Sim.Presentation.BurnInfo.TimerArcFraction"/>), or null to hide it (no manoeuvre node selected).
+    /// </summary>
+    public void SetBurnArc(double? fraction)
+    {
+        var value = fraction.HasValue ? Math.Clamp(fraction.Value, 0.0, 1.0) : (double?)null;
+        if (value.HasValue == _burnArc.HasValue && (!value.HasValue || Math.Abs(value.Value - _burnArc!.Value) < 1e-6))
+            return;
+        _burnArc = value;
+        QueueRedraw();
+    }
+
+    /// <summary>The burn-timer arc's fill as drawn, or null while it is hidden (the harness reads it).</summary>
+    public double? BurnArcFraction => _burnArc;
+
+    /// <summary>The bezel disc's outer radius in pixels.</summary>
+    public float OuterRadiusPixels => _outerRadiusPx;
+
     /// <summary>Hides every marker (the harness samples the bare ball); takes effect at the next <see cref="Refresh"/>.</summary>
     public bool SuppressMarkers { get; set; }
 
@@ -253,6 +272,15 @@ public sealed partial class NavballView : Control
         DrawArc(_centre, gaugeRadius, start, start + span, 48, UiTheme.GaugeTrack, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
         if (_throttle > 0.001)
             DrawArc(_centre, gaugeRadius, start, start + span * (float)_throttle, 48, UiTheme.Accent, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+
+        // Plan 321: the burn-timer arc down the right side, the mirror of the throttle arc (bottom to top); shown only while a manoeuvre node is selected.
+        if (_burnArc is { } burn)
+        {
+            var burnStart = Mathf.Pi * 0.5f - UiTheme.ThrottleArcMarginRadians;
+            DrawArc(_centre, gaugeRadius, burnStart - span, burnStart, 48, UiTheme.GaugeTrack, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+            if (burn > 0.001)
+                DrawArc(_centre, gaugeRadius, burnStart - span * (float)burn, burnStart, 48, UiTheme.BurnArc, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+        }
 
         // The mode chip is joined to the bezel by a line.
         var chipY = _modePill.Position.Y + _modePill.Size.Y * 0.5f;

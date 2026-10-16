@@ -11,11 +11,12 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// The measurements of the harness scenario <c>warp</c> (plan 267): clicks on the warp bar's buttons (a button's <c>pressed</c> signal, so the
-/// real handlers run), and what the session did with them. At <c>-site orbit</c>: 10x, then step-forward (20x), then step-back (10x), then
-/// 5x; after each the warp in force must equal the click's rate, the bar must show it lit, and the universal time must advance at that rate
-/// per simulated second (measured over <see cref="MeasureSeconds"/>). At <c>-site pad</c> (throttle up, so the session refuses rails warp
-/// near the ground): 100x must be refused (warp stays 1, the bar says so), then 5x is accepted and clears the refusal.
+/// The measurements of the harness scenario <c>warp</c> (plan 267, reworked for the plan 321 bar: step-back, a rate label, step-forward and nothing else): clicks on the
+/// bar's two buttons (a button's <c>pressed</c> signal, so the real handlers run), and what the session did with them. At <c>-site orbit</c>: step forward from 1x to 2, 3, 4, 5, 10x,
+/// then back to 5x; after each the warp in force must equal the expected rate, the label must read it (<c>WARP 10x</c>), and the universal time must advance at that rate per simulated second
+/// (measured over <see cref="MeasureSeconds"/>). At <c>-site pad</c> (throttle up, so the session refuses rails warp near the ground): step forward to 5x, then once more: 10x
+/// must be refused (the session drops the warp to 1, the label flashes <c>10x refused</c>), and a step forward to 2x is accepted and clears it. Every reading also holds the bar to its size limit
+/// (<see cref="UiTheme.WarpBarMaxWidth"/>), to exactly its two buttons, and to buttons that do not move when the label changes.
 /// </summary>
 public sealed class WarpCheck
 {
@@ -23,9 +24,9 @@ public sealed class WarpCheck
     private const double RateTolerance = 0.05;
     private const double SettleSeconds = 0.3;
 
-    private enum Kind { Rate, StepForward, StepBack }
+    private enum Kind { StepForward, StepBack }
 
-    private readonly record struct Phase(Kind Kind, double Click, double ExpectedRate, bool ExpectRefusal);
+    private readonly record struct Phase(Kind Kind, double ExpectedRate, bool ExpectRefusal, double RefusedRate = 0.0);
 
     private readonly DemoFreePlaySession _session;
     private readonly Hud _hud;
@@ -45,6 +46,7 @@ public sealed class WarpCheck
     private bool _done;
     private Dictionary<string, object?>? _clickReading;
     private bool _shot;
+    private (double Back, double Forward) _buttonsBefore;
 
     /// <summary>True when a measured value is outside its tolerance (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
@@ -64,15 +66,13 @@ public sealed class WarpCheck
         _phases = site == "orbit"
             ? new[]
             {
-                new Phase(Kind.Rate, 10, 10, false),
-                new Phase(Kind.StepForward, 20, 20, false),
-                new Phase(Kind.StepBack, 10, 10, false),
-                new Phase(Kind.Rate, 5, 5, false),
+                new Phase(Kind.StepForward, 2, false), new Phase(Kind.StepForward, 3, false), new Phase(Kind.StepForward, 4, false),
+                new Phase(Kind.StepForward, 5, false), new Phase(Kind.StepForward, 10, false), new Phase(Kind.StepBack, 5, false),
             }
             : new[]
             {
-                new Phase(Kind.Rate, 100, 1, true),
-                new Phase(Kind.Rate, 5, 5, false),
+                new Phase(Kind.StepForward, 2, false), new Phase(Kind.StepForward, 3, false), new Phase(Kind.StepForward, 4, false),
+                new Phase(Kind.StepForward, 5, false), new Phase(Kind.StepForward, 1, true, 10), new Phase(Kind.StepForward, 2, false),
             };
     }
 
@@ -103,17 +103,13 @@ public sealed class WarpCheck
         var phase = _phases[_phase];
         _clicked = true;
         var bar = _hud.WarpBar!;
-        var button = phase.Kind switch
-        {
-            Kind.StepForward => bar.Step(1),
-            Kind.StepBack => bar.Step(-1),
-            _ => bar.RateButton(phase.Click),
-        };
+        var button = phase.Kind == Kind.StepForward ? bar.Step(1) : bar.Step(-1);
         _clickReading = new Dictionary<string, object?>
         {
             ["button"] = button.Name.ToString(),
             ["rateBefore"] = _input.Warp,
         };
+        _buttonsBefore = (bar.Step(-1).GlobalPosition.X, bar.Step(1).GlobalPosition.X);
         button.EmitSignal(BaseButton.SignalName.Pressed);
         _utAtMeasure = _session.UniversalTime;
         _simAtMeasure = t;
@@ -133,13 +129,16 @@ public sealed class WarpCheck
         var ratio = (_session.UniversalTime - _utAtMeasure) / (t - _simAtMeasure);
         var rateOk = Math.Abs(_input.Warp - phase.ExpectedRate) < 1e-9;
         var barRateOk = Math.Abs(bar.Rate - phase.ExpectedRate) < 1e-9;
-        var expectedLabel = HudText.WarpLabel(phase.ExpectedRate);
-        var labelOk = bar.StateText.StartsWith(expectedLabel, StringComparison.Ordinal);
-        var litOk = bar.RateButton(phase.ExpectedRate).Modulate.IsEqualApprox(UiTheme.NoModulate) && bar.RateButton(phase.ExpectedRate).GetThemeStylebox("normal") is StyleBoxFlat lit
-            && lit.BgColor.IsEqualApprox(UiTheme.AccentFill);
-        var refusalOk = bar.ShowsRefusal == phase.ExpectRefusal && (!phase.ExpectRefusal || bar.StateText.Contains("refused", StringComparison.Ordinal));
+        var expectedLabel = phase.ExpectRefusal ? phase.RefusedRate.ToString("0", CultureInfo.InvariantCulture) + "x refused" : TimeWarpBar.RateLabel(phase.ExpectedRate);
+        var labelOk = bar.StateText == expectedLabel;
+        var refusalOk = bar.ShowsRefusal == phase.ExpectRefusal && _input.RefusedRate.HasValue == phase.ExpectRefusal;
         var ratioOk = Math.Abs(ratio - phase.ExpectedRate) <= RateTolerance * phase.ExpectedRate;
-        var pass = rateOk && barRateOk && labelOk && litOk && refusalOk && ratioOk;
+        var widthOk = bar.Size.X <= UiTheme.Px(UiTheme.WarpBarMaxWidth) + 0.5f;
+        var buttons = CountButtons(bar);
+        var buttonsOk = buttons == 2;
+        // The buttons stay where they were while the label changes (the label has a fixed width).
+        var stableOk = Math.Abs(bar.Step(-1).GlobalPosition.X - _buttonsBefore.Back) < 0.5f && Math.Abs(bar.Step(1).GlobalPosition.X - _buttonsBefore.Forward) < 0.5f;
+        var pass = rateOk && barRateOk && labelOk && refusalOk && ratioOk && widthOk && buttonsOk && stableOk;
         Failed |= !pass;
         var reading = _clickReading ?? new Dictionary<string, object?>();
         reading["expectedRate"] = phase.ExpectedRate;
@@ -148,7 +147,10 @@ public sealed class WarpCheck
         reading["barRate"] = bar.Rate;
         reading["barText"] = bar.StateText;
         reading["expectedText"] = expectedLabel;
-        reading["currentButtonLit"] = litOk;
+        reading["barWidthPx"] = bar.Size.X;
+        reading["barWidthLimitPx"] = UiTheme.Px(UiTheme.WarpBarMaxWidth);
+        reading["buttonCount"] = buttons;
+        reading["buttonsStayedPut"] = stableOk;
         reading["refusalShown"] = bar.ShowsRefusal;
         reading["utPerSimSecond"] = Math.Round(ratio, 3);
         reading["pass"] = pass;
@@ -166,6 +168,14 @@ public sealed class WarpCheck
             _done = true;
             _finish();
         }
+    }
+
+    private static int CountButtons(Node node)
+    {
+        var n = node is BaseButton ? 1 : 0;
+        foreach (var child in node.GetChildren())
+            n += CountButtons(child);
+        return n;
     }
 
     /// <summary>The report object for the JSON.</summary>

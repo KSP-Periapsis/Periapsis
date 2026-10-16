@@ -12,7 +12,7 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The flight HUD (plan 266): one theme (<see cref="UiTheme"/> through <see cref="UiKit.BuildTheme"/>) over the navball instrument and the
 /// flight readouts. Replaces the plan 258 text label. Everything it shows comes from <see cref="FlightHudSnapshot"/>. Plan 267 adds the stage stack,
-/// the time-warp bar, the tool rail and the resources panel the rail opens. Plan 268 adds the part windows, the flight messages and the heat indicator. Plan 270 adds the manoeuvre panel the rail opens and the burn bar.
+/// the time-warp bar, the tool rail and the resources panel the rail opens. Plan 268 adds the part windows, the flight messages and the heat indicator. Plan 270 adds the manoeuvre panel the rail opens and the burn readout; plan 321 keeps the centre clear (navball left of it, the top boxes split round it), adds the burn-timer arc and shrinks the warp bar.
 /// </summary>
 public partial class Hud : CanvasLayer
 {
@@ -276,14 +276,42 @@ public partial class Hud : CanvasLayer
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         var gap = UiTheme.Px(UiTheme.Gap);
-        Navball.Position = new Vector2((size.X - Navball.Size.X) * 0.5f, size.Y - Navball.Size.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
+        // Plan 321: the navball sits a little left of the screen centre, which stays clear.
+        Navball.Position = new Vector2(Mathf.Max(0f, (size.X - Navball.Size.X) * 0.5f - UiTheme.Px(UiTheme.NavballShiftLeft)), size.Y - Navball.Size.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
         // Right-hand column: the tool rail at the top right, the warp bar at the bottom right, the stage stack on the bottom left of the rail
         // and above the bar (it grows upward), the resources panel left of the stack, below the altitude readout (so it covers no card).
         Rail.Position = new Vector2(size.X - margin - Rail.Size.X, margin);
         WarpBar.Position = new Vector2(size.X - margin - WarpBar.Size.X, size.Y - margin - WarpBar.Size.Y);
+        // Plan 321: the stack keeps right of the clear centre; on a screen too small for the full width its cards narrow (to a floor) instead.
+        var centre = UiTheme.CentreClearRegion(size);
+        var availableStack = size.X - margin - Rail.Size.X - gap - (centre.End.X + gap);
+        var cardWidth = Mathf.Clamp(availableStack, UiTheme.Px(UiTheme.StageCardMinWidth), UiTheme.Px(UiTheme.StageCardWidth));
+        if (Mathf.Abs(cardWidth - Stack.CardWidth) >= 0.5f)
+        {
+            Stack.SetCardWidth((float)cardWidth);
+            Stack.ResetSize();
+        }
         var stackLeft = size.X - margin - Rail.Size.X - gap - Stack.Size.X;
         var stackBottom = WarpBar.Position.Y - gap;
-        Stack.Position = new Vector2(stackLeft, Mathf.Max(margin, stackBottom - Stack.Size.Y));
+        // Plan 321: the readouts first (the data panel right of the clear centre); a stack that would reach up into the data panel starts under it, its cards closing up to make the room.
+        Readouts?.PlacePanels();
+        double stackTop = Mathf.Max(margin, stackBottom - Stack.NaturalHeight);
+        if (Readouts is not null)
+        {
+            var data = Readouts.DataPanel;
+            var dataBottom = data.Position.Y + data.Size.Y + gap;
+            if (stackLeft < data.Position.X + data.Size.X + gap && stackTop < dataBottom)
+            {
+                var overflow = dataBottom + Stack.NaturalHeight - stackBottom;
+                var squeezed = Stack.Squeeze((float)Mathf.Max(0.0, overflow));
+                stackTop = Mathf.Max(dataBottom, stackBottom - squeezed);
+            }
+            else
+            {
+                Stack.Squeeze(0f);
+            }
+        }
+        Stack.Position = new Vector2(stackLeft, stackTop);
         Resources.Position = new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
         // Plans 285 and 286: the crew, docking, vessels and transfer panels in the same place, each left of the ones that are open before it.
         var panelRight = stackLeft - gap - (Resources.Visible ? Resources.Size.X + gap : 0f);
@@ -293,23 +321,46 @@ public partial class Hud : CanvasLayer
             if (panel.Visible)
                 panelRight -= panel.Size.X + gap;
         }
-        // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
-        Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
-        // Plan 308: the data panel sits under the altitude readout, so the heat line goes under it.
-        Readouts?.PlacePanels();
-        var heatTop = Readouts is null ? UiTheme.Px(UiTheme.HeatTop) : Mathf.Max(UiTheme.Px(UiTheme.HeatTop), Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
-        Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, heatTop);
+        // Plan 321: the tool panels (resources, crew, docking...) start under the data panel, which is on their side of the screen.
+        double panelTop = UiTheme.Px(UiTheme.ResourcesPanelTop);
+        if (Readouts is not null)
+            panelTop = Mathf.Max(panelTop, Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
+        Resources.Position = new Vector2(Resources.Position.X, panelTop);
+        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
+            panel.Position = new Vector2(panel.Position.X, panelTop);
+        // The flight menu under the altitude box, right-aligned to it, and the heat line under the menu (clear of the status panel).
+        var altitude = Readouts?.AltitudePanel;
+        var menuWidth = Menu.Size.X;
+        double menuLeft = altitude is null ? margin : altitude.Position.X + altitude.Size.X - menuWidth;
+        double menuTop = altitude is null ? margin : altitude.Position.Y + altitude.Size.Y + gap;
+        Menu.Position = new Vector2(Mathf.Max(margin, menuLeft), menuTop);
+        var heatWidth = UiTheme.Px(UiTheme.HeatWidth);
+        double heatLeft = altitude is null ? (size.X - heatWidth) * 0.5f : altitude.Position.X + altitude.Size.X - heatWidth;
+        double heatTop = menuTop + Menu.Size.Y + gap;
+        if (Readouts is not null && heatLeft < Readouts.StatusPanel.Position.X + Readouts.StatusPanel.Size.X + gap)
+            heatTop = Mathf.Max(heatTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
+        Heat.Position = new Vector2(Mathf.Max(margin, heatLeft), heatTop);
+        // Plan 268: the messages at the top left under the status readout.
+        double toastTop = UiTheme.Px(UiTheme.ToastTop);
+        if (Readouts is not null)
+            toastTop = Mathf.Max(toastTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
+        Messages.Position = new Vector2(margin, toastTop);
         // Plan 323: the board prompt, centred above the navball.
         if (BoardPrompt is not null)
-            BoardPrompt.Position = new Vector2((size.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
+            BoardPrompt.Position = new Vector2(Navball.Position.X + (Navball.Size.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
         // Plan 286: the force overlay's note, bottom left.
         if (ForceNote is not null)
             ForceNote.Position = new Vector2(margin, size.Y - margin - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
-        // Plan 273: the flight menu at the top, right of the status readout.
-        Menu.Position = new Vector2(UiTheme.Px(UiTheme.FlightMenuLeft), margin);
         // Plan 270: the manoeuvre panel at the left, right of the hold-button column; the burn bar left of the navball, on its bottom edge.
-        Manoeuvre.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), UiTheme.Px(UiTheme.ManoeuvrePanelTop));
-        Burn.Position = new Vector2(Navball.Position.X - gap - Burn.Size.X, Navball.Position.Y + Navball.Size.Y - Burn.Size.Y);
+        // Plan 321: under the status panel and the flight menu (the menu now sits under the altitude box).
+        double manoeuvreTop = UiTheme.Px(UiTheme.ManoeuvrePanelTop);
+        if (Readouts is not null)
+            manoeuvreTop = Mathf.Max(manoeuvreTop, Mathf.Max(Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y, Menu.Position.Y + Menu.Size.Y) + gap);
+        Manoeuvre.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop);
+        // Plan 321: the burn lines sit right of the navball under the vertical-velocity readout, next to the burn-timer arc.
+        Burn.Position = new Vector2(
+            Navball.Position.X + Navball.BallCentre.X + Navball.OuterRadiusPixels + UiTheme.Px(UiTheme.ReadoutOffset),
+            Navball.Position.Y + Navball.BallCentre.Y + Navball.OuterRadiusPixels * UiTheme.ReadoutHeightFraction + gap);
     }
 
     /// <summary>Counts time for the parts that age on their own (the messages' hold and fade, the part windows' refresh).</summary>
@@ -363,6 +414,8 @@ public partial class Hud : CanvasLayer
         Stack?.Refresh(snapshot.StageStack);
         WarpBar?.Refresh(warp, refusedWarp);
         Burn?.Refresh(snapshot);
+        // Plan 321: the navball's burn-timer arc follows the same model as the burn lines.
+        Navball?.SetBurnArc(Burn?.Model.TimerArcFraction);
         if (resources is not null && Resources is { Visible: true })
             Resources.Refresh(resources, universalTime);
         if (Crew is { Visible: true })

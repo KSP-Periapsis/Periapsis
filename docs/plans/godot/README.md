@@ -145,6 +145,7 @@ side, evenly spaced; real units and formatting). When the image and correctness 
   tiles to the right, wrapping to a second row. The active stage card has the cyan outline and glow; others are plain dark.
 - **Time-warp bar.** A slim horizontal pill: menu icon, divider, step-back / play / fast-forward / step-forward glyphs (current
   rate highlighted cyan), then "TIMEWARP" and a chevron.
+  *Plan 321:* the bar is now step-back, a `WARP 10x` label and step-forward only (no ladder, glyph or caption), and the flight HUD keeps the screen centre clear (navball left of centre, the altitude and data boxes either side of it, the burn-timer arc on the navball's right bezel).
 - **Resources.** One row per resource: coloured icon, caption (SOLID FUEL, LIQUID FUEL, OXIDIZER, ELECTRIC CHARGE), value on the
   right, and a thin bar beneath tinted per resource (orange, cyan, grey, green).
 

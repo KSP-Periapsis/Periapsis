@@ -34,6 +34,43 @@ public sealed partial class StageStackView : VBoxContainer
 
     private readonly StageIconAtlas _atlas;
     private readonly List<Card> _cards = new();
+    private float _cardWidth = UiTheme.Px(UiTheme.StageCardWidth);
+
+    /// <summary>The cards' width in pixels (plan 321: the HUD narrows them on a screen too small for the full width without entering the clear centre).</summary>
+    public float CardWidth => _cardWidth;
+
+    /// <summary>The stack's height with the cards at their full spacing, whatever <see cref="Squeeze"/> has done (the layout works from this, so squeezing does not feed back into itself).</summary>
+    public float NaturalHeight
+    {
+        get
+        {
+            double height = 0;
+            foreach (var card in _cards)
+                height += card.Panel.Size.Y;
+            return (float)(height + System.Math.Max(0, _cards.Count - 1) * UiTheme.PxI(UiTheme.StageCardGap));
+        }
+    }
+
+    /// <summary>Closes up the gap between cards by up to <paramref name="pixels"/> in all (plan 321: a stack a little too tall for the room under the data panel); returns the stack's height after that.</summary>
+    public float Squeeze(float pixels)
+    {
+        var gaps = System.Math.Max(1, _cards.Count - 1);
+        var full = UiTheme.PxI(UiTheme.StageCardGap);
+        var separation = System.Math.Max(0, full - (int)System.Math.Ceiling(System.Math.Max(0f, pixels) / gaps));
+        if (GetThemeConstant("separation") != separation)
+            AddThemeConstantOverride("separation", separation);
+        return NaturalHeight - (full - separation) * System.Math.Max(0, _cards.Count - 1);
+    }
+
+    /// <summary>Sets the cards' width in pixels; the tiles wrap to more lines when it is narrower.</summary>
+    public void SetCardWidth(float pixels)
+    {
+        if (System.Math.Abs(pixels - _cardWidth) < 0.5f)
+            return;
+        _cardWidth = pixels;
+        foreach (var card in _cards)
+            card.Panel.CustomMinimumSize = new Vector2(pixels, UiTheme.Px(UiTheme.StageCardHeight));
+    }
 
     public StageStackView(StageIconAtlas atlas)
     {
@@ -113,7 +150,7 @@ public sealed partial class StageStackView : VBoxContainer
             card.Panel = new PanelContainer
             {
                 MouseFilter = MouseFilterEnum.Stop, // a click on a card must not reach the 3D view
-                CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StageCardWidth), UiTheme.Px(UiTheme.StageCardHeight)),
+                CustomMinimumSize = new Vector2(_cardWidth, UiTheme.Px(UiTheme.StageCardHeight)),
             };
             card.Panel.AddThemeStyleboxOverride("panel", CardStyle(false));
             card.Panel.AddChild(inner);

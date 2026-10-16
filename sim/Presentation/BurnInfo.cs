@@ -51,6 +51,26 @@ public static class BurnInfo
         return massKg / mdot * (1.0 - System.Math.Exp(-deltaVMetresPerSecond / ve));
     }
 
+    /// <summary>Plan 321: how many seconds before the burn starts the navball's burn-timer arc begins to fill.</summary>
+    public const double ArcApproachSeconds = 60.0;
+
+    /// <summary>
+    /// Plan 321: the navball burn-timer arc's fill, 0 to 1. Filling toward the burn: <c>1 - countdown / ArcApproachSeconds</c> (0 at a minute out, 1 at the burn start and while the
+    /// start has been reached but the engines have not yet burned any Δv). Draining through it: the Δv still to fly over the burn's original Δv. Zero while the node's timing is unknown.
+    /// </summary>
+    /// <param name="burning">True while the burn is under way.</param>
+    /// <param name="countdownSeconds">Seconds to the burn start, when known.</param>
+    /// <param name="remainingDv">Δv still to fly during the burn, when known.</param>
+    /// <param name="originalDv">The burn's Δv when it started, when known.</param>
+    public static double TimerArcFraction(bool burning, double? countdownSeconds, double? remainingDv, double? originalDv)
+    {
+        if (burning && remainingDv.HasValue && originalDv is > 0.0)
+            return System.Math.Clamp(remainingDv.Value / originalDv.Value, 0.0, 1.0);
+        if (countdownSeconds is not { } countdown)
+            return 0.0;
+        return System.Math.Clamp(1.0 - countdown / ArcApproachSeconds, 0.0, 1.0);
+    }
+
     /// <summary>The second line of a manoeuvre list row: "T-3m 05s  (12s)", "burn now  (12s)" once the start is reached, without the duration when it is unknown.</summary>
     public static string StartAndDurationText(double secondsToBurnStart, double? durationSeconds) =>
         (secondsToBurnStart > 0.0 ? "T-" + HudText.FormatSpan(secondsToBurnStart) : "burn now")
@@ -84,6 +104,9 @@ public sealed class BurnBarModel
     /// <summary>The shortfall against the whole craft, as a fraction (the top band).</summary>
     public double ShortFraction { get; private set; }
 
+    /// <summary>Plan 321: the burn-timer arc's fill (<see cref="BurnInfo.TimerArcFraction"/>), or null with no node selected (the arc is hidden).</summary>
+    public double? TimerArcFraction { get; private set; }
+
     /// <summary>The text lines, top to bottom: the short cue, the staging cue, then the countdown or progress.</summary>
     public IReadOnlyList<BurnBarLine> Lines => _lines;
 
@@ -108,6 +131,7 @@ public sealed class BurnBarModel
         {
             Burning = false;
             ActiveFraction = LaterFraction = ShortFraction = 0.0;
+            TimerArcFraction = null;
             return;
         }
 
@@ -121,6 +145,7 @@ public sealed class BurnBarModel
         var burning = snapshot.BurnActive && snapshot.BurnRemainingDeltaV.HasValue
             && snapshot.BurnOriginalDeltaV.HasValue && snapshot.BurnOriginalDeltaV > 0;
         Burning = burning;
+        TimerArcFraction = BurnInfo.TimerArcFraction(burning, snapshot.BurnCountdownSeconds, snapshot.BurnRemainingDeltaV, snapshot.BurnOriginalDeltaV);
         if (!burning)
             _splitFrozen = false;
         else
