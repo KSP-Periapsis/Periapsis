@@ -99,7 +99,8 @@ and `harness-<scenario>.png`:
 | `selftest` | Frame-conversion checks (`GodotFrames.SelfTest`) and the texture row-order checks (`TextureCache.SelfTest`, plan 278), no window needed (`--headless` is fine); 53 checks pass |
 | `pad-idle` | 10 s on the pad, no input; altitude must not drift |
 | `launch` | Full throttle, stage at 1 s, run to 30 s |
-| `asymmetric` | 2 s on the pad from a fixed heading (default 0, from the north), for a craft with an off-centre radial part (e.g. `Ships/VAB/Orbiter One.craft`); the JSON `asymmetric` object compares the part's rendered screen side with the side the sim body-frame position predicts |
+| `asymmetric-physics` | Plan 281, `-site orbit` (the scenario writes its own craft: a structural tank with an RCS block and a heavy tank on the file's +X and a booster turned toward -X). Part placement (sim offset vs drawn node), the thrust direction vs the drawn booster axis and the RCS yaw torque of the sim vs the drawn lever arm must agree. JSON `partState`; exit 1 outside |
+| `asymmetric` | 2 s on the pad (since plan 281 the report also holds the craft file's own side against the sim's and the drawn one) from a fixed heading (default 0, from the north), for a craft with an off-centre radial part (e.g. `Ships/VAB/Orbiter One.craft`); the JSON `asymmetric` object compares the part's rendered screen side with the side the sim body-frame position predicts |
 
 | `terrain` | 3 s on the pad, then the terrain measurements (plan 261): `terrain-west.png` (pad, looking west), 180 steady frame times, `terrain-high.png` (20 km up and 20 km east), and a ray cast down through the drawn triangles at three sampler points (site centre, a hill off the flatten, sea floor) against `BodyElevationSampler`. The JSON `terrain` object has expected, measured, diff and tolerance per point; the exit code is 1 if one is outside its tolerance |
 
@@ -259,9 +260,7 @@ Sim → Godot is `(x, y, z) → (x, z, −y)`, a rotation, not a mirror. `.mu` m
 one reflection on import. The reflection keeps the triangle order: Unity and Godot both cull clockwise-front, so reversing it turns meshes inside-out (plan 271 — they looked transparent for 13 plans while the maths test passed). Everything goes through `Scripts/GodotFrames.cs`; see `docs/23` §1 and the
 header of `Scripts/VesselNodes.cs` before changing either. Plan 278 added the rules the handheld test of the head broke (each has a check that failed before it):
 
-- **The craft as built is the body frame mirrored once in X.** The craft file's numbers are left-handed, so each part holder takes the snapshot's body-frame pose mirrored in X
-  (`GodotFrames.VesselPartTransform`: origin `M·S·P`, basis `M·(S·Q·S)·M⁻¹`), as the Unity root does; a body-frame vector drawn on screen (an RCS push, a panel's facing) goes through
-  `BodyDirection`/`BodyPosition`. Unmirrored, the Aeris 4A's wings were edge-on strips (selftest 15; `mirror-parity` `aeris-top`).
+- **The body frame is the craft as built (plan 281).** The sim maps the craft file's left-handed numbers once (X negated, `CraftAssembly.AssemblyToBodyPosition`), so each part holder takes the snapshot's body-frame pose through the plain sim-to-Godot map and a body-frame vector drawn on screen is `GodotFrames.Position`/`Direction`; the mesh import's single reflection does the rest (selftest 15; `mirror-parity` `aeris-top`).
 - **Textures: images in the Unity head's row order, v never flipped** (`TextureCache`): DDS and MBM files and the install's asset textures as stored, PNG and TGA flipped (the Unity head's
   image loader flips them; Godot's decoders do not). Plan 262 had flipped the facility meshes' v, which hung the flag in the assembly building's room upside down and reversed every alpha
   cut-out and lens map (the runway lights and pad pieces). `TextureCache.SelfTest` (selftest passes 51 to 53); `mirror-parity` `flag`.

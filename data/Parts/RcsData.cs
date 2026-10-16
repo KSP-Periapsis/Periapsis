@@ -423,14 +423,14 @@ public static class RcsData
     }
 
     /// <summary>
-    /// Convert a direction from assembly frame (.mu root space) to body frame.
-    /// Same conversion as CraftAssembly.AssemblyToBodyPosition: 90° rotation about +X.
-    /// Assembly +Y → body +Z, assembly +Z → body −Y, assembly +X → body +X.
+    /// Convert a direction or position from the model/assembly frame (.mu root space, left-handed) to the vessel body frame: the same map as
+    /// <c>CraftAssembly.AssemblyToBodyPosition</c> (plan 281), X negated then 90 degrees about +X. Assembly +Y becomes body +Z, +Z becomes -Y, +X becomes -X
+    /// (the craft's right, as built, is the body's -X).
     /// </summary>
     private static Vec3d ConvertAssemblyToBodyFrame(Vec3d assemblyDir)
     {
-        // 90° about +X: (x, y, z) → (x, -z, y)
-        return new Vec3d(assemblyDir.X, -assemblyDir.Z, assemblyDir.Y);
+        // Negate X, then 90 degrees about +X: (x, y, z) -> (-x, y, z) -> (-x, -z, y)
+        return new Vec3d(-assemblyDir.X, -assemblyDir.Z, assemblyDir.Y);
     }
 
     /// <summary>RCS thruster data for a single part.</summary>

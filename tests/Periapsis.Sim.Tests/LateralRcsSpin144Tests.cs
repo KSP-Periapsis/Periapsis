@@ -140,7 +140,7 @@ public class LateralRcsSpin144Tests
     {
         // One block whose model-frame push direction is body -Y, placed with its pose turned 90 degrees about assembly +Y
         // (assembly +Y is the stack axis, body +Z). Body -Y is assembly +Z; turning +Z about +Y by 90 degrees gives assembly
-        // +X, which is body +X.
+        // +X, the craft's right as built, which is body -X (plan 281: the body frame is right-handed, its X is the pilot's left).
         var rcs = new Dictionary<string, RcsData.RcsEntry>
         {
             ["blk"] = new RcsData.RcsEntry("blk", 1000, "MonoPropellant", 240,
@@ -153,7 +153,7 @@ public class LateralRcsSpin144Tests
         var t = DemoFreePlaySession.BuildRcsThrusters(new[] { turned, plain }, Vec3.Zero, rcs);
 
         Assert.Equal(2, t.Count);
-        Assert.True((t[0].Direction - new Vec3(1, 0, 0)).Magnitude < 1e-9, $"turned block direction {V(t[0].Direction)}");
+        Assert.True((t[0].Direction - new Vec3(-1, 0, 0)).Magnitude < 1e-9, $"turned block direction {V(t[0].Direction)}");
         Assert.True((t[1].Direction - new Vec3(0, -1, 0)).Magnitude < 1e-9, $"plain block direction {V(t[1].Direction)}");
     }
 }

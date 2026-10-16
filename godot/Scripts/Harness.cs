@@ -129,7 +129,7 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
+        _endSeconds = AsymmetricPhysicsCheck.IsScenario(scenario) ? AsymmetricPhysicsCheck.ScenarioSeconds : TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
             : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GearLightsScenario ? 3.0 : 10.0;
         _session = session;
@@ -348,7 +348,7 @@ public sealed class Harness
         var p95 = sorted.Count > 0 ? sorted[(int)Math.Min(sorted.Count - 1, Math.Floor(sorted.Count * 0.95))] : double.NaN;
 
         var asymmetric = _scenario == AsymmetricScenario && camera is not null && vessel is not null
-            ? AsymmetricCheck.Measure(frame, camera, vessel)
+            ? AsymmetricCheck.Measure(frame, camera, vessel, _session)
             : null;
 
         var contacts = _scenario == ContactsScenario
@@ -400,7 +400,8 @@ public sealed class Harness
         {
             _log($"[Periapsis.Godot] asymmetric: part {asymmetric.PartName} body X {asymmetric.BodyPosition[0]} m; expected side "
                 + $"{asymmetric.ExpectedSide}, rendered side {asymmetric.RenderedSide}, screen x {asymmetric.PartScreenX} vs vessel "
-                + $"{asymmetric.VesselScreenX}; agree {asymmetric.Agree}");
+                + $"{asymmetric.VesselScreenX}; agree {asymmetric.Agree}; file side {asymmetric.FileSide}, sim side {asymmetric.SimSideOfCraft}, "
+                + $"drawn side {asymmetric.DrawnSideOfCraft}; all agree {asymmetric.AgreeWithFile}");
         }
     }
 

@@ -580,7 +580,7 @@ public sealed class MirrorParityCheck
             Failed = true;
             return new { error = "the snapshot has no parts", pass = false };
         }
-        var com = parts[0].LocalPose.Position - CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(snapshotParts[0].VesselBodyLocalPosition);
+        var com = parts[0].LocalPose.Position - CraftAssembly.BodyToAssemblyPosition(snapshotParts[0].VesselBodyLocalPosition);
         var probe = new[] { new Vec3(0, 0, 0), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1), new Vec3(0.3, -1.2, 0.7) };
         var worst = 0.0;
         var worstPart = "";

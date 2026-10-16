@@ -40,14 +40,6 @@ public readonly record struct LadderVolume(
         rotation.Rotate(SideA),
         rotation.Rotate(SideB),
         HalfLength, HalfWidthA, HalfWidthB);
-
-    /// <summary>The volume with every x negated (the mirror between the sim's body frame and the drawn one, docs/23 §1.2).</summary>
-    public LadderVolume MirroredX() => new(
-        new Vec3(-Centre.X, Centre.Y, Centre.Z),
-        new Vec3(-Climb.X, Climb.Y, Climb.Z),
-        new Vec3(-SideA.X, SideA.Y, SideA.Z),
-        new Vec3(-SideB.X, SideB.Y, SideB.Z),
-        HalfLength, HalfWidthA, HalfWidthB);
 }
 
 /// <summary>

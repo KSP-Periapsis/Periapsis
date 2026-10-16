@@ -167,7 +167,7 @@ public class ControlSurfaces112M2Tests
             Part("elevonR_1", "elevon", new Vec3(3, 0, -4)),
             Part("rudder_1", "rudder", new Vec3(0, 0, -4)),
         };
-        // The rudder's normal is body X: part axis 'X' maps to body +X.
+        // The rudder's normal is the part's own X axis, which is the craft's right as built: it maps to body -X (plan 281).
         var entries = new Dictionary<string, LiftingSurfaceEntry>
         {
             ["elevon"] = Elevon(),
@@ -204,9 +204,10 @@ public class ControlSurfaces112M2Tests
         // the elevons at x = -/+3 that drag has a yaw arm, opposite for the two sides (before plan 171: no yaw, 0 / 0). Plan 176: that drag is even in the deflection and now cancels: 0 / 0 again.
         Assert.Equal(-left.Y, right.Y);
 
-        // The rudder: side force along X at z = -4, torque (0,0,-4) x (F,0,0) = (0, -4F, 0): yaw only, sign -1.
+        // The rudder: side force along X at z = -4, torque (0,0,-4) x (F,0,0) = (0, -4F, 0): yaw only. Its normal is the part's X axis, the body's -X
+        // (plan 281), so the deflection that lifts toward +X(part) pushes along body -X and the sign is +1 (it was -1 when the part's X read as body +X).
         Assert.Equal(0.0, rudder.X);
-        Assert.Equal(-1.0, rudder.Y);
+        Assert.Equal(1.0, rudder.Y);
         Assert.Equal(0.0, rudder.Z);
 
         Assert.True(authority.Authority.X > 100 && authority.Authority.Y > 100 && authority.Authority.Z > 100);

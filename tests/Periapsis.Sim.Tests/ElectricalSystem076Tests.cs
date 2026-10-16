@@ -163,7 +163,7 @@ public class ElectricalSystem076Tests
     public void Shadow_VesselBehindBody_GeneratesZero()
     {
         // Vessel behind a body (between body and away from sun) → shadow → no generation.
-        var panelPart = MakePart("panel_1", "solarPanel", rotation: Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2)); // faces +X
+        var panelPart = MakePart("panel_1", "solarPanel", rotation: Quat.FromAxisAngle(Vec3.UnitY, -System.Math.PI / 2)); // faces body +X (plan 281: the file's -90 degrees turns the facing to file -X, the body's +X)
         var assemblyParts = new List<CraftAssemblyPart> { panelPart };
 
         var tank = MakeEcTank(0, 100);
@@ -205,7 +205,7 @@ public class ElectricalSystem076Tests
     {
         // Panel at 2× home body distance → 1/4 the generation.
         // Panel faces +X (facing axis +Z turned 90° about Y to face the sun along +X).
-        var panelPart = MakePart("panel_1", "solarPanel", rotation: Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
+        var panelPart = MakePart("panel_1", "solarPanel", rotation: Quat.FromAxisAngle(Vec3.UnitY, -System.Math.PI / 2)); // faces body +X (plan 281)
         var assemblyParts = new List<CraftAssemblyPart> { panelPart };
 
         var tank = MakeEcTank(0, 1000);

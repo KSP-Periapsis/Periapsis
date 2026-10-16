@@ -98,6 +98,7 @@ public partial class Boot : Node3D
     private EffectsCheck? _effectsCheck;
     private MirrorParityCheck? _mirrorCheck;
     private TurnCheck? _turnCheck;
+    private AsymmetricPhysicsCheck? _asymPhysicsCheck;
     private SmokeNodes? _smoke;
     private RcsPuffNodes? _rcsPuffs;
     private Map.MapCheck? _mapCheck;
@@ -167,9 +168,9 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, shadows, grass or gearlights, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, asymmetric-physics, shadows, grass or gearlights, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -213,6 +214,9 @@ public partial class Boot : Node3D
 
         // Same default as the Unity host (DemoFreePlayHost.craftPath), relative to the install root.
         var craft = Request?.CraftPath ?? ReadArg(args, "-craft") ?? DefaultCraftPath;
+        // Plan 281: the asymmetric-physics scenario flies a craft of its own (parts of the install on one side of a structural tank).
+        if (AsymmetricPhysicsCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
+            craft = AsymmetricPhysicsCheck.WriteCraft(outDir);
         _installRoot = roots.InstallRoot;
         _savesRoot = Request?.SavesRoot ?? SavesLocation.ResolveForCurrentOs(ReadArg(args, "-saves"));
         var savesFolder = new GameFolder(_savesRoot);
@@ -407,6 +411,8 @@ public partial class Boot : Node3D
                 SaveShot, () => _harness!.FinishNow(), outDir, Log);
         if (TurnCheck.IsScenario(harnessScenario))
             _turnCheck = new TurnCheck(_session, _vessel, _input, SaveShot, outDir);
+        if (AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            _asymPhysicsCheck = new AsymmetricPhysicsCheck(_session, _vessel, _input, SaveShot, outDir);
         // Plan 265: the session facts the part animations read.
         _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
         _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
@@ -688,9 +694,9 @@ public partial class Boot : Node3D
     }
 
     /// <summary>
-    /// Asymmetry evidence (plan 258 verification). The sim's part centroid in the body frame (X component, body +X is the
-    /// assembly +X) and the rendered part centroid in the Godot world, projected on east. The rendered vessel is the body frame mirrored in X
-    /// (plan 278, <see cref="GodotFrames.VesselPartTransform"/>), so its centroid is the sim's with X negated.
+    /// Asymmetry evidence (plan 258 verification). The sim's part centroid in the body frame (X component; the body's +X is the craft's left, the file's
+    /// +X negated, plan 281) and the rendered part centroid in the Godot world, projected on east. The rendered vessel is the body frame as it is
+    /// (<see cref="GodotFrames.VesselPartTransform"/>), so the two agree.
     /// </summary>
     private void LogPartSideCheck(RenderFrameSnapshot frame, Vector3 north, Vector3 east)
     {
@@ -808,6 +814,7 @@ public partial class Boot : Node3D
             _effectsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mirrorCheck?.DriveBeforeStep(_harness.SimSeconds);
             _turnCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _asymPhysicsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mapCheck?.DriveBeforeStep(_harness.SimSeconds);
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
@@ -839,6 +846,7 @@ public partial class Boot : Node3D
             _effectsCheck?.Sample(frame, _harness.SimSeconds);
             _mirrorCheck?.Sample(frame, _harness.SimSeconds);
             _turnCheck?.Sample(_harness.SimSeconds);
+            _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
             _harness.RecordEffects(_vessel!.LastPlumeMilliseconds, smokeMs);
 
@@ -962,9 +970,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;

@@ -295,15 +295,15 @@ public sealed class EcPoolSnapshot
             var facingAxisLocal = solar.IsTracking
                 ? ElectricalSystem.TrackingPanelFacingLocal
                 : ElectricalSystem.DefaultPanelFacingLocal;
-            var rotation = part.LocalPose.Rotation;
-            // A tracking panel's axes are the model's (the sunPivot's, docs/21 §6.1). LocalPose is in the
-            // assembly frame, so the model frame in the body frame is basis * rotation — exactly what the
-            // renderer poses the model with (CraftAssembly.AssemblyToBodyPose then the basis). Fixed panels
-            // keep the older rotation-only frame their facing was measured in.
-            if (solar.IsTracking)
-                rotation = CraftAssembly.AssemblyToBodyBasis * rotation;
+            // Plan 281: the body frame is the craft as built, so a panel's axes are its model axes carried through the part's own rotation and the
+            // assembly-to-body map (the same reflection the part positions take). A tracking panel's axes are the model's (the sunPivot's, docs/21 §6.1).
+            // A fixed panel's facing was measured in the older rotation-only frame (no change of basis, only the X mirror the sun used to take): it is
+            // mirrored, not turned, to keep every fixed panel's output where plan 077 measured it.
+            var facingBody = solar.IsTracking
+                ? CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, facingAxisLocal).Normalized
+                : CraftAssembly.Mirror(part.LocalPose.Rotation.Rotate(facingAxisLocal)).Normalized;
             var trackingAxisBody = solar.IsTracking
-                ? rotation.Rotate(ElectricalSystem.TrackingPanelAxisLocal).Normalized
+                ? CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, ElectricalSystem.TrackingPanelAxisLocal).Normalized
                 : Vec3.Zero;
             variableGenerators.Add(new EcVariableGenerator(
                 part.PartInstanceId,
@@ -311,7 +311,7 @@ public sealed class EcPoolSnapshot
                 solar.GenerationRate,
                 solar.IsTracking,
                 facingAxisLocal,
-                rotation.Rotate(facingAxisLocal).Normalized,
+                facingBody,
                 trackingAxisBody,
                 solar.IsDeployable));
         }

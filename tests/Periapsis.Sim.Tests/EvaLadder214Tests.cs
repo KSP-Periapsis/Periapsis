@@ -84,10 +84,14 @@ public class EvaLadder214Tests
         }
         """;
 
-    /// <summary>A ladder box in the part frame, standing along the part's nose axis (+Z), 0.15 m half widths.</summary>
+    /// <summary>
+    /// A ladder box in the part frame, standing along the part's nose axis (+Z), 0.15 m half widths. <paramref name="x"/> is the box's offset on the
+    /// craft's right as built (the file's +X); the data layer hands the sim the model carried to the body frame (plan 281), where that is body -X, so the
+    /// side axis is the body's -X as well.
+    /// </summary>
     private static LadderBoxSpec Box(double x, double z, double halfLength = 1.0, bool retractable = false, string name = "Ladder") =>
         new(name, LadderShape.Box,
-            new LadderVector(x, 0, z), new LadderVector(0, 0, 1), new LadderVector(1, 0, 0), new LadderVector(0, 1, 0),
+            new LadderVector(-x, 0, z), new LadderVector(0, 0, 1), new LadderVector(-1, 0, 0), new LadderVector(0, 1, 0),
             halfLength, 0.15, 0.15, retractable);
 
     /// <summary>A pod standing on the ground, nose up, with <paramref name="boxes"/> as its ladders; its crew member outside.</summary>
@@ -282,7 +286,7 @@ public class EvaLadder214Tests
 
         Assert.Null(session.PlaceEvaNearLadder(standOffMetres: 0.4));
         Assert.True(session.TryHostPose(HostIndex(session), out var hostPosition, out _, out var hostAttitude, out _));
-        // The ladder's centre as drawn: x mirrored (docs/23 §1.2). The person stands at 0.4 m from its face.
+        // The ladder's centre in the body frame: the craft's right as built, body -X (plan 281). The person stands at 0.4 m from its face.
         var centre = hostPosition + hostAttitude.Rotate(Mirror(new Vec3(1.0, 0, 0)));
         var gap = (Person(session).Position - centre).Magnitude;
         Assert.InRange(gap, 0.0, EvaLadder.GrabReachMetres + 1.2);

@@ -42,7 +42,7 @@ public class CentreOfLift233Tests
         Assert.Equal(plain.NetForce.Y, moved.NetForce.Y, 6);
         Assert.Equal(plain.NetForce.Z, moved.NetForce.Z, 6);
 
-        var lever = position + (rotation * Quat.Identity).Rotate(CraftAssembly.AssemblyToBodyBasis.Rotate(offset));
+        var lever = position + (rotation * Quat.Identity).Rotate(CraftAssembly.AssemblyToBodyPosition(offset));
         var expected = Vec3.Cross(lever, moved.NetForce);
         Assert.Equal(expected.X, moved.NetTorque.X, 4);
         Assert.Equal(expected.Y, moved.NetTorque.Y, 4);

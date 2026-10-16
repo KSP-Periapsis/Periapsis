@@ -210,7 +210,7 @@ public class LiveMassRefreshTests
             double m = 0; var w = Vec3.Zero;
             foreach (var p in parts) { m += p.MassKg ?? 0; w += p.LocalPose.Position * (p.MassKg ?? 0); }
             var com = w / m;
-            var offset = CraftAssembly.AssemblyOffsetToDrawnBody(parts[0].LocalPose.Position - com);
+            var offset = CraftAssembly.AssemblyToBodyPosition(parts[0].LocalPose.Position - com);
             return v.Vessel.RelativeState(mu).Position + session.EffectiveAttitude.Rotate(offset);
         }
 

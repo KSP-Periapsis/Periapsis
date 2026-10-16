@@ -22,7 +22,7 @@ public enum LadderShape
 
 /// <summary>
 /// One climbable volume of a part, an oriented box in the part's own body frame (the model frame carried through the
-/// same change of basis as the RCS nozzle data: <c>(x, y, z)</c> becomes <c>(x, -z, y)</c>, root rotation and scale kept,
+/// same change of basis as the RCS nozzle data: <c>(x, y, z)</c> becomes <c>(-x, -z, y)</c> (plan 281), root rotation and scale kept,
 /// root position dropped, times the part's model scale). <see cref="Climb"/> is the object's local Y axis; the sides are
 /// its local X and Z.
 /// </summary>
@@ -306,7 +306,7 @@ public static class LadderData
                 v.z + q.w * t.z + (q.x * t.y - q.y * t.x));
     }
 
-    /// <summary>Model (assembly) frame to the part body frame: 90 degrees about +X, <c>(x, y, z)</c> to <c>(x, -z, y)</c>; scaled.</summary>
+    /// <summary>Model (assembly) frame to the part body frame (plan 281): X negated, then 90 degrees about +X, <c>(x, y, z)</c> to <c>(-x, -z, y)</c>; scaled.</summary>
     private static LadderVector ToBody((double x, double y, double z) v, double scale) =>
-        new(v.x * scale, -v.z * scale, v.y * scale);
+        new(-v.x * scale, -v.z * scale, v.y * scale);
 }

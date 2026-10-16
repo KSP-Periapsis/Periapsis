@@ -171,7 +171,6 @@ public static class VesselAeroSampler
             return (Vec3.Zero, Vec3.Zero);
 
         var partToVessel = orientation * part.LocalPose.Rotation;
-        var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
         var vHat = velocityRelativeToAtmosphere.Normalized;
         var force = Vec3.Zero;
 
@@ -190,7 +189,7 @@ public static class VesselAeroSampler
             if (area <= 0)
                 continue;
 
-            var normal = partToVessel.Rotate(bodyBasis.Rotate(axis == 0 ? Vec3.UnitX : Vec3.UnitZ));
+            var normal = partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(axis == 0 ? Vec3.UnitX : Vec3.UnitZ));
             var sinAlpha = Vec3.Dot(vHat, normal);
             var absSin = System.Math.Abs(sinAlpha);
             if (absSin < 1e-9)
@@ -203,7 +202,7 @@ public static class VesselAeroSampler
         }
 
         var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-        var lever = part.LocalPose.Position + partToVessel.Rotate(bodyBasis.Rotate(centre));
+        var lever = part.LocalPose.Position + partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(centre));
         return (force, Vec3.Cross(lever, force));
 
         static double FaceArea(DragCube c, IReadOnlyList<double>? reductions, int i)
@@ -328,7 +327,7 @@ public static class VesselAeroSampler
             double[]? reductions = null;
             dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
             var vHat = hasFlow
-                ? Craft.CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(
+                ? Craft.CraftAssembly.BodyToAssemblyPosition(
                     (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere)).Normalized
                 : Vec3.Zero;
             double exposed = 0, total = 0;
@@ -463,8 +462,7 @@ public static class VesselAeroSampler
                     // last step. Without it, flight along the nose (body +Z) was scored as part +Z:
                     // every stack part met the air with a side face, and drag did not depend on the
                     // flow direction or on occlusion at all (plan 048 Editor flight, 3.3 m² either way).
-                    var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
-                    var velocityPartFrame = bodyBasis.Inverse.Rotate(
+                    var velocityPartFrame = Craft.CraftAssembly.BodyToAssemblyPosition(
                         partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere));
 
                     // Look up per-part occlusion reductions (plan 048).
@@ -474,7 +472,7 @@ public static class VesselAeroSampler
                     var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density,
                         physics, reductions);
 
-                    var forceVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Force));
+                    var forceVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(sample.Force));
                     if (sink is not null)
                     {
                         bkCubeForce = forceVesselFrame;
@@ -487,7 +485,7 @@ public static class VesselAeroSampler
                         bkShare = dom.Share;
                         bkProjected = dom.ProjectedArea;
                     }
-                    var torqueVesselFrame = partToVessel.Rotate(bodyBasis.Rotate(sample.Torque));
+                    var torqueVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyAxialToBody(sample.Torque));
 
                     // Plan 154: a surface with useInternalDragModel takes its drag from the surface curves (added
                     // below), not from the cube. The cube is still sampled (occlusion, breakdown area/face).
@@ -503,7 +501,7 @@ public static class VesselAeroSampler
                         var leverArm = part.LocalPose.Position;
                         if (dragOcclusion?.CentreOfPressureOffsets is { } cops
                             && cops.TryGetValue(part.PartInstanceId, out var cop))
-                            leverArm += partToVessel.Rotate(bodyBasis.Rotate(cop));
+                            leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(cop));
                         var partTorque = Vec3.Cross(leverArm, forceVesselFrame) + torqueVesselFrame;
                         dragTorque += partTorque;
                         bkCubeTorque = partTorque;
@@ -621,7 +619,6 @@ public static class VesselAeroSampler
         Vec3? centreOfLiftOffset = null)
     {
         var partToVessel = orientation * part.LocalPose.Rotation;
-        var bodyBasis = Craft.CraftAssembly.AssemblyToBodyBasis;
 
         // Surface normal: the module's axis (transformDir/transformSign, default +Z) through
         // the body basis, then through partToVessel.
@@ -631,7 +628,7 @@ public static class VesselAeroSampler
             'Y' => Vec3.UnitY,
             _ => Vec3.UnitZ,
         } * surfData.NormalSign;
-        var surfaceNormalVessel = partToVessel.Rotate(bodyBasis.Rotate(axisLocal));
+        var surfaceNormalVessel = partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(axisLocal));
 
         // sin(α) = v̂ · n̂. Negate so lift opposes the normal component of the flow.
         var vHat = velocityRelativeToAtmosphere.Normalized;
@@ -662,7 +659,7 @@ public static class VesselAeroSampler
         // CoLOffset, in the part's own axes, through the same body basis and part rotation as the CoP path).
         var leverArm = part.LocalPose.Position;
         if (centreOfLiftOffset is { } col)
-            leverArm += partToVessel.Rotate(bodyBasis.Rotate(col));
+            leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(col));
         return (force, Vec3.Cross(leverArm, force));
     }
 

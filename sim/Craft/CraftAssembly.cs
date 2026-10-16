@@ -528,45 +528,71 @@ public sealed class CraftAssembly
         return centreOfMass.Y - minY;
     }
 
-    // --- Assembly frame → vessel body frame mapping ---
-    // Assembly +Y (stack/nose) → body +Z (forward/nose).
-    // B is the fixed quaternion for this change of basis: 90° about +X.
-    // Positions: p' = B.Rotate(p).  Orientations: q' = B * q * B.Inverse (conjugation).
-    // See docs/09-simulation-core.md §1.1.1.
+    // --- Assembly frame → vessel body frame mapping (plan 281) ---
+    // The craft file's numbers are the original game's LEFT-handed ones: file +X is the craft's right as built (the side the editor draws a part on).
+    // The sim runs in a RIGHT-handed frame, in which the pilot's right is nose x up, which is body -X. A craft is therefore the file's numbers with X
+    // negated, then turned so assembly +Y (the stack / nose) is body +Z:
+    //     body = B . M . file      M = negate X (a reflection), B = 90 degrees about +X (the stack-axis change of basis, docs/09 section 1.1.1)
+    // B and M commute (M acts on X only, B turns Y and Z), so the order does not matter. The map is a reflection (determinant -1): it is applied to a
+    // part's POSITION and to every DIRECTION already carried through the part's rotation (q.Rotate(v) for a model/config vector v). A part's ORIENTATION
+    // is conjugated by the same map (q' = T q T^-1, a rotation again; the axis components are negated by M as for any axial vector).
+    // Everything the sim computes from part geometry (centre of mass, lever arms, thrust and RCS directions, wing and drag samples) then acts on the
+    // craft as it was built, and the displays draw the body frame as it is (docs/23).
 
     /// <summary>
-    /// Change-of-basis quaternion: assembly +Y → body +Z.
-    /// 90° about +X. Only assembly +Y is pinned by corpus evidence; the other
-    /// two axes follow from this single constraint (assembly +Z → body −Y, +X → +X).
+    /// The change-of-basis rotation B: assembly +Y becomes body +Z (90 degrees about +X). Only the stack axis is pinned by corpus evidence; the other two
+    /// follow from it (assembly +Z to body -Y, +X to +X). This is the <b>rotation part</b> of the map only: the reflection <see cref="Mirror"/> is separate,
+    /// so a vector must go through <see cref="AssemblyToBodyPosition"/> (or <see cref="PartAxisToBody"/>), never through <c>B.Rotate</c> alone.
     /// </summary>
     public static Quat AssemblyToBodyBasis { get; } =
         Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0);
 
-    /// <summary>Map an assembly-frame position to vessel-body frame.</summary>
-    public static Vec3 AssemblyToBodyPosition(Vec3 assemblyPos) =>
-        AssemblyToBodyBasis.Rotate(assemblyPos);
+    /// <summary>The reflection M: file (left-handed) numbers to the sim's right-handed frame, X negated. Its own inverse.</summary>
+    public static Vec3 Mirror(Vec3 v) => new(-v.X, v.Y, v.Z);
 
     /// <summary>
-    /// Map an assembly-frame offset to a vessel-body offset <b>as drawn</b>: <see cref="AssemblyToBodyPosition"/>
-    /// followed by negating X. The vessel root on screen is the body frame with X mirrored
-    /// (<c>docs/23</c> §1.2), so a part the player sees at root-local +x sits at body −x once the
-    /// attitude is applied. Use this only to place something in inertial space that must appear where
-    /// the parts were drawn (split pieces, broken-off parts, the CoM shift of a merged vessel).
-    /// Never use it for torque lever arms, CoM maths, docking alignment or collision spheres: those
-    /// stay inside the sim's own consistent model and keep <see cref="AssemblyToBodyPosition"/>.
+    /// The reflection M applied to a rotation: the same turn seen in the mirrored frame, <c>M q M</c> (the X component of the axis kept, the Y and Z components
+    /// negated; the angle is unchanged). A reflection reverses the sense of a turn about an axis it does not lie along, and a quaternion's axis is an axial vector.
     /// </summary>
-    public static Vec3 AssemblyOffsetToDrawnBody(Vec3 assemblyOffset)
-    {
-        var body = AssemblyToBodyPosition(assemblyOffset);
-        return new Vec3(-body.X, body.Y, body.Z);
-    }
+    public static Quat MirrorRotation(Quat q) => new(q.X, -q.Y, -q.Z, q.W);
 
     /// <summary>
-    /// Map an assembly-frame orientation to vessel-body frame via conjugation
-    /// (<c>q' = B * q * B.Inverse</c>), not composition. Identity in → identity out.
+    /// Map an assembly-frame (craft file) position or direction to the vessel body frame: <c>B . M</c> (plan 281). The result is the craft as built, in
+    /// the sim's right-handed frame. Apply it to a position (a part's offset from the centre of mass), or to a direction that is already in the assembly
+    /// frame (<c>part.LocalPose.Rotation.Rotate(modelAxis)</c>).
+    /// </summary>
+    public static Vec3 AssemblyToBodyPosition(Vec3 assemblyPos) =>
+        AssemblyToBodyBasis.Rotate(Mirror(assemblyPos));
+
+    /// <summary>
+    /// A part's own model or configuration axis <paramref name="modelAxis"/> (its +Y thrust axis, a nozzle direction, a wheel axle) as a body-frame direction:
+    /// <c>AssemblyToBodyPosition(q.Rotate(modelAxis))</c>. Use it instead of composing <c>AssemblyToBodyBasis * q</c> (a plain rotation, which would miss the
+    /// reflection).
+    /// </summary>
+    public static Vec3 PartAxisToBody(Quat assemblyRotation, Vec3 modelAxis) =>
+        AssemblyToBodyPosition(assemblyRotation.Rotate(modelAxis));
+
+    /// <summary>
+    /// An AXIAL vector (a torque, an angular velocity, a rotation axis) given in the assembly frame, as a body-frame vector. A reflection reverses an axial
+    /// vector relative to a polar one: the torque <c>r x F</c> of a mirrored craft is <c>-(T (r x F))</c>, not <c>T (r x F)</c>. A model-frame torque (a drag
+    /// cube's) goes through this; a force or an offset goes through <see cref="AssemblyToBodyPosition"/>.
+    /// </summary>
+    public static Vec3 AssemblyAxialToBody(Vec3 assemblyAxial) =>
+        AssemblyToBodyBasis.Rotate(new Vec3(assemblyAxial.X, -assemblyAxial.Y, -assemblyAxial.Z));
+
+    /// <summary>
+    /// Inverse of <see cref="AssemblyToBodyPosition"/>: vessel-body frame back to assembly frame.
+    /// </summary>
+    public static Vec3 BodyToAssemblyPosition(Vec3 bodyPos) =>
+        Mirror(AssemblyToBodyBasis.Inverse.Rotate(bodyPos));
+
+    /// <summary>
+    /// Map an assembly-frame orientation to the vessel body frame by conjugation with the map of <see cref="AssemblyToBodyPosition"/>
+    /// (<c>q' = B (M q M) B^-1</c>), not composition. Identity in, identity out. It is the rotation to apply to a vector that is already in the body frame
+    /// (a direction taken through <see cref="AssemblyToBodyPosition"/> from the part's own frame).
     /// </summary>
     public static Quat AssemblyToBodyOrientation(Quat assemblyRot) =>
-        (AssemblyToBodyBasis * assemblyRot * AssemblyToBodyBasis.Inverse).Normalized;
+        (AssemblyToBodyBasis * MirrorRotation(assemblyRot) * AssemblyToBodyBasis.Inverse).Normalized;
 
     /// <summary>Map a full assembly-frame pose to vessel-body frame.</summary>
     public static Pose AssemblyToBodyPose(Pose assemblyPose) =>
@@ -574,13 +600,7 @@ public sealed class CraftAssembly
             AssemblyToBodyOrientation(assemblyPose.Rotation));
 
     /// <summary>
-    /// Inverse of <see cref="AssemblyToBodyPosition"/>: vessel-body frame back to assembly frame.
-    /// </summary>
-    public static Vec3 BodyToAssemblyPosition(Vec3 bodyPos) =>
-        AssemblyToBodyBasis.Inverse.Rotate(bodyPos);
-
-    /// <summary>
-    /// Inverse of <see cref="AssemblyToBodyOrientation"/> (<c>q = B.Inverse * q' * B</c>).
+    /// Inverse of <see cref="AssemblyToBodyOrientation"/> (<c>q = M (B^-1 q' B) M</c>).
     /// Needed because attach-node mating done directly against a placed part's *rendered* (body)
     /// transform — using each node's raw, un-B-converted local vectors — does not survive a
     /// forward re-conversion of the resulting pose back through <c>AssemblyToBodyPose</c> for a
@@ -594,7 +614,7 @@ public sealed class CraftAssembly
     /// about where the node ends up.
     /// </summary>
     public static Quat BodyToAssemblyOrientation(Quat bodyRot) =>
-        (AssemblyToBodyBasis.Inverse * bodyRot * AssemblyToBodyBasis).Normalized;
+        MirrorRotation((AssemblyToBodyBasis.Inverse * bodyRot * AssemblyToBodyBasis).Normalized);
 
     /// <summary>Map a full vessel-body-frame pose back to assembly frame.</summary>
     public static Pose BodyToAssemblyPose(Pose bodyPose) =>

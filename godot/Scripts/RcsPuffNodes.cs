@@ -125,9 +125,9 @@ public sealed class RcsPuffNodes
             puff.Age = 0.0;
             puff.FiredThisFrame = true;
             puff.Duty = duty[i];
-            // The thruster's numbers are the sim's body frame; the parts are drawn with that frame mirrored in X (plan 278), so the puffs are too.
-            var exhaust = GodotFrames.BodyDirection(RcsPuffRules.ExhaustDirection(thrusters[i].Direction));
-            var start = GodotFrames.BodyPosition(thrusters[i].ComRelativePosition);
+            // The thruster's numbers are the sim's body frame, the craft as built (plan 281), which is how the parts are drawn.
+            var exhaust = GodotFrames.Direction(RcsPuffRules.ExhaustDirection(thrusters[i].Direction));
+            var start = GodotFrames.Position(thrusters[i].ComRelativePosition);
             // The cylinder runs along its local Y; centre it half a puff along the exhaust from the nozzle.
             var rotation = new Quaternion(Vector3.Up, exhaust);
             puff.Node.Transform = new Transform3D(new Basis(rotation), start + exhaust * (float)(RcsPuffRules.PuffLengthMetres * 0.5));

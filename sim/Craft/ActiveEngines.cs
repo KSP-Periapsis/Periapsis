@@ -177,7 +177,7 @@ public static class ActiveEngines
 
     /// <summary>
     /// The vessel's thrust axis in the BODY frame (plan 089): the normalised sum, over the activated engines, of each
-    /// engine's limited thrust times its own +Y in body terms (<c>(AssemblyToBodyBasis * LocalPose.Rotation).Rotate(UnitY)</c>,
+    /// engine's limited thrust times its own +Y in body terms (<c>PartAxisToBody(LocalPose.Rotation, UnitY)</c>,
     /// doc 23 section 2 rule 2). An engine pushes along its part +Y whatever the vessel's nose is, so a VAB stack
     /// (identity rotations) gives body +Z exactly and an SPH plane (engine +Y turned onto assembly +Z) gives body -Y.
     /// Returns body +Z when no engine counts or the weighted sum cancels (opposed engines).
@@ -235,7 +235,7 @@ public static class ActiveEngines
             if (thrustN <= 0)
                 continue;
 
-            var axis = (CraftAssembly.AssemblyToBodyBasis * part.LocalPose.Rotation).Rotate(Vec3.UnitY);
+            var axis = CraftAssembly.PartAxisToBody(part.LocalPose.Rotation, Vec3.UnitY);
             weighted += axis * thrustN;
             totalThrustN += thrustN;
         }

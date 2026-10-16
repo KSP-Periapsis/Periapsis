@@ -477,7 +477,7 @@ public class AnimateGenericDeploy193Tests
         }
 
         // Expected: the fixture's own cubes sampled straight (no resolver, no blend, no override).
-        var wind = CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(velocity);
+        var wind = CraftAssembly.BodyToAssemblyPosition(velocity);
         double Raw(string label) => DragCubeSampler.Sample(
             rawCubes.Single(c => c.Label == label), wind, velocity.Magnitude, mach, rho, physics, null).Force.Magnitude;
 

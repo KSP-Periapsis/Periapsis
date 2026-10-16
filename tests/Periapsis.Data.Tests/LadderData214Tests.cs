@@ -95,7 +95,7 @@ public class LadderData214Tests
     public void Box_OnATurnedNode_IsCarriedToTheBodyFrame()
     {
         // Child at model (0, 0, -1) turned 90 degrees about +X: its local Y points along model +Z, local Z along model -Y.
-        // Model to body is (x, y, z) -> (x, -z, y), so: centre (0, 1, 0), climb (0, -1, 0), SideA (1, 0, 0), SideB (0, 0, -1).
+        // Model to body is (x, y, z) -> (-x, -z, y) (plan 281: X negated, then 90 degrees about +X), so: centre (0, 1, 0), climb (0, -1, 0), SideA (-1, 0, 0), SideB (0, 0, -1).
         var extract = Model("ladder", new float[] { 0, 0, -1 }, new float[] { S, 0, 0, S }, new float[] { 1, 1, 1 },
             28, Floats(1, 0.6f, 1.5f, 0.4f, 0f, 0f, 0f));
 
@@ -105,7 +105,7 @@ public class LadderData214Tests
         Assert.Equal("ladder", box.ObjectName);
         AssertVector(0, 1, 0, box.Centre);
         AssertVector(0, -1, 0, box.Climb);
-        AssertVector(1, 0, 0, box.SideA);
+        AssertVector(-1, 0, 0, box.SideA);
         AssertVector(0, 0, -1, box.SideB);
         Assert.Equal(0.75, box.HalfLength, 5);
         Assert.Equal(0.3, box.HalfWidthA, 5);
@@ -166,7 +166,7 @@ public class LadderData214Tests
         Assert.Equal(0.15, box.HalfLength, 5);
         Assert.Equal(0.15, box.HalfWidthA, 5);
         Assert.Equal(0.15, box.HalfWidthB, 5);
-        AssertVector(1, -3, 2, box.Centre);
+        AssertVector(-1, -3, 2, box.Centre);
     }
 
     [Fact]

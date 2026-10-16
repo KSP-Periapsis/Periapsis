@@ -32,7 +32,7 @@ public static class ControlFrames
 
     /// <summary>
     /// <c>K</c> for a vessel: the shortest arc from body +Z to the control part's forward in body terms
-    /// (<c>(AssemblyToBodyBasis * LocalPose.Rotation).Rotate(UnitY)</c>, doc 23 section 2 rule 2). The control part is
+    /// (<c>PartAxisToBody(LocalPose.Rotation, UnitY)</c>, doc 23 section 2 rule 2). The control part is
     /// the first part in list order (root first) whose definition has a <c>ModuleCommand</c>, else part 0. Identity for
     /// an empty list or a null catalogue lookup that finds nothing.
     /// </summary>
@@ -58,7 +58,7 @@ public static class ControlFrames
             }
         }
 
-        var forward = (CraftAssembly.AssemblyToBodyBasis * parts[index].LocalPose.Rotation).Rotate(Vec3.UnitY);
+        var forward = CraftAssembly.PartAxisToBody(parts[index].LocalPose.Rotation, Vec3.UnitY);
         return ShortestArc(Vec3.UnitZ, forward);
     }
 

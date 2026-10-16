@@ -281,12 +281,9 @@ namespace Periapsis.UnityIntegration
             var arrowGo = arrows[arrowKey];
             arrowGo.SetActive(_overlayVisible);
 
-            // Body-frame application point is used as localPosition under the vessel root.
-            // Per PartVesselRenderer convention: (X, Y, Z) directly, no swap.
-            arrowGo.transform.localPosition = new Vector3(
-                (float)bodyApplicationPoint.X,
-                (float)bodyApplicationPoint.Y,
-                (float)bodyApplicationPoint.Z);
+            // Body-frame application point is used as localPosition under the vessel root: no axis swap, X negated
+            // (the root's local frame is the body frame mirrored, PartVesselRenderer.BodyToRootLocal, plan 281).
+            arrowGo.transform.localPosition = PartVesselRenderer.BodyToRootLocal(bodyApplicationPoint);
 
             // World-frame force vector: convert to Unity frame (Y↔Z swap) then to vessel-local space.
             // Approach: use InverseTransformDirection to account for vessel rotation.
@@ -331,10 +328,11 @@ namespace Periapsis.UnityIntegration
             arrowGo.SetActive(_overlayVisible);
 
             // Torques draw as axis arrows through the origin (CoM).
-            // Body-frame torque direction used as-is: (X, Y, Z) no swap, per PartVesselRenderer convention.
+            // Body-frame torque axis: no axis swap, X negated like every body-frame vector under the root (plan 281). The arrow is a line through the origin,
+            // so the sense of the turn (which a reflection reverses) is not drawn.
             arrowGo.transform.localPosition = Vector3.zero;
 
-            var bodyTorqueDir = new Vector3((float)bodyTorque.X, (float)bodyTorque.Y, (float)bodyTorque.Z);
+            var bodyTorqueDir = PartVesselRenderer.BodyToRootLocal(bodyTorque);
             var normalizedDir = bodyTorqueDir.sqrMagnitude > 1e-12f
                 ? bodyTorqueDir.normalized
                 : Vector3.forward;

@@ -127,7 +127,7 @@ public class DeployedDragCubes111Tests
 
         // Expected: the shipped cubes themselves, sampled straight (no resolver, no blend, no override).
         // The part's own rotation is identity, so the part-frame wind is the body-basis inverse of the wind.
-        var wind = CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(velocity);
+        var wind = CraftAssembly.BodyToAssemblyPosition(velocity);
         double Raw(DragCube c) => DragCubeSampler.Sample(c, wind, velocity.Magnitude, mach, rho, physics, null)
             .Force.Magnitude;
         var expectedStowed = Raw(stowedCube);

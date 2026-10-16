@@ -1391,7 +1391,7 @@ public sealed class World
             var compCom = ComputeComLocal(compParts);
             var parentCom = ComputeComLocal(parts);
             var offsetAssembly = compCom - parentCom;
-            var offsetBody = CraftAssembly.AssemblyOffsetToDrawnBody(offsetAssembly); // plan 080
+            var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
             var offsetInertial = attitude.Rotate(offsetBody);
             var pos = stateA.Position + offsetInertial;
             var state = new StateVector(pos, stateA.Velocity);
@@ -1447,7 +1447,7 @@ public sealed class World
                     continue;
 
                 var offsetInertial = attitude.Rotate(
-                    CraftAssembly.AssemblyOffsetToDrawnBody(ComputeComLocal(compParts) - parentCom));
+                    CraftAssembly.AssemblyToBodyPosition(ComputeComLocal(compParts) - parentCom));
                 var dir = offsetInertial.SqrMagnitude > 1e-12
                     ? offsetInertial.Normalized
                     : (stateA.Position.Magnitude > 1e-9 ? stateA.Position.Normalized : Vec3.UnitX);
@@ -1972,7 +1972,7 @@ public sealed class World
             var compCom = ComputeComLocal(compParts);
             var parentCom = ComputeComLocal(parts);
             var offsetAssembly = compCom - parentCom;
-            var offsetBody = CraftAssembly.AssemblyOffsetToDrawnBody(offsetAssembly); // plan 080
+            var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
             var offsetInertial = attitude.Rotate(offsetBody);
             var pos = stateA.Position + offsetInertial;
             var state = new StateVector(pos, stateA.Velocity);
@@ -2734,7 +2734,7 @@ public sealed class World
         if (deltaAsm.SqrMagnitude < 1e-18)
             return vessel;
 
-        var deltaBody = CraftAssembly.AssemblyOffsetToDrawnBody(deltaAsm); // plan 080
+        var deltaBody = CraftAssembly.AssemblyToBodyPosition(deltaAsm);
         var state = vessel.RelativeState(mu);
         var newPos = state.Position + attitude.Rotate(deltaBody);
         try
@@ -2810,8 +2810,8 @@ public sealed class World
         var offsetAssemblyB = comB - parentCom;
 
         // Assembly → body → inertial
-        var offsetBodyA = CraftAssembly.AssemblyOffsetToDrawnBody(offsetAssemblyA); // plan 080
-        var offsetBodyB = CraftAssembly.AssemblyOffsetToDrawnBody(offsetAssemblyB);
+        var offsetBodyA = CraftAssembly.AssemblyToBodyPosition(offsetAssemblyA);
+        var offsetBodyB = CraftAssembly.AssemblyToBodyPosition(offsetAssemblyB);
         var offsetInertialA = attitude.Rotate(offsetBodyA);
         var offsetInertialB = attitude.Rotate(offsetBodyB);
 

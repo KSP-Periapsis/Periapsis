@@ -26,10 +26,11 @@ public class AssemblyToBodyTests
     }
 
     [Fact]
-    public void Assembly_X_maps_to_body_X()
+    public void Assembly_X_maps_to_body_minus_X()
     {
+        // Plan 281: the file's +X is the craft's right as built; the sim's right is nose x up, the body's -X.
         var body = CraftAssembly.AssemblyToBodyPosition(new Vec3(3, 0, 0));
-        Assert.Equal(3, body.X, precision: 9);
+        Assert.Equal(-3, body.X, precision: 9);
         Assert.Equal(0, body.Y, precision: 9);
         Assert.Equal(0, body.Z, precision: 9);
     }
@@ -56,9 +57,9 @@ public class AssemblyToBodyTests
         var assemblyRot = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 4.0);
         var body = CraftAssembly.AssemblyToBodyOrientation(assemblyRot);
 
-        // Conjugation by B (90° about +X) maps assembly +Y rotation to body +Z rotation.
-        // A 45° rotation about assembly +Y should become a 45° rotation about body +Z.
-        var expected = Quat.FromAxisAngle(Vec3.UnitZ, System.Math.PI / 4.0);
+        // Conjugation by B and the mirror (plan 281) maps assembly +Y rotation to a body rotation about the stack axis, turned the other way:
+        // the reflection reverses the sense of a turn about an axis it does not lie along. 45 degrees about assembly +Y becomes 45 degrees about body -Z.
+        var expected = Quat.FromAxisAngle(-Vec3.UnitZ, System.Math.PI / 4.0);
         Assert.Equal(expected.X, body.X, precision: 6);
         Assert.Equal(expected.Y, body.Y, precision: 6);
         Assert.Equal(expected.Z, body.Z, precision: 6);
@@ -71,6 +72,38 @@ public class AssemblyToBodyTests
                          && System.Math.Abs(body.Z - composed.Z) < 1e-6
                          && System.Math.Abs(body.W - composed.W) < 1e-6;
         Assert.False(isComposition, "Result matches composition B*q — should be conjugation B*q*B⁻¹");
+    }
+
+    // --- The reflection (plan 281) ---
+
+    [Fact]
+    public void The_map_is_a_reflection_that_keeps_lengths_and_reverses_handedness()
+    {
+        var a = new Vec3(1.2, -0.7, 2.1);
+        var b = new Vec3(-0.4, 1.9, 0.6);
+        var ta = CraftAssembly.AssemblyToBodyPosition(a);
+        var tb = CraftAssembly.AssemblyToBodyPosition(b);
+        Assert.Equal(a.Magnitude, ta.Magnitude, precision: 9);
+        Assert.Equal(Vec3.Dot(a, b), Vec3.Dot(ta, tb), precision: 9);
+        // The cross product of two mapped vectors is the mapped cross product turned into its axial form: the negative of the polar map.
+        var cross = Vec3.Cross(ta, tb);
+        var viaAxial = CraftAssembly.AssemblyAxialToBody(Vec3.Cross(a, b));
+        Assert.Equal(viaAxial.X, cross.X, precision: 9);
+        Assert.Equal(viaAxial.Y, cross.Y, precision: 9);
+        Assert.Equal(viaAxial.Z, cross.Z, precision: 9);
+    }
+
+    [Fact]
+    public void A_part_axis_carried_through_its_rotation_is_the_map_of_the_rotated_axis_and_the_conjugated_rotation_agrees()
+    {
+        var q = Quat.FromAxisAngle(new Vec3(0.3, 1, 0.1).Normalized, 0.8);
+        var axis = new Vec3(0.2, 0.9, -0.4).Normalized;
+        var direct = CraftAssembly.PartAxisToBody(q, axis);
+        // The rotation conjugated by the map, applied to the mapped axis, gives the same direction.
+        var viaConjugate = CraftAssembly.AssemblyToBodyOrientation(q).Rotate(CraftAssembly.AssemblyToBodyPosition(axis));
+        Assert.Equal(direct.X, viaConjugate.X, precision: 9);
+        Assert.Equal(direct.Y, viaConjugate.Y, precision: 9);
+        Assert.Equal(direct.Z, viaConjugate.Z, precision: 9);
     }
 
     // --- Full pose mapping ---

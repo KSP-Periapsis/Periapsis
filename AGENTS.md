@@ -365,6 +365,10 @@ means the user then tests the real code path rather than your temporary tweak.
 
 ## Workflow notes
 
+- **Run the full test suite and the regression scenario list once per task, at completion** (owner, 2026-10-16). While working, run
+  only targeted tests (`dotnet test --filter ...`) and the harness scenario that exercises the change. Reviewers do not rerun a full
+  suite the implementer already ran; rerun only after a merge combines branches.
+
 - Never push without being asked, even after a commit/merge lands.
 - After a squash merge, `git branch -d <feature-branch>` will always fail ("not fully merged") — that
   is expected, not an error. Confirm with the user before `-D`.

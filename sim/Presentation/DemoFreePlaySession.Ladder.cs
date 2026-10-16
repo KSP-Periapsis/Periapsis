@@ -88,7 +88,7 @@ public sealed partial class DemoFreePlaySession
                     box.HalfLength, box.HalfWidthA, box.HalfWidthB);
                 sites.Add(new LadderSite(
                     part.PartInstanceId, part.PartName, i, box.Retractable, !box.Retractable || extended,
-                    local.Transformed(partRotation, partPosition).MirroredX()));
+                    local.Transformed(partRotation, partPosition)));
             }
         }
         return sites;

@@ -277,7 +277,7 @@ public class AirbrakesAndDeflectionDrag125Tests
 
         // A slanted flow so every face meets the air; the part's own rotation is identity.
         var velocity = new Vec3(1, 1, 1).Normalized * 100.0;
-        var wind = CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(velocity);
+        var wind = CraftAssembly.BodyToAssemblyPosition(velocity);
         double Raw(DragCube c) => DragCubeSampler.Sample(c, wind, velocity.Magnitude, 0.3, 1.225, physics!, null).Force.Magnitude;
 
         Assert.Equal(Raw(set.ByLabel["fullDeflectionPos"]), DragAt(physics!, cubes, "elevon2", range, range, velocity), 6);
@@ -317,7 +317,7 @@ public class AirbrakesAndDeflectionDrag125Tests
         // (a downward lift force; see ControlSurfaces112M2Tests), i.e. the trailing edge goes up, toward body +Y, which is
         // assembly -Z; the shipped fullDeflectionPos cubes of 13 of 15 control surfaces have their centre at negative
         // assembly Z (the Data test lists them).
-        var up = CraftAssembly.AssemblyToBodyBasis.Rotate(new Vec3(0, 0, -1));
+        var up = CraftAssembly.AssemblyToBodyPosition(new Vec3(0, 0, -1));
         Assert.True(up.Y > 0.99, $"assembly -Z should be body +Y, got {up}");
     }
 }

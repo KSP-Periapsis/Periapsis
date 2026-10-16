@@ -7435,7 +7435,9 @@ public sealed partial class DemoFreePlaySession
             return 1.0;
         var axle = CraftAssembly.AssemblyToBodyPosition(parts[index].LocalPose.Rotation.Rotate(Vec3.UnitX));
         var lateral = Vec3.Cross(e.AxisVesselFrame, e.ForwardVesselFrame);
-        return Vec3.Dot(axle, lateral) > 0 ? -1.0 : 1.0;
+        // Plan 281: the body frame is the craft as built, the mirror image of the frame this reference was measured in. Both the axle and the
+        // cross product flip their relation to each other under a reflection, so the test reads the other way round to give the same sign.
+        return Vec3.Dot(axle, lateral) > 0 ? 1.0 : -1.0;
     }
 
     private void UpdateWheelStatesFromContacts(GroundContactState state, double dt, DriveCommand command)
@@ -7556,7 +7558,7 @@ public sealed partial class DemoFreePlaySession
     /// (harness and tests that set a resource and read the result at once). Returns true when the part list changed.
     /// <para>
     /// The centre of mass moving is not allowed to move the craft: the vessel's position is the centre of mass, so it is
-    /// shifted by the same offset the dock merge uses (<see cref="CraftAssembly.AssemblyOffsetToDrawnBody"/> turned by the
+    /// shifted by the same offset the dock merge uses (<see cref="CraftAssembly.AssemblyToBodyPosition"/> turned by the
     /// attitude). The physics state takes it when the vessel is in physics, the rails record otherwise. The velocity
     /// the rotation would add (omega x delta) is neglected; delta is millimetres to centimetres per refresh [H].
     /// </para>
@@ -7585,7 +7587,7 @@ public sealed partial class DemoFreePlaySession
         if (deltaAssembly.SqrMagnitude < 1e-18)
             return true;
         var attitude = EffectiveAttitude;
-        var shift = attitude.Rotate(CraftAssembly.AssemblyOffsetToDrawnBody(deltaAssembly));
+        var shift = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(deltaAssembly));
         if (_flight is { Mode: FlightMode.Physics } && _flight.ActivePhysics is { } phys)
             _flight = _flight.WithPhysics(phys with { Position = phys.Position + shift });
         // The rails record is shifted too: a physics step overwrites it at commit, but a rails or warp step reads it.
@@ -8344,10 +8346,10 @@ public sealed partial class DemoFreePlaySession
                 ? dominantPos + phys.Position
                 : phys.Position;
             sunBodyId = FindSunBodyId();
-            sunDir = ElectricalSystem.PartFrameSun(ElectricalSystem.ComputeSunDirectionBodyFrame(
+            sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(
                 World, vesselPosition,
                 _attitude is { } a ? a.Orientation : Quat.Identity,
-                sunBodyId));
+                sunBodyId);
         }
         else
         {
@@ -8442,8 +8444,8 @@ public sealed partial class DemoFreePlaySession
 
         // Sun direction in the body frame, using the held attitude on rails (fixed panels keep their
         // angle; tracking panels turn toward the sun as in flight).
-        var sunDir = ElectricalSystem.PartFrameSun(ElectricalSystem.ComputeSunDirectionBodyFrame(
-            World, vesselPosition, _attitude is { } att ? att.Orientation : Quat.Identity, sunBodyId));
+        var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(
+            World, vesselPosition, _attitude is { } att ? att.Orientation : Quat.Identity, sunBodyId);
 
         // Step panel tracking (assume on target during warp).
         var tracking = _panelTracking ?? PanelTrackingState.BuildInitial(_ecSnapshot, entry.AssemblyParts);
@@ -8659,7 +8661,7 @@ public sealed partial class DemoFreePlaySession
             var vesselPos = (bodyPositions.TryGetValue(entry.Vessel.DominantBodyId, out var bp) ? bp : Vec3.Zero) + relState.Position;
 
             // Sun direction in body frame.
-            var sunDir = ElectricalSystem.PartFrameSun(ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId));
+            var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId);
 
             // Shadow and distance from body positions at sub-step UT (override StepPool's world-based computation).
             var shadow = ElectricalSystem.IsInShadowAt(bodyPositions, World.Bodies, vesselPos, sunBodyId);

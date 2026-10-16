@@ -46,8 +46,8 @@ public sealed class LoneBody172Tests
         const double rho = 1.0586;
         var parts = new List<CraftAssemblyPart> { new("p_1", name, new Pose(Vec3.Zero, Quat.Identity), null) };
 
-        var v0 = CraftAssembly.AssemblyToBodyBasis.Rotate(new Vec3(0, 1, 0)) * speed;
-        var v7 = CraftAssembly.AssemblyToBodyBasis.Rotate(new Vec3(System.Math.Sin(7 * Deg), System.Math.Cos(7 * Deg), 0)) * speed;
+        var v0 = CraftAssembly.AssemblyToBodyPosition(new Vec3(0, 1, 0)) * speed;
+        var v7 = CraftAssembly.AssemblyToBodyPosition(new Vec3(System.Math.Sin(7 * Deg), System.Math.Cos(7 * Deg), 0)) * speed;
         var r0 = VesselAeroSampler.Sample(Quat.Identity, v0, mach, rho, parts, cubes, physics, bodyLift: true);
         var r7 = VesselAeroSampler.Sample(Quat.Identity, v7, mach, rho, parts, cubes, physics, bodyLift: true);
         _out.WriteLine($"{name} {speed} m/s: drag0 {r0.DragForce.Magnitude:F0} (ref {drag0}) drag7 {r7.DragForce.Magnitude:F0} (ref {drag7}) lift7 {r7.LiftForce.Magnitude:F0} (ref {lift7})");

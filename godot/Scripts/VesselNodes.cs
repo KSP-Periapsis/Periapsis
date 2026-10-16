@@ -23,25 +23,23 @@ namespace Periapsis.GodotHead;
 /// <item>Model vertex <c>m</c> (the <c>.mu</c> numbers, Unity-authored) → sim-assembly numbers <c>s = S·m</c>, the one
 /// reflection of the import (<see cref="GodotFrames.MeshPosition"/>). Parts are authored in the assembly frame, whose stack
 /// axis is +Y, so <c>s</c> is a right-handed assembly-frame point.</item>
-/// <item>Assembly → body: the snapshot already carries <c>VesselBodyLocalPosition = B·p_a</c> and
-/// <c>VesselBodyLocalRotation = B·q·B⁻¹</c> (<c>CraftAssembly.AssemblyToBodyPose</c>, with B the 90° about X
-/// <c>AssemblyToBodyBasis</c>). The body-frame point is therefore <c>b = P + (B·q·B⁻¹)·B·s = P + (B·q)·s</c>, which is what
-/// Unity's <c>ToUnityPartRotation</c> recovers as <c>VesselBodyLocalRotation · B</c>. This head uses the same composition, <c>Q = VesselBodyLocalRotation · B</c>.</item>
-/// <item>Part node (plan 278): basis <c>Rotation(S·Q·S)</c> and origin <c>Position(S·P)</c>, through <see cref="GodotFrames.VesselPartTransform"/>: the craft as built is the
-/// body frame with X mirrored once, because the craft file's numbers are left-handed. A model point <c>F·m</c> with <c>F = M·S</c> then sits at <c>M·S·(P + Q·m)</c>, the Unity
-/// head's placement (<c>Ru·(P + Q·m)</c> with the root's X mirror) turned into this head's axes. (Plan 258 posed it as <c>M·(P + Q·S·m)</c>, a part at authored +X on the
-/// craft's left and every rotated part turned the wrong way round.)</item>
+/// <item>Assembly → body (plan 281): the snapshot already carries <c>VesselBodyLocalPosition = T·p_a</c> and
+/// <c>VesselBodyLocalRotation = T·q·T⁻¹</c> (<c>CraftAssembly.AssemblyToBodyPose</c>), with <c>T = B·M</c>: the reflection M negates X (the craft file's numbers are left-handed, the sim's frame
+/// right-handed) and B is the 90° about X <c>AssemblyToBodyBasis</c>. The body frame is the craft as built. The reflected mesh point is <c>M·s'</c> for the import's <c>s' = M·m</c>, so the
+/// body-frame point is <c>b = P + (T·q·T⁻¹)·B·s' = P + (B·M·q·M)·s'</c>, which Unity's <c>ToUnityPartRotation</c> recovers (after its own X mirror) as <c>VesselBodyLocalRotation · B</c>.
+/// This head uses that composition, <c>Q = VesselBodyLocalRotation · B</c>.</item>
+/// <item>Part node (plan 281): basis <c>Rotation(Q)</c> and origin <c>Position(P)</c>, through <see cref="GodotFrames.VesselPartTransform"/>, the plain sim-to-Godot map of the body-frame
+/// pose. A model point then sits at <c>S·(P + Q·(M·m))</c>. (Plans 258 and 278 posed the parts from a body frame that held the mirror image of the craft, with the X mirror applied
+/// here: <c>M·S·P</c> and <c>M·(S·Q·S)·M⁻¹</c>. The same picture; the mirror now lives in the sim's map from the file, so the physics acts on the craft as drawn.)</item>
 /// <item>Vessel root: position <c>Position(cameraLocal)</c>, basis <see cref="GodotFrames.RotationFromBodyAxes(Periapsis.Sim.Math.Float3, Periapsis.Sim.Math.Float3)"/>
-/// from the snapshot's nose (body +Z) and up (body +Y). That is <c>M·R·M⁻¹</c>, the conjugation of the sim attitude, so a body
-/// point <c>b</c> sits at <c>M·(pos + R·b)</c>.</item>
+/// from the snapshot's nose (body +Z) and up (body +Y). That is the conjugation of the sim attitude by the sim-to-Godot rotation, so a body
+/// point <c>b</c> sits at <c>S·(pos + R·b)</c>.</item>
 /// <item>Model nodes inside a part (<c>.mu</c> object tree): each Unity local TRS becomes <c>F·T·F⁻¹</c>
 /// (<see cref="GodotFrames.ModelNodeTransform"/>), so a child of the model keeps its own authored pose under the same frame.</item>
 /// </list>
-/// <para><b>Where the X mirror lives.</b> Unity casts body-frame numbers straight into the root's local space, while its root is a proper rotation built
-/// with <c>LookRotation</c>, which makes the root's local X the negative of the body X (docs/23 §1.2). The Godot root is the conjugation <c>M·R·M⁻¹</c> with no X flip,
-/// and the mirror is applied to each part's pose instead (step 3), so the root stays a proper rotation (no negative-determinant parent to cull around). A body-frame
-/// vector meant for the screen (<see cref="GodotFrames.BodyDirection"/>, <see cref="GodotFrames.BodyPosition"/>) takes the same mirror. The oracle is the craft file composed by
-/// hand (<see cref="MirrorParityCheck"/>).</para>
+/// <para><b>No X mirror here (plan 281).</b> Unity casts body-frame numbers into its root's local space through a mirror, because its display is left-handed and its root a
+/// proper rotation built with <c>LookRotation</c> (docs/23 §1.2); that mirror is the Unity display's own. This head's world is right-handed, so the body frame goes through
+/// the sim-to-Godot rotation as it is, for the part poses and for a body-frame vector drawn on screen alike. The oracle is the craft file composed by hand (<see cref="MirrorParityCheck"/>).</para>
 /// <para>Part poses are the snapshot's. Gimbal nozzles and wheels (steer, spin, suspension) are posed each frame by
 /// <see cref="PartPoseNodes"/> from the shared <see cref="PartPoseRules"/>, and launch clamp towers are unfolded to the ground by
 /// <see cref="LaunchClampNodes"/> (plan 264). Plan 265 adds the rest of a part's state: deploy animation and sun tracking
@@ -319,7 +317,7 @@ public sealed class VesselNodes
             Vector3? sunWorld = vessel.CameraLocalSunDirection is { } sun ? GodotFrames.Direction(sun) : null;
             deploy.SimFacingWorld = null;
             if (UseSimFacing && deploy.TracksSun && part.PartInstanceId is { } id && SolarFacingBody?.Invoke(id) is { } facing)
-                deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.BodyDirection(facing)).Normalized();
+                deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.Direction(facing)).Normalized();
             deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
         }
         if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)

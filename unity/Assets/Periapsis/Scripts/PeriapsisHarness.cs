@@ -11380,6 +11380,167 @@ namespace Periapsis.UnityIntegration
             return sb.ToString();
         }
 
+        // ── Plan 281: the asymmetric-craft readings (the Godot head's asymmetric-physics scenario) ───────────────
+
+        /// <summary>
+        /// Plan 281: writes the craft the Godot head's <c>asymmetric-physics</c> scenario flies (a structural tank with an RCS block and a heavy tank on
+        /// the file's +X, the craft's right, and a solid booster turned 30 degrees about the file's Z axis, which turns its thrust axis toward the file's
+        /// -X, the craft's left) into <paramref name="directory"/> and returns the path. Launch it (<see cref="Launch"/>, with <see cref="UseSavesRoot"/>
+        /// pointed at a temp folder first), put it in orbit (<see cref="PlaceInCircularOrbit"/>), then take the three readings below.
+        /// </summary>
+        public static string AsymmetricCraftFile(string directory)
+        {
+            System.IO.Directory.CreateDirectory(directory);
+            var path = System.IO.Path.Combine(directory, "asymmetric-physics.craft");
+            System.IO.File.WriteAllText(path, string.Join("\n",
+                "ship = Asymmetric Physics", "version = periapsis-harness", "type = VAB",
+                "PART", "{", "\tpart = fuelTankSmall_1", "\tpos = 0,0,0", "\trot = 0,0,0,1", "\tistg = -1", "\tlink = solidBooster.v2_2", "\tlink = fuelTank_3", "\tlink = RCSBlock_4", "}",
+                "PART", "{", "\tpart = solidBooster.v2_2", "\tpos = 0,-1.6,0", "\trot = 0,0,0.258819045,0.965925826", "\tistg = 0", "\tlink = fuelTankSmall_1", "}",
+                "PART", "{", "\tpart = fuelTank_3", "\tpos = 1.5,0,0", "\trot = 0,0,0,1", "\tistg = -1", "\tlink = fuelTankSmall_1", "}",
+                "PART", "{", "\tpart = RCSBlock_4", "\tpos = 2.6,0.5,0", "\trot = 0,0,0,1", "\tistg = -1", "\tlink = fuelTankSmall_1", "}",
+                ""));
+            return path;
+        }
+
+        /// <summary>
+        /// Plan 281: the vessel root of the primary, its part clones and the rendered snapshot, with the display transform the sim's inertial vectors take
+        /// (swap, then the root's parent). Null with the reason when something is missing.
+        /// </summary>
+        private static string AsymmetricContext(out DemoFreePlayHost host, out Transform root, out IReadOnlyList<GameObject> children,
+            out IReadOnlyList<Sim.Presentation.RenderPartSnapshot> parts)
+        {
+            host = Object.FindFirstObjectByType<DemoFreePlayHost>();
+            root = null;
+            children = null;
+            parts = null;
+            if (host == null || host.Session == null || host.LastFrame == null)
+                return "no session or no frame yet";
+            var renderer = host.GetComponent<PartVesselRenderer>();
+            root = renderer != null ? renderer.GetVesselRootTransform(0) : null;
+            children = renderer != null ? renderer.GetVesselChildren(0) : null;
+            if (root == null || children == null)
+                return "no vessel root or part clones";
+            foreach (var v in host.LastFrame.Vessels)
+                if (v.Index == 0 && v.Parts != null)
+                    parts = v.Parts;
+            return parts == null ? "the snapshot has no parts" : null;
+        }
+
+        private static Vector3 AsymmetricToDisplayWorld(DemoFreePlayHost host, Transform root, Periapsis.Sim.Math.Vec3 inertial)
+        {
+            var d = DisplayScale.SimDirToDisplay(new Periapsis.Sim.Math.Float3((float)inertial.X, (float)inertial.Y, (float)inertial.Z), double.NaN);
+            return root.parent != null ? root.parent.TransformDirection(d) : d;
+        }
+
+        /// <summary>
+        /// Plan 281: where the sim puts each part (its body-frame offset from the centre of mass turned by the attitude, then the display map) against where the
+        /// part clone is in the world, metres, and the heavy tank's side of the craft by both (the craft's right in this left-handed display is the root's
+        /// right, up x nose). Agreement is the claim: the sim holds the craft as drawn.
+        /// </summary>
+        public static string AsymmetricPlacementReport()
+        {
+            var why = AsymmetricContext(out var host, out var root, out var children, out var parts);
+            if (why != null) return why;
+            var att = host.Session.EffectiveAttitude;
+            var sb = new StringBuilder();
+            var worst = 0.0;
+            var worstName = "";
+            var tankDrawn = double.NaN;
+            var tankSim = double.NaN;
+            for (var i = 0; i < parts.Count && i < children.Count; i++)
+            {
+                // The sim's side by its own right-handed numbers: the offset against nose x up (the craft's right), all inertial.
+                var simOffset = att.Rotate(parts[i].VesselBodyLocalPosition);
+                var simRight = Periapsis.Sim.Math.Vec3.Cross(att.Rotate(Periapsis.Sim.Math.Vec3.UnitZ), att.Rotate(Periapsis.Sim.Math.Vec3.UnitY));
+                var drawn = children[i].transform.position - root.position;
+                var side = Vector3.Dot(drawn, root.right);
+                var simSide = Periapsis.Sim.Math.Vec3.Dot(simOffset, simRight);
+                var error = System.Math.Abs(side - simSide);
+                if (error > worst) { worst = error; worstName = parts[i].PartName; }
+                if (parts[i].PartName.StartsWith("fuelTank", System.StringComparison.Ordinal) && parts[i].PartName != "fuelTankSmall")
+                { tankDrawn = side; tankSim = simSide; }
+                sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "  {0,-16} drawn toward right {1:F4} m, sim {2:F4} m, error {3:F4} m", parts[i].PartName, side, simSide, error));
+            }
+            sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "worst error {0:F4} m ({1}); heavy tank toward the right: drawn {2:F4}, sim {3:F4}; pass {4}",
+                worst, worstName, tankDrawn, tankSim, worst < 0.01 && tankDrawn > 0 && tankSim > 0));
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Plan 281: with the booster burning (stage, full throttle, a second or two in the live loop), the direction the sim accelerates the craft
+        /// (<c>ThrustAcceleration</c>) against the booster clone's own +Y axis in the world, and the side of the craft each leans to (right = the root's right).
+        /// The booster is turned toward the craft's left, so both must lean left, and agree.
+        /// </summary>
+        public static string AsymmetricThrustReport()
+        {
+            var why = AsymmetricContext(out var host, out var root, out var children, out var parts);
+            if (why != null) return why;
+            Sim.Presentation.RenderVesselSnapshot? vessel = null;
+            foreach (var v in host.LastFrame.Vessels) if (v.Index == 0) vessel = v;
+            if (vessel == null || vessel.Value.ForceSnapshot == null || vessel.Value.ForceSnapshot.Value.ThrustAcceleration.SqrMagnitude < 1e-12)
+                return "no thrust in the last frame (stage and throttle first, and wait a frame)";
+            var index = -1;
+            for (var i = 0; i < parts.Count; i++) if (parts[i].PartName.StartsWith("solidBooster", System.StringComparison.Ordinal)) index = i;
+            if (index < 0 || index >= children.Count) return "no booster in the craft";
+            // The sim's side by its own numbers (nose x up, inertial); the drawn axis in the world against the root's right.
+            var att = host.Session.EffectiveAttitude;
+            var thrust = vessel.Value.ForceSnapshot.Value.ThrustAcceleration.Normalized;
+            var simRight = Periapsis.Sim.Math.Vec3.Cross(att.Rotate(Periapsis.Sim.Math.Vec3.UnitZ), att.Rotate(Periapsis.Sim.Math.Vec3.UnitY));
+            var simLateral = Periapsis.Sim.Math.Vec3.Dot(thrust, simRight);
+            var axis = children[index].transform.TransformDirection(Vector3.up).normalized;
+            var axisLateral = Vector3.Dot(axis, root.right);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "sim thrust toward the right {0:F4}, drawn booster axis toward the right {1:F4}; pass {2}",
+                simLateral, axisLateral, axisLateral < -0.3 && simLateral < -0.3 && System.Math.Abs(axisLateral - simLateral) < 0.05);
+        }
+
+        /// <summary>
+        /// Plan 281: with RCS on and translate forward held (<c>session.RcsEnabled = true</c>, <see cref="SetTranslateInputs"/> 0, 0, 1; wait a frame or two),
+        /// the net force along the nose and the yaw torque about up (positive = a turn to the left) from the sim's firing thrusters, and from the drawn lever
+        /// arm (the block clone's offset from the root) with the pushed directions in the display world. A block on the right pushing forward turns the craft
+        /// left: both signs must be positive. The display world is left-handed, so the drawn torque's turn sense is the negative of the numeric cross
+        /// product along the display up.
+        /// </summary>
+        public static string AsymmetricRcsReport()
+        {
+            var why = AsymmetricContext(out var host, out var root, out var children, out var parts);
+            if (why != null) return why;
+            var session = host.Session;
+            var thrusters = session.LastRcsThrusters;
+            if (thrusters == null || thrusters.Count == 0) return "no RCS thrusters (turn RCS on, hold translate forward)";
+            var duty = Sim.Presentation.RcsPuffRules.CombineDuty(session.LastRcsTranslationFiringThrusters, session.LastRcsTorqueFiringThrusters, thrusters.Count);
+            var index = -1;
+            for (var i = 0; i < parts.Count; i++) if (parts[i].PartName.StartsWith("RCSBlock", System.StringComparison.Ordinal)) index = i;
+            if (index < 0 || index >= children.Count) return "no RCS block in the craft";
+            var att = session.EffectiveAttitude;
+            // The drawn lever arm in the root's own frame (what the clone is placed at), the pushed directions carried there by the root's reflection.
+            var blockOffset = children[index].transform.localPosition;
+            var upDisplay = Vector3.up;
+            var noseDisplay = Vector3.forward;
+            var torqueSim = Periapsis.Sim.Math.Vec3.Zero;
+            var drawnCross = Vector3.zero;
+            var noseForce = 0.0;
+            for (var i = 0; i < thrusters.Count; i++)
+            {
+                if (!Sim.Presentation.RcsPuffRules.IsFiring(duty[i])) continue;
+                var t = thrusters[i];
+                var force = t.Direction * (t.ThrustNewtons * duty[i]);
+                torqueSim += Periapsis.Sim.Math.Vec3.Cross(t.ComRelativePosition, force);
+                var forceDisplay = PartVesselRenderer.BodyToRootLocal(force);
+                drawnCross += Vector3.Cross(blockOffset, forceDisplay);
+                noseForce += Vector3.Dot(forceDisplay, noseDisplay);
+            }
+            // Counterclockwise about up in the sim's right-handed frame is a left turn.
+            var simUp = att.Rotate(Periapsis.Sim.Math.Vec3.UnitY);
+            var simYaw = Periapsis.Sim.Math.Vec3.Dot(att.Rotate(torqueSim), simUp);
+            var drawnYaw = -Vector3.Dot(drawnCross, upDisplay);
+            return string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "net force along the nose {0:F1} N; yaw torque about up, left positive: sim {1:F1}, drawn lever arm {2:F1}; pass {3}",
+                noseForce, simYaw, drawnYaw, noseForce > 0 && simYaw > 0 && drawnYaw > 0);
+        }
+
         // ── Plan 274 block 0: scripted placement build ───────────────────────────────
 
         /// <summary>

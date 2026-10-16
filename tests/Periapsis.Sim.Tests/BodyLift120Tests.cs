@@ -46,9 +46,9 @@ public class BodyLift120Tests
 
     /// <summary>Vessel-frame velocity for a part-frame direction (the part has identity rotation).</summary>
     private static Vec3 Flow(Vec3 partFrameDirection, double speed) =>
-        CraftAssembly.AssemblyToBodyBasis.Rotate(partFrameDirection.Normalized) * speed;
+        CraftAssembly.AssemblyToBodyPosition(partFrameDirection.Normalized) * speed;
 
-    private static Vec3 ToPart(Vec3 vesselVector) => CraftAssembly.AssemblyToBodyBasis.Inverse.Rotate(vesselVector);
+    private static Vec3 ToPart(Vec3 vesselVector) => CraftAssembly.BodyToAssemblyPosition(vesselVector);
 
     private static VesselAeroResult Sample(
         string name, DragCube cube, Vec3 vesselVelocity, double mach = Mach, bool bodyLiftCurve = true,
@@ -180,7 +180,7 @@ public class BodyLift120Tests
         var position = new Vec3(0.2, 0.1, -3.0);
         var v = Flow(new Vec3(0.3, 0.9, 0.2), 150);
         var result = Sample("tank", Cube(), v, position: position);
-        var centreVessel = CraftAssembly.AssemblyToBodyBasis.Rotate(new Vec3(Centre.X, Centre.Y, Centre.Z));
+        var centreVessel = CraftAssembly.AssemblyToBodyPosition(new Vec3(Centre.X, Centre.Y, Centre.Z));
         var expectedTorque = Vec3.Cross(position + centreVessel, result.LiftForce);
 
         _output.WriteLine($"force {result.LiftForce}, torque {result.LiftTorque}");

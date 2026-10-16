@@ -158,17 +158,6 @@ public static class ElectricalSystem
     }
 
     /// <summary>
-    /// The sun direction in the frame the part poses are laid out in, which is the body frame with X
-    /// mirrored. The renderer maps body directions to display by swapping Y and Z (a reflection) and then
-    /// builds the vessel root with a left-handed LookRotation, so the root's local X is body −X while
-    /// part poses are cast into it unchanged: the craft on screen is the parts' numbers read in that
-    /// mirrored frame. Measured 2026-10-08: the light in the root frame was (0.032, 0.326, −0.945)
-    /// against a body-frame sun of (−0.032, 0.326, −0.945); panels on a rover facing north or south
-    /// turned away from the sun until this was applied. Only X differs.
-    /// </summary>
-    public static Vec3 PartFrameSun(Vec3 sunBodyFrame) => new(-sunBodyFrame.X, sunBodyFrame.Y, sunBodyFrame.Z);
-
-    /// <summary>
     /// Sun direction in body frame from a known sun body id (avoids re-scanning the body list).
     /// </summary>
     public static Vec3 ComputeSunDirectionBodyFrame(

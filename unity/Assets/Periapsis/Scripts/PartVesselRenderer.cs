@@ -736,10 +736,7 @@ namespace Periapsis.UnityIntegration
                 var comLocal = Vector3.zero;
                 for (var p = 0; p < vessel.Parts.Count; p++)
                 {
-                    comLocal += new Vector3(
-                        (float)vessel.Parts[p].VesselBodyLocalPosition.X,
-                        (float)vessel.Parts[p].VesselBodyLocalPosition.Y,
-                        (float)vessel.Parts[p].VesselBodyLocalPosition.Z);
+                    comLocal += BodyToRootLocal(vessel.Parts[p].VesselBodyLocalPosition);
                 }
                 comLocal /= vessel.Parts.Count;
 
@@ -848,10 +845,11 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Update children localPosition and localRotation from the sim part snapshots.
-        /// Vessel-body-local positions are +Z forward, +Y up (same as Unity), so we
-        /// just cast double → float.  Rotations go through
-        /// <see cref="ToUnityPartRotation"/>, which restores the model-frame composition
-        /// the body-frame conjugation drops (see that method's note).
+        /// Vessel-body-local positions are +Z forward, +Y up (same as Unity) and hold the craft as built
+        /// in the sim's right-handed frame (plan 281); the root's local frame is that frame with X mirrored
+        /// (docs/23 §1.2), so a position is a cast with X negated.  Rotations go through
+        /// <see cref="ToUnityPartRotation"/>, which takes the same mirror back and restores the model-frame
+        /// composition the body-frame conjugation drops (see that method's note).
         /// </summary>
         private void ReposeChildren(int i, RenderVesselSnapshot vessel)
         {
@@ -920,10 +918,7 @@ namespace Periapsis.UnityIntegration
                 // Block 12 (Bug A): no ground-offset shift — the sim already places every part
                 // CoM-relative (Block 1) and roots the vessel at true CoM (Block 6's AftClearance
                 // correction), so the part pose the sim computed is rendered verbatim.
-                child.transform.localPosition = new Vector3(
-                    (float)pos.X,
-                    (float)pos.Y,
-                    (float)pos.Z);
+                child.transform.localPosition = BodyToRootLocal(pos);
 
                 child.transform.localRotation = ToUnityPartRotation(part.VesselBodyLocalRotation);
 
@@ -952,11 +947,11 @@ namespace Periapsis.UnityIntegration
                 {
                     if (deploy.TracksSun)
                     {
-                        // Body frame = the root's local frame (children are posed in it), so a plain cast.
+                        // The root's local frame is the body frame with X mirrored (children are posed in it), so a cast with X negated (plan 281).
                         var facing = _host?.Session != null && part.PartInstanceId != null
                             ? _host.Session.GetSolarPanelFacingBody(i, part.PartInstanceId) : null;
                         deploy.SimFacingWorld = facing is Periapsis.Sim.Math.Vec3 f
-                            ? root.transform.TransformDirection(new Vector3((float)f.X, (float)f.Y, (float)f.Z))
+                            ? root.transform.TransformDirection(BodyToRootLocal(f))
                             : (Vector3?)null;
                     }
                     deploy.Apply(part.DeployFraction, sunWorld, Time.deltaTime);
@@ -1666,9 +1661,19 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         private static Quaternion ToUnityPartRotation(Periapsis.Sim.Math.Quat bodyRotation)
         {
-            var m = bodyRotation * Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyBasis;
+            // Plan 281: the sim's body rotation is the craft as built (the file's turn conjugated by the X mirror); the root's local frame is the
+            // body frame with X mirrored, so the mirror is taken back first: M(B M q M B^-1) = B q B^-1, the value this method always received.
+            var m = Periapsis.Sim.Craft.CraftAssembly.MirrorRotation(bodyRotation) * Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyBasis;
             return new Quaternion((float)m.X, (float)m.Y, (float)m.Z, (float)m.W);
         }
+
+        /// <summary>
+        /// A sim body-frame position or direction as the vessel root's local vector (plan 281). The body frame is the craft as built in the sim's right-handed
+        /// frame; the root is built with <c>LookRotation</c>, a proper rotation, in a left-handed display, so its local X is the negative of body X (docs/23 §1.2)
+        /// and every body-frame vector placed under the root takes that one reflection here. Its own inverse.
+        /// </summary>
+        public static Vector3 BodyToRootLocal(Periapsis.Sim.Math.Vec3 body) =>
+            new Vector3(-(float)body.X, (float)body.Y, (float)body.Z);
 
         /// <summary>
         /// The focused body's rotation angle when the display is ground-locked (surface/rover mode),

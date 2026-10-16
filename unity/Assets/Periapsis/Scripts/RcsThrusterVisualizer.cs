@@ -136,8 +136,8 @@ namespace Periapsis.UnityIntegration
                     _loggedFiring = true;
                 }
 
-                // The vessel root's local space IS the sim body frame (see SimToUnityPosition), so the thruster's body-frame position and
-                // exhaust direction go straight in. The exhaust leaves opposite the push (plan 150); a thruster with no direction puffs along
+                // The vessel root's local space is the sim body frame with X mirrored (see SimToUnityPosition), so the thruster's body-frame position and
+                // exhaust direction go in with X negated. The exhaust leaves opposite the push (plan 150); a thruster with no direction puffs along
                 // -Y: both are the shared rule.
                 var localPos = SimToUnityPosition(thrusterPos);
                 var localExhaust = SimToUnityDirection(RcsPuffRules.ExhaustDirection(thrusterDir));
@@ -164,21 +164,21 @@ namespace Periapsis.UnityIntegration
 
         /// <summary>
         /// Convert sim body-frame position to Unity vessel-local space.
-        /// Per PartVesselRenderer convention: (X, Y, Z) directly, no swap.
-        /// The vessel root's local space IS the sim body frame.
+        /// Per PartVesselRenderer convention: no axis swap, X negated (plan 281).
+        /// The vessel root's local space is the sim body frame mirrored in X.
         /// </summary>
         private Vector3 SimToUnityPosition(Periapsis.Sim.Math.Vec3 simPos)
         {
-            return new Vector3((float)simPos.X, (float)simPos.Y, (float)simPos.Z);
+            return PartVesselRenderer.BodyToRootLocal(simPos);
         }
 
         /// <summary>
         /// Convert sim body-frame direction to Unity vessel-local direction.
-        /// Same convention as positions: direct mapping, no axis swap.
+        /// Same convention as positions: no axis swap, X negated.
         /// </summary>
         private Vector3 SimToUnityDirection(Periapsis.Sim.Math.Vec3 simDir)
         {
-            return new Vector3((float)simDir.X, (float)simDir.Y, (float)simDir.Z);
+            return PartVesselRenderer.BodyToRootLocal(simDir);
         }
 
         /// <summary>

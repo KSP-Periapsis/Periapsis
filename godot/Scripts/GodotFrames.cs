@@ -22,9 +22,9 @@ namespace Periapsis.GodotHead;
 /// makes the numbers right-handed sim-assembly numbers. The triangle order is kept (both engines cull clockwise-front, plan 271), and normals and
 /// tangents are reflected with the positions. <see cref="ModelBasis"/> = M·S is the complete map from <c>.mu</c> numbers into Godot local space, and
 /// every node of a model hierarchy is converted by conjugation with it (<see cref="ModelNodeTransform"/>).</para>
-/// <para><b>The craft as built (plan 278).</b> The craft file's numbers are those same left-handed ones, and the sim reads them right-handed, so the sim's body frame holds the mirror
-/// image of the craft as built (its +X axis is the pilot's left, docs/23 §1.4). A part is therefore posed with its body-frame pose mirrored once in X
-/// (<see cref="VesselPartTransform"/>), and a body-frame vector drawn on screen takes the same mirror (<see cref="BodyPosition"/>, <see cref="BodyDirection"/>).</para>
+/// <para><b>The craft as built (plan 281).</b> The craft file's numbers are those same left-handed ones; the sim maps them to its right-handed body frame once (X negated,
+/// <c>CraftAssembly.AssemblyToBodyPosition</c>), so the body frame IS the craft as built (its +X axis is the pilot's left, docs/23 §1.4). A part is posed with its body-frame pose as it
+/// is (<see cref="VesselPartTransform"/>) and a body-frame vector drawn on screen takes the plain sim-to-Godot map (<see cref="Position(Vec3)"/>, <see cref="Direction(Vec3)"/>).</para>
 /// </remarks>
 public static class GodotFrames
 {
@@ -188,30 +188,16 @@ public static class GodotFrames
     private static Quaternion Conjugate(Quaternion q) => new(-q.X, -q.Y, -q.Z, q.W);
 
     /// <summary>
-    /// A part's holder transform under the vessel root, from the snapshot's body-frame pose (plan 278). The body frame holds the craft file's numbers as the sim reads
-    /// them; the file is Unity-authored (left-handed), so the craft as the player built it is the body frame with X negated (docs/23 §1.2: the Unity root is the
-    /// body frame with X mirrored). A part at authored +X is the craft's right. With the part's mesh already reflected by the import (<see cref="ModelBasis"/>), the
-    /// holder takes the mirrored pose: origin M·S·P, basis M·(S·Q·S)·M⁻¹ with Q the model rotation <c>VesselBodyLocalRotation · B</c>.
+    /// A part's holder transform under the vessel root, from the snapshot's body-frame pose (plan 281). The body frame IS the craft as built (the sim maps the
+    /// craft file's left-handed numbers to its right-handed frame once, <c>CraftAssembly.AssemblyToBodyPosition</c>), so this head poses a part with the plain sim-to-Godot
+    /// map: origin <c>S·P</c>, basis <c>S·Q·S⁻¹</c> with Q the model rotation <c>VesselBodyLocalRotation · B</c>. The part's mesh is already reflected by the import
+    /// (<see cref="ModelBasis"/>), which is what turns the model's left-handed numbers into this frame's: a model vertex m sits at <c>S·(P + Q·(M·m))</c>.
+    /// (Plans 258 and 278 posed it with the body frame's X mirrored, because the sim then held the mirror image of the craft; plan 281 moved that mirror into the sim.)
     /// </summary>
     /// <param name="bodyPosition">The snapshot's <c>VesselBodyLocalPosition</c>.</param>
     /// <param name="modelRotation">The model's rotation in the body frame, <c>VesselBodyLocalRotation · AssemblyToBodyBasis</c>.</param>
     public static Transform3D VesselPartTransform(Vec3 bodyPosition, Quat modelRotation) =>
-        new(new Basis(Rotation(MirrorX(modelRotation))), Position(MirrorX(bodyPosition)));
-
-    /// <summary>A vessel-body-frame position as it is drawn under the vessel root: X negated (the craft as built), then the sim to Godot map (plan 278).</summary>
-    public static Vector3 BodyPosition(Vec3 v) => Position(MirrorX(v));
-
-    /// <summary>A vessel-body-frame direction as it is drawn under the vessel root (see <see cref="BodyPosition"/>): a thruster's push, a panel's facing.</summary>
-    public static Vector3 BodyDirection(Vec3 v) => Direction(MirrorX(v));
-
-    /// <summary>A body-frame position with X negated: the craft as built (the file's left-handed numbers read right-handed once). See <see cref="VesselPartTransform"/>.</summary>
-    public static Vec3 MirrorX(Vec3 v) => new(-v.X, v.Y, v.Z);
-
-    /// <summary>
-    /// A body-frame rotation conjugated by the X negation, S·q·S. A reflection turns a rotation about axis a by angle t into one about the reflected axis by the
-    /// same angle seen from the reflected side: for the quaternion (x, y, z, w) the vector part keeps X and negates Y and Z.
-    /// </summary>
-    public static Quat MirrorX(Quat q) => new(q.X, -q.Y, -q.Z, q.W);
+        new(new Basis(Rotation(modelRotation)), Position(bodyPosition));
 
     /// <summary>
     /// Boot-time self-checks (<c>-harness selftest</c>). Throws <see cref="InvalidOperationException"/> on the first failure.
@@ -374,12 +360,12 @@ public static class GodotFrames
         Require(System.Math.Abs(System.Math.Abs(rr.Dot(trsRot)) - 1.0) < 1e-9, "TRS rotation must round-trip");
         passed += 3;
 
-        // 15. Part pose under the vessel root (plan 278). Independent of the chain under test: take an authored pose (assembly numbers as the craft file
+        // 15. Part pose under the vessel root (plan 278, plan 281). Independent of the chain under test: take an authored pose (assembly numbers as the craft file
         // holds them, Unity left-handed: a position, a rotation with turns about Y and Z, a model vertex), compose the craft as the player built it in the
         // authored space (P + q·m), relabel it right-handed once (negate X, the same map the facility chain uses) and carry it to the body frame by the 90 degree
-        // turn about X (which commutes with the X negation) and to Godot by M. The holder chain on the snapshot's numbers (B·P, B·q·B⁻¹) must land the mesh
-        // vertex (M·S·m) at the same place. An unmirrored holder (the rule before plan 278) puts a part at authored +X on the craft's left and turns a part
-        // that has a rotation about Y or Z the wrong way, which is what made the Aeris wings edge-on.
+        // turn about X (which commutes with the X negation) and to Godot by M. The holder chain on the snapshot's numbers (the sim's own assembly-to-body map, which carries that
+        // relabelling since plan 281) must land the mesh vertex (M·S·m) at the same place. A holder that missed the relabelling puts a part at authored +X on the craft's left and
+        // turns a part that has a rotation about Y or Z the wrong way, which is what made the Aeris wings edge-on.
         var turn = new Quat(System.Math.Sqrt(0.5), 0, 0, System.Math.Sqrt(0.5));
         var authored = new[]
         {
@@ -390,8 +376,8 @@ public static class GodotFrames
         var modelVertices = new[] { new Vector3(0.3, 1.2, -0.7), new Vector3(2.0, 0.1, 0.4), new Vector3(-1, -0.5, 1.5) };
         foreach (var (pa, qa) in authored)
         {
-            var snapshotPosition = turn.Rotate(pa);
-            var snapshotRotation = (turn * qa * turn.Inverse).Normalized;
+            var snapshotPosition = Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(pa);
+            var snapshotRotation = Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyOrientation(qa);
             var modelRotation = snapshotRotation * turn;
             var holder = VesselPartTransform(snapshotPosition, modelRotation);
             foreach (var m in modelVertices)

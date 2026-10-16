@@ -41,7 +41,7 @@ public class LiftingSurfaceIntegrationTests
 
         // The correct normal in body frame: part +Z in assembly space, then to body space.
         var normalAssembly = assemblyRotation.Rotate(Vec3.UnitZ);
-        var normalBody = CraftAssembly.AssemblyToBodyBasis.Rotate(normalAssembly);
+        var normalBody = CraftAssembly.AssemblyToBodyPosition(normalAssembly);
 
         return (new List<CraftAssemblyPart> { part }, normalBody);
     }
@@ -159,7 +159,7 @@ public class LiftingSurfaceIntegrationTests
         var (parts, _) = BuildFinInBodyFrame(Quat.Identity);
 
         // Span direction in body frame: part +X through identity assembly rotation, then B.
-        var spanBody = CraftAssembly.AssemblyToBodyBasis.Rotate(Vec3.UnitX);
+        var spanBody = CraftAssembly.AssemblyToBodyPosition(Vec3.UnitX);
 
         var velocity = spanBody * 200.0;
         var result = SampleWithFlow(parts, velocity);
@@ -192,7 +192,7 @@ public class LiftingSurfaceIntegrationTests
         var flowDir0 = new Vec3(-System.Math.Sin(5 * Deg), -System.Math.Sin(5 * Deg), -System.Math.Cos(10 * Deg)).Normalized;
         var velocity0 = flowDir0 * speed;
         // Rotate the flow direction 90° about body +Z (stack axis) to match the fin rotation.
-        var rotBody90 = CraftAssembly.AssemblyToBodyBasis * rot90 * CraftAssembly.AssemblyToBodyBasis.Inverse;
+        var rotBody90 = CraftAssembly.AssemblyToBodyOrientation(rot90);
         var velocity90 = rotBody90.Rotate(flowDir0) * speed;
 
         var result0 = SampleWithFlow(parts0, velocity0);

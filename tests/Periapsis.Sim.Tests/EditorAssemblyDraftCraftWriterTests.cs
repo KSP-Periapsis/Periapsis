@@ -503,7 +503,9 @@ PART
             ? Quat.Identity
             : Quat.FromAxisAngle(new Vec3(0.3, 1, 0.1).Normalized, angle);
 
-        var rendered = (CraftAssembly.AssemblyToBodyOrientation(q) * b).Normalized;
+        // Plan 281: the sim's body rotation is the craft as built (the file's turn mirrored in X); the left-handed Unity display takes that mirror back
+        // before it right-multiplies with B, so the model's rotation is still B (x) q.
+        var rendered = (CraftAssembly.MirrorRotation(CraftAssembly.AssemblyToBodyOrientation(q)) * b).Normalized;
         var expected = (b * q).Normalized;
 
         Assert.Equal(expected.X, rendered.X, precision: 9);

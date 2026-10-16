@@ -52,7 +52,7 @@ public sealed class BodyLiftByShape239Tests
             var line = g.Key + ":";
             foreach (var (aoa, reference) in rows)
             {
-                var v = CraftAssembly.AssemblyToBodyBasis.Rotate(new Vec3(System.Math.Sin(aoa * Deg), System.Math.Cos(aoa * Deg), 0)) * 100.0;
+                var v = CraftAssembly.AssemblyToBodyPosition(new Vec3(System.Math.Sin(aoa * Deg), System.Math.Cos(aoa * Deg), 0)) * 100.0;
                 var r = VesselAeroSampler.Sample(Quat.Identity, v, VesselAeroSampler.BodyLiftReferenceMach, rho, parts, cubes, physics, bodyLift: true);
                 var ours = r.LiftForce.Magnitude;
                 sumSq += (ours - reference) * (ours - reference);
