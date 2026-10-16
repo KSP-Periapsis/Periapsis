@@ -95,6 +95,10 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
+### Godot flight camera zoom minimum is 3 m, Unity's is 5 m - [found in plan 308]
+
+The craft zoom limits are not in the shared rules: the Godot orbit camera keeps its own 3 m minimum (`Boot.Focus.cs`) where Unity's `SolarSystemCamera` stops at 5 m. Minor; decide which value is right and set it once in `MapCameraRules`.
+
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

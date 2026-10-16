@@ -343,9 +343,9 @@ namespace Periapsis.UnityIntegration
                 if (keyboard[InputBindings.Camera.ZoomOut].isPressed) zoomDir += 1f;
                 if (zoomDir != 0f)
                 {
-                    var rate = HasCraftFocus ? 1f : Mathf.Min(distance / 5f, 1f);
-                    var factor = 1f + zoomDir * keyboardZoomSpeed * Time.deltaTime * rate;
-                    ApplyZoomMultiplier(factor);
+                    // The rate rule is shared (plan 308); keyboardZoomSpeed stays the scene's own override of MapCameraRules.KeyboardZoomSpeed.
+                    var scaled = MapCameraRules.KeyboardZoomMultiplier(zoomDir, Time.deltaTime, HasCraftFocus, distance);
+                    ApplyZoomMultiplier(1.0 + (scaled - 1.0) * (keyboardZoomSpeed / MapCameraRules.KeyboardZoomSpeed));
                 }
             }
         }
@@ -396,19 +396,17 @@ namespace Periapsis.UnityIntegration
             var world = _host.Session?.World;
             if (world == null) return;
 
-            var bodies = world.Bodies;
-            var nBody = bodies.Count;
-            var nCraft = world.Vessels.Count;
-            if (MapCameraRules.FocusSlotCount(nBody, nCraft) <= 0) return;
+            var bodyIds = new List<int>(world.Bodies.Count);
+            foreach (var body in world.Bodies)
+                bodyIds.Add(body.Id);
+            if (MapCameraRules.FocusSlotCount(bodyIds.Count, world.Vessels.Count) <= 0) return;
 
-            var current = CurrentFocusSlot(nBody, nCraft);
-            var next = MapCameraRules.NextFocusSlot(current, direction, nBody, nCraft);
-            MapCameraRules.ResolveFocusSlot(next, nBody, nCraft, out var bodyIndex, out var craftIndex);
-
-            if (bodyIndex >= 0)
-                FocusBody(bodies[bodyIndex].Id);
-            else if (craftIndex >= 0)
-                FocusVessel(craftIndex);
+            // The rule is shared (plan 308): the Godot map and flight camera walk the same order.
+            var next = MapCameraRules.CycleFocus(new MapCameraRules.CameraFocus(focusVesselIndex, focusBodyId), direction, bodyIds, world.Vessels.Count);
+            if (next.BodyId >= 0)
+                FocusBody(next.BodyId);
+            else if (next.VesselIndex >= 0)
+                FocusVessel(next.VesselIndex);
             else
                 ClearFocus();
         }
@@ -420,24 +418,6 @@ namespace Periapsis.UnityIntegration
             if (world == null || world.Vessels.Count == 0) return;
 
             FocusVessel(VesselFocusRules.NextCraft(focusVesselIndex, direction, world.Vessels.Count));
-        }
-
-        private int CurrentFocusSlot(int nBody, int nCraft)
-        {
-            var bodyIndex = -1;
-            if (focusVesselIndex < 0 && focusBodyId >= 0)
-            {
-                var bodies = _host.Session.World.Bodies;
-                for (var i = 0; i < bodies.Count; i++)
-                {
-                    if (bodies[i].Id == focusBodyId)
-                    {
-                        bodyIndex = i;
-                        break;
-                    }
-                }
-            }
-            return MapCameraRules.CurrentFocusSlot(focusVesselIndex, bodyIndex, nBody, nCraft);
         }
 
         private void FocusBody(int bodyId)

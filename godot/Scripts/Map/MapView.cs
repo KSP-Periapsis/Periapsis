@@ -208,27 +208,14 @@ public sealed partial class MapView : Node3D
     public void CycleFocus(int direction)
     {
         var world = _session.World;
-        var nBody = world.Bodies.Count;
-        var nCraft = world.Vessels.Count;
-        var bodyIndex = -1;
-        if (FocusVesselIndex < 0 && FocusBodyId >= 0)
-        {
-            for (var i = 0; i < nBody; i++)
-            {
-                if (world.Bodies[i].Id == FocusBodyId)
-                {
-                    bodyIndex = i;
-                    break;
-                }
-            }
-        }
-        var current = MapCameraRules.CurrentFocusSlot(FocusVesselIndex, bodyIndex, nBody, nCraft);
-        var next = MapCameraRules.NextFocusSlot(current, direction, nBody, nCraft);
-        MapCameraRules.ResolveFocusSlot(next, nBody, nCraft, out var body, out var craft);
-        if (body >= 0)
-            FocusBody(world.Bodies[body].Id);
-        else if (craft >= 0)
-            FocusVessel(craft);
+        var bodyIds = new System.Collections.Generic.List<int>(world.Bodies.Count);
+        foreach (var body in world.Bodies)
+            bodyIds.Add(body.Id);
+        var next = MapCameraRules.CycleFocus(new MapCameraRules.CameraFocus(FocusVesselIndex, FocusBodyId), direction, bodyIds, world.Vessels.Count);
+        if (next.BodyId >= 0)
+            FocusBody(next.BodyId);
+        else if (next.VesselIndex >= 0)
+            FocusVessel(next.VesselIndex);
         else
             ClearFocus();
     }

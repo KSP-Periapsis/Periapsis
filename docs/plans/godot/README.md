@@ -6,7 +6,7 @@ for how to build and run the Godot head, and plan 258 for the architecture and t
 
 ## Parity audit
 
-After step 10, [`parity-audit.md`](parity-audit.md) ranks the gaps between the Unity and Godot heads, lists game rules still duplicated in Unity scripts, and feeds the top 10 into [`../backlog/`](../backlog/README.md).
+After step 10, [`parity-audit.md`](parity-audit.md) ranks the gaps between the Unity and Godot heads, lists game rules still duplicated in Unity scripts, and feeds the top 10 into [`../backlog/`](../backlog/README.md). [Plan 308](../308-godot-flight-gaps.md) closed gaps 1, 2 and 5 (view-mode cycle, flight camera keys, the Ap/Pe, TWR, attitude and total delta-v readouts).
 
 ## How this folder works
 

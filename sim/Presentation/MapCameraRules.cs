@@ -122,6 +122,92 @@ public static class MapCameraRules
             craftIndex = slot - bodyCount;
     }
 
+    // ---- Focus keys and clicks (plan 308): Tab, the keyboard zoom and the double click, for the flight camera of either head ----------
+
+    /// <summary>What the camera is focused on: a craft (its index in the world), else a body (its id), else nothing (both -1).</summary>
+    public readonly record struct CameraFocus(int VesselIndex, int BodyId)
+    {
+        /// <summary>No focus: the camera stays on the last body.</summary>
+        public static CameraFocus None => new(-1, -1);
+
+        /// <summary>A craft.</summary>
+        public static CameraFocus OnCraft(int vesselIndex) => new(vesselIndex, -1);
+
+        /// <summary>A body.</summary>
+        public static CameraFocus OnBody(int bodyId) => new(-1, bodyId);
+
+        /// <summary>True while a craft is focused.</summary>
+        public bool HasCraft => VesselIndex >= 0;
+    }
+
+    /// <summary>
+    /// The focus after one Tab (<paramref name="direction"/> +1) or Shift+Tab (-1): every body in <paramref name="bodyIds"/> order, then every craft, then none, wrapping
+    /// (the slot rules above). A focused body the list does not hold counts as none.
+    /// </summary>
+    public static CameraFocus CycleFocus(CameraFocus current, int direction, System.Collections.Generic.IReadOnlyList<int> bodyIds, int craftCount)
+    {
+        var bodyIndex = -1;
+        if (current.VesselIndex < 0 && current.BodyId >= 0)
+        {
+            for (var i = 0; i < bodyIds.Count; i++)
+            {
+                if (bodyIds[i] == current.BodyId)
+                {
+                    bodyIndex = i;
+                    break;
+                }
+            }
+        }
+        var slot = CurrentFocusSlot(current.VesselIndex, bodyIndex, bodyIds.Count, craftCount);
+        var next = NextFocusSlot(slot, direction, bodyIds.Count, craftCount);
+        ResolveFocusSlot(next, bodyIds.Count, craftCount, out var body, out var craft);
+        return body >= 0 ? CameraFocus.OnBody(bodyIds[body]) : craft >= 0 ? CameraFocus.OnCraft(craft) : CameraFocus.None;
+    }
+
+    /// <summary>Zoom speed of the PageUp and PageDown keys: the fraction of the distance per second at full rate.</summary>
+    public const double KeyboardZoomSpeed = 2.5;
+
+    /// <summary>
+    /// The distance multiplier of one frame of the zoom keys: <paramref name="zoomDirection"/> is -1 (zoom in, PageUp), +1 (out, PageDown) or 0 (both or neither).
+    /// A craft zooms at full rate; a body slows down inside 5 display units (heightmap work), as the wheel does.
+    /// </summary>
+    public static double KeyboardZoomMultiplier(double zoomDirection, double deltaSeconds, bool hasCraftFocus, double displayDistance)
+    {
+        var rate = hasCraftFocus ? 1.0 : System.Math.Min(displayDistance / 5.0, 1.0);
+        return 1.0 + zoomDirection * KeyboardZoomSpeed * deltaSeconds * rate;
+    }
+
+    /// <summary>The farthest from a double click a body or craft may sit on screen and still be the one focused, in pixels.</summary>
+    public const double FocusClickPixels = 40.0;
+
+    /// <summary>Longest time between the two clicks of a double click, in seconds.</summary>
+    public const double DoubleClickSeconds = 0.35;
+
+    /// <summary>Longest distance between the two clicks of a double click, in pixels.</summary>
+    public const double DoubleClickPixels = 12.0;
+
+    /// <summary>One thing a double click may focus, and where it is on screen (a craft's index or a body's id, the other -1).</summary>
+    public readonly record struct FocusCandidate(int VesselIndex, int BodyId, double ScreenX, double ScreenY);
+
+    /// <summary>The candidate nearest to a click, within <paramref name="tolerancePixels"/>; null when none is. Compares screen positions, so a small far body is as easy to hit as a large one.</summary>
+    public static FocusCandidate? NearestFocusCandidate(System.Collections.Generic.IReadOnlyList<FocusCandidate> candidates, double clickX, double clickY, double tolerancePixels)
+    {
+        FocusCandidate? best = null;
+        var bestSquared = tolerancePixels * tolerancePixels;
+        foreach (var c in candidates)
+        {
+            var dx = c.ScreenX - clickX;
+            var dy = c.ScreenY - clickY;
+            var squared = dx * dx + dy * dy;
+            if (squared <= bestSquared)
+            {
+                bestSquared = squared;
+                best = c;
+            }
+        }
+        return best;
+    }
+
     private static double Clamp(double value, double a, double b)
     {
         var lo = a <= b ? a : b;

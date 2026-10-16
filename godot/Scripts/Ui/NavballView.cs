@@ -281,6 +281,15 @@ public sealed partial class NavballView : Control
     /// <summary>The heading tab's text, for example <c>090°</c>.</summary>
     public string HeadingText => _headingLabel.Text;
 
+    /// <summary>The caption over the big speed value, "SURFACE VELOCITY", "ORBITAL VELOCITY" or "TARGET VELOCITY" (plan 308: the harness reads it after a view-mode key).</summary>
+    public string SpeedCaptionText => _speedCaption.Text;
+
+    /// <summary>The big speed value's text.</summary>
+    public string SpeedValueText => _speedValue.Text;
+
+    /// <summary>The speed-mode chip's text, "SURFACE", "ORBIT" or "DOCKING".</summary>
+    public string ModeText => _modeLabel.Text;
+
     /// <summary>The ball centre in this control's pixel coordinates.</summary>
     public Vector2 BallCentre => _centre;
 

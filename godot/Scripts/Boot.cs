@@ -416,6 +416,7 @@ public partial class Boot : Node3D
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene
         _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
         _input.ForceOverlayToggle = ToggleForceOverlay;
+        _input.CameraKeysBlocked = () => _map is { Active: true };
         // Plan 286: the vessels and docking tools say a refusal in the flight messages; "orbit pair" spawns the docking fixture.
         if (_hud.Vessels is { } vesselsPanel)
             vesselsPanel.Message = text => _hud.Messages?.Show(text);
@@ -809,9 +810,9 @@ public partial class Boot : Node3D
             }
         }
         // Plan 286: the camera orbits the focused vessel; the controlled one stands at the origin, another at its own camera-local place.
-        _focusTarget = _input is { FocusIndex: > 0 } focus && focus.FocusIndex < frame.Vessels.Count
-            ? GodotFrames.Position(frame.Vessels[focus.FocusIndex])
-            : frame.Vessels.Count > 0 ? GodotFrames.Position(frame.Vessels[0]) : Vector3.Zero;
+        // Plan 308: the focus the keys and a double click set (a craft, a body, or none), with its distance and limits.
+        SyncCameraFocus(deltaSeconds);
+        _focusTarget = FlightFocusTarget(frame);
         _camera?.UpdateOrbit(_focusTarget);
         UpdateSky(frame);
         UpdateEvaChute(frame);

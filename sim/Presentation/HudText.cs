@@ -140,6 +140,45 @@ public static class HudText
     public static string WarpLabel(double rate) =>
         string.Format(Inv, "warp {0:F0}x{1}", rate, Periapsis.Sim.Time.TimeWarp.AllowsPhysics(rate) ? "" : " rails");
 
+    // ---- orbit, thrust and attitude readouts (plan 308): the Unity right-hand panel's lines, moved here so the Godot rows read the same numbers ----
+
+    /// <summary>The apoapsis row's value: "escape" while the orbit is open, the altitude (<see cref="FormatDistance"/>) when there is one, else an em dash.</summary>
+    public static string ApoapsisValue(in FlightHudSnapshot snapshot) =>
+        snapshot.Escaping ? "escape" : snapshot.ApoapsisAltitudeMetres is { } ap ? FormatDistance(ap) : "—";
+
+    /// <summary>The periapsis row's value: the altitude as <see cref="FormatDistance"/> (finite even when escaping).</summary>
+    public static string PeriapsisValue(in FlightHudSnapshot snapshot) => FormatDistance(snapshot.PeriapsisAltitudeMetres);
+
+    /// <summary>The one-line apsides: "Ap 1200 m  Pe 80 m", "Ap escape  Pe 80 m" while escaping, empty with no apoapsis (the Unity line, whole metres).</summary>
+    public static string ApsisLine(in FlightHudSnapshot snapshot)
+    {
+        if (snapshot.Escaping)
+            return string.Format(Inv, "Ap escape  Pe {0:F0} m", snapshot.PeriapsisAltitudeMetres);
+        if (snapshot.ApoapsisAltitudeMetres is { } ap)
+            return string.Format(Inv, "Ap {0:F0} m  Pe {1:F0} m", ap, snapshot.PeriapsisAltitudeMetres);
+        return "";
+    }
+
+    /// <summary>The thrust-to-weight value, two decimals ("1.42").</summary>
+    public static string TwrValue(in FlightHudSnapshot snapshot) => snapshot.ThrustToWeightRatio.ToString("F2", Inv);
+
+    /// <summary>The one-line thrust-to-weight, "TWR 1.42".</summary>
+    public static string TwrLine(in FlightHudSnapshot snapshot) => "TWR " + TwrValue(snapshot);
+
+    /// <summary>A heading, pitch or roll in whole degrees, "90°".</summary>
+    public static string AngleValue(double degrees) =>
+        (System.Math.Abs(degrees) < 0.5 ? "0" : degrees.ToString("F0", Inv)) + "°"; // a tiny negative angle reads "0", never "-0"
+
+    /// <summary>The one-line attitude, "h 90°  p 12°  r 0°" (heading, pitch, roll).</summary>
+    public static string AttitudeLine(in FlightHudSnapshot snapshot) =>
+        "h " + AngleValue(snapshot.HeadingDegrees) + "  p " + AngleValue(snapshot.PitchDegrees) + "  r " + AngleValue(snapshot.RollDegrees);
+
+    /// <summary>The craft's total delta-v: "3420 m/s" (<see cref="FormatStageDeltaV"/>'s unit rule), or an em dash when there is none.</summary>
+    public static string TotalDeltaVValue(double metresPerSecond) => metresPerSecond > 0 ? FormatStageDeltaV(metresPerSecond) : "—";
+
+    /// <summary>The one-line total delta-v the Unity stack shows, "Σ 3420 m/s"; empty when there is none (the head adds its own "vac" suffix).</summary>
+    public static string TotalDeltaVLine(double metresPerSecond) => metresPerSecond > 0 ? "Σ " + FormatStageDeltaV(metresPerSecond) : "";
+
     /// <summary>A stage's delta-v: "1724 m/s", or "12.3 km/s" from 10,000 m/s up.</summary>
     public static string FormatStageDeltaV(double metresPerSecond) =>
         metresPerSecond >= 10000

@@ -129,37 +129,15 @@ namespace Periapsis.UnityIntegration
             // Update speed display with frame tag
             _speedText.text = HudText.SpeedLine(snapshot.Value);
 
-            // Update Ap/Pe display
-            if (snapshot.Value.Escaping)
-            {
-                _apoapsisText.text = string.Format(
-                    "Ap escape  Pe {0:F0} m",
-                    snapshot.Value.PeriapsisAltitudeMetres);
-            }
-            else if (snapshot.Value.ApoapsisAltitudeMetres.HasValue)
-            {
-                _apoapsisText.text = string.Format(
-                    "Ap {0:F0} m  Pe {1:F0} m",
-                    snapshot.Value.ApoapsisAltitudeMetres.Value,
-                    snapshot.Value.PeriapsisAltitudeMetres);
-            }
-            else
-            {
-                _apoapsisText.text = "";
-            }
+            // Update Ap/Pe display (text rule in HudText, plan 308)
+            _apoapsisText.text = HudText.ApsisLine(snapshot.Value);
 
             // Update throttle
             _throttleText.text = string.Format("throttle {0:P0}", snapshot.Value.Throttle);
 
-            // Update TWR
-            _twrText.text = string.Format("TWR {0:F2}", snapshot.Value.ThrustToWeightRatio);
-
-            // Update attitude (heading, pitch, roll)
-            _attitudeText.text = string.Format(
-                "h {0:F0}°  p {1:F0}°  r {2:F0}°",
-                snapshot.Value.HeadingDegrees,
-                snapshot.Value.PitchDegrees,
-                snapshot.Value.RollDegrees);
+            // Update TWR and attitude (heading, pitch, roll); texts in HudText (plan 308)
+            _twrText.text = HudText.TwrLine(snapshot.Value);
+            _attitudeText.text = HudText.AttitudeLine(snapshot.Value);
 
             // Update RCS lamp
             // ASCII markers, not U+25CF/U+25EF: LiberationSans SDF has no geometric-shapes
@@ -207,9 +185,9 @@ namespace Periapsis.UnityIntegration
             // Craft total Δv (plan 061 §C)
             if (_stageTotalDvLabel != null)
             {
-                var totalDv = snapshot.Value.CraftTotalDeltaV;
-                _stageTotalDvLabel.text = totalDv > 0
-                    ? $"Σ {totalDv:0} m/s <size=12>vac</size>"
+                var totalDvText = HudText.TotalDeltaVLine(snapshot.Value.CraftTotalDeltaV);
+                _stageTotalDvLabel.text = totalDvText.Length > 0
+                    ? totalDvText + " <size=12>vac</size>"
                     : "";
             }
 

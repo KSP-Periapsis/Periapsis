@@ -132,6 +132,21 @@ public sealed class NavballCheck
         }
     }
 
+    /// <summary>Plan 308: the HUD's orbit, thrust and attitude rows against <see cref="HudText"/> over the same snapshot; the drawn texts and the expected ones go in the report.</summary>
+    private (bool Ok, Dictionary<string, object?> Report) CheckData(FlightHudSnapshot snapshot)
+    {
+        var drawn = _hud.Readouts!.Data;
+        var expected = new FlightReadouts.DataTexts(
+            HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.AttitudeLine(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
+        var ok = drawn == expected;
+        return (ok, new Dictionary<string, object?>
+        {
+            ["apoapsis"] = drawn.Apoapsis, ["periapsis"] = drawn.Periapsis, ["twr"] = drawn.Twr, ["attitude"] = drawn.Attitude, ["totalDeltaV"] = drawn.TotalDeltaV,
+            ["snapshotApoapsisMetres"] = snapshot.ApoapsisAltitudeMetres, ["snapshotPeriapsisMetres"] = snapshot.PeriapsisAltitudeMetres, ["snapshotEscaping"] = snapshot.Escaping,
+            ["snapshotTwr"] = snapshot.ThrustToWeightRatio, ["snapshotPitch"] = snapshot.PitchDegrees, ["snapshotRoll"] = snapshot.RollDegrees, ["match"] = ok,
+        });
+    }
+
     private Dictionary<string, object?> Read(NavballView navball, FlightHudSnapshot snapshot, string hold, NavballSymbols.Symbol marker)
     {
         var offset = navball.MarkerOffsetPixels(marker);
@@ -143,8 +158,10 @@ public sealed class NavballCheck
         var headingOk = tabText == expectedText;
         var opposite = marker == NavballSymbols.Symbol.Prograde ? NavballSymbols.Symbol.Retrograde : NavballSymbols.Symbol.AntiNormal;
         var oppositeHidden = navball.MarkerOffsetPixels(opposite) is null;
+        var (dataOk, dataReport) = CheckData(snapshot);
         return new Dictionary<string, object?>
         {
+            ["data"] = dataReport,
             ["hold"] = hold,
             ["marker"] = marker.ToString(),
             ["markerOffsetPixels"] = offset is { } v ? new[] { Math.Round(v.X, 3), Math.Round(v.Y, 3) } : null,
@@ -158,7 +175,7 @@ public sealed class NavballCheck
             ["oppositeMarkerHidden"] = oppositeHidden,
             ["pitchDegrees"] = Math.Round(snapshot.PitchDegrees, 3),
             ["ballRadiusPixels"] = Math.Round(navball.BallRadiusPixels, 1),
-            ["pass"] = markerOk && headingOk && oppositeHidden,
+            ["pass"] = markerOk && headingOk && oppositeHidden && dataOk,
         };
     }
 
@@ -194,9 +211,11 @@ public sealed class NavballCheck
         var (expectedHeading, _) = ExpectedHeading(snapshot);
         var expectedText = (((int)Math.Round(expectedHeading, MidpointRounding.AwayFromZero)) % 360).ToString("000", CultureInfo.InvariantCulture) + "°";
         var headingOk = navball.HeadingText == expectedText;
-        Failed |= !(markerOk && colourOk && headingOk);
+        var (padDataOk, padDataReport) = CheckData(snapshot);
+        Failed |= !(markerOk && colourOk && headingOk && padDataOk);
         return new Dictionary<string, object?>
         {
+            ["data"] = padDataReport,
             ["pitchDegrees"] = Math.Round(snapshot.PitchDegrees, 3),
             ["zenithMarkerOffsetPixels"] = zenith is { } v ? new[] { Math.Round(v.X, 3), Math.Round(v.Y, 3) } : null,
             ["zenithMarkerOffsetLengthPixels"] = Math.Round(zenithLength, 3),
@@ -209,7 +228,7 @@ public sealed class NavballCheck
             ["colourTolerance"] = ZenithColourTolerance,
             ["headingTab"] = navball.HeadingText,
             ["headingExpectedRounded"] = expectedText,
-            ["pass"] = markerOk && colourOk && headingOk,
+            ["pass"] = markerOk && colourOk && headingOk && padDataOk,
         };
     }
 

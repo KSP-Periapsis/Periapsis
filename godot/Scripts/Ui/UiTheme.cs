@@ -233,10 +233,10 @@ public static class UiTheme
     /// <summary>A body is never drawn smaller than this fraction of the camera distance (so a far moon is still a dot).</summary>
     public const float MapMinBodyFraction = 0.006f;
     /// <summary>How near, in pixels, a click must be to a body or the vessel to focus it.</summary>
-    public const float MapFocusClickPixels = 40f;
+    public const float MapFocusClickPixels = (float)Periapsis.Sim.Presentation.MapCameraRules.FocusClickPixels;
     /// <summary>Longest gap between two clicks that make a double click, in seconds, and the furthest the two may be apart, in pixels.</summary>
-    public const float MapDoubleClickSeconds = 0.35f;
-    public const float MapDoubleClickPixels = 12f;
+    public const float MapDoubleClickSeconds = (float)Periapsis.Sim.Presentation.MapCameraRules.DoubleClickSeconds;
+    public const float MapDoubleClickPixels = (float)Periapsis.Sim.Presentation.MapCameraRules.DoubleClickPixels;
     /// <summary>The map camera's turn per pixel dragged, in radians.</summary>
     public const float MapRadiansPerPixel = 0.005f;
     /// <summary>The focus caption's left edge: right of the hold-button column.</summary>

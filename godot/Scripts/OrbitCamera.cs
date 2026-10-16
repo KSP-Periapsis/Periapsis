@@ -143,6 +143,13 @@ public partial class OrbitCamera : Camera3D
         LookAt(target, _up);
     }
 
+    /// <summary>Multiplies the distance by <paramref name="multiplier"/> inside the limits, as the zoom keys do (plan 308).</summary>
+    public void ZoomBy(double multiplier)
+    {
+        _distance = Math.Clamp(_distance * multiplier, MinDistanceMetres, MaxDistanceMetres);
+        UserMoved = true;
+    }
+
     /// <summary>False while the map view is shown (plan 269): the map camera takes the drag and the wheel.</summary>
     public bool InputEnabled { get; set; } = true;
 

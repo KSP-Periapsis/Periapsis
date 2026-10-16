@@ -424,6 +424,9 @@ public partial class Boot
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        // Plan 308: a double click in the flight view focuses what is under it (the press is left unhandled, so the orbit drag still starts).
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press)
+            OnFlightLeftPress(press.Position);
         if (@event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || _settingsWindow is not null || _craftPicker is not null || _editor is not null)
             return;
         // Escape in the hub opens the settings; in flight it opens the pause menu, and again closes it (plan 279). The map and the manoeuvre panel take it first for

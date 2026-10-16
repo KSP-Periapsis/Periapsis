@@ -17,7 +17,7 @@ namespace Periapsis.GodotHead.Ui;
 public sealed partial class StageStackView : VBoxContainer
 {
     /// <summary>What one card shows (the harness reads it).</summary>
-    public readonly record struct CardState(int Stage, bool Active, string Title, string DeltaVText, int TileCount, bool FuelBarShown);
+    public readonly record struct CardState(int Stage, bool Active, string Title, string DeltaVText, int TileCount, bool FuelBarShown, double FuelFraction);
 
     private sealed class Card
     {
@@ -49,7 +49,7 @@ public sealed partial class StageStackView : VBoxContainer
         {
             var list = new List<CardState>(_cards.Count);
             foreach (var card in _cards)
-                list.Add(new CardState(card.Stage, card.Active, card.Title.Text, card.DeltaV.Text, card.TileCount, card.Fuel.Visible));
+                list.Add(new CardState(card.Stage, card.Active, card.Title.Text, card.DeltaV.Text, card.TileCount, card.Fuel.Visible, card.Fuel.Value));
             return list;
         }
     }

@@ -285,7 +285,10 @@ public partial class Hud : CanvasLayer
         }
         // Plan 268: the messages at the top left under the status readout, the heat line under the altitude readout.
         Messages.Position = new Vector2(margin, UiTheme.Px(UiTheme.ToastTop));
-        Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, UiTheme.Px(UiTheme.HeatTop));
+        // Plan 308: the data panel sits under the altitude readout, so the heat line goes under it.
+        Readouts?.PlacePanels();
+        var heatTop = Readouts is null ? UiTheme.Px(UiTheme.HeatTop) : Mathf.Max(UiTheme.Px(UiTheme.HeatTop), Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
+        Heat.Position = new Vector2((size.X - UiTheme.Px(UiTheme.HeatWidth)) * 0.5f, heatTop);
         // Plan 286: the force overlay's note, bottom left.
         if (ForceNote is not null)
             ForceNote.Position = new Vector2(margin, size.Y - margin - UiTheme.Px(UiTheme.FontCaption) * 1.6f);

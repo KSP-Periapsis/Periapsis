@@ -37,6 +37,12 @@ public struct FlightKeyState
     /// <summary>Plan 286: the force-vector overlay's key (F10), pressed this frame.</summary>
     public bool ToggleForceOverlay;
 
+    /// <summary>
+    /// Plan 308: the flight camera keys of the shared bindings. Pressed this frame: Tab (<see cref="CycleFocus"/>) or Shift+Tab (<see cref="CycleFocusBack"/>) walk the focus through the bodies,
+    /// the craft and none; Backspace clears it; V (<see cref="CycleViewMode"/>) or Shift+V (<see cref="CycleViewModeBack"/>) step the view mode. Held: PageUp and PageDown zoom.
+    /// </summary>
+    public bool CycleFocus, CycleFocusBack, ClearFocus, CycleViewMode, CycleViewModeBack, ZoomIn, ZoomOut;
+
     /// <summary>True when any key is held or pressed.</summary>
     public readonly bool Any =>
         ThrottleUp || ThrottleDown || PitchNoseDown || PitchNoseUp || YawPositive || YawNegative || RollPositive || RollNegative
@@ -44,7 +50,8 @@ public struct FlightKeyState
         || TranslateForwardPositive || TranslateForwardNegative || Brake
         || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || WarpFaster || WarpSlower || WarpReset
         || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder
-        || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay;
+        || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
+        || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut;
 }
 
 /// <summary>
@@ -131,7 +138,46 @@ public sealed class FlightInput
     /// The vessel the camera is focused on (plan 286): 0, the controlled vessel, unless the focus keys moved it. While it is not the controlled vessel the craft's controls are
     /// not applied (the Unity host's rule: a burn needs the camera on the craft), and the take-control key acts on it. The boot node sets it back to 0 when control moves.
     /// </summary>
-    public int FocusIndex { get; set; }
+    public int FocusIndex
+    {
+        get => _focusIndex;
+        set
+        {
+            _focusIndex = value;
+            if (value >= 0)
+                FocusBodyId = -1;
+        }
+    }
+
+    private int _focusIndex;
+
+    /// <summary>Plan 308: the body the camera is focused on (its id), or -1 while it is on a craft or on nothing. A body focus has <see cref="FocusIndex"/> -1.</summary>
+    public int FocusBodyId { get; set; } = -1;
+
+    /// <summary>The camera focus as the shared rule reads it (plan 308): a craft, a body, or none.</summary>
+    public MapCameraRules.CameraFocus Focus
+    {
+        get => new(FocusIndex, FocusBodyId);
+        set
+        {
+            _focusIndex = value.VesselIndex;
+            FocusBodyId = value.VesselIndex >= 0 ? -1 : value.BodyId;
+        }
+    }
+
+    /// <summary>True while the map takes the camera keys (Tab walks its own focus there, and V is left alone); null reads as false. The boot node sets it.</summary>
+    public Func<bool>? CameraKeysBlocked { get; set; }
+
+    /// <summary>The zoom the keys ask for this frame: -1 in (PageUp), +1 out (PageDown), 0 neither or both. The boot node turns it into a distance change.</summary>
+    public double ZoomDirection { get; private set; }
+
+    /// <summary>The zoom the keys asked for, once: reads <see cref="ZoomDirection"/> and clears it, so a frame that reads no keys (the settings are open) does not keep zooming.</summary>
+    public double TakeZoomDirection()
+    {
+        var direction = ZoomDirection;
+        ZoomDirection = 0.0;
+        return direction;
+    }
 
     /// <summary>Called when the force-overlay key is pressed (the boot node shows or hides the overlay); null ignores it.</summary>
     public Action? ForceOverlayToggle { get; set; }
@@ -190,6 +236,16 @@ public sealed class FlightInput
         var shift = Input.IsKeyPressed(Key.Shift);
         keys.CycleTarget = cycle && !shift;
         keys.ClearTarget = cycle && shift;
+        // Plan 308: the flight camera keys; Shift reverses the two cycles.
+        var focusKey = Edge("camera.cycle_focus");
+        keys.CycleFocus = focusKey && !shift;
+        keys.CycleFocusBack = focusKey && shift;
+        keys.ClearFocus = Edge("camera.clear_focus");
+        var viewKey = Edge("camera.cycle_view_mode");
+        keys.CycleViewMode = viewKey && !shift;
+        keys.CycleViewModeBack = viewKey && shift;
+        keys.ZoomIn = Held("camera.zoom_in");
+        keys.ZoomOut = Held("camera.zoom_out");
         return keys;
     }
 
@@ -210,11 +266,29 @@ public sealed class FlightInput
         if (FocusIndex >= vesselCount)
             FocusIndex = DemoFreePlaySession.PrimaryVesselIndex;
         if (keys.FocusPrimary)
-            FocusIndex = DemoFreePlaySession.PrimaryVesselIndex;
+            Focus = MapCameraRules.CameraFocus.OnCraft(DemoFreePlaySession.PrimaryVesselIndex);
         if (keys.FocusNext)
-            FocusIndex = Math.Max(0, VesselFocusRules.NextCraft(FocusIndex, +1, vesselCount));
+            Focus = MapCameraRules.CameraFocus.OnCraft(Math.Max(0, VesselFocusRules.NextCraft(FocusIndex, +1, vesselCount)));
         if (keys.FocusPrevious)
-            FocusIndex = Math.Max(0, VesselFocusRules.NextCraft(FocusIndex, -1, vesselCount));
+            Focus = MapCameraRules.CameraFocus.OnCraft(Math.Max(0, VesselFocusRules.NextCraft(FocusIndex, -1, vesselCount)));
+
+        // Plan 308: the flight camera keys, the shared cycle (bodies, craft, none) and the shared view-mode step; while the map is shown it has its own Tab and V waits.
+        ZoomDirection = 0.0;
+        if (CameraKeysBlocked?.Invoke() != true)
+        {
+            if (keys.CycleFocus || keys.CycleFocusBack)
+            {
+                var bodyIds = new List<int>(_session.World.Bodies.Count);
+                foreach (var body in _session.World.Bodies)
+                    bodyIds.Add(body.Id);
+                Focus = MapCameraRules.CycleFocus(Focus, keys.CycleFocusBack ? -1 : +1, bodyIds, vesselCount);
+            }
+            if (keys.ClearFocus)
+                Focus = MapCameraRules.CameraFocus.None;
+            if (keys.CycleViewMode || keys.CycleViewModeBack)
+                _session.CycleViewMode(keys.CycleViewModeBack ? -1 : +1);
+            ZoomDirection = (keys.ZoomOut ? 1.0 : 0.0) - (keys.ZoomIn ? 1.0 : 0.0);
+        }
 
         // Plan 285: the crew keys and, with a person outside controlled, their own controls (the shared rules; the Unity host calls the same). The craft's controls
         // are then not applied (a person has no throttle or staging); only the warp keys still count.

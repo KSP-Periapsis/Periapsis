@@ -44,7 +44,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
     {
         WaitMenu, WaitHub, HubMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
         InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
-        PressEsc2, CheckResumed, WaitResumed, Finished,
+        PressEsc2, CheckResumed, WaitResumed, Keys, Finished,
     }
 
     private BootFlow _flow = null!;
@@ -280,13 +280,17 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 Check(!flight.Paused, "Escape again must resume the flight");
                 Next(Step.WaitResumed);
                 break;
+            case Step.Keys:
+                KeysTick(flight!, delta);
+                break;
             case Step.WaitResumed when _stepSeconds >= 1.0:
                 {
                     var advanced = flight!.Session!.UniversalTime - _ut0;
                     _report["utAdvancedAfterResume"] = advanced;
                     Check(advanced > 0.5, $"the universal time must advance again after resuming, advanced {advanced:F3} s");
                     Shot("input-resumed.png");
-                    Finish();
+                    BuildKeyScript(flight);
+                    Next(Step.Keys);
                     break;
                 }
         }

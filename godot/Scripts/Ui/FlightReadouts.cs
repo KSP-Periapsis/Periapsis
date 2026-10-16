@@ -40,6 +40,12 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _sas;
     private readonly Label _rcs;
     private readonly PanelContainer _altitudePanel;
+    private readonly PanelContainer _dataPanel;
+    private readonly Label _apoapsis;
+    private readonly Label _periapsis;
+    private readonly Label _twr;
+    private readonly Label _attitude;
+    private readonly Label _totalDeltaV;
     private readonly PanelContainer _holdPanel;
     private readonly PanelContainer _statusPanel;
 
@@ -63,6 +69,33 @@ public sealed partial class FlightReadouts : Control
         altitude.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
         _altitudePanel = UiKit.Panel(altitude);
         AddChild(_altitudePanel);
+
+        // Plan 308: the orbit, thrust and attitude readouts under the altitude (Ap/Pe, thrust-to-weight, heading/pitch/roll, the craft's total delta-v), the texts of HudText.
+        var data = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var (apRow, ap) = UiKit.Row("APOAPSIS", "—");
+        var (peRow, pe) = UiKit.Row("PERIAPSIS", "0 m");
+        var (twrRow, twr) = UiKit.Row("THRUST / WEIGHT", "0.00");
+        var (attRow, att) = UiKit.Row("ATTITUDE", "h 0°  p 0°  r 0°");
+        var (dvRow, dv) = UiKit.Row("DELTA-V (VAC)", "—");
+        _apoapsis = ap;
+        _periapsis = pe;
+        _twr = twr;
+        _attitude = att;
+        _totalDeltaV = dv;
+        apRow.Name = "ApoapsisRow";
+        peRow.Name = "PeriapsisRow";
+        twrRow.Name = "TwrRow";
+        attRow.Name = "AttitudeRow";
+        dvRow.Name = "DeltaVRow";
+        data.AddChild(apRow);
+        data.AddChild(peRow);
+        data.AddChild(twrRow);
+        data.AddChild(attRow);
+        data.AddChild(dvRow);
+        data.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
+        _dataPanel = UiKit.Panel(data);
+        _dataPanel.Name = "DataPanel";
+        AddChild(_dataPanel);
 
         // Hold buttons (left column).
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -106,13 +139,25 @@ public sealed partial class FlightReadouts : Control
 
     public override void _Ready() => CallDeferred(nameof(PlacePanels));
 
-    private void PlacePanels()
+    /// <summary>The orbit, thrust and attitude panel (the harness reads its place and size).</summary>
+    public Control DataPanel => _dataPanel;
+
+    /// <summary>What the data rows show now (the harness compares it with the snapshot's own texts).</summary>
+    public readonly record struct DataTexts(string Apoapsis, string Periapsis, string Twr, string Attitude, string TotalDeltaV);
+
+    /// <summary>The data rows' texts as drawn.</summary>
+    public DataTexts Data => new(_apoapsis.Text, _periapsis.Text, _twr.Text, _attitude.Text, _totalDeltaV.Text);
+
+    /// <summary>Puts the panels where they go for the viewport's size (the first frame, and again when it changes).</summary>
+    public void PlacePanels()
     {
         var size = GetViewportRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         _statusPanel.Position = new Vector2(margin, margin);
         _altitudePanel.ResetSize();
         _altitudePanel.Position = new Vector2((size.X - _altitudePanel.Size.X) * 0.5f, margin);
+        _dataPanel.ResetSize();
+        _dataPanel.Position = new Vector2((size.X - _dataPanel.Size.X) * 0.5f, _altitudePanel.Position.Y + _altitudePanel.Size.Y + UiTheme.Px(UiTheme.Gap));
         _holdPanel.ResetSize();
         _holdPanel.Position = new Vector2(margin, size.Y - margin - _holdPanel.Size.Y);
     }
@@ -141,6 +186,11 @@ public sealed partial class FlightReadouts : Control
         _stage.Text = stage.ToString(CultureInfo.InvariantCulture);
         _ut.Text = universalTime.ToString("#,##0.0", CultureInfo.InvariantCulture) + " s";
         _warp.Text = warp.ToString("0", CultureInfo.InvariantCulture) + "x";
+        _apoapsis.Text = HudText.ApoapsisValue(snapshot);
+        _periapsis.Text = HudText.PeriapsisValue(snapshot);
+        _twr.Text = HudText.TwrValue(snapshot);
+        _attitude.Text = HudText.AttitudeLine(snapshot);
+        _totalDeltaV.Text = HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV);
         SetIndicator(_sas, snapshot.StabilityAssistEnabled);
         SetIndicator(_rcs, snapshot.RcsEnabled);
 
