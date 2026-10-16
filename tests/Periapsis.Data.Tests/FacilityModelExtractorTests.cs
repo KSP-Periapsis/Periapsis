@@ -50,8 +50,8 @@ public class FacilityModelExtractorTests
             totalFilters += result.MeshFilterCount;
         }
 
-        Assert.Equal(601, totalFilters);
-        Assert.Equal(566, totalInternal);
+        Assert.Equal(612, totalFilters);
+        Assert.Equal(589, totalInternal);
         Assert.Equal(34, totalExternal);
         Assert.Equal(1, totalNull);
         Assert.Equal(0, totalDangling);
@@ -79,7 +79,7 @@ public class FacilityModelExtractorTests
                 allNames.Add(name);
         }
 
-        Assert.Equal(330, allNames.Count);
+        Assert.Equal(342, allNames.Count);
     }
 
     /// <summary>
@@ -105,6 +105,34 @@ public class FacilityModelExtractorTests
         }
 
         Assert.True(nodesWithMeshes > 0, "expected at least some nodes with meshes");
+    }
+
+    /// <summary>
+    /// Plan 287: every <c>SkinnedMeshRenderer</c> in the facility scene file parses. The parser read a script-component header where a renderer has a
+    /// 64-byte prefix and returned null for all of them. Each has a mesh and bones.
+    /// </summary>
+    [Fact]
+    public void SkinnedMeshRenderers_AllParse()
+    {
+        var dataDir = KspCorpus.KspDataDirectory;
+        if (dataDir == null) return;
+        var path = Path.Combine(dataDir, "sharedassets9.assets");
+        if (!File.Exists(path)) return;
+
+        var sf = SerializedFile.Open(path);
+        int total = 0, parsed = 0, withBones = 0;
+        foreach (var (obj, _) in sf.EnumerateByClassId(137))
+        {
+            total++;
+            var smr = SceneSkinnedMeshRenderer.Parse(sf.ReadObjectBytes(obj));
+            if (smr == null) continue;
+            parsed++;
+            if (smr.Bones.Count > 0 && smr.Mesh.PathId != 0) withBones++;
+        }
+
+        Assert.True(total > 0);
+        Assert.Equal(total, parsed);
+        Assert.Equal(total, withBones);
     }
 
     /// <summary>

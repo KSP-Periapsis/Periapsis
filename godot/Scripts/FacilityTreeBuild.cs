@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Model;
 using Periapsis.Data.Scene;
@@ -34,6 +35,9 @@ public sealed class FacilityTreeBuild
     private readonly bool _batchedInRootSpace;
     private readonly Transform3D _rootToSite;
     private readonly Dictionary<SceneMaterialEntry, Material> _materials = new();
+
+    /// <summary>Plan 287: when set (env <c>PERIAPSIS_FACILITY_CENSUS</c>), one tab-separated line per object: facility, path, state, visual meshes, vertices, submeshes, materials, surfaces drawn.</summary>
+    public static Action<string>? Census { get; set; }
 
     /// <summary>Objects (nodes) built so far.</summary>
     public int Objects { get; private set; }
@@ -76,7 +80,10 @@ public sealed class FacilityTreeBuild
     private void BuildObject(Node3D parent, ObjectNode node, bool isRoot, Transform3D parentToSite)
     {
         if (!isRoot && (!node.IsActive || node.Name.Contains("_occlusion", StringComparison.OrdinalIgnoreCase)))
+        {
+            Census?.Invoke($"{_holder.Name}	{PathOf(parent)}/{node.Name}	{(node.IsActive ? "occlusion" : "inactive")}	{node.Meshes.Count}	{node.Meshes.Sum(m => m.VertexCount)}	{node.Meshes.Sum(m => m.Submeshes.Count)}	0	0");
             return;
+        }
 
         Node3D holder;
         var toSite = parentToSite;
@@ -117,9 +124,23 @@ public sealed class FacilityTreeBuild
         }
         if (mesh.GetSurfaceCount() > 0)
             holder.AddChild(new MeshInstance3D { Name = "mesh", Mesh = mesh });
+        if (Census is not null)
+        {
+            var visual = node.Meshes.Where(m => !m.IsCollision).ToList();
+            Census($"{_holder.Name}	{PathOf(holder)}	built	{visual.Count}	{visual.Sum(m => m.VertexCount)}	{visual.Sum(m => m.Submeshes.Count)}	{entries?.Length ?? 0}	{mesh.GetSurfaceCount()}");
+        }
 
         foreach (var child in node.Children)
             _queue.Enqueue((holder, child, false, toSite));
+    }
+
+    private string PathOf(Node n)
+    {
+        var parts = new List<string>();
+        for (Node? c = n; c is not null && c != _holder.GetParent(); c = c.GetParent())
+            parts.Add(c.Name);
+        parts.Reverse();
+        return string.Join("/", parts);
     }
 
     private Material MaterialFor(SceneMaterialEntry[]? entries, int index)
@@ -144,6 +165,7 @@ public sealed class FacilityTreeBuild
         if (GroundSplatRules.IsSplat(entry.Material.Properties))
             return BuildGround(entry);
         var material = new StandardMaterial3D { Roughness = 0.9f, ResourceName = entry.Material.Name };
+        var isDecal = entry.Material.Name?.Contains("decal", StringComparison.OrdinalIgnoreCase) == true;
         var color = new Color(FallbackGrey, FallbackGrey, FallbackGrey);
         var tint = (Color?)null;
         float? cutoff = null;
@@ -173,7 +195,18 @@ public sealed class FacilityTreeBuild
             material.AlbedoColor = tint ?? color;
         }
 
-        if (glow)
+        if (isDecal)
+        {
+            // Plan 287: a facility decal is a flat overlay on the ground (the pad scorch, the building footprints). Multiply decals darken what is under them
+            // by the texture; edge decals blend by the texture alpha. Neither writes depth, and both draw after the ground.
+            material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+            material.RenderPriority = 1;
+            material.AlbedoColor = Colors.White;
+            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+        }
+        else if (glow)
         {
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             material.BlendMode = BaseMaterial3D.BlendModeEnum.Add;

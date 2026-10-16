@@ -108,7 +108,7 @@ public class FacilityTextureDecoderTests
             $"expected at least one texture property across the tier prefabs, got {totalTexturePropertySlots}");
 
         Assert.Equal(0, outOfBoundsCount);
-        Assert.Equal(10, nullPPtrCount);
+        Assert.Equal(18, nullPPtrCount); // plan 287: 10 + 8 from the eight facility decal materials, now extracted rather than skipped (their extra texture slots are empty)
 
         // 10 of 1859 slots are unbound, all legitimately (051 diagnosis): 9 are empty in the source
         // (raw PPtr (0,0): five _MainTex on tier-prefab GO 2513/4990/5196 materials, and the runway

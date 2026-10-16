@@ -25,6 +25,10 @@ The sim deploys the EVA chute and the person's drag changes, but the Godot head 
 
 Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
 
+### Launch pad deck sits 0.12 m off the craft contact in the Godot head — [reported 2026-10-16, plan 287]
+
+Seen while checking the pad geometry: a 0.12 m gap between the pad deck and the surface the craft rests on. Not traced.
+
 ### Unity sky reads ~10 levels brighter than the shared rule; hub has no sky in Godot — [measured 2026-10-16, plan 283]
 
 Noon sky (sun 70°) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height

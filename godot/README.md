@@ -52,6 +52,8 @@ quicksaves and **F9** quickloads (the save point `quicksave` of the active game,
 Tests and harness runs always pass them, so the player's own games, settings and cache are never touched. The camera
 pose in a save is distance and pitch (same meaning in both heads) and yaw (each head's own zero).
 
+Plan 287 diagnostic env hooks: `PERIAPSIS_HUD=off` hides the flight HUD for a clean screenshot, `PERIAPSIS_SITE_CLOSE=1` puts the `-site` pad camera close and high over the deck, and `PERIAPSIS_FACILITY_CENSUS=<file>` writes one tab-separated line per facility object (facility, path, state, meshes, vertices, submeshes, materials, surfaces drawn).
+
 ## Space-centre hub, craft picker and settings (plan 273)
 
 **Hub.** The hub is the flight scene with the session frozen: the site of plan 262 under the home body and a camera orbiting the flag pole (676 m, 30 degrees, from the south-west: the shared `CameraFramingRules`, plan 279; a right drag turns, the wheel zooms up to 4.5 km). The facility under the cursor glows and a label names it; a short click is handled by the shared `HubFacilityRules`: the pad opens the craft picker (assembly-building craft, launched on the pad), or goes on with a flight in progress; the runway opens the picker with the hangar's craft (launched on the runway); the tracking station opens the map over a kept vessel; the other buildings show the same "not implemented yet" notices as the Unity head. The pick is spawned with `TrySpawnCraftAtSite` and the session unfrozen. `Scripts/Hub/`: `HubController` (front, camera framing), `HubView` (overlay), `FacilityPicker` (ray against the drawn facility meshes), `Boot.Hub.cs` (the mode switch, launch and return, part of `Boot`).

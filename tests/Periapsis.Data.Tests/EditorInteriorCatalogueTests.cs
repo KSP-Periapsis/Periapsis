@@ -228,13 +228,14 @@ public class EditorInteriorCatalogueTests
         // distinct mesh *objects* (MeshesByPathId, keyed by source file + pathId); several of
         // those objects share a name, so the distinct *name* count is lower. Both are asserted
         // so neither can drift unnoticed.
+        // Plan 287: rows SPH 1-3 and VAB 1-2 each gained the interior's decal object(s), which the extractor no longer skips (corpus filters 173 -> 179).
         var cases = new[]
         {
-            (EditorFacility.SPH, 1, 62, 26, 24, 2, 0, 0, 3, 3, 24),
-            (EditorFacility.SPH, 2, 31, 17, 15, 2, 0, 0, 3, 3, 15),
-            (EditorFacility.SPH, 3, 107, 24, 0, 24, 0, 0, 24, 17, 0),
-            (EditorFacility.VAB, 1, 94, 6, 2, 4, 0, 0, 5, 5, 2),
-            (EditorFacility.VAB, 2, 428, 25, 8, 17, 0, 0, 6, 6, 8),
+            (EditorFacility.SPH, 1, 62, 27, 24, 3, 0, 0, 4, 4, 24),
+            (EditorFacility.SPH, 2, 31, 18, 15, 3, 0, 0, 4, 4, 15),
+            (EditorFacility.SPH, 3, 107, 25, 0, 25, 0, 0, 25, 18, 0),
+            (EditorFacility.VAB, 1, 94, 7, 2, 5, 0, 0, 6, 6, 2),
+            (EditorFacility.VAB, 2, 428, 27, 8, 19, 0, 0, 8, 8, 8),
             (EditorFacility.VAB, 3, 330, 75, 2, 73, 0, 0, 67, 46, 2),
         };
 
@@ -279,7 +280,7 @@ public class EditorInteriorCatalogueTests
         }
 
         // Cross-check totals against 038a
-        Assert.Equal(173, totalFilters);
+        Assert.Equal(179, totalFilters);
         Assert.Equal(0, totalNull);
         Assert.Equal(0, totalDangling);
         Assert.Equal(51, totalBatched);

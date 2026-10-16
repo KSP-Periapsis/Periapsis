@@ -139,6 +139,11 @@ public partial class Boot : Node3D
 
     public override void _Ready()
     {
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FACILITY_CENSUS") is { Length: > 0 } censusPath && FacilityTreeBuild.Census is null)
+        {
+            System.IO.File.WriteAllText(censusPath, "");
+            FacilityTreeBuild.Census = line => System.IO.File.AppendAllText(censusPath, line + System.Environment.NewLine);
+        }
         var args = OS.GetCmdlineUserArgs();
 
         var harness = ReadArg(args, "-harness");
@@ -355,6 +360,7 @@ public partial class Boot : Node3D
                 _session.StabilityHoldMode = mode;
         }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate), _session);
         AddChild(_hud);
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene
         _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
         // Plan 285: the crew panel names the go-outside key from the bindings, and says a refusal in the flight messages.
         _hud.GoOutsideKeyName = () => OS.GetKeycodeString(_input.Bindings.Resolve("crew.go_outside"));

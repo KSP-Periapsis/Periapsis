@@ -376,19 +376,13 @@ public sealed class FacilityModelExtractor
             }
         }
 
-        // Decals are flat ground-plane geometry the original renders as its own
-        // lower layer; without that layer's blending they draw opaque over the real
-        // terrain and z-fight with it. For now, skip any GO whose name contains
-        // "decal" entirely (no mesh, no material collection).
-        bool isDecal = name.Contains("decal", StringComparison.OrdinalIgnoreCase);
-
         // A collider-only node has a MeshFilter + MeshCollider but no MeshRenderer.
         // Its mesh is collision geometry, not draw geometry (plan 042 Decision 1).
         bool isColliderOnly = hasMeshCollider && !hasMeshRenderer;
 
         // Collect meshes from MeshFilter and SkinnedMeshRenderer components on this GameObject.
         var meshes = new List<MeshData>();
-        if (go != null && !isDecal)
+        if (go != null)
         {
             foreach (var (fileId, componentPathId) in go.Components)
             {
@@ -418,6 +412,8 @@ public sealed class FacilityModelExtractor
                     {
                         var meshData = ResolveAndDecodeMesh(smr.Mesh, isExternalRef: smr.Mesh.FileId != 0);
                         if (meshData != null) meshes.Add(meshData);
+                        // Plan 287: a skinned renderer's materials sit behind the same 64-byte prefix as a mesh renderer's.
+                        ParseMaterialsFromRenderer(name, smrBytes);
                     }
                 }
                 // MeshRenderer (classId 23) — collect materials for this GameObject.

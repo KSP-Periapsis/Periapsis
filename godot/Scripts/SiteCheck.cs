@@ -138,6 +138,12 @@ public sealed class SiteCheck
         else
         {
             // East of the pad, looking west past the craft to the assembly building.
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "1")
+            {
+                // Plan 287: close and high over the deck, the pad's own geometry filling the frame.
+                _camera.SetFreeView(vessel + east * 55.0 + up * 30.0, vessel - up * 8.0, up);
+                return;
+            }
             var position = vessel + east * 140.0 + up * 22.0;
             _camera.SetFreeView(position, vessel - east * 400.0 + up * 25.0, up);
         }

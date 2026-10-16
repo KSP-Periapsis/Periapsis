@@ -26,20 +26,19 @@ public sealed class SceneSkinnedMeshRenderer
 
     /// <summary>
     /// Parse a SkinnedMeshRenderer from raw object bytes (docs/14 §7.19.9).
-    /// Reads the MonoBehaviour base, skips m_Materials, then reads the SkinnedMeshRenderer-specific tail.
+    /// Skips the 64-byte renderer prefix and m_Materials, then reads the SkinnedMeshRenderer-specific tail.
     /// </summary>
     public static SceneSkinnedMeshRenderer? Parse(byte[] data)
     {
         Guard.ThrowIfNull(data);
         if (data.Length < 32) return null;
 
-        var mbBase = CelestialBodyReader.ParseMonoBehaviourBase(data, 0, data.Length);
-        if (mbBase == null) return null;
-
-        int pos = mbBase.Value.CustomDataStart;
-        if (pos >= data.Length) return null;
-
-        var le = new LittleEndianReader(data, pos);
+        // Plan 287: a renderer is not a MonoBehaviour. The shared Renderer prefix is the fixed 64 bytes SceneMeshRenderer reads
+        // (component pointer, flags, layer mask, priority, lightmap index and tiling), then m_Materials. The earlier code read a
+        // MonoBehaviour header here (script pointer and name string), landed in the wrong place, and returned null for every
+        // skinned renderer, so the flag and rope on the pad had no mesh (docs/14 section 7.19.6, 7.19.9).
+        if (data.Length < 68) return null;
+        var le = new LittleEndianReader(data, 64);
 
         // Skip the shared Renderer prefix: m_Materials (vector of PPtr<Material>)
         // int32 count, then count * 12 bytes
@@ -47,6 +46,10 @@ public sealed class SceneSkinnedMeshRenderer
         int materialCount = le.ReadInt32();
         if (materialCount < 0 || materialCount > 1000) return null;
         le.Position += materialCount * 12;
+
+        // The rest of the shared Renderer: static-batch window (4), batch root, probe anchor and probe volume pointers (3 x 12),
+        // sorting layer id (4) and sorting layer + order (2 + 2) = 48 bytes. The skinned tail starts after them.
+        le.Position += 48;
 
         // Now the SkinnedMeshRenderer-specific tail (docs/14 §7.19.9)
         // int32 m_Quality
