@@ -98,7 +98,7 @@ public class AtmosphereRules283Tests
         var ext = new[]
         {
             s.InvWavelength4.X * s.Kr4PI + s.Km4PI,
-            s.InvWavelength4.Y * s.Kr4PI + s.Km4PI,
+            s.InvWavelength4.Y * s.Kr4PI + s.Km4PI + s.Absorption.Y,
             s.InvWavelength4.Z * s.Kr4PI + s.Km4PI,
         };
         var t = new[] { System.Math.Exp(-depth * ext[0]), System.Math.Exp(-depth * ext[1]), System.Math.Exp(-depth * ext[2]) };
@@ -154,7 +154,8 @@ public class AtmosphereRules283Tests
     public void StarExposure_FullInVacuum_GoneUnderABrightSky()
     {
         Assert.Equal(1.0, AtmosphereRules.StarExposure(0.0), 12);
-        Assert.Equal(0.6, AtmosphereRules.StarExposure(0.1), 12);
+        Assert.Equal(0.5, AtmosphereRules.StarExposure(0.05), 12); // plan 305: strength 10, was 4 (0.6 at 0.1)
+        Assert.Equal(0.0, AtmosphereRules.StarExposure(0.1), 12);
         Assert.Equal(0.0, AtmosphereRules.StarExposure(0.25), 12);
         Assert.Equal(0.0, AtmosphereRules.StarExposure(1.0), 12);
         Assert.Equal(1.0, AtmosphereRules.StarExposure(-0.5), 12);

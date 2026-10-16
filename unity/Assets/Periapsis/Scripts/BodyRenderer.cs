@@ -980,6 +980,17 @@ namespace Periapsis.UnityIntegration
                     skyPull = limit / dist;
                     displayPosition *= skyPull;
                 }
+
+                // Plan 305: with a craft in view, put the disc on the light's own direction from the camera, so it sits in the middle of the sun's glow (the
+                // shell's halo follows the light). The display-scaled position can lie a few degrees off that direction.
+                if (_camera != null && _camera.UnityCamera != null && TrySnapshotSunDirection(out var sunToCraft))
+                {
+                    var camPos = _camera.UnityCamera.transform.position;
+                    var toSun = -sunToCraft.normalized;
+                    var disc = SunLightRules.SunDiscPosition(
+                        new Vec3(camPos.x, camPos.y, camPos.z), new Vec3(toSun.x, toSun.y, toSun.z), displayPosition.magnitude);
+                    displayPosition = new Vector3((float)disc.X, (float)disc.Y, (float)disc.Z);
+                }
             }
             go.transform.localPosition = displayPosition;
 

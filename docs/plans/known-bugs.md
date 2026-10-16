@@ -72,14 +72,12 @@ rotates it, the nose LY-10 gear disappears. The plane looks right when launched.
 
 Plan 297 applied `CoMOffset` (the wing's mass now sits where its lift acts): the plane is statically stable at 100 / 50 / 10 % fuel, at 300 and 1,050 m/s, and hands off it settles to AoA about -1.3 deg instead of tumbling. What stays open: the nose-down moment at AoA 0 is -28 kN.m at 300 m/s (-194 at 1,050), so the plane needs back stick to hold level, and the stability may be stiffer than the reference's ("slowly oscillates, needs small corrections"; owner). No reference pitch figure exists in `docs/`. Needed from the owner (original game or reconstruction), stock `Aeris 4A`, gear up, 5.8 km, 300 m/s, full fuel: the centre of mass in craft coordinates, the neutral-stick AoA it settles to (throttle 0, SAS off), and the period of the short pitch oscillation after a stick tap. Top-speed reference figures (1,380 m/s at 500 m, 353 kN per jet) are in `OBS`/plan 233 history and remain matched. See `docs/plans/297-aeris-pitch-trim.md`.
 
-### Atmosphere rendering: cosmetic leftovers from plan 240 — [verified, 2026-10-14]
+### Atmosphere rendering: plan 305's changes not seen in Unity, two views not captured - [plan 305, 2026-10-16]
 
-- The sun disc sits a few degrees off the centre of its glow. The glow follows the light direction, the disc the
-  star body's display position. Owner: not important.
-- Duna's limb is faint (density floor `MinDensityScale` 0.05); the noon horizon leans slightly teal and the
-  high sunset sky slightly olive (the 0.55 µm green fallback). Stars stay faintly visible at noon.
-- Not captured: the night side from orbit, and looking down from inside the shell. The frame-time check (no
-  measurable cost) ran on the runway before the sun halo was added, not in orbit.
+Plan 305 changed the shared sky rules (green absorption, green wavelength 0.59, the thin-air floor 0.15, the star fade, the star disc on the light's direction). Godot was measured; Unity only compiles.
+
+- Not run in Unity: the sun disc against its glow, the shader's new green absorption (HLSL is not compiled offline), the noon horizon and sunset hue, the thin-air body's limb (`CaptureSky`; the MCP's editor was on another checkout). Needs the owner's eye for the hue and the limb strength.
+- Not captured as pictures: the night side from orbit and looking down from inside the shell (rules tests only, `AtmosphereRules305Tests`). Unity's frame time in orbit is not measured.
 
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 

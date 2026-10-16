@@ -194,6 +194,7 @@ public sealed class AtmosphereNodes
         material.SetShaderParameter("mie_g", (float)settings.G);
         material.SetShaderParameter("samples", settings.Samples);
         material.SetShaderParameter("exposure", (float)settings.Exposure);
+        material.SetShaderParameter("absorption_g", (float)settings.Absorption.Y);
         material.SetShaderParameter("view_extinction", (float)AtmosphereRules.ViewExtinction);
         material.SetShaderParameter("view_extinction_low", (float)AtmosphereRules.ViewExtinctionLow);
         material.SetShaderParameter("halo_intensity", (float)AtmosphereRules.SunHaloIntensity);

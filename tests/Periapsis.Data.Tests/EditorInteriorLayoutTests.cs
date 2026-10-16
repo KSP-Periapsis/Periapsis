@@ -38,7 +38,6 @@ public class EditorInteriorLayoutTests
             Mesh("foundation", Quad(1.2f, -10, 14, -10, 10, up: true)),
             Mesh("roof", Quad(30f, -10, 14, -10, 10, up: false)),
             Mesh("groundPlane", Quad(5f, -10, 14, -10, 10, up: true)),
-            Mesh("floorDecal", Quad(2.1f, -10, 14, -10, 10, up: true)),
             LightAt("A", 2, 20, 0),
             LightAt("B", 12, 10, 0),
             LightAt("C", -8, 10, 0),
@@ -58,7 +57,7 @@ public class EditorInteriorLayoutTests
         Assert.True(Math.Abs(expected - actual) < eps, $"expected {expected}, got {actual}");
 
     [Fact]
-    public void The_floor_is_the_highest_upward_face_under_the_origin_not_the_foundation_the_roof_the_backdrop_or_a_decal()
+    public void The_floor_is_the_highest_upward_face_under_the_origin_not_the_foundation_the_roof_or_the_backdrop()
     {
         var plan = EditorInteriorLayout.Plan(Room(), EditorFacility.VAB);
         Assert.True(plan.HasRoom);

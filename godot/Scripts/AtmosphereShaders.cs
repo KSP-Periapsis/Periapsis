@@ -32,6 +32,7 @@ uniform float km_4pi = 0.01257;
 uniform float scale_depth = 0.25;
 uniform float mie_g = -0.95;
 uniform int samples = 5;
+uniform float absorption_g = 0.0;
 uniform float view_extinction = 1.0;
 uniform float view_extinction_low = 1.0;
 uniform float halo_intensity = 0.0;
@@ -108,7 +109,7 @@ vec3 in_scatter(vec3 origin, vec3 dir, float t_start, float t_end, vec3 sun) {
     float step_length = (t_end - t_start) / float(n);
     float thickness = outer_radius - inner_radius;
     float scaled_step = step_length / thickness;
-    vec3 extinction = inv_wavelength4 * kr_4pi + km_4pi;
+    vec3 extinction = inv_wavelength4 * kr_4pi + km_4pi + vec3(0.0, absorption_g, 0.0);
     float v_ext = effective_view_extinction(origin + dir * t_start, sun);
 
     vec3 sample_point = origin + dir * (t_start + step_length * 0.5);
@@ -168,7 +169,7 @@ vec3 sun_halo(vec3 cam, vec3 dir, vec3 sun) {
     if (ray_sphere(cam, sun, inner_radius, s0, s1) && s1 > 0.0) {
         return vec3(0.0);
     }
-    vec3 extinction = inv_wavelength4 * kr_4pi + km_4pi;
+    vec3 extinction = inv_wavelength4 * kr_4pi + km_4pi + vec3(0.0, absorption_g, 0.0);
     vec3 sunlight = exp(-sun_depth_at(cam, sun) * extinction);
     float c = clamp(dot(dir, sun), 0.0, 1.0);
     float lobes = pow(c, halo_sharpness) + 0.15 * pow(c, halo_sharpness * 0.05);

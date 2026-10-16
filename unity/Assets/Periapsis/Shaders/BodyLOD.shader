@@ -189,6 +189,7 @@ Shader "Periapsis/BodyLOD"
                 p.innerR = _AtmoInnerRadius;
                 p.outerR = _AtmoOuterRadius;
                 p.invWavelength4 = _AtmoInvWavelength4.xyz;
+                p.absorptionG = _AtmoInvWavelength4.w; // plan 305: the unused w carries the green absorption
                 p.krESun = _AtmoKrESun;
                 p.kmESun = _AtmoKmESun;
                 p.kr4PI = _AtmoKr4PI;

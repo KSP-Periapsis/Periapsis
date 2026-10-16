@@ -22,9 +22,10 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="G">Mie asymmetry of the sky.</param>
 /// <param name="Samples">Integration steps along the view ray.</param>
 /// <param name="Exposure">Tone-map exposure of the sky and the haze.</param>
+/// <param name="Absorption">Extra extinction per channel that scatters nothing back (plan 305: a stand-in for the ozone layer's green-yellow absorption), same units as the scattering extinction.</param>
 public readonly record struct AtmosphereScatter(
     double InnerR, double OuterR, Vec3 InvWavelength4, double KrESun, double KmESun, double Kr4PI, double Km4PI,
-    double ScaleDepth, double G, int Samples, double Exposure);
+    double ScaleDepth, double G, int Samples, double Exposure, Vec3 Absorption = default);
 
 /// <summary>
 /// The atmosphere and sky rules both heads share (plan 283): the shell's size and constants, the CPU port of the shader's sky integral (the sky brightness
@@ -62,11 +63,18 @@ public static class AtmosphereRules
     /// <summary>Steps of the short march to the top of the air along the sun direction.</summary>
     public const int SunSamples = 4;
 
-    /// <summary>How fast the stars fade as the zenith sky brightens: at 4, a zenith brightness of 0.25 already removes them. Project choice.</summary>
-    public const double StarFadeStrength = 4.0;
+    /// <summary>How fast the stars fade as the zenith sky brightens: at 10, a zenith brightness of 0.1 already removes them (plan 305: 4 left them at 16 % at 5 km on a clear noon). Project choice.</summary>
+    public const double StarFadeStrength = 10.0;
 
     /// <summary>Width of the sun's fade as it crosses the horizon, degrees of elevation (centred on the horizon). Project choice: a little over the sun's disc.</summary>
     public const double HorizonFadeDegrees = 2.0;
+
+    /// <summary>
+    /// Extra green-channel extinction (no scattering back), per shell thickness at sea-level density, scaled by the body's density scale. Plan 305: the green
+    /// wavelength that keeps a noon horizon blue-white made a low sun yellow and a high sunset sky olive; real air has an ozone layer absorbing green-yellow, which is
+    /// what turns twilight blue-purple and the low sun orange. Project choice, tuned by <c>AtmosphereRules305Tests</c>.
+    /// </summary>
+    public const double OzoneAbsorptionGreen = 0.8;
 
     /// <summary>Outer radius over inner radius: the shell's scale relative to the body.</summary>
     /// <param name="radiusMetres">Body radius, metres.</param>
@@ -87,7 +95,7 @@ public static class AtmosphereRules
         var km = v.Km * v.DensityScale;
         return new AtmosphereScatter(
             InnerRadiusLocal, outer, invWl, kr * v.ESun, km * v.ESun, kr * 4.0 * SysMath.PI, km * 4.0 * SysMath.PI,
-            v.ScaleDepthFraction, v.SkyPhaseG, v.Samples, SkyExposure);
+            v.ScaleDepthFraction, v.SkyPhaseG, v.Samples, SkyExposure, new Vec3(0.0, OzoneAbsorptionGreen * v.DensityScale, 0.0));
     }
 
     /// <summary>
@@ -136,7 +144,7 @@ public static class AtmosphereRules
     {
         if (cameraLocal.SqrMagnitude >= s.OuterR * s.OuterR)
             return new Vec3(1, 1, 1);
-        var extinction = s.InvWavelength4 * s.Kr4PI + new Vec3(s.Km4PI, s.Km4PI, s.Km4PI);
+        var extinction = Extinction(s);
         var depth = SunDepth(cameraLocal, sunDirLocal, s);
         var t = ExpComponents(extinction * -depth);
         var max = SysMath.Max(t.X, SysMath.Max(t.Y, t.Z));
@@ -174,7 +182,7 @@ public static class AtmosphereRules
         var stepLength = (tEnd - tStart) / n;
         var thickness = s.OuterR - s.InnerR;
         var scaledStep = stepLength / thickness;
-        var extinction = s.InvWavelength4 * s.Kr4PI + new Vec3(s.Km4PI, s.Km4PI, s.Km4PI);
+        var extinction = Extinction(s);
 
         var samplePoint = origin + dir * (tStart + stepLength * 0.5);
         var stepRay = dir * stepLength;
@@ -248,6 +256,10 @@ public static class AtmosphereRules
         var denom = SysMath.Max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
         return 1.5 * ((1.0 - g2) / (2.0 + g2)) * (1.0 + cosTheta * cosTheta) / SysMath.Pow(denom, 1.5);
     }
+
+    /// <summary>Per-channel extinction per shell thickness at sea-level density: Rayleigh, Mie and the absorption. Mirrors the shader's <c>extinction</c>.</summary>
+    private static Vec3 Extinction(AtmosphereScatter s) =>
+        s.InvWavelength4 * s.Kr4PI + new Vec3(s.Km4PI, s.Km4PI, s.Km4PI) + s.Absorption;
 
     private static Vec3 ExpComponents(Vec3 v) => new(SysMath.Exp(v.X), SysMath.Exp(v.Y), SysMath.Exp(v.Z));
 

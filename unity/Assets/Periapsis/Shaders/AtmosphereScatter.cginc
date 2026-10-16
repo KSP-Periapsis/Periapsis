@@ -39,6 +39,7 @@ struct AtmosphereParams
     int    samples;        // in-scatter integration steps (5 is the published default)
     float  viewExtinction;    // view-path extinction multiplier with the sun high (1 = pure single scattering)
     float  viewExtinctionLow; // the same with the sun at or below the camera's horizon
+    float  absorptionG;       // extra green extinction that scatters nothing back (plan 305, ozone)
 };
 
 // Sine of the sun's elevation above the camera's local horizon at which the view-path extinction reaches its
@@ -132,7 +133,7 @@ float3 AtmInScatterT(float3 origin, float3 dir, float tStart, float tEnd, Atmosp
     float stepLength = (tEnd - tStart) / (float)n;
     float thickness = p.outerR - p.innerR;
     float scaledStep = stepLength / thickness;
-    float3 extinction = p.invWavelength4 * p.kr4PI + p.km4PI;
+    float3 extinction = p.invWavelength4 * p.kr4PI + p.km4PI + float3(0.0, p.absorptionG, 0.0);
     float viewExtinction = AtmEffectiveViewExtinction(origin + dir * tStart, p);
 
     float3 samplePoint = origin + dir * (tStart + stepLength * 0.5);
@@ -258,7 +259,7 @@ float3 AtmSunHalo(float3 dir, AtmosphereParams p, float intensity, float sharpne
     {
         return float3(0.0, 0.0, 0.0);
     }
-    float3 extinction = p.invWavelength4 * p.kr4PI + p.km4PI;
+    float3 extinction = p.invWavelength4 * p.kr4PI + p.km4PI + float3(0.0, p.absorptionG, 0.0);
     float3 sunlight = exp(-AtmSunDepth(p.cameraPos, p) * extinction);
     float c = saturate(dot(dir, p.sunDir));
     float lobes = pow(c, sharpness) + 0.15 * pow(c, sharpness * 0.05);

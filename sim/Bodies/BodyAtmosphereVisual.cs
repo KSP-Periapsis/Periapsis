@@ -18,10 +18,10 @@ public sealed record BodyAtmosphereVisual
 {
     /// <summary>
     /// Wavelengths (µm, R, G, B) used when the decoded triple is all zero (docs/16 §9.3 directs a project-chosen value
-    /// for the home body). Project choice: 0.68 / 0.55 / 0.44, Earth-like primaries. The published sample's
+    /// for the home body). Project choice: 0.68 / 0.59 / 0.44 (plan 305: green was 0.55, which leaned the noon horizon teal; the low sun's green is now taken out by the ozone absorption, <see cref="Periapsis.Sim.Presentation.AtmosphereRules.OzoneAbsorptionGreen"/>). The published sample's
     /// 0.650 / 0.570 / 0.475 kept green too close to red, so a low sun went yellow rather than orange (plan 240 tuning).
     /// </summary>
-    public static readonly (double R, double G, double B) FallbackWavelengthsMicrometres = (0.68, 0.55, 0.44);
+    public static readonly (double R, double G, double B) FallbackWavelengthsMicrometres = (0.68, 0.59, 0.44);
 
     /// <summary>Red-channel wavelength, µm. Decoded from the install, or the fallback when the stored triple is zero.</summary>
     public double WavelengthRMicrometres { get; init; }
@@ -91,8 +91,8 @@ public sealed record BodyAtmosphereVisual
     /// </summary>
     public const double ReferenceThicknessMetres = 70000.0;
 
-    /// <summary>Clamp on <see cref="DensityScale"/>. Project choice: keeps very thin skies visible and very dense ones from washing out.</summary>
-    public const double MinDensityScale = 0.05, MaxDensityScale = 2.0;
+    /// <summary>Clamp on <see cref="DensityScale"/>. Project choice: keeps very thin skies visible and very dense ones from washing out. Plan 305 raised the floor from 0.05 to 0.15: at 0.05 the thin-air body's limb peaked at 18 % of the home body's, at 0.15 at 44 %, still tinted rather than white.</summary>
+    public const double MinDensityScale = 0.15, MaxDensityScale = 2.0;
 
     /// <summary>
     /// The published model measures optical depth in units of the shell thickness, so with one Kr every body scatters as

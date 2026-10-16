@@ -175,7 +175,7 @@ namespace Periapsis.UnityIntegration
             _material.SetVector(SunDirLocalId, new Vector4(sunLocal.x, sunLocal.y, sunLocal.z, 0f));
             _material.SetFloat(InnerRadiusId, (float)_settings.InnerR);
             _material.SetFloat(OuterRadiusId, (float)_settings.OuterR);
-            _material.SetVector(InvWavelength4Id, ToVector4(_settings.InvWavelength4, 0f));
+            _material.SetVector(InvWavelength4Id, ToVector4(_settings.InvWavelength4, (float)_settings.Absorption.Y));
             _material.SetFloat(KrESunId, (float)_settings.KrESun);
             _material.SetFloat(KmESunId, (float)_settings.KmESun);
             _material.SetFloat(Kr4PIId, (float)_settings.Kr4PI);
@@ -219,7 +219,7 @@ namespace Periapsis.UnityIntegration
             bodyMaterial.SetVector(AtmoSunDirLocalId, new Vector4(sunLocal.x, sunLocal.y, sunLocal.z, 0f));
             bodyMaterial.SetFloat(AtmoInnerRadiusId, (float)s.InnerR);
             bodyMaterial.SetFloat(AtmoOuterRadiusId, (float)s.OuterR);
-            bodyMaterial.SetVector(AtmoInvWavelength4Id, ToVector4(s.InvWavelength4, 0f));
+            bodyMaterial.SetVector(AtmoInvWavelength4Id, ToVector4(s.InvWavelength4, (float)s.Absorption.Y));
             bodyMaterial.SetFloat(AtmoKrESunId, (float)(s.KrESun * s.Exposure)); // the haze tone map has no exposure term; in-scatter is linear in ESun
             bodyMaterial.SetFloat(AtmoKmESunId, (float)(s.KmESun * s.Exposure));
             bodyMaterial.SetFloat(AtmoViewExtinctionId, (float)AtmosphereRules.ViewExtinction);

@@ -778,7 +778,7 @@ them as shared across bodies), so neither is atmosphere data. Not decoded furthe
 | Per body | Source | Label | Used by plan 240 as |
 |---|---|---|---|
 | Has a visual atmosphere shell | presence of the `6BC69BCE…` child (5 bodies; **not** `Sun`) | `[C]` | `BodyRecord.AtmosphereVisual` is set, and `AtmosphereShell` is created under the body's spin transform |
-| Scattering wavelengths (R, G, B), µm | shell component `+48` | `[C]` values, `[P]` meaning; **`Kerbin` stored as zero** | RGB 1/λ⁴ in the shader. A zero triple takes the project fallback 0.68 / 0.55 / 0.44 µm (`UsedFallbackWavelengths`; the published 0.650 / 0.570 / 0.475 was tried first and gave yellow, not orange, sunsets) |
+| Scattering wavelengths (R, G, B), µm | shell component `+48` | `[C]` values, `[P]` meaning; **`Kerbin` stored as zero** | RGB 1/λ⁴ in the shader. A zero triple takes the project fallback 0.68 / 0.59 / 0.44 µm (`UsedFallbackWavelengths`; the published 0.650 / 0.570 / 0.475 was tried first and gave yellow, not orange, sunsets; plan 305 moved green from 0.55 to 0.59, which kept the noon horizon from leaning teal, and added a green-only absorption term, `AtmosphereRules.OzoneAbsorptionGreen`, that keeps the low sun orange) |
 | Shell scale relative to the body | shell `Transform` (1.0; `Laythe` 1.025) | `[C]`; not the physics depth | **Not used.** The shell's scale is the top-of-atmosphere ratio `(R + atmTop) / R` from the physics `atmTop` |
 | `Duna` extra factor 1.035 | shell component `+252` | `[C]` value, `[H]` meaning | **Not used** |
 | Constants 2.5 / 10 / 1 / 0.001 / 1 | shell component | `[C]` values, `[H]` meaning; identical on all 5 | **Not used** as constants. The project's own values take their place (next row) |

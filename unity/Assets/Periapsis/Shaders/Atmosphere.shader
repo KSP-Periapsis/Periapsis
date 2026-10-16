@@ -99,6 +99,7 @@ Shader "Periapsis/Atmosphere"
                 p.innerR = _InnerRadius;
                 p.outerR = _OuterRadius;
                 p.invWavelength4 = _InvWavelength4.xyz;
+                p.absorptionG = _InvWavelength4.w; // plan 305: the unused w carries the green absorption
                 p.krESun = _KrESun;
                 p.kmESun = _KmESun;
                 p.kr4PI = _Kr4PI;
