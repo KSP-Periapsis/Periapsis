@@ -124,6 +124,17 @@ powershell -File unity/sync-plugins.ps1
 Full command list in `README.md`. Always run `dotnet test` after touching `sim/`/`data/` before
 declaring anything done.
 
+**Install-backed tests (plan 292).** About 200 tests read the reference install (`KspCorpus`). They find it
+through `PERIAPSIS_KSP_INSTALL` or by walking up from the test binary to an install folder sitting next to
+this repository. A worktree outside the KSP workshop folder (a scratchpad or temp worktree) finds nothing and
+those tests **return early and report passed**, so a green run proves less than it looks. Before `dotnet test`
+in such a worktree, set `PERIAPSIS_KSP_INSTALL` to the install root (the folder holding `KSP_x64_Data`,
+`GameData` and `Physics.cfg`; e.g. `export PERIAPSIS_KSP_INSTALL="<workshop>/Kerbal Space Program"`). When no
+install is found the run prints `[Periapsis] NOTE: no reference install found ...` at the start
+(`tests/Directory.Build.targets`); treat that line as "install-backed tests did not run". Note too that with the
+variable set `DemoFreePlaySession.Create` loads the install's `Physics.cfg` when none is passed; a fixture that
+wants no physics config passes `allowInstallPhysicsFallback: false`.
+
 ### Second head: Godot (`godot/`, ADR-016)
 
 - `godot/` is an experimental second presentation head next to `unity/`. Unity stays primary. Setup,

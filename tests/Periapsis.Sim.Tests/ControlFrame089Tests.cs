@@ -624,7 +624,10 @@ public class ControlFrame089Tests
             externalCraftPath: path,
             externalPartCatalogue: catalogue,
             externalResourceDensities: densities,
-            physicsConfig: withPhysicsConfig ? DragCubeSamplerTests.Fixture() : null);
+            physicsConfig: withPhysicsConfig ? DragCubeSamplerTests.Fixture() : null,
+            // Plan 292: with PERIAPSIS_KSP_INSTALL set, Create would load the install's Physics.cfg when none is
+            // given, so "no physics config" must be asked for explicitly or the kinematic fixture is not kinematic.
+            allowInstallPhysicsFallback: withPhysicsConfig);
     }
 
     private static void Run(DemoFreePlaySession session, int steps)

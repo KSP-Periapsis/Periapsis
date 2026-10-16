@@ -1,0 +1,15 @@
+<Project>
+  <!-- Plan 292: install-backed tests return early (and report passed) when no reference install is found, so a
+       worktree outside the KSP folder looked green without running them. Say so at the top of every test run.
+       Mirrors KspCorpus: PERIAPSIS_KSP_INSTALL, else the usual layout (install next to this repo's parent). -->
+  <Target Name="PeriapsisInstallNote" BeforeTargets="VSTest">
+    <PropertyGroup>
+      <_PeriapsisEnvInstall>$(PERIAPSIS_KSP_INSTALL)</_PeriapsisEnvInstall>
+      <_PeriapsisSibling>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'Kerbal Space Program'))</_PeriapsisSibling>
+      <_PeriapsisHaveInstall Condition="'$(_PeriapsisEnvInstall)' != '' And (Exists('$(_PeriapsisEnvInstall)/KSP_x64_Data/sharedassets9.assets') Or Exists('$(_PeriapsisEnvInstall)/sharedassets9.assets'))">true</_PeriapsisHaveInstall>
+      <_PeriapsisHaveInstall Condition="'$(_PeriapsisHaveInstall)' == '' And Exists('$(_PeriapsisSibling)KSP_x64_Data/sharedassets9.assets')">true</_PeriapsisHaveInstall>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(_PeriapsisHaveInstall)' != 'true'"
+             Text="[Periapsis] NOTE: no reference install found (PERIAPSIS_KSP_INSTALL unset or invalid). Install-backed tests will be SKIPPED and reported as passed; set PERIAPSIS_KSP_INSTALL to the install root to run them." />
+  </Target>
+</Project>

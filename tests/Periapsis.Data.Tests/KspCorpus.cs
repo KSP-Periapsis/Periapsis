@@ -11,7 +11,7 @@ namespace Periapsis.Data.Tests;
 /// test binary looking for a directory containing <c>KSP_x64_Data/sharedassets9.assets</c> (the
 /// reference install normally sits alongside this repository). When neither locates an install,
 /// <see cref="KspDataDirectory"/> is <c>null</c> and corpus-backed tests return early rather than
-/// failing — the corpus is a machine-local prerequisite, not a repository artefact.
+/// failing (a one-line note on stderr, see <c>Note</c>, makes that visible) — the corpus is a machine-local prerequisite, not a repository artefact.
 /// </remarks>
 public static class KspCorpus
 {
@@ -20,8 +20,30 @@ public static class KspCorpus
 
     private static readonly Lazy<string?> Located = new(Locate);
 
+    private static int _skippedLookups;
+
     /// <summary>The install's <c>KSP_x64_Data</c> directory, or <c>null</c> when no install is present.</summary>
-    public static string? KspDataDirectory => Located.Value;
+    public static string? KspDataDirectory => Note(Located.Value);
+
+    /// <summary>
+    /// Plan 292: a lookup that finds no install is a silently skipped install-backed test, which once let
+    /// worktree runs outside the KSP folder report green without running them. Say so once, up front, and
+    /// again with the count when the test process exits.
+    /// </summary>
+    private static string? Note(string? found)
+    {
+        if (found != null)
+            return found;
+        if (Interlocked.Increment(ref _skippedLookups) == 1)
+        {
+            Console.Error.WriteLine(
+                $"[Periapsis] NOTE: no reference install found - install-backed tests are SKIPPED (returning early, reported as passed). Set {InstallEnvironmentVariable} to the install root to run them.");
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+                Console.Error.WriteLine(
+                    $"[Periapsis] NOTE: {Volatile.Read(ref _skippedLookups)} install-backed lookup(s) found no install; those tests did not exercise the corpus.");
+        }
+        return null;
+    }
 
     /// <summary>
     /// The install root — the directory holding <c>GameData</c>, <c>Physics.cfg</c> and friends — or
@@ -36,7 +58,7 @@ public static class KspCorpus
     {
         get
         {
-            var data = Located.Value;
+            var data = Note(Located.Value);
             if (data == null)
                 return null;
 

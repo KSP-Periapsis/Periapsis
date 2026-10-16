@@ -2453,7 +2453,8 @@ public sealed partial class DemoFreePlaySession
         Vec3? surfaceSpawnBodyFixed = null,
         Vec3? surfaceSpawnNoseBodyFixed = null,
         Data.Localization.LocalizationDictionary? localization = null,
-        double startUniversalTime = 0)
+        double startUniversalTime = 0,
+        bool allowInstallPhysicsFallback = true)
     {
         if (string.IsNullOrEmpty(bodiesConfigText))
             throw new ArgumentException(
@@ -2620,7 +2621,7 @@ public sealed partial class DemoFreePlaySession
         // for aero scalars — attitude dynamics no longer silently switches itself off when it is
         // absent, which is how the first cut of 021d could look wired-up and do nothing.
         var loadedPhysics = physicsConfig;
-        if (loadedPhysics is null)
+        if (loadedPhysics is null && allowInstallPhysicsFallback)
         {
             var installRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
             if (!string.IsNullOrEmpty(installRoot))
