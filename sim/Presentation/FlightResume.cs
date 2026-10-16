@@ -54,6 +54,9 @@ public static class FlightResume
         // Plan 071a: the roster travels with the save.
         session.World.SetRoster(loadedWorld.Roster);
 
+        // Plan 324: so does what a revert needs (null for a save written before it).
+        session.World.SetRevert(loadedWorld.Revert);
+
         // Set the mission clock to the save's UT. SetUniversalTime is the right call here precisely because it "does not
         // re-propagate vessels": the loaded vessels already carry the orbital elements they had at the save epoch, so they
         // are correct where they stand.

@@ -167,6 +167,7 @@ public partial class Boot
         _hubActive = true;
         _session!.Frozen = true;
         _rcsPuffs?.Clear();
+        _smoke?.Clear();
         if (_map is { Active: true })
             _map.Toggle();
         // The map's M key and the part picker belong to the flight.
@@ -358,7 +359,7 @@ public partial class Boot
     }
 
     /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
-    private void LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null)
+    private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null)
     {
         CloseCraftPicker();
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site);
@@ -366,7 +367,7 @@ public partial class Boot
         {
             _hub!.View.ShowNotice($"Could not launch {entry.Name}.");
             GD.PushWarning($"[Periapsis.Godot] hub launch failed for {entry.Path}");
-            return;
+            return false;
         }
         if (result.RunwayFellBack)
             GD.PushWarning("[Periapsis.Godot] hub launch: the runway could not be resolved; launched from the pad");
@@ -384,6 +385,7 @@ public partial class Boot
         }
         if (_session.UseGameRosterForLaunch(crewManifest, slug, saveText) is { } rosterWarning)
             GD.PushWarning(rosterWarning);
+        RecordLaunchForRevert(entry, site, crewManifest, revertOf);
         _siteName = result.Site == SpawnSite.Runway ? "runway" : "pad";
         // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
         _vessel!.Invalidate();
@@ -401,6 +403,7 @@ public partial class Boot
         // Plan 279: behind the nose, not wherever the hub's orbit left the yaw (the runway's camera started in front of the craft).
         _flightBearingPending = true;
         GD.Print($"[Periapsis.Godot] hub launch: {entry.Name} ({(entry.Source == CraftSource.Game ? "game" : "install")}) at the {_siteName}, {_session.VesselCount} vessel(s)");
+        return true;
     }
 
     private string GameDisplayName()
@@ -470,7 +473,8 @@ public partial class Boot
     {
         if (_pauseMenu is not null || _hubActive || _modalLayer is null)
             return;
-        _pauseMenu = new PauseMenu(ClosePauseMenu, OpenSettings, PauseToHub, QuitGame);
+        _pauseMenu = new PauseMenu(new PauseMenuActions(
+            ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause));
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
@@ -492,12 +496,38 @@ public partial class Boot
         ReturnToHub();
     }
 
-    /// <summary>The pause menu's Quit: saves the game (when the flight belongs to one) and ends the process.</summary>
-    private void QuitGame()
+    /// <summary>Raised instead of ending the process when set (the harness counts quits; a player's run leaves it null).</summary>
+    public Action? QuitAction { get; set; }
+
+    /// <summary>
+    /// The pause menu's Quit (plan 324: after its save prompt): writes the game's save when <paramref name="save"/> and the flight belongs to a game, and ends the process. Without
+    /// saving, nothing is written at all.
+    /// </summary>
+    private void QuitGame(bool save)
     {
-        if (_quick is not null && !_quick.Autosave("quit"))
-            GD.Print("[Periapsis.Godot] quit: nothing saved (the flight belongs to no game)");
-        GetTree().Quit(0);
+        SaveBeforeLeaving(save, "quit");
+        GD.Print($"[Periapsis.Godot] quit ({(save ? "saved" : "not saved")})");
+        if (QuitAction is { } action)
+            action();
+        else
+            GetTree().Quit(0);
+    }
+
+    /// <summary>The pause menu's Main menu (plan 324: after its save prompt): saves when asked, then the boot flow shows the start menu and this flight is gone.</summary>
+    private void GoToMainMenu(bool save)
+    {
+        SaveBeforeLeaving(save, "main menu");
+        GD.Print($"[Periapsis.Godot] main menu ({(save ? "saved" : "not saved")})");
+        ClosePauseMenu();
+        MainMenuRequested?.Invoke();
+    }
+
+    private void SaveBeforeLeaving(bool save, string reason)
+    {
+        if (!save)
+            return;
+        if (_quick is null || !_quick.Autosave(reason))
+            GD.Print($"[Periapsis.Godot] {reason}: nothing saved (the flight belongs to no game)");
     }
 
     // ---- the hub's frame --------------------------------------------------------------------------------------------------------

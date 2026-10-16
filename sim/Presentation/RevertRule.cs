@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Save;
+
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>Where a revert puts the craft back, and which craft file it launches.</summary>
@@ -46,4 +48,25 @@ public static class RevertRule
         reason = null;
         return true;
     }
+
+    // ---- plan 324: the revert record ----------------------------------------------------------------------------------------------
+
+    /// <summary>The pause menu's launch entry.</summary>
+    public const string RevertToLaunchLabel = "Revert to launch";
+
+    /// <summary>True when the flight can be reverted: it carries a record of its launch (a save written before plan 324 has none, and its revert entries are hidden).</summary>
+    public static bool CanRevert(RevertRecord? record) => record is not null;
+
+    /// <summary>The pause menu's editor entry: "Revert to VAB" or "Revert to SPH", by the building the craft came from.</summary>
+    public static string RevertToEditorLabel(RevertRecord record) =>
+        record.Facility == RevertRecord.SphFacility ? "Revert to SPH" : "Revert to VAB";
+
+    /// <summary>The site a revert to launch returns to: the one recorded at launch.</summary>
+    public static SpawnSite SiteOf(RevertRecord record) => ResolveSite(record.Site, SpawnSite.Pad);
+
+    /// <summary>
+    /// The universal time a revert to launch (and to the editor) puts the clock back to: the UT of the launch. The flight since is undone, so the time it took is too;
+    /// the vessel is spawned after the clock is set, so it stands at the launch UT.
+    /// </summary>
+    public static double UtAfterRevert(RevertRecord record) => record.LaunchUt;
 }

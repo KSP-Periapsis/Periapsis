@@ -2,20 +2,38 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using Godot;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead.Ui;
 
+/// <summary>What the pause menu asks of its owner (plan 324 grew the list from plan 279's four entries).</summary>
+/// <param name="Resume">Back to the flight.</param>
+/// <param name="Settings">The settings window.</param>
+/// <param name="SpaceCentre">Save and go to the hub, the flight kept.</param>
+/// <param name="Quit">Leave the game; the argument says whether to save first.</param>
+/// <param name="MainMenu">Go to the start menu; the argument says whether to save first. Null hides the entry (a run started from the command line has no start menu).</param>
+/// <param name="Revert">What a revert needs, or null (an old save, or a flight not launched from a building): the two revert entries are hidden then.</param>
+/// <param name="RevertToLaunch">The craft again on its site, as launched.</param>
+/// <param name="RevertToEditor">The craft as launched, in the building it came from.</param>
+public sealed record PauseMenuActions(
+    Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor);
+
 /// <summary>
-/// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, Space Centre (save and go to the hub, the flight kept) and Quit (save and leave the game).
+/// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
+/// carries a revert record), Space Centre (save and go to the hub, the flight kept), Main menu and Quit (plan 324: each asks "Save and quit / Quit without saving / Cancel" first).
 /// The Godot counterpart of the Unity pause menu's entries, in the kit style. While it is shown the owner (<see cref="Boot"/>) does not step the session; this class
 /// only asks. Escape is read by the owner, which toggles the menu, so the key is not heard twice.
 /// </summary>
 public sealed partial class PauseMenu : Control
 {
-    private readonly Action _resume;
-    private readonly Action _settings;
-    private readonly Action _spaceCentre;
-    private readonly Action _quit;
+    private readonly PauseMenuActions _actions;
+    private VBoxContainer _entries = null!;
+    private VBoxContainer _prompt = null!;
+    private Label _promptText = null!;
+    private Button _promptSave = null!;
+    private Button _promptDiscard = null!;
+    private Action<bool>? _promptAction;
 
     /// <summary>The Resume button (the harness presses it).</summary>
     public Button ResumeButton { get; private set; } = null!;
@@ -23,18 +41,39 @@ public sealed partial class PauseMenu : Control
     /// <summary>The Settings button.</summary>
     public Button SettingsButton { get; private set; } = null!;
 
+    /// <summary>The Revert to launch button, or null when the flight cannot be reverted.</summary>
+    public Button? RevertToLaunchButton { get; private set; }
+
+    /// <summary>The Revert to VAB / Revert to SPH button, or null when the flight cannot be reverted.</summary>
+    public Button? RevertToEditorButton { get; private set; }
+
     /// <summary>The Space Centre button.</summary>
     public Button SpaceCentreButton { get; private set; } = null!;
+
+    /// <summary>The Main menu button, or null when there is no start menu to go to.</summary>
+    public Button? MainMenuButton { get; private set; }
 
     /// <summary>The Quit button.</summary>
     public Button QuitButton { get; private set; } = null!;
 
-    public PauseMenu(Action resume, Action settings, Action spaceCentre, Action quit)
+    /// <summary>The prompt's "Save and ..." button.</summary>
+    public Button SaveButton => _promptSave;
+
+    /// <summary>The prompt's "... without saving" button.</summary>
+    public Button DiscardButton => _promptDiscard;
+
+    /// <summary>The prompt's Cancel button.</summary>
+    public Button CancelButton { get; private set; } = null!;
+
+    /// <summary>True while the save prompt is shown instead of the entries.</summary>
+    public bool PromptShown => _prompt.Visible;
+
+    /// <summary>The prompt's question while it is shown (the harness reads it).</summary>
+    public string PromptText => _promptText.Text;
+
+    public PauseMenu(PauseMenuActions actions)
     {
-        _resume = resume;
-        _settings = settings;
-        _spaceCentre = spaceCentre;
-        _quit = quit;
+        _actions = actions;
         Name = "PauseMenu";
     }
 
@@ -56,11 +95,60 @@ public sealed partial class PauseMenu : Control
         title.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(title);
         column.AddChild(UiKit.HorizontalDivider());
-        ResumeButton = Entry(column, "Resume", "Resume", "Back to the flight (Escape)", _resume);
-        SettingsButton = Entry(column, "Settings", "Settings", "Install, controls, graphics, cache", _settings);
-        SpaceCentreButton = Entry(column, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _spaceCentre);
-        QuitButton = Entry(column, "Quit", "Quit", "Save the game and leave", _quit);
+
+        _entries = new VBoxContainer();
+        _entries.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        ResumeButton = Entry(_entries, "Resume", "Resume", "Back to the flight (Escape)", _actions.Resume);
+        SettingsButton = Entry(_entries, "Settings", "Settings", "Install, controls, graphics, cache", _actions.Settings);
+        if (RevertRule.CanRevert(_actions.Revert))
+        {
+            RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, "Put the craft back on its site as it was launched; the flight is lost", _actions.RevertToLaunch);
+            RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), "Open the craft as it was launched in the building it came from; the flight is lost", _actions.RevertToEditor);
+        }
+        SpaceCentreButton = Entry(_entries, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _actions.SpaceCentre);
+        if (_actions.MainMenu is { } mainMenu)
+            MainMenuButton = Entry(_entries, "MainMenu", "Main menu", "Leave this game for the start menu", () => Ask("Leave for the main menu?", "Save and go to the main menu", "Go without saving", mainMenu));
+        QuitButton = Entry(_entries, "Quit", "Quit", "Leave the game", () => Ask("Quit the game?", "Save and quit", "Quit without saving", _actions.Quit));
+        column.AddChild(_entries);
+
+        // The save prompt takes the entries' place (plan 324).
+        _prompt = new VBoxContainer { Visible = false };
+        _prompt.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _promptText = UiKit.Text("", UiTheme.FontBody);
+        _promptText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _promptText.HorizontalAlignment = HorizontalAlignment.Center;
+        _promptText.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.PauseMenuWidth), 0);
+        _prompt.AddChild(_promptText);
+        _promptSave = Entry(_prompt, "SaveAndLeave", "", "Write the game's save, then leave", () => Answer(true));
+        _promptDiscard = Entry(_prompt, "LeaveWithoutSaving", "", "Leave and keep the save as it is", () => Answer(false));
+        CancelButton = Entry(_prompt, "CancelPrompt", "Cancel", "Back to the pause menu", ShowEntries);
+        column.AddChild(_prompt);
         centre.AddChild(UiKit.Panel(column, active: true));
+    }
+
+    /// <summary>Shows the entries (and hides the save prompt).</summary>
+    public void ShowEntries()
+    {
+        _prompt.Visible = false;
+        _entries.Visible = true;
+        _promptAction = null;
+    }
+
+    private void Ask(string question, string save, string discard, Action<bool> then)
+    {
+        _promptText.Text = question;
+        _promptSave.Text = save;
+        _promptDiscard.Text = discard;
+        _promptAction = then;
+        _entries.Visible = false;
+        _prompt.Visible = true;
+    }
+
+    private void Answer(bool save)
+    {
+        var then = _promptAction;
+        ShowEntries();
+        then?.Invoke(save);
     }
 
     private static Button Entry(VBoxContainer column, string name, string text, string tooltip, Action pressed)

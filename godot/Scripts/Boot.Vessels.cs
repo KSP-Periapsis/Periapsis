@@ -6,7 +6,9 @@ using System.IO;
 using Godot;
 using Periapsis.Data.Craft;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
 
@@ -88,6 +90,12 @@ public partial class Boot
     private void RevertToLaunch()
     {
         CloseFlightReport();
+        // Plan 324: a flight that carries its launch record reverts from that (the craft as launched); one that does not (a run started from the command line) from its craft file.
+        if (_session?.Revert is { } record)
+        {
+            RevertToLaunchOf(record);
+            return;
+        }
         if (!RevertRule.TryResolve(_session?.CraftSource, _session?.PrimaryLaunchSite, SpawnSite.Pad, File.Exists, out var target, out var reason))
         {
             _hud?.Messages?.Show(reason!);
@@ -104,9 +112,115 @@ public partial class Boot
     private void RevertToBuilding()
     {
         CloseFlightReport();
+        if (_session?.Revert is { } record)
+        {
+            RevertToEditorOf(record);
+            return;
+        }
         ReturnToHub();
         if (_hubActive)
             OpenEditor(FromRunway() ? CraftFacility.Sph : CraftFacility.Vab);
+    }
+
+    // ---- plan 324: revert from the launch record ----------------------------------------------------------------------------------
+
+    /// <summary>Raised when the player chose the main menu (the boot flow shows the start menu and drops this flight); null in a run the boot flow does not own.</summary>
+    public Action? MainMenuRequested { get; set; }
+
+    /// <summary>The pause menu's "Revert to launch".</summary>
+    private void RevertToLaunchFromPause()
+    {
+        ClosePauseMenu();
+        if (_session?.Revert is { } record)
+            RevertToLaunchOf(record);
+    }
+
+    /// <summary>The pause menu's "Revert to VAB" or "Revert to SPH".</summary>
+    private void RevertToEditorFromPause()
+    {
+        ClosePauseMenu();
+        if (_session?.Revert is { } record)
+            RevertToEditorOf(record);
+    }
+
+    /// <summary>Where the craft of a revert is written: the active game's Editor folder, else a folder of the temp path (a flight that belongs to no game).</summary>
+    private string RevertFolder() =>
+        ActiveGameSlug is { } slug ? GameFolderOrOpen().EditorPath(slug) : Path.Combine(Path.GetTempPath(), "periapsis-revert");
+
+    /// <summary>
+    /// The craft as launched is written to a file, the clock goes back to the launch, and the craft is launched again at the site it was launched from with the crew the player
+    /// chose then. The record stays (the flight is a new one with the same beginning).
+    /// </summary>
+    private void RevertToLaunchOf(RevertRecord record)
+    {
+        if (_session is null)
+            return;
+        var path = WriteRevertCraft(record);
+        var facility = record.Facility == RevertRecord.SphFacility ? CraftFacility.Sph : CraftFacility.Vab;
+        var entry = new CraftListEntry(record.CraftName, path, CraftSource.Game, facility, DateTime.UtcNow);
+        _session.RestoreLaunchClock(record);
+        if (!LaunchFromHub(entry, RevertRule.SiteOf(record), record.CrewManifest, record))
+            return;
+        RevertCount++;
+        GD.Print($"[Periapsis.Godot] reverted to launch: {record.CraftName} at the {record.Site.ToLowerInvariant()}, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    private string WriteRevertCraft(RevertRecord record) => EditorCraftFiles.WriteRevertFile(record.CraftText, RevertFolder());
+
+    /// <summary>
+    /// The flight is over: its vessels, its record and its time go, the hub takes the screen and the building the craft came from opens with the craft as it was launched.
+    /// The game's save is written (no vessel, the clock at the launch), so the building's crew choice and a reload agree with it.
+    /// </summary>
+    private void RevertToEditorOf(RevertRecord record)
+    {
+        if (_session is null)
+            return;
+        var facility = record.Facility == RevertRecord.SphFacility ? CraftFacility.Sph : CraftFacility.Vab;
+        var path = WriteRevertCraft(record);
+        _session.DiscardFlightForEditor(record);
+        _quick?.Autosave("revert");
+        if (!_hubActive)
+            EnterHub();
+        RevertCount++;
+        var editor = OpenEditor(facility);
+        if (editor is null)
+        {
+            _hub?.View.ShowNotice("Could not open the building.");
+            return;
+        }
+        var shipName = EditorCraftFiles.ShipNameOf(record.CraftText) ?? record.CraftName;
+        editor.LoadFile(path, string.Equals(shipName, EditorCraftFiles.LaunchShipName, StringComparison.Ordinal) ? "" : shipName);
+        GD.Print($"[Periapsis.Godot] reverted to the {(facility == CraftFacility.Sph ? "SPH" : "VAB")}: {record.CraftName}, {editor.Draft.Entries.Count} part(s), UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    /// <summary>
+    /// Keeps what a revert needs with the flight a launch has just started (plan 324): the craft file as launched, its building and site, the clock and the crew choice. A launch
+    /// that is itself a revert keeps the record it came from, so the beginning does not drift.
+    /// </summary>
+    private void RecordLaunchForRevert(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf)
+    {
+        if (_session is null)
+            return;
+        if (revertOf is not null)
+        {
+            _session.RestoreLaunchCrew(revertOf);
+            _session.World.SetRevert(revertOf);
+            return;
+        }
+        string text;
+        try
+        {
+            text = File.ReadAllText(entry.Path);
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[Periapsis.Godot] revert record: could not read {entry.Path}, this flight cannot be reverted: {ex.Message}");
+            _session.World.SetRevert(null);
+            return;
+        }
+        var name = EditorCraftFiles.ShipNameOf(text) is { Length: > 0 } ship ? ship : entry.Name;
+        var facility = entry.Facility == CraftFacility.Sph ? RevertRecord.SphFacility : RevertRecord.VabFacility;
+        _session.RecordLaunch(name, entry.Path, text, facility, site, crewManifest);
     }
 
     private void ReportToHub()

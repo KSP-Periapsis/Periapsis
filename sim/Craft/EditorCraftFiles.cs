@@ -111,6 +111,25 @@ public static class EditorCraftFiles
         return Load(path, catalogue, out warnings, out error);
     }
 
+    /// <summary>The ship name in craft file text (plan 324: the craft a save kept for its revert), or null when it has none or does not parse.</summary>
+    public static string? ShipNameOf(string text)
+    {
+        var parsed = ConfigParser.Parse(text);
+        return parsed.Success && parsed.File is not null ? CraftDocument.Parse(parsed.File).Ship : null;
+    }
+
+    /// <summary>The file name <see cref="WriteRevertFile"/> writes.</summary>
+    public const string RevertFileName = "revert.craft";
+
+    /// <summary>The file a revert launches from and loads into the editor: <c>revert.craft</c> in <paramref name="directory"/>, holding <paramref name="craftText"/>. Returns the path.</summary>
+    public static string WriteRevertFile(string craftText, string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, RevertFileName);
+        File.WriteAllText(path, craftText);
+        return path;
+    }
+
     /// <summary>
     /// Loads a craft file into a new draft. On failure <paramref name="error"/> holds the parse diagnostics or the loader's problems, one per line.
     /// </summary>

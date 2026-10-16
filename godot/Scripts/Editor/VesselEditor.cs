@@ -358,8 +358,11 @@ public sealed partial class VesselEditor : Node
         }
     }
 
-    /// <summary>Loads a craft file into the editor, replacing the draft. Returns false (and says why in the status line) when it does not load.</summary>
-    public bool LoadFile(string path)
+    /// <summary>
+    /// Loads a craft file into the editor, replacing the draft. Returns false (and says why in the status line) when it does not load. <paramref name="shipName"/> is the name
+    /// the top bar shows (plan 324: a revert's file is not named after the ship); null shows the file's name.
+    /// </summary>
+    public bool LoadFile(string path, string? shipName = null)
     {
         _placement.Cancel();
         _gizmo.ClearSelection();
@@ -373,7 +376,7 @@ public sealed partial class VesselEditor : Node
         }
         _draft = loaded;
         _crew.Reset(); // the seats are by part index: another craft, other seats
-        _topBar.SetShipName(Path.GetFileNameWithoutExtension(path));
+        _topBar.SetShipName(shipName ?? Path.GetFileNameWithoutExtension(path));
         _scene.Rebuild(_draft);
         FrameDraft();
         RefreshCentres();

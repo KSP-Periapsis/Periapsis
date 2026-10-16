@@ -67,6 +67,12 @@ public sealed class World
     /// <summary>The game's crew roster (plan 071a).</summary>
     public CrewRoster Roster { get; private set; } = CrewRoster.Default();
 
+    /// <summary>What a revert needs (plan 324): the craft as launched, its building and site, the launch UT. Saved with the flight; null when none was recorded (an old save, or a flight not launched from a building).</summary>
+    public Save.RevertRecord? Revert { get; private set; }
+
+    /// <summary>Sets or clears the revert record (plan 324).</summary>
+    public void SetRevert(Save.RevertRecord? revert) => Revert = revert;
+
     /// <summary>The last crew members lost in an impact (plan 071a).</summary>
     public IReadOnlyList<string> LastLostCrew { get; private set; } = Array.Empty<string>();
 
@@ -662,9 +668,11 @@ public sealed class World
 
         // Read roster from ROSTER node (plan 071a).
         var roster = CrewRoster.Default();
+        Save.RevertRecord? revert = null;
         var parseResult = ConfigParser.Parse(configText);
         if (parseResult.Success && parseResult.File is not null)
         {
+            revert = Save.RevertRecord.FromSaveFile(parseResult.File);
             var rosterNode = TryFindRosterNode(parseResult.File);
             if (rosterNode is not null)
                 roster = CrewRosterConfig.Read(rosterNode);
@@ -674,6 +682,7 @@ public sealed class World
         {
             SkippedUnknownRef = skipped,
             Roster = roster,
+            Revert = revert,
         };
         foreach (var v in loaded)
             world._vessels.Add(v);
@@ -749,6 +758,9 @@ public sealed class World
         var elements = new List<ConfigElement> { ToFlightStateTree() };
         // Write roster at file scope, not under GAME (this file has no GAME node).
         elements.Add(CrewRosterConfig.Write(Roster));
+        // Plan 324: the revert record travels with the save.
+        if (Revert is not null)
+            elements.Add(Revert.ToNode());
         var file = new ConfigFile(elements);
         return ConfigWriter.WriteToString(file);
     }

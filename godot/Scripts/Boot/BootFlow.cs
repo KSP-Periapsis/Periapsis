@@ -142,6 +142,7 @@ public partial class BootFlow : Node
                 Callable.From(EnterPending).CallDeferred();
             },
             ReturnToMenu = _menuMode ? reason => Callable.From(() => BackToMenu(reason)).CallDeferred() : null,
+            MainMenuRequested = _menuMode ? () => Callable.From(() => BackToMenu(null)).CallDeferred() : null,
         };
         AddChild(_boot);
     }
@@ -179,6 +180,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.NodesScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase);
 
@@ -198,13 +200,15 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, nodes: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
+        if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return PauseCheck.Create(this, _args);
         if (string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
             || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase))
             return CameraInputCheck.Create(this, _args, harness);
         return BootCheck.Create(this, _args);
     }
 
-    private void BackToMenu(string reason)
+    private void BackToMenu(string? reason)
     {
         if (_boot is not null)
         {
