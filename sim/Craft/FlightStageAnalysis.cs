@@ -147,7 +147,10 @@ public static class FlightStageAnalysis
         }
 
         // Build stage inputs
-        foreach (var stage in engineIdsByStage.Keys)
+        // A stage that only separates parts (decouplers, no engine) still happens before the engine stages below it:
+        // the walk must drop what it takes along, or the editor's reading (which does) and this one disagree by the
+        // separated mass (plan 291). Such a stage gets an input with no engines and no row of its own.
+        foreach (var stage in engineIdsByStage.Keys.Union(decouplerIdsByStage.Keys))
         {
             var partIdsToDrop = new HashSet<string>(StringComparer.Ordinal);
             if (decouplerIdsByStage.TryGetValue(stage, out var decIds))
@@ -163,7 +166,9 @@ public static class FlightStageAnalysis
             stageInputs.Add(new StageWalk.StageInput
             {
                 Stage = stage,
-                EngineIds = cumulativeEnginesByStage[stage],
+                EngineIds = cumulativeEnginesByStage.TryGetValue(stage, out var cumulativeEngines)
+                    ? cumulativeEngines
+                    : new HashSet<string>(StringComparer.Ordinal),
                 PartIdsToDrop = partIdsToDrop,
             });
         }
@@ -185,6 +190,8 @@ public static class FlightStageAnalysis
         double total = 0;
         foreach (var wr in walkResults.OrderByDescending(r => r.Stage))
         {
+            if (!engineIdsByStage.ContainsKey(wr.Stage))
+                continue; // a separation-only stage: it shaped the masses, it has no burn to report
             var burnTime = 0.0;
             if (wr.DeltaVMetresPerSecond > 0)
             {

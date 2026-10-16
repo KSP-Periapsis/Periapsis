@@ -156,6 +156,7 @@ public sealed partial class EditorCheck
         {
             Check(Editor.Draft.Entries.Count == 12, "the assembly building keeps its draft while the hub is shown");
             Editor.Scene.Camera.ClearFreeView();
+            _report["editorStageDv"] = Analysis().Select(r => new[] { r.Stage, r.DeltaVMetresPerSecond }).ToArray();
             Editor.TopBar.LaunchButton!.EmitSignal(BaseButton.SignalName.Pressed);
         });
         Add(() => Flight is { HubActive: false } && Flight.Session!.VesselCount == 1 && _stepSeconds > 4.0);
@@ -596,6 +597,7 @@ public sealed partial class EditorCheck
             Check(info is not null && info.Value.Engine is not null, "the limited part must be an engine");
             Check(Math.Abs(session.GetThrustLimit(0, id) - 0.5) < 1e-9 && Math.Abs(value - 0.5) < 1e-9, $"the editor's 50 % thrust limit must be 0.5 in flight, got {session.GetThrustLimit(0, id)}");
         }
+        _report["flightStageDv"] = (session.BuildFlightHudSnapshot()?.StageStack ?? Array.Empty<StageStackRow>()).Select(r => new[] { r.Stage, r.DeltaVMetresPerSecond }).ToArray();
         _report["flightParts"] = Flight.Vessel?.PartNodes.Count ?? 0;
         Check(session.IsLanded && session.VesselCount == 1, "the launched craft stands on the pad");
     }
