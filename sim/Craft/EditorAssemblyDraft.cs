@@ -1181,9 +1181,10 @@ public sealed class EditorAssemblyDraft
     /// Snapshot the current draft into the shape <see cref="CraftAssembly"/> exposes: a
     /// <see cref="CraftAssemblyPart"/> list (in entry order) plus centre of mass, computed by
     /// the same rule as <see cref="CraftAssembly.ComputeCom"/> (shared, not duplicated — that
-    /// method was widened from <c>private</c> to <c>internal</c> for exactly this reuse).
+    /// method was widened from <c>private</c> to <c>internal</c> for exactly this reuse). Pass the part catalogue for the centre of mass to
+    /// include each part's <c>CoMOffset</c> as flight does (plan 303); without it the mass sits at part origins.
     /// </summary>
-    public EditorAssemblyDraftSnapshot Snapshot()
+    public EditorAssemblyDraftSnapshot Snapshot(IReadOnlyDictionary<string, PartDefinition>? partCatalogue = null)
     {
         var parts = new List<CraftAssemblyPart>(_entries.Count);
         foreach (var e in _entries)
@@ -1192,7 +1193,11 @@ public sealed class EditorAssemblyDraft
             parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
                 ParentInstanceId: e.ParentEntryId,
                 FuelLineTargetInstanceId: e.FuelLineTargetEntryId,
-                LinkedMesh: e.LinkedMesh));
+                LinkedMesh: e.LinkedMesh,
+                // Plan 303: the same mass-point rule as flight (CraftAssemblyPart.CoMOffsetOf). Without a catalogue the offset is absent, i.e. mass at origins.
+                CoMOffset: partCatalogue is not null
+                    && (partCatalogue.TryGetValue(e.PartName, out var def) || partCatalogue.TryGetValue(e.PartName.Replace('.', '_'), out def))
+                    ? CraftAssemblyPart.CoMOffsetOf(def) : null));
 
         var com = CraftAssembly.ComputeCom(parts);
         return new EditorAssemblyDraftSnapshot(parts, com);

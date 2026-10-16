@@ -28,6 +28,14 @@ public readonly record struct CraftAssemblyPart(
     /// Wing parts declare an offset equal to their <c>CoLOffset</c> (up to 1.2 m), so their lift and their mass act at the same place.
     /// </summary>
     public Vec3 MassPoint => CoMOffset is { } o ? LocalPose.Position + LocalPose.Rotation.Rotate(o) : LocalPose.Position;
+
+    /// <summary>
+    /// The one place a part definition becomes the <see cref="CoMOffset"/> a <see cref="CraftAssemblyPart"/> carries (plan 303). Flight assembly
+    /// (<see cref="CraftAssembly.Build"/>) and the editor snapshot (<see cref="EditorAssemblyDraft.Snapshot"/>) both call it, so the editor and
+    /// flight centres of mass use the same mass-point rule (this offset through <see cref="MassPoint"/> and <see cref="CraftAssembly.ComputeCom"/>).
+    /// </summary>
+    public static Vec3? CoMOffsetOf(Periapsis.Data.Parts.PartDefinition? definition) =>
+        definition is null ? null : Periapsis.Sim.Aero.DragOcclusion.ReadCentreOfMassOffset(definition);
 }
 
 /// <summary>
@@ -205,7 +213,7 @@ public sealed class CraftAssembly
                     : null,
                 Fairing: FairingShell.FromCraftPart(cp),
                 LinkedMesh: LinkedMeshAttachment.FromCraftPart(cp, def),
-                CoMOffset: def is null ? null : Periapsis.Sim.Aero.DragOcclusion.ReadCentreOfMassOffset(def)));
+                CoMOffset: CraftAssemblyPart.CoMOffsetOf(def)));
 
             foreach (var link in cp.Links)
             {

@@ -55,7 +55,7 @@ public static class EditorStageAnalysis
             return Array.Empty<StageAnalysisRow>();
 
         var connected = draft.CopyConnectedToRoot();
-        var snapshot = connected.Snapshot();
+        var snapshot = connected.Snapshot(partCatalogue);
         var parts = snapshot.Parts;
         if (parts.Count == 0)
             return Array.Empty<StageAnalysisRow>();

@@ -40,7 +40,7 @@ Tests: `AerisPitchTrim297Tests` (5): mass-point arithmetic by hand (CoM and iner
 ## Open
 
 - The nose-down moment at AoA 0 is larger (-28 kN.m at 300 m/s), so the stock plane needs back stick or trim to hold altitude, and the trim AoA without stick is -1.3 deg. The reference is only described as "needs small corrections". No reference pitch moment, trim AoA or centre of mass exists in `docs/`, so whether ours is too stiff cannot be told. **Measurement that decides it** (owner, in the original game or the reconstruction): the stock `Aeris 4A`, gear up, 5.8 km, 300 m/s, full fuel: (a) the centre of mass in craft coordinates, (b) the neutral-stick AoA it settles to with throttle 0 and SAS off, (c) the pitch period of the short oscillation after a stick tap. Add 1,050 m/s for (b) if easy.
-- Editor snapshots (`EditorAssemblyDraft.Snapshot`) do not carry the offset, so the editor's displayed centre of mass is still at origins; flights from a craft file or a save use the offset.
+- (Editor snapshot centre of mass: done in plan 303.)
 
 ## Outcome
 
