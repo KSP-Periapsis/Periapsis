@@ -43,6 +43,9 @@ public sealed class Harness
     /// <summary>Plan 280: the sun's shadows at four camera distances (<see cref="LookCheck"/>).</summary>
     public const string ShadowsScenario = "shadows";
 
+    /// <summary>Plan 283: the sky from the ground to space and the shadow frame cost (<see cref="AtmosphereCheck"/>).</summary>
+    public const string AtmosphereScenario = "atmosphere";
+
     /// <summary>Plan 280: grass between the buildings and tarmac on the paved areas (<see cref="LookCheck"/>).</summary>
     public const string GrassScenario = "grass";
 
@@ -106,6 +109,8 @@ public sealed class Harness
     private readonly Action<string> _log;
     private readonly List<double> _frameMs = new();
     private readonly List<double> _probeMs = new();
+    private readonly List<double> _gpuMs = new();
+    private readonly List<double> _renderCpuMs = new();
     private readonly List<double> _plumeMs = new();
     private readonly List<double> _smokeMs = new();
     private readonly string _site;
@@ -131,7 +136,7 @@ public sealed class Harness
         _settleSeconds = settleSeconds;
         _endSeconds = AsymmetricPhysicsCheck.IsScenario(scenario) ? AsymmetricPhysicsCheck.ScenarioSeconds : TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : SurfaceCheck.IsScenario(scenario) ? SurfaceCheck.ScenarioSeconds : GimbalSenseCheck.IsScenario(scenario) ? GimbalSenseCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
-            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GearLightsScenario ? 3.0 : 10.0;
+            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GearLightsScenario or AtmosphereScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
         _outDir = outDir;
@@ -291,6 +296,13 @@ public sealed class Harness
     /// <summary>Wall-clock time of one harness frame, in milliseconds.</summary>
     public void RecordFrame(double milliseconds) => _frameMs.Add(milliseconds);
 
+    /// <summary>Plan 283: the renderer's own measure of this frame (the GPU's time and the CPU's render time), milliseconds.</summary>
+    public void RecordRender(double gpuMilliseconds, double cpuMilliseconds)
+    {
+        _gpuMs.Add(gpuMilliseconds);
+        _renderCpuMs.Add(cpuMilliseconds);
+    }
+
     /// <summary>Plan 277: the wall time of this frame's plume updates and of its smoke and RCS puff update, milliseconds.</summary>
     public void RecordEffects(double plumeMilliseconds, double smokeMilliseconds)
     {
@@ -378,6 +390,9 @@ public sealed class Harness
             gravityAngleDeg = gravityAngle is { } ga ? Round(ga) : (double?)null,
             gravitySnapshotDown = snapshotDown is { } sd ? new[] { Round(sd.X), Round(sd.Y), Round(sd.Z) } : null,
             gravityNodeDown = nodeDown is { } nd ? new[] { Round(nd.X), Round(nd.Y), Round(nd.Z) } : null,
+            gpuRenderMeanMs = _gpuMs.Count > 0 ? Round(_gpuMs.Average(), 3) : (double?)null,
+            gpuRenderMaxMs = _gpuMs.Count > 0 ? Round(_gpuMs.Max(), 3) : (double?)null,
+            cpuRenderMeanMs = _renderCpuMs.Count > 0 ? Round(_renderCpuMs.Average(), 3) : (double?)null,
             facilityProbeMeanMs = _probeMs.Count > 0 ? Round(_probeMs.Average(), 4) : (double?)null,
             facilityProbeMaxMs = _probeMs.Count > 0 ? Round(_probeMs.Max(), 4) : (double?)null,
             plumesMeanMs = _plumeMs.Count > 0 ? Round(_plumeMs.Average(), 4) : (double?)null,

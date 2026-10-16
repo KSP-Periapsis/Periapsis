@@ -17,6 +17,12 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Unity sky reads ~10 levels brighter than the shared rule; hub has no sky in Godot — [measured 2026-10-16, plan 283]
+
+Noon sky (sun 70°) away from the sun: Unity is a near-constant 9-11 (of 255) higher per channel than Godot at every height
+(15 m to 40 km), which matches the shared `AtmosphereRules` within 1-2 levels once removed; Unity's sun light read 88° up while
+the site sun was 70°. Not traced. Separately, the Godot hub draws no sky (no sun direction there), so it shows black above the site.
+
 ### `TerrainBuildQueueTests.Prebake_RunsOnTheBackgroundThread_AndFillsTheCache` can time out under load — [seen 2026-10-16, plan 280]
 
 A 20 s wall-clock limit; failed once in a full `dotnet test` run while other heavy work ran, passed alone and on the rerun.

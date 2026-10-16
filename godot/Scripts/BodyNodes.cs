@@ -27,6 +27,8 @@ public sealed class BodyNodes
     /// <summary>Body id of the star in stock content: unlit, emissive, no surface texture.</summary>
     private const int StarId = 1;
 
+    private static readonly Color StarBaseColor = new(1.0f, 0.93f, 0.7f);
+
     /// <summary>How far below the nominal radius the backing sphere sits while terrain is drawn: under the deepest sea floor.</summary>
     private const double BackingDepthMetres = 5_000.0;
 
@@ -62,6 +64,21 @@ public sealed class BodyNodes
     /// real camera. The harness uses it to get the finest chunks at a measured point (plan 261). Null in normal play.
     /// </summary>
     public Vector3? TerrainCameraOverrideBodyLocal { get; set; }
+
+    private Color _starTint = Colors.White;
+
+    /// <summary>
+    /// Tints the star's disc by the sunlight reaching the camera (plan 283, <see cref="AtmosphereRules.SunlightColour"/>): white above the air, orange near the
+    /// horizon. The disc is unlit, so its colour is its albedo.
+    /// </summary>
+    public void SetStarTint(Periapsis.Sim.Math.Vec3 tint)
+    {
+        var next = new Color((float)tint.X, (float)tint.Y, (float)tint.Z);
+        if (next.IsEqualApprox(_starTint) || !_nodes.TryGetValue(StarId, out var entry))
+            return;
+        _starTint = next;
+        entry.Material.AlbedoColor = StarBaseColor * next;
+    }
 
     /// <summary>The body's surface material (the map view draws its spheres with the same colour map), or null before its first frame.</summary>
     public StandardMaterial3D? MaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material : null;
@@ -136,7 +153,7 @@ public sealed class BodyNodes
         if (body.Id == StarId)
         {
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
-            material.AlbedoColor = new Color(1.0f, 0.93f, 0.7f);
+            material.AlbedoColor = StarBaseColor;
         }
         else if (BodyTextureNames.TryGet(body.Id, out var names) && LoadFirst(names.Diffuse) is { } texture)
         {

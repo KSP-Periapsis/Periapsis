@@ -60,6 +60,8 @@ public partial class Boot : Node3D
     private VesselNodes? _vessel;
     private PadGround? _ground;
     private SunLight? _sun;
+    private AtmosphereNodes? _atmosphere;
+    private string? _sunElevationArg;
     private OrbitCamera? _camera;
     private Hud? _hud;
     private PartPicker? _picker;
@@ -86,6 +88,7 @@ public partial class Boot : Node3D
     private TerrainCheck? _terrainCheck;
     private SiteCheck? _siteCheck;
     private LookCheck? _lookCheck;
+    private AtmosphereCheck? _atmosphereCheck;
     private PartStateCheck? _partCheck;
     private AnimationCheck? _animCheck;
     private NavballCheck? _navCheck;
@@ -163,7 +166,7 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harness) && !quickScenario && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
-            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GearLightsScenario
+            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
@@ -172,7 +175,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, surfaces, gimbal-sense, asymmetric-physics, shadows, grass or gearlights, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, surfaces, gimbal-sense, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -193,6 +196,7 @@ public partial class Boot : Node3D
         if (harnessScenario == Harness.TerrainScenario)
             _camHeadingDegrees ??= 90.0;
 
+        _sunElevationArg = ReadArg(args, "-sun-elevation");
         _shotPath = ReadArg(args, "-shot");
         if (ReadArg(args, "-shot-after") is { } shotAfter
             && double.TryParse(shotAfter, NumberStyles.Float, CultureInfo.InvariantCulture, out var shotSeconds))
@@ -302,17 +306,17 @@ public partial class Boot : Node3D
         void Log(string message) => GD.Print(message);
         var gameData = Path.Combine(roots.InstallRoot, "GameData");
 
-        AddChild(new WorldEnvironment
+        var environment = new Godot.Environment
         {
-            Environment = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.Color,
-                BackgroundColor = new Color(0.01f, 0.01f, 0.03f),
-                AmbientLightSource = Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = new Color(0.30f, 0.33f, 0.40f),
-                AmbientLightEnergy = 1.0f,
-            },
-        });
+            BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color(0.01f, 0.01f, 0.03f),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(0.30f, 0.33f, 0.40f),
+            AmbientLightEnergy = 1.0f,
+        };
+        AddChild(new WorldEnvironment { Environment = environment });
+        // Plan 283: the background becomes the starfield and every body with air gets its shell; the sky numbers follow from the shared rules.
+        _atmosphere = new AtmosphereNodes(environment);
         _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         _ground = new PadGround(this);
@@ -371,6 +375,11 @@ public partial class Boot : Node3D
             text => _hud?.Messages?.Show(text), (slug, point) => RequestEnter(slug, point), Log);
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
         BuildHub();
+        // Plan 283: a harness run may force the sun's shadows on (the frame cost with shadows in flight); a player's setting is never changed.
+        if (string.Equals(ReadArg(args, "-shadows"), "on", StringComparison.OrdinalIgnoreCase))
+            _sun.Shadows = true;
+        if (!string.IsNullOrEmpty(harnessScenario))
+            RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
         if (quickScenario)
             _quickCheck = new QuickSaveCheck(_session, _quick, Request?.Expectation, outDir, SaveShot, () => GetTree().Quit(_quickCheck!.Failed ? 1 : 0), Log);
         if (Request?.StartMessage is { } startMessage)
@@ -652,7 +661,40 @@ public partial class Boot : Node3D
             }
         }
         _camera?.UpdateOrbit(Vector3.Zero);
+        UpdateSky(frame);
         _map?.Update();
+    }
+
+    /// <summary>
+    /// Plan 283: the sky for this frame, after the camera is posed. The shells and the starfield follow the camera and the sun; the sun light's level and the smoke's light
+    /// follow how much of the sun the craft sees past the planet (the same rule the Unity head dims its light by).
+    /// </summary>
+    private void UpdateSky(RenderFrameSnapshot frame)
+    {
+        if (_atmosphere is null || _camera is null || _session is null || _sun is null || _bodies is null || _boot is null)
+            return;
+        var focus = _boot.BodyId;
+        Periapsis.Sim.Math.Vec3? craftFromCentre = null;
+        Periapsis.Sim.Math.Vec3? towardsSunSim = null;
+        if (frame.Vessels.Count > 0)
+        {
+            var primary = frame.Vessels[0];
+            var index = DemoFreePlaySession.PrimaryVesselIndex;
+            if (index >= 0 && index < _session.World.Vessels.Count)
+                focus = _session.World.Vessels[index].Vessel.DominantBodyId;
+            if (FindBody(frame, focus) is { } body)
+            {
+                var bc = body.CameraLocalPosition;
+                var vc = primary.CameraLocalPosition;
+                craftFromCentre = new Periapsis.Sim.Math.Vec3(vc.X - bc.X, vc.Y - bc.Y, vc.Z - bc.Z);
+            }
+            if (primary.CameraLocalSunDirection is { } s)
+                towardsSunSim = new Periapsis.Sim.Math.Vec3(s.X, s.Y, s.Z);
+        }
+        _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, craftFromCentre, towardsSunSim);
+        _sun.Level = _atmosphere.SunLevel;
+        _smoke?.SetLight((float)_atmosphere.SunLevel);
+        _bodies.SetStarTint(_atmosphere.Sunlight);
     }
 
     /// <summary>
@@ -775,6 +817,15 @@ public partial class Boot : Node3D
                 return;
             }
 
+            if (_atmosphereCheck is not null)
+            {
+                PoseNodes(_lastHarnessFrame!);
+                _atmosphereCheck.Tick();
+                if (_atmosphereCheck.Done)
+                    FinishHarness(_lastHarnessFrame!);
+                return;
+            }
+
             if (_lookCheck is not null)
             {
                 PoseNodes(_lastHarnessFrame!);
@@ -858,6 +909,8 @@ public partial class Boot : Node3D
             _gimbalSenseCheck?.Sample(_harness.SimSeconds, frame);
             _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
+            var viewportRid = GetViewport().GetViewportRid();
+            _harness.RecordRender(RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewportRid), RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewportRid));
             _harness.RecordEffects(_vessel!.LastPlumeMilliseconds, smokeMs);
 
             if (_harness.Finished)
@@ -880,6 +933,8 @@ public partial class Boot : Node3D
                     BeginSiteCheck();
                 else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GearLightsScenario)
                     BeginLookCheck();
+                else if (_harness.Scenario == Harness.AtmosphereScenario)
+                    BeginAtmosphereCheck();
                 else
                     FinishHarness(frame);
             }
@@ -964,6 +1019,32 @@ public partial class Boot : Node3D
             () => GetViewport().GetTexture().GetImage(), msg => GD.Print(msg));
     }
 
+    private void BeginAtmosphereCheck()
+    {
+        if (_siteNodes is null || _vessel is null || _camera is null || _sun is null || _hud is null || _atmosphere is null || _boot is null || _session is null)
+            throw new InvalidOperationException("atmosphere scenario needs the built space centre, the vessel, the camera, the sun, the HUD and the sky");
+        var elevation = double.TryParse(_sunElevationArg, NumberStyles.Float, CultureInfo.InvariantCulture, out var e) ? e : 90.0;
+        _atmosphereCheck = new AtmosphereCheck(
+            _siteNodes, _vessel, _camera, _sun, _hud, _atmosphere,
+            () =>
+            {
+                var radius = 0.0;
+                var ratio = 1.0;
+                foreach (var b in _lastHarnessFrame!.Bodies)
+                {
+                    if (b.Id == _boot.BodyId)
+                        radius = b.RadiusMetres;
+                }
+                foreach (var b in _session.World.Bodies)
+                {
+                    if (b.Id == _boot.BodyId && b.AtmosphereVisual is { } visual && radius > 0)
+                        ratio = AtmosphereRules.ShellRatio(radius, visual.OuterAltitudeMetres);
+                }
+                return (_bodies?.NodeFor(_boot.BodyId), radius, ratio);
+            },
+            elevation, Path.GetDirectoryName(_harness!.OutputPath("json"))!, () => GetViewport().GetTexture().GetImage(), msg => GD.Print(msg));
+    }
+
     private void BeginTerrainCheck()
     {
         var sampler = _boot!.ElevationCatalog?.Sampler;
@@ -980,9 +1061,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;

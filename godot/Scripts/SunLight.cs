@@ -45,6 +45,16 @@ public sealed class SunLight
         }
     }
 
+    /// <summary>
+    /// How much of the sun the craft sees past the planet, 0..1 (plan 283, <see cref="Periapsis.Sim.Presentation.AtmosphereRules.SunVisibility(Periapsis.Sim.Math.Vec3, Periapsis.Sim.Math.Vec3, double, double)"/>):
+    /// the light's energy. The light casts no shadow of the planet, so without this a craft on the night side was lit through the ground.
+    /// </summary>
+    public double Level
+    {
+        get => _light.LightEnergy;
+        set => _light.LightEnergy = (float)System.Math.Clamp(value, 0.0, 1.0);
+    }
+
     /// <summary>The light's world direction toward the sun (unit).</summary>
     public Vector3 DirectionToSun => _light.GlobalBasis.Z.Normalized();
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using UnityEngine;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -18,10 +19,6 @@ namespace Periapsis.UnityIntegration
         [Tooltip("Fraction of pixels that are stars.")]
         public float starDensity = 0.001f;
 
-        [Tooltip("Plan 240 block 4: how fast the stars fade as the focused body's zenith sky brightens. " +
-                 "[H] our choice: at 2, a zenith brightness of 0.5 already removes the stars.")]
-        public float starFadeStrength = 4f;
-
         private Material _skyMaterial;
 
         void Awake()
@@ -37,8 +34,8 @@ namespace Periapsis.UnityIntegration
         public void SetSkyBrightness(float zenithBrightness)
         {
             if (_skyMaterial == null) return;
-            var z = Mathf.Clamp01(zenithBrightness);
-            _skyMaterial.SetFloat("_Exposure", Mathf.Clamp01(1f - starFadeStrength * z));
+            // The fade is the shared rule's (plan 283): both heads dim the stars by the same function of the zenith brightness.
+            _skyMaterial.SetFloat("_Exposure", (float)AtmosphereRules.StarExposure(zenithBrightness));
         }
 
         private Material BuildSkyboxMaterial()

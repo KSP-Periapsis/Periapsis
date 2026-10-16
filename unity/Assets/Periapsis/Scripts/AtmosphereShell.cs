@@ -5,6 +5,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Periapsis.Data.Geometry;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.UnityIntegration
 {
@@ -64,13 +66,13 @@ namespace Periapsis.UnityIntegration
         private static readonly int AtmoSamplesId = Shader.PropertyToID("_AtmoSamples");
 
         /// <summary>Inner (surface) radius in body-local units. Fixed by the convention in AtmosphereScatter.cginc.</summary>
-        public const float InnerRadiusLocal = 0.5f;
+        public const float InnerRadiusLocal = (float)AtmosphereRules.InnerRadiusLocal;
 
         private readonly Transform _spin;
         private readonly GameObject _go;
         private readonly Renderer _renderer;
         private readonly Material _material;
-        private readonly ScatterSettings _settings;
+        private readonly AtmosphereScatter _settings;
         private bool _disposed;
 
         private AtmosphereShell(Transform spin, BodyAtmosphereVisual visual, double radiusMetres, Shader shader)
@@ -78,10 +80,9 @@ namespace Periapsis.UnityIntegration
             Visual = visual;
             _spin = spin;
 
-            // Outer radius in body-local units: the spin-local radius of the top of the atmosphere.
-            var ratio = (radiusMetres + visual.OuterAltitudeMetres) / radiusMetres;
-            var outerLocal = (float)(InnerRadiusLocal * ratio);
-            _settings = ScatterSettings.From(visual, outerLocal);
+            // Outer radius in body-local units: the spin-local radius of the top of the atmosphere. The size and constants are the shared rules' (plan 283).
+            var ratio = AtmosphereRules.ShellRatio(radiusMetres, visual.OuterAltitudeMetres);
+            _settings = AtmosphereRules.Settings(visual, radiusMetres);
 
             _go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             _go.name = "AtmosphereShell";
@@ -127,14 +128,9 @@ namespace Periapsis.UnityIntegration
         /// </summary>
         public Color LastSunlight { get; private set; } = Color.white;
 
-        private static Color SunlightColour(Vector3 cameraLocal, Vector3 sunDirLocal, ScatterSettings s)
-        {
-            if (cameraLocal.sqrMagnitude >= s.OuterR * s.OuterR) return Color.white;
-            var extinction = s.InvWavelength4 * s.Kr4PI + Vector3.one * s.Km4PI;
-            var t = ExpComponents(-SunDepth(cameraLocal, sunDirLocal, s) * extinction);
-            var max = Mathf.Max(t.x, Mathf.Max(t.y, t.z));
-            return max > 1e-6f ? new Color(t.x / max, t.y / max, t.z / max) : Color.black;
-        }
+        private static Vec3 ToVec3(Vector3 v) => new Vec3(v.x, v.y, v.z);
+
+        private static Vector4 ToVector4(Vec3 v, float w) => new Vector4((float)v.X, (float)v.Y, (float)v.Z, w);
 
         private const int ShellSegments = 256, ShellRings = 128;
         private static Mesh _sharedShellMesh;
@@ -177,24 +173,28 @@ namespace Periapsis.UnityIntegration
             // so a shell that has never been refreshed draws nothing rather than another body's sky.
             _material.SetVector(CameraPosLocalId, new Vector4(cameraLocal.x, cameraLocal.y, cameraLocal.z, 1f));
             _material.SetVector(SunDirLocalId, new Vector4(sunLocal.x, sunLocal.y, sunLocal.z, 0f));
-            _material.SetFloat(InnerRadiusId, _settings.InnerR);
-            _material.SetFloat(OuterRadiusId, _settings.OuterR);
-            _material.SetVector(InvWavelength4Id, _settings.InvWavelength4);
-            _material.SetFloat(KrESunId, _settings.KrESun);
-            _material.SetFloat(KmESunId, _settings.KmESun);
-            _material.SetFloat(Kr4PIId, _settings.Kr4PI);
-            _material.SetFloat(Km4PIId, _settings.Km4PI);
-            _material.SetFloat(ScaleDepthId, _settings.ScaleDepth);
-            _material.SetFloat(GId, _settings.G);
+            _material.SetFloat(InnerRadiusId, (float)_settings.InnerR);
+            _material.SetFloat(OuterRadiusId, (float)_settings.OuterR);
+            _material.SetVector(InvWavelength4Id, ToVector4(_settings.InvWavelength4, 0f));
+            _material.SetFloat(KrESunId, (float)_settings.KrESun);
+            _material.SetFloat(KmESunId, (float)_settings.KmESun);
+            _material.SetFloat(Kr4PIId, (float)_settings.Kr4PI);
+            _material.SetFloat(Km4PIId, (float)_settings.Km4PI);
+            _material.SetFloat(ScaleDepthId, (float)_settings.ScaleDepth);
+            _material.SetFloat(GId, (float)_settings.G);
             _material.SetFloat(SamplesId, _settings.Samples);
-            _material.SetFloat(ExposureId, _settings.Exposure);
-            _material.SetFloat(ViewExtinctionId, ScatterSettings.ViewExtinction);
-            _material.SetFloat(ViewExtinctionLowId, ScatterSettings.ViewExtinctionLow);
-            _material.SetFloat(SunHaloIntensityId, ScatterSettings.SunHaloIntensity);
-            _material.SetFloat(SunHaloSharpnessId, ScatterSettings.SunHaloSharpness);
+            _material.SetFloat(ExposureId, (float)_settings.Exposure);
+            _material.SetFloat(ViewExtinctionId, (float)AtmosphereRules.ViewExtinction);
+            _material.SetFloat(ViewExtinctionLowId, (float)AtmosphereRules.ViewExtinctionLow);
+            _material.SetFloat(SunHaloIntensityId, (float)AtmosphereRules.SunHaloIntensity);
+            _material.SetFloat(SunHaloSharpnessId, (float)AtmosphereRules.SunHaloSharpness);
 
-            LastZenithBrightness = ZenithBrightness(cameraLocal, sunLocal, _settings);
-            LastSunlight = SunlightColour(cameraLocal, sunLocal, _settings);
+            // The sky brightness overhead and the colour of the sunlight come from the shared rules (plan 283).
+            var cameraRule = ToVec3(cameraLocal);
+            var sunRule = ToVec3(sunLocal);
+            LastZenithBrightness = (float)AtmosphereRules.ZenithBrightness(cameraRule, sunRule, _settings);
+            var sunlight = AtmosphereRules.SunlightColour(cameraRule, sunRule, _settings);
+            LastSunlight = new Color((float)sunlight.X, (float)sunlight.Y, (float)sunlight.Z);
         }
 
         /// <summary>
@@ -217,16 +217,16 @@ namespace Periapsis.UnityIntegration
             bodyMaterial.SetMatrix(AtmoWorldToBodyId, _spin.worldToLocalMatrix);
             bodyMaterial.SetVector(AtmoCameraPosLocalId, new Vector4(cameraLocal.x, cameraLocal.y, cameraLocal.z, 1f));
             bodyMaterial.SetVector(AtmoSunDirLocalId, new Vector4(sunLocal.x, sunLocal.y, sunLocal.z, 0f));
-            bodyMaterial.SetFloat(AtmoInnerRadiusId, s.InnerR);
-            bodyMaterial.SetFloat(AtmoOuterRadiusId, s.OuterR);
-            bodyMaterial.SetVector(AtmoInvWavelength4Id, s.InvWavelength4);
-            bodyMaterial.SetFloat(AtmoKrESunId, s.KrESun * s.Exposure); // the haze tone map has no exposure term; in-scatter is linear in ESun
-            bodyMaterial.SetFloat(AtmoKmESunId, s.KmESun * s.Exposure);
-            bodyMaterial.SetFloat(AtmoViewExtinctionId, ScatterSettings.ViewExtinction);
-            bodyMaterial.SetFloat(AtmoViewExtinctionLowId, ScatterSettings.ViewExtinctionLow);
-            bodyMaterial.SetFloat(AtmoKr4PIId, s.Kr4PI);
-            bodyMaterial.SetFloat(AtmoKm4PIId, s.Km4PI);
-            bodyMaterial.SetFloat(AtmoScaleDepthId, s.ScaleDepth);
+            bodyMaterial.SetFloat(AtmoInnerRadiusId, (float)s.InnerR);
+            bodyMaterial.SetFloat(AtmoOuterRadiusId, (float)s.OuterR);
+            bodyMaterial.SetVector(AtmoInvWavelength4Id, ToVector4(s.InvWavelength4, 0f));
+            bodyMaterial.SetFloat(AtmoKrESunId, (float)(s.KrESun * s.Exposure)); // the haze tone map has no exposure term; in-scatter is linear in ESun
+            bodyMaterial.SetFloat(AtmoKmESunId, (float)(s.KmESun * s.Exposure));
+            bodyMaterial.SetFloat(AtmoViewExtinctionId, (float)AtmosphereRules.ViewExtinction);
+            bodyMaterial.SetFloat(AtmoViewExtinctionLowId, (float)AtmosphereRules.ViewExtinctionLow);
+            bodyMaterial.SetFloat(AtmoKr4PIId, (float)s.Kr4PI);
+            bodyMaterial.SetFloat(AtmoKm4PIId, (float)s.Km4PI);
+            bodyMaterial.SetFloat(AtmoScaleDepthId, (float)s.ScaleDepth);
             // The haze uses its own asymmetry (project choice -0.75), not the sky's -0.95.
             bodyMaterial.SetFloat(AtmoHazeGId, (float)Visual.HazePhaseG);
             bodyMaterial.SetFloat(AtmoSamplesId, s.Samples);
@@ -245,201 +245,6 @@ namespace Periapsis.UnityIntegration
             _disposed = true;
             if (_go != null) Object.Destroy(_go);
             if (_material != null) Object.Destroy(_material);
-        }
-
-        /// <summary>
-        /// CPU port of the shader's sky integral (AtmSkyRadiance, straight up from the camera), tone-mapped the same way
-        /// (1 - exp(-c)), averaged over the three channels. Input and output are body-local (see the class remarks).
-        /// </summary>
-        public static float ZenithBrightness(Vector3 cameraLocal, Vector3 sunDirLocal, ScatterSettings s)
-        {
-            var camDistance = cameraLocal.magnitude;
-            if (camDistance < 1e-6f) return 0f;
-            var dir = cameraLocal / camDistance;
-
-            if (!RaySphere(cameraLocal, dir, s.OuterR, out var outerNear, out var outerFar)) return 0f;
-            var tStart = Mathf.Max(outerNear, 0f);
-            var tEnd = outerFar;
-            // Straight up never meets the surface, but keep the clip to match the shader.
-            if (RaySphere(cameraLocal, dir, s.InnerR, out var innerNear, out _) && innerNear > tStart)
-                tEnd = Mathf.Min(tEnd, innerNear);
-            if (tEnd <= tStart) return 0f;
-
-            var c = InScatter(cameraLocal, dir, tStart, tEnd, sunDirLocal, s);
-            var r = 1f - Mathf.Exp(-s.Exposure * c.x);
-            var g = 1f - Mathf.Exp(-s.Exposure * c.y);
-            var b = 1f - Mathf.Exp(-s.Exposure * c.z);
-            return Mathf.Clamp01((r + g + b) / 3f);
-        }
-
-        private static Vector3 InScatter(Vector3 origin, Vector3 dir, float tStart, float tEnd, Vector3 sunDir, ScatterSettings s)
-        {
-            // Mirrors AtmInScatterT in AtmosphereScatter.cginc: running view optical depth, scale() only towards the sun.
-            var n = System.Math.Max(s.Samples, 1);
-            var stepLength = (tEnd - tStart) / n;
-            var thickness = s.OuterR - s.InnerR;
-            var scaledStep = stepLength / thickness;
-            var extinction = s.InvWavelength4 * s.Kr4PI + Vector3.one * s.Km4PI;
-
-            var samplePoint = origin + dir * (tStart + stepLength * 0.5f);
-            var stepRay = dir * stepLength;
-            var frontColor = Vector3.zero;
-            var viewDepth = 0f;
-            // Mirrors AtmEffectiveViewExtinction in AtmosphereScatter.cginc.
-            var sinElevation = Vector3.Dot((origin + dir * tStart).normalized, sunDir);
-            var viewExtinction = Mathf.Lerp(ScatterSettings.ViewExtinctionLow, ScatterSettings.ViewExtinction,
-                Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(sinElevation / 0.26f)));
-
-            for (var i = 0; i < n; i++)
-            {
-                var height = samplePoint.magnitude;
-                var density = Density(height, s);
-                viewDepth += density * scaledStep * 0.5f;
-                var shadowed = RaySphere(samplePoint, sunDir, s.InnerR, out _, out var s1) && s1 > 0f;
-                if (!shadowed)
-                {
-                    var sunDepth = SunDepth(samplePoint, sunDir, s);
-                    var attenuate = ExpComponents(-(sunDepth + viewDepth * viewExtinction) * extinction);
-                    frontColor += attenuate * (density * scaledStep);
-                }
-                viewDepth += density * scaledStep * 0.5f;
-                samplePoint += stepRay;
-            }
-
-            var cosTheta = Vector3.Dot(sunDir, -dir);
-            var rayleighPhase = 0.75f * (1f + cosTheta * cosTheta);
-            var miePhase = MiePhase(cosTheta, s.G);
-            var phase = s.InvWavelength4 * (s.KrESun * rayleighPhase) + Vector3.one * (s.KmESun * miePhase);
-            return Vector3.Scale(frontColor, phase);
-        }
-
-        private static bool RaySphere(Vector3 ro, Vector3 rd, float radius, out float t0, out float t1)
-        {
-            var b = Vector3.Dot(ro, rd);
-            var c = Vector3.Dot(ro, ro) - radius * radius;
-            var disc = b * b - c;
-            if (disc < 0f)
-            {
-                t0 = 0f;
-                t1 = 0f;
-                return false;
-            }
-            var s = Mathf.Sqrt(disc);
-            t0 = -b - s;
-            t1 = -b + s;
-            return true;
-        }
-
-        /// <summary>Mirrors AtmSunDepth in AtmosphereScatter.cginc: a 4-step march to the top of the atmosphere.</summary>
-        private static float SunDepth(Vector3 pos, Vector3 sunDir, ScatterSettings s)
-        {
-            if (!RaySphere(pos, sunDir, s.OuterR, out _, out var t1) || t1 <= 0f) return 0f;
-            const int n = 4;
-            var stepLength = t1 / n;
-            var depth = 0f;
-            for (var j = 0; j < n; j++)
-                depth += Density((pos + sunDir * (stepLength * (j + 0.5f))).magnitude, s);
-            return depth * stepLength / (s.OuterR - s.InnerR);
-        }
-
-        private static float Density(float height, ScatterSettings s)
-        {
-            var thickness = s.OuterR - s.InnerR;
-            return Mathf.Exp(-(height - s.InnerR) / (s.ScaleDepth * thickness));
-        }
-
-        private static float MiePhase(float cosTheta, float g)
-        {
-            var g2 = g * g;
-            var denom = Mathf.Max(1f + g2 - 2f * g * cosTheta, 1e-4f);
-            return 1.5f * ((1f - g2) / (2f + g2)) * (1f + cosTheta * cosTheta) / Mathf.Pow(denom, 1.5f);
-        }
-
-        private static Vector3 ExpComponents(Vector3 v)
-        {
-            return new Vector3(Mathf.Exp(v.x), Mathf.Exp(v.y), Mathf.Exp(v.z));
-        }
-
-        /// <summary>
-        /// The constants the shader uses, converted once from a <see cref="BodyAtmosphereVisual"/>. Public only so the
-        /// CPU port can take it; not for callers outside this class.
-        /// </summary>
-        public readonly struct ScatterSettings
-        {
-            public readonly float InnerR;
-            public readonly float OuterR;
-            public readonly Vector3 InvWavelength4;
-            public readonly float KrESun;
-            public readonly float KmESun;
-            public readonly float Kr4PI;
-            public readonly float Km4PI;
-            public readonly float ScaleDepth;
-            public readonly float G;
-            public readonly int Samples;
-            public readonly float Exposure;
-
-            private ScatterSettings(float innerR, float outerR, Vector3 invWavelength4, float krESun, float kmESun,
-                float kr4PI, float km4PI, float scaleDepth, float g, int samples, float exposure)
-            {
-                InnerR = innerR;
-                OuterR = outerR;
-                InvWavelength4 = invWavelength4;
-                KrESun = krESun;
-                KmESun = kmESun;
-                Kr4PI = kr4PI;
-                Km4PI = km4PI;
-                ScaleDepth = scaleDepth;
-                G = g;
-                Samples = samples;
-                Exposure = exposure;
-            }
-
-            /// <summary>Builds the settings. Wavelengths are µm; 1/λ⁴ per channel as in O'Neil.</summary>
-            /// <summary>Tone-map exposure for the sky and the haze. Project choice, see <see cref="From"/>.</summary>
-            public const float SkyExposure = 1.2f;
-
-            /// <summary>
-            /// Multiplier on extinction along the view path only (the sun path keeps full extinction). Project choice, a
-            /// stand-in for multiple scattering: see AtmInScatterT in AtmosphereScatter.cginc.
-            /// </summary>
-            public const float ViewExtinction = 0.3f;
-
-            /// <summary>
-            /// View-path extinction multiplier with the sun at or below the camera's horizon; blends to
-            /// <see cref="ViewExtinction"/> by about 15 degrees of sun elevation (AtmEffectiveViewExtinction). Project choice:
-            /// at sunset the weakened extinction left the sky opposite the sun too bright (owner review).
-            /// </summary>
-            public const float ViewExtinctionLow = 2.0f;
-
-            /// <summary>Sun halo strength and core sharpness (cosine power); see AtmSunHalo. Project choices (owner review).</summary>
-            public const float SunHaloIntensity = 6f, SunHaloSharpness = 600f;
-
-            public static ScatterSettings From(BodyAtmosphereVisual v, float outerLocal)
-            {
-                var invWl = new Vector3(
-                    (float)(1.0 / System.Math.Pow(v.WavelengthRMicrometres, 4)),
-                    (float)(1.0 / System.Math.Pow(v.WavelengthGMicrometres, 4)),
-                    (float)(1.0 / System.Math.Pow(v.WavelengthBMicrometres, 4)));
-                // DensityScale: thin and dense atmospheres scatter less and more than the home body (plan 240 review).
-                var kr = (float)(v.Kr * v.DensityScale);
-                var km = (float)(v.Km * v.DensityScale);
-                var eSun = (float)v.ESun;
-                return new ScatterSettings(
-                    innerR: InnerRadiusLocal,
-                    outerR: outerLocal,
-                    invWavelength4: invWl,
-                    krESun: kr * eSun,
-                    kmESun: km * eSun,
-                    kr4PI: kr * 4f * Mathf.PI,
-                    km4PI: km * 4f * Mathf.PI,
-                    scaleDepth: (float)v.ScaleDepthFraction,
-                    g: (float)v.SkyPhaseG,
-                    samples: v.Samples,
-                    // Project choice (plan 240 tuning, against noon and sunset captures together): 1.2 with Kr 0.02,
-                    // scale depth 0.12 and ViewExtinction 0.3. Earlier values (exposure 4 with the published Kr, then 2
-                    // with Kr 0.005) gave a good noon but a blue-grey sunset.
-                    exposure: SkyExposure);
-            }
         }
     }
 }

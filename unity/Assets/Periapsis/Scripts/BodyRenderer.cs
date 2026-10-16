@@ -1412,12 +1412,6 @@ namespace Periapsis.UnityIntegration
         public const float SunLightIntensity = 1.0f;
 
         /// <summary>
-        /// Width of the fade as the sun crosses the horizon, degrees of sun elevation (centred on the
-        /// horizon). [H] our choice: a little over the sun's disc, so sunrise does not snap on.
-        /// </summary>
-        public const float HorizonFadeDegrees = 2f;
-
-        /// <summary>
         /// 0..1: how much of the sun the camera's focus (the craft) can see past the nearest body. The
         /// directional light casts no shadows, so without this a craft on the night side was still lit
         /// from the sun's direction, straight through the planet (owner, 2026-10-08). Map view keeps
@@ -1458,11 +1452,8 @@ namespace Periapsis.UnityIntegration
 
             // Sun elevation above the local horizontal, and how far below horizontal the true horizon
             // lies at this height (the horizon dips as the craft climbs).
-            var up = fromCentre / distance;
-            var elevation = System.Math.Asin(System.Math.Clamp(Vec3.Dot(up, toSun / toSun.Magnitude), -1.0, 1.0));
-            var dip = System.Math.Acos(System.Math.Clamp(radius / System.Math.Max(distance, radius), -1.0, 1.0));
-            var aboveHorizonDeg = (float)((elevation + dip) * 180.0 / System.Math.PI);
-            return Mathf.Clamp01(aboveHorizonDeg / HorizonFadeDegrees + 0.5f);
+            // The elevation, the dip and the fade across the horizon are the shared rule's (plan 283).
+            return (float)Periapsis.Sim.Presentation.AtmosphereRules.SunVisibility(fromCentre / distance, toSun / toSun.Magnitude, radius, distance);
         }
 
         /// <summary>

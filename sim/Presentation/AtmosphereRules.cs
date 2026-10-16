@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using SysMath = System.Math;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// The constants one atmosphere shell's shader reads (plan 240, moved here by plan 283 so both heads feed their shaders from one place). Radii are in the
+/// shell's own space: the body's surface is <see cref="AtmosphereRules.InnerRadiusLocal"/> (0.5), the top of the air
+/// <see cref="OuterR"/>. A head converts a camera position to that space by dividing metres from the body centre by twice the body radius.
+/// </summary>
+/// <param name="InnerR">Surface radius, shell space (0.5).</param>
+/// <param name="OuterR">Top of the atmosphere, shell space.</param>
+/// <param name="InvWavelength4">1 / wavelength^4 per channel (wavelengths in micrometres), as in O'Neil's model.</param>
+/// <param name="KrESun">Rayleigh constant times the sun intensity.</param>
+/// <param name="KmESun">Mie constant times the sun intensity.</param>
+/// <param name="Kr4PI">Rayleigh constant times 4 pi.</param>
+/// <param name="Km4PI">Mie constant times 4 pi.</param>
+/// <param name="ScaleDepth">Scale height as a fraction of the shell thickness.</param>
+/// <param name="G">Mie asymmetry of the sky.</param>
+/// <param name="Samples">Integration steps along the view ray.</param>
+/// <param name="Exposure">Tone-map exposure of the sky and the haze.</param>
+public readonly record struct AtmosphereScatter(
+    double InnerR, double OuterR, Vec3 InvWavelength4, double KrESun, double KmESun, double Kr4PI, double Km4PI,
+    double ScaleDepth, double G, int Samples, double Exposure);
+
+/// <summary>
+/// The atmosphere and sky rules both heads share (plan 283): the shell's size and constants, the CPU port of the shader's sky integral (the sky brightness
+/// straight overhead, the colour of the sunlight reaching the camera), the sun's visibility at the horizon and how far the stars fade under a bright
+/// sky. Pure functions on numbers; a head draws with them and never decides a colour itself.
+/// </summary>
+/// <remarks>
+/// The model is a single-scattering sky from O'Neil, "Accurate Atmospheric Scattering" (GPU Gems 2 ch. 16), with the project's own choices listed on
+/// <see cref="BodyAtmosphereVisual"/> and below. The shaders of both heads (<c>Periapsis/Atmosphere</c> in Unity, <c>atmosphere_shell.gdshader</c> in
+/// Godot) are the same integral on the GPU; this class is the CPU twin that the tests check by hand values.
+/// </remarks>
+public static class AtmosphereRules
+{
+    /// <summary>Surface radius in shell space. Fixed by the convention of the shader: a unit sphere mesh of radius 0.5 scaled to the body.</summary>
+    public const double InnerRadiusLocal = 0.5;
+
+    /// <summary>Tone-map exposure for the sky and the haze. Project choice (plan 240 tuning, against noon and sunset captures together).</summary>
+    public const double SkyExposure = 1.2;
+
+    /// <summary>Multiplier on extinction along the view path only (the sun path keeps full extinction), a stand-in for multiple scattering. Project choice.</summary>
+    public const double ViewExtinction = 0.3;
+
+    /// <summary>View-path extinction multiplier with the sun at or below the camera's horizon; blends to <see cref="ViewExtinction"/> by about 15 degrees of sun elevation. Project choice.</summary>
+    public const double ViewExtinctionLow = 2.0;
+
+    /// <summary>Sine of the sun elevation at which the view-path extinction reaches its high-sun value.</summary>
+    public const double ViewExtinctionBlendSin = 0.26;
+
+    /// <summary>Sun halo strength. Project choice (owner review, plan 240).</summary>
+    public const double SunHaloIntensity = 6.0;
+
+    /// <summary>Sun halo core sharpness (cosine power). Project choice.</summary>
+    public const double SunHaloSharpness = 600.0;
+
+    /// <summary>Steps of the short march to the top of the air along the sun direction.</summary>
+    public const int SunSamples = 4;
+
+    /// <summary>How fast the stars fade as the zenith sky brightens: at 4, a zenith brightness of 0.25 already removes them. Project choice.</summary>
+    public const double StarFadeStrength = 4.0;
+
+    /// <summary>Width of the sun's fade as it crosses the horizon, degrees of elevation (centred on the horizon). Project choice: a little over the sun's disc.</summary>
+    public const double HorizonFadeDegrees = 2.0;
+
+    /// <summary>Outer radius over inner radius: the shell's scale relative to the body.</summary>
+    /// <param name="radiusMetres">Body radius, metres.</param>
+    /// <param name="outerAltitudeMetres">Height of the top of the air, metres.</param>
+    public static double ShellRatio(double radiusMetres, double outerAltitudeMetres) =>
+        (radiusMetres + outerAltitudeMetres) / radiusMetres;
+
+    /// <summary>The shell constants for a body of <paramref name="radiusMetres"/> with the visual parameters <paramref name="v"/>.</summary>
+    public static AtmosphereScatter Settings(BodyAtmosphereVisual v, double radiusMetres)
+    {
+        var outer = InnerRadiusLocal * ShellRatio(radiusMetres, v.OuterAltitudeMetres);
+        var invWl = new Vec3(
+            1.0 / SysMath.Pow(v.WavelengthRMicrometres, 4),
+            1.0 / SysMath.Pow(v.WavelengthGMicrometres, 4),
+            1.0 / SysMath.Pow(v.WavelengthBMicrometres, 4));
+        // DensityScale: thin and dense atmospheres scatter less and more than the home body (plan 240 review).
+        var kr = v.Kr * v.DensityScale;
+        var km = v.Km * v.DensityScale;
+        return new AtmosphereScatter(
+            InnerRadiusLocal, outer, invWl, kr * v.ESun, km * v.ESun, kr * 4.0 * SysMath.PI, km * 4.0 * SysMath.PI,
+            v.ScaleDepthFraction, v.SkyPhaseG, v.Samples, SkyExposure);
+    }
+
+    /// <summary>
+    /// Sky brightness straight overhead, 0 (black) to 1 (saturated): the shader's sky integral up from the camera, tone-mapped and averaged over the three
+    /// channels. 0 in vacuum or with the camera above the top of the air. Positions are in shell space; the sun direction is a unit vector towards the sun.
+    /// </summary>
+    public static double ZenithBrightness(Vec3 cameraLocal, Vec3 sunDirLocal, AtmosphereScatter s)
+    {
+        var camDistance = cameraLocal.Magnitude;
+        if (camDistance < 1e-9)
+            return 0.0;
+        var dir = cameraLocal / camDistance;
+
+        if (!RaySphere(cameraLocal, dir, s.OuterR, out var outerNear, out var outerFar))
+            return 0.0;
+        var tStart = SysMath.Max(outerNear, 0.0);
+        var tEnd = outerFar;
+        // Straight up never meets the surface, but keep the clip to match the shader.
+        if (RaySphere(cameraLocal, dir, s.InnerR, out var innerNear, out _) && innerNear > tStart)
+            tEnd = SysMath.Min(tEnd, innerNear);
+        if (tEnd <= tStart)
+            return 0.0;
+
+        var c = InScatter(cameraLocal, dir, tStart, tEnd, sunDirLocal, s);
+        var r = 1.0 - SysMath.Exp(-s.Exposure * c.X);
+        var g = 1.0 - SysMath.Exp(-s.Exposure * c.Y);
+        var b = 1.0 - SysMath.Exp(-s.Exposure * c.Z);
+        return SysMath.Clamp((r + g + b) / 3.0, 0.0, 1.0);
+    }
+
+    /// <summary>
+    /// Colour of the direct sunlight reaching the camera through the air, normalised so the brightest channel is 1 (white with the camera above the air or
+    /// in vacuum). Tints the sun's disc so a low sun is orange like its halo. Black when the sun is fully extinguished.
+    /// </summary>
+    public static Vec3 SunlightColour(Vec3 cameraLocal, Vec3 sunDirLocal, AtmosphereScatter s)
+    {
+        if (cameraLocal.SqrMagnitude >= s.OuterR * s.OuterR)
+            return new Vec3(1, 1, 1);
+        var extinction = s.InvWavelength4 * s.Kr4PI + new Vec3(s.Km4PI, s.Km4PI, s.Km4PI);
+        var depth = SunDepth(cameraLocal, sunDirLocal, s);
+        var t = ExpComponents(extinction * -depth);
+        var max = SysMath.Max(t.X, SysMath.Max(t.Y, t.Z));
+        return max > 1e-6 ? new Vec3(t.X / max, t.Y / max, t.Z / max) : Vec3.Zero;
+    }
+
+    /// <summary>
+    /// How much of the sun the camera can see past the planet, 0..1: the light's strength at the horizon. <paramref name="sunElevationRadians"/> is the sun's
+    /// elevation above the local horizontal; <paramref name="horizonDipRadians"/> how far below horizontal the true horizon lies at this height.
+    /// </summary>
+    public static double SunVisibility(double sunElevationRadians, double horizonDipRadians)
+    {
+        var aboveHorizonDegrees = (sunElevationRadians + horizonDipRadians) * 180.0 / SysMath.PI;
+        return SysMath.Clamp(aboveHorizonDegrees / HorizonFadeDegrees + 0.5, 0.0, 1.0);
+    }
+
+    /// <summary>The same, from the radial up direction (unit), the unit direction to the sun, the body radius and the distance from its centre.</summary>
+    public static double SunVisibility(Vec3 upUnit, Vec3 towardsSunUnit, double radiusMetres, double distanceFromCentreMetres)
+    {
+        var elevation = SysMath.Asin(SysMath.Clamp(Vec3.Dot(upUnit, towardsSunUnit), -1.0, 1.0));
+        var dip = SysMath.Acos(SysMath.Clamp(radiusMetres / SysMath.Max(distanceFromCentreMetres, radiusMetres), -1.0, 1.0));
+        return SunVisibility(elevation, dip);
+    }
+
+    /// <summary>Star brightness (the sky background's exposure) for a zenith sky brightness: 1 in vacuum, faded to 0 under a bright sky.</summary>
+    public static double StarExposure(double zenithBrightness) =>
+        SysMath.Clamp(1.0 - StarFadeStrength * SysMath.Clamp(zenithBrightness, 0.0, 1.0), 0.0, 1.0);
+
+    // ---- the integral, a CPU twin of AtmosphereScatter.cginc ---------------------------------------------------------------------------------
+
+    private static Vec3 InScatter(Vec3 origin, Vec3 dir, double tStart, double tEnd, Vec3 sunDir, AtmosphereScatter s)
+    {
+        // Mirrors AtmInScatterT: running view optical depth, a short march only towards the sun.
+        var n = SysMath.Max(s.Samples, 1);
+        var stepLength = (tEnd - tStart) / n;
+        var thickness = s.OuterR - s.InnerR;
+        var scaledStep = stepLength / thickness;
+        var extinction = s.InvWavelength4 * s.Kr4PI + new Vec3(s.Km4PI, s.Km4PI, s.Km4PI);
+
+        var samplePoint = origin + dir * (tStart + stepLength * 0.5);
+        var stepRay = dir * stepLength;
+        var frontColour = Vec3.Zero;
+        var viewDepth = 0.0;
+        // Mirrors AtmEffectiveViewExtinction.
+        var sinElevation = Vec3.Dot((origin + dir * tStart).Normalized, sunDir);
+        var viewExtinction = Lerp(ViewExtinctionLow, ViewExtinction, SmoothStep01(SysMath.Clamp(sinElevation / ViewExtinctionBlendSin, 0.0, 1.0)));
+
+        for (var i = 0; i < n; i++)
+        {
+            var density = Density(samplePoint.Magnitude, s);
+            viewDepth += density * scaledStep * 0.5;
+            var shadowed = RaySphere(samplePoint, sunDir, s.InnerR, out _, out var s1) && s1 > 0.0;
+            if (!shadowed)
+            {
+                var sunDepth = SunDepth(samplePoint, sunDir, s);
+                var attenuate = ExpComponents(extinction * -(sunDepth + viewDepth * viewExtinction));
+                frontColour += attenuate * (density * scaledStep);
+            }
+            viewDepth += density * scaledStep * 0.5;
+            samplePoint += stepRay;
+        }
+
+        var cosTheta = Vec3.Dot(sunDir, -dir);
+        var rayleighPhase = 0.75 * (1.0 + cosTheta * cosTheta);
+        var miePhase = MiePhase(cosTheta, s.G);
+        var phase = s.InvWavelength4 * (s.KrESun * rayleighPhase) + new Vec3(s.KmESun * miePhase, s.KmESun * miePhase, s.KmESun * miePhase);
+        return new Vec3(frontColour.X * phase.X, frontColour.Y * phase.Y, frontColour.Z * phase.Z);
+    }
+
+    /// <summary>Ray against a sphere about the origin; <paramref name="rd"/> is a unit vector. The roots may be negative (behind the origin).</summary>
+    private static bool RaySphere(Vec3 ro, Vec3 rd, double radius, out double t0, out double t1)
+    {
+        var b = Vec3.Dot(ro, rd);
+        var c = Vec3.Dot(ro, ro) - radius * radius;
+        var disc = b * b - c;
+        if (disc < 0.0)
+        {
+            t0 = 0.0;
+            t1 = 0.0;
+            return false;
+        }
+        var root = SysMath.Sqrt(disc);
+        t0 = -b - root;
+        t1 = -b + root;
+        return true;
+    }
+
+    /// <summary>Mirrors AtmSunDepth: optical depth, in shell thicknesses, to the top of the air along the sun direction, by a short march.</summary>
+    private static double SunDepth(Vec3 pos, Vec3 sunDir, AtmosphereScatter s)
+    {
+        if (!RaySphere(pos, sunDir, s.OuterR, out _, out var t1) || t1 <= 0.0)
+            return 0.0;
+        var stepLength = t1 / SunSamples;
+        var depth = 0.0;
+        for (var j = 0; j < SunSamples; j++)
+            depth += Density((pos + sunDir * (stepLength * (j + 0.5))).Magnitude, s);
+        return depth * stepLength / (s.OuterR - s.InnerR);
+    }
+
+    private static double Density(double height, AtmosphereScatter s)
+    {
+        var thickness = s.OuterR - s.InnerR;
+        return SysMath.Exp(-(height - s.InnerR) / (s.ScaleDepth * thickness));
+    }
+
+    private static double MiePhase(double cosTheta, double g)
+    {
+        var g2 = g * g;
+        var denom = SysMath.Max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4);
+        return 1.5 * ((1.0 - g2) / (2.0 + g2)) * (1.0 + cosTheta * cosTheta) / SysMath.Pow(denom, 1.5);
+    }
+
+    private static Vec3 ExpComponents(Vec3 v) => new(SysMath.Exp(v.X), SysMath.Exp(v.Y), SysMath.Exp(v.Z));
+
+    private static double Lerp(double a, double b, double t) => a + (b - a) * t;
+
+    private static double SmoothStep01(double t) => t * t * (3.0 - 2.0 * t);
+}
