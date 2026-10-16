@@ -274,6 +274,27 @@ Unity in features; it must keep compiling when the `sim/Presentation` contract c
 
 ---
 
+## ADR-017 — Unity head frozen; Godot is the head
+
+**Status:** accepted (2026-10-16, owner decision: "we are not touching the unity implementation anymore")
+
+**Context.** ADR-016 added a Godot head as a second, experimental head with Unity primary. Plans 258-315 then ported
+flight, map, editors, hub, atmosphere and harness tooling to Godot, and it is now the head the owner tests. Keeping
+Unity in step (plugin sync, compile checks, MCP parity runs) costs effort on every change and no longer buys anything.
+
+**Decision.** Unity is frozen as of 2026-10-16: no edits under `unity/`, no Unity verification, no sync-plugins step.
+Godot is the only head developed. `sim/` and `data/` stay engine-free (ADR-002) and shared rules stay there, but they
+need not be kept compatible with Unity, and Godot may diverge from and improve on Unity's look and behaviour.
+ADR-016's "Unity stays the primary head" and ADR-003's primacy are superseded for current work.
+
+**Consequences.**
+- Pending Unity spot checks and parity measurements (plans 283, 285, 298, 299, 302, 305 and others) are dropped.
+- Unity-side entries in `docs/plans/known-bugs.md` are won't-fix; they are marked "(Unity, frozen)".
+- The Unity sections in `AGENTS.md` are kept as historical; `unity/` stays in the tree for reference.
+- `sim/` or `data/` changes may break the Unity build; that is accepted.
+
+---
+
 ## Open
 
 | # | Question | Blocking |

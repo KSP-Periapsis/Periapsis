@@ -6,6 +6,8 @@ diagnosis so far. Fix or triage when the relevant area is next touched.
 Only game problems belong here. Editor-only resource use is not one: the Editor's Mono heap growing to tens of
 GB before it collects is expected on the 64 GB development machine. Do not log it.
 
+**Unity is frozen (2026-10-16, ADR-017):** entries headed "(Unity, frozen)" are won't-fix.
+
 Entries are marked with how much confidence to place in them:
 
 - **[verified]** — read in the code, or observed in a log/profile during the session that recorded it.
@@ -33,11 +35,11 @@ Sim runway launch uses the tier 3 strip (`DemoFreePlaySession.StockRunway*` cons
 - The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit) and sampling the clip at position times its length are chosen, not measured. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
 - Unity was compiled offline (C# 9) but not run: `PeriapsisHarness.GlowReport()` is ready for a pad read at throttle 0 and 1.
 
-### EVA in the Unity head not re-checked after plan 285 — [not run, plan 285]
+### (Unity, frozen) EVA in the Unity head not re-checked after plan 285 — [not run, plan 285]
 
 Plan 285 moved Unity's crew input and camera-switch rules into `sim/Presentation`; the MCP bridge was not connected, so Unity parity on the harness `eva` steps was not run.
 
-### Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over plan 293; fixed in code plan 302, NOT measured in Unity]
+### (Unity, frozen) Unity sky reads ~10 levels brighter than the shared rule; Unity's sun light read 88 degrees up for a 70 degree site sun — [measured 2026-10-16, plan 283; read over plan 293; fixed in code plan 302, NOT measured in Unity]
 
 Noon sky (sun 70 degrees) away from the sun: Unity was a near-constant 9-11 (of 255) higher per channel than Godot at every height up to 40 km, nothing above the air; the light read 88 degrees up while the site sun was 70.
 
@@ -52,7 +54,7 @@ only with no craft snapshot. Still to do with the MCP up: log the light's elevat
 A 20 s wall-clock limit; failed once in a full `dotnet test` run while other heavy work ran, passed alone and on the rerun.
 A timing-sensitive test; consider waiting on the queue's completion signal instead of wall time.
 
-### Unity map: patch start and Sun-focus camera distance not measured in the Editor — [plan 298]
+### (Unity, frozen) Unity map: patch start and Sun-focus camera distance not measured in the Editor — [plan 298]
 
 The Unity patch-centre and focus-clamp changes are compiled but were not run in Unity (MCP was down): patch start versus vessel line end, and the camera distance after focusing the Sun, are unmeasured. The Unity ghost (manoeuvre) patch still draws about the captured body positions.
 
@@ -62,7 +64,7 @@ The Unity patch-centre and focus-clamp changes are compiled but were not run in 
 Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the
 15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). The `Aeris 4A` recheck ran in plan 297: stable pitch slope at 300 and 1,050 m/s with `CoMOffset` applied.
 
-### Vessel editor (Unity): rotating a loaded plane hides the nose gear — [reported, owner 2026-10-14; not reproduced]
+### (Unity, frozen) Vessel editor (Unity): rotating a loaded plane hides the nose gear — [reported, owner 2026-10-14; not reproduced]
 
 After the owner rotates a plane loaded into the Unity SPH (`EditorLoadCraft`), the nose LY-10 gear disappears. The plane looks right when launched.
 - Measured in the Unity SPH right after load: all three gear span Y -1.102...+0.232 m in the part frame, identical to the reference Deployed drag cube. The
@@ -78,7 +80,7 @@ After the owner rotates a plane loaded into the Unity SPH (`EditorLoadCraft`), t
 
 Plan 297 applied `CoMOffset` (the wing's mass now sits where its lift acts): the plane is statically stable at 100 / 50 / 10 % fuel, at 300 and 1,050 m/s, and hands off it settles to AoA about -1.3 deg instead of tumbling. What stays open: the nose-down moment at AoA 0 is -28 kN.m at 300 m/s (-194 at 1,050), so the plane needs back stick to hold level, and the stability may be stiffer than the reference's ("slowly oscillates, needs small corrections"; owner). No reference pitch figure exists in `docs/`. Needed from the owner (original game or reconstruction), stock `Aeris 4A`, gear up, 5.8 km, 300 m/s, full fuel: the centre of mass in craft coordinates, the neutral-stick AoA it settles to (throttle 0, SAS off), and the period of the short pitch oscillation after a stick tap. Top-speed reference figures (1,380 m/s at 500 m, 353 kN per jet) are in `OBS`/plan 233 history and remain matched. See `docs/plans/297-aeris-pitch-trim.md`.
 
-### Atmosphere rendering: plan 305's changes not seen in Unity, two views not captured - [plan 305, 2026-10-16]
+### (Unity, frozen) Atmosphere rendering: plan 305's changes not seen in Unity, two views not captured - [plan 305, 2026-10-16]
 
 Plan 305 changed the shared sky rules (green absorption, green wavelength 0.59, the thin-air floor 0.15, the star fade, the star disc on the light's direction). Godot was measured; Unity only compiles.
 

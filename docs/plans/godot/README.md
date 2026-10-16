@@ -1,7 +1,7 @@
 # Godot head — porting roadmap
 
 Plans and stubs for moving functionality from the Unity head (`unity/`) into the Godot head (`godot/`),
-which plan 258 started (ADR-016). Unity stays the primary head while this runs. Read `godot/README.md`
+which plan 258 started (ADR-016). Unity is frozen as of 2026-10-16 (ADR-017) and Godot is the only head developed; the Unity head is now a historical reference, not a parity target. Read `godot/README.md`
 for how to build and run the Godot head, and plan 258 for the architecture and the axis rules.
 
 ## Parity audit

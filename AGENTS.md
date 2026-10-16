@@ -4,6 +4,12 @@ This is the **product repo**: a clean-room, independently-implemented KSP-like e
 repository. Everything you need is inside it; do not look outside it (see Docs below). Read `README.md`
 first for layout, build, and test commands; this file is rules and workflow, not setup.
 
+> **Unity head frozen as of 2026-10-16 (ADR-017, owner decision: "we are not touching the unity implementation anymore").**
+> No edits under `unity/`; no Unity compile checks, parity runs or MCP verification; no `unity/sync-plugins` duty.
+> Godot is the only head developed. Shared rules may stay in `sim/`/`data/` but need not be kept in sync with Unity,
+> and Godot may diverge from and improve on Unity's look and behaviour. The Unity sections below (and the
+> "Unity is primary" wording anywhere in these docs) are **historical**.
+
 ## Hard rules
 
 - **Always work on a feature branch, never on `main`.** Create the branch before any edit — plan
@@ -21,7 +27,7 @@ first for layout, build, and test commands; this file is rules and workflow, not
 - Never modify anything under `Kerbal Space Program/` (the reference install). Read-only corpus.
 - Never redistribute game content — no texture, icon, or asset in any commit or release artifact.
 - `sim/` has **zero references to `UnityEngine`** (ADR-002). Presentation-only in `unity/`.
-- Unity scripts (`unity/Assets/**/*.cs`) compile as **C# 9**. Do not use C# 10+ syntax
+- (Historical, Unity frozen: do not edit `unity/`.) Unity scripts (`unity/Assets/**/*.cs`) compile as **C# 9**. Do not use C# 10+ syntax
   there (`with` on structs, file-scoped namespaces, `global using`, raw string
   literals, …). `sim/` and `data/` use `<LangVersion>latest</LangVersion>` and ship
   into Unity as **netstandard2.1** plugins (`unity/sync-plugins.ps1`); that is an API
@@ -137,7 +143,7 @@ wants no physics config passes `allowInstallPhysicsFallback: false`.
 
 ### Second head: Godot (`godot/`, ADR-016)
 
-- `godot/` is an experimental second presentation head next to `unity/`. Unity stays primary. Setup,
+- `godot/` is an experimental second presentation head next to `unity/`. Unity is frozen (2026-10-16, ADR-017); Godot is the head. Setup,
   run arguments and the harness are in `godot/README.md`.
 - It references `sim/` and `data/` as project references (`net8.0`), so there is **no sync step**, and
   modern C# is allowed there. The Unity C# 9 rule does not apply under `godot/`, and vice versa.
@@ -165,7 +171,7 @@ can't be delegated. Two caveats, both with recipes in "Verifying Unity-side chan
 `unity/Assets/**/*.cs` **can** be compile-checked against the real Unity DLLs, and frame cost **can**
 be measured live over MCP. It is rendering/layout correctness that genuinely needs a human.
 
-**Unity never sees `sim/`/`data/` source directly** — it references the precompiled
+**(Historical, Unity frozen 2026-10-16: the sync-plugins duty no longer applies.) Unity never sees `sim/`/`data/` source directly** — it references the precompiled
 `Periapsis.Sim.dll`/`Periapsis.Data.dll` sitting in `unity/Assets/Periapsis/Plugins/` (gitignored,
 per-checkout build output). `dotnet build`/`dotnet test` passing against the `net8.0` target does
 **not** refresh those — a new type or method added to `sim/`/`data/` will compile and test clean on
@@ -239,7 +245,7 @@ Past incidents, for recognising the symptom:
 - `CraftResourceBuilder` with the raw catalogue produced dry 1.465 + fuel 1,040 = 1,041.5 "kg" for a
   2,505 kg craft — tonnes + kg mixed. Fixed by converting at the boundary (plan 053).
 
-## Unity runtime gotchas
+## Unity runtime gotchas (historical, Unity frozen 2026-10-16)
 
 Each of these cost a diagnosis round-trip at least once. Details in `docs/10-presentation-layer.md`.
 
@@ -290,12 +296,12 @@ framerate when it did not need to.
   chained trajectory once *per node per frame* — O(N²). A batch method that folds once and returns
   every basis made it O(N).
 
-## Verifying Unity-side changes
+## Verifying Unity-side changes (historical, Unity frozen 2026-10-16)
 
 Two things the "no automated check" note above does *not* rule out. Both have saved a diagnosis
 round-trip.
 
-### Compile-checking without the Editor
+### Compile-checking without the Editor (historical, Unity frozen 2026-10-16)
 
 `unity/Assets/**/*.cs` can be compiled for real, with genuine references, without launching Unity —
 because the Editor has already been opened on this checkout, so `unity/Library/ScriptAssemblies/`
@@ -346,7 +352,7 @@ After any change under `unity/Assets/`, and **always** when reviewing a subagent
 
 When delegating Unity-side work, put step 1 in the task's acceptance list.
 
-### Measuring frame cost
+### Measuring frame cost (historical, Unity frozen 2026-10-16)
 
 The obvious tools do not work:
 
