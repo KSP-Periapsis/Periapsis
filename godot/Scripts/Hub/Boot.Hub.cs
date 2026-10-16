@@ -118,7 +118,7 @@ public partial class Boot
         _input!.Bindings = _bindings;
         _quick!.Bindings = _bindings;
         _map!.Bindings = _bindings;
-        _sun!.Shadows = settings.Graphics.Shadows;
+        _sun!.SetShadowQuality(settings.Graphics.ShadowQuality);
         _sun.ShadowDistance = ShadowDistanceSetting(settings);
         settings.Changed += OnSettingsChanged;
 
@@ -151,7 +151,7 @@ public partial class Boot
         if (_map is not null)
             _map.Bindings = _bindings;
         if (_sun is not null)
-            _sun.Shadows = Settings.Graphics.Shadows;
+            _sun.SetShadowQuality(Settings.Graphics.ShadowQuality);
         if (_sun is not null)
             _sun.ShadowDistance = ShadowDistanceSetting(Settings);
     }

@@ -8,9 +8,10 @@ using Periapsis.Data.Settings;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The settings window's Graphics page (plan 273): the Godot head's own options (<see cref="GodotGraphicsSettings"/>): the window mode, vertical sync,
-/// antialiasing and the sun's shadows. A choice is stored in the head's own section of the shared settings file and applied at once (<see cref="DisplayApplier"/>,
-/// the sun light). The Unity head keeps its own graphics category (resolution, quality level) and does not read these, as they do not mean the same there.
+/// The settings window's Graphics page (plans 273 and 313): the Godot head's own options (<see cref="GodotGraphicsSettings"/>): the window mode, the window's resolution (with a
+/// revert countdown), vertical sync, antialiasing and the sun's shadow quality level (the shared <see cref="ShadowQualityRules"/> table). A choice is stored in the head's own section of
+/// the shared settings file and applied at once (<see cref="DisplayApplier"/>, the sun light); a new resolution is applied at once but stored only when the player keeps it. The Unity head
+/// keeps its own graphics category (resolution, quality level) and does not read these, as they do not mean the same there.
 /// </summary>
 public sealed partial class SettingsGraphicsPage : VBoxContainer
 {
@@ -25,6 +26,16 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private HBoxContainer _shadows = null!;
     private HSlider _shadowDistance = null!;
     private Label _shadowDistanceText = null!;
+    private OptionButton _resolution = null!;
+    private IReadOnlyList<(int Width, int Height)> _sizes = Array.Empty<(int, int)>();
+    private PanelContainer _revertPanel = null!;
+    private Label _revertText = null!;
+    private Button _keepButton = null!;
+    private Button _revertButton = null!;
+    private Label _resolutionNote = null!;
+    private RevertCountdown? _countdown;
+    private (int Width, int Height) _restoreSize;
+    private (int Width, int Height) _pendingSize;
 
     public SettingsGraphicsPage(SettingsService settings) => _settings = settings;
 
@@ -37,16 +48,126 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     /// <summary>The antialiasing choice.</summary>
     public HBoxContainer AntialiasingRow => _msaa;
 
-    /// <summary>The sun-shadows choice.</summary>
+    /// <summary>The sun-shadow quality choice (Off, Low, Medium, High; plan 313).</summary>
     public HBoxContainer ShadowsRow => _shadows;
 
     /// <summary>The shadow-distance slider (0 to 1, the shared square-root spacing of <see cref="GraphicsSettings.ShadowDistanceToSlider"/>).</summary>
     public HSlider ShadowDistanceSlider => _shadowDistance;
 
+    /// <summary>The resolution picker (plan 313).</summary>
+    public OptionButton ResolutionPicker => _resolution;
+
+    /// <summary>The sizes the picker lists, in its order.</summary>
+    public IReadOnlyList<(int Width, int Height)> ResolutionSizes => _sizes;
+
+    /// <summary>True while a new resolution waits for the player's answer.</summary>
+    public bool ResolutionPending => _countdown is { Running: true };
+
+    /// <summary>The prompt's text (the countdown), empty when none is showing.</summary>
+    public string RevertPromptText => _revertPanel.Visible ? _revertText.Text : "";
+
+    /// <summary>The note under the resolution row.</summary>
+    public string ResolutionNote => _resolutionNote.Text;
+
+    /// <summary>The prompt's Keep button.</summary>
+    public Button KeepButton => _keepButton;
+
+    /// <summary>The prompt's Revert button.</summary>
+    public Button RevertButton => _revertButton;
+
     /// <summary>Stores and applies the distance the slider shows (what letting the handle go does).</summary>
     public void ApplyShadowDistance() => _settings.SetShadowDistance(GraphicsSettings.SliderToShadowDistance(_shadowDistance.Value));
 
     private static string DistanceText(double slider) => $"{GraphicsSettings.SliderToShadowDistance(slider):F0} m";
+
+    /// <summary>
+    /// Picks <paramref name="index"/> of <see cref="ResolutionSizes"/> as the picker's choice does: the size is applied to the window at once and a countdown starts. Unless the player keeps it
+    /// before it runs out, the previous size comes back and nothing is stored (a size the player cannot work with must not stick).
+    /// </summary>
+    public void PickResolution(int index)
+    {
+        if (index < 0 || index >= _sizes.Count)
+            return;
+        var size = _sizes[index];
+        _resolution.Select(index);
+        // The size to go back to is the confirmed one: a second pick during the countdown does not make the first, unconfirmed, size the way back.
+        if (!ResolutionPending)
+            _restoreSize = DisplayApplier.CurrentWindowSize();
+        if (size == _restoreSize)
+        {
+            _countdown?.Revert();
+            _revertPanel.Visible = false;
+            return;
+        }
+        _pendingSize = size;
+        DisplayApplier.ApplyWindowSize(size.Width, size.Height);
+        _countdown = new RevertCountdown();
+        _resolutionNote.Text = "Resolution applied, not saved until kept.";
+        ShowCountdown();
+    }
+
+    /// <summary>The player keeps the new resolution: it is stored (shared file, Godot section) and the prompt closes.</summary>
+    public void KeepResolution()
+    {
+        if (_countdown is not { Running: true } countdown)
+            return;
+        countdown.Confirm();
+        _settings.SetGraphics(_settings.Graphics.WithResolution(_pendingSize.Width, _pendingSize.Height));
+        _resolutionNote.Text = $"Kept {ResolutionRules.Format(_pendingSize.Width, _pendingSize.Height)} and saved.";
+        _revertPanel.Visible = false;
+    }
+
+    /// <summary>The player (or the clock, <paramref name="expired"/>) rejects the new resolution: the previous size comes back and nothing is stored.</summary>
+    public void RevertResolution(bool expired = false)
+    {
+        if (_countdown is not { Running: true } countdown && !expired)
+            return;
+        _countdown?.Revert();
+        DisplayApplier.ApplyWindowSize(_restoreSize.Width, _restoreSize.Height);
+        var index = IndexOfSize(_restoreSize);
+        if (index >= 0)
+            _resolution.Select(index);
+        _resolutionNote.Text = expired ? "Not kept in time; the previous resolution is back." : "Resolution change reverted.";
+        _revertPanel.Visible = false;
+    }
+
+    /// <summary>Advances the countdown by <paramref name="deltaSeconds"/> of real time (the page does this every frame); on expiry the change is reverted.</summary>
+    public void AdvanceCountdown(double deltaSeconds)
+    {
+        if (_countdown is not { Running: true } countdown)
+            return;
+        if (countdown.Tick(deltaSeconds))
+        {
+            RevertResolution(expired: true);
+            return;
+        }
+        ShowCountdown();
+    }
+
+    private void ShowCountdown()
+    {
+        if (_countdown is null)
+            return;
+        _revertText.Text = $"Keep {ResolutionRules.Format(_pendingSize.Width, _pendingSize.Height)}? Reverting in {_countdown.LabelSeconds} s...";
+        _revertPanel.Visible = true;
+    }
+
+    private int IndexOfSize((int Width, int Height) size)
+    {
+        for (var i = 0; i < _sizes.Count; i++)
+        {
+            if (_sizes[i] == size)
+                return i;
+        }
+        return -1;
+    }
+
+    public override void _Process(double delta)
+    {
+        // Real time: a countdown that rescues an unreadable display must not be stretched or frozen by the time scale.
+        if (_countdown is { Running: true })
+            AdvanceCountdown(delta / Math.Max(Engine.TimeScale, 0.0001));
+    }
 
     public override void _Ready()
     {
@@ -54,20 +175,61 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         var current = _settings.Graphics;
 
         AddChild(UiKit.Section("Display"));
-        _windowMode = UiKit.Segmented(WindowModes, current.WindowMode, i => Change(g => new GodotGraphicsSettings
-            { WindowMode = i, VSync = g.VSync, Msaa = g.Msaa, Shadows = g.Shadows }));
+        _windowMode = UiKit.Segmented(WindowModes, current.WindowMode, i =>
+        {
+            Change(g => g.WithWindowMode(i));
+            _resolution.Disabled = i != GodotGraphicsSettings.WindowModeWindowed;
+        });
         AddChild(UiKit.FormRow("Window mode", _windowMode));
-        _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Change(g => new GodotGraphicsSettings
-            { WindowMode = g.WindowMode, VSync = i == 1, Msaa = g.Msaa, Shadows = g.Shadows }));
+
+        // Plan 313: the window's size, from the sizes the screen fits, with the revert countdown.
+        var candidates = new List<(int Width, int Height)>(DisplayApplier.AvailableResolutions());
+        var now = DisplayApplier.CurrentWindowSize();
+        var wantedSize = current.HasResolution ? (current.ResolutionWidth, current.ResolutionHeight) : now;
+        candidates.Add(wantedSize);
+        candidates.Add(now);
+        _sizes = ResolutionRules.Available(candidates);
+        _resolution = new OptionButton
+        {
+            Name = "ResolutionPicker", FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(180), UiTheme.Px(UiTheme.SettingsRowHeight)),
+            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+        };
+        foreach (var size in _sizes)
+            _resolution.AddItem(ResolutionRules.Format(size.Width, size.Height));
+        _resolution.Select(IndexOfSize(wantedSize));
+        _resolution.Disabled = current.WindowMode != GodotGraphicsSettings.WindowModeWindowed;
+        _resolution.ItemSelected += index => PickResolution((int)index);
+        AddChild(UiKit.FormRow("Resolution", _resolution));
+        _resolutionNote = UiKit.Text("The resolution applies to a window, not to a fullscreen mode.", UiTheme.FontCaption, UiTheme.TextDim);
+        AddChild(_resolutionNote);
+        var revertRow = new HBoxContainer();
+        revertRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _revertText = UiKit.Text("", UiTheme.FontBody);
+        _revertText.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _revertText.VerticalAlignment = VerticalAlignment.Center;
+        _keepButton = UiKit.ActionButton("Keep");
+        _keepButton.Name = "KeepResolution";
+        _keepButton.Pressed += KeepResolution;
+        _revertButton = UiKit.ActionButton("Revert");
+        _revertButton.Name = "RevertResolution";
+        _revertButton.Pressed += () => RevertResolution();
+        revertRow.AddChild(_revertText);
+        revertRow.AddChild(_keepButton);
+        revertRow.AddChild(_revertButton);
+        _revertPanel = UiKit.Panel(revertRow, true);
+        _revertPanel.Name = "RevertPrompt";
+        _revertPanel.Visible = false;
+        AddChild(_revertPanel);
+
+        _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Change(g => g.WithVSync(i == 1)));
         AddChild(UiKit.FormRow("Vertical sync", _vsync));
 
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Quality"));
-        _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(GodotGraphicsSettings.MsaaLevels.ToArray(), current.Msaa), i => Change(g => new GodotGraphicsSettings
-            { WindowMode = g.WindowMode, VSync = g.VSync, Msaa = GodotGraphicsSettings.MsaaLevels[i], Shadows = g.Shadows }));
+        _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Change(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
         AddChild(UiKit.FormRow("Antialiasing", _msaa));
-        _shadows = UiKit.Segmented(OnOff, current.Shadows ? 1 : 0, i => Change(g => new GodotGraphicsSettings
-            { WindowMode = g.WindowMode, VSync = g.VSync, Msaa = g.Msaa, Shadows = i == 1 }));
+        // Plan 313: Off, Low, Medium, High through the shared table (hard or soft, cascades, map size).
+        _shadows = UiKit.Segmented(ShadowQualityRules.Names, current.ShadowQuality, i => Change(g => g.WithShadowQuality(i)));
         AddChild(UiKit.FormRow("Sun shadows", _shadows));
         // Plan 280: how far from the camera the sun's shadows are drawn. The same setting as the Unity head's slider; applied when the handle is let go.
         _shadowDistance = UiKit.Slider(GraphicsSettings.ShadowDistanceToSlider(_settings.ShadowDistanceMetres));

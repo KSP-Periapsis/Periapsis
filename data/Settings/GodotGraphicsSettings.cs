@@ -30,6 +30,9 @@ public sealed class GodotGraphicsSettings
     private const string VSyncKey = "vsync";
     private const string MsaaKey = "msaa";
     private const string ShadowsKey = "shadows";
+    private const string ShadowQualityKey = "shadowQuality";
+    private const string ResolutionWidthKey = "resolutionWidth";
+    private const string ResolutionHeightKey = "resolutionHeight";
 
     /// <summary>One of the <c>WindowMode…</c> codes. Windowed by default (what the head did before it had settings).</summary>
     public int WindowMode { get; init; } = WindowModeWindowed;
@@ -46,8 +49,60 @@ public sealed class GodotGraphicsSettings
         init => _msaa = ClampMsaa(value);
     }
 
-    /// <summary>Whether the sun casts realtime shadows. Off by default.</summary>
-    public bool Shadows { get; init; }
+    private int _shadowQuality;
+
+    /// <summary>
+    /// The sun's shadow quality level (plan 313), one of the <c>GraphicsSettings.ShadowQuality…</c> codes, clamped; what a level means is
+    /// <see cref="ShadowQualityRules"/>. Off by default (the head drew no shadows before it had settings; the shared distance is
+    /// <see cref="GraphicsSettings.ShadowDistanceMetres"/>).
+    /// </summary>
+    public int ShadowQuality
+    {
+        get => _shadowQuality;
+        init => _shadowQuality = Math.Min(GraphicsSettings.ShadowQualityHigh, Math.Max(GraphicsSettings.ShadowQualityOff, value));
+    }
+
+    /// <summary>Whether the sun casts realtime shadows: any level above Off.</summary>
+    public bool Shadows => ShadowQuality != GraphicsSettings.ShadowQualityOff;
+
+    /// <summary>Window width in pixels the player chose, or 0 when none was chosen (the window keeps its size).</summary>
+    public int ResolutionWidth { get; init; }
+
+    /// <summary>Window height in pixels the player chose, or 0 when none was chosen.</summary>
+    public int ResolutionHeight { get; init; }
+
+    /// <summary>True once a resolution has been chosen.</summary>
+    public bool HasResolution => ResolutionWidth > 0 && ResolutionHeight > 0;
+
+    /// <summary>A copy with the resolution replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithResolution(int width, int height) => new()
+    {
+        WindowMode = WindowMode, VSync = VSync, Msaa = Msaa, ShadowQuality = ShadowQuality, ResolutionWidth = width, ResolutionHeight = height,
+    };
+
+    /// <summary>A copy with the shadow quality level replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithShadowQuality(int level) => new()
+    {
+        WindowMode = WindowMode, VSync = VSync, Msaa = Msaa, ShadowQuality = level, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
+    };
+
+    /// <summary>A copy with the window mode replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithWindowMode(int mode) => new()
+    {
+        WindowMode = mode, VSync = VSync, Msaa = Msaa, ShadowQuality = ShadowQuality, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
+    };
+
+    /// <summary>A copy with vertical sync replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithVSync(bool on) => new()
+    {
+        WindowMode = WindowMode, VSync = on, Msaa = Msaa, ShadowQuality = ShadowQuality, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
+    };
+
+    /// <summary>A copy with the antialiasing replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithMsaa(int samples) => new()
+    {
+        WindowMode = WindowMode, VSync = VSync, Msaa = samples, ShadowQuality = ShadowQuality, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
+    };
 
     /// <summary>The defaults: windowed, vertical sync on, no antialiasing, no shadows.</summary>
     public static GodotGraphicsSettings CreateDefault() => new();
@@ -74,7 +129,12 @@ public sealed class GodotGraphicsSettings
             WindowMode = ParseWindowMode(head.Get(WindowModeKey)),
             VSync = ParseBool(head.Get(VSyncKey), true),
             Msaa = int.TryParse(head.Get(MsaaKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var msaa) ? msaa : 0,
-            Shadows = ParseBool(head.Get(ShadowsKey), false),
+            // A file written before the levels held only "shadows": on meant the low level.
+            ShadowQuality = int.TryParse(head.Get(ShadowQualityKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var level)
+                ? level
+                : ParseBool(head.Get(ShadowsKey), false) ? GraphicsSettings.ShadowQualityLow : GraphicsSettings.ShadowQualityOff,
+            ResolutionWidth = ParsePositive(head.Get(ResolutionWidthKey)),
+            ResolutionHeight = ParsePositive(head.Get(ResolutionHeightKey)),
         };
     }
 
@@ -88,7 +148,10 @@ public sealed class GodotGraphicsSettings
             .With(WindowModeKey, WindowMode.ToString(CultureInfo.InvariantCulture))
             .With(VSyncKey, VSync ? "true" : "false")
             .With(MsaaKey, Msaa.ToString(CultureInfo.InvariantCulture))
-            .With(ShadowsKey, Shadows ? "true" : "false");
+            .With(ShadowsKey, Shadows ? "true" : "false")
+            .With(ShadowQualityKey, ShadowQuality.ToString(CultureInfo.InvariantCulture))
+            .With(ResolutionWidthKey, ResolutionWidth.ToString(CultureInfo.InvariantCulture))
+            .With(ResolutionHeightKey, ResolutionHeight.ToString(CultureInfo.InvariantCulture));
     }
 
     private static int ParseWindowMode(string? text) =>
@@ -96,6 +159,9 @@ public sealed class GodotGraphicsSettings
         && mode is WindowModeWindowed or WindowModeFullscreen or WindowModeBorderless
             ? mode
             : WindowModeWindowed;
+
+    private static int ParsePositive(string? text) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value > 0 ? value : 0;
 
     private static bool ParseBool(string? text, bool fallback) =>
         bool.TryParse(text, out var value) ? value : fallback;

@@ -34,11 +34,12 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
     private const int SettleFrames = 6;
     private const string GameName = "Settings harness game";
     private const double ScaleChosen = 1.5;
+    private const double RevertWaitSeconds = 5.6;
 
     private enum Step
     {
         WaitMenu, WaitHub, Launched, MenuOpened, ControlsListening, ControlsBound, ConflictListening, ConflictBound, EscapeListening,
-        EscapeCancelled, GraphicsPage, CachePage, CacheCleared, ScaleApplied, ScaleClosed,
+        EscapeCancelled, GraphicsPage, ResolutionPrepared, ResolutionPicked, ResolutionAgain, ResolutionKept, CachePage, CacheCleared, ScaleApplied, ScaleClosed,
         VerifyThrottleShift, VerifyThrottleY, VerifyEscape, Finished,
     }
 
@@ -177,6 +178,21 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             case Step.GraphicsPage when _frames >= SettleFrames:
                 OnGraphics(flight!);
                 break;
+            case Step.ResolutionPrepared when _stepSeconds >= 0.7:
+                PickResolution(flight!.OpenSettingsWindow!);
+                break;
+            case Step.ResolutionPicked when _stepSeconds >= RevertWaitSeconds:
+                OnResolutionExpired(flight!);
+                break;
+            case Step.ResolutionAgain when _frames >= 12:
+                // The picture of the prompt waits until the resized window has drawn a few frames.
+                Shot("settings-resolution-prompt.png");
+                flight!.OpenSettingsWindow!.Graphics.KeepButton.EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.ResolutionKept);
+                break;
+            case Step.ResolutionKept when _frames >= 12:
+                OnResolutionKept(flight!);
+                break;
             case Step.CachePage when _frames >= SettleFrames:
                 OnCache(flight!);
                 break;
@@ -214,7 +230,8 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             Check(Math.Abs(window.ContentScaleFactor - (float)ScaleChosen) < 1e-3, $"after a restart the UI scale must be {ScaleChosen}, got {window.ContentScaleFactor}");
             Check(window.Msaa3D == Viewport.Msaa.Msaa4X, $"after a restart antialiasing must be 4x, got {window.Msaa3D}");
         }
-        _menu!.CreateGame(GameName);
+        // The restart makes its own game: a name that exists asks to overwrite first (plan 310), which this scenario does not press.
+        _menu!.CreateGame(_verify ? GameName + " restart" : GameName);
         Next(Step.WaitHub);
     }
 
@@ -394,7 +411,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         window.TabFor("graphics").EmitSignal(BaseButton.SignalName.Pressed);
         // 4x antialiasing and sun shadows through the page's own buttons.
         ((Button)window.Graphics.AntialiasingRow.GetChild(2)).EmitSignal(BaseButton.SignalName.Pressed);
-        ((Button)window.Graphics.ShadowsRow.GetChild(1)).EmitSignal(BaseButton.SignalName.Pressed);
+        ((Button)window.Graphics.ShadowsRow.GetChild(GraphicsSettings.ShadowQualityMedium)).EmitSignal(BaseButton.SignalName.Pressed);
         // Plan 280: the shadow distance slider at its middle, let go (the handle's own release), which stores the shared setting and sets the sun at once.
         window.Graphics.ShadowDistanceSlider.Value = 0.5;
         window.Graphics.ApplyShadowDistance();
@@ -415,10 +432,140 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         // Hand value: 50 + 4950 * 0.5^2 = 1287.5, rounded to 10 m by the shared slider rule.
         Check(file.Graphics is not null && System.Math.Abs(file.Graphics.ShadowDistanceMetres - 1290.0) < 1e-6, "the shared graphics category must hold the 1290 m shadow distance the slider middle means");
         Check(System.Math.Abs(flight.SunShadowDistance - 1290.0) < 1e-3, "the sun must take the shadow distance at once");
-        Check(godot.Msaa == 4 && godot.Shadows, "the file's Godot section must hold 4x antialiasing and shadows");
+        Check(godot.Msaa == 4 && godot.ShadowQuality == GraphicsSettings.ShadowQualityMedium, "the Godot section of the file must hold 4x antialiasing and the Medium shadow level");
         Check(GetWindow().Msaa3D == Viewport.Msaa.Msaa4X, "the window must apply 4x antialiasing at once");
         Check(flight.SunShadows, "the sun must cast shadows after the option is turned on");
         Shot("settings-graphics.png");
+        CheckShadowLevels(flight, window);
+        BeginResolution(window);
+    }
+
+    /// <summary>Each shadow level's button must set the sun as the shared table says (on or off, cascades, map size, soft or hard) and write the level.</summary>
+    private void CheckShadowLevels(Boot flight, SettingsWindow window)
+    {
+        var levels = new List<object?>();
+        foreach (var level in new[] { GraphicsSettings.ShadowQualityOff, GraphicsSettings.ShadowQualityLow, GraphicsSettings.ShadowQualityHigh, GraphicsSettings.ShadowQualityMedium })
+        {
+            ((Button)window.Graphics.ShadowsRow.GetChild(level)).EmitSignal(BaseButton.SignalName.Pressed);
+            var profile = ShadowQualityRules.Profile(level);
+            var sun = flight.Sun!;
+            var fileLevel = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName)).ShadowQuality;
+            levels.Add(new Dictionary<string, object?>
+            {
+                ["level"] = ShadowQualityRules.Names[level], ["fileLevel"] = fileLevel, ["sunShadows"] = sun.Shadows, ["cascades"] = sun.Cascades, ["mapTexels"] = sun.ShadowMapTexels,
+                ["soft"] = sun.SoftShadows, ["distanceMetres"] = sun.ShadowDistance,
+            });
+            Check(fileLevel == level, $"level {level}: the file must hold the level, holds {fileLevel}");
+            Check(sun.Shadows == profile.Enabled, $"level {level}: the sun's shadows must be {profile.Enabled}");
+            if (!profile.Enabled)
+                continue;
+            Check(sun.Cascades == profile.Cascades, $"level {level}: cascades must be {profile.Cascades}, are {sun.Cascades}");
+            Check(sun.ShadowMapTexels == profile.MapSizeTexels, $"level {level}: the map must be {profile.MapSizeTexels} texels");
+            Check(sun.SoftShadows == profile.Soft, $"level {level}: soft must be {profile.Soft}");
+            Check(System.Math.Abs(sun.ShadowDistance - 1290.0) < 1e-3, $"level {level}: the shadow distance must stay 1290 m, is {sun.ShadowDistance}");
+        }
+        _report["shadowLevels"] = levels;
+    }
+
+    private (int Width, int Height) _resolutionBefore;
+    private (int Width, int Height) _resolutionPicked;
+
+    /// <summary>Picks a size other than the window's: the countdown must run out and put the old size back, nothing stored.</summary>
+    private void BeginResolution(SettingsWindow window)
+    {
+        // A harness window is minimised (plan 311) and a minimised window does not take a new size, so it is shown for this step. It has the no-focus flag, so showing it takes no focus;
+        // it is minimised again when the step ends.
+        _wasMinimized = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
+        if (_wasMinimized)
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+        Next(Step.ResolutionPrepared);
+    }
+
+    private bool _wasMinimized;
+
+    private void PickResolution(SettingsWindow window)
+    {
+        var page = window.Graphics;
+        _resolutionBefore = DisplayApplier.CurrentWindowSize();
+        var index = -1;
+        for (var i = 0; i < page.ResolutionSizes.Count; i++)
+        {
+            if (page.ResolutionSizes[i] != _resolutionBefore)
+            {
+                index = i;
+                break;
+            }
+        }
+        _report["resolutionList"] = page.ResolutionSizes.Select(r => ResolutionRules.Format(r.Width, r.Height)).ToArray();
+        _report["resolutionBefore"] = ResolutionRules.Format(_resolutionBefore.Width, _resolutionBefore.Height);
+        Check(index >= 0, "the picker must list a size other than the window's");
+        if (index < 0)
+        {
+            GoToCache(window);
+            return;
+        }
+        _resolutionPicked = page.ResolutionSizes[index];
+        page.PickResolution(index);
+        Check(page.ResolutionPending, "picking a size must start the countdown");
+        var duringCountdown = DisplayApplier.CurrentWindowSize();
+        _report["firstPick"] = new Dictionary<string, object?> { ["picked"] = ResolutionRules.Format(_resolutionPicked.Width, _resolutionPicked.Height), ["windowSize"] = ResolutionRules.Format(duringCountdown.Width, duringCountdown.Height), ["prompt"] = page.RevertPromptText };
+        Check(duringCountdown == _resolutionPicked, $"the picked size must be applied while the countdown runs: window is {duringCountdown}, picked {_resolutionPicked}");
+        Next(Step.ResolutionPicked);
+    }
+
+    private void OnResolutionExpired(Boot flight)
+    {
+        var page = flight.OpenSettingsWindow!.Graphics;
+        var file = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
+        var size = DisplayApplier.CurrentWindowSize();
+        _report["afterExpiry"] = new Dictionary<string, object?>
+        {
+            ["windowSize"] = ResolutionRules.Format(size.Width, size.Height), ["pending"] = page.ResolutionPending, ["prompt"] = page.RevertPromptText, ["note"] = page.ResolutionNote,
+            ["fileHasResolution"] = file.HasResolution,
+        };
+        Check(!page.ResolutionPending && page.RevertPromptText.Length == 0, "the countdown must have ended and closed its prompt");
+        Check(size == _resolutionBefore, $"an unconfirmed size must be reverted: window is {size}, was {_resolutionBefore}");
+        Check(!file.HasResolution, "an unconfirmed size must not be stored");
+        // Pick it again and confirm.
+        var index = -1;
+        for (var i = 0; i < page.ResolutionSizes.Count; i++)
+        {
+            if (page.ResolutionSizes[i] == _resolutionPicked)
+                index = i;
+        }
+        page.PickResolution(index);
+        var applied = DisplayApplier.CurrentWindowSize();
+        _report["pickedAgain"] = new Dictionary<string, object?> { ["windowSize"] = ResolutionRules.Format(applied.Width, applied.Height), ["prompt"] = page.RevertPromptText };
+        Check(applied == _resolutionPicked, $"the picked size must be applied at once: window is {applied}, picked {_resolutionPicked}");
+        Check(page.RevertPromptText.Contains("Reverting in 5", StringComparison.Ordinal), $"the prompt must open on 5 seconds, reads '{page.RevertPromptText}'");
+        Next(Step.ResolutionAgain);
+    }
+
+    private void OnResolutionKept(Boot flight)
+    {
+        var window = flight.OpenSettingsWindow!;
+        var page = window.Graphics;
+        var file = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
+        var size = DisplayApplier.CurrentWindowSize();
+        _report["afterKeep"] = new Dictionary<string, object?>
+        {
+            ["windowSize"] = ResolutionRules.Format(size.Width, size.Height), ["pending"] = page.ResolutionPending, ["note"] = page.ResolutionNote,
+            ["fileResolution"] = ResolutionRules.Format(file.ResolutionWidth, file.ResolutionHeight),
+        };
+        Check(size == _resolutionPicked, $"a kept size must stay: window is {size}, picked {_resolutionPicked}");
+        Check(!page.ResolutionPending && page.RevertPromptText.Length == 0, "keeping must end the countdown and close the prompt");
+        Check((file.ResolutionWidth, file.ResolutionHeight) == _resolutionPicked, "the kept size must be stored in the Godot section");
+        Shot("settings-resolution-kept.png");
+        // Put the window back on its first size (stored too, so a later settings change does not resize it) for the steps that measure the screen.
+        _flow.Settings.SetGraphics(_flow.Settings.Graphics.WithResolution(_resolutionBefore.Width, _resolutionBefore.Height));
+        DisplayApplier.ApplyWindowSize(_resolutionBefore.Width, _resolutionBefore.Height);
+        if (_wasMinimized)
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
+        GoToCache(window);
+    }
+
+    private void GoToCache(SettingsWindow window)
+    {
         // The cache page on the temp folder, with one file seeded so the table has something to show and clear.
         var meshes = Path.Combine(_cacheDir, "meshes");
         Directory.CreateDirectory(meshes);

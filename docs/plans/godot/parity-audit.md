@@ -25,7 +25,7 @@ flight report, force overlay, transfer tool.
 | 7 | Facility tier comes from the active game (`GameInfo.ClampedFacilityTier`); Godot hardcodes tier 3, so a tier-1 game shows the wrong buildings and pad height | `SpaceCenter/SpaceCenterController.cs` (ActiveGameFacilityTier) | `Boot.cs` (`FacilityTier = 3`) | lacks | correctness | S |
 | 8 | Start menu: delete a game, overwrite confirmation when a new game's name exists | `StartMenuUI.cs` | `Boot/StartMenu.cs` | lacks | correctness | S |
 | 9 | Hub: tracking station is a notice in Godot (Unity enters the map over the active vessel); other buildings show "Not implemented yet" in both | `DemoFreePlayHost.cs` (EnterTrackingStation) | `Hub/HubController.cs`, `Hub/Boot.Hub.cs` | partial | correctness | S |
-| 10 | Settings: resolution list with the revert-in-N-seconds countdown, shadow quality levels (Off/Low/Medium/High) and the Debug/viewer controls tab. Godot has window mode, vsync, MSAA, a shadows toggle and distance, no resolution | `SettingsPaneUI.cs`, `GraphicsSettingsApplier.cs` | `Ui/SettingsGraphicsPage.cs`, `Settings/DisplayApplier.cs` | partial | correctness | M |
+| 10 | Settings: resolution list with the revert-in-N-seconds countdown, shadow quality levels (Off/Low/Medium/High) and the Debug/viewer controls tab. Plan 313: Godot has the resolution list with the revert countdown and the four shadow levels through the shared tables; the Debug/viewer controls tab is not ported | `SettingsPaneUI.cs`, `GraphicsSettingsApplier.cs` | `Ui/SettingsGraphicsPage.cs`, `Settings/DisplayApplier.cs` | partial | correctness | M |
 | 11 | Dev keys: infinite propellant, CSV flight log, torque-balance dump (F7), orbital spawn fixtures | `DemoFreePlayHost.cs`, `InputBindings.cs` | none | lacks | correctness | S |
 | 12 | Flight debug overlay (frame, floating-origin and contact diagnostics) | `DebugOverlay.cs` | none (the harness JSON covers numbers) | lacks | correctness | S |
 | 13 | Free camera (WASD, right-drag look, scroll speed) and its six bindings | `FreeCameraController.cs` | none | lacks | looks | S |
@@ -65,7 +65,7 @@ Plan 258's seam audit is closed by plans 259 and 260. These remain; each belongs
 | 4 | `VesselEditor/EditorLaunchUI.cs` and Godot `Editor/VesselEditor.cs` (LaunchSite) | Spaceplane hangar launches at the runway, the assembly building at the pad | `sim/Craft` (`EditorFacility` to launch site) |
 | 5 | `VesselEditor/EditorSaveLoadUI.cs` (AutosaveCraftPath), `EditorLaunchUI.cs` (CopyToAutosave) | The `autosave-<facility>.craft` name, location and when it is written | `sim/Craft/EditorCraftFiles` (also gap 3) |
 | 6 | `SpaceCenter/SpaceCenterController.cs` (ActiveGameFacilityTier) | Read the facility tier of the active game, clamped | `sim/Save` (also gap 7); Godot hardcodes 3 |
-| 7 | `GraphicsSettingsApplier.cs` (ApplyShadows, SunShadowType) | Shadow quality level to cascades, resolution, hard or soft | `data/Settings` table; Godot keeps its own mapping |
+| 7 | `GraphicsSettingsApplier.cs` (ApplyShadows, SunShadowType) | Shadow quality level to cascades, resolution, hard or soft | `data/Settings/ShadowQualityRules` (plan 313: both heads call it) |
 | 8 | `PartVesselRenderer.cs` (GetMaxThrust) | Reads `maxThrust` of the first engine module; reimplements `sim/Craft/DemoEngineModule` | `data/Parts` |
 | 9 | `SettingsPaneUI.cs` (cache categories: body, part, facility, loose textures) | How cache files are classified for the statistics table | `data/Cache`; Godot's cache page uses other groups |
 | 10 | `DemoFreePlayHost.cs` (SpawnOrbital, AddVesselInOrbit; 100 km, 40 m apart) | The docking-pair fixture's orbit and spacing; Godot `Boot.Vessels.cs` SpawnDockingPair repeats it | `sim/Presentation` (next to `OrbitalSpawnCraft`) |
@@ -84,5 +84,5 @@ Rules 1 to 10 are real duplicates: **10 duplicated rules**. Row 11 needs a close
 6. Editor Clear and CoM/CoT markers (gap 6), S
 7. Facility tier from the active game (gap 7), S
 8. Start menu delete and overwrite (gap 8), S
-9. Settings resolution and shadow levels (gap 10), M
+9. Settings resolution and shadow levels (gap 10), M (done, plan 313)
 10. Sound, both heads (section 3), L

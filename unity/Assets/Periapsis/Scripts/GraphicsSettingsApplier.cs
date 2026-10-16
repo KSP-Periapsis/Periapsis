@@ -121,23 +121,17 @@ namespace Periapsis.UnityIntegration
                 return;
 
             int level = graphics.ShadowQuality;
-            QualitySettings.shadows = level == GraphicsSettings.ShadowQualityOff ? ShadowQuality.Disable : ShadowQuality.All;
+            // The level table (cascades, map size, hard or soft) is the shared rule (plan 313).
+            var profile = ShadowQualityRules.Profile(level);
+            QualitySettings.shadows = profile.Enabled ? ShadowQuality.All : ShadowQuality.Disable;
             QualitySettings.shadowDistance = (float)GraphicsSettings.ClampShadowDistance(graphics.ShadowDistanceMetres);
             QualitySettings.shadowProjection = ShadowProjection.StableFit;
-            switch (level)
+            if (profile.Enabled)
             {
-                case GraphicsSettings.ShadowQualityHigh:
-                    QualitySettings.shadowCascades = 4;
-                    QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
-                    break;
-                case GraphicsSettings.ShadowQualityMedium:
-                    QualitySettings.shadowCascades = 2;
-                    QualitySettings.shadowResolution = ShadowResolution.High;
-                    break;
-                case GraphicsSettings.ShadowQualityLow:
-                    QualitySettings.shadowCascades = 2;
-                    QualitySettings.shadowResolution = ShadowResolution.Medium;
-                    break;
+                QualitySettings.shadowCascades = profile.Cascades;
+                QualitySettings.shadowResolution = profile.Tier == ShadowResolutionTier.VeryHigh
+                    ? ShadowResolution.VeryHigh
+                    : profile.Tier == ShadowResolutionTier.High ? ShadowResolution.High : ShadowResolution.Medium;
             }
 
             if (SunLight != null)
@@ -147,12 +141,10 @@ namespace Periapsis.UnityIntegration
         /// <summary>The sun light's shadow type for a <see cref="GraphicsSettings.ShadowQuality"/> level.</summary>
         public static LightShadows SunShadowType(int level)
         {
-            switch (level)
-            {
-                case GraphicsSettings.ShadowQualityOff: return LightShadows.None;
-                case GraphicsSettings.ShadowQualityLow: return LightShadows.Hard;
-                default: return LightShadows.Soft;
-            }
+            var profile = ShadowQualityRules.Profile(level);
+            if (!profile.Enabled)
+                return LightShadows.None;
+            return profile.Soft ? LightShadows.Soft : LightShadows.Hard;
         }
 
         /// <summary>
@@ -284,38 +276,25 @@ namespace Periapsis.UnityIntegration
         /// </remarks>
         public static Vector2Int[] GetAvailableResolutions()
         {
-            var seen = new HashSet<Vector2Int>();
-            var unique = new List<Vector2Int>();
-
-            var reported = Screen.resolutions;
-            if (reported != null)
+            // Dedupe, drop unusable sizes and sort: the shared rule (plan 313).
+            var reported = new List<(int Width, int Height)>();
+            var screenResolutions = Screen.resolutions;
+            if (screenResolutions != null)
             {
-                for (int i = 0; i < reported.Length; i++)
-                {
-                    var size = new Vector2Int(reported[i].width, reported[i].height);
-                    if (size.x <= 0 || size.y <= 0)
-                        continue;
-                    if (seen.Add(size))
-                        unique.Add(size);
-                }
+                for (int i = 0; i < screenResolutions.Length; i++)
+                    reported.Add((screenResolutions[i].width, screenResolutions[i].height));
             }
 
-            unique.Sort((a, b) =>
-            {
-                // Width descending, then height descending: the picker reads top-down from the
-                // display's native size, which is what a player scanning for "the biggest one my
-                // monitor does" expects.
-                var byWidth = b.x.CompareTo(a.x);
-                return byWidth != 0 ? byWidth : b.y.CompareTo(a.y);
-            });
-
+            var unique = new List<Vector2Int>();
+            foreach (var size in ResolutionRules.Available(reported))
+                unique.Add(new Vector2Int(size.Width, size.Height));
             return unique.ToArray();
         }
 
         /// <summary>Dropdown label for a resolution, e.g. <c>1920x1080</c>.</summary>
         public static string FormatResolution(Vector2Int size)
         {
-            return size.x + "x" + size.y;
+            return ResolutionRules.Format(size.x, size.y);
         }
 
         /// <summary>The quality level names this project defines, straight from <c>QualitySettings</c>.</summary>

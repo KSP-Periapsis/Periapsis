@@ -41,7 +41,7 @@ public sealed class HeadSettingsTests : IDisposable
         // The Godot head loads, changes only its own section, saves.
         var godot = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(path).HeadSection(GodotGraphicsSettings.HeadName));
         Assert.Equal(GodotGraphicsSettings.WindowModeWindowed, godot.WindowMode);
-        var changed = new GodotGraphicsSettings { WindowMode = GodotGraphicsSettings.WindowModeBorderless, VSync = false, Msaa = 4, Shadows = true };
+        var changed = new GodotGraphicsSettings { WindowMode = GodotGraphicsSettings.WindowModeBorderless, VSync = false, Msaa = 4, ShadowQuality = GraphicsSettings.ShadowQualityHigh, ResolutionWidth = 1600, ResolutionHeight = 900 };
         GameSettingsStore.Save(GameSettingsStore.Load(path).WithHead(GodotGraphicsSettings.HeadName, changed.ToHead(null)), path);
 
         var reloaded = GameSettingsStore.Load(path);
@@ -51,7 +51,9 @@ public sealed class HeadSettingsTests : IDisposable
         Assert.Equal(GodotGraphicsSettings.WindowModeBorderless, back.WindowMode);
         Assert.False(back.VSync);
         Assert.Equal(4, back.Msaa);
-        Assert.True(back.Shadows);
+        Assert.Equal(GraphicsSettings.ShadowQualityHigh, back.ShadowQuality);
+        Assert.Equal(1600, back.ResolutionWidth);
+        Assert.Equal(900, back.ResolutionHeight);
 
         // And the Unity head saving its own category afterwards keeps the Godot section.
         GameSettingsStore.Save(reloaded.WithGraphics(GraphicsSettings.CreateDefault().WithResolution(1280, 720)), path);

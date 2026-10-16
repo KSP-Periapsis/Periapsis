@@ -116,7 +116,7 @@ namespace Periapsis.UnityIntegration
         // Seconds the player has to back out of a resolution change before it is persisted. Long
         // enough to find the Revert button on a display that may have come up unreadable, short
         // enough not to feel like a wait.
-        private const float RevertCountdownSeconds = 5f;
+        private const float RevertCountdownSeconds = (float)ResolutionRules.RevertCountdownSeconds;
 
         private const string RevertPromptMessage =
             "Resolution changed. Click Revert if the screen is unreadable.";
@@ -2132,9 +2132,7 @@ namespace Periapsis.UnityIntegration
 
             // Ceil so the first frame reads "5" and the last reads "1"; Floor would open on "4" and
             // close on "0", which looks like the countdown started late.
-            int seconds = Mathf.CeilToInt(remaining);
-            if (seconds < 0)
-                seconds = 0;
+            int seconds = ResolutionRules.CountdownLabelSeconds(remaining);
 
             _revertPromptText.text = string.Format(
                 CultureInfo.InvariantCulture,

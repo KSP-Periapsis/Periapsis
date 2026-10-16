@@ -11,6 +11,8 @@ public sealed class SunLight
 {
     private readonly DirectionalLight3D _light;
     private double _shadowDistance = GraphicsSettings.DefaultShadowDistanceMetres;
+    private int _cascades = 4;
+    private int _quality = GraphicsSettings.ShadowQualityOff;
 
     public SunLight(Node3D parent)
     {
@@ -29,6 +31,43 @@ public sealed class SunLight
     {
         get => _light.ShadowEnabled;
         set => _light.ShadowEnabled = value;
+    }
+
+    /// <summary>The cascade count in use (2 or 4).</summary>
+    public int Cascades => _cascades;
+
+    /// <summary>The shadow quality level last set by <see cref="ShadowQuality"/> (Off until then).</summary>
+    public int ShadowQualityLevel => _quality;
+
+    /// <summary>The shadow-map size in texels the last level asked for (0 when the level is Off or none was set).</summary>
+    public int ShadowMapTexels { get; private set; }
+
+    /// <summary>Whether the last level asked for soft edges.</summary>
+    public bool SoftShadows { get; private set; }
+
+    /// <summary>
+    /// Sets a shadow quality level through the shared table (<see cref="ShadowQualityRules"/>, plan 313): on or off, 2 or 4 cascades, the directional shadow atlas size and hard or soft
+    /// filtering. The atlas and the filter are project-wide in Godot (one sun), so they are set on the rendering server.
+    /// </summary>
+    public void SetShadowQuality(int level)
+    {
+        var profile = ShadowQualityRules.Profile(level);
+        _quality = profile.Level;
+        _light.ShadowEnabled = profile.Enabled;
+        if (!profile.Enabled)
+        {
+            ShadowMapTexels = 0;
+            SoftShadows = false;
+            return;
+        }
+        _cascades = profile.Cascades;
+        _light.DirectionalShadowMode = profile.Cascades == 2 ? DirectionalLight3D.ShadowMode.Parallel2Splits : DirectionalLight3D.ShadowMode.Parallel4Splits;
+        _light.ShadowBlur = profile.Soft ? 1.5f : 1.0f;
+        RenderingServer.DirectionalShadowAtlasSetSize(profile.MapSizeTexels, true);
+        RenderingServer.DirectionalSoftShadowFilterSetQuality(profile.Soft ? RenderingServer.ShadowQuality.SoftMedium : RenderingServer.ShadowQuality.Hard);
+        ShadowMapTexels = profile.MapSizeTexels;
+        SoftShadows = profile.Soft;
+        ApplyShadowDistance();
     }
 
     /// <summary>
@@ -62,9 +101,16 @@ public sealed class SunLight
     {
         _light.DirectionalShadowMaxDistance = (float)_shadowDistance;
         // The cascades split the distance in a fixed ratio; the near ones get the short ranges where a craft and its gear are.
-        _light.DirectionalShadowSplit1 = 0.05f;
-        _light.DirectionalShadowSplit2 = 0.2f;
-        _light.DirectionalShadowSplit3 = 0.5f;
+        if (_cascades == 2)
+        {
+            _light.DirectionalShadowSplit1 = 0.2f;
+        }
+        else
+        {
+            _light.DirectionalShadowSplit1 = 0.05f;
+            _light.DirectionalShadowSplit2 = 0.2f;
+            _light.DirectionalShadowSplit3 = 0.5f;
+        }
     }
 
     /// <summary>Points the light so its forward (−Z) runs from the sun toward the vessel.</summary>
