@@ -17,6 +17,11 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### `TerrainBuildQueueTests.Prebake_RunsOnTheBackgroundThread_AndFillsTheCache` can time out under load — [seen 2026-10-16, plan 280]
+
+A 20 s wall-clock limit; failed once in a full `dotnet test` run while other heavy work ran, passed alone and on the rerun.
+A timing-sensitive test; consider waiting on the queue's completion signal instead of wall time.
+
 ### The sim flies the mirror image of an asymmetric craft — [reported, 2026-10-16, plan 278; reasoning checked, effect not measured]
 
 The craft file's numbers are the game's left-handed ones, and the sim reads them as right-handed (`CraftAssembly`, `docs/23` §1.1 to §1.4). The craft on screen is the

@@ -159,6 +159,18 @@ public sealed class GraphicsSettings
     /// <summary>Defaults with no resolution chosen.</summary>
     public static GraphicsSettings CreateDefault() => new();
 
+    /// <summary>A copy of this settings object with the shadow draw distance replaced (clamped), every other value kept (plan 280).</summary>
+    public GraphicsSettings WithShadowDistance(double metres) => new()
+    {
+        ResolutionWidth = ResolutionWidth,
+        ResolutionHeight = ResolutionHeight,
+        FullscreenMode = FullscreenMode,
+        QualityLevel = QualityLevel,
+        VSyncCount = VSyncCount,
+        ShadowQuality = ShadowQuality,
+        ShadowDistanceMetres = metres,
+    };
+
     /// <summary>A copy of this settings object with the resolution filled in.</summary>
     public GraphicsSettings WithResolution(int width, int height) => new()
     {

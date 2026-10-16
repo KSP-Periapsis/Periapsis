@@ -241,7 +241,9 @@ public static class FlightSessionBootstrap
             ? 0
             : (!spaceCentre && request.StartUniversalTimeOverride is double launchUt
                 ? launchUt
-                : NewGameStartUniversalTime(stockConfigText, bodyId, log));
+                : !spaceCentre && request.StartSunElevationDegrees is double sunElevation
+                    ? SunElevationStartUniversalTime(stockConfigText, bodyId, sunElevation, log)
+                    : NewGameStartUniversalTime(stockConfigText, bodyId, log));
 
         var session = DemoFreePlaySession.Create(
             bodyId: bodyId,
@@ -314,6 +316,27 @@ public static class FlightSessionBootstrap
             log.Warn($"[Periapsis] Part localization not loaded from {path}: {ex.Message}");
         }
         return null;
+    }
+
+    /// <summary>Plan 280, harness-only: the UT the sun next rises through <paramref name="elevationDegrees"/> (negative: night) at the pad. 0 on failure.</summary>
+    private static double SunElevationStartUniversalTime(string bodiesConfigText, int bodyId, double elevationDegrees, Logger log)
+    {
+        try
+        {
+            var bodies = BodyCatalogueConfig.Parse(bodiesConfigText).ToList();
+            var ut = SiteDaylight.NextUtWithSunElevation(
+                bodies, bodyId,
+                DemoFreePlaySession.StockPadLatitudeDegrees * System.Math.PI / 180.0,
+                DemoFreePlaySession.StockPadLongitudeDegrees * System.Math.PI / 180.0,
+                fromUt: 0, elevationDegrees, rising: true);
+            log.Info($"[Periapsis] Harness start at UT={ut:F0} (sun {elevationDegrees:F0} deg above the pad horizon)");
+            return ut;
+        }
+        catch (Exception e)
+        {
+            log.Warn("[Periapsis] Sun-elevation start time not computed (" + e.Message + "); starting at UT 0.");
+            return 0;
+        }
     }
 
     /// <summary>Daylight start UT (plan 219): the UT the sun is <see cref="DemoFreePlaySession.NewGameSunElevationDegrees"/> above the pad's horizon. 0 on failure.</summary>
@@ -406,6 +429,9 @@ public sealed class FlightSessionRequest
 
     /// <summary>Harness-only: a non-resume launch starts at this UT instead of the daylight UT. Null in normal play.</summary>
     public double? StartUniversalTimeOverride { get; set; }
+
+    /// <summary>Plan 280, harness-only: a non-resume launch starts when the sun next rises through this elevation (degrees; negative is night) at the pad. Ignored when <see cref="StartUniversalTimeOverride"/> is set.</summary>
+    public double? StartSunElevationDegrees { get; set; }
 
     /// <summary>
     /// A catalogue the caller already loaded (the Unity host shares its cache so the 552 MB install is parsed once).

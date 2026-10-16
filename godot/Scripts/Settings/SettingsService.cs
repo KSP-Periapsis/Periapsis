@@ -80,6 +80,13 @@ public sealed class SettingsService
     public void SetGraphics(GodotGraphicsSettings graphics) =>
         Update(file => file.WithHead(GodotGraphicsSettings.HeadName, graphics.ToHead(file.HeadSection(GodotGraphicsSettings.HeadName))));
 
+    /// <summary>The shared shadow draw distance in metres (the default when the file holds none), plan 280.</summary>
+    public double ShadowDistanceMetres => Current.Graphics?.ShadowDistanceMetres ?? GraphicsSettings.DefaultShadowDistanceMetres;
+
+    /// <summary>Stores the shared shadow draw distance, keeping the rest of the shared graphics category (the Unity head's resolution and quality).</summary>
+    public void SetShadowDistance(double metres) =>
+        Update(file => file.WithGraphics((file.Graphics ?? GraphicsSettings.CreateDefault()).WithShadowDistance(metres)));
+
     /// <summary>Stores the shared UI scale, keeping the rest of the UI category (the tool the Unity head last had open).</summary>
     public void SetUiScale(double scale) =>
         Update(file => file.WithUi(new UiSettings

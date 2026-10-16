@@ -78,6 +78,9 @@ public partial class Boot
     /// <summary>Whether the sun casts shadows now (the Graphics page's option).</summary>
     public bool SunShadows => _sun?.Shadows ?? false;
 
+    /// <summary>How far from the camera the sun's shadows are drawn now, metres (plan 280).</summary>
+    public double SunShadowDistance => _sun?.ShadowDistance ?? 0.0;
+
     /// <summary>Launches a craft from the hub at a site, as a pick in the craft picker does (the harness uses it where the picker is not under test).</summary>
     public void LaunchCraft(CraftListEntry entry, SpawnSite site) => LaunchFromHub(entry, site);
 
@@ -97,6 +100,10 @@ public partial class Boot
     private SettingsService SettingsOrOpen() =>
         Settings ??= SettingsService.Open(null, null);
 
+    /// <summary>The shadow distance of the shared graphics setting (plan 280), or its default when the file holds none.</summary>
+    private static double ShadowDistanceSetting(SettingsService settings) =>
+        settings.Current.Graphics?.ShadowDistanceMetres ?? Periapsis.Data.Settings.GraphicsSettings.DefaultShadowDistanceMetres;
+
     /// <summary>Builds the hub's front, wires the HUD's flight menu and the settings, and reads the bindings. Called once the HUD, camera and map exist.</summary>
     private void BuildHub()
     {
@@ -106,6 +113,7 @@ public partial class Boot
         _quick!.Bindings = _bindings;
         _map!.Bindings = _bindings;
         _sun!.Shadows = settings.Graphics.Shadows;
+        _sun.ShadowDistance = ShadowDistanceSetting(settings);
         settings.Changed += OnSettingsChanged;
 
         _modalLayer = new CanvasLayer { Layer = 30 };
@@ -138,6 +146,8 @@ public partial class Boot
             _map.Bindings = _bindings;
         if (_sun is not null)
             _sun.Shadows = Settings.Graphics.Shadows;
+        if (_sun is not null)
+            _sun.ShadowDistance = ShadowDistanceSetting(Settings);
     }
 
     // ---- entering and leaving the hub -------------------------------------------------------------------------------------------

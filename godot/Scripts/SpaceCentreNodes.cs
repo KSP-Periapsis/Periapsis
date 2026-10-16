@@ -46,6 +46,9 @@ public sealed class SpaceCentreNodes
     /// <summary>The facility collision world built from the extracted trees (complete once <see cref="Done"/>).</summary>
     public FacilityCollisionWorld CollisionWorld { get; } = new();
 
+    /// <summary>Distinct facility textures that could not be given to the engine (plan 280: the crunched ones are transcoded, so none should be).</summary>
+    public int TexturesUnavailable => _textures.Unavailable;
+
     /// <summary>The site node (child of the body's spin root).</summary>
     public Node3D SiteRoot { get; }
 

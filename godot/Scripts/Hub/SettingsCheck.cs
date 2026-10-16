@@ -395,6 +395,9 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         // 4x antialiasing and sun shadows through the page's own buttons.
         ((Button)window.Graphics.AntialiasingRow.GetChild(2)).EmitSignal(BaseButton.SignalName.Pressed);
         ((Button)window.Graphics.ShadowsRow.GetChild(1)).EmitSignal(BaseButton.SignalName.Pressed);
+        // Plan 280: the shadow distance slider at its middle, let go (the handle's own release), which stores the shared setting and sets the sun at once.
+        window.Graphics.ShadowDistanceSlider.Value = 0.5;
+        window.Graphics.ApplyShadowDistance();
         Next(Step.GraphicsPage);
     }
 
@@ -406,8 +409,12 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         _report["graphics"] = new Dictionary<string, object?>
         {
             ["fileMsaa"] = godot.Msaa, ["fileShadows"] = godot.Shadows, ["windowMsaa3D"] = GetWindow().Msaa3D.ToString(), ["sunShadows"] = flight.SunShadows,
-            ["unityGraphicsCategoryUntouched"] = file.Graphics is null,
+            ["unityGraphicsCategoryUntouched"] = file.Graphics is null || (file.Graphics.ResolutionWidth == 0 && file.Graphics.QualityLevel == GraphicsSettings.DefaultQualityLevel),
+            ["fileShadowDistanceMetres"] = file.Graphics?.ShadowDistanceMetres, ["sunShadowDistanceMetres"] = flight.SunShadowDistance,
         };
+        // Hand value: 50 + 4950 * 0.5^2 = 1287.5, rounded to 10 m by the shared slider rule.
+        Check(file.Graphics is not null && System.Math.Abs(file.Graphics.ShadowDistanceMetres - 1290.0) < 1e-6, "the shared graphics category must hold the 1290 m shadow distance the slider middle means");
+        Check(System.Math.Abs(flight.SunShadowDistance - 1290.0) < 1e-3, "the sun must take the shadow distance at once");
         Check(godot.Msaa == 4 && godot.Shadows, "the file's Godot section must hold 4x antialiasing and shadows");
         Check(GetWindow().Msaa3D == Viewport.Msaa.Msaa4X, "the window must apply 4x antialiasing at once");
         Check(flight.SunShadows, "the sun must cast shadows after the option is turned on");

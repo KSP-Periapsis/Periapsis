@@ -23,6 +23,8 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private HBoxContainer _vsync = null!;
     private HBoxContainer _msaa = null!;
     private HBoxContainer _shadows = null!;
+    private HSlider _shadowDistance = null!;
+    private Label _shadowDistanceText = null!;
 
     public SettingsGraphicsPage(SettingsService settings) => _settings = settings;
 
@@ -37,6 +39,14 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
     /// <summary>The sun-shadows choice.</summary>
     public HBoxContainer ShadowsRow => _shadows;
+
+    /// <summary>The shadow-distance slider (0 to 1, the shared square-root spacing of <see cref="GraphicsSettings.ShadowDistanceToSlider"/>).</summary>
+    public HSlider ShadowDistanceSlider => _shadowDistance;
+
+    /// <summary>Stores and applies the distance the slider shows (what letting the handle go does).</summary>
+    public void ApplyShadowDistance() => _settings.SetShadowDistance(GraphicsSettings.SliderToShadowDistance(_shadowDistance.Value));
+
+    private static string DistanceText(double slider) => $"{GraphicsSettings.SliderToShadowDistance(slider):F0} m";
 
     public override void _Ready()
     {
@@ -59,6 +69,20 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _shadows = UiKit.Segmented(OnOff, current.Shadows ? 1 : 0, i => Change(g => new GodotGraphicsSettings
             { WindowMode = g.WindowMode, VSync = g.VSync, Msaa = g.Msaa, Shadows = i == 1 }));
         AddChild(UiKit.FormRow("Sun shadows", _shadows));
+        // Plan 280: how far from the camera the sun's shadows are drawn. The same setting as the Unity head's slider; applied when the handle is let go.
+        _shadowDistance = UiKit.Slider(GraphicsSettings.ShadowDistanceToSlider(_settings.ShadowDistanceMetres));
+        _shadowDistance.Name = "ShadowDistance";
+        _shadowDistance.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _shadowDistanceText = UiKit.Text(DistanceText(_shadowDistance.Value), UiTheme.FontBody);
+        _shadowDistanceText.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SliderValueWidth + 12), 0);
+        _shadowDistanceText.VerticalAlignment = VerticalAlignment.Center;
+        var distanceBox = new HBoxContainer();
+        distanceBox.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        distanceBox.AddChild(_shadowDistance);
+        distanceBox.AddChild(_shadowDistanceText);
+        AddChild(UiKit.FormRow("Shadow distance", distanceBox));
+        _shadowDistance.ValueChanged += value => _shadowDistanceText.Text = DistanceText(value);
+        _shadowDistance.DragEnded += _ => ApplyShadowDistance();
 
         AddChild(UiKit.Text("Applies at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
     }

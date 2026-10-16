@@ -20,21 +20,20 @@ namespace Periapsis.GodotHead;
 /// mesh whose surface <c>k</c> takes the object's <c>k</c>-th material.</para>
 /// <para>Materials map the install's shader properties onto <see cref="StandardMaterial3D"/>: <c>_MainTex</c> and <c>_Color</c>,
 /// <c>_Cutoff</c> as alpha scissor, <c>_TintColor</c> as an additive unshaded glow, and the ground splat family
-/// (<c>_BlendMaskTexture</c>) as its near-grass texture. Not mapped: normal maps, gloss, the splat blend. Those are visual polish.</para>
+/// (<c>_BlendMaskTexture</c>, plan 280) as the blend of tarmac and grass in <see cref="GroundSplatShader"/> by the shared <see cref="GroundSplatRules"/>.
+/// Not mapped: normal maps and gloss. Those are visual polish.</para>
 /// </remarks>
 public sealed class FacilityTreeBuild
 {
     private const float FallbackGrey = 0.62f;
 
-    /// <summary>Metres per repeat guessed for the ground splat's grass texture when drawn planar.</summary>
-    private const float GroundGrassScale = 0.08f;
-
-    private readonly Queue<(Node3D Parent, ObjectNode Node, bool IsRoot)> _queue = new();
+    private readonly Queue<(Node3D Parent, ObjectNode Node, bool IsRoot, Transform3D ParentToSite)> _queue = new();
     private readonly FacilityModelResult _result;
     private readonly FacilityTextures _textures;
     private readonly Node3D _holder;
     private readonly bool _batchedInRootSpace;
-    private readonly Dictionary<SceneMaterialEntry, StandardMaterial3D> _materials = new();
+    private readonly Transform3D _rootToSite;
+    private readonly Dictionary<SceneMaterialEntry, Material> _materials = new();
 
     /// <summary>Objects (nodes) built so far.</summary>
     public int Objects { get; private set; }
@@ -55,8 +54,10 @@ public sealed class FacilityTreeBuild
         _batchedInRootSpace = batchedInRootSpace;
         _result = result;
         _textures = textures;
+        // Plan 280: the ground shader tiles in the space the holder's parent is (the site node for the space centre), so every mesh knows its transform to it.
+        _rootToSite = holder.Transform;
         if (result.RootNode is { } root)
-            _queue.Enqueue((holder, root, true));
+            _queue.Enqueue((holder, root, true, _rootToSite));
     }
 
     /// <summary>Builds objects until <paramref name="deadlineUsec"/> (Godot ticks, microseconds) passes or the tree is done. At least one object per call.</summary>
@@ -66,18 +67,19 @@ public sealed class FacilityTreeBuild
         {
             if (_queue.Count == 0)
                 return;
-            var (parent, node, isRoot) = _queue.Dequeue();
-            BuildObject(parent, node, isRoot);
+            var (parent, node, isRoot, parentToSite) = _queue.Dequeue();
+            BuildObject(parent, node, isRoot, parentToSite);
         }
         while (Time.GetTicksUsec() < deadlineUsec);
     }
 
-    private void BuildObject(Node3D parent, ObjectNode node, bool isRoot)
+    private void BuildObject(Node3D parent, ObjectNode node, bool isRoot, Transform3D parentToSite)
     {
         if (!isRoot && (!node.IsActive || node.Name.Contains("_occlusion", StringComparison.OrdinalIgnoreCase)))
             return;
 
         Node3D holder;
+        var toSite = parentToSite;
         if (isRoot)
         {
             holder = parent;
@@ -88,6 +90,7 @@ public sealed class FacilityTreeBuild
             if (_batchedInRootSpace && node.StaticBatchWindow is not null)
             {
                 parent = _holder; // identity: the vertices are already in the scene root's space
+                toSite = _rootToSite;
             }
             else
             {
@@ -95,6 +98,7 @@ public sealed class FacilityTreeBuild
                     new Vector3(node.Position[0], node.Position[1], node.Position[2]),
                     new Quaternion(node.Rotation[0], node.Rotation[1], node.Rotation[2], node.Rotation[3]),
                     new Vector3(node.Scale[0], node.Scale[1], node.Scale[2]));
+                toSite = parentToSite * holder.Transform;
             }
             parent.AddChild(holder);
         }
@@ -108,19 +112,23 @@ public sealed class FacilityTreeBuild
             if (md.IsCollision || md.VertexCount == 0 || md.Submeshes.Count == 0)
                 continue;
             var first = cursor;
-            ModelBuilder.AppendSurfaces(mesh, md, k => MaterialFor(entries, first + k));
+            ModelBuilder.AppendSurfaces(mesh, md, k => MaterialFor(entries, first + k), toSite);
             cursor += md.Submeshes.Count;
         }
         if (mesh.GetSurfaceCount() > 0)
             holder.AddChild(new MeshInstance3D { Name = "mesh", Mesh = mesh });
 
         foreach (var child in node.Children)
-            _queue.Enqueue((holder, child, false));
+            _queue.Enqueue((holder, child, false, toSite));
     }
 
     private Material MaterialFor(SceneMaterialEntry[]? entries, int index)
     {
-        if (entries is null || index < 0 || index >= entries.Length)
+        // Plan 280: a mesh with more submeshes than materials draws the extra ones with the last material, as the Unity head's renderer does. The launch pad's
+        // ground has six submeshes and four materials; its grass cells are the fifth and sixth, and read flat grey before this.
+        if (entries is { Length: > 0 } && index >= entries.Length)
+            index = entries.Length - 1;
+        if (entries is null || entries.Length == 0 || index < 0)
             return new StandardMaterial3D { AlbedoColor = new Color(FallbackGrey, FallbackGrey, FallbackGrey), Roughness = 0.9f };
         var entry = entries[index];
         if (!_materials.TryGetValue(entry, out var material))
@@ -131,14 +139,15 @@ public sealed class FacilityTreeBuild
         return material;
     }
 
-    private StandardMaterial3D Build(SceneMaterialEntry entry)
+    private Material Build(SceneMaterialEntry entry)
     {
+        if (GroundSplatRules.IsSplat(entry.Material.Properties))
+            return BuildGround(entry);
         var material = new StandardMaterial3D { Roughness = 0.9f, ResourceName = entry.Material.Name };
         var color = new Color(FallbackGrey, FallbackGrey, FallbackGrey);
         var tint = (Color?)null;
         float? cutoff = null;
         var glow = false;
-        var splat = false;
         foreach (var p in entry.Material.Properties)
         {
             switch (p.Kind)
@@ -150,22 +159,14 @@ public sealed class FacilityTreeBuild
                 case MaterialPropertyKind.Scalar when p.Floats is { Length: >= 1 } f && p.Name == "_Cutoff":
                     cutoff = f[0];
                     break;
-                case MaterialPropertyKind.Texture when p.Name == "_BlendMaskTexture":
-                    splat = true;
-                    break;
             }
         }
 
-        var texture = TextureOf(entry, splat ? "_NearGrassTexture" : "_MainTex");
+        var texture = TextureOf(entry, "_MainTex");
         if (texture is not null)
         {
             material.AlbedoTexture = texture;
-            material.AlbedoColor = splat || tint is null ? Colors.White : tint.Value;
-            if (splat)
-            {
-                material.Uv1Triplanar = true;
-                material.Uv1Scale = new Vector3(GroundGrassScale, GroundGrassScale, GroundGrassScale);
-            }
+            material.AlbedoColor = tint is null ? Colors.White : tint.Value;
         }
         else
         {
@@ -186,6 +187,23 @@ public sealed class FacilityTreeBuild
             material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         }
         return material;
+    }
+
+    /// <summary>The ground splat of the space centre (plan 280): the shared rule's parameters and the family's four textures in <see cref="GroundSplatShader"/>.</summary>
+    private Material BuildGround(SceneMaterialEntry entry)
+    {
+        var parameters = GroundSplatRules.Read(entry.Material.Properties);
+        var mask = TextureOf(entry, GroundSplatRules.BlendMaskProperty);
+        var near = TextureOf(entry, GroundSplatRules.NearGrassProperty);
+        var far = TextureOf(entry, GroundSplatRules.FarGrassProperty);
+        var tarmac = TextureOf(entry, GroundSplatRules.TarmacProperty);
+        if (mask is null && near is null && far is null && tarmac is null)
+        {
+            // None of the four resolved: the flat terrain tint, as the Unity head falls back.
+            var c = parameters.Color;
+            return new StandardMaterial3D { AlbedoColor = new Color(c[0], c[1], c[2]), Roughness = 0.95f, ResourceName = entry.Material.Name };
+        }
+        return GroundSplatShader.CreateMaterial(entry.Material.Name ?? "ground", parameters, mask, near, far, tarmac);
     }
 
     private ImageTexture? TextureOf(SceneMaterialEntry entry, string propertyName)

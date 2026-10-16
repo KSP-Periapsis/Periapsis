@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Godot;
+using Periapsis.Data.Settings;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.GodotHead;
@@ -9,11 +10,17 @@ namespace Periapsis.GodotHead;
 public sealed class SunLight
 {
     private readonly DirectionalLight3D _light;
+    private double _shadowDistance = GraphicsSettings.DefaultShadowDistanceMetres;
 
     public SunLight(Node3D parent)
     {
         // Layer 1 only: the map view (plan 269) draws on layer 2 with its own light.
         _light = new DirectionalLight3D { Name = "Sun", ShadowEnabled = false, LightCullMask = 1 };
+        // Plan 280: four splits over the whole draw distance, blended so a cascade edge is not a visible line. The engine's default distance is 100 m
+        // and the settings window's setting (ShadowDistance) replaces it.
+        _light.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
+        _light.DirectionalShadowBlendSplits = true;
+        ApplyShadowDistance();
         parent.AddChild(_light);
     }
 
@@ -22,6 +29,32 @@ public sealed class SunLight
     {
         get => _light.ShadowEnabled;
         set => _light.ShadowEnabled = value;
+    }
+
+    /// <summary>
+    /// How far from the camera the sun's shadows are drawn, in metres (the shared <see cref="GraphicsSettings.ShadowDistanceMetres"/> setting, plan 280). Clamped to the
+    /// setting's range.
+    /// </summary>
+    public double ShadowDistance
+    {
+        get => _shadowDistance;
+        set
+        {
+            _shadowDistance = GraphicsSettings.ClampShadowDistance(value);
+            ApplyShadowDistance();
+        }
+    }
+
+    /// <summary>The light's world direction toward the sun (unit).</summary>
+    public Vector3 DirectionToSun => _light.GlobalBasis.Z.Normalized();
+
+    private void ApplyShadowDistance()
+    {
+        _light.DirectionalShadowMaxDistance = (float)_shadowDistance;
+        // The cascades split the distance in a fixed ratio; the near ones get the short ranges where a craft and its gear are.
+        _light.DirectionalShadowSplit1 = 0.05f;
+        _light.DirectionalShadowSplit2 = 0.2f;
+        _light.DirectionalShadowSplit3 = 0.5f;
     }
 
     /// <summary>Points the light so its forward (−Z) runs from the sun toward the vessel.</summary>

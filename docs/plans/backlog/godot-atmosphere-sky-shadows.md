@@ -10,8 +10,9 @@ to space, the starfield, and the sun's shadows on the craft and the space centre
 - Unity side to read: `AtmosphereShell`, `StarfieldSkybox`, `MenuBackdrop`, `GraphicsSettingsApplier`. Plan 240 has the
   atmosphere rules and the harness set (`CaptureAtmosphereSet`). As with the plumes, move the rules (shell radii, colours by
   sun elevation, the altitude fade) into `sim/` or `data/` first and call them from both heads.
-- The Godot graphics options (`Ui/SettingsWindow`, plan 273) already carry a shadows switch that `SunLight.Shadows` obeys; what
-  is missing is what the shadow cascades cover at flight scale (a 600 km body, a 50 m craft) and their cost.
+- The Godot graphics options (`Ui/SettingsWindow`, plan 273) already carry a shadows switch that `SunLight.Shadows` obeys; plan 280 added the shared shadow-distance
+  slider (`SunLight.ShadowDistance`, 600 m by default, four blended cascades) and the `shadows` scenario; what is still missing is the shadow cost at flight scale
+  (frame time with shadows on) and terrain shadows.
 - The smoke puffs are lit by a constant colour in this head (`SmokeNodes.SetLight` exists, nothing calls it): the sun level
   should come from the same rule as the sky.
 

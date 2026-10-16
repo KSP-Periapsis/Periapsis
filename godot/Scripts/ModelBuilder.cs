@@ -122,11 +122,22 @@ public sealed class ModelBuilder
 
         var material = new StandardMaterial3D { Roughness = 0.8f, CullMode = BaseMaterial3D.CullModeEnum.Back };
         ImageTexture? texture = null;
+        PartSurface? surface = null;
         if (index >= 0 && index < model.Materials.Count)
         {
-            var reference = model.MainTextureRef(model.Materials[index]);
+            var data = model.Materials[index];
+            material.ResourceName = data.Name ?? "";
+            surface = PartMaterialRules.Describe(data);
+            var reference = model.MainTextureRef(data);
             if (reference is not null)
                 texture = _textures.Get(dir, reference);
+            if (surface.EmissiveColor is { } emissive && TextureRefOf(model, data, PartMaterialRules.EmissiveTextureProperty) is { } emissiveRef
+                && _textures.Get(dir, emissiveRef) is { } emissiveTexture)
+            {
+                material.EmissionEnabled = true;
+                material.EmissionTexture = emissiveTexture;
+                material.Emission = new Color(emissive[0], emissive[1], emissive[2]);
+            }
         }
 
         if (texture is not null)
@@ -139,8 +150,62 @@ public sealed class ModelBuilder
             material.AlbedoColor = new Color(0.62f, 0.62f, 0.64f);
         }
 
+        if (surface is not null)
+            ApplySurface(material, surface, texture is not null);
+
         cache[index] = material;
         return material;
+    }
+
+    /// <summary>The texture reference a material names for <paramref name="property"/>, or null.</summary>
+    private static string? TextureRefOf(ModelExtract model, MaterialData data, string property)
+    {
+        foreach (var p in data.Properties)
+        {
+            if (p.Kind == MaterialPropertyKind.Texture && p.Name == property && p.TextureIndex is int i && i >= 0 && i < model.TextureRefs.Count)
+                return model.TextureRefs[i];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 280: the drawing mode of a material by the shared <see cref="PartMaterialRules"/>. Before, every surface was opaque and lit, so a light flare (an
+    /// additive quad on a black background) was a black box. The additive tint is multiplied by the legacy particle shader's gain of two.
+    /// </summary>
+    private static void ApplySurface(StandardMaterial3D material, PartSurface surface, bool textured)
+    {
+        switch (surface.Mode)
+        {
+            case PartSurfaceMode.AlphaScissor:
+                material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+                material.AlphaScissorThreshold = surface.Cutoff;
+                break;
+            case PartSurfaceMode.AlphaBlend:
+                material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                material.AlbedoColor = new Color(surface.BaseColor[0], surface.BaseColor[1], surface.BaseColor[2], surface.BaseColor[3]);
+                break;
+            case PartSurfaceMode.Additive:
+            {
+                material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                material.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+                var g = PartMaterialRules.AdditiveGain;
+                material.AlbedoColor = new Color(surface.Tint[0] * g, surface.Tint[1] * g, surface.Tint[2] * g, surface.Tint[3]);
+                break;
+            }
+            case PartSurfaceMode.Unlit:
+                material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                material.AlbedoColor = new Color(surface.Tint[0], surface.Tint[1], surface.Tint[2]);
+                break;
+            case PartSurfaceMode.DepthMask:
+                material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Always;
+                material.AlbedoColor = new Color(0f, 0f, 0f, 0f);
+                break;
+        }
     }
 
     private ArrayMesh? BuildMesh(MeshData md, IReadOnlyList<int>? materialIndices, ref int submeshCursor,
@@ -169,7 +234,12 @@ public sealed class ModelBuilder
     /// <param name="mesh">The mesh to append to.</param>
     /// <param name="md">The decoded mesh.</param>
     /// <param name="materialForSubmesh">The material for the submesh with this ordinal within <paramref name="md"/>.</param>
-    internal static void AppendSurfaces(ArrayMesh mesh, MeshData md, Func<int, Material> materialForSubmesh)
+    /// <param name="siteFromMesh">
+    /// Plan 280: the mesh node's transform to the site's space (the Godot import space of the facility tree). When given, a submesh whose material is a
+    /// <see cref="ShaderMaterial"/> (the ground splat) also carries the second texture coordinate and the site-plane coordinates the ground shader tiles by
+    /// (<see cref="GroundSplatShader"/>).
+    /// </param>
+    internal static void AppendSurfaces(ArrayMesh mesh, MeshData md, Func<int, Material> materialForSubmesh, Transform3D? siteFromMesh = null)
     {
         var vertexCount = md.VertexCount;
         if (vertexCount == 0 || md.Submeshes.Count == 0)
@@ -204,9 +274,31 @@ public sealed class ModelBuilder
                 uvs[i] = new Vector2(uv[i * 2], uv[i * 2 + 1]);
         }
 
+        Vector2[]? uvs2 = null;
+        if (siteFromMesh is not null && md.Uv1 is { Length: >= 2 } uv1 && uv1.Length >= vertexCount * 2)
+        {
+            uvs2 = new Vector2[vertexCount];
+            for (var i = 0; i < vertexCount; i++)
+                uvs2[i] = new Vector2(uv1[i * 2], uv1[i * 2 + 1]);
+        }
+
+        // The site plane is the Unity horizontal plane (x, z) of the site; the import space F sends Unity (x, y, z) to (-x, z, -y), so it reads (-X, Y) there.
+        float[]? sitePlane = null;
+        if (siteFromMesh is { } toSite)
+        {
+            sitePlane = new float[vertexCount * 2];
+            for (var i = 0; i < vertexCount; i++)
+            {
+                var s = toSite * positions[i];
+                sitePlane[i * 2] = (float)-s.X;
+                sitePlane[i * 2 + 1] = (float)s.Y;
+            }
+        }
+
         var ordinal = 0;
         foreach (var submesh in md.Submeshes)
         {
+            var material = materialForSubmesh(ordinal);
             var source = submesh.Indices;
             var indices = new int[source.Length];
             for (var k = 0; k + 2 < source.Length; k += 3)
@@ -224,9 +316,15 @@ public sealed class ModelBuilder
             if (normals is not null) arrays[(int)Mesh.ArrayType.Normal] = normals;
             if (tangents is not null) arrays[(int)Mesh.ArrayType.Tangent] = tangents;
             if (uvs is not null) arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+            var ground = material is ShaderMaterial && sitePlane is not null;
+            if (ground && uvs2 is not null) arrays[(int)Mesh.ArrayType.TexUV2] = uvs2;
+            if (ground) arrays[(int)GroundSplatShader.SitePlaneArray] = sitePlane!;
             arrays[(int)Mesh.ArrayType.Index] = indices;
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, materialForSubmesh(ordinal));
+            if (ground)
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, GroundSplatShader.SitePlaneFlags);
+            else
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
             ordinal++;
         }
     }

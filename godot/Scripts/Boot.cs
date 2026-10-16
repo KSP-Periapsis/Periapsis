@@ -85,6 +85,7 @@ public partial class Boot : Node3D
     private bool _harnessFailed;
     private TerrainCheck? _terrainCheck;
     private SiteCheck? _siteCheck;
+    private LookCheck? _lookCheck;
     private PartStateCheck? _partCheck;
     private AnimationCheck? _animCheck;
     private NavballCheck? _navCheck;
@@ -159,6 +160,7 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harness) && !quickScenario && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
+            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GearLightsScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
@@ -167,7 +169,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity or turns, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, shadows, grass or gearlights, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -244,6 +246,9 @@ public partial class Boot : Node3D
                 InstallRoot = roots.InstallRoot,
                 CraftPath = craft,
                 RequestRunway = site == "runway" && !spaceCentre,
+                // Plan 280: a harness may start at a chosen sun elevation (the gear lights scenario at night); a player's game never does.
+                StartSunElevationDegrees = harnessScenario == Harness.GearLightsScenario ? -15.0
+                    : double.TryParse(ReadArg(args, "-sun-elevation"), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
                 SpawnOnPad = site == "pad" && !spaceCentre,
                 SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
@@ -758,6 +763,15 @@ public partial class Boot : Node3D
                 return;
             }
 
+            if (_lookCheck is not null)
+            {
+                PoseNodes(_lastHarnessFrame!);
+                _lookCheck.Tick();
+                if (_lookCheck.Done)
+                    FinishHarness(_lastHarnessFrame!);
+                return;
+            }
+
             if (_terrainCheck is not null)
             {
                 // Terrain measurements after the sim part: the sim stays put, the last frame is posed again each time.
@@ -846,6 +860,8 @@ public partial class Boot : Node3D
                     BeginTerrainCheck();
                 else if (_harness.Scenario == Harness.SiteScenario)
                     BeginSiteCheck();
+                else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GearLightsScenario)
+                    BeginLookCheck();
                 else
                     FinishHarness(frame);
             }
@@ -921,6 +937,15 @@ public partial class Boot : Node3D
             Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg));
     }
 
+    private void BeginLookCheck()
+    {
+        if (_siteNodes is null || _vessel is null || _camera is null || _sun is null || _hud is null)
+            throw new InvalidOperationException($"{_harness!.Scenario} scenario needs the built space centre, the vessel, the camera, the sun and the HUD");
+        _lookCheck = new LookCheck(
+            _harness!.Scenario, _siteNodes, _vessel, _camera, _sun, _hud, _session!, Path.GetDirectoryName(_harness.OutputPath("json"))!,
+            () => GetViewport().GetTexture().GetImage(), msg => GD.Print(msg));
+    }
+
     private void BeginTerrainCheck()
     {
         var sampler = _boot!.ElevationCatalog?.Sampler;
@@ -937,9 +962,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _lookCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;

@@ -39,6 +39,15 @@ public sealed class Harness
     public const string AsymmetricScenario = "asymmetric";
     public const string TerrainScenario = "terrain";
     public const string SiteScenario = "site";
+
+    /// <summary>Plan 280: the sun's shadows at four camera distances (<see cref="LookCheck"/>).</summary>
+    public const string ShadowsScenario = "shadows";
+
+    /// <summary>Plan 280: grass between the buildings and tarmac on the paved areas (<see cref="LookCheck"/>).</summary>
+    public const string GrassScenario = "grass";
+
+    /// <summary>Plan 280: the gear lights at night (<see cref="LookCheck"/>).</summary>
+    public const string GearLightsScenario = "gearlights";
     public const string ContactsScenario = "contacts";
     public const string GimbalScenario = "gimbal";
     public const string WheelsScenario = "wheels";
@@ -122,7 +131,7 @@ public sealed class Harness
         _settleSeconds = settleSeconds;
         _endSeconds = TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
-            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario ? 3.0 : 10.0;
+            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GearLightsScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
         _outDir = outDir;

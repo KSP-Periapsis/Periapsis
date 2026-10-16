@@ -10,7 +10,7 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// Facility textures (plan 262): the install's own texture objects, decoded by the shared <see cref="FacilityTextureDecoder"/> and
 /// handed to Godot as images. DXT1 and DXT5 blocks (with their mip chain) and uncompressed RGBA go in directly. A crunched
-/// texture has no Godot loader, so it is logged once and the material falls back to its flat colour.
+/// texture has no Godot loader: the shared decoder transcodes it to DXT blocks first (<see cref="CrunchDecoder"/>, plan 280; the ground blend masks are crunched).
 /// </summary>
 /// <remarks>
 /// The pixels are the Unity head's own memory, rows bottom first, and they are given to Godot as stored. Nothing flips v: sampling is by index in both engines (v = 0 is
@@ -43,7 +43,7 @@ public sealed class FacilityTextures
         ImageTexture? texture = null;
         try
         {
-            var decoded = FacilityTextureDecoder.Decode(reference, _dataDirectory);
+            var decoded = FacilityTextureDecoder.Decode(reference, _dataDirectory, expandCrunched: true);
             var name = FacilityTextureDecoder.TextureName(reference);
             if (decoded is null)
                 Unavailable++;

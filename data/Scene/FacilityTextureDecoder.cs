@@ -23,9 +23,13 @@ public static class FacilityTextureDecoder
     /// Texture2D object (offset 0..length), and streamed payloads are resolved relative to
     /// <paramref name="dataDirectory"/>.</param>
     /// <param name="dataDirectory">KSP_x64_Data directory (stream paths resolve relative to it).</param>
+    /// <param name="expandCrunched">
+    /// Plan 280: transcode a <c>DXT1Crunched</c> or <c>DXT5Crunched</c> texture to plain <c>DXT1</c> or <c>DXT5</c> blocks with its whole mip chain (<see cref="CrunchDecoder"/>), for an engine
+    /// with no loader for the crunched formats. Off by default: the Unity uploader hands the crunched bytes to the engine as they are.
+    /// </param>
     /// <returns>Decoded data, or null when the texture cannot be read/decoded.</returns>
     public static DecodedTexture? Decode(
-        FacilityModelExtractor.TextureReference texRef, string dataDirectory)
+        FacilityModelExtractor.TextureReference texRef, string dataDirectory, bool expandCrunched = false)
     {
         Guard.ThrowIfNull(texRef);
         Guard.ThrowIfNullOrEmpty(dataDirectory);
@@ -50,6 +54,16 @@ public static class FacilityTextureDecoder
             dataDirectory, texRef.RawBytes, 0, texRef.RawBytes.Length, sceneTex);
         if (raw == null)
             return null;
+
+        if (expandCrunched && UnityTextureFormat.IsCrunched(sceneTex.TextureFormat))
+        {
+            var crunch = CrunchDecoder.TryDecode(raw);
+            if (crunch is null)
+                return null;
+            return new DecodedTexture(
+                crunch.Blocks, crunch.Width, crunch.Height, DecodedFormat.RawBlockData,
+                crunch.IsDxt5 ? UnityTextureFormat.DXT5 : UnityTextureFormat.DXT1, mipCount: crunch.Levels);
+        }
 
         if (sceneTex.TextureFormat == UnityTextureFormat.BC4)
         {
