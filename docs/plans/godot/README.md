@@ -4,6 +4,10 @@ Plans and stubs for moving functionality from the Unity head (`unity/`) into the
 which plan 258 started (ADR-016). Unity stays the primary head while this runs. Read `godot/README.md`
 for how to build and run the Godot head, and plan 258 for the architecture and the axis rules.
 
+## Parity audit
+
+After step 10, [`parity-audit.md`](parity-audit.md) ranks the gaps between the Unity and Godot heads, lists game rules still duplicated in Unity scripts, and feeds the top 10 into [`../backlog/`](../backlog/README.md).
+
 ## How this folder works
 
 - Each step below is a **stub**: goal, what to port, what "done" means. When one is picked up it gets the
