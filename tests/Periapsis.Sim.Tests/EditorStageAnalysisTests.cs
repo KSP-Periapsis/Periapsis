@@ -237,7 +237,12 @@ public class EditorStageAnalysisTests
 
         // Block 1 pin (plan 061): exact values before any refactor.
         Assert.Equal(1723.7743334744928, engineRow.DeltaVMetresPerSecond, precision: 9);
-        Assert.Equal(2.4415999804672, engineRow.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(2.4415999804672, engineRow.VacuumThrustToWeightRatio, precision: 9);
+
+        // Plan 330: the card's TWR is the sea-level one (the flight readout on the pad): the Terrier's atmosphere curve is 345 s in vacuum and 85 s at 1 atm.
+        Assert.Equal(2.4415999804672 * 85.0 / 345.0, engineRow.ThrustToWeightRatio, precision: 6);
+        var vac = EditorStageAnalysis.Analyse(draft, catalogue.ByName, densities, HomeBodyMu, HomeBodyRadius, decouplerNames, null, vacuumThrust: true).Single(r => r.Stage == 1);
+        Assert.Equal(engineRow.VacuumThrustToWeightRatio, vac.ThrustToWeightRatio, precision: 9);
     }
 
     [Fact]
@@ -285,14 +290,14 @@ public class EditorStageAnalysisTests
 
         // TWR at stage-1 ignition: 60 kN on 2505 kg at g = mu/R^2 (~9.81) -> ~2.44.
         var g = HomeBodyMu / (HomeBodyRadius * HomeBodyRadius);
-        Assert.InRange(middle.ThrustToWeightRatio, 60000.0 / (2505 * g) - 0.05, 60000.0 / (2505 * g) + 0.05);
+        Assert.InRange(middle.VacuumThrustToWeightRatio, 60000.0 / (2505 * g) - 0.05, 60000.0 / (2505 * g) + 0.05);
 
         // Block 1 pins (plan 061): exact values before any refactor.
         var s2 = rows.Single(r => r.Stage == 2);
         Assert.Equal(674.5614906543586, s2.DeltaVMetresPerSecond, precision: 9);
-        Assert.Equal(4.2391512233401745, s2.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(4.2391512233401745, s2.VacuumThrustToWeightRatio, precision: 9);
         Assert.Equal(1723.7743334744928, middle.DeltaVMetresPerSecond, precision: 9);
-        Assert.Equal(2.4415999804672, middle.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(2.4415999804672, middle.VacuumThrustToWeightRatio, precision: 9);
         Assert.Equal(0.0, rows.Single(r => r.Stage == 0).DeltaVMetresPerSecond, precision: 9);
         Assert.Equal(2398.3358241288515, EditorStageAnalysis.TotalDeltaV(rows), precision: 9);
     }
@@ -314,7 +319,7 @@ public class EditorStageAnalysisTests
 
         // Block 1 pin (plan 061): exact values for the synthetic craft.
         Assert.Equal(1494.8502102473478, row.DeltaVMetresPerSecond, precision: 9);
-        Assert.Equal(2.1843599825251205, row.ThrustToWeightRatio, precision: 9);
+        Assert.Equal(2.1843599825251205, row.VacuumThrustToWeightRatio, precision: 9);
         Assert.Equal(1494.8502102473478, EditorStageAnalysis.TotalDeltaV(rows), precision: 9);
     }
 

@@ -18,8 +18,11 @@ public static class CameraFramingRules
     /// <summary>A nose steeper than this many degrees above or below the horizon has no heading worth framing behind.</summary>
     public const double SteepNoseDegrees = 60.0;
 
-    /// <summary>The camera's bearing from a craft whose nose points up (the pad): from the west, the assembly building behind the viewer.</summary>
-    public const double PadBearingDegrees = 270.0;
+    /// <summary>
+    /// The camera's bearing from a craft whose nose points up (the pad): from the south, looking north, so a launch to the east runs left to right on the screen
+    /// (plan 330; it was 270, from the west, looking east, before).
+    /// </summary>
+    public const double PadBearingDegrees = 180.0;
 
     /// <summary>The camera's bearing from the flag pole in the space-centre hub: south-west, the pole between the camera and the buildings.</summary>
     public const double HubFlagBearingDegrees = 225.0;

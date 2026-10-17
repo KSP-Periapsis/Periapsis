@@ -41,14 +41,14 @@ public sealed class ModelBuilder
 
         if ((rootObject ?? model.RootObject) is { } root)
         {
-            AddMeshes(clone, root.Meshes, root.MaterialIndices, model, modelDirectory, materials);
+            AddMeshes(clone, root.Name, root.Meshes, root.MaterialIndices, model, modelDirectory, materials);
             AddLight(clone, root);
             foreach (var child in root.Children)
                 AddNode(clone, child, model, modelDirectory, materials, buildInactive);
         }
         else
         {
-            AddMeshes(clone, model.Meshes, null, model, modelDirectory, materials);
+            AddMeshes(clone, null, model.Meshes, null, model, modelDirectory, materials);
         }
         return clone;
     }
@@ -67,7 +67,7 @@ public sealed class ModelBuilder
             new Vector3(node.Scale[0], node.Scale[1], node.Scale[2]));
         parent.AddChild(n);
 
-        AddMeshes(n, node.Meshes, node.MaterialIndices, model, dir, materials);
+        AddMeshes(n, node.Name, node.Meshes, node.MaterialIndices, model, dir, materials);
         AddLight(n, node);
         foreach (var child in node.Children)
             AddNode(n, child, model, dir, materials, buildInactive);
@@ -97,13 +97,13 @@ public sealed class ModelBuilder
     /// <summary>The metadata key holding an object's name as the model file gave it (Godot renames siblings that share a name).</summary>
     public const string ModelNodeNameMeta = "mu_name";
 
-    private void AddMeshes(Node3D parent, IReadOnlyList<MeshData> meshes, IReadOnlyList<int>? materialIndices,
+    private void AddMeshes(Node3D parent, string? objectName, IReadOnlyList<MeshData> meshes, IReadOnlyList<int>? materialIndices,
         ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials)
     {
         var submeshCursor = 0;
         foreach (var md in meshes)
         {
-            if (md.IsCollision)
+            if (!PartMaterialRules.IsRendered(objectName, materialIndices, meshes, md))
             {
                 submeshCursor += md.Submeshes.Count;
                 continue;

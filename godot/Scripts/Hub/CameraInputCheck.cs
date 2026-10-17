@@ -20,7 +20,7 @@ namespace Periapsis.GodotHead;
 /// input for the mouse).
 /// <para><c>camera</c>: in the hub the camera must sit south-west of the flag pole (bearing 200 to 250 degrees from the flag) with the flag within 5 % of the screen centre; a
 /// right-drag of 100 px across and 40 px down must turn the yaw by -0.5 rad and raise the pitch by 0.2 rad (to 0.01 degrees); motion after the release must change nothing.
-/// Kerbal X is launched on the pad (bearing 270 from the craft, the pad's), the drag is repeated; the flight is left for the hub and Aeris 4A launched on the runway: the camera
+/// Kerbal X is launched on the pad (bearing 180 from the craft (plan 330), the pad's), the drag is repeated; the flight is left for the hub and Aeris 4A launched on the runway: the camera
 /// must look along the nose (angle between camera-to-craft and the nose under 30 degrees) and the drag is repeated.</para>
 /// <para><c>input</c>: Kerbal X on the pad. T must flip the stability assist twice with the indicator following; R must flip the RCS twice with the indicator following; Escape must open
 /// the pause menu (not the settings), the universal time must stand still for a second, the Settings button must open the settings with the flight still paused, and Escape

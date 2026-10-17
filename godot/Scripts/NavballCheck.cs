@@ -184,9 +184,9 @@ public sealed class NavballCheck
     {
         var f = snapshot.VesselForwardInFrame.Normalized;
         var u = snapshot.VesselUpInFrame.Normalized;
-        var right = SimVec3.Cross(u, f).Normalized;
-        var up = SimVec3.Cross(f, right);
-        var angles = NavReference.HeadingPitchRoll(f, right, up, new SimVec3(0, 0, 1), new SimVec3(1, 0, 0), new SimVec3(0, 1, 0));
+        // The frame-local numbers are a left-handed triple (right, up, forward), so a cross product comes out mirrored: the body +X is Cross(f, u) here (plan 330).
+        var right = SimVec3.Cross(f, u).Normalized;
+        var angles = NavReference.HeadingPitchRoll(f, right, u, new SimVec3(0, 0, 1), new SimVec3(1, 0, 0), new SimVec3(0, 1, 0));
         var under = NavballPose.TryOrientation(f, u, out var o) ? NavballPose.HeadingOf(NavballPose.DirectionUnderReticle(o)) : double.NaN;
         return (angles.HeadingDegrees, under);
     }

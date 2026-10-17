@@ -8923,7 +8923,7 @@ public sealed partial class DemoFreePlaySession
         {
             if (position.SqrMagnitude == 0)
                 return Quat.Identity;
-            return FlightControls.LookRotation(position, Vec3.UnitZ);
+            return FlightControls.LookRotation(position, SurfaceSpawnAttitude.PadUpHint);
         }
 
         var upHint = position.SqrMagnitude > 0 ? position : Vec3.UnitY;

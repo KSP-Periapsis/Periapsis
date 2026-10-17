@@ -70,6 +70,32 @@ public static class PartMaterialRules
         return 0;
     }
 
+    /// <summary>
+    /// Plan 330: whether a mesh is drawn. A collider object (<c>COL_Bell</c>, <c>WingCOL</c>, <c>ColDoor 3</c>, <c>COLL</c> ...) carries a mesh for
+    /// its collider but no renderer, so it has no material list and the game never draws it; drawing it with material 0 put a grey low-poly hull
+    /// round the Terrier's bell (and round 770 more meshes: wings, intakes, cargo bays). A mesh with no material list of its own, on an object with
+    /// none either, is skipped when the object also carries a collision mesh or its name says collider. The interior helper boxes (<c>Anchor</c>, <c>Seat_*</c>, <c>focus_W*</c>, <c>collisionEnhancer</c>) go the same way; the one other renderer-less mesh in the install (<c>DrillBody</c>) keeps the old behaviour.
+    /// </summary>
+    public static bool IsRendered(string? objectName, System.Collections.Generic.IReadOnlyList<int>? nodeIndices,
+        System.Collections.Generic.IReadOnlyList<MeshData> objectMeshes, MeshData mesh)
+    {
+        if (mesh.IsCollision)
+            return false;
+        if (mesh.IsSkinned || (nodeIndices is { Count: > 0 }) || mesh.MaterialIndices is { Length: > 0 })
+            return true;
+        foreach (var other in objectMeshes)
+            if (other.IsCollision)
+                return false;
+        return !LooksLikeCollider(objectName);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ColliderName = new(
+        @"collider|collisionEnhancer|^(anchor|seat_|focus_)|^col(l|door|walls)?([ _\d]|$)|col(l)?[\d _]*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Whether an object name is a collider's (see <see cref="IsRendered"/>).</summary>
+    public static bool LooksLikeCollider(string? name) => !string.IsNullOrEmpty(name) && ColliderName.IsMatch(name);
+
     /// <summary>Reads a material record.</summary>
     public static PartSurface Describe(MaterialData material)
     {

@@ -265,6 +265,22 @@ public static class NavReference
             if (heading < 0)
                 heading += 360.0;
         }
+        else
+        {
+            // Plan 330: a nose straight up or down has no heading of its own, and read 0. The pad rocket is exactly there. It now reads the compass heading of the pilot's
+            // right (nose x up), the direction a yaw-right command tips the nose, so a pad rocket facing the right way reads 090 and D tips it east, as in the reference game.
+            var pilotRight = -vesselRight; // the control frame's +X is the pilot's left (nose x up = -X, plan 278); a vector, so it does not depend on the frame's handedness
+            var rightHorizontal = pilotRight - frameUp * Vec3.Dot(pilotRight, frameUp);
+            if (rightHorizontal.Magnitude > DegenerateProjectionEpsilon)
+            {
+                rightHorizontal = rightHorizontal.Normalized;
+                heading = System.Math.Atan2(
+                    Vec3.Dot(rightHorizontal, frameRight),
+                    Vec3.Dot(rightHorizontal, frameForward)) * 180.0 / System.Math.PI;
+                if (heading < 0)
+                    heading += 360.0;
+            }
+        }
 
         // Roll: rotation about the vessel's own forward axis. The zero-roll reference is frame-up
         // projected perpendicular to the nose — it must stay out of the plane it is measured in,

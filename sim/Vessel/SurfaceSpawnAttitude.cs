@@ -19,6 +19,13 @@ namespace Periapsis.Sim.Vessel;
 public static class SurfaceSpawnAttitude
 {
     /// <summary>
+    /// Plan 330: the body-frame direction the pad attitude keeps body +Y near, south (-Z, the polar axis pointing north), not north as before. The pilot's right is
+    /// <c>nose x up</c>, which is body -X, and <c>LookRotation(radialOut, north)</c> put body +X east, so a rocket on the pad had its right to the west: the HUD
+    /// heading read 270 and D tipped it west. With the hint south, body +X is west, the pilot's right is east, D tips the nose east and the heading reads 090.
+    /// </summary>
+    public static readonly Vec3 PadUpHint = new(0, 0, -1);
+
+    /// <summary>
     /// Attitude (body to inertial) for a surface spawn.
     /// </summary>
     /// <param name="radialOut">Local up at the spawn point (need not be normalised).</param>
@@ -32,12 +39,12 @@ public static class SurfaceSpawnAttitude
     public static Quat Compute(Vec3 radialOut, Vec3? stripDirection, Vec3? craftDownBody)
     {
         if (stripDirection is not { } strip)
-            return FlightControls.LookRotation(radialOut, Vec3.UnitZ);
+            return FlightControls.LookRotation(radialOut, PadUpHint);
 
         var up = radialOut.Normalized;
         var stripLevel = strip - up * Vec3.Dot(strip, up);
         if (stripLevel.SqrMagnitude < 1e-12)
-            return FlightControls.LookRotation(radialOut, Vec3.UnitZ);
+            return FlightControls.LookRotation(radialOut, PadUpHint);
 
         var (craftForward, craftUp) = CraftFrame(craftDownBody);
         return FlightControls.LookRotation(stripLevel, up)

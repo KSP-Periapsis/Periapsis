@@ -56,7 +56,8 @@ public static class StageWalk
         double MassAtIgnitionKg,
         double MassAfterBurnKg,
         double MassFlowKgPerSec = 0,
-        double ExhaustVelocityMetresPerSecond = 0);
+        double ExhaustVelocityMetresPerSecond = 0,
+        double SeaLevelThrustNewtons = 0);
 
     /// <summary>
     /// Builds the resource inventory for one step of the walk. Receives the surviving part ids
@@ -126,6 +127,7 @@ public static class StageWalk
             // 3. Compute Δv
             double dv = 0;
             double thrustN = 0;
+            double seaThrustN = 0;
             double burnedMass = 0;
             double stageMassFlow = 0;
             double stageVe = 0;
@@ -237,6 +239,7 @@ public static class StageWalk
                     foreach (var g in groups)
                     {
                         thrustN += g.Thruster.ThrustForceNewtons;
+                        seaThrustN += g.Thruster.ThrustForceNewtonsAtPressure(1.0);
                         totalIspFlow += g.Thruster.VacuumIspSeconds * g.Thruster.IspPropellantMassFlowKgPerSec;
                     }
 
@@ -263,7 +266,7 @@ public static class StageWalk
             }
 
             results.Add(new StageResult(stage.Stage, dv, thrustN, m0, m0 - burnedMass,
-                stageMassFlow, stageVe));
+                stageMassFlow, stageVe, seaThrustN));
         }
 
         return results;

@@ -811,7 +811,8 @@ public partial class Boot : Node3D
                 _ground.Update(body);
             }
             _sun.Update(primary.CameraLocalSunDirection);
-            _camera?.SetUp(_ground.UpNormal);
+            // Plan 330: the camera's up is the vertical at the vessel, not at the pad: 100 km downrange the two differ by 9 degrees and a rocket climbing straight up drew tilted.
+            _camera?.SetUp(_ground.IsCalibrated && home is not null ? _radialUp : _ground.UpNormal);
             if (_flightBearingPending && _ground.IsCalibrated && _camera is not null && _session!.BuildFlightHudSnapshot() is { } startHud)
             {
                 // Behind the nose, from the shared rule; north and east as the -cam-heading pin takes them.
@@ -821,6 +822,14 @@ public partial class Boot : Node3D
                 var bearing = CameraFramingRules.InitialFlightBearingDegrees(startHud.HeadingDegrees, startHud.PitchDegrees);
                 _camera.SetBearing(bearing, north, east);
                 _flightBearingPending = false;
+                // Plan 330 diagnostic: PERIAPSIS_CAM_CLOSE="<distance m>,<pitch deg>" for a close shot of a part (the camera orbits the vessel's root).
+                if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CAM_CLOSE")?.Split(',') is { Length: 2 } close
+                    && double.TryParse(close[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var closeDistance)
+                    && double.TryParse(close[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var closePitch))
+                {
+                    _camera.Distance = closeDistance;
+                    _camera.PitchDegrees = closePitch;
+                }
                 GD.Print($"[Periapsis.Godot] flight camera bearing {bearing:F1} deg (nose heading {startHud.HeadingDegrees:F1}, pitch {startHud.PitchDegrees:F1})");
             }
             if (_camHeadingDegrees is { } heading && !_camHeadingSet && _ground.IsCalibrated && _camera is not null)

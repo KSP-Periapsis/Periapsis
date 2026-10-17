@@ -85,7 +85,7 @@ public class RunwaySpawnAttitude088Tests
     public void Pad_case_without_strip_is_the_old_pad_attitude()
     {
         var radial = new Vec3(0.3, 0.8, 0.5);
-        var expected = FlightControls.LookRotation(radial, Vec3.UnitZ);
+        var expected = FlightControls.LookRotation(radial, SurfaceSpawnAttitude.PadUpHint);
         var q = SurfaceSpawnAttitude.Compute(radial, null, null);
         AssertNear(expected.Rotate(Vec3.UnitZ), q.Rotate(Vec3.UnitZ), "body +Z");
         AssertNear(expected.Rotate(Vec3.UnitY), q.Rotate(Vec3.UnitY), "body +Y");

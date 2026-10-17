@@ -41,7 +41,9 @@ public static class PartVisibility
             if (GodotClipTree.Find(clone, name) is { } shroud)
                 shroud.Visible = bottomOccupied;
         }
-        if (variantName is null || PartVariantsData.ReadPart(definition) is not { } variants)
+        // Plan 330: a part with variants and no saved selection takes the default variant (before, none was applied and every object of every variant showed together:
+        // the Terrier drew its tall and short shrouds, both trusses and the toroid at once, a grey shell round the bell).
+        if (PartVariantsData.ReadPart(definition) is not { } variants)
             return;
         foreach (var pair in PartVariantsData.VisibleObjects(variants, variantName, shrouds))
         {

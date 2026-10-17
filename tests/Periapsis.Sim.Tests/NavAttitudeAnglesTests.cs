@@ -135,12 +135,13 @@ public class NavAttitudeAnglesTests
     }
 
     [Fact]
-    public void NoseParallelToFrameUpEmitsZeroNotNaNForHeadingAndRoll()
+    public void NoseParallelToFrameUpEmitsTheHeadingOfThePilotsRightAndZeroRoll()
     {
-        // Both the heading projection and the zero-roll reference vanish on this alignment.
+        // The zero-roll reference vanishes on this alignment. Plan 330: so does the nose's heading projection, and the heading is then the compass heading
+        // of the pilot's right (nose x up = Y x -Z = -X here, the frame's left: 270), where a yaw-right command tips the nose; it was 0.
         var a = Angles(fwd: Vec3.UnitY, right: Vec3.UnitX, up: -Vec3.UnitZ);
 
-        Assert.Equal(0.0, a.HeadingDegrees, 6);
+        Assert.Equal(270.0, a.HeadingDegrees, 6);
         Assert.Equal(0.0, a.RollDegrees, 6);
         Assert.False(double.IsNaN(a.HeadingDegrees));
         Assert.False(double.IsNaN(a.RollDegrees));

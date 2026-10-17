@@ -30,7 +30,8 @@ public static class EditorStageAnalysis
         int Stage,
         IReadOnlyList<StageIconGroup> IconGroups,
         double DeltaVMetresPerSecond,
-        double ThrustToWeightRatio);
+        double ThrustToWeightRatio,
+        double VacuumThrustToWeightRatio = 0);
 
     /// <summary>
     /// Analyse the connected parts of an editor draft and return per-stage Δv and TWR.
@@ -42,6 +43,8 @@ public static class EditorStageAnalysis
     /// <param name="bodyRadius">Equatorial radius of the launch body (m).</param>
     /// <param name="decouplerPartNames">Part names that are decouplers (edges to cut for feed sections).</param>
     /// <param name="parachutePartNames">Part names that are parachutes.</param>
+    /// <param name="vacuumThrust">Plan 330: false (default) reads <see cref="StageAnalysisRow.ThrustToWeightRatio"/> from the thrust at the launch body's sea level (1 atm), as the flight
+    /// readout does on the pad; true reads the vacuum thrust. <see cref="StageAnalysisRow.VacuumThrustToWeightRatio"/> always holds the vacuum value.</param>
     public static IReadOnlyList<StageAnalysisRow> Analyse(
         EditorAssemblyDraft draft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
@@ -49,7 +52,8 @@ public static class EditorStageAnalysis
         double bodyMu,
         double bodyRadius,
         HashSet<string>? decouplerPartNames = null,
-        HashSet<string>? parachutePartNames = null)
+        HashSet<string>? parachutePartNames = null,
+        bool vacuumThrust = false)
     {
         if (draft is null || partCatalogue is null)
             return Array.Empty<StageAnalysisRow>();
@@ -190,14 +194,15 @@ public static class EditorStageAnalysis
             double thrustN = wr.ThrustNewtons;
 
             // Compute TWR from walk's mass at ignition (already accounts for decoupling)
-            double twr = 0;
+            double twr = 0, vacTwr = 0;
             var engineParts = stageParts.Where(p => p.IsEngine).ToList();
             if (engineParts.Count > 0 && wr.MassAtIgnitionKg > 0 && g > 0)
             {
-                twr = thrustN / (wr.MassAtIgnitionKg * g);
+                vacTwr = thrustN / (wr.MassAtIgnitionKg * g);
+                twr = vacuumThrust ? vacTwr : wr.SeaLevelThrustNewtons / (wr.MassAtIgnitionKg * g);
             }
 
-            results.Add(new StageAnalysisRow(stage, iconGroups, dv, twr));
+            results.Add(new StageAnalysisRow(stage, iconGroups, dv, twr, vacTwr));
         }
 
         return results;

@@ -125,7 +125,7 @@ public class PartLaunchSettingsLaunchTests
         Assert.Equal(dv, row.DeltaVMetresPerSecond, precision: 6);
         // TWR: 0.6 × 60 kN over 2300 kg at g = mu / R².
         var g = HomeBodyMu / (HomeBodyRadius * HomeBodyRadius);
-        Assert.Equal(0.6 * 60000 / (2300 * g), row.ThrustToWeightRatio, precision: 6);
+        Assert.Equal(0.6 * 60000 / (2300 * g), row.VacuumThrustToWeightRatio, precision: 6);
     }
 
     [Fact]
