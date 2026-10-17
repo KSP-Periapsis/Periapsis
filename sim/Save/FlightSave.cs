@@ -288,6 +288,7 @@ public static class FlightSave
             var stageStr = FirstPair(child, "stage");
             var parentId = FirstPair(child, "parentInstanceId");
             var fuelLineTarget = FirstPair(child, "fuelLineTarget");
+            var strutTarget = FirstPair(child, "strutTarget");
 
             if (string.IsNullOrWhiteSpace(instanceId) || string.IsNullOrWhiteSpace(partName))
                 continue;
@@ -344,7 +345,8 @@ public static class FlightSave
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
                 AttachLinks: attachLinks,
                 FuelLineTargetInstanceId: string.IsNullOrWhiteSpace(fuelLineTarget) ? null : fuelLineTarget,
-                LinkedMesh: linkedMesh));
+                LinkedMesh: linkedMesh,
+                StrutTargetInstanceId: string.IsNullOrWhiteSpace(strutTarget) ? null : strutTarget));
         }
 
         return parts;

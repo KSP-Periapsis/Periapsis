@@ -33,6 +33,7 @@ public sealed partial class EditorScene : Node3D
     private readonly EditorDeployPreview _deploy;
     private readonly List<Node3D> _holders = new();
     private readonly List<Node3D> _ghosts = new();
+    private readonly List<LinkedMeshNodes?> _linked = new();
     private readonly Node3D _placed = new() { Name = "Placed" };
     private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
     private readonly Node3D _nodeRoot = new() { Name = "NodeMarkers" };
@@ -152,6 +153,9 @@ public sealed partial class EditorScene : Node3D
     /// <summary>The number of placed holders (the draft's entry count at the last rebuild).</summary>
     public int PlacedCount => _holders.Count;
 
+    /// <summary>The line nodes of the fuel line or strut at an index (the draft's order), or null for any other part (plan 336).</summary>
+    public LinkedMeshNodes? LinkedAt(int index) => index >= 0 && index < _linked.Count ? _linked[index] : null;
+
     /// <summary>The holder of the entry at an index (the draft's order), or null.</summary>
     public Node3D? HolderAt(int index) => index >= 0 && index < _holders.Count ? _holders[index] : null;
 
@@ -226,6 +230,7 @@ public sealed partial class EditorScene : Node3D
             holder.QueueFree();
         }
         _holders.Clear();
+        _linked.Clear();
         _highlighted.Clear();
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count; i++)
@@ -233,6 +238,12 @@ public sealed partial class EditorScene : Node3D
             var entry = entries[i];
             var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId));
             holder.Transform = Frames.PartTransform(entry.AssemblyPose);
+            // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
+            var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));
+            linked?.Apply(entry.LinkedMesh);
+            _linked.Add(linked);
+            if (linked is not null && !EditorLinkedMesh.TargetPresent(draft, entry))
+                holder.Visible = false;
             if (!draft.IsConnectedToRoot(entry.EntryId))
                 SetTransparency(holder, ParkedTransparency);
             _placed.AddChild(holder);
@@ -470,7 +481,7 @@ public sealed partial class EditorScene : Node3D
         Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
     };
 
-    private static void SetTransparency(Node node, float transparency)
+    internal static void SetTransparency(Node node, float transparency)
     {
         if (node is GeometryInstance3D geometry)
         {

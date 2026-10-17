@@ -723,9 +723,8 @@ public sealed class AnimationCheck
             var startGap = (lineOrigin - start).Length();
             var length = (farEnd - lineOrigin).Length();
             var expectedLength = (expectedEnd - start).Length();
-            // By hand: the link position's length, times the part's model scale (the line lives under the scaled model root).
-            var handLength = Math.Sqrt(link.Position.X * link.Position.X + link.Position.Y * link.Position.Y + link.Position.Z * link.Position.Z)
-                * (_vessel.PartDefinitionAt(i)?.ModelScale ?? 1.0);
+            // By hand: the link position's length in metres (plan 336: the position is in the part's own frame, not under the scaled model root).
+            var handLength = Math.Sqrt(link.Position.X * link.Position.X + link.Position.Y * link.Position.Y + link.Position.Z * link.Position.Z);
             var within = toTarget < LinkToleranceMetres && toLink < LinkToleranceMetres && startGap < LinkToleranceMetres
                 && Math.Abs(length - expectedLength) < LinkToleranceMetres && Math.Abs(length - handLength) < LinkToleranceMetres;
             allWithin &= within;

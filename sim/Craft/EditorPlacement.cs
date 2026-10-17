@@ -499,6 +499,27 @@ public static class EditorPlacement
         }
         if (pending.Count > 0)
             warnings.Add($"{pending.Count} descendant(s) could not be re-attached");
+
+        // Plan 336: a fuel line or strut that rode along keeps its link when the part it reaches came with it (both moved as one body); when that part stayed behind the line
+        // is taken off again (its end would no longer meet it). A line with no target at all keeps what it had.
+        for (var i = 1; i < subtree.Count; i++)
+        {
+            var old = subtree[i];
+            if (old.LinkedMesh is not { } link || !idMap.TryGetValue(old.EntryId, out var newId))
+                continue;
+            if (old.LinkTargetEntryId is { } oldTarget && !idMap.ContainsKey(oldTarget))
+            {
+                draft.Detach(newId);
+                idMap.Remove(old.EntryId);
+                warnings.Add($"removed '{old.PartName}': the part it reached stayed behind");
+                continue;
+            }
+            draft.SetLinkedMesh(newId, link);
+            if (old.FuelLineTargetEntryId is { } fuelTarget)
+                draft.SetFuelLineTarget(newId, idMap[fuelTarget]);
+            if (old.StrutTargetEntryId is { } strutTarget)
+                draft.SetStrutTarget(newId, idMap[strutTarget]);
+        }
         return idMap;
     }
 

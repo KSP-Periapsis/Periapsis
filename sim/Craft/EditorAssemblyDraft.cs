@@ -27,7 +27,12 @@ public readonly record struct EditorAssemblyDraftEntry(
     int? Stage = null,
     PartLaunchSettings? LaunchSettings = null,
     string? FuelLineTargetEntryId = null,
-    LinkedMeshAttachment? LinkedMesh = null);
+    LinkedMeshAttachment? LinkedMesh = null,
+    string? StrutTargetEntryId = null)
+{
+    /// <summary>The entry a compound part (fuel line or strut) reaches (plan 336), or null.</summary>
+    public string? LinkTargetEntryId => FuelLineTargetEntryId ?? StrutTargetEntryId;
+}
 
 /// <summary>
 /// Snapshot of an <see cref="EditorAssemblyDraft"/> in the same shape the read-only
@@ -890,6 +895,36 @@ public sealed class EditorAssemblyDraft
         _entries[i] = _entries[i] with { FuelLineTargetEntryId = targetEntryId };
     }
 
+    /// <summary>Point the strut <paramref name="entryId"/> at <paramref name="targetEntryId"/> (plan 336), or clear it with null. One entry only. Throws for an unknown entry id.</summary>
+    public void SetStrutTarget(string entryId, string? targetEntryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        _entries[i] = _entries[i] with { StrutTargetEntryId = targetEntryId };
+    }
+
+    /// <summary>
+    /// Removes every compound part (fuel line or strut) whose target entry is no longer in the draft (plan 336: when one end's part is gone the line is gone).
+    /// A compound part with no target at all is left alone. Returns the removed entries' ids.
+    /// </summary>
+    public IReadOnlyList<string> RemoveDanglingLinks()
+    {
+        var removed = new List<string>();
+        foreach (var e in _entries.ToArray())
+        {
+            if (e.LinkTargetEntryId is { } target && IndexOf(target) < 0)
+                removed.Add(e.EntryId);
+        }
+        foreach (var id in removed)
+        {
+            if (IndexOf(id) >= 0)
+                DetachTaking(id);
+        }
+        return removed;
+    }
+
     /// <summary>
     /// Set where the compound part (fuel line or strut) <paramref name="entryId"/> reaches (plan 237), or clear it with
     /// null. One entry only. Throws for an unknown entry id.
@@ -1193,6 +1228,7 @@ public sealed class EditorAssemblyDraft
             parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
                 ParentInstanceId: e.ParentEntryId,
                 FuelLineTargetInstanceId: e.FuelLineTargetEntryId,
+                StrutTargetInstanceId: e.StrutTargetEntryId,
                 LinkedMesh: e.LinkedMesh,
                 // Plan 303: the same mass-point rule as flight (CraftAssemblyPart.CoMOffsetOf). Without a catalogue the offset is absent, i.e. mass at origins.
                 CoMOffset: partCatalogue is not null

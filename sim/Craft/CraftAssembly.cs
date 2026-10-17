@@ -20,8 +20,15 @@ public readonly record struct CraftAssemblyPart(
     string? FuelLineTargetInstanceId = null,
     FairingShell? Fairing = null,
     LinkedMeshAttachment? LinkedMesh = null,
-    Vec3? CoMOffset = null)
+    Vec3? CoMOffset = null,
+    string? StrutTargetInstanceId = null)
 {
+    /// <summary>
+    /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.
+    /// Both draw the same way; only a fuel line moves fuel (<see cref="FuelLineTargetInstanceId"/>), only a strut is a rigid link (<see cref="StrutTargetInstanceId"/>).
+    /// </summary>
+    public string? LinkTargetInstanceId => FuelLineTargetInstanceId ?? StrutTargetInstanceId;
+
     /// <summary>
     /// Where this part's mass sits (plan 297, <c>[P]</c>): the part origin plus its config <c>CoMOffset</c> (part axes) carried through the part's
     /// rotation, in the same assembly frame as <see cref="LocalPose"/>. The centre of mass and the moment of inertia weight this point, not the origin.
@@ -213,7 +220,12 @@ public sealed class CraftAssembly
                     : null,
                 Fairing: FairingShell.FromCraftPart(cp),
                 LinkedMesh: LinkedMeshAttachment.FromCraftPart(cp, def),
-                CoMOffset: CraftAssemblyPart.CoMOffsetOf(def)));
+                CoMOffset: CraftAssemblyPart.CoMOffsetOf(def),
+                StrutTargetInstanceId: cp.FuelLineTarget is { } strutTgt
+                    && IsStrut(def, cp.GetPartName())
+                    && instanceBySuffix.TryGetValue(strutTgt, out var strutInstance)
+                    ? strutInstance
+                    : null));
 
             foreach (var link in cp.Links)
             {
@@ -344,6 +356,30 @@ public sealed class CraftAssembly
                 continue;
             var names = node.GetValues("name");
             if (names.Count > 0 && string.Equals(names[0], "CModuleFuelLine", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The stock strut's part name, a data literal (plan 336).</summary>
+    public const string StrutPartName = "strutConnector";
+
+    /// <summary>
+    /// True when a part is a strut (plan 336): its definition carries the <c>CModuleStrut</c> module, or, with no definition at hand, it has the stock
+    /// strut's part name. A strut's <c>PARTDATA tgt</c> is read as <see cref="CraftAssemblyPart.StrutTargetInstanceId"/>.
+    /// </summary>
+    public static bool IsStrut(PartDefinition? definition, string partName)
+    {
+        if (definition is null)
+            return string.Equals(partName, StrutPartName, StringComparison.Ordinal);
+
+        foreach (var node in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count > 0 && string.Equals(names[0], "CModuleStrut", StringComparison.Ordinal))
                 return true;
         }
 

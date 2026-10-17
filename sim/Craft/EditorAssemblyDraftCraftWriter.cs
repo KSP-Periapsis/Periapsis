@@ -333,8 +333,8 @@ public static class EditorAssemblyDraftCraftWriter
         // Fuel-line target (plan 084, docs/01 §12.6.5): `tgt` is the numeric id suffix of the target's
         // written part value. A target no longer in the written craft writes no `tgt`.
         var partDataPairs = new List<ConfigElement>();
-        if (entry.FuelLineTargetEntryId is not null
-            && partIds.TryGetValue(entry.FuelLineTargetEntryId, out var targetPartValue))
+        if (entry.LinkTargetEntryId is not null
+            && partIds.TryGetValue(entry.LinkTargetEntryId, out var targetPartValue))
         {
             var us = targetPartValue.LastIndexOf('_');
             if (us >= 0 && us < targetPartValue.Length - 1)

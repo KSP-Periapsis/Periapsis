@@ -1387,6 +1387,10 @@ public sealed class World
         if (components.Count <= 1)
             return 0;
 
+        // Plan 336: a fuel line or strut whose two ends fall on different pieces is gone (a strut across the cut does not hold the stage on).
+        foreach (var component in components)
+            CompoundLinkRules.PruneComponent(parts, component);
+
         // Compute new states for all components
         var vessel = AlignToUt(parent.Vessel, UniversalTime);
         var mu = FindMu(vessel.DominantBodyId);
@@ -1817,6 +1821,9 @@ public sealed class World
         if (parts is null || parts.Count == 0)
             return 0;
 
+        // Plan 336: the fuel lines and struts that reach a destroyed part go with it.
+        CompoundLinkRules.ExtendRemoval(parts, removeSet);
+
         // If all parts are destroyed, clear the vessel's parts and inventory but keep the
         // vessel record so indices do not shift (plan 062 review finding).
         // All crew aboard are marked Lost (plan 071a).
@@ -1936,6 +1943,10 @@ public sealed class World
 
         if (components.Count == 0)
             return 0;
+
+        // Plan 336: a line whose two ends are on different pieces is gone.
+        foreach (var component in components)
+            CompoundLinkRules.PruneComponent(survivingParts, component);
 
         // Determine primary piece: root's component, or heaviest by catalogue dry mass.
         var rootSurvived = !removeSet.Contains(parts[0].PartInstanceId);
@@ -2609,6 +2620,9 @@ public sealed class World
         if (!string.IsNullOrEmpty(part.FuelLineTargetInstanceId))
             kids.Add(new ConfigPair("fuelLineTarget", part.FuelLineTargetInstanceId));
         // Plan 237: where a fuel line or strut reaches, so it still reaches it after a save/load.
+        if (!string.IsNullOrEmpty(part.StrutTargetInstanceId))
+            kids.Add(new ConfigPair("strutTarget", part.StrutTargetInstanceId));
+
         if (part.LinkedMesh is { } linkedMesh)
         {
             kids.Add(new ConfigPair("linkedPos", BuildVec3String(linkedMesh.Position)));

@@ -94,7 +94,7 @@ public sealed class LinkedMeshNodes
         if (link is not { } l)
             return;
 
-        var end = new Vector3(l.Position.X, l.Position.Y, l.Position.Z);
+        var end = CloneLocal(new Vector3(l.Position.X, l.Position.Y, l.Position.Z));
 
         // Main anchor: move it so its cap sits on the part origin.
         if (_mainAnchor is not null && _anchorCap is not null)
@@ -133,9 +133,27 @@ public sealed class LinkedMeshNodes
         return _line.GlobalTransform * GodotFrames.ModelPoint(local);
     }
 
-    /// <summary>Where the link's far end should be in the Godot world: the part's model frame (the clone's own transform) at the link position.</summary>
+    /// <summary>
+    /// Where the link's far end should be in the Godot world: the part's holder frame at the link position, in metres (plan 336).
+    /// </summary>
     public Vector3 LinkEndWorld(LinkedMeshAttachment link) =>
-        _clone.GlobalTransform * GodotFrames.ModelPoint(new Vector3(link.Position.X, link.Position.Y, link.Position.Z));
+        _clone.GlobalTransform * GodotFrames.ModelPoint(CloneLocal(new Vector3(link.Position.X, link.Position.Y, link.Position.Z)));
+
+    /// <summary>
+    /// A point given in the part's own frame in metres (the craft file's <c>PARTDATA pos</c>, in the frame the part is posed in), as the clone-local point whose image under
+    /// the clone's own transform (the model's root rotation and <c>RootScale x ModelScale</c>, 1.25 for a part with no <c>rescaleFactor</c>) is that point. Plans 237 and 265
+    /// treated <c>pos</c> as a clone-local point, which draws every line 1.25 times as long as its link: the stock links end on the target part's surface in metres (Kerbal X, six
+    /// lines: the end within 2 cm of the drawn target surface), so a scaled line ran 25 % into the target.
+    /// </summary>
+    private Vector3 CloneLocal(Vector3 craftLocal)
+    {
+        var (_, rotation, scale) = GodotFrames.ToModelTrs(_clone.Transform);
+        var v = rotation.Inverse() * craftLocal;
+        return new Vector3(
+            System.Math.Abs(scale.X) > 1e-9 ? v.X / scale.X : v.X,
+            System.Math.Abs(scale.Y) > 1e-9 ? v.Y / scale.Y : v.Y,
+            System.Math.Abs(scale.Z) > 1e-9 ? v.Z / scale.Z : v.Z);
+    }
 
     private static Transform3D Node(Vector3 position, Quaternion rotation, Vector3 scale) =>
         GodotFrames.ModelNodeTransform(position, rotation, scale);

@@ -279,7 +279,10 @@ public static class DockingMagnet
                     : null,
                 Fairing: part.Fairing,
                 LinkedMesh: part.LinkedMesh,
-                CoMOffset: part.CoMOffset));
+                CoMOffset: part.CoMOffset,
+                StrutTargetInstanceId: part.StrutTargetInstanceId is { } st && newIdByOld.TryGetValue(st, out var nst)
+                    ? nst
+                    : null));
         }
 
         return merged;

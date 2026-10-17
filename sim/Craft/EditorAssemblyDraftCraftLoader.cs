@@ -307,10 +307,11 @@ public static class EditorAssemblyDraftCraftLoader
             var tgt = craft.Parts[i].FuelLineTarget;
             if (tgt is null || !entryIdByPartIndex.TryGetValue(i, out var entryId))
                 continue;
-            // Struts carry the same PARTDATA key; only fuel lines move fuel.
+            // Struts carry the same PARTDATA key (plan 336: read as the strut's target); only fuel lines move fuel.
             var partName = craft.Parts[i].GetPartName();
             catalogue.TryGet(partName, out var def);
-            if (!CraftAssembly.IsFuelLine(def, partName))
+            var isFuelLine = CraftAssembly.IsFuelLine(def, partName);
+            if (!isFuelLine && !CraftAssembly.IsStrut(def, partName))
                 continue;
 
             if (entryBySuffix is null)
@@ -326,7 +327,12 @@ public static class EditorAssemblyDraftCraftLoader
             }
 
             if (entryBySuffix.TryGetValue(tgt, out var targetEntryId))
-                draft.SetFuelLineTarget(entryId, targetEntryId);
+            {
+                if (isFuelLine)
+                    draft.SetFuelLineTarget(entryId, targetEntryId);
+                else
+                    draft.SetStrutTarget(entryId, targetEntryId);
+            }
         }
     }
 

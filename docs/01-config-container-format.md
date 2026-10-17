@@ -1649,11 +1649,21 @@ So the two ends are: **source** = the line's parent part, **target** = the part 
 bytes carry the pair but not which way fuel runs. Source to target (the target's engines may burn the source's
 tanks) is how the part is meant to be used, and is **`[H]`** until observed in play (docs/11).
 
-`PARTDATA` with a `tgt` also appears on struts (`strutConnector`), which move no fuel; a reader takes the
-target only from a part that is a fuel line (a `CModuleFuelLine` module, or the part name when no definition is at
-hand). A writer emits `PARTDATA { tgt = <the target's written numeric id> }` and nothing else for a fuel line
-whose target is on the craft; a line with no target, or one whose target is no longer present, is written
-without the node and is inert.
+`PARTDATA` with a `tgt` also appears on struts (`strutConnector`, module `CModuleStrut`), which move no fuel. A reader
+keeps a fuel line's target as the line's fuel target (a `CModuleFuelLine` module, or the part name when no definition is
+at hand) and a strut's as the strut's link target (plan 336: a `CModuleStrut` module, or the part name `strutConnector`);
+only the first moves fuel. A writer emits `PARTDATA { tgt = <the target's written numeric id> }` for either, followed by
+`pos`, `rot`, `dir` (section 12.6.5.1), when the target is on the craft; a line with no target, or one whose target is
+no longer present, is written without `tgt` and is inert.
+
+Strut census (plan 336, `FuelLinesStruts336Tests`, the same 59 stock craft): **107 struts in 19 files `[C]`**, 105 with a
+`tgt` that is the id suffix of one part, **2 with `tgt = 0`** (the Ravenspear Mk4's two struts: never linked, `pos`, `rot`
+and `dir` all zero, no part has id 0) `[C]`. Fuel lines and struts together are the 137 linked parts of section 12.6.5.1
+(30 + 107).
+
+A strut or fuel line is lost when its two ends end up on different pieces of a vessel (a decoupler fires between them) or
+its target is destroyed `[H]`, as the original game removes a strut that crosses a staging cut; the sim has no joint
+model (a craft is one rigid body), so a strut has no other effect than being drawn and carried.
 
 ##### 12.6.5.1 Where a compound part reaches — `PARTDATA` `pos`, `rot`, `dir` **[C keys; P frame; H render rule]** (plan 237)
 
@@ -1685,6 +1695,29 @@ identity rotation and `obj_targetCap` 0.087 m along its +X. The strut model has 
 its cap is on the part origin; `obj_targetAnchor` goes to `pos` with rotation `rot`; `obj_line` is turned to run
 from the origin to `pos` and stretched along its long axis (read once from its mesh bounds) until its far end is on `pos`.
 A line under 1 mm long collapses to nothing.
+
+**Correction (plan 336): `pos` is in metres in the part's own frame, not in the model's units `[C]`.** Plans 237 and 265 laid `pos` in
+the part model's local units, under a root scaled by `RescaleFactor` (1.25 when the part has no `rescaleFactor` key), so every line was
+drawn 1.25 times as long as its link and ran 25 % into the part it reaches (hidden inside the tank, but a 0.34 m overshoot on a 1.4 m
+duct, visible on the editor's see-through ghost). The check that kept it wrong measured the drawn line against `|pos| x ModelScale`, i.e.
+against itself. Measured against the target part's drawn surface, in metres, the stock links end on it: the Kerbal X's six fuel
+lines within 0.021 m and the Rover + Skycrane's ten links within 0.010 m (a probe from 0.3 m outside the end, along each axis and along
+the line, meets the target 0.30 m away); lines placed in the editor end on the clicked point to 0 m. The head converts `pos` into the model's
+local units (the inverse of the root's rotation and scale) before laying the line, and the `linked` scenario's hand value is `|pos|`.
+(The Ariane 5's three links are 5 to 10 m long and run parallel to the core: the same measure does not pick out a surface point for
+them `[open]`.)
+
+##### 12.6.5.2 Authoring a line in the editor — two clicks **[H]** (plan 336)
+
+A line is placed in two clicks, as in the original. The first click is the ordinary surface mount on a part (the line's
+`node_attach` on the surface, its `+X` axis into the surface), so the saved part pose is the start point. The second
+click on another part's surface sets the end. The saved link is then the end seen from the part: `pos` = the end point in the part's
+own frame, `dir` = `pos` normalised, `rot` = the rotation turning the end anchor's `+X` onto the surface's outward normal
+at the end (the stock anchors face back toward the mount, section 12.6.5.1), `tgt` = the part the end lies on. The line may
+run through the part it starts on but not through a third part, must be at most the part's `maxLength` (10 m for both
+stock parts) and at least 5 cm. Symmetry copies of the start get the end carried by the same rigid motion, on whichever part is
+there; a copy that cannot stand is dropped. The frame and the facing of `rot` are `[P]` (no craft authored in the original
+was available to compare against); the rest is our design.
 
 ### 12.7 Round-trip acceptance tests
 

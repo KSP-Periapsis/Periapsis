@@ -116,7 +116,7 @@ public sealed partial class EditorPlacementController : Node
         Gizmo?.ClearSelection();
         if (Placing)
             Discard();
-        if (draft.RootEntryId is null)
+        if (draft.RootEntryId is null && !EditorCompoundLink.IsCompound(part)) // plan 336: a fuel line or strut needs a part to start on
         {
             draft.PlaceRoot(part.Name);
             Changed();
@@ -163,10 +163,13 @@ public sealed partial class EditorPlacementController : Node
         if (!Placing)
             return;
         Clear();
+        if (_draft().RemoveDanglingLinks().Count > 0)
+            Changed();
     }
 
     private void Clear()
     {
+        ClearCompound();
         _hand = null;
         _subtree = null;
         _restoreOnCancel = null;
@@ -185,6 +188,7 @@ public sealed partial class EditorPlacementController : Node
 
     private void Changed()
     {
+        _draft().RemoveDanglingLinks(); // plan 336: a line whose far part is gone goes with it
         _scene.Rebuild(_draft());
         DraftChanged?.Invoke();
     }
@@ -223,6 +227,11 @@ public sealed partial class EditorPlacementController : Node
     {
         if (_hand is not { } hand)
             return;
+        if (_compoundStart is not null)
+        {
+            HoverCompound();
+            return;
+        }
         var draft = _draft();
         var frames = _scene.Frames;
         var rotation = FreeRotation;
@@ -304,13 +313,15 @@ public sealed partial class EditorPlacementController : Node
         return index >= 0 && index < entries.Count && _draft().IsConnectedToRoot(entries[index].EntryId);
     }
 
-    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor()
+    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor(bool skipLines = false)
     {
         var camera = _scene.Camera;
         var frames = _scene.Frames;
         var origin = camera.ProjectRayOrigin(_cursor);
         var direction = camera.ProjectRayNormal(_cursor);
-        if (!_rays.TryCast(_scene.PlacedMeshes(i => IsConnectedIndex(i)).Where(m => !_scene.IsGhost(m)), origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
+        // Plan 336: a fuel line or strut in hand starts on a real part, never on another line lying across it.
+        var meshes = (skipLines ? OtherPartMeshes(IsConnectedIndex) : _scene.PlacedMeshes(i => IsConnectedIndex(i))).Where(m => !_scene.IsGhost(m));
+        if (!_rays.TryCast(meshes, origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
             return null;
         var index = _scene.PartIndexOf(mesh);
         return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
@@ -320,7 +331,7 @@ public sealed partial class EditorPlacementController : Node
     {
         if (!EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _))
             return;
-        if (SurfaceHitUnderCursor() is not { } hit)
+        if (SurfaceHitUnderCursor(skipLines: EditorCompoundLink.IsCompound(hand)) is not { } hit)
             return;
         var entries = draft.Entries;
         if (hit.Index >= entries.Count)
@@ -435,6 +446,8 @@ public sealed partial class EditorPlacementController : Node
     {
         if (_hand is not { } hand)
             return null;
+        if (EditorCompoundLink.IsCompound(hand))
+            return CommitCompound(hand); // plan 336: a fuel line or strut takes two clicks
         Hover();
         var draft = _draft();
         var result = EditorPlacement.Commit(
