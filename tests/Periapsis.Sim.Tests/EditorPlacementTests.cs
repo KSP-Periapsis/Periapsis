@@ -346,6 +346,63 @@ public class EditorPlacementTests
     }
 
     [Fact]
+    public void Commit_of_a_stack_mate_keeps_the_turn_the_part_had_in_hand_about_the_node_axis()
+    {
+        var draft = new EditorAssemblyDraft();
+        var podId = draft.PlaceRoot("podA");
+        var candidate = new EditorCandidate(podId, Node(Pod, "node_stack_bottom"), Node(Tank, "node_stack_top"), Surface: false);
+        // The part was spun a quarter turn about the stack (Y) before the click; its node still faces the pod.
+        var spun = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2.0);
+        var result = EditorPlacement.Commit(draft, Lookup(Pod, Tank), new EditorInHand(Tank), candidate, new Pose(new Vec3(3, 3, 3), spun), null, Vec3.UnitY);
+        Assert.True(draft.TryGetEntry(result.RootEntryId, out var tank));
+        // Independent of the code under test: a turn about the node axis changes no position (the node is on the axis), and the part's local +X, which was +X, now points along -Z.
+        Near(new Vec3(0, -1.5, 0), tank.AssemblyPose.Position);
+        Near(spun.Rotate(Vec3.UnitX), tank.AssemblyPose.Rotation.Rotate(Vec3.UnitX));
+        Near(new Vec3(0, 0, -1), tank.AssemblyPose.Rotation.Rotate(Vec3.UnitX), 1e-9);
+    }
+
+    [Fact]
+    public void A_twin_that_keeps_forward_flips_the_outward_side_and_not_the_fore_aft_on_a_lying_tube()
+    {
+        // A tube lying along Z (its local +Y turned onto +Z), the hangar vertical +Y; a fin on its right (+X) with its outward axis along local +X.
+        var tube = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
+        var primary = new Pose(new Vec3(0.6, 0, 0.3), Quat.Identity);
+        var twin = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY, keepForward: true);
+        Near(new Vec3(-0.6, 0, 0.3), twin.Position);
+        // Outward moves to the other side, the fore/aft axis (Z) is kept, up and down swap.
+        Near(new Vec3(-1, 0, 0), twin.Rotation.Rotate(Vec3.UnitX));
+        Near(new Vec3(0, 0, 1), twin.Rotation.Rotate(Vec3.UnitZ));
+        // The default turn about the vertical (wheels and legs) flips the fore/aft instead.
+        var standing = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY);
+        Near(new Vec3(0, 0, -1), standing.Rotation.Rotate(Vec3.UnitZ));
+        Near(new Vec3(0, 1, 0), standing.Rotation.Rotate(Vec3.UnitY));
+    }
+
+    // Plan 327: the Mk1 Cockpit (a pod: attach rules 1,0,1,1,0, no node_attach of its own) takes surface parts, and the copies of a symmetric mount must land on it as the primary does.
+    private static readonly PartDefinition Cockpit = Part("cockpitA", " node_stack_bottom = 0,-0.5,0,0,-1,0,1", "1,0,1,1,0");
+    private static readonly PartDefinition Wheel = Part("wheelA", " node_attach = 0,0,0,1,0,0", "0,1,0,1,0");
+
+    [Theory]
+    [InlineData(EditorSymmetryMethod.Mirror, 2, 2)]
+    [InlineData(EditorSymmetryMethod.Mirror, 3, 3)]
+    [InlineData(EditorSymmetryMethod.Mirror, 4, 4)]
+    [InlineData(EditorSymmetryMethod.Radial, 2, 2)]
+    public void Commit_of_a_symmetric_surface_mount_on_a_parent_whose_own_surface_rule_is_off_keeps_every_copy(EditorSymmetryMethod method, int count, int expected)
+    {
+        var draft = new EditorAssemblyDraft();
+        var cockpitId = draft.PlaceRoot("cockpitA");
+        draft.ToolMethod = method;
+        draft.RadialCount = count;
+        // The stand-in parent node the surface rule makes for a parent with no node_attach (EditorSurfaceAttach.EvaluateMount).
+        var candidate = new EditorCandidate(cockpitId, new AttachmentNode("node_attach", 0, 0, 0, 0, 1, 0, null), Node(Wheel, "node_attach"), Surface: true);
+        var ghost = new Pose(new Vec3(0.625, 0.3, 0), Quat.Identity);
+        var result = EditorPlacement.Commit(draft, Lookup(Cockpit, Wheel), new EditorInHand(Wheel), candidate, ghost, null, Vec3.UnitY);
+        Assert.Empty(result.Warnings);
+        Assert.Equal(expected, result.LandedRoots.Count);
+        Assert.Equal(expected, draft.Entries.Count(e => e.PartName == "wheelA"));
+    }
+
+    [Fact]
     public void Commit_of_a_picked_up_branch_keeps_each_descendants_pose_relative_to_its_parent()
     {
         var draft = new EditorAssemblyDraft();

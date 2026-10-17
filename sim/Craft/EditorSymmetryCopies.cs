@@ -26,6 +26,7 @@ public static class EditorSymmetryCopies
     /// <param name="surfaceAttach">True for a surface mount.</param>
     /// <param name="primary">The primary's pose in the assembly frame.</param>
     /// <param name="hangarUp">The assembly-frame direction that is up in the hangar.</param>
+    /// <param name="keepForward">The twin keeps the part's fore/aft direction (<see cref="EditorSymmetry.RadialOpposite"/>); false for wheels and legs.</param>
     /// <param name="renderedPoseOf">The pose a head draws an entry at (assembly frame), or null to use the stored poses. A head whose drawn frame is shifted from the stored one passes it so the copies sit where the ghost is.</param>
     public static IReadOnlyList<EditorSymmetryCopy> Collect(
         EditorAssemblyDraft draft,
@@ -33,7 +34,8 @@ public static class EditorSymmetryCopies
         bool surfaceAttach,
         Pose primary,
         Vec3 hangarUp,
-        Func<string, Pose?>? renderedPoseOf = null)
+        Func<string, Pose?>? renderedPoseOf = null,
+        bool keepForward = false)
     {
         var copies = new List<EditorSymmetryCopy>();
         if (string.IsNullOrEmpty(candidateParentId) || draft.RadialCount <= 1)
@@ -63,7 +65,7 @@ public static class EditorSymmetryCopies
         var parentPose = PoseOf(parent);
         if (draft.ToolMethod == EditorSymmetryMethod.Radial)
         {
-            var twin = EditorSymmetry.RadialOpposite(parentPose, primary, hangarUp);
+            var twin = EditorSymmetry.RadialOpposite(parentPose, primary, hangarUp, keepForward);
             if ((twin.Position - primary.Position).SqrMagnitude >= MinTwinSeparationSquared)
                 copies.Add(new EditorSymmetryCopy(twin, candidateParentId!));
             return copies;
@@ -87,13 +89,14 @@ public static class EditorSymmetryCopies
         string destParentId,
         int copyIndex,
         Vec3 hangarUp,
-        Pose fallback)
+        Pose fallback,
+        bool keepForward = false)
     {
         if (draft.GetGroupMembers(destParentId).Count < 2
             && draft.TryGetEntry(destParentId, out var destParent)
             && draft.TryGetEntry(primaryId, out var primaryEntry))
         {
-            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp);
+            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward);
             return images.Count > copyIndex + 1 ? images[copyIndex + 1] : primaryEntry.AssemblyPose;
         }
         if (draft.TryGetEntry(candidateParentId, out var fromParent)

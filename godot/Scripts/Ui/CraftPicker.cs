@@ -21,6 +21,9 @@ public sealed partial class CraftPicker : Control
     private readonly List<string> _names = new();
     private readonly Dictionary<string, Button> _buttons = new(StringComparer.OrdinalIgnoreCase);
     private ScrollContainer? _scroll;
+    private readonly Dictionary<CraftSource, Button> _tabButtons = new();
+    private readonly Dictionary<CraftSource, List<Button>> _tabEntries = new();
+    private readonly Dictionary<CraftSource, Label> _tabEmpty = new();
 
     /// <param name="title">The window's title (the site the pick launches at).</param>
     /// <param name="siteLine">A line under the title (what a pick replaces).</param>
@@ -64,12 +67,34 @@ public sealed partial class CraftPicker : Control
         column.AddChild(site);
         column.AddChild(UiKit.HorizontalDivider());
 
+        // Plan 327: two tabs instead of one long list: "Own" (the game's craft for this building) and "Stock" (the install's).
+        var tabs = new HBoxContainer();
+        tabs.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        foreach (var (source, caption) in new[] { (CraftSource.Game, "Own"), (CraftSource.Install, "Stock") })
+        {
+            var tab = UiKit.ActionButton(caption);
+            tab.Name = caption + "Tab";
+            tab.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            tab.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
+            var captured = source;
+            tab.Pressed += () => SelectTab(captured);
+            _tabButtons[source] = tab;
+            _tabEntries[source] = new List<Button>();
+            tabs.AddChild(tab);
+        }
+        column.AddChild(tabs);
+
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        if (_entries.Count == 0)
+        foreach (var (source, text) in new[]
         {
-            var empty = UiKit.Text("No craft here. Build one in the assembly building.", UiTheme.FontBody, UiTheme.TextDim);
-            empty.Name = "NoCraft";
+            (CraftSource.Game, "No craft of your own here. Build one in the assembly building."),
+            (CraftSource.Install, "No stock craft here."),
+        })
+        {
+            var empty = UiKit.Text(text, UiTheme.FontBody, UiTheme.TextDim);
+            empty.Name = source == CraftSource.Game ? "NoCraft" : "NoStockCraft";
+            _tabEmpty[source] = empty;
             list.AddChild(empty);
         }
         foreach (var entry in _entries)
@@ -77,6 +102,7 @@ public sealed partial class CraftPicker : Control
             _names.Add(entry.Name);
             var button = EntryButton(entry);
             _buttons[entry.Name] = button;
+            _tabEntries[entry.Source].Add(button);
             list.AddChild(button);
         }
         var scroll = UiKit.Scroll(list);
@@ -90,6 +116,8 @@ public sealed partial class CraftPicker : Control
         cancel.Pressed += Cancel;
         column.AddChild(cancel);
         centre.AddChild(UiKit.Panel(column, active: true));
+        // The picker opens on the player's own craft, or on the stock ones when there are none.
+        SelectTab(_tabEntries[CraftSource.Game].Count > 0 || _tabEntries[CraftSource.Install].Count == 0 ? CraftSource.Game : CraftSource.Install);
         Fit();
         GetViewport().SizeChanged += Fit;
     }
@@ -103,6 +131,38 @@ public sealed partial class CraftPicker : Control
             return;
         var visible = GetViewport().GetVisibleRect().Size;
         _scroll.CustomMinimumSize = new Vector2(0, Mathf.Min(UiTheme.Px(UiTheme.PickerListHeight), Mathf.Max(100f, visible.Y - UiTheme.Px(UiTheme.PickerChrome))));
+    }
+
+    /// <summary>The tab shown now: <see cref="CraftSource.Game"/> is "Own", <see cref="CraftSource.Install"/> is "Stock".</summary>
+    public CraftSource Tab { get; private set; } = CraftSource.Game;
+
+    /// <summary>The tab button of a source (the harness clicks it).</summary>
+    public Button TabButton(CraftSource source) => _tabButtons[source];
+
+    /// <summary>The names of the craft the shown tab lists.</summary>
+    public IReadOnlyList<string> VisibleNames
+    {
+        get
+        {
+            var visible = new List<string>();
+            foreach (var entry in _entries)
+                if (entry.Source == Tab)
+                    visible.Add(entry.Name);
+            return visible;
+        }
+    }
+
+    /// <summary>Shows one tab's craft (what a click on its tab does).</summary>
+    public void SelectTab(CraftSource source)
+    {
+        Tab = source;
+        foreach (var (key, buttons) in _tabEntries)
+        {
+            foreach (var button in buttons)
+                button.Visible = key == source;
+            _tabEmpty[key].Visible = key == source && buttons.Count == 0;
+            UiKit.SetButtonLook(_tabButtons[key], key == source ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        }
     }
 
     /// <summary>Picks a craft by name (what a click on its entry does). False when no craft of that name is listed.</summary>

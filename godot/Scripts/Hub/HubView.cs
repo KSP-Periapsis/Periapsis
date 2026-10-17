@@ -18,6 +18,9 @@ public sealed partial class HubView : CanvasLayer
     private readonly Label _status;
     private readonly Button _resume;
     private readonly Button _settings;
+    private readonly Label _clock;
+    private readonly Button _sun;
+    private readonly TimeWarpBar _warpBar;
     private readonly PanelContainer _hover;
     private readonly Label _hoverName;
     private readonly Label _hoverHint;
@@ -35,6 +38,22 @@ public sealed partial class HubView : CanvasLayer
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_status);
         column.AddChild(UiKit.HorizontalDivider());
+        // Plan 327: the local solar time at the site, and the sun button that warps to the next morning.
+        var clockRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        clockRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var clockText = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        clockText.AddThemeConstantOverride("separation", 0);
+        clockText.AddChild(UiKit.Text("LOCAL TIME", UiTheme.FontCaption, UiTheme.TextDim));
+        _clock = UiKit.Text("--:--", UiTheme.FontHeading);
+        _clock.Name = "LocalTime";
+        clockText.AddChild(_clock);
+        clockRow.AddChild(clockText);
+        _sun = UiKit.IconButton(ToolIcons.Get(ToolIcons.Sun), "", "Warp to the next morning");
+        _sun.Name = "WarpToDay";
+        _sun.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        clockRow.AddChild(_sun);
+        column.AddChild(clockRow);
+        _warpBar = new TimeWarpBar(rate => WarpRequested?.Invoke(rate));
         _resume = UiKit.ActionButton("Resume flight", "Back to the flight in progress");
         _resume.Name = "ResumeFlight";
         _resume.Visible = false;
@@ -57,6 +76,24 @@ public sealed partial class HubView : CanvasLayer
 
     /// <summary>Raised when Resume flight is pressed.</summary>
     public event Action? ResumeRequested;
+
+    /// <summary>Raised when the sun button is pressed (warp to the next local morning).</summary>
+    public event Action? WarpToDayRequested;
+
+    /// <summary>Raised with the rate a click on the warp bar's step buttons asks for.</summary>
+    public event Action<double>? WarpRequested;
+
+    /// <summary>The local solar time text ("06:30").</summary>
+    public string ClockText => _clock.Text;
+
+    /// <summary>The sun button (warp to the next morning).</summary>
+    public Button SunButton => _sun;
+
+    /// <summary>The compact time-warp bar, the same one the flight HUD has.</summary>
+    public TimeWarpBar WarpBar => _warpBar;
+
+    /// <summary>Shows the local solar time.</summary>
+    public void SetClock(string text) => _clock.Text = text;
 
     /// <summary>Raised when Settings is pressed.</summary>
     public event Action? SettingsRequested;
@@ -84,6 +121,9 @@ public sealed partial class HubView : CanvasLayer
         _root.AddChild(_title);
         _root.AddChild(_hover);
         _root.AddChild(_notice);
+        _root.AddChild(_warpBar);
+        _warpBar.Resized += Place;
+        _sun.Pressed += () => WarpToDayRequested?.Invoke();
         _resume.Pressed += () => ResumeRequested?.Invoke();
         _settings.Pressed += () => SettingsRequested?.Invoke();
         _root.Resized += Place;
@@ -137,6 +177,7 @@ public sealed partial class HubView : CanvasLayer
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         _title.Position = new Vector2(margin, margin);
+        _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
         _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin);
     }

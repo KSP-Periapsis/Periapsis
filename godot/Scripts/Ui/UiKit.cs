@@ -298,9 +298,9 @@ public static class UiKit
     };
 
     /// <summary>A pill-shaped panel (fully rounded ends) holding <paramref name="content"/>: the warp bar and the tool rail.</summary>
-    public static PanelContainer PillPanel(Control content)
+    public static PanelContainer PillPanel(Control content, float radius = UiTheme.PillRadius)
     {
-        var box = PanelStyle(false, UiTheme.PillRadius);
+        var box = PanelStyle(false, radius);
         SetMargins(box, UiTheme.PanelPadding, UiTheme.Gap);
         var panel = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop }; // a click on it must not reach the 3D view
         panel.AddThemeStyleboxOverride("panel", box);

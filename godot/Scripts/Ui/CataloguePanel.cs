@@ -251,8 +251,9 @@ public sealed partial class CataloguePanel : Control
         var label = UiKit.Text(_displayName(part), UiTheme.FontCaption);
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        // Plan 327: the tile keeps its size; a long name wraps to two lines and then ends in an ellipsis (the full name is the tooltip).
         label.MaxLinesVisible = 2;
-        label.ClipText = true;
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         label.CustomMinimumSize = new Vector2(0, captionHeight);
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         var picture = new TextureRect

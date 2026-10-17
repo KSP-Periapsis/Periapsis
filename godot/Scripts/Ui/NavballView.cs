@@ -213,7 +213,10 @@ public sealed partial class NavballView : Control
         var display = NavballPose.MarkerDirection(_orientation, frame, direction);
         _display[symbol] = display;
         var sprite = _markers[symbol];
-        sprite.Position = ToGodot(display) * (BallRadius * MarkerRadius);
+        // Plan 327: a marker near the rim (its direction 90 degrees from the view axis) shrinks and is held inside the rim, so the whole icon stays visible instead of being cut in half.
+        var (position, scale) = FitToDisc(display);
+        sprite.Position = position * (BallRadius * MarkerRadius);
+        sprite.Scale = new Vector3(scale, scale, scale);
         sprite.Visible = NavballPose.IsFrontHemisphere(display) && !SuppressMarkers;
     }
 
@@ -243,6 +246,32 @@ public sealed partial class NavballView : Control
 
     /// <summary>Hides every marker (the harness samples the bare ball); takes effect at the next <see cref="Refresh"/>.</summary>
     public bool SuppressMarkers { get; set; }
+
+    /// <summary>The smallest scale a marker shrinks to at the rim.</summary>
+    public const float MinMarkerScale = 0.45f;
+
+    /// <summary>
+    /// Where a marker is drawn and how big, for a display-frame direction (Z toward the viewer): whole and in place while its icon fits inside the ball's disc; nearer the rim the
+    /// icon shrinks (to <see cref="MinMarkerScale"/>) and, if it would still cross the rim, is moved inward along its own radial line until its edge touches the rim. The position stays on
+    /// the front of the sphere. (Unit sphere; the icon's half-size is half of <see cref="UiTheme.MarkerSize"/>.)
+    /// </summary>
+    public static (Vector3 Position, float Scale) FitToDisc(Vec3 display)
+    {
+        var half = UiTheme.MarkerSize * 0.5f;
+        var x = (float)display.X;
+        var y = (float)display.Y;
+        var r = Mathf.Sqrt(x * x + y * y);
+        var scale = 1f;
+        var placedR = r;
+        if (r > 1f - half)
+        {
+            scale = Mathf.Clamp((1f - r) / half, MinMarkerScale, 1f);
+            placedR = Mathf.Min(r, 1f - scale * half);
+        }
+        var nx = r > 1e-6f ? x / r : 0f;
+        var ny = r > 1e-6f ? y / r : 0f;
+        return (new Vector3(nx * placedR, ny * placedR, Mathf.Sqrt(Mathf.Max(0f, 1f - placedR * placedR))), scale);
+    }
 
     private static Vector3 ToGodot(Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
 

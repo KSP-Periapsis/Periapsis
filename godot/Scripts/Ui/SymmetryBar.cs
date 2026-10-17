@@ -34,7 +34,8 @@ public sealed partial class SymmetryBar : Control
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
         row.AddChild(UiKit.Text("Symmetry", UiTheme.FontBody, UiTheme.TextDim));
-        _method = UiKit.Segmented(new[] { "Mirror", "Radial" }, 0, i =>
+        _method = UiKit.Segmented(new[] { "Radial", "Mirror" }, 0, // Plan 327: the player-facing words are the original's: a ring about the parent (the code's Mirror) is "Radial", a left/right twin (the code's Radial) is "Mirror".
+             i =>
         {
             _draft().ToolMethod = i == 0 ? EditorSymmetryMethod.Mirror : EditorSymmetryMethod.Radial;
             Refresh();
@@ -89,10 +90,11 @@ public sealed partial class SymmetryBar : Control
         UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Radial ? 1 : 0);
         UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, draft.RadialCount)));
         UiKit.SetButtonLook(_snap, draft.SurfaceSnap ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        var about = draft.ToolMethod == EditorSymmetryMethod.Radial ? "same-side twin" : "even split about the target";
+        var about = draft.ToolMethod == EditorSymmetryMethod.Radial ? "left/right twin" : "even ring about the target";
+        var word = draft.ToolMethod == EditorSymmetryMethod.Radial ? "Mirror" : "Radial";
         _state.Text = draft.RadialCount <= 1
             ? "x1" + (draft.SurfaceSnap ? ", snap 8" : "")
-            : $"{draft.ToolMethod} x{draft.RadialCount} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";
+            : $"{word} x{draft.RadialCount} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";
     }
 
     /// <summary>The method button row (the harness presses its buttons).</summary>

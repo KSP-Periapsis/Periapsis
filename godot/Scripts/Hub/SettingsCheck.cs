@@ -264,7 +264,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         };
         Shot("settings-flight-before.png");
         // The settings window from the flight menu's button.
-        hud.Menu!.SettingsButton.EmitSignal(BaseButton.SignalName.Pressed);
+        hud.RequestSettings();
         Next(Step.MenuOpened);
     }
 

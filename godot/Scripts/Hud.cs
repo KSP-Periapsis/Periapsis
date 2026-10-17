@@ -84,10 +84,15 @@ public partial class Hud : CanvasLayer
     public BurnBar? Burn { get; private set; }
 
     /// <summary>The flight menu (plan 273): Space Centre and Settings; null until the node is in the tree.</summary>
-    public FlightMenu? Menu { get; private set; }
 
     /// <summary>Raised when the flight menu's Space Centre button is pressed (the boot node saves and enters the hub).</summary>
     public event Action? SpaceCentreRequested;
+
+    /// <summary>Raises <see cref="SpaceCentreRequested"/> as the pause menu's Space Centre entry does (a harness shortcut for the path the player takes through Escape).</summary>
+    public void RequestSpaceCentre() => SpaceCentreRequested?.Invoke();
+
+    /// <summary>Raises <see cref="SettingsRequested"/> as the pause menu's Settings entry does.</summary>
+    public void RequestSettings() => SettingsRequested?.Invoke();
 
     /// <summary>Raised when the flight menu's Settings button is pressed.</summary>
     public event Action? SettingsRequested;
@@ -117,6 +122,18 @@ public partial class Hud : CanvasLayer
         _requestWarp = requestWarp;
     }
 
+    /// <summary>A click on the SAS button (plan 327): off or another mode armed becomes "hold the current attitude, on"; on in that mode turns the assist off, as the T key does.</summary>
+    private void ClickAssist()
+    {
+        if (_session.StabilityAssistEnabled && _session.StabilityHoldMode == StabilityHoldMode.Current)
+        {
+            _session.StabilityAssistEnabled = false;
+            return;
+        }
+        _setHoldMode(StabilityHoldMode.Current);
+        _session.StabilityAssistEnabled = true;
+    }
+
     public override void _Ready()
     {
         var root = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -126,7 +143,16 @@ public partial class Hud : CanvasLayer
         var assets = NavballAssets.Load(_installRoot, new TextureCache(_log), _log);
         Navball = new NavballView(assets);
         root.AddChild(Navball);
-        Readouts = new FlightReadouts(_setHoldMode);
+        Readouts = new FlightReadouts(
+            mode =>
+            {
+                _setHoldMode(mode);
+                // Plan 327: choosing a hold mode with the assist off switches it on (nothing would be held otherwise).
+                if (!_session.StabilityAssistEnabled)
+                    _session.StabilityAssistEnabled = true;
+            },
+            ClickAssist,
+            () => _session.ToggleRcs());
         root.AddChild(Readouts);
 
         Stack = new StageStackView(new StageIconAtlas(_catalog, _log));
@@ -161,8 +187,6 @@ public partial class Hud : CanvasLayer
         root.AddChild(Rail);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
-        Menu = new FlightMenu(() => SpaceCentreRequested?.Invoke(), () => SettingsRequested?.Invoke());
-        root.AddChild(Menu);
         Messages = new FlightMessages();
         root.AddChild(Messages);
         BoardPrompt = UiKit.Text("B  Board", UiTheme.FontHeading, UiTheme.Text);
@@ -192,7 +216,6 @@ public partial class Hud : CanvasLayer
         Vessels.Resized += Place;
         Transfer.Resized += Place;
         Heat.Resized += Place;
-        Menu.Resized += Place;
         Manoeuvre.Resized += Place;
         Burn.Resized += Place;
         CallDeferred(nameof(Place));
@@ -271,7 +294,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null || Menu is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -328,15 +351,12 @@ public partial class Hud : CanvasLayer
         Resources.Position = new Vector2(Resources.Position.X, panelTop);
         foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
             panel.Position = new Vector2(panel.Position.X, panelTop);
-        // The flight menu under the altitude box, right-aligned to it, and the heat line under the menu (clear of the status panel).
+        // Plan 327: the flight menu (Space Centre, Settings) is gone from the HUD; both are in the Escape pause menu. The heat line sits under the altitude box (clear of the status panel).
         var altitude = Readouts?.AltitudePanel;
-        var menuWidth = Menu.Size.X;
-        double menuLeft = altitude is null ? margin : altitude.Position.X + altitude.Size.X - menuWidth;
         double menuTop = altitude is null ? margin : altitude.Position.Y + altitude.Size.Y + gap;
-        Menu.Position = new Vector2(Mathf.Max(margin, menuLeft), menuTop);
         var heatWidth = UiTheme.Px(UiTheme.HeatWidth);
         double heatLeft = altitude is null ? (size.X - heatWidth) * 0.5f : altitude.Position.X + altitude.Size.X - heatWidth;
-        double heatTop = menuTop + Menu.Size.Y + gap;
+        double heatTop = menuTop;
         if (Readouts is not null && heatLeft < Readouts.StatusPanel.Position.X + Readouts.StatusPanel.Size.X + gap)
             heatTop = Mathf.Max(heatTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
         Heat.Position = new Vector2(Mathf.Max(margin, heatLeft), heatTop);
@@ -355,7 +375,7 @@ public partial class Hud : CanvasLayer
         // Plan 321: under the status panel and the flight menu (the menu now sits under the altitude box).
         double manoeuvreTop = UiTheme.Px(UiTheme.ManoeuvrePanelTop);
         if (Readouts is not null)
-            manoeuvreTop = Mathf.Max(manoeuvreTop, Mathf.Max(Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y, Menu.Position.Y + Menu.Size.Y) + gap);
+            manoeuvreTop = Mathf.Max(manoeuvreTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
         Manoeuvre.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop);
         // Plan 321: the burn lines sit right of the navball under the vertical-velocity readout, next to the burn-timer arc.
         Burn.Position = new Vector2(

@@ -138,9 +138,25 @@ public sealed class NavballCheck
         var drawn = _hud.Readouts!.Data;
         var expected = new FlightReadouts.DataTexts(
             HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.AttitudeLine(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
-        var ok = drawn == expected;
+        // Plan 327: a marker's whole icon stays inside the ball's rim at every angle from the view axis (0 to 89 degrees), and shrinks toward the rim.
+        var half = UiTheme.MarkerSize * 0.5f;
+        var rimOk = true;
+        var rimSamples = new List<double[]>();
+        var lastScale = 2.0;
+        for (var degrees = 0; degrees <= 89; degrees += 1)
+        {
+            var angle = degrees * Math.PI / 180.0;
+            var (position, scale) = NavballView.FitToDisc(new Sim.Math.Vec3(Math.Sin(angle), 0.0, Math.Cos(angle)));
+            var edge = Math.Sqrt(position.X * position.X + position.Y * position.Y) + scale * half;
+            rimOk &= edge <= 1.0001 && scale <= lastScale + 1e-6 && (degrees != 0 || scale > 0.999);
+            lastScale = scale;
+            if (degrees % 15 == 0 || degrees == 89)
+                rimSamples.Add(new[] { degrees, scale, edge });
+        }
+        var ok = drawn == expected && rimOk;
         return (ok, new Dictionary<string, object?>
         {
+            ["rimFitOk"] = rimOk, ["rimSamples(deg,scale,edge)"] = rimSamples,
             ["apoapsis"] = drawn.Apoapsis, ["periapsis"] = drawn.Periapsis, ["twr"] = drawn.Twr, ["attitude"] = drawn.Attitude, ["totalDeltaV"] = drawn.TotalDeltaV,
             ["snapshotApoapsisMetres"] = snapshot.ApoapsisAltitudeMetres, ["snapshotPeriapsisMetres"] = snapshot.PeriapsisAltitudeMetres, ["snapshotEscaping"] = snapshot.Escaping,
             ["snapshotTwr"] = snapshot.ThrustToWeightRatio, ["snapshotPitch"] = snapshot.PitchDegrees, ["snapshotRoll"] = snapshot.RollDegrees, ["match"] = ok,

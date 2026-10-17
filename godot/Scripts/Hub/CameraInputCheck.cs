@@ -10,6 +10,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
@@ -43,7 +44,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
     private enum Step
     {
         WaitMenu, WaitHub, HubMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
-        InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
+        InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, ClickRcs, CheckClickRcs, ClickSas, CheckClickSas2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
         PressEsc2, CheckResumed, WaitResumed, Keys, Finished,
     }
 
@@ -149,7 +150,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
             case Step.PadDrag:
                 DragCheck(flight!, "pad");
                 Shot("camera-pad-dragged.png");
-                flight!.FlightHud!.Menu!.SpaceCentreButton.EmitSignal(BaseButton.SignalName.Pressed);
+                flight!.FlightHud!.RequestSpaceCentre();
                 Next(Step.ToHub);
                 break;
             case Step.ToHub when _frames >= 3:
@@ -190,7 +191,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckT1 when _frames >= 4:
                 Release(Key.T);
-                CheckToggle("T", flight!.Session!.StabilityAssistEnabled, !_wasAssist, flight.FlightHud!.Readouts!.SasIndicator, "stability assist");
+                CheckToggle("T", flight!.Session!.StabilityAssistEnabled, !_wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
                 Shot("input-sas-after-t.png");
                 Next(Step.PressT2);
                 break;
@@ -200,7 +201,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckT2 when _frames >= 4:
                 Release(Key.T);
-                CheckToggle("T again", flight!.Session!.StabilityAssistEnabled, _wasAssist, flight.FlightHud!.Readouts!.SasIndicator, "stability assist");
+                CheckToggle("T again", flight!.Session!.StabilityAssistEnabled, _wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
                 _wasRcs = flight.Session.RcsEnabled;
                 _report["rcsAtStart"] = _wasRcs;
                 Next(Step.PressR1);
@@ -211,7 +212,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckR1 when _frames >= 4:
                 Release(Key.R);
-                CheckToggle("R", flight!.Session!.RcsEnabled, !_wasRcs, flight.FlightHud!.Readouts!.RcsIndicator, "RCS");
+                CheckToggle("R", flight!.Session!.RcsEnabled, !_wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
                 Shot("input-rcs-after-r.png");
                 Next(Step.PressR2);
                 break;
@@ -221,7 +222,30 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.CheckR2 when _frames >= 4:
                 Release(Key.R);
-                CheckToggle("R again", flight!.Session!.RcsEnabled, _wasRcs, flight.FlightHud!.Readouts!.RcsIndicator, "RCS");
+                CheckToggle("R again", flight!.Session!.RcsEnabled, _wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                Next(Step.ClickRcs);
+                break;
+            // Plan 327: the RCS button next to SAS and the SAS button are switches too (a click does what the key does).
+            case Step.ClickRcs when _frames >= 3:
+                flight!.FlightHud!.Readouts!.RcsButton.EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.CheckClickRcs);
+                break;
+            case Step.CheckClickRcs when _frames >= 4:
+                CheckToggle("RCS button", flight!.Session!.RcsEnabled, !_wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                Shot("input-rcs-button-on.png");
+                flight.FlightHud.Readouts.RcsButton.EmitSignal(BaseButton.SignalName.Pressed);
+                flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current).EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.ClickSas);
+                break;
+            case Step.ClickSas when _frames >= 4:
+                CheckToggle("RCS button again", flight!.Session!.RcsEnabled, _wasRcs, "RCS", flight.FlightHud.Readouts.RcsButton);
+                CheckToggle("SAS button", flight.Session.StabilityAssistEnabled, !_wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
+                Shot("input-sas-button-off.png");
+                flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current).EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.CheckClickSas2);
+                break;
+            case Step.CheckClickSas2 when _frames >= 4:
+                CheckToggle("SAS button again", flight!.Session!.StabilityAssistEnabled, _wasAssist, "stability assist", flight.FlightHud.Readouts.HoldButton(StabilityHoldMode.Current));
                 _ut0 = flight.Session.UniversalTime;
                 Next(Step.RunBeforeEsc);
                 break;
@@ -430,16 +454,13 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
 
     // ---- input and bookkeeping -----------------------------------------------------------------------------------------------------
 
-    private void CheckToggle(string key, bool now, bool expected, Label indicator, string what)
+    /// <summary>Plan 327: the SAS and RCS switches are the two buttons at the top of the hold-mode column (the status panel's SAS/RCS rows are gone): lit while on, faded while off.</summary>
+    private void CheckToggle(string key, bool now, bool expected, string what, Button button)
     {
-        var text = indicator.Text;
-        var colour = indicator.GetThemeColor("font_color");
-        var dim = colour.IsEqualApprox(UiTheme.TextDim);
-        var good = colour.IsEqualApprox(UiTheme.Good);
-        _report[$"{key}Result"] = new Dictionary<string, object?> { ["state"] = now, ["expected"] = expected, ["indicatorText"] = text, ["indicatorDim"] = dim, ["indicatorGood"] = good };
+        var faded = button.Modulate.IsEqualApprox(UiTheme.DimModulate);
+        _report[$"{key}Result"] = new Dictionary<string, object?> { ["state"] = now, ["expected"] = expected, ["buttonFaded"] = faded };
         Check(now == expected, $"{key} must set the {what} to {expected}, it is {now}");
-        Check(text == HudText.ToggleStateText(expected), $"after {key} the {what} indicator must read {HudText.ToggleStateText(expected)}, it reads {text}");
-        Check(expected ? good : dim, $"after {key} the {what} indicator must be {(expected ? "lit" : "dim")}");
+        Check(faded == !expected, $"after {key} the {what} button must be {(expected ? "lit" : "faded")}");
     }
 
     private static void Press(Key key) => FlowCheckInput.Key(key, true);

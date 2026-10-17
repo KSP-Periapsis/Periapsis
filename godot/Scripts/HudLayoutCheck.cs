@@ -69,7 +69,7 @@ public sealed class HudLayoutCheck
         var always = new (string Name, Control Panel)[]
         {
             ("status", readouts.StatusPanel), ("altitude", readouts.AltitudePanel), ("data", readouts.DataPanel), ("holdButtons", readouts.HoldPanel),
-            ("stageStack", _hud.Stack!), ("warpBar", _hud.WarpBar!), ("toolRail", _hud.Rail!), ("flightMenu", _hud.Menu!), ("heat", _hud.Heat!),
+            ("stageStack", _hud.Stack!), ("warpBar", _hud.WarpBar!), ("toolRail", _hud.Rail!), ("heat", _hud.Heat!),
         };
         foreach (var (name, panel) in always)
         {

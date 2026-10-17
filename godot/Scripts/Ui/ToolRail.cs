@@ -61,7 +61,8 @@ public sealed partial class ToolRail : VBoxContainer
             _buttons[tool.Id] = (button, icon);
             column.AddChild(button);
         }
-        AddChild(UiKit.PillPanel(column));
+        // Plan 327: the rail is a column of square buttons; the full pill radius made a fat capsule, so it takes the same corner radius as the other panels.
+        AddChild(UiKit.PillPanel(column, UiTheme.CornerRadius));
     }
 
     /// <summary>The ids of the tools, top to bottom.</summary>

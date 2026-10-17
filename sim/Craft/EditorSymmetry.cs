@@ -101,7 +101,8 @@ public static class EditorSymmetry
         Pose pivot,
         EditorSymmetryMethod method,
         int radialCount = 2,
-        Vec3? hangarUp = null)
+        Vec3? hangarUp = null,
+        bool keepForward = false)
     {
         if (method == EditorSymmetryMethod.Radial)
         {
@@ -109,7 +110,7 @@ public static class EditorSymmetry
             // RadialOpposite needs the hangar's own vertical to know which way is
             // "sideways" and which way must stay level, and that is a property of
             // the frame the caller is working in, not of the vessel-body basis.
-            return new[] { primary, RadialOpposite(pivot, primary, hangarUp ?? Vec3.UnitY) };
+            return new[] { primary, RadialOpposite(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward) };
         }
 
         // Mirror also works directly in the assembly frame, like Radial. The stack is the
@@ -159,7 +160,13 @@ public static class EditorSymmetry
     /// rover or plane chassis lying along the floor it tips every copy over.
     /// </para>
     /// </summary>
-    public static Pose RadialOpposite(Pose parent, Pose primary, Vec3 hangarUp)
+    /// <param name="keepForward">
+    /// Plan 327: the copy keeps the fore/aft direction (the way a mirrored wing or fin on a lying fuselage is swept) and turns about the tube's own axis instead of the
+    /// hangar's vertical: the outward normal still flips to the other side, the part's fore/aft stays, and only up and down swap (a wing or fin is the same upside down).
+    /// Used for every part but wheels and legs, which must keep standing on the ground. It needs a tube that lies (its axis not vertical); a standing tank has no forward, and the
+    /// turn about the vertical is kept there.
+    /// </param>
+    public static Pose RadialOpposite(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false)
     {
         var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
 
@@ -191,7 +198,10 @@ public static class EditorSymmetry
         var flippedGirth = -alongSpread + (girth - alongSpread);
         var pos = parent.Position + along + flippedGirth;
 
-        var rot = (Quat.FromAxisAngle(up, System.Math.PI) * primary.Rotation).Normalized;
+        var turnAxis = up;
+        if (keepForward && System.Math.Abs(Vec3.Dot(cyl, up)) < 0.5)
+            turnAxis = cyl;
+        var rot = (Quat.FromAxisAngle(turnAxis, System.Math.PI) * primary.Rotation).Normalized;
         return new Pose(pos, rot);
     }
 

@@ -404,7 +404,9 @@ public static class EditorPlacement
             }
             else if (draft.TryGetEntry(candidate.ParentEntryId, out var parentEntry))
             {
-                pose = EditorAssemblyDraft.ComputeChildPose(parentEntry.AssemblyPose, candidate.ParentNode, candidate.ChildNode);
+                // Plan 327: the part's own turn about the node axis (WASD/QE in hand) is kept: the held rotation, aligned onto the stored parent's node. ComputeChildPose alone
+                // starts from the part's default orientation, so the turn the ghost showed was lost on the click.
+                pose = StackGhostPose(parentEntry.AssemblyPose, candidate.ParentNode, candidate.ChildNode, ghostPose.Rotation);
             }
             else
             {
@@ -530,7 +532,7 @@ public static class EditorPlacement
         if (primaryMap is { Count: > 0 })
             copyMaps.Add(primaryMap);
 
-        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf);
+        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part));
         if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)
             warnings.Add($"no symmetry copies for count {draft.RadialCount} method {draft.ToolMethod} on {candidate.ParentEntryId}");
 
@@ -557,13 +559,19 @@ public static class EditorPlacement
                 warnings.Add($"skipped copy {i}: node '{destNode.Key}' on '{destParentId}' is occupied");
                 continue;
             }
-            if (!AttachLegal(draft, lookup, hand.Part, destParentId, destNode, destChild))
+            // Plan 327: a surface mount on a parent with no node_attach of its own has no node to mate: the node here is the stand-in the surface rule made, whose key is "node_attach",
+            // and the node-kind gate would read the PARENT's own surface rule (position 1, "may itself be surface-attached": 0 on the Mk1 Cockpit, a pod) as if it were mated. The
+            // primary never goes through that gate (EditorSurfaceAttach); the copies must not either, or every copy on such a parent is skipped.
+            var legal = candidate.Surface
+                ? SurfaceMountLegal(draft, lookup, hand.Part, destParentId)
+                : AttachLegal(draft, lookup, hand.Part, destParentId, destNode, destChild);
+            if (!legal)
             {
                 warnings.Add($"skipped copy {i}: attach is illegal for node '{destNode.Key}' on '{destParentId}'");
                 continue;
             }
 
-            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose);
+            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part));
             var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes);
             landed.Add(id);
             if (subtree is { Count: > 1 })
@@ -590,6 +598,19 @@ public static class EditorPlacement
         }
         return landed;
     }
+
+    /// <summary>
+    /// Plan 327: whether a twin of this part keeps its fore/aft direction. Wheels and legs must stay standing on the ground instead, so they keep the turn about the vertical.
+    /// Decided from the part's name ([H]: the definition carries no module list here): wheel, gear, leg.
+    /// </summary>
+    public static bool KeepsForwardWhenMirrored(PartDefinition part) =>
+        !(part.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase) || part.Name.Contains("gear", StringComparison.OrdinalIgnoreCase)
+          || part.Name.Contains("leg", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The surface rule the primary was placed under (<see cref="EditorSurfaceAttach.EvaluateMount"/>) for a copy's parent.</summary>
+    private static bool SurfaceMountLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId) =>
+        draft.TryGetEntry(parentEntryId, out var parentEntry) && lookup(parentEntry.PartName) is { } parent
+        && EditorSurfaceAttach.EvaluateMount(held, parent, out _, out _, out _);
 
     private static bool AttachLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId, AttachmentNode parentNode, AttachmentNode childNode)
     {

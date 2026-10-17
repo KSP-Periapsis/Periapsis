@@ -11,6 +11,7 @@ using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
+using Periapsis.Sim.Time;
 
 namespace Periapsis.GodotHead;
 
@@ -129,6 +130,8 @@ public partial class Boot
         _hub.FacilityClicked += OnHubClick;
         _hub.View.ResumeRequested += ResumeFlightFromHub;
         _hub.View.SettingsRequested += OpenSettings;
+        _hub.View.WarpRequested += RequestHubWarp;
+        _hub.View.WarpToDayRequested += WarpHubToMorning;
         _hud!.SpaceCentreRequested += ReturnToHub;
         _hud.SettingsRequested += OpenSettings;
     }
@@ -165,6 +168,9 @@ public partial class Boot
     private void EnterHub()
     {
         _hubActive = true;
+        _hubWarp = 1.0;
+        _hubSkipTargetUt = null;
+        _hubRefusedRate = null;
         _session!.Frozen = true;
         _rcsPuffs?.Clear();
         _smoke?.Clear();
@@ -540,10 +546,90 @@ public partial class Boot
     {
         _elapsed += delta;
         _session!.Frozen = true;
+        StepHubClock(delta);
         var frame = _session.CaptureFrame(HubOrigin());
         PoseHub(frame, delta);
         _hub!.Tick(delta);
         CheckShotAndRun();
+    }
+
+    // ---- the hub's clock (plan 327) -----------------------------------------------------------------------------------------------
+
+    /// <summary>The wall-clock seconds a refused hub warp rate stays on the bar's label.</summary>
+    private const double HubRefusedSeconds = 3.0;
+
+    /// <summary>Simulated seconds that pass per wall-clock second while the sun button's warp runs.</summary>
+    public const double HubSkipSecondsPerSecond = 20000.0;
+
+    private double _hubWarp = 1.0;
+    private double? _hubSkipTargetUt;
+    private double? _hubRefusedRate;
+    private double _hubRefusedAge;
+
+    /// <summary>The hub's warp rate (1: the hub's time stands still, as it did before the hub had a clock).</summary>
+    public double HubWarp => _hubWarp;
+
+    /// <summary>The universal time the sun button's warp is heading for, or null when none runs.</summary>
+    public double? HubSkipTargetUt => _hubSkipTargetUt;
+
+    /// <summary>A click on the hub's warp bar: rates above 1x run the session on rails (what the craft kept in the session allows is the session's own rule, as in flight).</summary>
+    private void RequestHubWarp(double rate)
+    {
+        _hubSkipTargetUt = null;
+        var granted = _session!.ClampWarpRate(rate);
+        _hubWarp = granted;
+        _hubRefusedRate = granted < rate - 1e-9 ? rate : null;
+        _hubRefusedAge = 0;
+    }
+
+    /// <summary>The sun button: warps to the next local morning at the pad (06:00 local solar time), unless the craft kept in the session is in the air.</summary>
+    private void WarpHubToMorning()
+    {
+        if (_session!.ClampWarpRate(TimeWarp.Steps[^1]) < TimeWarp.Steps[^1])
+        {
+            _hub!.View.ShowNotice("The craft in flight cannot be warped here: it is not on the ground or in space.");
+            return;
+        }
+        _hubWarp = 1.0;
+        _hubRefusedRate = null;
+        _hubSkipTargetUt = _session.NextPadMorningUniversalTime();
+    }
+
+    /// <summary>Passes the hub's time: on rails, at the warp rate, or in big steps up to the morning the sun button asked for; the frozen flag is put back after the step.</summary>
+    private void StepHubClock(double delta)
+    {
+        var session = _session!;
+        double seconds = 0.0;
+        double rate = Math.Max(_hubWarp, TimeWarp.PhysicsMaxRate + 1.0);
+        if (_hubSkipTargetUt is double target)
+        {
+            var remaining = target - session.UniversalTime;
+            if (remaining <= 0.01)
+                _hubSkipTargetUt = null;
+            else
+                seconds = Math.Min(remaining, HubSkipSecondsPerSecond * delta);
+        }
+        else if (_hubWarp > 1.0)
+        {
+            seconds = delta * _hubWarp;
+        }
+        if (seconds > 0.0)
+        {
+            session.Frozen = false;
+            try
+            {
+                session.Step(seconds, rate);
+            }
+            finally
+            {
+                session.Frozen = true;
+            }
+        }
+        _hubRefusedAge += delta;
+        if (_hubRefusedRate is not null && _hubRefusedAge >= UiTheme.WarpRefusedShownSeconds)
+            _hubRefusedRate = null;
+        _hub!.View.SetClock(session.PadSolarTimeText);
+        _hub.View.WarpBar.Refresh(_hubSkipTargetUt is not null ? TimeWarp.Steps[^1] : _hubWarp, _hubRefusedRate);
     }
 
     /// <summary>

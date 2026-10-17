@@ -220,7 +220,14 @@ public sealed partial class VesselEditor : Node
         _previews = new PartPreviewRenderer(_models);
         AddChild(_previews);
         _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)));
-        _cataloguePanel.PartPicked += part => _placement.Pick(part);
+        // Plan 327: with a part in hand, a click on a tile drops (discards) the held part, as a click on the grid's background does; it does not pick the tile's part.
+        _cataloguePanel.PartPicked += part =>
+        {
+            if (_placement.Placing)
+                _placement.Discard();
+            else
+                _placement.Pick(part);
+        };
         _cataloguePanel.BackgroundPressed += () => _placement.Discard();
         _ui.AddChild(_cataloguePanel);
 
@@ -255,7 +262,7 @@ public sealed partial class VesselEditor : Node
 
         _topBar = new EditorTopBar(
             _facility == EditorFacility.SPH ? "Spaceplane Hangar" : "Vehicle Assembly Building",
-            _facility == EditorFacility.SPH ? "Launch runway" : "Launch pad");
+            "Launch");
         _topBar.SaveRequested += name => Save(name);
         _topBar.LoadRequested += OpenLoad;
         _topBar.LaunchRequested += () => Launch();

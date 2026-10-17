@@ -7,6 +7,8 @@ using System.Linq;
 using System.Text.Json;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
@@ -37,7 +39,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, Hover, ClickPad, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, Finished,
     }
 
@@ -156,6 +158,55 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 _step = Step.Overview2;
                 break;
             case Step.Overview2 when _frames >= SettleFrames:
+                StartClockChecks(flight!);
+                Next(Step.ClockWarp);
+                break;
+            case Step.ClockWarp when _stepSeconds >= 1.5:
+                {
+                    // Plan 327: 2x passes about two seconds of time per second; the clock follows the session.
+                    var session = flight!.Session!;
+                    var ratio = (session.UniversalTime - _clockUt) / _stepSeconds;
+                    _report["clockWarp2xRatio"] = ratio;
+                    Check(flight.HubWarp == 2.0 && ratio is > 1.4 and < 2.6, $"2x in the hub must pass about 2 s of time per second, it passed {ratio:F2}");
+                    Check(ClockMinutesApart(flight.Hub!.View.ClockText, session.PadSolarTimeText) <= 1, "the hub's clock must read the session's local solar time");
+                    Shot("hub-clock-2x.png");
+                    Click(flight.Hub.View.WarpBar.Step(-1).GetGlobalRect().GetCenter());
+                    Next(Step.ClockBack);
+                    break;
+                }
+            case Step.ClockBack when _frames >= 4:
+                _clockUt = flight!.Session!.UniversalTime;
+                Next(Step.ClockStill);
+                break;
+            case Step.ClockStill when _stepSeconds >= 1.0:
+                {
+                    var moved = flight!.Session!.UniversalTime - _clockUt;
+                    _report["clockStillMoved"] = moved;
+                    _report["clockStillWarp"] = flight.HubWarp;
+                    _report["clockBarRate"] = flight.Hub!.View.WarpBar.Rate;
+                    Check(flight.HubWarp == 1.0 && Math.Abs(moved) < 1e-9, $"at 1x the hub's time must stand still, it moved {moved:F3} s");
+                    _clockUt = flight.Session.UniversalTime;
+                    Click(flight.Hub!.View.SunButton.GetGlobalRect().GetCenter());
+                    Next(Step.ClockSun);
+                    break;
+                }
+            case Step.ClockSun when _stepSeconds >= 0.5 && (flight!.HubSkipTargetUt is null || _stepSeconds > 60.0):
+                {
+                    var session = flight!.Session!;
+                    var passed = session.UniversalTime - _clockUt;
+                    var text = flight.Hub!.View.ClockText;
+                    _report["morningText"] = text;
+                    _report["morningPassedSeconds"] = passed;
+                    Check(flight.HubSkipTargetUt is null, "the sun button's warp must end");
+                    Check(passed > 0 && passed <= 21700.0, $"the sun button must pass less than a solar day of time, it passed {passed:F0} s");
+                    Check(text is "08:00" or "07:59", $"after the sun button the local time must read 08:00, it reads {text}");
+                    Check(flight.HubWarp == 1.0, "after the sun button the hub is back at 1x");
+                    Shot("hub-morning.png");
+                    _frames = 0;
+                    _step = Step.Overview2Done;
+                    break;
+                }
+            case Step.Overview2Done when _frames >= SettleFrames:
                 _padPoint = FindFacilityPoint(flight!, "LaunchPad", out var padHow);
                 _report["padClickPoint"] = new[] { _padPoint.X, _padPoint.Y };
                 _report["padClickFoundBy"] = padHow;
@@ -168,7 +219,16 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
             case Step.ClickPad when _frames >= 2:
                 OnPickerOpen(flight!, "pad", "pad");
                 break;
+            case Step.PickerOwn when _frames >= 3:
+                PickerTabs(flight!, true);
+                Next(Step.PickerStock);
+                break;
+            case Step.PickerStock when _frames >= 3:
+                PickerTabs(flight!, false);
+                Next(_pickerNext);
+                break;
             case Step.PickKerbal when _frames >= SettleFrames:
+                Check(flight!.OpenCraftPickerWindow?.Tab == CraftSource.Install, "a click on the Stock tab must show it");
                 Shot("hub-picker.png");
                 flight!.OpenCraftPickerWindow?.ButtonFor(PadCraft)?.EmitSignal(BaseButton.SignalName.Pressed);
                 Next(Step.WaitPadFlight);
@@ -194,6 +254,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 OnPickerOpen(flight!, "runway", "runway");
                 break;
             case Step.PickAeris when _frames >= SettleFrames:
+                Check(flight!.OpenCraftPickerWindow?.Tab == CraftSource.Install, "a click on the Stock tab must show it");
                 Shot("hub-runway-picker.png");
                 flight!.OpenCraftPickerWindow?.ButtonFor(RunwayCraft)?.EmitSignal(BaseButton.SignalName.Pressed);
                 Next(Step.WaitRunwayFlight);
@@ -303,6 +364,27 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private static void RestoreCamera(Boot flight) => flight.FlightCamera!.ClearFreeView();
 
+    private double _clockUt;
+
+    /// <summary>The difference between two "HH:MM" texts in minutes on a 24-hour clock (the shortest way round); the clock text is set a frame before this check reads the session.</summary>
+    private static int ClockMinutesApart(string a, string b)
+    {
+        static int Minutes(string t) => int.Parse(t[..2], System.Globalization.CultureInfo.InvariantCulture) * 60 + int.Parse(t[3..], System.Globalization.CultureInfo.InvariantCulture);
+        var d = Math.Abs(Minutes(a) - Minutes(b));
+        return Math.Min(d, 1440 - d);
+    }
+
+    private void StartClockChecks(Boot flight)
+    {
+        var session = flight.Session!;
+        _report["clockAtStart"] = flight.Hub!.View.ClockText;
+        Check(ClockMinutesApart(flight.Hub.View.ClockText, session.PadSolarTimeText) <= 1, "the hub must show the local solar time");
+        Check(flight.Hub.View.SunButton.Visible && flight.Hub.View.WarpBar.Visible, "the hub must show the sun button and the warp bar");
+        Shot("hub-clock-start.png");
+        _clockUt = session.UniversalTime;
+        Click(flight.Hub.View.WarpBar.Step(1).GetGlobalRect().GetCenter());
+    }
+
     private void OnHover(Boot flight)
     {
         var picker = flight.Hub!.Picker;
@@ -331,7 +413,35 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
             Finish();
             return;
         }
-        Next(key == "pad" ? Step.PickKerbal : Step.PickAeris);
+        _pickerNext = key == "pad" ? Step.PickKerbal : Step.PickAeris;
+        Next(Step.PickerOwn);
+    }
+
+    private Step _pickerNext;
+
+    /// <summary>Plan 327: the picker has "Own" and "Stock" tabs; a new game has no craft of its own, so it opens on Stock. Each tab is clicked with a real mouse event.</summary>
+    private void PickerTabs(Boot flight, bool toOwn)
+    {
+        var picker = flight.OpenCraftPickerWindow;
+        if (picker is null)
+        {
+            Fail("the craft picker closed before its tabs were checked");
+            return;
+        }
+        var wanted = _pickerNext == Step.PickKerbal ? PadCraft : RunwayCraft;
+        if (toOwn)
+        {
+            Check(picker.Tab == CraftSource.Install, "a game with no craft of its own must open the picker on the Stock tab");
+            Check(picker.VisibleNames.Contains(wanted), $"the Stock tab must list '{wanted}'");
+            Click(picker.TabButton(CraftSource.Game).GetGlobalRect().GetCenter());
+        }
+        else
+        {
+            Check(picker.Tab == CraftSource.Game, "a click on the Own tab must show it");
+            Check(picker.VisibleNames.Count == 0 && !picker.ButtonFor(wanted)!.Visible, "the Own tab must not list the stock craft");
+            Shot((_pickerNext == Step.PickKerbal ? "hub-picker" : "hub-runway-picker") + "-own.png");
+            Click(picker.TabButton(CraftSource.Install).GetGlobalRect().GetCenter());
+        }
     }
 
     private void OnPadFlight(Boot flight)
@@ -348,7 +458,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         _report["padCraftLaunched"] = Path.GetFileNameWithoutExtension(flight.LastLaunchedCraft ?? "");
         Shot("hub-pad-flight.png");
         // The flight menu's Space Centre button: saves the game, then the hub with the flight kept.
-        flight.FlightHud!.Menu!.SpaceCentreButton.EmitSignal(BaseButton.SignalName.Pressed);
+        flight.FlightHud!.RequestSpaceCentre();
         Next(Step.ReturnToHub);
     }
 
@@ -381,7 +491,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         var session = flight.Session!;
         _report["resumeViaPad"] = new Dictionary<string, object?> { ["hubActive"] = flight.HubActive, ["frozen"] = session.Frozen, ["vessels"] = session.VesselCount };
         Check(!flight.HubActive && !session.Frozen && session.VesselCount == 1, "a pad click with a vessel in the world must resume the flight");
-        flight.FlightHud!.Menu!.SpaceCentreButton.EmitSignal(BaseButton.SignalName.Pressed);
+        flight.FlightHud!.RequestSpaceCentre();
         Next(Step.ReturnAgain);
     }
 

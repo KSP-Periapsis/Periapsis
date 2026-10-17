@@ -37,8 +37,7 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _stage;
     private readonly Label _ut;
     private readonly Label _warp;
-    private readonly Label _sas;
-    private readonly Label _rcs;
+    private Button? _rcsButton;
     private readonly PanelContainer _altitudePanel;
     private readonly PanelContainer _dataPanel;
     private readonly Label _apoapsis;
@@ -50,7 +49,7 @@ public sealed partial class FlightReadouts : Control
     private readonly PanelContainer _statusPanel;
 
     /// <summary>Builds the readouts. <paramref name="setHoldMode"/> sets the session's hold mode (a click on a hold button).</summary>
-    public FlightReadouts(Action<StabilityHoldMode> setHoldMode)
+    public FlightReadouts(Action<StabilityHoldMode> setHoldMode, Action? clickAssist = null, Action? clickRcs = null)
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
@@ -105,9 +104,28 @@ public sealed partial class FlightReadouts : Control
             var button = UiKit.IconButton(symbol is { } s ? NavballSymbols.Get(s) : null, text, tooltip);
             button.Name = mode.ToString();
             var captured = mode;
-            button.Pressed += () => setHoldMode(captured);
+            if (mode == StabilityHoldMode.Current && clickAssist is not null)
+                button.Pressed += clickAssist;
+            else
+                button.Pressed += () => setHoldMode(captured);
             _buttons[mode] = button;
-            column.AddChild(button);
+            if (mode == StabilityHoldMode.Current)
+            {
+                // Plan 327: the RCS switch sits next to SAS, the same kind of button (lit while on); R and a click both toggle it.
+                var top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                top.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+                _rcsButton = UiKit.IconButton(null, "RCS", "reaction control system: on or off");
+                _rcsButton.Name = "RcsButton";
+                if (clickRcs is not null)
+                    _rcsButton.Pressed += clickRcs;
+                top.AddChild(button);
+                top.AddChild(_rcsButton);
+                column.AddChild(top);
+            }
+            else
+            {
+                column.AddChild(button);
+            }
         }
         _holdPanel = UiKit.Panel(column);
         AddChild(_holdPanel);
@@ -120,18 +138,9 @@ public sealed partial class FlightReadouts : Control
         _stage = stage;
         _ut = ut;
         _warp = warp;
-        // Plan 279: the stability assist and RCS switches are shown, on in the good colour, off dim.
-        var (sasRow, sas) = UiKit.Row("SAS", "ON");
-        var (rcsRow, rcs) = UiKit.Row("RCS", "OFF");
-        _sas = sas;
-        _rcs = rcs;
-        sasRow.Name = "SasRow";
-        rcsRow.Name = "RcsRow";
         status.AddChild(stageRow);
         status.AddChild(utRow);
         status.AddChild(warpRow);
-        status.AddChild(sasRow);
-        status.AddChild(rcsRow);
         status.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StatusPanelWidth), 0);
         _statusPanel = UiKit.Panel(status);
         AddChild(_statusPanel);
@@ -174,23 +183,14 @@ public sealed partial class FlightReadouts : Control
     /// <summary>The altitude and situation box (the harness reads its place and size).</summary>
     public Control AltitudePanel => _altitudePanel;
 
-    /// <summary>The status panel (stage, UT, warp, SAS, RCS).</summary>
+    /// <summary>The status panel (stage, UT, warp).</summary>
     public Control StatusPanel => _statusPanel;
 
     /// <summary>The hold-button column.</summary>
     public Control HoldPanel => _holdPanel;
 
-    /// <summary>The stability-assist indicator's value label (the harness reads its text and colour).</summary>
-    public Label SasIndicator => _sas;
-
-    /// <summary>The RCS indicator's value label.</summary>
-    public Label RcsIndicator => _rcs;
-
-    private static void SetIndicator(Label label, bool on)
-    {
-        label.Text = HudText.ToggleStateText(on);
-        label.AddThemeColorOverride("font_color", on ? UiTheme.Good : UiTheme.TextDim);
-    }
+    /// <summary>The RCS switch button next to SAS (plan 327; the harness reads its look).</summary>
+    public Button RcsButton => _rcsButton!;
 
     /// <summary>The hold button of a mode (harness reads its look).</summary>
     public Button HoldButton(StabilityHoldMode mode) => _buttons[mode];
@@ -209,12 +209,14 @@ public sealed partial class FlightReadouts : Control
         _twr.Text = HudText.TwrValue(snapshot);
         _attitude.Text = HudText.AttitudeLine(snapshot);
         _totalDeltaV.Text = HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV);
-        SetIndicator(_sas, snapshot.StabilityAssistEnabled);
-        SetIndicator(_rcs, snapshot.RcsEnabled);
 
         foreach (var (mode, button) in _buttons)
         {
-            var look = HudText.HoldButton(mode, snapshot) switch
+            var state = HudText.HoldButton(mode, snapshot);
+            // Plan 327: with the assist off nothing is held, so no hold button may look armed (the shared rule keeps the armed mode lit; the SAS button was lit with SAS off).
+            if (!snapshot.StabilityAssistEnabled && state == HudText.HoldButtonState.Active)
+                state = HudText.HoldButtonState.Greyed;
+            var look = state switch
             {
                 HudText.HoldButtonState.Active => UiKit.ButtonLook.Active,
                 HudText.HoldButtonState.Greyed => UiKit.ButtonLook.Dim,
@@ -223,5 +225,7 @@ public sealed partial class FlightReadouts : Control
             };
             UiKit.SetButtonLook(button, look);
         }
+        if (_rcsButton is not null)
+            UiKit.SetButtonLook(_rcsButton, snapshot.RcsEnabled ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Dim);
     }
 }

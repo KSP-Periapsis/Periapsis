@@ -8491,6 +8491,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private ResourceInventory? StepElectricalOnRails(double deltaTime)
     {
+        // Plan 327: the space-centre hub passes time with no vessel at all (a new game).
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is null || entry.AssemblyParts.Count == 0)
             return null;

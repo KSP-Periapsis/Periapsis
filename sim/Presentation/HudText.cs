@@ -61,7 +61,7 @@ public static class HudText
 
     /// <summary>The one-line speed, "v 12.3 srf".</summary>
     public static string SpeedLine(in FlightHudSnapshot snapshot) =>
-        string.Format(Inv, "v {0:F1} {1}", SpeedForMode(snapshot), SpeedTag(snapshot.EffectiveViewMode));
+        string.Format(Inv, "v {0:F1} {1}", Rounded(SpeedForMode(snapshot), 1), SpeedTag(snapshot.EffectiveViewMode));
 
     /// <summary>
     /// The altitude line: "alt 120 m  asl 133 m" when radar and sea-level differ by more than half a metre, else "alt 13.71 m"
@@ -71,21 +71,28 @@ public static class HudText
     {
         var diff = System.Math.Abs(snapshot.RadarAltitudeMetres - snapshot.SeaLevelAltitudeMetres);
         return diff > 0.5
-            ? string.Format(Inv, "alt {0:F0} m  asl {1:F0} m", snapshot.RadarAltitudeMetres, snapshot.SeaLevelAltitudeMetres)
-            : string.Format(Inv, "alt {0:F2} m", snapshot.SeaLevelAltitudeMetres);
+            ? string.Format(Inv, "alt {0:F0} m  asl {1:F0} m", Rounded(snapshot.RadarAltitudeMetres, 0), Rounded(snapshot.SeaLevelAltitudeMetres, 0))
+            : string.Format(Inv, "alt {0:F2} m", Rounded(snapshot.SeaLevelAltitudeMetres, 2));
     }
 
     /// <summary>"1,850 m/s": whole metres per second with thousands separators from 100 m/s up, one decimal below.</summary>
     public static string FormatSpeed(double metresPerSecond) =>
         System.Math.Abs(metresPerSecond) >= 100.0
-            ? metresPerSecond.ToString("#,##0", Inv) + " m/s"
-            : metresPerSecond.ToString("#,##0.0", Inv) + " m/s";
+            ? Rounded(metresPerSecond, 0).ToString("#,##0", Inv) + " m/s"
+            : Rounded(metresPerSecond, 1).ToString("#,##0.0", Inv) + " m/s";
+
+    /// <summary>
+    /// Plan 327: the value rounded to <paramref name="decimals"/> places, with a result of zero always positive. A number format prints the sign of a negative value that rounds
+    /// to zero ("-0.0": a vertical speed of -0.03 m/s flickering against 0.0), so every readout rounds first and the minus appears only from the first non-zero digit (-0.1).
+    /// </summary>
+    public static double Rounded(double value, int decimals) =>
+        System.Math.Round(value, decimals, MidpointRounding.AwayFromZero) + 0.0;
 
     /// <summary>"12,345 m" below 100 km, "123.4 km" from there up. The threshold is applied to the rounded metres, so 99,999.6 m reads "100.0 km", never "100,000 m" (plan 296).</summary>
     public static string FormatDistance(double metres) =>
         System.Math.Round(System.Math.Abs(metres)) >= 100000.0
-            ? (metres / 1000.0).ToString("#,##0.0", Inv) + " km"
-            : metres.ToString("#,##0", Inv) + " m";
+            ? Rounded(metres / 1000.0, 1).ToString("#,##0.0", Inv) + " km"
+            : Rounded(metres, 0).ToString("#,##0", Inv) + " m";
 
     /// <summary>"Landed, Grasslands", "Flying over Shores", "Orbiting": the situation, then the biome when the body has a biome map (plan 210).</summary>
     public static string SituationLine(VesselSituation situation, string? biome)
@@ -153,9 +160,9 @@ public static class HudText
     public static string ApsisLine(in FlightHudSnapshot snapshot)
     {
         if (snapshot.Escaping)
-            return string.Format(Inv, "Ap escape  Pe {0:F0} m", snapshot.PeriapsisAltitudeMetres);
+            return string.Format(Inv, "Ap escape  Pe {0:F0} m", Rounded(snapshot.PeriapsisAltitudeMetres, 0));
         if (snapshot.ApoapsisAltitudeMetres is { } ap)
-            return string.Format(Inv, "Ap {0:F0} m  Pe {1:F0} m", ap, snapshot.PeriapsisAltitudeMetres);
+            return string.Format(Inv, "Ap {0:F0} m  Pe {1:F0} m", Rounded(ap, 0), Rounded(snapshot.PeriapsisAltitudeMetres, 0));
         return "";
     }
 
@@ -230,7 +237,7 @@ public static class HudText
 
     /// <summary>The message after an impact destroyed parts: "Impact 12.5 m/s: Mk1 Pod destroyed" (the sim's own list text after the speed).</summary>
     public static string ImpactMessage(double speedMetresPerSecond, string destroyedText) =>
-        string.Format(Inv, "Impact {0:F1} m/s: {1}", speedMetresPerSecond, destroyedText);
+        string.Format(Inv, "Impact {0:F1} m/s: {1}", Rounded(speedMetresPerSecond, 1), destroyedText);
 
     /// <summary>The message when people are lost with their part or vessel: "Crew lost: A, B".</summary>
     public static string CrewLostMessage(System.Collections.Generic.IEnumerable<string> names) => "Crew lost: " + string.Join(", ", names);

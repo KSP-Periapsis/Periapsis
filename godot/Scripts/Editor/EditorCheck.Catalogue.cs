@@ -113,7 +113,29 @@ public sealed partial class EditorCheck
         {
             Check(Editor.Placement.Placing && Editor.Placement.Hand?.Name == (string?)_report["clickedTileInHand"], "a click on a tile must put that part in hand");
             Shot("editor-catalogue-holding.png");
+            // Plan 327: a click on another tile while a part is in hand drops the held part and picks nothing.
+            _report["entriesBeforeDrop"] = Editor.Draft.Entries.Count;
+            FlowCheckInput.Click(View, Editor.Catalogue.ButtonFor(Editor.Catalogue.ListedPartNames[2])!.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 0.2);
+        Do(() =>
+        {
+            Check(!Editor.Placement.Placing && Editor.Placement.Hand is null, "a click on a tile while a part is in hand must drop the held part, not pick the tile's part");
+            Check(Editor.Draft.Entries.Count == (int)_report["entriesBeforeDrop"]!, "dropping the held part must leave the craft as it was");
+            Shot("editor-catalogue-dropped.png");
             Editor.Placement.Cancel();
+        });
+        // Plan 327: a long part name wraps to two lines at the tile's own size and ends in an ellipsis; the tile does not grow.
+        Do(() => Editor.Catalogue.SetSearch("Advanced Nose"));
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var tile = Editor.Catalogue.ButtonFor(Editor.Catalogue.ListedPartNames[0])!;
+            var label = tile.FindChildren("*", "Label", true, false).OfType<Label>().First();
+            _report["longNameTile"] = new Dictionary<string, object?> { ["text"] = label.Text, ["tileSize"] = new[] { tile.Size.X, tile.Size.Y }, ["lines"] = label.GetLineCount(), ["labelHeight"] = label.Size.Y };
+            Check(label.GetLineCount() >= 2 && label.MaxLinesVisible == 2, $"a long part name must wrap to two lines ({label.GetLineCount()} lines) and end in an ellipsis");
+            Check(tile.Size.X <= Ui.UiTheme.Px(Ui.UiTheme.EditorTileWidth) * 1.6f, "the tile must keep its size");
+            Shot("editor-catalogue-longname.png");
         });
         // A search lists the shared filter's parts with pictures.
         Do(() => Editor.Catalogue.SetSearch("tank"));
