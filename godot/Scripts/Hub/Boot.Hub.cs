@@ -432,7 +432,12 @@ public partial class Boot
     {
         if (_settingsWindow is not null || _modalLayer is null)
             return;
-        _settingsWindow = new SettingsWindow(SettingsOrOpen(), _installRoot, ChangeInstall, CachePath ?? new GodotCachePath(null));
+        _settingsWindow = new SettingsWindow(SettingsOrOpen(), _installRoot, ChangeInstall, CachePath ?? new GodotCachePath(null), () =>
+        {
+            // Plan 332: the General page's button; the debug window is no modal, so the settings window gives way to it.
+            CloseSettings();
+            OpenDebug();
+        });
         _settingsWindow.CloseRequested += CloseSettings;
         _modalLayer.AddChild(_settingsWindow);
         _hub?.SetInputEnabled(false);
@@ -451,6 +456,9 @@ public partial class Boot
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        // Plan 332: Alt+F12 opens and closes the debug window.
+        if (HandleDebugKey(@event))
+            return;
         // Plan 308: a double click in the flight view focuses what is under it (the press is left unhandled, so the orbit drag still starts).
         if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press)
             OnFlightLeftPress(press.Position);
@@ -458,9 +466,7 @@ public partial class Boot
             return;
         // Escape in the hub opens the settings; in flight it opens the pause menu, and again closes it (plan 279). The map and the manoeuvre panel take it first for
         // their own use, and a window that is open takes it itself.
-        if (_hubActive)
-            OpenSettings();
-        else if (_pauseMenu is null)
+        if (_pauseMenu is null)
             OpenPauseMenu();
         else
             ClosePauseMenu();
@@ -480,10 +486,13 @@ public partial class Boot
     /// <summary>Opens the pause menu over the flight. The session stops stepping until <see cref="ClosePauseMenu"/>.</summary>
     public void OpenPauseMenu()
     {
-        if (_pauseMenu is not null || _hubActive || _modalLayer is null)
+        if (_pauseMenu is not null || _modalLayer is null)
             return;
+        // Plan 332: the hub has the same menu (Esc there used to open only the settings, with no way to quit): no reverts and no Space Centre entry, a Save entry, and the debug window.
         _pauseMenu = new PauseMenu(new PauseMenuActions(
-            ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause));
+            ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _hubActive ? null : _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause,
+            _hubActive ? () => SaveBeforeLeaving(true, "save") : null, OpenDebugFromPause, _hubActive));
+        _hub?.SetInputEnabled(false);
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
@@ -496,8 +505,12 @@ public partial class Boot
         _modalLayer!.RemoveChild(_pauseMenu);
         _pauseMenu.QueueFree();
         _pauseMenu = null;
+        if (_hubActive)
+            _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
         GD.Print($"[Periapsis.Godot] resumed at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
+
+    private void OpenDebugFromPause() => OpenDebug();
 
     private void PauseToHub()
     {

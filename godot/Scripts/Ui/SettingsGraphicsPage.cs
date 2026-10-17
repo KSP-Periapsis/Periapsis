@@ -18,12 +18,15 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private static readonly string[] WindowModes = { "Windowed", "Fullscreen", "Borderless" };
     private static readonly string[] OnOff = { "Off", "On" };
     private static readonly string[] Antialiasing = { "Off", "2x", "4x", "8x" };
+    private static readonly string[] Corners = { "Top left", "Top right", "Bottom left", "Bottom right" };
 
     private readonly SettingsService _settings;
     private HBoxContainer _windowMode = null!;
     private HBoxContainer _vsync = null!;
     private HBoxContainer _msaa = null!;
     private HBoxContainer _shadows = null!;
+    private HBoxContainer _fps = null!;
+    private HBoxContainer _fpsCorner = null!;
     private HSlider _shadowDistance = null!;
     private Label _shadowDistanceText = null!;
     private OptionButton _resolution = null!;
@@ -50,6 +53,12 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
     /// <summary>The sun-shadow quality choice (Off, Low, Medium, High; plan 313).</summary>
     public HBoxContainer ShadowsRow => _shadows;
+
+    /// <summary>The frame-rate counter choice (Off, On; plan 332).</summary>
+    public HBoxContainer FpsRow => _fps;
+
+    /// <summary>The corner of the frame-rate counter (plan 332).</summary>
+    public HBoxContainer FpsCornerRow => _fpsCorner;
 
     /// <summary>The shadow-distance slider (0 to 1, the shared square-root spacing of <see cref="GraphicsSettings.ShadowDistanceToSlider"/>).</summary>
     public HSlider ShadowDistanceSlider => _shadowDistance;
@@ -245,6 +254,14 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(UiKit.FormRow("Shadow distance", distanceBox));
         _shadowDistance.ValueChanged += value => _shadowDistanceText.Text = DistanceText(value);
         _shadowDistance.DragEnded += _ => ApplyShadowDistance();
+
+        // Plan 332: the frame-rate counter, over every screen.
+        AddChild(UiKit.HorizontalDivider());
+        AddChild(UiKit.Section("Overlay"));
+        _fps = UiKit.Segmented(OnOff, current.ShowFps ? 1 : 0, i => Change(g => g.WithShowFps(i == 1)));
+        AddChild(UiKit.FormRow("Show FPS", _fps));
+        _fpsCorner = UiKit.Segmented(Corners, current.FpsCorner, i => Change(g => g.WithFpsCorner(i)));
+        AddChild(UiKit.FormRow("FPS corner", _fpsCorner));
 
         AddChild(UiKit.Text("Applies at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
     }

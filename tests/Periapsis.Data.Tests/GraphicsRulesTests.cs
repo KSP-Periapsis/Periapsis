@@ -81,4 +81,24 @@ public sealed class GraphicsRulesTests
         Assert.Equal(GraphicsSettings.ShadowQualityLow, legacy.ShadowQuality);
         Assert.False(legacy.HasResolution);
     }
+
+    [Fact]
+    public void GodotSettings_FpsCounter_IsOffByDefault_RoundTrips_AndKeepsTheOtherOptions()
+    {
+        var fresh = new GodotGraphicsSettings();
+        Assert.False(fresh.ShowFps);
+        Assert.Equal(GodotGraphicsSettings.FpsCornerTopLeft, fresh.FpsCorner);
+        Assert.False(GodotGraphicsSettings.FromHead(null).ShowFps);
+
+        var s = new GodotGraphicsSettings().WithShadowQuality(2).WithShowFps(true).WithFpsCorner(GodotGraphicsSettings.FpsCornerBottomRight).WithVSync(false);
+        var back = GodotGraphicsSettings.FromHead(s.ToHead(null));
+        Assert.True(back.ShowFps);
+        Assert.Equal(GodotGraphicsSettings.FpsCornerBottomRight, back.FpsCorner);
+        Assert.Equal(2, back.ShadowQuality);
+        Assert.False(back.VSync);
+        // Changing another option keeps the counter's.
+        Assert.True(back.WithMsaa(4).ShowFps);
+        // A hand-edited corner outside the four is the default.
+        Assert.Equal(GodotGraphicsSettings.FpsCornerTopLeft, GodotGraphicsSettings.FromHead(HeadSettings.Empty.With("fpsCorner", "9")).FpsCorner);
+    }
 }

@@ -37,6 +37,36 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>The open windows, oldest first.</summary>
     public IReadOnlyList<PartWindow> Windows => _windows;
 
+    /// <summary>
+    /// Plan 332: a left press anywhere that is not inside an open window closes every window that is not pinned. A press inside a window (its controls, its title, its pin)
+    /// does not. The right click that opens a window is read where it is released (see <see cref="HandleClick"/>), so it keeps its toggle.
+    /// </summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press || _windows.Count == 0)
+            return;
+        CloseUnpinnedOutside(press.Position);
+    }
+
+    /// <summary>Closes every unpinned window that does not contain <paramref name="screenPosition"/> and returns how many closed. A press inside any window closes nothing.</summary>
+    public int CloseUnpinnedOutside(Vector2 screenPosition)
+    {
+        foreach (var window in _windows)
+        {
+            if (window.GetGlobalRect().HasPoint(screenPosition))
+                return 0;
+        }
+        var closed = 0;
+        foreach (var window in _windows.ToArray())
+        {
+            if (window.Pinned)
+                continue;
+            Close(window);
+            closed++;
+        }
+        return closed;
+    }
+
     /// <summary>The window of a draft entry, or null.</summary>
     public PartWindow? Find(string entryId) => _windows.Find(w => w.PartId == entryId);
 

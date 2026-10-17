@@ -3229,6 +3229,10 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count > PrimaryVesselIndex && World.Vessels[PrimaryVesselIndex].AssemblyParts is { } deployParts)
             StepDeployStates(deployParts, deltaTime);
 
+        // Plan 332: extended panels, antennas and radiators are torn off by the air.
+        if (TimeWarp.AllowsPhysics(warpRate))
+            BreakExtendedDeployablesInAir();
+
         if (IsCrashed)
         {
             HoldOnSurface(deltaTime);
@@ -8993,7 +8997,8 @@ public sealed partial class DemoFreePlaySession
         // each part gets a bounding sphere from its real DragCube.Extent.
         var (spheres, _) = VesselCollisionShape.Derive(
             parts, partExtentsByPartName: _partExtentsByPartName);
-        return spheres;
+        // Plan 332: an extended panel, antenna or radiator carries colliders that follow its deploy state.
+        return WithDeployableColliders(spheres, parts);
     }
 
     /// <summary>
@@ -9635,10 +9640,14 @@ public sealed partial class DemoFreePlaySession
         var parts = World.Vessels[vesselIndex].AssemblyParts;
         if (parts is null || _crashToleranceByPartId is null) return result;
 
+        var entry = World.Vessels[vesselIndex];
         foreach (var part in parts)
         {
             if (_crashToleranceByPartId.TryGetValue(part.PartName, out var tol))
                 result[part.PartInstanceId] = tol;
+            // Plan 332: an extended panel, antenna or radiator is fragile, whatever its part's crash tolerance.
+            if (DeployableImpactTolerance(entry, part) is { } fragile)
+                result[part.PartInstanceId] = result.TryGetValue(part.PartInstanceId, out var own) ? System.Math.Min(own, fragile) : fragile;
         }
         return result;
     }

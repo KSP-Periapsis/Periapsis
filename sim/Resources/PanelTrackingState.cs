@@ -21,11 +21,19 @@ public readonly record struct PanelTrackingEntry(
 /// </summary>
 public sealed class PanelTrackingState
 {
+    /// <summary>The base tracking speed, degrees per second. Our choice: no panel carries this key in the config.</summary>
+    public const double BaseTrackingDegreesPerSecond = 2.0;
+
     /// <summary>
-    /// Tracking speed (radians/sec). Default 2.0 deg/s converted to rad/s.
-    /// Our choice — no panel carries this key in the config.
+    /// How much faster a panel tracks than <see cref="BaseTrackingDegreesPerSecond"/> (plan 332: the base speed took 45 s to turn a panel a quarter turn, which
+    /// read as stuck). The one constant every head and rule uses; change it here and the sim's facing, the charge it computes and the drawn pivot all follow.
     /// </summary>
-    public static double TrackingSpeedRadPerSec { get; } = 2.0 * System.Math.PI / 180.0;
+    public const double TrackingSpeedMultiplier = 3.5;
+
+    /// <summary>
+    /// Tracking speed (radians/sec): <see cref="BaseTrackingDegreesPerSecond"/> times <see cref="TrackingSpeedMultiplier"/>, 7 deg/s.
+    /// </summary>
+    public static double TrackingSpeedRadPerSec { get; } = BaseTrackingDegreesPerSecond * TrackingSpeedMultiplier * System.Math.PI / 180.0;
 
     private readonly Dictionary<string, PanelTrackingEntry> _entries;
 

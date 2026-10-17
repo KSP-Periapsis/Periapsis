@@ -22,6 +22,7 @@ public sealed partial class SettingsWindow : Control
     private readonly string _installRoot;
     private readonly Action? _changeInstall;
     private readonly GodotCachePath _cachePath;
+    private readonly Action? _openDebug;
     private readonly Dictionary<string, Control> _pages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _tabs = new(StringComparer.Ordinal);
     private PanelContainer? _panel;
@@ -32,8 +33,10 @@ public sealed partial class SettingsWindow : Control
     /// <param name="installRoot">The install folder in use (the General page shows it).</param>
     /// <param name="changeInstall">Leaves for the install folder picker, or null when there is none to go back to.</param>
     /// <param name="cachePath">The cache folder rule.</param>
-    public SettingsWindow(SettingsService settings, string installRoot, Action? changeInstall, GodotCachePath cachePath)
+    /// <param name="openDebug">Opens the debug window (plan 332); null hides the General page's button.</param>
+    public SettingsWindow(SettingsService settings, string installRoot, Action? changeInstall, GodotCachePath cachePath, Action? openDebug = null)
     {
+        _openDebug = openDebug;
         _settings = settings;
         _installRoot = installRoot;
         _changeInstall = changeInstall;
@@ -102,7 +105,7 @@ public sealed partial class SettingsWindow : Control
         column.AddChild(tabs);
         column.AddChild(UiKit.HorizontalDivider());
 
-        General = new SettingsGeneralPage(_settings, _installRoot, _changeInstall) { Name = "General" };
+        General = new SettingsGeneralPage(_settings, _installRoot, _changeInstall, _openDebug) { Name = "General" };
         Controls = new SettingsControlsPage(_settings) { Name = "Controls" };
         Graphics = new SettingsGraphicsPage(_settings) { Name = "Graphics" };
         Cache = new SettingsCachePage(_cachePath) { Name = "Cache" };

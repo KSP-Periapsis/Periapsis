@@ -611,7 +611,7 @@ public partial class Boot : Node3D
         var frameStart = Time.GetTicksUsec();
 
         // Plan 273: while the settings window is open the keys belong to it (a rebinding is listening), so the flight keeps its last controls.
-        if (_settingsWindow is null)
+        if (_settingsWindow is null && !DebugTyping)
             _input.Apply(delta);
         var warp = _input.Warp;
         try

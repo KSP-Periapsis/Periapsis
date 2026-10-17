@@ -16,6 +16,7 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     private readonly SettingsService _settings;
     private readonly string _installRoot;
     private readonly Action? _changeInstall;
+    private readonly Action? _openDebug;
     private LineEdit _install = null!;
     private HSlider _scale = null!;
     private Label _scaleText = null!;
@@ -25,8 +26,10 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     /// <param name="settings">The shared settings file.</param>
     /// <param name="installRoot">The install folder in use.</param>
     /// <param name="changeInstall">Leaves for the install folder picker; null hides the button (a run started from the command line has no picker to go back to).</param>
-    public SettingsGeneralPage(SettingsService settings, string installRoot, Action? changeInstall)
+    /// <param name="openDebug">Opens the debug window (plan 332); null hides the button.</param>
+    public SettingsGeneralPage(SettingsService settings, string installRoot, Action? changeInstall, Action? openDebug = null)
     {
+        _openDebug = openDebug;
         _settings = settings;
         _installRoot = installRoot;
         _changeInstall = changeInstall;
@@ -97,6 +100,16 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         soundNote.CustomMinimumSize = new Vector2(0, 0);
         soundNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         AddChild(soundNote);
+
+        if (_openDebug is not null)
+        {
+            AddChild(UiKit.HorizontalDivider());
+            AddChild(UiKit.Section("Debug"));
+            var debug = UiKit.ActionButton("Open debug window");
+            debug.Name = "OpenDebug";
+            debug.Pressed += _openDebug;
+            AddChild(UiKit.FormRow("Alt+F12", debug));
+        }
 
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Settings file"));

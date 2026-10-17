@@ -33,6 +33,20 @@ public sealed class GodotGraphicsSettings
     private const string ShadowQualityKey = "shadowQuality";
     private const string ResolutionWidthKey = "resolutionWidth";
     private const string ResolutionHeightKey = "resolutionHeight";
+    private const string ShowFpsKey = "showFps";
+    private const string FpsCornerKey = "fpsCorner";
+
+    /// <summary>Corner for the frame-rate counter (plan 332): top left.</summary>
+    public const int FpsCornerTopLeft = 0;
+
+    /// <summary>Corner for the frame-rate counter: top right.</summary>
+    public const int FpsCornerTopRight = 1;
+
+    /// <summary>Corner for the frame-rate counter: bottom left.</summary>
+    public const int FpsCornerBottomLeft = 2;
+
+    /// <summary>Corner for the frame-rate counter: bottom right.</summary>
+    public const int FpsCornerBottomRight = 3;
 
     /// <summary>One of the <c>WindowMode…</c> codes. Windowed by default (what the head did before it had settings).</summary>
     public int WindowMode { get; init; } = WindowModeWindowed;
@@ -74,35 +88,51 @@ public sealed class GodotGraphicsSettings
     /// <summary>True once a resolution has been chosen.</summary>
     public bool HasResolution => ResolutionWidth > 0 && ResolutionHeight > 0;
 
-    /// <summary>A copy with the resolution replaced; every other option kept.</summary>
-    public GodotGraphicsSettings WithResolution(int width, int height) => new()
+    /// <summary>Whether the small frame-rate counter is drawn in every screen (plan 332). Off by default.</summary>
+    public bool ShowFps { get; init; }
+
+    private int _fpsCorner = FpsCornerTopLeft;
+
+    /// <summary>The corner the counter sits in, one of the <c>FpsCorner…</c> codes (clamped; anything else is top left).</summary>
+    public int FpsCorner
     {
-        WindowMode = WindowMode, VSync = VSync, Msaa = Msaa, ShadowQuality = ShadowQuality, ResolutionWidth = width, ResolutionHeight = height,
+        get => _fpsCorner;
+        init => _fpsCorner = value is >= FpsCornerTopLeft and <= FpsCornerBottomRight ? value : FpsCornerTopLeft;
+    }
+
+    private GodotGraphicsSettings Copy(
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null) => new()
+    {
+        WindowMode = windowMode ?? WindowMode,
+        VSync = vsync ?? VSync,
+        Msaa = msaa ?? Msaa,
+        ShadowQuality = shadowQuality ?? ShadowQuality,
+        ResolutionWidth = width ?? ResolutionWidth,
+        ResolutionHeight = height ?? ResolutionHeight,
+        ShowFps = showFps ?? ShowFps,
+        FpsCorner = fpsCorner ?? FpsCorner,
     };
+
+    /// <summary>A copy with the resolution replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithResolution(int width, int height) => Copy(width: width, height: height);
 
     /// <summary>A copy with the shadow quality level replaced; every other option kept.</summary>
-    public GodotGraphicsSettings WithShadowQuality(int level) => new()
-    {
-        WindowMode = WindowMode, VSync = VSync, Msaa = Msaa, ShadowQuality = level, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
-    };
+    public GodotGraphicsSettings WithShadowQuality(int level) => Copy(shadowQuality: level);
 
     /// <summary>A copy with the window mode replaced; every other option kept.</summary>
-    public GodotGraphicsSettings WithWindowMode(int mode) => new()
-    {
-        WindowMode = mode, VSync = VSync, Msaa = Msaa, ShadowQuality = ShadowQuality, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
-    };
+    public GodotGraphicsSettings WithWindowMode(int mode) => Copy(windowMode: mode);
 
     /// <summary>A copy with vertical sync replaced; every other option kept.</summary>
-    public GodotGraphicsSettings WithVSync(bool on) => new()
-    {
-        WindowMode = WindowMode, VSync = on, Msaa = Msaa, ShadowQuality = ShadowQuality, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
-    };
+    public GodotGraphicsSettings WithVSync(bool on) => Copy(vsync: on);
 
     /// <summary>A copy with the antialiasing replaced; every other option kept.</summary>
-    public GodotGraphicsSettings WithMsaa(int samples) => new()
-    {
-        WindowMode = WindowMode, VSync = VSync, Msaa = samples, ShadowQuality = ShadowQuality, ResolutionWidth = ResolutionWidth, ResolutionHeight = ResolutionHeight,
-    };
+    public GodotGraphicsSettings WithMsaa(int samples) => Copy(msaa: samples);
+
+    /// <summary>A copy with the frame-rate counter shown or hidden (plan 332); every other option kept.</summary>
+    public GodotGraphicsSettings WithShowFps(bool show) => Copy(showFps: show);
+
+    /// <summary>A copy with the counter's corner replaced (plan 332); every other option kept.</summary>
+    public GodotGraphicsSettings WithFpsCorner(int corner) => Copy(fpsCorner: corner);
 
     /// <summary>The defaults: windowed, vertical sync on, no antialiasing, no shadows.</summary>
     public static GodotGraphicsSettings CreateDefault() => new();
@@ -135,6 +165,8 @@ public sealed class GodotGraphicsSettings
                 : ParseBool(head.Get(ShadowsKey), false) ? GraphicsSettings.ShadowQualityLow : GraphicsSettings.ShadowQualityOff,
             ResolutionWidth = ParsePositive(head.Get(ResolutionWidthKey)),
             ResolutionHeight = ParsePositive(head.Get(ResolutionHeightKey)),
+            ShowFps = ParseBool(head.Get(ShowFpsKey), false),
+            FpsCorner = int.TryParse(head.Get(FpsCornerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var corner) ? corner : FpsCornerTopLeft,
         };
     }
 
@@ -151,7 +183,9 @@ public sealed class GodotGraphicsSettings
             .With(ShadowsKey, Shadows ? "true" : "false")
             .With(ShadowQualityKey, ShadowQuality.ToString(CultureInfo.InvariantCulture))
             .With(ResolutionWidthKey, ResolutionWidth.ToString(CultureInfo.InvariantCulture))
-            .With(ResolutionHeightKey, ResolutionHeight.ToString(CultureInfo.InvariantCulture));
+            .With(ResolutionHeightKey, ResolutionHeight.ToString(CultureInfo.InvariantCulture))
+            .With(ShowFpsKey, ShowFps ? "true" : "false")
+            .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture));
     }
 
     private static int ParseWindowMode(string? text) =>

@@ -30,6 +30,7 @@ public sealed partial class EditorScene : Node3D
     private const float FloorClearance = 0.02f;
 
     private readonly EditorPartModels _models;
+    private readonly EditorDeployPreview _deploy;
     private readonly List<Node3D> _holders = new();
     private readonly List<Node3D> _ghosts = new();
     private readonly Node3D _placed = new() { Name = "Placed" };
@@ -50,6 +51,7 @@ public sealed partial class EditorScene : Node3D
     public EditorScene(EditorFacility facility, EditorPartModels models)
     {
         _models = models;
+        _deploy = new EditorDeployPreview(models);
         Frames = new EditorFrames(facility, new Vector3(0, OriginHeightMetres, 0));
         Camera = new EditorCamera { Name = "EditorCamera" };
 
@@ -118,6 +120,27 @@ public sealed partial class EditorScene : Node3D
             _comMarker.Position = Frames.ToGodot(m);
         if (thrust is { } t)
             _cotMarker.Position = Frames.ToGodot(t);
+    }
+
+    /// <summary>The deploy state of the placed parts (plan 332): folded or extended as each part's launch choice says, animated when the choice changes.</summary>
+    public EditorDeployPreview Deploy => _deploy;
+
+    /// <summary>
+    /// A launch setting changed (plan 332): every part's deploy state is read from the draft again and the ones that differ play their animation. The floor settles under the
+    /// lowest part when the animations end (a gear that folds up lifts the craft's lowest point).
+    /// </summary>
+    public void RefreshDeploy(EditorAssemblyDraft draft) => _deploy.Refresh(draft);
+
+    public override void _Process(double delta)
+    {
+        if (_deploy.Count == 0)
+            return;
+        var wasAnimating = _deploy.Animating;
+        if (_deploy.Process(delta) && wasAnimating && !_deploy.Animating)
+        {
+            _placedLowest = LowestPoint();
+            PlaceFloor(_placedLowest);
+        }
     }
 
     /// <summary>The frames of this building.</summary>
@@ -215,6 +238,8 @@ public sealed partial class EditorScene : Node3D
             _placed.AddChild(holder);
             _holders.Add(holder);
         }
+        // Plan 332: the deploy animations, each part straight in its chosen state.
+        _deploy.Rebuild(draft, _holders);
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
     }

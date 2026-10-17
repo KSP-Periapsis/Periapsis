@@ -30,6 +30,13 @@ public sealed partial class PartWindowModel
         (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
         || CraftDeployStates.DeployableModuleName(part) is not null;
 
+    /// <summary>
+    /// Whether a deployable part starts extended at launch with these settings (plan 332: the editor draws that state and plays its animation when the choice changes):
+    /// the player's choice, else the part's default (wheeled gear down, legs, panels, antennas and radiators folded).
+    /// </summary>
+    public static bool EditorStartsExtended(PartDefinition part, PartLaunchSettings settings) =>
+        settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
+
     private static bool DefaultExtended(PartDefinition part) =>
         WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec) && CraftDeployStates.LaunchDefault(spec).IsExtended;
 

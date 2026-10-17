@@ -25,6 +25,7 @@ public sealed class EditorPartModels
     private readonly ModelBuilder _builder;
     private readonly Action<string> _log;
     private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ModelExtract> _extracts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
 
     public EditorPartModels(PartCatalogue catalogue, string gameDataDirectory, Action<string> log)
@@ -33,6 +34,13 @@ public sealed class EditorPartModels
         _gameData = gameDataDirectory;
         _log = log;
         _builder = new ModelBuilder(new TextureCache(log));
+    }
+
+    /// <summary>The extracted model of a part whose template has been built (plan 332: the deploy preview needs its animation clips), or null.</summary>
+    public ModelExtract? Extract(string partName)
+    {
+        Template(partName);
+        return _extracts.TryGetValue(partName, out var model) ? model : null;
     }
 
     /// <summary>The catalogue definition of a part, or null.</summary>
@@ -140,6 +148,7 @@ public sealed class EditorPartModels
                 try
                 {
                     var model = MuMeshExtractor.ExtractFile(path);
+                    _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     return _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null);
                 }

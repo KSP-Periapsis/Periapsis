@@ -107,6 +107,12 @@ game would reject (or vice versa)."*
 
 The craft zoom limits are not in the shared rules: the Godot orbit camera keeps its own 3 m minimum (`Boot.Focus.cs`) where Unity's `SolarSystemCamera` stops at 5 m. Minor; decide which value is right and set it once in `MapCameraRules`.
 
+### A tall craft landed on the second body topples - [found in plan 332
+
+The debug window's *Land here* (plan 332) puts the Kerbal X on the ground with its legs down. On the home body it stands still for 12 s (tilt 0 deg, speed 0). On the moon
+(-12.5, 100) it starts leaning at once: tilt 0.5, 2, 5, 10, 19, 31 deg at 1, 2, 3, 5, 8, 10 s, ground speed 0.4 rising to 1.2 m/s. Same craft, same legs, no terrain height map on the moon
+(a sphere of the body's radius). Not diagnosed: the ground-contact solve (hull points and legs) at 1.6 m/s2 gravity, or the moon's rotation carry, are the first suspects.
+
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

@@ -229,7 +229,7 @@ public sealed class FlightInput
         FocusNext = Edge("camera.cycle_craft_next"),
         FocusPrevious = Edge("camera.cycle_craft_previous"),
         FocusPrimary = Edge("camera.focus_primary_craft"),
-        ToggleForceOverlay = Edge("debug.toggle_force_overlay"),
+        ToggleForceOverlay = Edge("debug.toggle_force_overlay") && !Input.IsPhysicalKeyPressed(Key.Alt), // plan 332: Alt+F12 is the debug window's
         };
         // The cycle-target key clears the target with Shift held (the Unity host's rule); the edge is read once.
         var cycle = Edge("flight.cycle_target");

@@ -16,8 +16,12 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="Revert">What a revert needs, or null (an old save, or a flight not launched from a building): the two revert entries are hidden then.</param>
 /// <param name="RevertToLaunch">The craft again on its site, as launched.</param>
 /// <param name="RevertToEditor">The craft as launched, in the building it came from.</param>
+/// <param name="Save">Plan 332: writes the game's save now (the hub's menu has this entry; null hides it).</param>
+/// <param name="Debug">Plan 332: opens the debug window; null hides the entry.</param>
+/// <param name="InHub">Plan 332: the menu of the space-centre hub: no reverts and no Space Centre entry (the player is there).</param>
 public sealed record PauseMenuActions(
-    Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor);
+    Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor,
+    Action? Save = null, Action? Debug = null, bool InHub = false);
 
 /// <summary>
 /// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
@@ -48,7 +52,7 @@ public sealed partial class PauseMenu : Control
     public Button? RevertToEditorButton { get; private set; }
 
     /// <summary>The Space Centre button.</summary>
-    public Button SpaceCentreButton { get; private set; } = null!;
+    public Button? SpaceCentreButton { get; private set; }
 
     /// <summary>The Main menu button, or null when there is no start menu to go to.</summary>
     public Button? MainMenuButton { get; private set; }
@@ -100,12 +104,17 @@ public sealed partial class PauseMenu : Control
         _entries.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         ResumeButton = Entry(_entries, "Resume", "Resume", "Back to the flight (Escape)", _actions.Resume);
         SettingsButton = Entry(_entries, "Settings", "Settings", "Install, controls, graphics, cache", _actions.Settings);
-        if (RevertRule.CanRevert(_actions.Revert))
+        if (_actions.Save is { } save)
+            Entry(_entries, "Save", "Save", "Write the game's save now", save);
+        if (_actions.Debug is { } debug)
+            Entry(_entries, "Debug", "Debug window", "Move the active craft (Alt+F12)", debug);
+        if (!_actions.InHub && RevertRule.CanRevert(_actions.Revert))
         {
             RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, "Put the craft back on its site as it was launched; the flight is lost", _actions.RevertToLaunch);
             RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), "Open the craft as it was launched in the building it came from; the flight is lost", _actions.RevertToEditor);
         }
-        SpaceCentreButton = Entry(_entries, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _actions.SpaceCentre);
+        if (!_actions.InHub)
+            SpaceCentreButton = Entry(_entries, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _actions.SpaceCentre);
         if (_actions.MainMenu is { } mainMenu)
             MainMenuButton = Entry(_entries, "MainMenu", "Main menu", "Leave this game for the start menu", () => Ask("Leave for the main menu?", "Save and go to the main menu", "Go without saving", mainMenu));
         QuitButton = Entry(_entries, "Quit", "Quit", "Leave the game", () => Ask("Quit the game?", "Save and quit", "Quit without saving", _actions.Quit));

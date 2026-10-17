@@ -41,6 +41,10 @@ public partial class BootFlow : Node
     private IBootFlowCheck? _check;
     private SettingsService _settings = null!;
     private GodotCachePath _cachePath = null!;
+    private FpsCounter? _fps;
+
+    /// <summary>The frame-rate counter (plan 332), over every screen; hidden unless the player turned it on.</summary>
+    public FpsCounter? Fps => _fps;
 
     /// <summary>The screen shown now (the picker or the menu), or null in flight.</summary>
     public Control? Screen => _screen;
@@ -68,6 +72,8 @@ public partial class BootFlow : Node
         // Plan 273: the settings file, with the harness rule (a scripted run never reads or writes the player's own file), applied to the window now and on every change.
         _settings = SettingsService.Open(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
         _cachePath = new GodotCachePath(ReadArg("-cache"));
+        _fps = new FpsCounter();
+        AddChild(_fps);
         ApplyDisplay();
         _settings.Changed += ApplyDisplay;
         var bootHarness = IsFlowScenario(harness);
@@ -167,7 +173,11 @@ public partial class BootFlow : Node
         ShowPicker(_installRoot);
     }
 
-    private void ApplyDisplay() => DisplayApplier.Apply(GetWindow(), _settings.Graphics, _settings.UiScale);
+    private void ApplyDisplay()
+    {
+        DisplayApplier.Apply(GetWindow(), _settings.Graphics, _settings.UiScale);
+        _fps?.Apply(_settings.Graphics);
+    }
 
     /// <summary>True for the scenarios that drive the boot flow itself (<c>boot</c>, <c>hub</c>, <c>settings</c>): the flight they start runs as a player's would.</summary>
     public static bool IsFlowScenario(string? harness) =>
@@ -184,6 +194,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase);
 
@@ -211,6 +222,8 @@ public partial class BootFlow : Node
             return SettingsCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return PauseCheck.Create(this, _args);
+        if (string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return DeployDebugCheck.Create(this, _args);
         if (string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
             || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase))
             return CameraInputCheck.Create(this, _args, harness);

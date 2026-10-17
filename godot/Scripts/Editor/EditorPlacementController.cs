@@ -502,6 +502,8 @@ public sealed partial class EditorPlacementController : Node
                     Cancel();
                 else if (click && SurfaceHitUnderCursor() is { } windowHit && windowHit.Index < _draft().Entries.Count)
                     PartWindowRequested?.Invoke(windowHit.Index, _cursor);
+                else if (click)
+                    PartWindowRequested?.Invoke(-1, _cursor); // plan 332: a right click on empty space closes the unpinned windows too
                 break;
         }
     }

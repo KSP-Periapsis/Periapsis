@@ -253,6 +253,7 @@ public sealed partial class VesselEditor : Node
         _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName);
         _partWindows.SettingChanged += _ =>
         {
+            _scene.RefreshDeploy(_draft); // plan 332: a changed start state plays its animation
             UpdateStatus();
             RefreshCentres(); // a fuel amount moves the centre of mass
         };

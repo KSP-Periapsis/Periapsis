@@ -331,6 +331,9 @@ public static class UiTheme
     public const float PickerChrome = 190f;
     /// <summary>The settings window's width and the height of the page below its tabs.</summary>
     public const float SettingsWidth = 700f;
+
+    /// <summary>Width of the debug window's content (plan 332).</summary>
+    public const float DebugWindowWidth = 330f;
     public const float SettingsPageHeight = 380f;
     /// <summary>What the settings window needs besides its page: the header, the tabs, the dividers and the panel's padding.</summary>
     public const float SettingsChrome = 120f;

@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The debug window's place in the flight (plan 332): Alt+F12 (or the settings window's button) opens <see cref="DebugWindow"/> over the flight, and its two placements act
+/// on the active craft through the session's <c>DebugSetCircularOrbit</c> and <c>DebugLandOnSurface</c>. After a placement the nodes that were calibrated to where the craft
+/// was (the ground plane, the smoke and puffs behind it) start over, as after a launch from the hub.
+/// </summary>
+public partial class Boot
+{
+    private DebugWindow? _debugWindow;
+    private CanvasLayer? _debugLayer;
+
+    /// <summary>The debug window, or null while it is closed.</summary>
+    public DebugWindow? OpenDebugWindow => _debugWindow;
+
+    /// <summary>True while a number is being typed in the debug window: the flight keys are not read then.</summary>
+    private bool DebugTyping => _debugWindow is { } window && window.TypingInField;
+
+    /// <summary>Opens the debug window when it is closed and closes it when it is open (Alt+F12).</summary>
+    public void ToggleDebugWindow()
+    {
+        if (_debugWindow is null)
+            OpenDebug();
+        else
+            CloseDebug();
+    }
+
+    /// <summary>Opens the debug window (the settings window closes first when it is what asked).</summary>
+    public void OpenDebug()
+    {
+        if (_debugWindow is not null || _session is null)
+            return;
+        if (_debugLayer is null)
+        {
+            _debugLayer = new CanvasLayer { Layer = 40, Name = "DebugLayer" };
+            AddChild(_debugLayer);
+        }
+        var session = _session;
+        _debugWindow = new DebugWindow(new DebugActions(
+            () => session.DebugBodies().Select(b => (b.Id, DemoFreePlaySession.DebugBodyName(b))).ToList(),
+            (body, altitude) => AfterDebugPlacement(session.DebugSetCircularOrbit(body, altitude, out var message), message),
+            (body, latitude, longitude) => AfterDebugPlacement(session.DebugLandOnSurface(body, latitude, longitude, out var message), message),
+            DescribeActiveCraft,
+            () => session.TryPrimaryPhys(out _, out var current) ? current.Id : -1));
+        _debugWindow.CloseRequested += CloseDebug;
+        _debugLayer.AddChild(_debugWindow);
+        _debugWindow.Position = new Vector2(UiTheme.Px(UiTheme.Margin), UiTheme.Px(UiTheme.Margin * 3));
+        GD.Print("[Periapsis.Godot] debug window opened");
+    }
+
+    /// <summary>Closes the debug window.</summary>
+    public void CloseDebug()
+    {
+        if (_debugWindow is null)
+            return;
+        _debugLayer!.RemoveChild(_debugWindow);
+        _debugWindow.QueueFree();
+        _debugWindow = null;
+    }
+
+    private (bool Ok, string Message) AfterDebugPlacement(bool ok, string message)
+    {
+        if (ok)
+        {
+            // What was calibrated to where the craft was: the ground plane, the effects trailing it, the keys' memory.
+            _smoke?.Clear();
+            _rcsPuffs?.Clear();
+            _ground?.Reset();
+            _input?.Reset();
+        }
+        GD.Print($"[Periapsis.Godot] debug placement: {(ok ? "ok" : "refused")}: {message}");
+        return (ok, message);
+    }
+
+    /// <summary>"Craft name: Landed on Body" or "Flying, 85.2 km above Body", or "no craft in flight" (the hub, a crashed craft, a crew member).</summary>
+    private string DescribeActiveCraft()
+    {
+        if (_session is null || _session.Frozen || _hubActive || _session.World.Vessels.Count <= DemoFreePlaySession.PrimaryVesselIndex
+            || !_session.TryPrimaryPhys(out var phys, out var body))
+            return "No craft in flight.";
+        var name = _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.Name;
+        var bodyName = DemoFreePlaySession.DebugBodyName(body);
+        var altitude = (body.EquatorialRadius is { } radius ? phys.Position.Magnitude - radius : phys.Position.Magnitude) / 1000.0;
+        var where = _session.IsCrashed ? "crashed on " + bodyName
+            : _session.IsLanded ? "landed on " + bodyName
+            : altitude.ToString("F1", CultureInfo.InvariantCulture) + " km above " + bodyName;
+        return string.IsNullOrEmpty(name) ? where : name + ": " + where;
+    }
+
+    /// <summary>Alt+F12: reads the key event; true when it was the debug window's key.</summary>
+    private bool HandleDebugKey(InputEvent @event)
+    {
+        if (@event is not InputEventKey { Pressed: true, Echo: false, AltPressed: true } key
+            || (key.Keycode != Key.F12 && key.PhysicalKeycode != Key.F12))
+            return false;
+        ToggleDebugWindow();
+        GetViewport().SetInputAsHandled();
+        return true;
+    }
+}
