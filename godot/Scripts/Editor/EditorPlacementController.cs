@@ -298,13 +298,19 @@ public sealed partial class EditorPlacementController : Node
     /// decoupler included; plan 275's "a part with no collision mesh loses to one that has it" copied a Unity bug and is gone). Only the placed parts' meshes are cast
     /// against: a ghost (the part in hand, its branch and symmetry copies) is never a target, see <see cref="EditorScene.IsGhost"/>.
     /// </summary>
+    private bool IsConnectedIndex(int index)
+    {
+        var entries = _draft().Entries;
+        return index >= 0 && index < entries.Count && _draft().IsConnectedToRoot(entries[index].EntryId);
+    }
+
     private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor()
     {
         var camera = _scene.Camera;
         var frames = _scene.Frames;
         var origin = camera.ProjectRayOrigin(_cursor);
         var direction = camera.ProjectRayNormal(_cursor);
-        if (!_rays.TryCast(_scene.PlacedMeshes().Where(m => !_scene.IsGhost(m)), origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
+        if (!_rays.TryCast(_scene.PlacedMeshes(i => IsConnectedIndex(i)).Where(m => !_scene.IsGhost(m)), origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
             return null;
         var index = _scene.PartIndexOf(mesh);
         return index < 0 ? null : (index, frames.ToAssembly(hit), frames.DirectionToAssembly(normal).Normalized);
@@ -387,7 +393,8 @@ public sealed partial class EditorPlacementController : Node
         var canLie = false;
         foreach (var entry in draft.Entries)
         {
-            if (_models.Definition(entry.PartName) is not { } parent)
+            // Plan 335: a part not connected to the root takes no snap, so it shows no node markers.
+            if (!draft.IsConnectedToRoot(entry.EntryId) || _models.Definition(entry.PartName) is not { } parent)
                 continue;
             if (!_wasRoot && !canLie && EditorPlacement.TryGetSurfaceNode(hand.GetAttachmentNodes(), out _)
                 && EditorSurfaceAttach.EvaluateMount(hand, parent, out _, out _, out _))

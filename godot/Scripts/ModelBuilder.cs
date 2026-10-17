@@ -39,22 +39,25 @@ public sealed class ModelBuilder
             : Quaternion.Identity;
         clone.Transform = GodotFrames.ModelNodeTransform(Vector3.Zero, rotation, scale);
 
+        var skins = new List<SkinNodes.Pending>();
         if ((rootObject ?? model.RootObject) is { } root)
         {
-            AddMeshes(clone, root.Name, root.Meshes, root.MaterialIndices, model, modelDirectory, materials);
+            AddMeshes(clone, root.Name, root.Meshes, root.MaterialIndices, model, modelDirectory, materials, skins);
             AddLight(clone, root);
             foreach (var child in root.Children)
-                AddNode(clone, child, model, modelDirectory, materials, buildInactive);
+                AddNode(clone, child, model, modelDirectory, materials, buildInactive, skins);
         }
         else
         {
-            AddMeshes(clone, null, model.Meshes, null, model, modelDirectory, materials);
+            AddMeshes(clone, null, model.Meshes, null, model, modelDirectory, materials, skins);
         }
+        // Plan 335: the skinned meshes are drawn by their bones (SkinNodes), once the whole tree exists.
+        SkinNodes.Attach(clone, skins);
         return clone;
     }
 
     private void AddNode(Node3D parent, ObjectNode node, ModelExtract model, string dir,
-        Dictionary<int, StandardMaterial3D> materials, bool buildInactive)
+        Dictionary<int, StandardMaterial3D> materials, bool buildInactive, List<SkinNodes.Pending> skins)
     {
         if (!node.IsActive && !buildInactive)
             return;
@@ -67,10 +70,10 @@ public sealed class ModelBuilder
             new Vector3(node.Scale[0], node.Scale[1], node.Scale[2]));
         parent.AddChild(n);
 
-        AddMeshes(n, node.Name, node.Meshes, node.MaterialIndices, model, dir, materials);
+        AddMeshes(n, node.Name, node.Meshes, node.MaterialIndices, model, dir, materials, skins);
         AddLight(n, node);
         foreach (var child in node.Children)
-            AddNode(n, child, model, dir, materials, buildInactive);
+            AddNode(n, child, model, dir, materials, buildInactive, skins);
     }
 
     /// <summary>
@@ -98,7 +101,7 @@ public sealed class ModelBuilder
     public const string ModelNodeNameMeta = "mu_name";
 
     private void AddMeshes(Node3D parent, string? objectName, IReadOnlyList<MeshData> meshes, IReadOnlyList<int>? materialIndices,
-        ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials)
+        ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials, List<SkinNodes.Pending> skins)
     {
         var submeshCursor = 0;
         foreach (var md in meshes)
@@ -111,7 +114,10 @@ public sealed class ModelBuilder
             var mesh = BuildMesh(md, materialIndices, ref submeshCursor, model, dir, materials);
             if (mesh is null)
                 continue;
-            parent.AddChild(new MeshInstance3D { Name = string.IsNullOrEmpty(md.Name) ? "mesh" : md.Name, Mesh = mesh });
+            var instance = new MeshInstance3D { Name = string.IsNullOrEmpty(md.Name) ? "mesh" : md.Name, Mesh = mesh };
+            parent.AddChild(instance);
+            if (md.Skin is not null)
+                skins.Add(new SkinNodes.Pending { Instance = instance, Data = md, Carrier = parent });
         }
     }
 
@@ -211,6 +217,53 @@ public sealed class ModelBuilder
         }
     }
 
+
+    /// <summary>The vertices of a mesh in Godot local model space (plan 335: shared with the skinned path).</summary>
+    internal static Vector3[] ConvertPositions(MeshData md)
+    {
+        var positions = new Vector3[md.VertexCount];
+        for (var i = 0; i < positions.Length; i++)
+            positions[i] = GodotFrames.ModelPoint(new Vector3(md.Positions[i * 3], md.Positions[i * 3 + 1], md.Positions[i * 3 + 2]));
+        return positions;
+    }
+
+    internal static Vector3[]? ConvertNormals(MeshData md)
+    {
+        var vertexCount = md.VertexCount;
+        if (md.Normals is not { Length: >= 3 } n || n.Length < vertexCount * 3)
+            return null;
+        var normals = new Vector3[vertexCount];
+        for (var i = 0; i < vertexCount; i++)
+            normals[i] = GodotFrames.ModelNormal(new Vector3(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]));
+        return normals;
+    }
+
+    internal static float[]? ConvertTangents(MeshData md)
+    {
+        var vertexCount = md.VertexCount;
+        if (md.Tangents is not { Length: >= 4 } t || t.Length < vertexCount * 4)
+            return null;
+        var tangents = new float[vertexCount * 4];
+        Array.Copy(t, tangents, vertexCount * 4);
+        for (var i = 0; i < vertexCount; i++)
+            GodotFrames.ModelTangentInPlace(tangents, i * 4);
+        return tangents;
+    }
+
+    internal static int[] ConvertIndices(int[] source)
+    {
+        var indices = new int[source.Length];
+        for (var k = 0; k + 2 < source.Length; k += 3)
+        {
+            // The reflection keeps the visual winding (plan 271). See GodotFrames.MeshTriangle.
+            var (a, b, c) = GodotFrames.MeshTriangle(source[k], source[k + 1], source[k + 2]);
+            indices[k] = a;
+            indices[k + 1] = b;
+            indices[k + 2] = c;
+        }
+        return indices;
+    }
+
     private ArrayMesh? BuildMesh(MeshData md, IReadOnlyList<int>? materialIndices, ref int submeshCursor,
         ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> materials)
     {
@@ -247,26 +300,9 @@ public sealed class ModelBuilder
         if (vertexCount == 0 || md.Submeshes.Count == 0)
             return;
 
-        var positions = new Vector3[vertexCount];
-        for (var i = 0; i < vertexCount; i++)
-            positions[i] = GodotFrames.ModelPoint(new Vector3(md.Positions[i * 3], md.Positions[i * 3 + 1], md.Positions[i * 3 + 2]));
-
-        Vector3[]? normals = null;
-        if (md.Normals is { Length: >= 3 } n && n.Length >= vertexCount * 3)
-        {
-            normals = new Vector3[vertexCount];
-            for (var i = 0; i < vertexCount; i++)
-                normals[i] = GodotFrames.ModelNormal(new Vector3(n[i * 3], n[i * 3 + 1], n[i * 3 + 2]));
-        }
-
-        float[]? tangents = null;
-        if (md.Tangents is { Length: >= 4 } t && t.Length >= vertexCount * 4)
-        {
-            tangents = new float[vertexCount * 4];
-            Array.Copy(t, tangents, vertexCount * 4);
-            for (var i = 0; i < vertexCount; i++)
-                GodotFrames.ModelTangentInPlace(tangents, i * 4);
-        }
+        var positions = ConvertPositions(md);
+        var normals = ConvertNormals(md);
+        var tangents = ConvertTangents(md);
 
         Vector2[]? uvs = null;
         if (md.Uv0 is { Length: >= 2 } uv && uv.Length >= vertexCount * 2)
@@ -302,15 +338,7 @@ public sealed class ModelBuilder
         {
             var material = materialForSubmesh(ordinal);
             var source = submesh.Indices;
-            var indices = new int[source.Length];
-            for (var k = 0; k + 2 < source.Length; k += 3)
-            {
-                // The reflection keeps the visual winding (plan 271). See GodotFrames.MeshTriangle.
-                var (a, b, c) = GodotFrames.MeshTriangle(source[k], source[k + 1], source[k + 2]);
-                indices[k] = a;
-                indices[k + 1] = b;
-                indices[k + 2] = c;
-            }
+            var indices = ConvertIndices(source);
 
             var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);

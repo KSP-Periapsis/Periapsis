@@ -77,8 +77,37 @@ public sealed class MeshData
     /// </summary>
     public bool IsSkinned { get; }
 
+    /// <summary>Plan 335: the bone names, per-vertex weights and bind poses of a tag-9 mesh (docs/02 §8.12), or null for any other mesh.</summary>
+    public SkinData? Skin { get; init; }
+
     public int VertexCount => Positions.Length / 3;
     public int IndexCount => Submeshes.Sum(s => s.Indices.Length);
+}
+
+/// <summary>
+/// The skin of a tag-9 mesh (plan 335, docs/02 §8.12): the bone names, four weights and four bone indices per vertex, and one 4x4 bind-pose matrix per bone
+/// (16 floats each, in the file's order).
+/// </summary>
+public sealed class SkinData
+{
+    public SkinData(string[] boneNames, float[] weights, int[] boneIndices, float[] bindPoses)
+    {
+        BoneNames = boneNames;
+        Weights = weights;
+        BoneIndices = boneIndices;
+        BindPoses = bindPoses;
+    }
+
+    public string[] BoneNames { get; }
+
+    /// <summary>Four weights per vertex.</summary>
+    public float[] Weights { get; }
+
+    /// <summary>Four bone indices per vertex (into <see cref="BoneNames"/>).</summary>
+    public int[] BoneIndices { get; }
+
+    /// <summary>16 floats per bone, as stored.</summary>
+    public float[] BindPoses { get; }
 }
 
 /// <summary>

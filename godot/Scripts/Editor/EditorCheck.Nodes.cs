@@ -126,6 +126,74 @@ public sealed partial class EditorCheck
             _report["droppedParent"] = parent;
             Check(placed.PartName == "fuelTankSmall" && parent == "radialDecoupler", $"the dropped part must attach to the radial decoupler, its parent is {parent}");
         });
+
+        // 5. Plan 335: a part not connected to the root (parked, drawn see-through) takes no snap and shows no node markers.
+        Place("parked tank", "fuelTank",
+            () => Entry(0).AssemblyPose.Position + ScreenRightAssembly() * 3.2, () => Front,
+            text => Check(text.StartsWith("candidate=none"), "a tank far from the craft must be placed free: " + text));
+        Do(() =>
+        {
+            var parked = Editor.Draft.Entries[^1];
+            Check(!Editor.Draft.IsConnectedToRoot(parked.EntryId), "the free tank must not be connected to the root");
+            _report["parkedEntry"] = parked.EntryId;
+            PressSegment(Editor.Symmetry.CountRow, 0);
+            PickFromCatalogue("fuelTankSmall");
+            var last = Editor.Draft.Entries.Count - 1;
+            Aim(NodeWorld(last, "node_stack_top") - NodeLocal(Editor.PartCatalogue, "fuelTankSmall", "node_stack_bottom"), Front);
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            Check(Editor.Placement.Candidate is null, "a part held on a parked part's top node must not snap: " + Describe(Editor.Draft, Editor.Placement));
+            CheckParkedHidden("stack");
+            Shot("editor-ghosts-stack.png");
+            Editor.Placement.Cancel();
+            PickFromCatalogue("radialDecoupler");
+            var last = Editor.Draft.Entries.Count - 1;
+            Aim(Entry(last).AssemblyPose.Position, Az(-45));
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            Check(Editor.Placement.Candidate is null, "a radial part held over a parked part's hull must not mount: " + Describe(Editor.Draft, Editor.Placement));
+            CheckParkedHidden("surface");
+            Shot("editor-ghosts-surface.png");
+            Editor.Placement.Cancel();
+        });
+        Do(() =>
+        {
+            // The parked part is see-through at the stated opacity.
+            var scene = Editor.Scene;
+            var holder = scene.HolderAt(Editor.Draft.Entries.Count - 1);
+            var meshes = EditorPartModels.Meshes(holder).ToList();
+            var worst = meshes.Max(m => Math.Abs(m.Transparency - EditorScene.ParkedTransparency));
+            _report["parkedTransparency"] = EditorScene.ParkedTransparency;
+            Check(meshes.Count > 0 && worst < 1e-4, "the parked part must be drawn at the parked transparency");
+            Check(EditorScene.ParkedTransparency is >= 0.30f and <= 0.40f, "parked parts must be 60 to 70 percent opaque");
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.FrameDraft();
+            Editor.Scene.Camera.Distance = 8;
+            Editor.Scene.Camera.YawDegrees = 28;
+            Editor.Scene.Camera.PitchDegrees = 12;
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => Shot("editor-ghosts-parked.png"));
+
+        // 6. Plan 335: the skinned parts (claws, drills, relay dish, seismic sensor) in the catalogue's pictures; the tile is saved at its own size, 3x enlarged.
+        foreach (var skinned in new[] { "GrapplingDevice", "smallClaw", "MiniDrill", "RadialDrill", "commDish", "DeployedSeismicSensor" })
+        {
+            var name = skinned;
+            Do(() => Editor.Previews.Request(new[] { name }));
+            Add(() => Editor.Previews.Get(name) is not null || (_stepSeconds > 30 && FailOnce("preview of " + name + " not ready")));
+            Do(() =>
+            {
+                var image = Editor.Previews.Get(name)?.GetImage();
+                if (image is null)
+                    return;
+                image.Resize(image.GetWidth() * 3, image.GetHeight() * 3, Image.Interpolation.Lanczos);
+                image.SavePng(System.IO.Path.Combine(_outDir, "editor-skin-" + name + ".png"));
+            });
+        }
     }
 
     /// <summary>
@@ -286,5 +354,41 @@ public sealed partial class EditorCheck
         Check(surface + stack > 0, "the random points must attach at least once");
         Check(ghostParents == 0, $"a ghost was chosen as the parent {ghostParents} times in 100");
         Check(wrongNearest == 0, $"a surface mount was not on the nearest drawn part {wrongNearest} times in 100");
+    }
+
+    /// <summary>The camera's right axis in the assembly frame (it lies in the plane the ghost slides in).</summary>
+    private Vec3 ScreenRightAssembly() => Editor.Scene.Frames.DirectionToAssembly(Editor.Scene.Camera.GlobalTransform.Basis.X).Normalized;
+
+    /// <summary>With a part in hand over the parked part (the last entry): no marker sits on any node of it, and every other free node still has its marker.</summary>
+    private void CheckParkedHidden(string label)
+    {
+        var hand = Editor.Placement.Hand ?? throw new InvalidOperationException("nothing in hand");
+        var scene = Editor.Scene;
+        var expected = hand.GetAttachmentNodes().Count;
+        foreach (var entry in Editor.Draft.Entries)
+        {
+            if (!Editor.Draft.IsConnectedToRoot(entry.EntryId))
+                continue;
+            var parent = Editor.Models.Definition(entry.PartName)!;
+            expected += parent.GetAttachmentNodes().Count(n => !AttachmentNode.IsSurfaceKey(n.Key) && !Editor.Draft.IsNodeOccupied(entry.EntryId, n.Key));
+        }
+        var parked = Editor.Draft.Entries.Where(e => !Editor.Draft.IsConnectedToRoot(e.EntryId)).ToList();
+        var onParked = 0;
+        for (var i = 0; i < scene.NodeMarkers.Count; i++)
+        {
+            if (scene.NodeMarkers[i].Held)
+                continue;
+            foreach (var entry in parked)
+            {
+                foreach (var node in Editor.Models.Definition(entry.PartName)!.GetAttachmentNodes())
+                {
+                    if ((entry.AssemblyPose.TransformPoint(EditorPlacement.Position(node)) - scene.NodeMarkers[i].Position).Magnitude < 1e-3)
+                        onParked++;
+                }
+            }
+        }
+        _report["parkedMarkers-" + label] = new Dictionary<string, object?> { ["markers"] = scene.NodeMarkers.Count, ["expected"] = expected, ["onParkedNodes"] = onParked };
+        Check(onParked == 0, $"{label}: {onParked} marker(s) on a parked part's nodes");
+        Check(scene.NodeMarkers.Count == expected, $"{label}: {expected} markers expected (connected free nodes and the held part's), {scene.NodeMarkers.Count} shown");
     }
 }

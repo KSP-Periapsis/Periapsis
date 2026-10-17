@@ -21,7 +21,7 @@ public sealed partial class EditorScene : Node3D
     public const double OriginHeightMetres = 8.0;
 
     /// <summary>How see-through a part is that is not connected to the root, and the ghost of the part in hand (0 is solid).</summary>
-    public const float ParkedTransparency = 0.55f;
+    public const float ParkedTransparency = 0.35f;
     public const float GhostTransparency = 0.35f;
 
     private const float MarkerRadius = 0.07f;
@@ -463,10 +463,21 @@ public sealed partial class EditorScene : Node3D
 
     private void PlaceFloor(double lowest) => _floor.Position = new Vector3(0, lowest - FloorClearance, 0);
 
+    /// <summary>Plan 335: the light blue wash laid over a ghost (a see-through part: the part in hand and every part not connected to the root). Lit parts under it keep their own shading.</summary>
+    private static readonly StandardMaterial3D GhostTint = new()
+    {
+        AlbedoColor = new Color(0.45f, 0.75f, 1f, 0.16f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+        Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+    };
+
     private static void SetTransparency(Node node, float transparency)
     {
         if (node is GeometryInstance3D geometry)
+        {
             geometry.Transparency = transparency;
+            if (node is MeshInstance3D)
+                geometry.MaterialOverlay = GhostTint;
+        }
         foreach (var child in node.GetChildren())
             SetTransparency(child, transparency);
     }

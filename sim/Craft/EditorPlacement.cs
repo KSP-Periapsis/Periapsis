@@ -254,6 +254,9 @@ public static class EditorPlacement
         var heldNodes = held.GetAttachmentNodes();
         foreach (var entry in draft.Entries)
         {
+            // Plan 335: a part not connected to the root (parked, drawn see-through) is never a snap target.
+            if (!draft.IsConnectedToRoot(entry.EntryId))
+                continue;
             if (poseOf(entry.EntryId) is not { } parentPose || lookup(entry.PartName) is not { } parent)
                 continue;
             var parentNodes = parent.GetAttachmentNodes();
@@ -385,6 +388,9 @@ public static class EditorPlacement
         Func<string, Pose?>? drawnPoseOf = null)
     {
         var warnings = new List<string>();
+        // Plan 335: a candidate whose parent is not connected to the root is dropped (the part is placed free), whatever head asked for it.
+        if (candidate is not null && !hand.WasRoot && !draft.IsConnectedToRoot(candidate.ParentEntryId))
+            candidate = null;
         var subtree = hand.Subtree is { Count: > 0 } ? hand.Subtree : null;
         var mass = subtree?[0].MassTonnes;
 

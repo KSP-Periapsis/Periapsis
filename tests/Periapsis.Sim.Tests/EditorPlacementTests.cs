@@ -443,4 +443,38 @@ public class EditorPlacementTests
         Near(new Vec3(0.625, -0.7, 0.0), pose.Position, 1e-12);
         Assert.Equal(ghost.Rotation, pose.Rotation);
     }
+
+    // ---- plan 335: parts not connected to the root take no snap -----------------------------------------------------------------
+
+    [Fact]
+    public void A_part_not_connected_to_the_root_is_never_a_stack_candidate()
+    {
+        var draft = new EditorAssemblyDraft();
+        var podId = draft.PlaceRoot("podA");
+        var parkedId = draft.PlaceFree("tankA", new Pose(new Vec3(5, 0, 0), Quat.Identity));
+        Assert.False(draft.IsConnectedToRoot(parkedId));
+        Pose? PoseOf(string id) => draft.TryGetEntry(id, out var e) ? e.AssemblyPose : null;
+
+        // A tank held with its bottom node on the parked tank's top node: the parked one is the only parent in range, and it is refused.
+        var found = EditorPlacement.FindStackCandidate(draft, Lookup(Pod, Tank), PoseOf, Tank, new Vec3(5, 2, 0), Quat.Identity);
+        Assert.Null(found);
+
+        // The same offer on the connected pod still snaps.
+        Assert.NotNull(EditorPlacement.FindStackCandidate(draft, Lookup(Pod, Tank), PoseOf, Tank, new Vec3(0, -1.5, 0), Quat.Identity));
+        Assert.Equal(podId, draft.Entries[0].EntryId);
+    }
+
+    [Fact]
+    public void Commit_onto_a_part_not_connected_to_the_root_places_the_part_free()
+    {
+        var draft = new EditorAssemblyDraft();
+        draft.PlaceRoot("podA");
+        var parkedId = draft.PlaceFree("tankA", new Pose(new Vec3(5, 0, 0), Quat.Identity));
+        var candidate = new EditorCandidate(parkedId, Node(Tank, "node_stack_top"), Node(Tank, "node_stack_bottom"), Surface: false);
+        var result = EditorPlacement.Commit(draft, Lookup(Pod, Tank), new EditorInHand(Tank), candidate, new Pose(new Vec3(5, 2, 0), Quat.Identity), null, Vec3.UnitY);
+        Assert.True(draft.TryGetEntry(result.RootEntryId, out var placed));
+        Assert.Null(placed.ParentEntryId);
+        Assert.False(draft.IsConnectedToRoot(result.RootEntryId));
+        Near(new Vec3(5, 2, 0), placed.AssemblyPose.Position);
+    }
 }

@@ -924,7 +924,7 @@ Note this reassigns a guess from earlier drafts: **tag 2 is the animation carrie
 offsets rather than merely fitting them.
 
 **Sub-tag 20 is bone weights at 32 bytes per vertex**, which is exactly Unity's `BoneWeight` — four weights
-plus four bone indices. It was solved by measuring the distance from tag 20 to the index marker and fitting
+plus four bone indices. **Correction (plan 335):** the 32 bytes are four (`int32` bone index, `float32` weight) *pairs*, not four weights then four indices; read the other way round, vertex 0 of `HeatShield.mu` gave bone indices of 1,032,806,400 (a float's bit pattern), and read as pairs every vertex of the 29 skinned meshes has weights summing to 1 and indices below the bone count (`SkinData335Tests`). The 64-byte bind poses are row-major (`m00 m01 m02 m03` first, translation in the fourth column, column-vector convention), and a bone's bind pose is its `worldToLocal` times the renderer's `localToWorld` at export, so a skinned vertex is drawn at the sum of weight x bone `localToWorld` x bind pose x vertex and the object that carries the mesh does not place it. It was solved by measuring the distance from tag 20 to the index marker and fitting
 
 ```
 distance = 4 + vertexCount × 32 + 8 + boneCount × 64

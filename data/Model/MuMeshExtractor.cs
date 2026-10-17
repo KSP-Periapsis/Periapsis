@@ -458,10 +458,11 @@ public static class MuMeshExtractor
         }
     }
 
-    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, bool isCollision, bool isSkinned, out MeshData? mesh, out string? error, int[]? materialIndices = null)
+    private static bool TryReadMeshPayload(MuBinaryReader r, string? objectName, bool isCollision, bool isSkinned, out MeshData? mesh, out string? error, int[]? materialIndices = null, string[]? boneNames = null)
     {
         error = null;
         mesh = null;
+        SkinData? skin = null;
         if (r.Remaining < 12)
         {
             error = "mesh header truncated";
@@ -511,10 +512,22 @@ public static class MuMeshExtractor
                     error = "sub-tag 20 truncated";
                     return false;
                 }
-                r.Skip(wb);
+                var weights = new float[checked((int)vertexCount * 4)];
+                var indices = new int[checked((int)vertexCount * 4)];
+                for (var v = 0; v < vertexCount; v++)
+                {
+                    // Four (bone index, weight) pairs, 8 bytes each (measured: the pairs' weights sum to 1 in every vertex of the corpus; docs/02 §8.12).
+                    for (var k = 0; k < 4; k++)
+                    {
+                        indices[v * 4 + k] = unchecked((int)r.ReadUInt32());
+                        weights[v * 4 + k] = r.ReadSingle();
+                    }
+                }
                 _ = r.ReadUInt32();
                 var boneCount = r.ReadUInt32();
-                r.Skip(checked((int)boneCount * 64));
+                var bind = ReadFloats(r, checked((int)boneCount * 16));
+                if (boneNames is { Length: > 0 } && boneNames.Length == boneCount)
+                    skin = new SkinData(boneNames, weights, indices, bind);
                 continue;
             }
 
@@ -570,7 +583,7 @@ public static class MuMeshExtractor
             submeshes.Add(new SubmeshData(indices));
         }
 
-        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, materialIndices: materialIndices, isCollision: isCollision, isSkinned: isSkinned);
+        mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, materialIndices: materialIndices, isCollision: isCollision, isSkinned: isSkinned) { Skin = skin };
         return true;
     }
 
@@ -608,11 +621,12 @@ public static class MuMeshExtractor
             _ = r.ReadUInt32();
             _ = r.ReadByte();
             var boneCount = r.ReadUInt32();
+            var boneNames = new string[boneCount];
             for (uint i = 0; i < boneCount; i++)
-                _ = r.ReadString();
+                boneNames[i] = r.ReadString();
 
             // After bone names: same mesh stream as tag 7 (starts with 13)
-            if (!TryReadMeshPayload(r, objectName, isCollision: false, isSkinned: true, out var mesh, out error, materialIndices) || mesh is null)
+            if (!TryReadMeshPayload(r, objectName, isCollision: false, isSkinned: true, out var mesh, out error, materialIndices, boneNames) || mesh is null)
                 return false;
             // Skinned mesh may have already consumed bone weight sub-tag 20 inside payload
             meshes.Add(mesh);
