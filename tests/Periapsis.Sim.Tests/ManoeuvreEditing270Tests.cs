@@ -296,11 +296,16 @@ public class ManoeuvreEditing270Tests
         sampler.Sample(world, Query(plan, 0.1));
         Assert.Equal(1, sampler.GhostRebuilds);          // same plan, 0.1 s old
         sampler.Sample(world, Query(plan, 0.3));
-        Assert.Equal(2, sampler.GhostRebuilds);          // 0.3 s old: refreshed so the path keeps up with the vessel
+        Assert.Equal(1, sampler.GhostRebuilds);          // plan 331: 0.3 s old but the plan and the vessel's elements are the same, so the chain is the same: kept
+        sampler.Sample(world, Query(plan, 30.0));
+        Assert.Equal(1, sampler.GhostRebuilds);          // however old
+        var burned = HomeWorld(new RailsVessel(HomeId, Elements(r * 1.1, 0.0), 0.0));
+        sampler.Sample(burned, Query(plan, 30.1));
+        Assert.Equal(2, sampler.GhostRebuilds);          // the vessel's orbit changed (a burn): rebuilt
         plan.SetSelectedDeltaV(150.0, 0.0, 0.0);
-        sampler.Sample(world, Query(plan, 0.35));
+        sampler.Sample(burned, Query(plan, 30.15));
         Assert.Equal(2, sampler.GhostRebuilds);          // changed, but inside the 0.2 s launch throttle: the old line stays
-        sampler.Sample(world, Query(plan, 0.55));
+        sampler.Sample(burned, Query(plan, 30.35));
         Assert.Equal(3, sampler.GhostRebuilds);          // after the throttle: rebuilt for the new Δv
     }
 

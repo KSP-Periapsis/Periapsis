@@ -609,7 +609,47 @@ public sealed class ManoeuvreCheck
         section["burnArrowDrawn"] = _map.Arrows.Arrows.Count;
         section["markerBurnDirection"] = marker.BurnDirection is { } d2 ? new[] { d2.X, d2.Y, d2.Z } : null;
         if (_map.Arrows.Arrows.Count < 1) Fail("no burn arrow is drawn for the node");
+        ReadPlannedApsides(section, centre, world.BodyPositions[attractor] - _map.Origin);
         _report["ghost"] = section;
+    }
+
+    /// <summary>
+    /// Plan 331: the planned orbit has its own periapsis and apoapsis markers. Their radius from the attractor against the sim's own post-burn elements (0.1 %), their label texts
+    /// against the text written out by hand from those radii, and (when on screen) the labels the map shows.
+    /// </summary>
+    private void ReadPlannedApsides(Dictionary<string, object?> section, Vector3 centreDisplay, Vec3 attractorFromOrigin)
+    {
+        var radius = Home().EquatorialRadius ?? 0.0;
+        var markers = new Dictionary<string, object?>();
+        foreach (var kind in new[] { OrbitMarkerKind.Periapsis, OrbitMarkerKind.Apoapsis })
+        {
+            var isAp = kind == OrbitMarkerKind.Apoapsis;
+            var expectedRadius = isAp ? _plannedApRadius : _plannedPeRadius;
+            var found = false;
+            foreach (var marker in _map.LastSet.PlannedMarkers)
+            {
+                if (marker.Kind != kind || marker.NodeIndex != 0)
+                    continue;
+                found = true;
+                var drawn = (marker.Position - attractorFromOrigin).Magnitude;
+                var error = Math.Abs(drawn - expectedRadius) / expectedRadius;
+                // By hand: the altitude in kilometres with one decimal and thousands separators, "Ap 1,057.3 km".
+                var expectedText = (isAp ? "Ap " : "Pe ") + ((expectedRadius - radius) / 1000.0).ToString("N1", CultureInfo.InvariantCulture) + " km";
+                var key = MapView.PlannedKey(marker);
+                _map.Markers.Texts.TryGetValue(key, out var shown);
+                markers[isAp ? "ap0" : "pe0"] = new Dictionary<string, object?>
+                {
+                    ["radius"] = Math.Round(drawn, 3), ["expectedRadius"] = Math.Round(expectedRadius, 3), ["relativeError"] = error,
+                    ["label"] = marker.Label, ["expectedText"] = expectedText, ["shownText"] = shown, ["onScreen"] = shown is not null,
+                };
+                if (error > GhostTolerance) Fail($"planned {(isAp ? "apoapsis" : "periapsis")} marker radius {drawn:F1} vs the sim's {expectedRadius:F1}");
+                if (marker.Label != expectedText) Fail($"planned marker label '{marker.Label}' vs '{expectedText}'");
+                if (shown is not null && shown != expectedText) Fail($"planned marker shown '{shown}' vs '{expectedText}'");
+            }
+            if (!found)
+                Fail($"no planned {(isAp ? "apoapsis" : "periapsis")} marker for node 0");
+        }
+        section["plannedMarkers"] = markers;
     }
 
     private void ReadSecondNode()

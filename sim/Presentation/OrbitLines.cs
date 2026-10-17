@@ -85,7 +85,8 @@ public sealed class OrbitLine
 }
 
 /// <summary>A periapsis or apoapsis marker: its position (inertial metres from the set's origin), its height above the attractor's equatorial radius and its label.</summary>
-public readonly record struct OrbitMarker(OrbitMarkerKind Kind, Vec3 Position, double AltitudeMetres, string Label);
+/// <remarks>Plan 331: <see cref="NodeIndex"/> is the manoeuvre node whose planned orbit the marker is on, -1 for the vessel's own orbit.</remarks>
+public readonly record struct OrbitMarker(OrbitMarkerKind Kind, Vec3 Position, double AltitudeMetres, string Label, int NodeIndex = -1);
 
 /// <summary>What <see cref="OrbitLines.Sample"/> returns: the lines and markers to draw this frame.</summary>
 public sealed class OrbitLineSet
@@ -94,6 +95,9 @@ public sealed class OrbitLineSet
     public OrbitLodTier Tier { get; internal set; }
     public List<OrbitLine> Lines { get; } = new();
     public List<OrbitMarker> Markers { get; } = new();
+
+    /// <summary>Plan 331: the periapsis and apoapsis of each planned orbit (after a manoeuvre node), as <see cref="Markers"/> are of the vessel's own; <see cref="OrbitMarker.NodeIndex"/> says which node.</summary>
+    public List<OrbitMarker> PlannedMarkers { get; } = new();
 
     /// <summary>Plan 270: one marker per manoeuvre node of the query's plan (empty without a plan).</summary>
     public List<ManoeuvreNodeMarker> NodeMarkers { get; } = new();
@@ -605,6 +609,8 @@ public sealed class OrbitLines
 
     private IReadOnlyList<ForwardOrbitPath.Result>? _ghostSegments;
     private OrbitalBasis?[]? _ghostBases;
+    private IReadOnlyList<RailsVessel>? _ghostStates;
+    private readonly CachedBodyOrbit _ghostElements = new();
     private bool _ghostHaveResult;
     private int _ghostVessel = -1, _ghostNodeCount = -1, _ghostHash;
     private double _ghostCalcSeconds = double.NegativeInfinity, _ghostLaunchSeconds = double.NegativeInfinity;
@@ -613,6 +619,7 @@ public sealed class OrbitLines
     {
         _ghostSegments = null;
         _ghostBases = null;
+        _ghostStates = null;
         _ghostHaveResult = false;
         _ghostNodeCount = -1;
         _ghostCalcSeconds = double.NegativeInfinity;
@@ -623,6 +630,10 @@ public sealed class OrbitLines
     {
         var hash = ComputePlanHash(plan);
         if (GhostCacheValid(_ghostHaveResult, _ghostVessel, index, _ghostNodeCount, plan.Count, _ghostHash, hash, nowSeconds - _ghostCalcSeconds))
+            return;
+        // Plan 331: the chain of planned orbits is Keplerian from the vessel's elements to the node and on, so while the plan and those elements are the same it is the
+        // same whatever the clock says (the lines are anchored to the bodies' present places when drawn, not when built). The age limit only served to follow a changing vessel.
+        if (_ghostHaveResult && _ghostVessel == index && _ghostNodeCount == plan.Count && _ghostHash == hash && _ghostElements.Matches(vessel.Elements, vessel.DominantBodyId, 0))
             return;
         // While the plan keeps changing do not rebuild more often than the throttle; the old segments stay on screen unless the node count changed
         // (the markers would then index past the new plan).
@@ -635,15 +646,19 @@ public sealed class OrbitLines
         GhostRebuilds++;
         try
         {
-            _ghostSegments = plan.GetChainedSegments(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, GhostSamplesPerSegment);
-            _ghostBases = plan.GetAllNodeBasesAtEpoch(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities);
+            // The chain is folded once and shared: the segments, the burn frames and the post-burn elements all start from it.
+            _ghostStates = plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities);
+            _ghostSegments = _ghostStates is null ? null : plan.GetChainedSegments(_ghostStates, world.Bodies, world.BodyPositions, world.BodyVelocities, GhostSamplesPerSegment);
+            _ghostBases = _ghostStates is null ? null : plan.GetAllNodeBasesAtEpoch(_ghostStates, world.Bodies);
         }
         catch (ArgumentException)
         {
             _ghostSegments = null;
             _ghostBases = null;
+            _ghostStates = null;
         }
         _ghostHaveResult = true;
+        _ghostElements.Remember(vessel.Elements, vessel.DominantBodyId, 0);
         _ghostVessel = index;
         _ghostNodeCount = plan.Count;
         _ghostHash = hash;
@@ -717,7 +732,51 @@ public sealed class OrbitLines
                     direction = inertial / inertial.Magnitude;
             }
             set.NodeMarkers.Add(new ManoeuvreNodeMarker(i, i == plan.SelectedIndex, position, direction, dvMagnitude));
+            AddPlannedApsides(world, i, centre - query.Origin, set);
         }
+    }
+
+    /// <summary>
+    /// Plan 331: the periapsis and apoapsis of the orbit after node <paramref name="i"/> (its post-burn elements about the body it is then in), as the vessel's own
+    /// orbit has them. <paramref name="shift"/> is the attractor's position from the set's origin.
+    /// </summary>
+    private void AddPlannedApsides(SimWorld world, int i, Vec3 shift, OrbitLineSet set)
+    {
+        if (_ghostStates is not { } states || i + 1 >= states.Count)
+            return;
+        var after = states[i + 1];
+        if (Find(world.Bodies, after.DominantBodyId) is not BodyRecord attractor || attractor.Mu <= 0)
+            return;
+        // The planned orbit's line is anchored at the body the segment starts in; a burn that changes the dominant body (a state already in a new sphere) draws about its own.
+        if (world.BodyPositions.TryGetValue(after.DominantBodyId, out var attractorPosition))
+            shift = attractorPosition - set.Origin;
+        var elements = after.Elements;
+        if (!double.IsFinite(elements.SemiMajorAxis) || !double.IsFinite(elements.Eccentricity))
+            return;
+        var radius = attractor.EquatorialRadius ?? 0.0;
+        ApsisPositions(attractor.Mu, elements, out var pe, out var ap);
+        // A node that does not change the orbit (no Δv) would repeat the markers of the orbit before it on top of them: only a marker that is not already there is added.
+        if (!AlreadyMarked(set, i - 1, OrbitMarkerKind.Periapsis, shift + pe))
+            set.PlannedMarkers.Add(new OrbitMarker(OrbitMarkerKind.Periapsis, shift + pe, pe.Magnitude - radius,
+                MarkerLabel(OrbitMarkerKind.Periapsis, pe.Magnitude - radius), i));
+        if (ap is Vec3 apPosition && !AlreadyMarked(set, i - 1, OrbitMarkerKind.Apoapsis, shift + apPosition))
+            set.PlannedMarkers.Add(new OrbitMarker(OrbitMarkerKind.Apoapsis, shift + apPosition, apPosition.Magnitude - radius,
+                MarkerLabel(OrbitMarkerKind.Apoapsis, apPosition.Magnitude - radius), i));
+    }
+
+    /// <summary>Metres within which two apsis markers are the same place.</summary>
+    public const double SameMarkerMetres = 1.0;
+
+    /// <summary>True when the orbit before node i (the vessel's own for <paramref name="previousNode"/> -1) has a marker of this kind at this place.</summary>
+    private static bool AlreadyMarked(OrbitLineSet set, int previousNode, OrbitMarkerKind kind, Vec3 position)
+    {
+        var list = previousNode < 0 ? set.Markers : set.PlannedMarkers;
+        foreach (var m in list)
+        {
+            if (m.Kind == kind && m.NodeIndex == previousNode && (m.Position - position).Magnitude < SameMarkerMetres)
+                return true;
+        }
+        return false;
     }
 
     // ---- The whole set (the Godot head) ----------------------------------------------------------------------------------------------
@@ -783,6 +842,7 @@ public sealed class OrbitLines
         var set = reuse ?? new OrbitLineSet();
         set.Lines.Clear();
         set.Markers.Clear();
+        set.PlannedMarkers.Clear();
         set.NodeMarkers.Clear();
         set.PickPaths.Clear();
         set.Origin = query.Origin;

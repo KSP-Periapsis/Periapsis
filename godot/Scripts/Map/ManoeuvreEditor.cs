@@ -279,16 +279,36 @@ public sealed class ManoeuvreEditor
     /// <param name="pointerOverUi">True when a UI control is under the pointer.</param>
     public void Update(bool pointerOverUi)
     {
+        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0)
+        {
+            PreviewScreen = null;
+            PreviewUt = null;
+            _previewAge = int.MaxValue;
+            return;
+        }
+        // Plan 331: the search runs over every sampled point of every path (a coasting vessel has 2048), so it runs when the pointer moved, and otherwise every few frames:
+        // the lines only creep while the pointer is still. The last result stands in between.
+        if (_mouse == _previewMouse && _previewAge < PreviewEveryFrames)
+        {
+            _previewAge++;
+            return;
+        }
+        _previewMouse = _mouse;
+        _previewAge = 1;
         PreviewScreen = null;
         PreviewUt = null;
-        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0)
-            return;
         if (TryFindOnLines(_mouse, -1, out _, out var hit, out _))
         {
             PreviewScreen = ScreenOf(hit);
             PreviewUt = hit.Ut;
         }
     }
+
+    /// <summary>With the pointer still, the preview point is looked for again after this many frames.</summary>
+    public const int PreviewEveryFrames = 6;
+
+    private Vector2 _previewMouse = new(float.NaN, float.NaN);
+    private int _previewAge = int.MaxValue;
 
     /// <summary>The pointer position as the editor last saw it.</summary>
     public Vector2 Mouse => _mouse;

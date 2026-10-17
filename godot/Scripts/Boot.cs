@@ -786,6 +786,7 @@ public partial class Boot : Node3D
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
     private void PoseNodes(RenderFrameSnapshot frame, double deltaSeconds = Harness.FixedStepSeconds)
     {
+        var poseStartUsec = Time.GetTicksUsec();
         if (_absoluteScene && _boot is not null && FindBody(frame, _boot.BodyId) is { } homeBody)
             GodotFrames.SceneOrigin = -GodotFrames.Position(GodotFrames.LocalSim(homeBody));
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
@@ -853,8 +854,14 @@ public partial class Boot : Node3D
         _camera?.UpdateOrbit(_focusTarget);
         UpdateSky(frame);
         UpdateEvaChute(frame);
+        var mapStartUsec = Time.GetTicksUsec();
         _map?.Update();
+        // Plan 331: the cost of posing the flight scene (map excluded), for the map's frame-cost report.
+        LastPoseMs = (mapStartUsec - poseStartUsec) / 1000.0;
     }
+
+    /// <summary>The last <see cref="PoseNodes"/> without the map's own update, in milliseconds (plan 331).</summary>
+    public static double LastPoseMs { get; private set; }
 
     /// <summary>Plan 293: the canopy of the controlled person's chute, above them along the radial up (away from the centre of the body they are over).</summary>
     private void UpdateEvaChute(RenderFrameSnapshot frame)

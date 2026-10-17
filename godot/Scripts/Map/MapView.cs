@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Bodies;
@@ -13,7 +14,7 @@ namespace Periapsis.GodotHead.Map;
 /// <summary>
 /// The map view (plan 269, Godot step 5 part A): a second scene layer beside the flight scene. M shows it, M again returns to flight; Tab / Shift+Tab walk
 /// the focus through the bodies, then the vessels, then none (the shared <see cref="MapCameraRules"/> order, as the Unity camera does); a double click
-/// on a body or the vessel focuses it; a left drag turns the camera and the wheel zooms.
+/// on a body or the vessel focuses it; a right drag turns the camera (plan 331: as in the other scenes; the left button belongs to the manoeuvre editor) and the wheel zooms.
 /// </summary>
 /// <remarks>
 /// Everything of the map is on visual layer 2 and the flight scene on layer 1, each camera and light sees its own layer, so the flight world is neither
@@ -51,6 +52,8 @@ public sealed partial class MapView : Node3D
     private CanvasLayer _canvas = null!;
     private Control _overlay = null!;
     private (PanelContainer Pill, Label Label) _caption;
+    private string _captionText = "";
+    private Vector2 _captionViewport;
     private StandardMaterial3D _fallbackMaterial = null!;
     private Vec3 _origin;
     private bool _dragging;
@@ -96,6 +99,10 @@ public sealed partial class MapView : Node3D
     /// <summary>Inertial position of the map's origin (the focus) at the last update.</summary>
     public Vec3 Origin => _origin;
 
+    /// <summary>The map light's direction toward the sun in map space (unit).</summary>
+    public Vector3 SunDirection => _light.GlobalBasis.Z.Normalized();
+
+    public string LightDebug() => $"visible {_light.IsVisibleInTree()} energy {_light.LightEnergy} mask {_light.LightCullMask} basis {_light.GlobalBasis} sphereLayers {(_spheres.Count > 0 ? _spheres.Values.First().Sphere.Layers : 0)} shadow {_light.ShadowEnabled} bake {_light.LightBakeMode}";
     public OrbitLineNodes LineNodes => _lineNodes;
     public MapMarkers Markers => _markers;
 
@@ -117,6 +124,9 @@ public sealed partial class MapView : Node3D
     /// <summary>Planned-orbit rebuilds so far (plan 270; a coasting, unedited plan should not add to it).</summary>
     public int GhostRebuilds => _lines.GhostRebuilds;
 
+    /// <summary>Where the last <see cref="Update"/> spent its time, in milliseconds (plan 331; the harness's frame-cost report reads it).</summary>
+    public (double Sample, double Bodies, double Lines, double Overlay, double Total) LastUpdateMs { get; private set; }
+
     public override void _Ready()
     {
         Name = "MapView";
@@ -124,7 +134,8 @@ public sealed partial class MapView : Node3D
         _camera = new MapCamera { Name = "MapCamera" };
         AddChild(_camera);
         _lineNodes = new OrbitLineNodes(this);
-        _light = new DirectionalLight3D { Name = "MapSun", ShadowEnabled = false, LightCullMask = MapLayerMask };
+        _light = new DirectionalLight3D { Name = "MapSun", ShadowEnabled = false, LightCullMask = MapLayerMask, Layers = MapLayerMask };
+        // Plan 331: the light is itself culled by the camera's mask. It sat on layer 1 (the default) and the map camera sees layer 2 only, so the map's light never lit anything.
         AddChild(_light);
 
         // Below the HUD (its layer is 1): the HUD draws over the labels.
@@ -281,6 +292,9 @@ public sealed partial class MapView : Node3D
 
     private const string VesselKey = "vessel";
 
+    /// <summary>The marker key of a planned orbit's apsis: "pe3" / "ap3" for node 3 (the vessel's own are "pe" / "ap").</summary>
+    public static string PlannedKey(OrbitMarker marker) => (marker.Kind == OrbitMarkerKind.Periapsis ? "pe" : "ap") + marker.NodeIndex;
+
     // ---- input ----------------------------------------------------------------------------------------------------------------------
 
     public override void _UnhandledInput(InputEvent @event)
@@ -314,21 +328,26 @@ public sealed partial class MapView : Node3D
                 if (button.Pressed)
                 {
                     _menu.Close();
-                    // A press on a node's dot belongs to the editor (select, retime); the camera turns only for a press elsewhere.
-                    _dragging = !_editor.OnLeftPress(button.Position);
+                    _editor.OnLeftPress(button.Position);
                     OnLeftPressed(button.Position);
                 }
                 else
                 {
-                    _dragging = false;
                     _editor.OnLeftRelease(button.Position);
                 }
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right } right:
+                // Plan 331: the camera turns on a right drag; a right click that does not move (the editor's slop) still opens a node's menu.
                 if (right.Pressed)
+                {
+                    _dragging = true;
                     _editor.OnRightPress(right.Position);
+                }
                 else
+                {
+                    _dragging = false;
                     _editor.OnRightRelease(right.Position);
+                }
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
                 Zoom(+1);
@@ -403,6 +422,7 @@ public sealed partial class MapView : Node3D
     {
         if (!Active)
             return;
+        var t0 = Time.GetTicksUsec();
         var world = _session.World;
         _origin = FocusInertial(world);
         var lodBody = LodBodyId(world);
@@ -422,12 +442,18 @@ public sealed partial class MapView : Node3D
         query.Burning = _session.IsThrusting;
         query.NowSeconds = Time.GetTicksMsec() / 1000.0;
         query.Plan = _session.ManoeuvrePlan;
+        var t1 = Time.GetTicksUsec();
         _lines.Sample(world, query, _set);
+        var t2 = Time.GetTicksUsec();
 
         var viewportSize = GetViewport().GetVisibleRect().Size;
         UpdateBodies(world);
+        var t3 = Time.GetTicksUsec();
         _lineNodes.Update(_set, _camera, viewportSize.Y, MapScale);
+        var t4 = Time.GetTicksUsec();
         UpdateOverlay(world, viewportSize);
+        var t5 = Time.GetTicksUsec();
+        LastUpdateMs = ((t2 - t1) / 1000.0, (t3 - t2) / 1000.0, (t4 - t3) / 1000.0, (t5 - t4) / 1000.0, (t5 - t0) / 1000.0);
     }
 
     private void UpdateBodies(Periapsis.Sim.World.World world)
@@ -483,6 +509,14 @@ public sealed partial class MapView : Node3D
                 isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
         }
 
+        // Plan 331: the apsides of each planned orbit (after a manoeuvre node), as the vessel's own, keyed by node.
+        foreach (var marker in _set.PlannedMarkers)
+        {
+            var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
+            _markers.Place(PlannedKey(marker), MapPosition(marker.Position), _camera,
+                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
+        }
+
         var primary = DemoFreePlaySession.PrimaryVesselIndex;
         if (primary >= 0 && primary < world.Vessels.Count)
         {
@@ -509,9 +543,16 @@ public sealed partial class MapView : Node3D
         UpdateManoeuvres();
         _markers.End();
 
-        _caption.Label.Text = "MAP   " + FocusName(world);
-        _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
-        _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
+        var caption = "MAP   " + FocusName(world);
+        if (caption != _captionText || viewportSize != _captionViewport)
+        {
+            // Plan 331: laid out when the text or the window changes, not every frame.
+            _captionText = caption;
+            _captionViewport = viewportSize;
+            _caption.Label.Text = caption;
+            _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
+            _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
+        }
     }
 
     /// <summary>

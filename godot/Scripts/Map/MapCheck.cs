@@ -29,7 +29,7 @@ namespace Periapsis.GodotHead.Map;
 /// the map origin must then be the moon's position. Then double clicks on the vessel's dot and on the moon's sphere focus each. <c>map-moon.png</c> and, from higher up with the transfer in view, <c>map-patch.png</c>. M leaves the map.</description></item>
 /// </list>
 /// </summary>
-public sealed class MapCheck
+public sealed partial class MapCheck
 {
     private const double RadiusTolerance = 0.001;
     private const double WidthTolerance = 0.02;
@@ -160,6 +160,13 @@ public sealed class MapCheck
             return;
         switch (_step)
         {
+            case 0 when PerfPadOnly && t >= 2.0 - 1e-9:
+                // A pad frame-cost run: nothing but the perf views (the craft is left on the pad).
+                _step = 40;
+                PerfStart();
+                break;
+            case 0 when PerfPadOnly:
+                break;
             case 0 when t >= 0.5 - 1e-9:
                 var home = Home();
                 var radius = home.EquatorialRadius ?? 0;
@@ -260,10 +267,21 @@ public sealed class MapCheck
             case 10:
                 ReadClicks();
                 _nextAt = t + 0.2;
-                _step = 11;
+                _step = 30;
+                break;
+            case >= 30 and < 40:
+                LightSample(t);
+                break;
+            case >= 40:
+                PerfSample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();
+                if (PerfEnabled)
+                {
+                    PerfStart();
+                    break;
+                }
                 _done = true;
                 _finish();
                 break;
@@ -382,9 +400,17 @@ public sealed class MapCheck
 
         var yaw = _map.Camera.Yaw;
         var pitch = _map.Camera.Pitch;
+        // Plan 331: the camera turns on a right drag, as in the other scenes; a left drag over empty space leaves it alone.
         Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(400, 300) });
-        Viewport.PushInput(new InputEventMouseMotion { Position = new Vector2(440, 310), Relative = new Vector2(40, 10) });
-        Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = new Vector2(440, 310) });
+        Viewport.PushInput(new InputEventMouseMotion { Position = new Vector2(420, 305), Relative = new Vector2(20, 5), ButtonMask = MouseButtonMask.Left });
+        Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = new Vector2(420, 305) });
+        var yawAfterLeft = _map.Camera.Yaw;
+        var pitchAfterLeft = _map.Camera.Pitch;
+        Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = true, Position = new Vector2(400, 300) });
+        Viewport.PushInput(new InputEventMouseMotion { Position = new Vector2(440, 310), Relative = new Vector2(40, 10), ButtonMask = MouseButtonMask.Right });
+        Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Right, Pressed = false, Position = new Vector2(440, 310) });
+        // After the release the camera no longer follows the pointer.
+        Viewport.PushInput(new InputEventMouseMotion { Position = new Vector2(500, 330), Relative = new Vector2(60, 20) });
         var expectedYaw = yaw - 40 * UiTheme.MapRadiansPerPixel;
         var expectedPitch = pitch + 10 * UiTheme.MapRadiansPerPixel;
         _report["input"] = new Dictionary<string, object?>
@@ -392,12 +418,15 @@ public sealed class MapCheck
             ["wheelNotchRatio"] = wheelRatio,
             ["wheelNotchExpected"] = 0.88,
             ["yawBefore"] = yaw,
+            ["leftDragMovedYaw"] = Math.Abs(yawAfterLeft - yaw) > 1e-9,
+            ["leftDragMovedPitch"] = Math.Abs(pitchAfterLeft - pitch) > 1e-9,
             ["yawAfter"] = _map.Camera.Yaw,
             ["yawExpected"] = expectedYaw,
             ["pitchAfter"] = _map.Camera.Pitch,
             ["pitchExpected"] = expectedPitch,
         };
         if (Math.Abs(wheelRatio - 0.88) > 1e-9) Fail($"wheel notch ratio {wheelRatio}");
+        if (Math.Abs(yawAfterLeft - yaw) > 1e-9 || Math.Abs(pitchAfterLeft - pitch) > 1e-9) Fail("a left drag over empty space turned the camera");
         if (Math.Abs(_map.Camera.Yaw - expectedYaw) > 1e-6) Fail($"drag yaw {_map.Camera.Yaw} vs {expectedYaw}");
         if (Math.Abs(_map.Camera.Pitch - expectedPitch) > 1e-6) Fail($"drag pitch {_map.Camera.Pitch} vs {expectedPitch}");
     }

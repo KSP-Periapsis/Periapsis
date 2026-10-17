@@ -37,7 +37,20 @@ public sealed partial class ManoeuvreOverlay : Control
     }
 
     /// <summary>Ends a frame: redraws.</summary>
-    public void End() => QueueRedraw();
+    public void End()
+    {
+        // Plan 331: redrawn only when an arrow moved (a canvas item redraw every frame is wasted while the map stands still).
+        var same = _arrows.Count == _drawn.Count;
+        for (var i = 0; same && i < _arrows.Count; i++)
+            same = _arrows[i] == _drawn[i];
+        if (same)
+            return;
+        _drawn.Clear();
+        _drawn.AddRange(_arrows);
+        QueueRedraw();
+    }
+
+    private readonly List<(Vector2 From, Vector2 To)> _drawn = new();
 
     public override void _Draw()
     {

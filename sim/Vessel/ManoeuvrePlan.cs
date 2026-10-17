@@ -487,9 +487,12 @@ public sealed class ManoeuvrePlan
         IReadOnlyDictionary<int, Vec3>? bodyVelocities)
     {
         var states = ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
-        if (states is null)
-            return null;
+        return states is null ? null : GetAllNodeBasesAtEpoch(states, bodies);
+    }
 
+    /// <summary>The chained states (<see cref="GetChainedStates"/>) folded once, for the callers that need segments, bases and the post-burn elements together (plan 331).</summary>
+    public OrbitalBasis?[] GetAllNodeBasesAtEpoch(IReadOnlyList<RailsVessel> states, IReadOnlyList<BodyRecord> bodies)
+    {
         var results = new OrbitalBasis?[_nodes.Count];
         for (int i = 0; i < _nodes.Count; i++)
         {
@@ -535,7 +538,29 @@ public sealed class ManoeuvrePlan
             return null;
 
         var states = ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
-        if (states is null)
+        return states is null ? null : GetChainedSegments(states, bodies, bodyPositions, bodyVelocities, maxSamplesPerSegment);
+    }
+
+    /// <summary>
+    /// The vessel's state before the first node (index 0) and right after each node's burn (index i + 1), folded through the plan once (plan 331: the post-burn elements
+    /// give the planned orbit's apoapsis and periapsis). Null if the chain cannot be computed.
+    /// </summary>
+    public IReadOnlyList<RailsVessel>? GetChainedStates(
+        RailsVessel liveVessel,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities) =>
+        ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
+
+    /// <summary><see cref="GetChainedSegments(RailsVessel, IReadOnlyList{BodyRecord}, IReadOnlyDictionary{int, Vec3}, IReadOnlyDictionary{int, Vec3}, int)"/> from states already folded.</summary>
+    public IReadOnlyList<ForwardOrbitPath.Result>? GetChainedSegments(
+        IReadOnlyList<RailsVessel> states,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities,
+        int maxSamplesPerSegment = 200)
+    {
+        if (_nodes.Count == 0)
             return null;
 
         var segments = new List<ForwardOrbitPath.Result>(_nodes.Count);

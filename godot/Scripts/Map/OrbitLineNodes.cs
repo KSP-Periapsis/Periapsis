@@ -23,6 +23,10 @@ public sealed class OrbitLineNodes
         public ArrayMesh Mesh = null!;
         public StandardMaterial3D Material = null!;
         public Vector3[] Vertices = Array.Empty<Vector3>();
+        public double[] Pos = Array.Empty<double>();
+        public int Stride = 1;
+        public bool Shown;
+        public Color Color;
         public int PointCount;
         public bool Closed;
         public int AttractorId;
@@ -38,6 +42,11 @@ public sealed class OrbitLineNodes
 
     /// <summary>Lines drawn at the last <see cref="Update"/>.</summary>
     public int DrawnCount => _used.Count;
+
+    /// <summary>Plan 331 (the frame-cost report): microseconds the last <see cref="Update"/> spent handing meshes to the renderer, and the points of the lines it built.</summary>
+    public static ulong SubmitUsec;
+    public static int PointsBuilt;
+    public static ulong MathUsec;
 
     private static long Key(OrbitLineKind kind, int ownerId) => ((long)kind << 32) | (uint)ownerId;
 
@@ -69,6 +78,9 @@ public sealed class OrbitLineNodes
     public void Update(OrbitLineSet set, Camera3D camera, double viewportHeightPixels, double scale)
     {
         _used.Clear();
+        SubmitUsec = 0;
+        MathUsec = 0;
+        PointsBuilt = 0;
         var tanHalf = System.Math.Tan(camera.Fov * System.Math.PI / 360.0);
         var camPos = camera.GlobalPosition;
         foreach (var line in set.Lines)
@@ -82,14 +94,27 @@ public sealed class OrbitLineNodes
                 _entries[key] = entry;
             }
             _used.Add(key);
-            entry.Node.Visible = true;
-            entry.Material.AlbedoColor = ColorOf(line);
+            // Engine calls only on a change: each is a round trip into the engine, and a line is rebuilt every frame.
+            if (!entry.Shown)
+            {
+                entry.Node.Visible = true;
+                entry.Shown = true;
+            }
+            var color = ColorOf(line);
+            if (color != entry.Color)
+            {
+                entry.Material.AlbedoColor = color;
+                entry.Color = color;
+            }
             Build(entry, line, camPos, tanHalf, viewportHeightPixels, scale);
         }
         foreach (var pair in _entries)
         {
-            if (!_used.Contains(pair.Key))
+            if (!_used.Contains(pair.Key) && pair.Value.Shown)
+            {
                 pair.Value.Node.Visible = false;
+                pair.Value.Shown = false;
+            }
         }
     }
 
@@ -116,45 +141,119 @@ public sealed class OrbitLineNodes
         return new Entry { Node = node, Mesh = mesh, Material = material, Kind = line.Kind, OwnerId = line.OwnerId };
     }
 
+    /// <summary>Plan 331: a segment of the drawn line is about this many pixels long at most; a line with more points than that needs is drawn with every n-th point.</summary>
+    public const double TargetSegmentPixels = 3.0;
+
+    /// <summary>Plan 331: never fewer points than this per line, and never skip more than this many (the sampler's exact apsis points stay within the 0.1 % of the checks).</summary>
+    public const int MinPointsPerLine = 48;
+    public const int MaxStride = 8;
+
+    /// <summary>Points the line's ribbon needs for its size on screen: the line is measured through a few evenly taken points (screen length of their chords).</summary>
+    private static int StrideFor(OrbitLine line, Vector3 camPos, double perPixel, double scale)
+    {
+        var count = line.Count;
+        if (count < MinPointsPerLine * 2)
+            return 1;
+        const int probes = 32;
+        double lengthPixels = 0, px = 0, py = 0, pz = 0;
+        for (var k = 0; k <= probes; k++)
+        {
+            var index = (int)((long)(count - 1) * k / probes);
+            var v = line.Points[index];
+            // Godot axes: (x, z, -y), then the display scale.
+            double x = v.X * scale, y = v.Z * scale, z = -v.Y * scale;
+            if (k > 0)
+            {
+                double dx = x - px, dy = y - py, dz = z - pz;
+                double mx = 0.5 * (x + px) - camPos.X, my = 0.5 * (y + py) - camPos.Y, mz = 0.5 * (z + pz) - camPos.Z;
+                var distance = System.Math.Sqrt(mx * mx + my * my + mz * mz);
+                lengthPixels += System.Math.Sqrt(dx * dx + dy * dy + dz * dz) / System.Math.Max(distance * perPixel, 1e-30);
+            }
+            px = x; py = y; pz = z;
+        }
+        // The chords undershoot the curve a little; a line that is mostly off screen is still as long, so it keeps its points.
+        var needed = System.Math.Max(MinPointsPerLine, (int)(lengthPixels * 1.15 / TargetSegmentPixels));
+        return System.Math.Clamp(count / needed, 1, MaxStride);
+    }
+
     private static void Build(Entry entry, OrbitLine line, Vector3 camPos, double tanHalf, double viewportHeight, double scale)
     {
         var count = line.Count;
-        var total = line.Closed ? count + 1 : count;
-        if (entry.Vertices.Length != total * 2)
-            entry.Vertices = new Vector3[total * 2];
+        PointsBuilt += count;
+        var tLoop = Time.GetTicksUsec();
         var pixelWidth = WidthOf(line);
         var perPixel = 2.0 * tanHalf / System.Math.Max(viewportHeight, 1.0);
+        var stride = StrideFor(line, camPos, perPixel, scale);
+        // The points drawn: every stride-th, and the last of an open line (a closed line is closed by its first point repeated).
+        var used = (count - 1) / stride + 1;
+        var closed = line.Closed;
+        if (!closed && (used - 1) * stride != count - 1)
+            used++;
+        var total = closed ? used + 1 : used;
+        entry.Stride = stride;
+        if (entry.Vertices.Length != total * 2)
+            entry.Vertices = new Vector3[total * 2];
+        if (entry.Pos.Length < total * 3)
+            entry.Pos = new double[total * 3];
 
-        Vector3 P(int i) => GodotFrames.Position(line.Points[line.Closed ? i % count : i]) * scale;
-
+        // Plain doubles in tight loops: the engine's vector type is a slow detour in a debug build (this loop was 0.4 microseconds a point).
+        var pos = entry.Pos;
+        var points = line.Points;
         for (var i = 0; i < total; i++)
         {
-            var p = P(i);
-            Vector3 prev, next;
-            if (line.Closed)
+            int index = closed ? (i % used) * stride : System.Math.Min(i * stride, count - 1);
+            var v = points[index];
+            pos[3 * i] = v.X * scale;
+            pos[3 * i + 1] = v.Z * scale;
+            pos[3 * i + 2] = -v.Y * scale;
+        }
+        var cx = camPos.X;
+        var cy = camPos.Y;
+        var cz = camPos.Z;
+        var halfPixels = 0.5 * pixelWidth * perPixel;
+        var vertices = entry.Vertices;
+        for (var i = 0; i < total; i++)
+        {
+            int prev, next;
+            if (closed)
             {
-                prev = P((i - 1 + count) % count);
-                next = P((i + 1) % count);
+                // Total points = used + 1 with the first repeated: the neighbours wrap over the distinct ones.
+                var k = i % used;
+                prev = (k - 1 + used) % used;
+                next = (k + 1) % used;
             }
             else
             {
-                prev = P(System.Math.Max(i - 1, 0));
-                next = P(System.Math.Min(i + 1, total - 1));
+                prev = System.Math.Max(i - 1, 0);
+                next = System.Math.Min(i + 1, total - 1);
             }
-            var view = p - camPos;
-            var side = (next - prev).Cross(view);
-            var length = side.Length();
-            var half = 0.5 * pixelWidth * perPixel * view.Length();
-            side = length > 1e-30 ? side / length * half : Vector3.Zero;
-            entry.Vertices[2 * i] = p + side;
-            entry.Vertices[2 * i + 1] = p - side;
+            double x = pos[3 * i], y = pos[3 * i + 1], z = pos[3 * i + 2];
+            double tx = pos[3 * next] - pos[3 * prev], ty = pos[3 * next + 1] - pos[3 * prev + 1], tz = pos[3 * next + 2] - pos[3 * prev + 2];
+            double vx = x - cx, vy = y - cy, vz = z - cz;
+            // side = tangent x view
+            double sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+            var length = System.Math.Sqrt(sx * sx + sy * sy + sz * sz);
+            if (length > 1e-30)
+            {
+                var half = halfPixels * System.Math.Sqrt(vx * vx + vy * vy + vz * vz) / length;
+                sx *= half; sy *= half; sz *= half;
+            }
+            else
+            {
+                sx = sy = sz = 0.0;
+            }
+            vertices[2 * i] = new Vector3(x + sx, y + sy, z + sz);
+            vertices[2 * i + 1] = new Vector3(x - sx, y - sy, z - sz);
         }
 
+        var tMath = Time.GetTicksUsec();
+        MathUsec += tMath - tLoop;
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = entry.Vertices;
         entry.Mesh.ClearSurfaces();
         entry.Mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.TriangleStrip, arrays);
+        SubmitUsec += Time.GetTicksUsec() - tMath;
         entry.PointCount = total;
         entry.Closed = line.Closed;
         entry.AttractorId = line.AttractorId;

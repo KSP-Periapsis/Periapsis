@@ -21,6 +21,17 @@ public sealed partial class MapMarkers : Control
         public bool Used;
         public Vector2 Anchor;
         public float DotSize;
+        // Plan 331: what the engine controls hold now, so a frame touches one only when its value changed (every call is a round trip into the engine).
+        public StyleBoxFlat? DotStyle;
+        public Color DotColor;
+        public Vector2 DotPosition = new(float.NaN, float.NaN);
+        public float DotSizeSet = -1f;
+        public bool DotShown, LabelShown;
+        public string? TextSet;
+        public Color FontColor;
+        public bool HaveFontColor;
+        public Vector2 LabelSize;
+        public Vector2 LabelPosition = new(float.NaN, float.NaN);
     }
 
     private readonly Dictionary<string, Item> _items = new();
@@ -94,19 +105,61 @@ public sealed partial class MapMarkers : Control
         item.DotSize = dotSize;
         if (item.Dot is { } d)
         {
-            d.Visible = true;
-            d.Size = new Vector2(dotSize, dotSize);
-            d.Position = screen - new Vector2(dotSize, dotSize) * 0.5f;
-            ((StyleBoxFlat)d.GetThemeStylebox("panel")).BgColor = color;
+            if (!item.DotShown)
+            {
+                d.Visible = true;
+                item.DotShown = true;
+            }
+            if (item.DotSizeSet != dotSize)
+            {
+                d.Size = new Vector2(dotSize, dotSize);
+                item.DotSizeSet = dotSize;
+            }
+            var dotPosition = screen - new Vector2(dotSize, dotSize) * 0.5f;
+            if (dotPosition != item.DotPosition)
+            {
+                d.Position = dotPosition;
+                item.DotPosition = dotPosition;
+            }
+            item.DotStyle ??= (StyleBoxFlat)d.GetThemeStylebox("panel");
+            if (color != item.DotColor)
+            {
+                item.DotStyle.BgColor = color;
+                item.DotColor = color;
+            }
         }
-        item.Label.Visible = text.Length > 0;
-        if (text.Length > 0)
+        var showLabel = text.Length > 0;
+        if (item.LabelShown != showLabel)
         {
-            item.Text.Text = text;
-            item.Text.AddThemeColorOverride("font_color", pill ? UiTheme.Text : color);
-            item.Label.Size = item.Label.GetCombinedMinimumSize();
-            item.Label.Position = screen + new Vector2(dotSize * 0.8f, -item.Label.Size.Y * 0.5f);
+            item.Label.Visible = showLabel;
+            item.LabelShown = showLabel;
         }
+        if (showLabel)
+        {
+            var fontColor = pill ? UiTheme.Text : color;
+            if (!item.HaveFontColor || fontColor != item.FontColor)
+            {
+                item.Text.AddThemeColorOverride("font_color", fontColor);
+                item.FontColor = fontColor;
+                item.HaveFontColor = true;
+            }
+            if (text != item.TextSet)
+            {
+                item.Text.Text = text;
+                item.TextSet = text;
+                item.LabelSize = item.Label.GetCombinedMinimumSize();
+                item.Label.Size = item.LabelSize;
+            }
+            SetLabelPosition(item, screen + new Vector2(dotSize * 0.8f, -item.LabelSize.Y * 0.5f));
+        }
+    }
+
+    private static void SetLabelPosition(Item item, Vector2 position)
+    {
+        if (position == item.LabelPosition)
+            return;
+        item.Label.Position = position;
+        item.LabelPosition = position;
     }
 
     /// <summary>Ends a frame: hides the markers that were not placed, then moves labels off each other (first placed keeps its spot).</summary>
@@ -117,9 +170,16 @@ public sealed partial class MapMarkers : Control
         {
             if (item.Used)
                 continue;
-            if (item.Dot is not null)
+            if (item.Dot is not null && item.DotShown)
+            {
                 item.Dot.Visible = false;
-            item.Label.Visible = false;
+                item.DotShown = false;
+            }
+            if (item.LabelShown)
+            {
+                item.Label.Visible = false;
+                item.LabelShown = false;
+            }
         }
     }
 
@@ -149,6 +209,10 @@ public sealed partial class MapMarkers : Control
             item.Label = item.Text;
         }
         AddChild(item.Label);
+        // Hidden until placed: the change tracking above assumes the controls start hidden.
+        item.Label.Visible = false;
+        if (item.Dot is not null)
+            item.Dot.Visible = false;
         return item;
     }
 
@@ -158,44 +222,50 @@ public sealed partial class MapMarkers : Control
     /// </summary>
     private void Declutter()
     {
-        var settled = new List<Rect2>();
+        _settled.Clear();
         foreach (var key in _order)
         {
             var item = _items[key];
-            if (!item.Label.Visible)
+            if (!item.LabelShown)
                 continue;
-            var size = item.Label.Size;
+            var size = item.LabelSize;
             var gap = item.DotSize * 0.8f;
             var a = item.Anchor;
-            var candidates = new List<Vector2>
+            var chosen = Candidate(0, a, size, gap);
+            for (var k = 0; k < 6 + 24; k++)
             {
-                a + new Vector2(gap, -size.Y * 0.5f),
-                a + new Vector2(-gap - size.X, -size.Y * 0.5f),
-                a + new Vector2(gap, -size.Y - gap),
-                a + new Vector2(gap, gap),
-                a + new Vector2(-gap - size.X, -size.Y - gap),
-                a + new Vector2(-gap - size.X, gap),
-            };
-            for (var row = 1; row <= 12; row++)
-            {
-                candidates.Add(a + new Vector2(gap, -size.Y * 0.5f + row * size.Y));
-                candidates.Add(a + new Vector2(gap, -size.Y * 0.5f - row * size.Y));
-            }
-            var chosen = candidates[0];
-            foreach (var candidate in candidates)
-            {
-                var rect = new Rect2(candidate, size);
-                if (!Overlaps(rect, settled))
+                var candidate = Candidate(k, a, size, gap);
+                if (!Overlaps(new Rect2(candidate, size), _settled))
                 {
                     chosen = candidate;
                     break;
                 }
             }
-            item.Label.Position = chosen;
+            SetLabelPosition(item, chosen);
             var final = new Rect2(chosen, size);
-            settled.Add(final);
+            _settled.Add(final);
             LabelRects[key] = final;
         }
+    }
+
+    private readonly List<Rect2> _settled = new();
+
+    /// <summary>The k-th place to try for a label: right, left, above, below of its dot, then rows down and up on the right.</summary>
+    private static Vector2 Candidate(int k, Vector2 a, Vector2 size, float gap)
+    {
+        switch (k)
+        {
+            case 0: return a + new Vector2(gap, -size.Y * 0.5f);
+            case 1: return a + new Vector2(-gap - size.X, -size.Y * 0.5f);
+            case 2: return a + new Vector2(gap, -size.Y - gap);
+            case 3: return a + new Vector2(gap, gap);
+            case 4: return a + new Vector2(-gap - size.X, -size.Y - gap);
+            case 5: return a + new Vector2(-gap - size.X, gap);
+        }
+        var row = (k - 6) / 2 + 1;
+        return (k - 6) % 2 == 0
+            ? a + new Vector2(gap, -size.Y * 0.5f + row * size.Y)
+            : a + new Vector2(gap, -size.Y * 0.5f - row * size.Y);
     }
 
     private static bool Overlaps(Rect2 rect, List<Rect2> others)
