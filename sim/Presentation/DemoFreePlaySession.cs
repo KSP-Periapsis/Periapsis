@@ -2002,6 +2002,20 @@ public sealed partial class DemoFreePlaySession
         if (!TryGetPrimaryViewSpeed(out var viewSpeed, out _))
             return null;
 
+        // Plan 337: where the vessel is, and its height over the drawn terrain (not the sea-clamped radar altitude).
+        double coordLat = 0, coordLon = 0, aboveTerrain = radarM;
+        if (body.EquatorialRadius is double coordRadius && coordRadius > 0)
+        {
+            var coordFixed = BodyFixedFrame.FromInertial(relState.Position, body.RotationAngleAt(UniversalTime));
+            var (cLat, cLon, cRadius) = BodyFixedFrame.ToSpherical(coordFixed);
+            coordLat = cLat * 180.0 / System.Math.PI;
+            coordLon = cLon * 180.0 / System.Math.PI;
+            var (eLat, eLon, _) = BodyFixedFrame.ToElevationSpherical(coordFixed);
+            aboveTerrain = ElevationSampler is { } coordSampler
+                ? cRadius - SurfaceQuery.DrawnGroundRadius(body, coordSampler, eLat, eLon)
+                : cRadius - coordRadius;
+        }
+
         var effective = EffectiveViewMode;
 
         // EffectiveAttitude, not _controls.Attitude: the commanded quaternion can lag the real
@@ -2280,6 +2294,9 @@ public sealed partial class DemoFreePlaySession
             Situation = PrimarySituation(),
             BiomeDisplayName = CurrentBiome?.DisplayName,
             RadarAltitudeMetres = radarM,
+            LatitudeDegrees = coordLat,
+            LongitudeDegrees = coordLon,
+            AboveTerrainMetres = aboveTerrain,
             SeaLevelAltitudeMetres = aslM,
             SurfaceSpeedMetresPerSecond = surfaceSpeed,
             VerticalSpeedMetresPerSecond = verticalSpeed,

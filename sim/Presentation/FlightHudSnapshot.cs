@@ -23,6 +23,15 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Radar altitude in metres (|r| − contact height).</summary>
     public double RadarAltitudeMetres { get; init; }
 
+    /// <summary>Latitude of the point under the vessel in degrees, north positive (plan 337, a debugging readout).</summary>
+    public double LatitudeDegrees { get; init; }
+
+    /// <summary>Longitude of the point under the vessel in degrees, east positive, -180 to 180 (plan 337).</summary>
+    public double LongitudeDegrees { get; init; }
+
+    /// <summary>Height over the drawn terrain in metres (|r| minus the terrain radius, which may lie under the sea; plan 337).</summary>
+    public double AboveTerrainMetres { get; init; }
+
     /// <summary>Sea-level altitude in metres (|r| − equatorial radius).</summary>
     public double SeaLevelAltitudeMetres { get; init; }
 

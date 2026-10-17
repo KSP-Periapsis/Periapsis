@@ -34,6 +34,7 @@ public sealed class GodotGraphicsSettings
     private const string ResolutionWidthKey = "resolutionWidth";
     private const string ResolutionHeightKey = "resolutionHeight";
     private const string ShowFpsKey = "showFps";
+    private const string ShowCoordinatesKey = "showCoordinates";
     private const string FpsCornerKey = "fpsCorner";
 
     /// <summary>Corner for the frame-rate counter (plan 332): top left.</summary>
@@ -91,6 +92,9 @@ public sealed class GodotGraphicsSettings
     /// <summary>Whether the small frame-rate counter is drawn in every screen (plan 332). Off by default.</summary>
     public bool ShowFps { get; init; }
 
+    /// <summary>Whether the flight readouts show latitude, longitude and height over the terrain (plan 337). On by default.</summary>
+    public bool ShowCoordinates { get; init; } = true;
+
     private int _fpsCorner = FpsCornerTopLeft;
 
     /// <summary>The corner the counter sits in, one of the <c>FpsCorner…</c> codes (clamped; anything else is top left).</summary>
@@ -101,7 +105,7 @@ public sealed class GodotGraphicsSettings
     }
 
     private GodotGraphicsSettings Copy(
-        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null) => new()
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null) => new()
     {
         WindowMode = windowMode ?? WindowMode,
         VSync = vsync ?? VSync,
@@ -111,6 +115,7 @@ public sealed class GodotGraphicsSettings
         ResolutionHeight = height ?? ResolutionHeight,
         ShowFps = showFps ?? ShowFps,
         FpsCorner = fpsCorner ?? FpsCorner,
+        ShowCoordinates = showCoordinates ?? ShowCoordinates,
     };
 
     /// <summary>A copy with the resolution replaced; every other option kept.</summary>
@@ -130,6 +135,9 @@ public sealed class GodotGraphicsSettings
 
     /// <summary>A copy with the frame-rate counter shown or hidden (plan 332); every other option kept.</summary>
     public GodotGraphicsSettings WithShowFps(bool show) => Copy(showFps: show);
+
+    /// <summary>A copy with the flight coordinates shown or hidden (plan 337); every other option kept.</summary>
+    public GodotGraphicsSettings WithShowCoordinates(bool show) => Copy(showCoordinates: show);
 
     /// <summary>A copy with the counter's corner replaced (plan 332); every other option kept.</summary>
     public GodotGraphicsSettings WithFpsCorner(int corner) => Copy(fpsCorner: corner);
@@ -166,6 +174,7 @@ public sealed class GodotGraphicsSettings
             ResolutionWidth = ParsePositive(head.Get(ResolutionWidthKey)),
             ResolutionHeight = ParsePositive(head.Get(ResolutionHeightKey)),
             ShowFps = ParseBool(head.Get(ShowFpsKey), false),
+            ShowCoordinates = ParseBool(head.Get(ShowCoordinatesKey), true),
             FpsCorner = int.TryParse(head.Get(FpsCornerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var corner) ? corner : FpsCornerTopLeft,
         };
     }
@@ -185,6 +194,7 @@ public sealed class GodotGraphicsSettings
             .With(ResolutionWidthKey, ResolutionWidth.ToString(CultureInfo.InvariantCulture))
             .With(ResolutionHeightKey, ResolutionHeight.ToString(CultureInfo.InvariantCulture))
             .With(ShowFpsKey, ShowFps ? "true" : "false")
+            .With(ShowCoordinatesKey, ShowCoordinates ? "true" : "false")
             .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture));
     }
 

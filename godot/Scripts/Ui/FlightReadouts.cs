@@ -45,6 +45,9 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _twr;
     private readonly Label _attitude;
     private readonly Label _totalDeltaV;
+    private readonly Label _coordinates;
+    private readonly Label _aboveTerrain;
+    private readonly Control[] _coordinateRows;
     private readonly PanelContainer _holdPanel;
     private readonly PanelContainer _statusPanel;
 
@@ -76,6 +79,13 @@ public sealed partial class FlightReadouts : Control
         var (twrRow, twr) = UiKit.Row("THRUST / WEIGHT", "0.00");
         var (attRow, att) = UiKit.Row("ATTITUDE", "h 0°  p 0°  r 0°");
         var (dvRow, dv) = UiKit.Row("DELTA-V (VAC)", "—");
+        var (posRow, pos) = UiKit.Row("LAT / LON", "0.000  0.000");
+        var (terrainRow, terrain) = UiKit.Row("ABOVE TERRAIN", "0.0 m");
+        _coordinates = pos;
+        _aboveTerrain = terrain;
+        _coordinateRows = new Control[] { posRow, terrainRow };
+        posRow.Name = "CoordinatesRow";
+        terrainRow.Name = "AboveTerrainRow";
         _apoapsis = ap;
         _periapsis = pe;
         _twr = twr;
@@ -91,6 +101,8 @@ public sealed partial class FlightReadouts : Control
         data.AddChild(twrRow);
         data.AddChild(attRow);
         data.AddChild(dvRow);
+        data.AddChild(posRow);
+        data.AddChild(terrainRow);
         data.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
         _dataPanel = UiKit.Panel(data);
         _dataPanel.Name = "DataPanel";
@@ -147,6 +159,19 @@ public sealed partial class FlightReadouts : Control
     }
 
     public override void _Ready() => CallDeferred(nameof(PlacePanels));
+
+    /// <summary>Plan 337: shows or hides the latitude, longitude and height-over-terrain rows (the graphics setting).</summary>
+    public void SetCoordinatesVisible(bool visible)
+    {
+        if (_coordinateRows[0].Visible == visible)
+            return;
+        foreach (var row in _coordinateRows)
+            row.Visible = visible;
+        _dataPanel.ResetSize();
+    }
+
+    /// <summary>The coordinates and height-over-terrain texts as drawn (plan 337).</summary>
+    public (string Coordinates, string AboveTerrain, bool Visible) CoordinateTexts => (_coordinates.Text, _aboveTerrain.Text, _coordinateRows[0].Visible);
 
     /// <summary>The orbit, thrust and attitude panel (the harness reads its place and size).</summary>
     public Control DataPanel => _dataPanel;
@@ -209,6 +234,8 @@ public sealed partial class FlightReadouts : Control
         _twr.Text = HudText.TwrValue(snapshot);
         _attitude.Text = HudText.AttitudeLine(snapshot);
         _totalDeltaV.Text = HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV);
+        _coordinates.Text = HudText.CoordinatesValue(snapshot);
+        _aboveTerrain.Text = HudText.AboveTerrainValue(snapshot);
 
         foreach (var (mode, button) in _buttons)
         {

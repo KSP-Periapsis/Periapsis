@@ -235,6 +235,8 @@ public sealed class BodyElevationSampler
             w.Write(decal.Combine?.OrientationDegrees ?? 0.0);
             w.Write(decal.Combine?.Mirrored ?? false);
             w.Write(decal.Combine?.PlateauMetres ?? 0.0);
+            w.Write(LaunchSiteDecalBinding.AlphaBlurRadiusTexels); // plan 337: how the weight is read
+            w.Write(LaunchSiteDecalBinding.DiscEdgeFadeMetres);
         }
         if (_details.TryGetValue(bodyId, out var detail))
         {

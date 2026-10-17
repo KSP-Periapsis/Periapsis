@@ -307,7 +307,7 @@ public class BodyElevationSamplerTests
         var without = BodyElevationSampler.BuildFromBindings(new[] { FlatGlobal(100) });
         Assert.True(without.TryGetElevationMetres(5, 0, 0, out var g));
         Assert.True(with.TryGetElevationMetres(5, 0, 0, out var e));
-        Assert.Equal(g + 9.0 / 19.0 * (70.0 - g), e, 6);
+        Assert.Equal(g + 9.0 / 19.0 * (70.0 - g), e, 4); // the weight is held as float32 since plan 337
     }
 
     [Fact]

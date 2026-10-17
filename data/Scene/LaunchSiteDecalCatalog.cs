@@ -245,6 +245,11 @@ public sealed class LaunchSiteDecalBinding
         double dLon = Math.IEEERemainder(longitude - _centreLongitude, 2 * Math.PI);
         double east = dLon * Math.Cos(_centreLatitude) * SurfaceRadiusMetres;
         double north = (latitudeRadians - _centreLatitude) * SurfaceRadiusMetres;
+        // Plan 337: the image is square, the disc is a circle inside it, so the weight is not 0 where the disc ends (0.16 measured, a 100 m wall on
+        // the 7.5 km circle). Fade it to 0 over the last DiscEdgeFadeMetres.
+        double edgeFade = SmoothStep((DiscRadiusMetres - Math.Sqrt(east * east + north * north)) / DiscEdgeFadeMetres);
+        if (edgeFade <= 0)
+            return 0;
         if (combine.Mirrored)
             east = -east;
 
@@ -257,13 +262,65 @@ public sealed class LaunchSiteDecalBinding
         if (u < 0 || v < 0 || u > Map.Width - 1 || v > Map.Height - 1)
             return 0;
 
+        var alpha = SmoothedAlpha;
         int x0 = (int)u, y0 = (int)v;
         int x1 = Math.Min(x0 + 1, Map.Width - 1), y1 = Math.Min(y0 + 1, Map.Height - 1);
         double fx = u - x0, fy = v - y0;
-        double b00 = Map.Payload[2 * (y0 * Map.Width + x0)], b10 = Map.Payload[2 * (y0 * Map.Width + x1)];
-        double b01 = Map.Payload[2 * (y1 * Map.Width + x0)], b11 = Map.Payload[2 * (y1 * Map.Width + x1)];
-        double byte0 = (b00 * (1 - fx) + b10 * fx) * (1 - fy) + (b01 * (1 - fx) + b11 * fx) * fy;
-        return Math.Clamp((255.0 - byte0) / 19.0, 0.0, 1.0);
+        double a00 = alpha[y0 * Map.Width + x0], a10 = alpha[y0 * Map.Width + x1];
+        double a01 = alpha[y1 * Map.Width + x0], a11 = alpha[y1 * Map.Width + x1];
+        return edgeFade * ((a00 * (1 - fx) + a10 * fx) * (1 - fy) + (a01 * (1 - fx) + a11 * fx) * fy);
+    }
+
+    /// <summary>Width of the fade to zero at the disc's edge (plan 337).</summary>
+    public const double DiscEdgeFadeMetres = 1000.0;
+
+    private static double SmoothStep(double x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+
+    /// <summary>
+    /// Texels of box-blur radius, applied three times (about a 4.5-texel gaussian, 66 m on the space-centre image), to the blend weight
+    /// before it is read (plan 337). The weight is <c>(255 - byte) / 19</c>, so it takes about 19 levels; read bilinearly each level
+    /// change is a ramp one texel wide (15 m), and multiplied by the 20 to 120 m between the natural ground and the plateau it made
+    /// terraces 1 to 5 m high with 45 degree risers on open ground 2 to 5 km from the space centre.
+    /// </summary>
+    public const int AlphaBlurRadiusTexels = 4;
+
+    private float[]? _smoothedAlpha;
+
+    private float[] SmoothedAlpha => _smoothedAlpha ??= BuildSmoothedAlpha();
+
+    private float[] BuildSmoothedAlpha()
+    {
+        int w = Map.Width, h = Map.Height;
+        var a = new float[w * h];
+        for (int i = 0; i < a.Length; i++)
+            a[i] = (float)Math.Clamp((255.0 - Map.Payload[2 * i]) / 19.0, 0.0, 1.0);
+        var b = new float[a.Length];
+        for (int pass = 0; pass < 3; pass++)
+        {
+            BoxBlur(a, b, w, h, true);
+            BoxBlur(b, a, w, h, false);
+        }
+        return a;
+    }
+
+    // Edges read as the nearest texel (the image's border is weight 0, so the blur fades out on its own).
+    private static void BoxBlur(float[] src, float[] dst, int w, int h, bool horizontal)
+    {
+        int r = AlphaBlurRadiusTexels;
+        float inv = 1f / (2 * r + 1);
+        int lines = horizontal ? h : w, len = horizontal ? w : h;
+        for (int line = 0; line < lines; line++)
+        {
+            int Idx(int k) => horizontal ? line * w + Math.Clamp(k, 0, len - 1) : Math.Clamp(k, 0, len - 1) * w + line;
+            double sum = 0;
+            for (int k = -r; k <= r; k++)
+                sum += src[Idx(k)];
+            for (int k = 0; k < len; k++)
+            {
+                dst[Idx(k)] = (float)(sum * inv);
+                sum += src[Idx(k + r + 1)] - src[Idx(k - r)];
+            }
+        }
     }
 
     /// <summary>

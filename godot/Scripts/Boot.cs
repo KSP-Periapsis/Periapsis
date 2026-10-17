@@ -1331,6 +1331,7 @@ public partial class Boot : Node3D
         if (_session is null || _hud is null) return;
         var snapshot = _session.BuildFlightHudSnapshot();
         if (snapshot is not { } hud) return;
+        _hud.Readouts?.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
 
         // The resource summary is built only while the panel is open: it is only needed to draw it.
         _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,

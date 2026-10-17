@@ -45,7 +45,7 @@ public sealed class TerrainCheck
     private const double RayStartAboveMetres = 3_000.0;
     private const double FloatToleranceMetres = 0.05;
 
-    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Done }
+    private enum Phase { SettleWest, ShotWest, Frames, SettleHigh, ShotHigh, ProbeHigh, SettleLow, ProbeLow, PointSettle, PointCast, Shading, Terraces, Done }
 
     public sealed record PointResult(
         string Name, double LatitudeDegrees, double LongitudeDegrees, double ExpectedMetres, double? MeasuredMetres,
@@ -79,6 +79,7 @@ public sealed class TerrainCheck
     private int _highDeepest;
     private string? _error;
     private TerrainShadingCheck? _shading;
+    private TerraceCheck? _terraces;
     private bool _shadingProbeOn;
     private int _crackPixels = -1;
     private int _silhouettePixels;
@@ -105,7 +106,7 @@ public sealed class TerrainCheck
     }
 
     public bool Done => _phase == Phase.Done;
-    public bool Failed => _error is not null || (_phase == Phase.Done && (_results.Any(r => !r.Within) || _crackPixels != 0 || _crackPixelsRidge != 0 || _shading is { Failed: true }));
+    public bool Failed => _error is not null || (_phase == Phase.Done && (_results.Any(r => !r.Within) || _crackPixels != 0 || _crackPixelsRidge != 0 || _shading is { Failed: true } || _terraces is { Failed: true }));
 
     /// <summary>One frame. <paramref name="frameMs"/> is the main-thread time of the frame that just ran.</summary>
     public void Tick(double frameMs)
@@ -236,8 +237,15 @@ public sealed class TerrainCheck
                     if (_shadingProbeOn)
                         _probe(false);
                     _shadingProbeOn = false;
-                    Next(Phase.Done);
+                    _terraces = new TerraceCheck(_bodies, _camera, _sampler, _bodyId, _radius, _outDir, _saveShot, _log);
+                    _terraces.Begin();
+                    Next(Phase.Terraces);
                 }
+                break;
+            case Phase.Terraces:
+                _terraces!.Tick();
+                if (_terraces.Done)
+                    Next(Phase.Done);
                 break;
             case Phase.PointCast:
                 CastPoint(terrain);
@@ -337,6 +345,7 @@ public sealed class TerrainCheck
             steadyFrameMaxMs = max,
             points = _results,
             shading = _shading?.Report(),
+            terraces = _terraces?.Report(),
             allWithinTolerance = _results.Count == _points.Count && _results.All(r => r.Within),
             noCracks = _crackPixels == 0 && _crackPixelsRidge == 0,
         };

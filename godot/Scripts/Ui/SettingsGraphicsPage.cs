@@ -27,6 +27,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private HBoxContainer _shadows = null!;
     private HBoxContainer _fps = null!;
     private HBoxContainer _fpsCorner = null!;
+    private HBoxContainer _coordinates = null!;
     private HSlider _shadowDistance = null!;
     private Label _shadowDistanceText = null!;
     private OptionButton _resolution = null!;
@@ -262,6 +263,9 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(UiKit.FormRow("Show FPS", _fps));
         _fpsCorner = UiKit.Segmented(Corners, current.FpsCorner, i => Change(g => g.WithFpsCorner(i)));
         AddChild(UiKit.FormRow("FPS corner", _fpsCorner));
+        // Plan 337: the latitude, longitude and height over the terrain next to the attitude line.
+        _coordinates = UiKit.Segmented(OnOff, current.ShowCoordinates ? 1 : 0, i => Change(g => g.WithShowCoordinates(i == 1)));
+        AddChild(UiKit.FormRow("Flight coordinates", _coordinates));
 
         AddChild(UiKit.Text("Applies at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
     }

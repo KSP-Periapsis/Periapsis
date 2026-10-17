@@ -180,6 +180,14 @@ public static class HudText
     public static string AttitudeLine(in FlightHudSnapshot snapshot) =>
         "h " + AngleValue(snapshot.HeadingDegrees) + "  p " + AngleValue(snapshot.PitchDegrees) + "  r " + AngleValue(snapshot.RollDegrees);
 
+    /// <summary>Plan 337: the latitude and longitude readout, "-0.097  -74.558" in degrees (north and east positive).</summary>
+    public static string CoordinatesValue(in FlightHudSnapshot snapshot) =>
+        snapshot.LatitudeDegrees.ToString("F3", Inv) + "  " + snapshot.LongitudeDegrees.ToString("F3", Inv);
+
+    /// <summary>Plan 337: the height over the drawn terrain, "12.3 m" under 1 km and by <see cref="FormatDistance"/> above.</summary>
+    public static string AboveTerrainValue(in FlightHudSnapshot snapshot) =>
+        System.Math.Abs(snapshot.AboveTerrainMetres) < 1000 ? snapshot.AboveTerrainMetres.ToString("F1", Inv) + " m" : FormatDistance(snapshot.AboveTerrainMetres);
+
     /// <summary>The craft's total delta-v: "3420 m/s" (<see cref="FormatStageDeltaV"/>'s unit rule), or an em dash when there is none.</summary>
     public static string TotalDeltaVValue(double metresPerSecond) => metresPerSecond > 0 ? FormatStageDeltaV(metresPerSecond) : "—";
 
