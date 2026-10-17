@@ -41,12 +41,12 @@ public sealed class HubFacilityRulesTests
     }
 
     [Fact]
-    public void TrackingStation_NeedsAVessel_ElseSaysSo()
+    public void TrackingStation_AlwaysOpens_AlsoWithNothingInFlight()
     {
         Assert.Equal(HubClickKind.EnterTrackingStation, HubFacilityRules.Resolve("TrackingStation", true).Kind);
         var none = HubFacilityRules.Resolve("TrackingStation", false);
-        Assert.Equal(HubClickKind.ShowNotice, none.Kind);
-        Assert.Equal(HubFacilityRules.TrackingStationEmptyNotice, none.Notice);
+        Assert.Equal(HubClickKind.EnterTrackingStation, none.Kind);
+        Assert.Null(none.Notice);
     }
 
     [Fact]

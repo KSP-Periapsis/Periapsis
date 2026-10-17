@@ -20,7 +20,7 @@ public enum HubClickKind
     /// <summary>Open the vessel editor of <see cref="HubClick.Facility"/> (roadmap step 7 in the Godot head).</summary>
     OpenVesselEditor,
 
-    /// <summary>The tracking station: the map over the vessel in flight.</summary>
+    /// <summary>The tracking station (plan 334): the map with no active flight, a list of every vessel, and the actions on them.</summary>
     EnterTrackingStation,
 
     /// <summary>Show <see cref="HubClick.Notice"/>.</summary>
@@ -65,18 +65,14 @@ public static class HubFacilityRules
                     SpawnSite.Pad,
                     null);
             case FacilityAction.TrackingStation:
-                return vesselInWorld
-                    ? new HubClick(HubClickKind.EnterTrackingStation, CraftFacility.Vab, SpawnSite.Pad, null)
-                    : new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, TrackingStationEmptyNotice);
+                // Plan 334: the station is a scene of its own and always opens, with an empty list when nothing is in flight.
+                return new HubClick(HubClickKind.EnterTrackingStation, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.Notice:
                 return new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, DisplayName(nodeName) + " is not implemented yet.");
             default:
                 return new HubClick(HubClickKind.None, CraftFacility.Vab, SpawnSite.Pad, null);
         }
     }
-
-    /// <summary>The notice of a tracking-station click with nothing in flight.</summary>
-    public const string TrackingStationEmptyNotice = "No vessels in flight. Launch one from the pad or build one in the assembly building.";
 
     /// <summary>The notice a pick of a vessel-editor click shows in a head that has no editor yet.</summary>
     public static string EditorNotice(string nodeName) => DisplayName(nodeName) + " (the vessel editor) is not implemented in this head yet.";

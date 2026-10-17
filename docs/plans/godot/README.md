@@ -186,7 +186,7 @@ picker, quicksave/quickload, settings that persist and are shared with the Unity
 **Progress. Done** ([plan 272](../272-godot-boot-saves.md), [plan 273](../273-godot-hub-settings.md)). Plan 272: shared save rules, picker, start menu, new game / continue / load, F5/F9, cross-head round trip both ways.
 Plan 273: the space-centre hub (facility hover and click through the shared `HubFacilityRules`), the craft picker (game's and install's craft, shared `CraftList`), launch at the pad or the runway,
 return to the hub from flight (autosave into the active game), the settings window (General, Controls with rebinding, Graphics, Cache) on the shared settings file, flight input read from the shared bindings.
-Open edges are in the plan 273 Outcome (vessel editor buttons are step 7; tracking station and the other buildings show the Unity notices).
+Open edges are in the plan 273 Outcome (vessel editor buttons are step 7; the tracking station is a scene of its own since plan 334; the other buildings show the Unity notices).
 
 ---
 

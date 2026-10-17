@@ -32,6 +32,9 @@ public sealed class OrbitLineNodes
         public int AttractorId;
         public OrbitLineKind Kind;
         public int OwnerId;
+        // Plan 334: what the ribbon was last built from; a line whose inputs are all the same needs no new mesh (a still camera, a vessel on rails seen from the same place).
+        public double[] Signature = new double[16];
+        public bool HaveSignature;
     }
 
     private readonly Node3D _parent;
@@ -50,7 +53,15 @@ public sealed class OrbitLineNodes
 
     private static long Key(OrbitLineKind kind, int ownerId) => ((long)kind << 32) | (uint)ownerId;
 
-    private static Color ColorOf(OrbitLine line)
+    /// <summary>
+    /// Plan 334 (the tracking station): the vessel whose lines are drawn as the selected one; every other vessel's lines are fainter and thinner. -1 (a flight's map) draws them all alike.
+    /// </summary>
+    public int EmphasisedVessel { get; set; } = -1;
+
+    private bool IsOtherVessel(OrbitLine line) =>
+        EmphasisedVessel >= 0 && line.Kind is OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape && line.OwnerId != EmphasisedVessel;
+
+    private Color ColorOf(OrbitLine line)
     {
         var color = line.Kind switch
         {
@@ -64,11 +75,13 @@ public sealed class OrbitLineNodes
         };
         if (line.Dimmed)
             color.A *= UiTheme.MapDimmedAlpha;
+        if (IsOtherVessel(line))
+            color.A *= UiTheme.StationOtherOrbitAlpha;
         return color;
     }
 
-    private static float WidthOf(OrbitLine line) =>
-        UiTheme.Px(line.Kind == OrbitLineKind.Body ? UiTheme.MapBodyOrbitWidth : UiTheme.MapVesselOrbitWidth);
+    private float WidthOf(OrbitLine line) =>
+        UiTheme.Px(line.Kind == OrbitLineKind.Body ? UiTheme.MapBodyOrbitWidth : UiTheme.MapVesselOrbitWidth * (IsOtherVessel(line) ? UiTheme.StationOtherOrbitWidth : 1f));
 
     /// <summary>Rebuilds every line of <paramref name="set"/> for the camera as it stands now and hides the lines that are no longer drawn.</summary>
     /// <param name="set">What the sampler returned (inertial metres from the focus).</param>
@@ -106,7 +119,8 @@ public sealed class OrbitLineNodes
                 entry.Material.AlbedoColor = color;
                 entry.Color = color;
             }
-            Build(entry, line, camPos, tanHalf, viewportHeightPixels, scale);
+            if (!Unchanged(entry, line, camPos, tanHalf, viewportHeightPixels, scale))
+                Build(entry, line, camPos, tanHalf, viewportHeightPixels, scale);
         }
         foreach (var pair in _entries)
         {
@@ -116,6 +130,27 @@ public sealed class OrbitLineNodes
                 pair.Value.Shown = false;
             }
         }
+    }
+
+    /// <summary>Plan 334: true when the ribbon of <paramref name="line"/> would come out as it is (same camera, size, width and the same first, middle and last points); remembers the inputs otherwise.</summary>
+    private bool Unchanged(Entry entry, OrbitLine line, Vector3 camPos, double tanHalf, double viewportHeight, double scale)
+    {
+        var count = line.Count;
+        var a = line.Points[0];
+        var m = line.Points[count / 2];
+        var z = line.Points[count - 1];
+        Span<double> now = stackalloc double[16];
+        now[0] = camPos.X; now[1] = camPos.Y; now[2] = camPos.Z; now[3] = tanHalf; now[4] = viewportHeight; now[5] = scale; now[6] = count; now[7] = WidthOf(line);
+        now[8] = a.X; now[9] = a.Y; now[10] = a.Z; now[11] = m.X; now[12] = m.Y; now[13] = m.Z; now[14] = z.X + z.Y + z.Z; now[15] = line.Closed ? 1 : 0;
+        var same = entry.HaveSignature && entry.PointCount > 0;
+        for (var i = 0; i < 16 && same; i++)
+            same = BitConverter.DoubleToInt64Bits(entry.Signature[i]) == BitConverter.DoubleToInt64Bits(now[i]);
+        if (same)
+            return true;
+        for (var i = 0; i < 16; i++)
+            entry.Signature[i] = now[i];
+        entry.HaveSignature = true;
+        return false;
     }
 
     private Entry Create(OrbitLine line)
@@ -176,7 +211,7 @@ public sealed class OrbitLineNodes
         return System.Math.Clamp(count / needed, 1, MaxStride);
     }
 
-    private static void Build(Entry entry, OrbitLine line, Vector3 camPos, double tanHalf, double viewportHeight, double scale)
+    private void Build(Entry entry, OrbitLine line, Vector3 camPos, double tanHalf, double viewportHeight, double scale)
     {
         var count = line.Count;
         PointsBuilt += count;

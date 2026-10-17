@@ -340,6 +340,9 @@ public sealed partial class DemoFreePlaySession
 
     private const string DebrisSuffix = "-debris";
 
+    /// <summary>Plan 334: true for the name of a decoupled piece (a vessel whose name ends <c>-debris</c>); the one rule the session's naming and the tracking station's classes share.</summary>
+    public static bool IsDebrisName(string? name) => name is not null && name.EndsWith(DebrisSuffix, StringComparison.Ordinal);
+
     /// <summary>
     /// Plan 097: the display name for a vessel made from a craft. A craft's <c>ship</c> header is a
     /// localisation key in stock content; this returns the dictionary's value for it. A key the dictionary lacks
@@ -3087,6 +3090,9 @@ public sealed partial class DemoFreePlaySession
     public void Step(double deltaTime, double warpRate = 1.0)
     {
         StepCore(deltaTime, warpRate);
+        // Plan 334: a missing crew member whose time has come is back in the roster.
+        if (deltaTime > 0)
+            World.Roster.ReleaseRespawned(World.UniversalTime);
         // Plan 234: the flight record and its end event, once per step after everything has moved.
         if (deltaTime > 0)
             UpdateFlightRecord(deltaTime, warpRate);

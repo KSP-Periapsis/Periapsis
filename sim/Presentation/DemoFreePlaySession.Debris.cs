@@ -333,29 +333,7 @@ public sealed partial class DemoFreePlaySession
             return;
         // Plan 071a: anyone aboard a piece the ground destroys is lost with it.
         RecordCrewLoss(World.LoseAllCrew(index));
-        World.RemoveVessel(index);
-
-        var shifted = new Dictionary<int, PhysicsState>();
-        foreach (var kv in _unpacked)
-        {
-            if (kv.Key == index)
-                continue;
-            shifted[kv.Key > index ? kv.Key - 1 : kv.Key] = kv.Value;
-        }
-        _unpacked.Clear();
-        foreach (var kv in shifted)
-            _unpacked[kv.Key] = kv.Value;
-        _heldAttitudeBodyFixed.Remove(index);
-        var shiftedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => kv.Key > index ? kv.Key - 1 : kv.Key, kv => kv.Value);
-        _heldAttitudeBodyFixed.Clear();
-        foreach (var kv in shiftedHeld)
-            _heldAttitudeBodyFixed[kv.Key] = kv.Value;
-        _debrisOcclusion.Clear();
-
-        if (TargetVesselIndex is int target)
-            TargetVesselIndex = target == index ? null : target > index ? target - 1 : target;
-        if (_pendingAutoCaptureIndex is int capture)
-            _pendingAutoCaptureIndex = capture == index ? null : capture > index ? capture - 1 : capture;
+        RemoveVesselCore(index);
 
         DebrisDestroyedCount++;
         LastDebrisLoss = (UniversalTime, message);

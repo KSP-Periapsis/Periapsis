@@ -134,6 +134,7 @@ public partial class Boot
         _hub.View.WarpToDayRequested += WarpHubToMorning;
         _hud!.SpaceCentreRequested += ReturnToHub;
         _hud.SettingsRequested += OpenSettings;
+        BuildTracking();
     }
 
     public override void _ExitTree()
@@ -242,10 +243,8 @@ public partial class Boot
                 ResumeFlightFromHub();
                 break;
             case HubClickKind.EnterTrackingStation:
-                ResumeFlightFromHub();
-                // The Unity tracking station is the map over the vessel, as M does in flight.
-                if (_map is not null && !_map.Active)
-                    _map.Toggle();
+                // Plan 334: the station is a scene of its own (the map with no active flight), not the flight with the map toggled.
+                EnterTrackingStation();
                 break;
             case HubClickKind.OpenVesselEditor:
                 OpenEditor(click.Facility);

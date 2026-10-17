@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.World;
+
+namespace Periapsis.GodotHead.Map;
+
+/// <summary>
+/// Plan 334: the map's station mode, the map of the tracking station. It is the same scene (bodies, orbit lines, markers, camera) with what belongs to a flight turned off: no primary vessel is
+/// needed, no manoeuvre nodes, no editor, no M toggle. Every vessel of the world has an orbit line (the selected one emphasised) and a dot with its name, keyed by its index; a vessel on the
+/// ground has a dot and no line. Only the selected vessel's apsides are labelled. A click picks the nearest dot or body (<see cref="FocusAt"/>), a drag with the right button turns, the wheel zooms;
+/// the keys belong to the station's own controller.
+/// </summary>
+public sealed partial class MapView
+{
+    private readonly HashSet<int> _stationLanded = new();
+
+    /// <summary>Points per orbit of the vessels that are not the selected one (the selected one has the full 2,048); an ellipse of 256 points is smooth at the size another vessel's line is looked at. [H]</summary>
+    public const int StationOtherVesselSamples = 256;
+
+    /// <summary>True while the map is shown as the tracking station's scene (<see cref="EnterStation"/>).</summary>
+    public bool StationMode { get; private set; }
+
+    /// <summary>Raised in station mode when a vessel is focused, whichever way (a click on its dot, the list, a key); the argument is its index in the world.</summary>
+    public event Action<int>? Selected;
+
+    /// <summary>The marker key of a vessel's dot in the station: "v" and its index.</summary>
+    public static string StationKey(int index) => "v" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static bool TryStationKey(string key, out int index)
+    {
+        index = -1;
+        return key.Length > 1 && key[0] == 'v' && int.TryParse(key.AsSpan(1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out index);
+    }
+
+    /// <summary>Shows the map as the tracking station's scene: no focus yet (the controller sets one), the camera at the entry framing of the home body, the flight's events not raised.</summary>
+    /// <param name="homeBodyRadiusMetres">The radius the entry distance is measured on.</param>
+    public void EnterStation(double homeBodyRadiusMetres)
+    {
+        StationMode = true;
+        FocusVesselIndex = -1;
+        FocusBodyId = -1;
+        _editor.CancelRetime();
+        _menu.Close();
+        _camera.OrbitMetres = MapCameraRules.MapEntryOrbitMetres(homeBodyRadiusMetres);
+        _caption.Pill.Visible = false;
+        SetActive(true, raise: false);
+    }
+
+    /// <summary>Hides the station's map again (the host gives the screen back to the hub).</summary>
+    public void LeaveStation()
+    {
+        if (!StationMode)
+            return;
+        SetActive(false, raise: false);
+        StationMode = false;
+        _caption.Pill.Visible = true;
+        FocusVesselIndex = -1;
+        FocusBodyId = -1;
+    }
+
+    private void HandleStationInput(InputEvent @event)
+    {
+        if (!Active)
+            return;
+        switch (@event)
+        {
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } left:
+                FocusAt(left.Position);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right } right:
+                _dragging = right.Pressed;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }:
+                Zoom(+1);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }:
+                Zoom(-1);
+                break;
+            case InputEventMouseMotion motion when _dragging:
+                _camera.Drag(motion.Relative);
+                break;
+        }
+    }
+
+    private void PrepareStationQuery(ref OrbitLineQuery query, Periapsis.Sim.World.World world)
+    {
+        query.AllVessels = true;
+        query.Plan = null;
+        query.DetailVessel = FocusVesselIndex;
+        query.OtherVesselSamples = StationOtherVesselSamples;
+        _stationLanded.Clear();
+        for (var i = 0; i < world.Vessels.Count; i++)
+        {
+            if (_session.IsVesselOnGround(i))
+                _stationLanded.Add(i);
+        }
+        query.LandedVessels = _stationLanded;
+        _lineNodes.EmphasisedVessel = FocusVesselIndex;
+    }
+
+    private static Color StationColour(WorldVessel entry) => entry.Kind switch
+    {
+        VesselKind.Eva => UiTheme.StationCrew,
+        VesselKind.Flag => UiTheme.StationFlag,
+        _ => DemoFreePlaySession.IsDebrisName(entry.Vessel.Name) ? UiTheme.StationDebris : UiTheme.StationCraft,
+    };
+
+    private void UpdateStationOverlay(Periapsis.Sim.World.World world)
+    {
+        _markers.Begin();
+        // Only the selected vessel's apsides are labelled.
+        foreach (var marker in _set.Markers)
+        {
+            if (marker.VesselIndex != FocusVesselIndex)
+                continue;
+            var isPe = marker.Kind == OrbitMarkerKind.Periapsis;
+            _markers.Place(isPe ? "pe" : "ap", MapPosition(marker.Position), _camera,
+                isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
+        }
+        for (var i = 0; i < world.Vessels.Count; i++)
+        {
+            var entry = world.Vessels[i];
+            if (entry.Kind == VesselKind.GroundFixture || !_session.TryVesselInertialPosition(i, out var inertial))
+                continue;
+            var selected = i == FocusVesselIndex;
+            _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),
+                entry.Vessel.Name ?? ("Vessel " + i), dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);
+        }
+
+        // A name only for a body the view is about, as in the flight's map.
+        var named = new HashSet<int> { LodBodyId(world), FocusBodyId };
+        foreach (var line in _set.Lines)
+        {
+            if (line.Kind == OrbitLineKind.Body)
+                named.Add(line.OwnerId);
+        }
+        foreach (var body in world.Bodies)
+        {
+            if (!named.Contains(body.Id) || !_spheres.TryGetValue(body.Id, out var entry))
+                continue;
+            var focused = body.Id == FocusBodyId;
+            _markers.Place("body" + body.Id, entry.Root.Position, _camera, focused ? UiTheme.Accent : UiTheme.TextDim,
+                body.Name ?? ("Body " + body.Id), dot: false, pill: false);
+        }
+        _markers.End();
+    }
+}

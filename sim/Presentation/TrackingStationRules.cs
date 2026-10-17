@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 334: which actions the tracking station offers for a row, and why not, one place for both heads and for the session's own remover (which refuses what this refuses).
+/// Each method returns null when the action is offered, else the sentence for the button's tooltip. Decisions of the owner (2026-10-17, following the original game): Recover
+/// only for a craft or person landed (or splashed) on the home body; a flag can be terminated; the controlled vessel can be terminated like any other.
+/// </summary>
+public static class TrackingStationRules
+{
+    /// <summary>Fly: the existing switch rule, except that the controlled vessel is allowed (it just resumes the flight).</summary>
+    public static string? Fly(VesselListEntry row)
+    {
+        if (row.IsControlled)
+            return row.Kind is VesselKind.Flag or VesselKind.GroundFixture ? row.SwitchRefusal : null;
+        return row.SwitchRefusal;
+    }
+
+    /// <summary>
+    /// Recover: a craft or a person, not debris, not a flag, resting on the surface of the home body. (The situation set has no separate splashed state: a vessel resting in the
+    /// sea is landed.)
+    /// </summary>
+    public static string? Recover(VesselListEntry row, int homeBodyId)
+    {
+        if (row.Kind == VesselKind.GroundFixture)
+            return "a released clamp cannot be recovered";
+        if (row.Kind == VesselKind.Flag)
+            return "a flag cannot be recovered";
+        if (TrackingStationModel.ClassOf(row) == TrackingClass.Debris)
+            return "debris cannot be recovered";
+        if (row.Situation != VesselSituation.Landed)
+            return "only a vessel landed or splashed down can be recovered";
+        if (row.BodyId != homeBodyId)
+            return "only a vessel on the home body can be recovered";
+        return null;
+    }
+
+    /// <summary>Terminate: a craft, debris, a person or a flag; not a released clamp.</summary>
+    public static string? Terminate(VesselListEntry row) =>
+        row.Kind == VesselKind.GroundFixture ? "a released clamp cannot be terminated" : null;
+}

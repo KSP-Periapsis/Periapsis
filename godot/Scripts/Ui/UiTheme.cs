@@ -244,6 +244,24 @@ public static class UiTheme
     /// <summary>The focus caption's left edge: right of the hold-button column.</summary>
     public const float MapCaptionLeft = 100f;
 
+    // ---- tracking station (plan 334) ----
+
+    /// <summary>The map's dots for the other vessels of the station, by class: craft, debris, person, flag.</summary>
+    public static Color StationCraft { get; } = new(1.0f, 1.0f, 0.55f);
+    public static Color StationDebris { get; } = new(0.62f, 0.62f, 0.66f);
+    public static Color StationCrew { get; } = new(0.55f, 1.0f, 0.65f);
+    public static Color StationFlag { get; } = new(1.0f, 0.62f, 0.62f);
+    /// <summary>Alpha multiplier of the orbit lines of the vessels that are not the selected one.</summary>
+    public const float StationOtherOrbitAlpha = 0.45f;
+    /// <summary>Width of the lines of vessels that are not the selected one, as a fraction of the selected one's.</summary>
+    public const float StationOtherOrbitWidth = 0.6f;
+    /// <summary>The station's side panels' width, the bodies strip's height and the list's row height, in pixels at scale 1.</summary>
+    public const float StationPanelWidth = 340f;
+    public const float StationInfoWidth = 320f;
+    public const float StationRowHeight = 46f;
+    /// <summary>The list's height as a fraction of the screen's.</summary>
+    public const float StationListHeightFraction = 0.55f;
+
     // ---- manoeuvres (plan 270) ----
 
     /// <summary>The planned orbit after a node, the patch it enters and its transfer arc (the Unity head's cyans).</summary>

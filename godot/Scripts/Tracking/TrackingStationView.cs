@@ -1,0 +1,515 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Tracking;
+
+/// <summary>One row of the station's list as the view draws it (plan 334).</summary>
+/// <param name="Key">The row's stable identity (<see cref="TrackingStationModel.Keys"/>), not its index.</param>
+/// <param name="Title">The vessel's name.</param>
+/// <param name="Subtitle">"Body, situation" (<see cref="TrackingStationModel.SubtitleText"/>).</param>
+/// <param name="ClassText">The class pill's word (<see cref="TrackingStationModel.ClassText"/>).</param>
+/// <param name="Controlled">True for the vessel the player flew last.</param>
+public sealed record TrackingRowView(string Key, string Title, string Subtitle, string ClassText, bool Controlled);
+
+/// <summary>What the info panel says: the header, the lines, and what each action answers.</summary>
+/// <param name="Title">The vessel's name.</param>
+/// <param name="ClassText">Its class word.</param>
+/// <param name="Lines">The caption and value rows (<see cref="TrackingStationModel.InfoRows"/>).</param>
+/// <param name="FlyRefusal">Null when Fly is offered, else why not.</param>
+/// <param name="RecoverRefusal">Null when Recover is offered, else why not.</param>
+/// <param name="TerminateRefusal">Null when Terminate is offered, else why not.</param>
+public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal);
+
+/// <summary>
+/// What the tracking station draws over its map (plan 334), built only from <see cref="UiKit"/> and <see cref="UiTheme"/>: a top bar (the station's name, the universal time, Space Centre), a left
+/// panel with the filter row and the scrolling list of vessels, a right panel with the selected vessel's numbers and its Fly, Recover and Terminate buttons, a strip of buttons for the bodies,
+/// the time-warp bar and a notice line. It shows and asks; what a press does is the <see cref="TrackingStationController"/>'s. The list is rebuilt only when told to (<see cref="SetRows"/>), a press
+/// on a row, a body or a filter is an event, and the numbers of the info panel are rewritten in place while their captions stay.
+/// </summary>
+public sealed partial class TrackingStationView : CanvasLayer
+{
+    private readonly PanelContainer _top;
+    private readonly Label _clock;
+    private readonly Button _back;
+    private readonly PanelContainer _listPanel;
+    private readonly HBoxContainer _filters;
+    private readonly ScrollContainer _scroll;
+    private readonly VBoxContainer _rows;
+    private readonly Label _empty;
+    private readonly PanelContainer _infoPanel;
+    private readonly Label _infoHint;
+    private readonly VBoxContainer _infoBody;
+    private readonly Label _infoTitle;
+    private readonly Label _infoClass;
+    private readonly VBoxContainer _infoLines;
+    private readonly Label _infoReasons;
+    private readonly Button _fly;
+    private readonly Button _recover;
+    private readonly Button _terminate;
+    private readonly PanelContainer _bodiesPanel;
+    private readonly HFlowContainer _bodies;
+    private readonly TimeWarpBar _warpBar;
+    private readonly FlightMessages _notice = new();
+    private readonly Dictionary<string, Button> _rowButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, Button> _bodyButtons = new();
+    private readonly List<(string Caption, Label Value)> _lineLabels = new();
+    private string _lineSignature = "";
+    private string? _selectedKey;
+    private Control _root = null!;
+
+    public TrackingStationView()
+    {
+        Layer = 2;
+
+        // Top bar.
+        var topRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        topRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        topRow.AddChild(UiKit.Text("TRACKING STATION", UiTheme.FontHeading));
+        _clock = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
+        _clock.Name = "Clock";
+        _clock.VerticalAlignment = VerticalAlignment.Center;
+        topRow.AddChild(_clock);
+        _back = UiKit.ActionButton("Space Centre", "Back to the space centre");
+        _back.Name = "Back";
+        _back.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        _back.CustomMinimumSize = new Vector2(UiTheme.Px(130f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        topRow.AddChild(_back);
+        _top = UiKit.Panel(topRow, active: true);
+        _top.Name = "TopBar";
+
+        // Left: filters and the list.
+        var listColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        listColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        listColumn.AddChild(UiKit.Section("Vessels"));
+        _filters = UiKit.Segmented(FilterLabels(new int[5]), 0, index => FilterChosen?.Invoke((TrackingFilter)index));
+        _filters.Name = "Filters";
+        _filters.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        foreach (var child in _filters.GetChildren())
+        {
+            if (child is Button b)
+                b.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        }
+        listColumn.AddChild(_filters);
+        _rows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _empty = UiKit.Text(TrackingStationModel.EmptyText, UiTheme.FontBody, UiTheme.TextDim);
+        _empty.Name = "Empty";
+        _rows.AddChild(_empty);
+        _scroll = UiKit.Scroll(_rows);
+        _scroll.Name = "List";
+        _scroll.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        _scroll.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        listColumn.AddChild(_scroll);
+        _listPanel = UiKit.Panel(listColumn);
+        _listPanel.Name = "ListPanel";
+
+        // Right: info.
+        _infoBody = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _infoBody.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var titleRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        titleRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _infoTitle = UiKit.Text("", UiTheme.FontHeading);
+        _infoTitle.Name = "InfoTitle";
+        _infoTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _infoTitle.ClipText = true;
+        titleRow.AddChild(_infoTitle);
+        var classPill = UiKit.Pill("", UiTheme.FontChip, active: false);
+        _infoClass = classPill.Label;
+        _infoClass.Name = "InfoClass";
+        titleRow.AddChild(classPill.Pill);
+        _infoBody.AddChild(titleRow);
+        _infoBody.AddChild(UiKit.HorizontalDivider());
+        _infoLines = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _infoLines.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _infoBody.AddChild(_infoLines);
+        _infoBody.AddChild(UiKit.HorizontalDivider());
+        _fly = UiKit.ActionButton("Fly", "Take control of this vessel and go to the flight");
+        _fly.Name = "Fly";
+        _recover = UiKit.ActionButton("Recover", "Take the vessel home: its crew return to the roster");
+        _recover.Name = "Recover";
+        _terminate = UiKit.ActionButton("Terminate", "Remove the vessel from the game");
+        _terminate.Name = "Terminate";
+        _infoBody.AddChild(_fly);
+        _infoBody.AddChild(_recover);
+        _infoBody.AddChild(_terminate);
+        _infoReasons = UiKit.Text("", UiTheme.FontCaption, UiTheme.Warning);
+        _infoReasons.Name = "Reasons";
+        _infoReasons.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _infoReasons.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
+        _infoBody.AddChild(_infoReasons);
+        _infoHint = UiKit.Text("Select a vessel in the list or on the map.", UiTheme.FontBody, UiTheme.TextDim);
+        _infoHint.Name = "InfoHint";
+        _infoHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _infoHint.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
+        var infoColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        infoColumn.AddChild(_infoHint);
+        infoColumn.AddChild(_infoBody);
+        _infoPanel = UiKit.Panel(infoColumn);
+        _infoPanel.Name = "InfoPanel";
+        _infoBody.Visible = false;
+
+        // Bottom: the bodies and the warp bar.
+        _bodies = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _bodies.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _bodies.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _bodiesPanel = UiKit.Panel(_bodies);
+        _bodiesPanel.Name = "BodiesPanel";
+        _warpBar = new TimeWarpBar(rate => WarpRequested?.Invoke(rate));
+    }
+
+    /// <summary>Raised when Space Centre is pressed.</summary>
+    public event Action? BackRequested;
+
+    /// <summary>Raised with the key of the row pressed.</summary>
+    public event Action<string>? RowPressed;
+
+    /// <summary>Raised with the filter pressed.</summary>
+    public event Action<TrackingFilter>? FilterChosen;
+
+    /// <summary>Raised with the id of the body pressed.</summary>
+    public event Action<int>? BodyPressed;
+
+    /// <summary>Raised by the three action buttons.</summary>
+    public event Action? FlyPressed;
+    public event Action? RecoverPressed;
+    public event Action? TerminatePressed;
+
+    /// <summary>Raised with the rate a step button of the warp bar asks for.</summary>
+    public event Action<double>? WarpRequested;
+
+    public Button BackButton => _back;
+    public Button FlyButton => _fly;
+    public Button RecoverButton => _recover;
+    public Button TerminateButton => _terminate;
+    public TimeWarpBar WarpBar => _warpBar;
+    public ScrollContainer ListScroll => _scroll;
+    public HBoxContainer FilterRow => _filters;
+    public FlightMessages Notice => _notice;
+
+    /// <summary>The body buttons by body id (the harness presses them).</summary>
+    public IReadOnlyDictionary<int, Button> BodyButtons => _bodyButtons;
+
+    /// <summary>The panels (the harness checks they neither clip nor overlap).</summary>
+    public IReadOnlyList<Control> Panels => new Control[] { _top, _listPanel, _infoPanel, _bodiesPanel };
+
+    /// <summary>The key of the row drawn as selected, or null.</summary>
+    public string? SelectedKey => _selectedKey;
+
+    /// <summary>The rows drawn, in order, with the button of each.</summary>
+    public IReadOnlyDictionary<string, Button> RowButtons => _rowButtons;
+
+    /// <summary>How many times the list was rebuilt (the harness checks it moves only on a change).</summary>
+    public int RowRebuilds { get; private set; }
+
+    /// <summary>The list's empty text while it shows one, else null.</summary>
+    public string? EmptyText => _empty.Visible ? _empty.Text : null;
+
+    /// <summary>The texts of the filter buttons, in order.</summary>
+    public IReadOnlyList<string> FilterTexts
+    {
+        get
+        {
+            var texts = new List<string>();
+            foreach (var child in _filters.GetChildren())
+            {
+                if (child is Button b)
+                    texts.Add(b.Text);
+            }
+            return texts;
+        }
+    }
+
+    /// <summary>The info panel's lines as drawn, caption to value.</summary>
+    public IReadOnlyList<(string Caption, string Value)> InfoLinesShown
+    {
+        get
+        {
+            var shown = new List<(string, string)>();
+            foreach (var (caption, label) in _lineLabels)
+                shown.Add((caption, label.Text));
+            return shown;
+        }
+    }
+
+    /// <summary>The info panel's header, or null while no vessel is selected.</summary>
+    public string? InfoTitleShown => _infoBody.Visible ? _infoTitle.Text : null;
+
+    /// <summary>The text under the actions (the refusals), or empty.</summary>
+    public string ReasonsShown => _infoReasons.Text;
+
+    private static string[] FilterLabels(int[] counts)
+    {
+        var labels = new string[5];
+        for (var i = 0; i < 5; i++)
+            labels[i] = TrackingStationModel.FilterLabel((TrackingFilter)i, counts[i]);
+        return labels;
+    }
+
+    public override void _Ready()
+    {
+        _root = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
+        _root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(_root);
+        _root.AddChild(_listPanel);
+        _root.AddChild(_infoPanel);
+        _root.AddChild(_bodiesPanel);
+        _root.AddChild(_top);
+        _root.AddChild(_notice);
+        _root.AddChild(_warpBar);
+        _back.Pressed += () => BackRequested?.Invoke();
+        _fly.Pressed += () => FlyPressed?.Invoke();
+        _recover.Pressed += () => RecoverPressed?.Invoke();
+        _terminate.Pressed += () => TerminatePressed?.Invoke();
+        _root.Resized += Place;
+        foreach (var control in new Control[] { _top, _infoPanel, _bodiesPanel, _warpBar })
+            control.Resized += Place;
+        CallDeferred(nameof(Place));
+    }
+
+    /// <summary>Shows the universal time (the date line).</summary>
+    public void SetClock(string text) => _clock.Text = text;
+
+    /// <summary>Shows a notice for a few seconds.</summary>
+    public void ShowNotice(string text) => _notice.Show(text, seconds: HubView.HubNoticeSeconds);
+
+    /// <summary>Counts time for the notice.</summary>
+    public void Tick(double deltaSeconds) => _notice.Tick(deltaSeconds);
+
+    /// <summary>Writes the counts into the filter buttons and selects <paramref name="filter"/>.</summary>
+    public void SetFilter(TrackingFilter filter, int[] counts)
+    {
+        var labels = FilterLabels(counts);
+        var i = 0;
+        foreach (var child in _filters.GetChildren())
+        {
+            if (child is Button b && i < labels.Length)
+                b.Text = labels[i++];
+        }
+        UiKit.SetSegment(_filters, (int)filter);
+    }
+
+    /// <summary>Rebuilds the list from <paramref name="rows"/> (already ordered and filtered); the row with <paramref name="selectedKey"/> is drawn selected.</summary>
+    /// <param name="emptyText">What the list says when it has no rows.</param>
+    public void SetRows(IReadOnlyList<TrackingRowView> rows, string? selectedKey, string emptyText)
+    {
+        RowRebuilds++;
+        foreach (var button in _rowButtons.Values)
+        {
+            _rows.RemoveChild(button);
+            button.QueueFree();
+        }
+        _rowButtons.Clear();
+        _empty.Text = emptyText;
+        _empty.Visible = rows.Count == 0;
+        foreach (var row in rows)
+        {
+            var button = MakeRow(row);
+            _rows.AddChild(button);
+            _rowButtons[row.Key] = button;
+        }
+        _selectedKey = null;
+        SetSelected(selectedKey);
+    }
+
+    private Button MakeRow(TrackingRowView row)
+    {
+        var button = UiKit.ActionButton("");
+        button.Name = "Row_" + row.Key;
+        button.ClipText = false;
+        button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.StationRowHeight));
+        var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        margin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var side = UiTheme.PxI(UiTheme.Gap * 1.5f);
+        margin.AddThemeConstantOverride("margin_left", side);
+        margin.AddThemeConstantOverride("margin_right", side);
+        margin.AddThemeConstantOverride("margin_top", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        margin.AddThemeConstantOverride("margin_bottom", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", 0);
+        var head = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        head.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var title = UiKit.Text(row.Title, UiTheme.FontBody);
+        title.Name = "Title";
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        title.ClipText = true;
+        head.AddChild(title);
+        if (row.Controlled)
+        {
+            var flying = UiKit.Pill("controlled", UiTheme.FontCaption, active: true);
+            flying.Pill.Name = "ControlledPill";
+            head.AddChild(flying.Pill);
+        }
+        var cls = UiKit.Pill(row.ClassText, UiTheme.FontCaption, active: false);
+        cls.Pill.Name = "ClassPill";
+        head.AddChild(cls.Pill);
+        column.AddChild(head);
+        var subtitle = UiKit.Text(row.Subtitle, UiTheme.FontCaption, UiTheme.TextDim);
+        subtitle.Name = "Subtitle";
+        column.AddChild(subtitle);
+        margin.AddChild(column);
+        button.AddChild(margin);
+        var key = row.Key;
+        button.Pressed += () => RowPressed?.Invoke(key);
+        UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+        return button;
+    }
+
+    /// <summary>Draws the row with <paramref name="key"/> as selected (no event); null or a key that is not in the list selects none.</summary>
+    public void SetSelected(string? key)
+    {
+        if (_selectedKey is { } old && _rowButtons.TryGetValue(old, out var oldButton))
+            UiKit.SetButtonLook(oldButton, UiKit.ButtonLook.Idle);
+        _selectedKey = key is not null && _rowButtons.ContainsKey(key) ? key : null;
+        if (_selectedKey is { } now)
+        {
+            UiKit.SetButtonLook(_rowButtons[now], UiKit.ButtonLook.Active);
+            ScrollTo(_rowButtons[now]);
+        }
+    }
+
+    private void ScrollTo(Button button)
+    {
+        // Deferred: a row added this frame has no place until the container has laid out.
+        Callable.From(() =>
+        {
+            if (!IsInstanceValid(button) || !IsInstanceValid(_scroll))
+                return;
+            _scroll.EnsureControlVisible(button);
+        }).CallDeferred();
+    }
+
+    /// <summary>One button per body, in the order given, indented by depth (a moon under its planet).</summary>
+    public void SetBodies(IReadOnlyList<(int Id, string Name, int Depth)> bodies)
+    {
+        foreach (var button in _bodyButtons.Values)
+        {
+            _bodies.RemoveChild(button);
+            button.QueueFree();
+        }
+        _bodyButtons.Clear();
+        foreach (var (id, name, depth) in bodies)
+        {
+            var button = UiKit.ActionButton((depth > 1 ? "· " : "") + name, "Focus " + name);
+            button.Name = "Body_" + name;
+            button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+            button.ClipText = false;
+            button.CustomMinimumSize = new Vector2(UiTheme.Px(70f), UiTheme.Px(UiTheme.ActionButtonHeight));
+            var bodyId = id;
+            button.Pressed += () => BodyPressed?.Invoke(bodyId);
+            UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+            _bodies.AddChild(button);
+            _bodyButtons[id] = button;
+        }
+        CallDeferred(nameof(Place));
+    }
+
+    /// <summary>Draws the body with <paramref name="bodyId"/> as focused (-1: none).</summary>
+    public void SetFocusedBody(int bodyId)
+    {
+        foreach (var pair in _bodyButtons)
+            UiKit.SetButtonLook(pair.Value, pair.Key == bodyId ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
+
+    /// <summary>Writes the info panel, or shows the hint when <paramref name="info"/> is null.</summary>
+    public void SetInfo(TrackingInfoView? info)
+    {
+        _infoBody.Visible = info is not null;
+        _infoHint.Visible = info is null;
+        if (info is null)
+        {
+            CallDeferred(nameof(Place));
+            return;
+        }
+        _infoTitle.Text = info.Title;
+        _infoClass.Text = info.ClassText;
+        var signature = string.Join("|", info.Lines.Select(l => l.Caption));
+        if (signature != _lineSignature)
+        {
+            _lineSignature = signature;
+            foreach (var child in _infoLines.GetChildren())
+            {
+                _infoLines.RemoveChild(child);
+                child.QueueFree();
+            }
+            _lineLabels.Clear();
+            foreach (var (caption, value) in info.Lines)
+            {
+                var (row, label) = UiKit.Row(caption, value);
+                _infoLines.AddChild(row);
+                _lineLabels.Add((caption, label));
+            }
+            CallDeferred(nameof(Place));
+        }
+        else
+        {
+            for (var i = 0; i < info.Lines.Count; i++)
+            {
+                if (_lineLabels[i].Value.Text != info.Lines[i].Value)
+                    _lineLabels[i].Value.Text = info.Lines[i].Value;
+            }
+        }
+        SetAction(_fly, "Take control of this vessel and go to the flight", info.FlyRefusal);
+        SetAction(_recover, "Take the vessel home: its crew return to the roster", info.RecoverRefusal);
+        SetAction(_terminate, "Remove the vessel from the game", info.TerminateRefusal);
+        var reasons = new List<string>();
+        if (info.RecoverRefusal is { } r)
+            reasons.Add("Recover: " + r);
+        if (info.FlyRefusal is { } f)
+            reasons.Add("Fly: " + f);
+        var text = string.Join("\n", reasons);
+        if (_infoReasons.Text != text)
+        {
+            _infoReasons.Text = text;
+            CallDeferred(nameof(Place));
+        }
+        _infoReasons.Visible = text.Length > 0;
+    }
+
+    private static void SetAction(Button button, string tooltip, string? refusal)
+    {
+        var look = refusal is null ? UiKit.ButtonLook.Idle : UiKit.ButtonLook.Disabled;
+        UiKit.SetButtonLook(button, look);
+        button.TooltipText = refusal ?? tooltip;
+    }
+
+    /// <summary>The panels' places: top bar and list on the left, info on the right, bodies and the warp bar along the bottom.</summary>
+    public void Place()
+    {
+        if (_root is null || !IsInsideTree())
+            return;
+        var size = GetViewport().GetVisibleRect().Size;
+        var margin = UiTheme.Px(UiTheme.Margin);
+        var gap = UiTheme.Px(UiTheme.Gap);
+        _top.Position = new Vector2(margin, margin);
+        _top.Size = new Vector2(UiTheme.Px(UiTheme.StationPanelWidth), _top.GetCombinedMinimumSize().Y);
+
+        _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
+
+        var bodiesWidth = Mathf.Max(UiTheme.Px(200f), size.X - _warpBar.Size.X - 3f * margin);
+        _bodiesPanel.Size = new Vector2(bodiesWidth, 0);
+        var bodiesHeight = _bodiesPanel.GetCombinedMinimumSize().Y;
+        // A flow container's height depends on its width: ask again with the width fixed.
+        _bodies.CustomMinimumSize = new Vector2(bodiesWidth - 2f * UiTheme.Px(UiTheme.PanelPadding), 0);
+        bodiesHeight = Mathf.Max(bodiesHeight, _bodiesPanel.GetCombinedMinimumSize().Y);
+        _bodiesPanel.Size = new Vector2(bodiesWidth, bodiesHeight);
+        _bodiesPanel.Position = new Vector2(margin, size.Y - margin - bodiesHeight);
+
+        var listTop = _top.Position.Y + _top.Size.Y + gap;
+        var listBottom = _bodiesPanel.Position.Y - gap;
+        _listPanel.Position = new Vector2(margin, listTop);
+        _listPanel.Size = new Vector2(UiTheme.Px(UiTheme.StationPanelWidth), Mathf.Max(UiTheme.Px(120f), listBottom - listTop));
+
+        var infoWidth = UiTheme.Px(UiTheme.StationInfoWidth);
+        _infoPanel.Size = new Vector2(infoWidth, 0);
+        _infoPanel.Size = new Vector2(infoWidth, _infoPanel.GetCombinedMinimumSize().Y);
+        _infoPanel.Position = new Vector2(size.X - margin - infoWidth, margin);
+
+        var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
+        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin - bodiesHeight);
+    }
+}

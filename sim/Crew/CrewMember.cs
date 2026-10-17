@@ -28,7 +28,7 @@ public enum CrewStatus
     /// <summary>Killed: their part was destroyed with them in it.</summary>
     Lost,
 
-    /// <summary>Read from a save as missing; kept, not assignable.</summary>
+    /// <summary>Missing: their vessel was terminated in the tracking station (plan 334), or a save says so. Not assignable until <see cref="CrewMember.RespawnAtUt"/>, if one is set.</summary>
     Missing,
 }
 
@@ -43,6 +43,7 @@ public enum CrewStatus
 /// <param name="Status">Available, assigned, on EVA, lost or missing.</param>
 /// <param name="Female">The save's <c>gender</c>, kept so a round trip is faithful.</param>
 /// <param name="SaveType">The save's <c>type</c> literal (<c>Crew</c>, <c>Tourist</c>, <c>Applicant</c>, <c>Unowned</c>).</param>
+/// <param name="RespawnAtUt">Plan 334: for a missing member, the universal time they return to the roster (the save's <c>inactiveTimeEnd</c>); null when they do not come back by themselves.</param>
 /// <param name="Preserved">Every pair and child node of the save's entry this model does not interpret, in order, re-emitted verbatim.</param>
 public sealed record CrewMember(
     string Name,
@@ -50,7 +51,8 @@ public sealed record CrewMember(
     CrewStatus Status,
     bool Female = false,
     string SaveType = CrewMember.CrewType,
-    IReadOnlyList<ConfigElement>? Preserved = null)
+    IReadOnlyList<ConfigElement>? Preserved = null,
+    double? RespawnAtUt = null)
 {
     /// <summary>The save <c>type</c> of player crew.</summary>
     public const string CrewType = "Crew";

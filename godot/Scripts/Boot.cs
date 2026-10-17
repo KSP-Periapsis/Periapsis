@@ -596,7 +596,10 @@ public partial class Boot : Node3D
         if (_session is null) return;
         if (_hubActive)
         {
-            RunHubFrame(delta);
+            if (_trackingActive)
+                RunTrackingFrame(delta);
+            else
+                RunHubFrame(delta);
             return;
         }
         if (_session.Frozen) return;

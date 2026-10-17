@@ -4,6 +4,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Vessel;
+using Periapsis.Sim.World;
 using SimWorld = Periapsis.Sim.World.World;
 
 namespace Periapsis.Sim.Presentation;
@@ -86,7 +87,8 @@ public sealed class OrbitLine
 
 /// <summary>A periapsis or apoapsis marker: its position (inertial metres from the set's origin), its height above the attractor's equatorial radius and its label.</summary>
 /// <remarks>Plan 331: <see cref="NodeIndex"/> is the manoeuvre node whose planned orbit the marker is on, -1 for the vessel's own orbit.</remarks>
-public readonly record struct OrbitMarker(OrbitMarkerKind Kind, Vec3 Position, double AltitudeMetres, string Label, int NodeIndex = -1);
+/// <remarks>Plan 334: <see cref="VesselIndex"/> is the vessel the marker belongs to (the query's one in a flight; any of them in the tracking station).</remarks>
+public readonly record struct OrbitMarker(OrbitMarkerKind Kind, Vec3 Position, double AltitudeMetres, string Label, int NodeIndex = -1, int VesselIndex = -1);
 
 /// <summary>What <see cref="OrbitLines.Sample"/> returns: the lines and markers to draw this frame.</summary>
 public sealed class OrbitLineSet
@@ -171,6 +173,24 @@ public struct OrbitLineQuery
 
     /// <summary>Camera-to-craft distance below which the craft's own path is hidden (default 400 m).</summary>
     public double CraftOrbitHideMetres;
+
+    /// <summary>
+    /// Plan 334 (the tracking station): draw the path and apsides of every vessel of the world, not only <see cref="VesselIndex"/>; no manoeuvre plan is sampled. A released clamp has none,
+    /// and neither has a vessel on the ground (a held vessel, or one in <see cref="LandedVessels"/>).
+    /// </summary>
+    public bool AllVessels;
+
+    /// <summary>
+    /// Plan 334: with <see cref="AllVessels"/>, the vessel drawn at full resolution (the selected one; -1 for none). Every other vessel's path is sampled with <see cref="OtherVesselSamples"/> points when that is
+    /// above zero: a station with 30 vessels would otherwise copy and draw 30 times 2,048 points every frame, for lines the player is not looking at.
+    /// </summary>
+    public int DetailVessel;
+
+    /// <summary>Plan 334: samples per orbit of the vessels that are not <see cref="DetailVessel"/> (0: the same as the others).</summary>
+    public int OtherVesselSamples;
+
+    /// <summary>Plan 334: with <see cref="AllVessels"/>, the indices of vessels that rest on the ground and so have no path drawn (their elements are bookkeeping).</summary>
+    public ISet<int>? LandedVessels;
 
     /// <summary>Plan 270: the manoeuvre plan whose planned orbits, node markers and burn directions are sampled; null for none.</summary>
     public ManoeuvrePlan? Plan;
@@ -875,10 +895,24 @@ public sealed class OrbitLines
 
         var index = query.VesselIndex;
         var vesselKeep = new HashSet<int>();
-        if (index >= 0 && index < world.Vessels.Count)
+        if (query.AllVessels)
+        {
+            ResetGhost();
+            for (var i = 0; i < world.Vessels.Count; i++)
+            {
+                var entry = world.Vessels[i];
+                if (entry.Kind == VesselKind.GroundFixture)
+                    continue;
+                var onGround = entry.LandedBodyFixed is not null || (query.LandedVessels?.Contains(i) ?? false)
+                    || (i == index && query.VesselLandedOrCrashed);
+                vesselKeep.Add(i);
+                SampleVessel(world, query, tier, i, set, onGround);
+            }
+        }
+        else if (index >= 0 && index < world.Vessels.Count)
         {
             vesselKeep.Add(index);
-            SampleVessel(world, query, tier, index, set);
+            SampleVessel(world, query, tier, index, set, query.VesselLandedOrCrashed);
             SampleManoeuvres(world, query, index, set);
         }
         else
@@ -889,10 +923,10 @@ public sealed class OrbitLines
         return set;
     }
 
-    private void SampleVessel(SimWorld world, in OrbitLineQuery query, OrbitLodTier tier, int index, OrbitLineSet set)
+    private void SampleVessel(SimWorld world, in OrbitLineQuery query, OrbitLodTier tier, int index, OrbitLineSet set, bool landedOrCrashed)
     {
         var hideMetres = query.CraftOrbitHideMetres > 0 ? query.CraftOrbitHideMetres : DefaultCraftOrbitHideMetres;
-        if (query.VesselLandedOrCrashed
+        if (landedOrCrashed
             || HideVesselOrbitForCloseCamera(query.HasCraftFocus, query.MapView, query.OrbitMetres, hideMetres))
             return;
         var vessel = world.Vessels[index].Vessel;
@@ -900,6 +934,8 @@ public sealed class OrbitLines
             return;
 
         var samples = System.Math.Max(3, query.Burning ? SamplesWhileBurning : SamplesPerOrbit);
+        if (query.AllVessels && query.OtherVesselSamples > 0 && index != query.DetailVessel)
+            samples = System.Math.Max(3, System.Math.Min(samples, query.OtherVesselSamples));
         var path = GetVesselPath(world, index, vessel, samples, query.NowSeconds);
         if (path is null || path.Current.Count < 2)
             return;
@@ -940,10 +976,10 @@ public sealed class OrbitLines
             ApsisPositions(attractor.Mu, vessel.Elements, out var pe, out var ap);
             var shift = centre - query.Origin;
             set.Markers.Add(new OrbitMarker(OrbitMarkerKind.Periapsis, shift + pe, pe.Magnitude - radius,
-                MarkerLabel(OrbitMarkerKind.Periapsis, pe.Magnitude - radius)));
+                MarkerLabel(OrbitMarkerKind.Periapsis, pe.Magnitude - radius), VesselIndex: index));
             if (ap is Vec3 apPosition)
                 set.Markers.Add(new OrbitMarker(OrbitMarkerKind.Apoapsis, shift + apPosition, apPosition.Magnitude - radius,
-                    MarkerLabel(OrbitMarkerKind.Apoapsis, apPosition.Magnitude - radius)));
+                    MarkerLabel(OrbitMarkerKind.Apoapsis, apPosition.Magnitude - radius), VesselIndex: index));
         }
     }
 }

@@ -45,6 +45,37 @@ public sealed class CrewRoster
         return true;
     }
 
+    /// <summary>
+    /// Plan 334: how long a member who went missing (their vessel terminated) is away, in seconds: two home days of six hours. [H] the original's default
+    /// difficulty has a respawn delay of its own that this project could not confirm; the value is our choice and a constant so a later reading changes one line.
+    /// </summary>
+    public const double RespawnDelaySeconds = 2 * 6 * 3600.0;
+
+    /// <summary>Plan 334: marks a member missing, back in the roster at <paramref name="returnUt"/>; false when no such member.</summary>
+    public bool SetMissing(string name, double returnUt)
+    {
+        var i = _members.FindIndex(m => string.Equals(m.Name, name, StringComparison.Ordinal));
+        if (i < 0)
+            return false;
+        _members[i] = _members[i] with { Status = CrewStatus.Missing, RespawnAtUt = returnUt };
+        return true;
+    }
+
+    /// <summary>Plan 334: every missing member whose return time is at or before <paramref name="universalTime"/> is available again; returns their names (usually none).</summary>
+    public IReadOnlyList<string> ReleaseRespawned(double universalTime)
+    {
+        List<string>? back = null;
+        for (var i = 0; i < _members.Count; i++)
+        {
+            var m = _members[i];
+            if (m.Status != CrewStatus.Missing || m.RespawnAtUt is not double due || due > universalTime)
+                continue;
+            _members[i] = m with { Status = CrewStatus.Available, RespawnAtUt = null };
+            (back ??= new List<string>()).Add(m.Name);
+        }
+        return back ?? (IReadOnlyList<string>)Array.Empty<string>();
+    }
+
     /// <summary>Members that can be seated now, in roster order.</summary>
     public IEnumerable<CrewMember> Assignable => _members.Where(m => m.IsAssignable);
 

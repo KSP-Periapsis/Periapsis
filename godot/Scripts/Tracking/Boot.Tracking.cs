@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Godot;
+using Periapsis.GodotHead.Tracking;
+using Periapsis.Sim.Time;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The tracking station as a state of <see cref="Boot"/> beside the flight and the hub (plan 334). It is entered from the hub (a click on the building) and leaves to the hub (Back) or to the
+/// flight (Fly). While it is up the session stays frozen and the clock steps exactly as the hub's does (<c>StepHubClock</c>, so the warp bar, its rates and its refusals are the hub's), the hub's
+/// site, camera and overlay are put away, and the map in station mode is the scene. The frame is <see cref="RunTrackingFrame"/>.
+/// </summary>
+public partial class Boot
+{
+    private TrackingStationController? _tracking;
+    private bool _trackingActive;
+
+    /// <summary>True while the tracking station is shown.</summary>
+    public bool TrackingActive => _trackingActive;
+
+    /// <summary>The station's controller (its view, selection and actions), or null before the hub is built.</summary>
+    public TrackingStationController? Tracking => _tracking;
+
+    /// <summary>The map view (the harness reads the station's markers, lines and focus through it).</summary>
+    public Map.MapView? StationMap => _map;
+
+    /// <summary>How many frames the station has run.</summary>
+    public int TrackingFrames { get; private set; }
+
+    /// <summary>Builds the station's controller; called with the hub, once the map and the modal layer exist.</summary>
+    private void BuildTracking()
+    {
+        _tracking = new TrackingStationController(_session!, _map!, _modalLayer!, reason => _quick is not null && _quick.Autosave(reason));
+        AddChild(_tracking);
+        _tracking.BackRequested += LeaveTrackingStation;
+        _tracking.FlyRequested += FlyFromTrackingStation;
+        _tracking.WarpRequested += RequestHubWarp;
+    }
+
+    /// <summary>Opens the station from the hub: the hub's overlay, picker and camera step aside, the map takes the screen.</summary>
+    public void EnterTrackingStation()
+    {
+        if (!_hubActive || _trackingActive || _session is null || _tracking is null || _hub is null)
+            return;
+        _trackingActive = true;
+        // The hub's clock state: a sun-button warp or a refused-rate label of the hub does not carry into the station.
+        _hubSkipTargetUt = null;
+        _hubRefusedRate = null;
+        _hub.View.Visible = false;
+        _hub.SetInputEnabled(false);
+        _camera!.InputEnabled = false;
+        // The hub switched the map's input off (its M key belongs to the flight); the station's map takes its clicks, drag and wheel.
+        _map?.SetProcessUnhandledInput(true);
+        _tracking.Enter();
+        GD.Print($"[Periapsis.Godot] tracking station: entered, {_session.VesselCount} vessel(s), UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+    }
+
+    /// <summary>Back: the station closes and the hub is shown again, its warp clean.</summary>
+    public void LeaveTrackingStation()
+    {
+        if (!_trackingActive || _tracking is null)
+            return;
+        _tracking.Leave();
+        _trackingActive = false;
+        _map?.SetProcessUnhandledInput(false);
+        _hubWarp = 1.0;
+        _hubSkipTargetUt = null;
+        _hubRefusedRate = null;
+        _hub!.View.Visible = true;
+        _hub.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
+        _camera!.InputEnabled = true;
+        _camera.MakeCurrent();
+        GD.Print("[Periapsis.Godot] tracking station: left, back at the hub");
+    }
+
+    /// <summary>Fly: the station closes and the flight goes on with the controlled vessel (the one the controller just gave control to), the flight scene drawn anew for it.</summary>
+    private void FlyFromTrackingStation()
+    {
+        if (!_trackingActive || _session is null || _session.VesselCount == 0)
+            return;
+        LeaveTrackingStation();
+        CloseCraftPicker();
+        // The primary may be another vessel than the scene was drawn for: its parts, the input memory and the effects of the old one start over.
+        _vessel!.Invalidate();
+        _smoke?.Clear();
+        _rcsPuffs?.Clear();
+        _input?.Reset();
+        _session.Frozen = false;
+        LeaveHub();
+        _camera!.Distance = 30.0;
+        _camera.PitchDegrees = 14.0;
+        _flightBearingPending = true;
+        GD.Print($"[Periapsis.Godot] tracking station: fly {_session.World.Vessels[Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex].Vessel.Name}, {_session.VesselCount} vessel(s)");
+    }
+
+    /// <summary>Harness fixture: adds a circular-orbit copy of a craft file at a body (the session's own developer seam, with this head's part catalogue); returns its vessel index, or -1.</summary>
+    public int AddOrbitalFixture(string craftPath, int bodyId, double altitudeMetres, double meanAnomalyDegrees) =>
+        _session is null || _boot?.PartCatalogue is not { } catalogue
+            ? -1
+            : _session.TryAddOrbitalVessel(craftPath, catalogue, _boot.ResourceDensities, bodyId, altitudeMetres, meanAnomalyDegrees);
+
+    /// <summary>One frame of the station: the session stays frozen, the clock steps as the hub's does, the map is built, the HUD ticks.</summary>
+    private void RunTrackingFrame(double delta)
+    {
+        _elapsed += delta;
+        TrackingFrames++;
+        _session!.Frozen = true;
+        StepHubClock(delta);
+        _tracking!.View.WarpBar.Refresh(_hubSkipTargetUt is not null ? TimeWarp.Steps[^1] : _hubWarp, _hubRefusedRate);
+        _tracking.Tick(delta);
+        _map!.Update();
+        CheckShotAndRun();
+    }
+}

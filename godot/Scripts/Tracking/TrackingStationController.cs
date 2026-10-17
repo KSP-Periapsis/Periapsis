@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.GodotHead.Map;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Tracking;
+
+/// <summary>
+/// The glue of the tracking station (plan 334): it reads the session's vessel list through the shared <see cref="TrackingStationModel"/>, draws it in the <see cref="TrackingStationView"/>, keeps
+/// the selection by a stable key (never an index: indices move whenever control switches or a vessel is removed), points the <see cref="MapView"/>'s focus at the selected row and the row at a
+/// focus the map's own click set, and carries out Fly, Recover and Terminate (the last two behind a <see cref="ConfirmDialog"/>, through the session's <c>RemoveVessel</c>, then an autosave).
+/// The list is rebuilt only when the row signature or the filter changed; the numbers of the info panel are read at <see cref="RefreshSeconds"/>.
+/// </summary>
+public sealed partial class TrackingStationController : Node
+{
+    /// <summary>How often the list's signature and the info panel are read, in seconds of wall time.</summary>
+    public const double RefreshSeconds = 0.25;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly MapView _map;
+    private readonly CanvasLayer _modalLayer;
+    private readonly Func<string, bool> _autosave;
+    private readonly TrackingStationView _view = new();
+    private TrackingFilter _filter = TrackingFilter.All;
+    private string _signature = "";
+    private string? _selectedKey;
+    private int _focusedBody = -1;
+    private double _sinceRefresh;
+    private bool _active;
+    private ConfirmDialog? _confirm;
+    private VesselRemoval _confirming;
+    private readonly Dictionary<string, VesselListEntry> _rowsByKey = new(StringComparer.Ordinal);
+    private IReadOnlyList<VesselListEntry> _rows = Array.Empty<VesselListEntry>();
+    private IReadOnlyList<VesselListEntry> _visible = Array.Empty<VesselListEntry>();
+    private IReadOnlyDictionary<int, string> _keys = new Dictionary<int, string>();
+    private IReadOnlyList<(int Id, string Name, int Depth)> _bodyOrder = Array.Empty<(int, string, int)>();
+
+    public TrackingStationController(DemoFreePlaySession session, MapView map, CanvasLayer modalLayer, Func<string, bool> autosave)
+    {
+        _session = session;
+        _map = map;
+        _modalLayer = modalLayer;
+        _autosave = autosave;
+    }
+
+    /// <summary>The overlay.</summary>
+    public TrackingStationView View => _view;
+
+    /// <summary>True while the station is shown.</summary>
+    public bool Active => _active;
+
+    /// <summary>Raised when Space Centre is pressed (or Escape with no confirm open).</summary>
+    public event Action? BackRequested;
+
+    /// <summary>Raised after control moved to the vessel Fly asked for, or stayed with the controlled one: the host leaves for the flight.</summary>
+    public event Action? FlyRequested;
+
+    /// <summary>Raised with the rate a click on the warp bar asks for.</summary>
+    public event Action<double>? WarpRequested;
+
+    /// <summary>The filter chosen.</summary>
+    public TrackingFilter Filter => _filter;
+
+    /// <summary>The key of the selected row, or null.</summary>
+    public string? SelectedKey => _selectedKey;
+
+    /// <summary>The index of the selected vessel in the world now, or -1.</summary>
+    public int SelectedIndex => _selectedKey is not null && _rowsByKey.TryGetValue(_selectedKey, out var row) ? row.Index : -1;
+
+    /// <summary>The rows of the last read (clamps left out, ordered), unfiltered.</summary>
+    public IReadOnlyList<VesselListEntry> Rows => _rows;
+
+    /// <summary>The rows the filter lets through, in the order drawn.</summary>
+    public IReadOnlyList<VesselListEntry> VisibleRows => _visible;
+
+    /// <summary>The key a row has now.</summary>
+    public string? KeyOf(int index) => _keys.TryGetValue(index, out var key) ? key : null;
+
+    /// <summary>The bodies strip's order: a planet, then its moons.</summary>
+    public IReadOnlyList<(int Id, string Name, int Depth)> BodyOrder => _bodyOrder;
+
+    /// <summary>The confirm dialog while one is open.</summary>
+    public ConfirmDialog? OpenConfirm => _confirm;
+
+    public override void _Ready()
+    {
+        AddChild(_view);
+        _view.Visible = false;
+        _view.BackRequested += () => BackRequested?.Invoke();
+        _view.RowPressed += key => Select(key);
+        _view.FilterChosen += SetFilter;
+        _view.BodyPressed += FocusBody;
+        _view.FlyPressed += Fly;
+        _view.RecoverPressed += () => AskToRemove(VesselRemoval.Recover);
+        _view.TerminatePressed += () => AskToRemove(VesselRemoval.Terminate);
+        _view.WarpRequested += rate => WarpRequested?.Invoke(rate);
+        _map.Selected += OnMapSelected;
+    }
+
+    public override void _ExitTree() => _map.Selected -= OnMapSelected;
+
+    // ---- entering and leaving -----------------------------------------------------------------------------------------------------
+
+    /// <summary>Shows the station: the list read, the first row selected (else the home body focused), the map in station mode.</summary>
+    public void Enter()
+    {
+        _active = true;
+        _view.Visible = true;
+        _selectedKey = null;
+        _signature = "";
+        _focusedBody = -1;
+        _view.SetBodies(BuildBodyOrder());
+        var homeRadius = _session.World.Bodies.Where(b => b.Id == _session.PadBodyId).Select(b => b.EquatorialRadius).FirstOrDefault();
+        _map.EnterStation(homeRadius ?? 600_000.0);
+        Refresh(force: true);
+        if (_visible.Count > 0)
+            Select(KeyOf(_visible[0].Index)!);
+        else
+            FocusBody(_session.PadBodyId);
+        _sinceRefresh = 0;
+    }
+
+    /// <summary>Hides the station and gives the screen back.</summary>
+    public void Leave()
+    {
+        CloseConfirm();
+        _active = false;
+        _view.Visible = false;
+        _map.LeaveStation();
+    }
+
+    /// <summary>The bodies, a planet followed by its moons, the star first: the order of the strip and of the keys' cycle.</summary>
+    private List<(int Id, string Name, int Depth)> BuildBodyOrder()
+    {
+        var bodies = _session.World.Bodies;
+        var byParent = bodies.Where(b => b.ParentId is not null).GroupBy(b => b.ParentId!.Value).ToDictionary(g => g.Key, g => g.OrderBy(b => b.Id).ToList());
+        var order = new List<(int, string, int)>();
+        void Add(Periapsis.Sim.Bodies.BodyRecord body, int depth)
+        {
+            order.Add((body.Id, body.Name ?? ("Body " + body.Id), depth));
+            if (byParent.TryGetValue(body.Id, out var children))
+            {
+                foreach (var child in children)
+                    Add(child, depth + 1);
+            }
+        }
+        foreach (var root in bodies.Where(b => b.ParentId is null).OrderBy(b => b.Id))
+            Add(root, 0);
+        _bodyOrder = order;
+        return order;
+    }
+
+    // ---- per frame ----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Counts <paramref name="deltaSeconds"/>: the date, the notice, and at <see cref="RefreshSeconds"/> the list and the info panel.</summary>
+    public void Tick(double deltaSeconds)
+    {
+        if (!_active)
+            return;
+        _view.SetClock(TrackingStationModel.FormatUniversalTime(_session.UniversalTime));
+        _view.Tick(deltaSeconds);
+        // The map's own click can have focused a body: the list then shows no selection and the strip marks the body.
+        if (_map.FocusBodyId >= 0 && _map.FocusBodyId != _focusedBody)
+        {
+            _selectedKey = null;
+            _view.SetSelected(null);
+            _focusedBody = _map.FocusBodyId;
+            _view.SetFocusedBody(_focusedBody);
+            UpdateInfo();
+        }
+        _sinceRefresh += deltaSeconds;
+        if (_sinceRefresh >= RefreshSeconds)
+        {
+            _sinceRefresh = 0;
+            Refresh(force: false);
+        }
+    }
+
+    /// <summary>Reads the vessel list; rebuilds the drawn list when its signature or the filter changed, and refreshes the info panel.</summary>
+    public void Refresh(bool force)
+    {
+        var list = _session.VesselList();
+        _rows = TrackingStationModel.Rows(list);
+        _keys = TrackingStationModel.Keys(list);
+        _rowsByKey.Clear();
+        foreach (var row in _rows)
+            _rowsByKey[_keys[row.Index]] = row;
+        _visible = TrackingStationModel.Filter(_rows, _filter);
+
+        var signature = TrackingStationModel.Signature(_rows) + "|" + (int)_filter;
+        if (force || signature != _signature)
+        {
+            _signature = signature;
+            var views = _visible.Select(row => new TrackingRowView(_keys[row.Index], row.Name, TrackingStationModel.SubtitleText(row),
+                TrackingStationModel.ClassText(TrackingStationModel.ClassOf(row) ?? TrackingClass.Craft), row.IsControlled)).ToList();
+            _view.SetFilter(_filter, TrackingStationModel.Counts(_rows));
+            _view.SetRows(views, _selectedKey, _rows.Count == 0 ? TrackingStationModel.EmptyText : TrackingStationModel.EmptyFilterText);
+        }
+
+        // The selection follows its key: a key that is gone (the vessel was removed or destroyed) falls back to the first row, else to the home body.
+        if (_selectedKey is not null && !_rowsByKey.ContainsKey(_selectedKey))
+        {
+            _selectedKey = null;
+            if (_visible.Count > 0)
+                Select(_keys[_visible[0].Index]);
+            else
+                FocusBody(_session.PadBodyId);
+        }
+        else if (_selectedKey is not null && _rowsByKey.TryGetValue(_selectedKey, out var current) && _map.FocusVesselIndex != current.Index)
+        {
+            // The key now names another index (control switched, an earlier vessel was removed): the map's focus follows.
+            _map.FocusVessel(current.Index);
+        }
+        UpdateInfo();
+    }
+
+    private void UpdateInfo()
+    {
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || _session.TrackingInfoFor(row.Index) is not { } info)
+        {
+            _view.SetInfo(null);
+            return;
+        }
+        _view.SetInfo(new TrackingInfoView(
+            row.Name,
+            TrackingStationModel.ClassText(TrackingStationModel.ClassOf(row) ?? TrackingClass.Craft),
+            TrackingStationModel.InfoRows(row, info),
+            TrackingStationRules.Fly(row),
+            TrackingStationRules.Recover(row, _session.PadBodyId),
+            TrackingStationRules.Terminate(row)));
+    }
+
+    // ---- selection ----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Selects the row with <paramref name="key"/>: the list marks it, the info panel shows it and the map focuses it. False when no such row.</summary>
+    public bool Select(string key)
+    {
+        if (!_rowsByKey.TryGetValue(key, out var row))
+            return false;
+        _selectedKey = key;
+        _focusedBody = -1;
+        _view.SetFocusedBody(-1);
+        _view.SetSelected(key);
+        if (_map.FocusVesselIndex != row.Index || _map.FocusBodyId >= 0)
+            _map.FocusVessel(row.Index);
+        UpdateInfo();
+        return true;
+    }
+
+    private void OnMapSelected(int index)
+    {
+        if (!_active || !_keys.TryGetValue(index, out var key) || key == _selectedKey)
+            return;
+        // A click on a dot of a vessel the filter hides still selects it, by switching the filter to All.
+        if (!_visible.Any(r => r.Index == index) && _filter != TrackingFilter.All)
+            SetFilter(TrackingFilter.All);
+        Select(key);
+    }
+
+    /// <summary>The filter row's choice: the list is rebuilt under it (the selection stays).</summary>
+    public void SetFilter(TrackingFilter filter)
+    {
+        _filter = filter;
+        Refresh(force: true);
+    }
+
+    /// <summary>Focuses a body (the strip's button): the selection is cleared and the camera never ends inside it.</summary>
+    public void FocusBody(int bodyId)
+    {
+        _selectedKey = null;
+        _view.SetSelected(null);
+        _map.FocusBody(bodyId);
+        _focusedBody = bodyId;
+        _view.SetFocusedBody(bodyId);
+        UpdateInfo();
+    }
+
+    /// <summary>Walks the focus one place: the bodies of the strip in order, then the visible rows, then round again.</summary>
+    public void Cycle(int direction)
+    {
+        var slots = new List<(bool IsBody, int Id, string? Key)>();
+        foreach (var body in _bodyOrder)
+            slots.Add((true, body.Id, null));
+        foreach (var row in _visible)
+            slots.Add((false, row.Index, _keys[row.Index]));
+        if (slots.Count == 0)
+            return;
+        var current = -1;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if (_selectedKey is not null ? slots[i].Key == _selectedKey : slots[i].IsBody && slots[i].Id == _focusedBody)
+            {
+                current = i;
+                break;
+            }
+        }
+        var next = ((current < 0 ? (direction > 0 ? -1 : 0) : current) + direction + slots.Count) % slots.Count;
+        var slot = slots[next];
+        if (slot.IsBody)
+            FocusBody(slot.Id);
+        else
+            Select(slot.Key!);
+    }
+
+    // ---- actions ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Fly: control moves to the selected vessel (it stays with the controlled one), and the host leaves for the flight.</summary>
+    public void Fly()
+    {
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row))
+            return;
+        if (TrackingStationRules.Fly(row) is { } refusal)
+        {
+            _view.ShowNotice("Cannot fly: " + refusal);
+            return;
+        }
+        if (!row.IsControlled && _session.SwitchControlTo(row.Index) is { } failed)
+        {
+            _view.ShowNotice("Cannot take control: " + failed);
+            return;
+        }
+        FlyRequested?.Invoke();
+    }
+
+    /// <summary>Terminate or Recover of the selected vessel: opens the confirm. Nothing is removed before it is answered.</summary>
+    public void AskToRemove(VesselRemoval how)
+    {
+        if (_confirm is not null || _selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row))
+            return;
+        var refusal = how == VesselRemoval.Recover ? TrackingStationRules.Recover(row, _session.PadBodyId) : TrackingStationRules.Terminate(row);
+        if (refusal is not null)
+        {
+            _view.ShowNotice(refusal);
+            return;
+        }
+        var crew = _session.TrackingInfoFor(row.Index)?.Crew.Count ?? 0;
+        var title = how == VesselRemoval.Recover ? TrackingStationModel.RecoverTitle(row.Name) : TrackingStationModel.TerminateTitle(row.Name);
+        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew) : TrackingStationModel.TerminateText(crew);
+        _confirming = how;
+        _confirm = new ConfirmDialog(title, text, how == VesselRemoval.Recover ? "Recover" : "Terminate");
+        _confirm.Confirmed += ConfirmRemoval;
+        _confirm.Cancelled += CloseConfirm;
+        _modalLayer.AddChild(_confirm);
+    }
+
+    /// <summary>Closes the confirm without doing anything.</summary>
+    public void CloseConfirm()
+    {
+        if (_confirm is null)
+            return;
+        _modalLayer.RemoveChild(_confirm);
+        _confirm.QueueFree();
+        _confirm = null;
+    }
+
+    private void ConfirmRemoval()
+    {
+        var how = _confirming;
+        CloseConfirm();
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row))
+            return;
+        // The row to select afterwards: the one now at this place in the list, else the last.
+        var place = _visible.ToList().FindIndex(r => r.Index == row.Index);
+        if (_session.RemoveVessel(row.Index, how) is { } refusal)
+        {
+            _view.ShowNotice(refusal);
+            return;
+        }
+        _view.ShowNotice(_session.LastRemoval is { } record ? TrackingStationModel.RemovalMessage(record) : "Removed");
+        _selectedKey = null;
+        if (!_autosave("tracking station"))
+            GD.Print("[Periapsis.Godot] tracking station: nothing saved (the flight belongs to no game)");
+        Refresh(force: true);
+        if (_visible.Count > 0)
+            Select(_keys[_visible[Math.Min(Math.Max(place, 0), _visible.Count - 1)].Index]);
+        else
+            FocusBody(_session.PadBodyId);
+    }
+
+    // ---- keys ---------------------------------------------------------------------------------------------------------------------
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (!_active || @event is not InputEventKey { Pressed: true, Echo: false } key)
+            return;
+        switch (key.Keycode)
+        {
+            case Key.Escape:
+                // A confirm takes Escape itself (it is answered in its own _Input); with none open Escape goes back.
+                BackRequested?.Invoke();
+                break;
+            case Key.Bracketleft:
+                Cycle(-1);
+                break;
+            case Key.Bracketright:
+                Cycle(+1);
+                break;
+            case Key.Tab:
+                Cycle(key.ShiftPressed ? -1 : +1);
+                break;
+            default:
+                return;
+        }
+        GetViewport().SetInputAsHandled();
+    }
+}

@@ -30,14 +30,22 @@ public static class CrewRosterConfig
             var name = First(entry, "name");
             if (string.IsNullOrEmpty(name) || roster.Find(name!) is not null)
                 continue;
-            var preserved = entry.Children.Where(c => c is ConfigNode || c is ConfigPair p && !Interpreted.Contains(p.Key)).ToList();
+            var status = ReadStatus(First(entry, "state"));
+            // Plan 334: a missing member's return time is ours to keep and rewrite; on anyone else the pair stays a preserved, verbatim one.
+            double? respawn = null;
+            if (status == CrewStatus.Missing
+                && double.TryParse(First(entry, "inactiveTimeEnd"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var due))
+                respawn = due;
+            var preserved = entry.Children.Where(c => c is ConfigNode || c is ConfigPair p && !Interpreted.Contains(p.Key)
+                && !(respawn is not null && p.Key == "inactiveTimeEnd")).ToList();
             roster.Add(new CrewMember(
                 name!,
                 ReadRole(First(entry, "trait")),
-                ReadStatus(First(entry, "state")),
+                status,
                 Female: string.Equals(First(entry, "gender"), "Female", StringComparison.Ordinal),
                 SaveType: First(entry, "type") ?? CrewMember.CrewType,
-                Preserved: preserved));
+                Preserved: preserved,
+                RespawnAtUt: respawn));
         }
         return roster;
     }
@@ -57,6 +65,8 @@ public static class CrewRosterConfig
                 new ConfigPair("trait", WriteRole(m.Role)),
                 new ConfigPair("state", WriteStatus(m.Status)),
             };
+            if (m.Status == CrewStatus.Missing && m.RespawnAtUt is double due)
+                kids.Add(new ConfigPair("inactiveTimeEnd", due.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
             if (m.Preserved is { } preserved)
                 kids.AddRange(preserved);
             entries.Add(new ConfigNode(EntryNode, kids));

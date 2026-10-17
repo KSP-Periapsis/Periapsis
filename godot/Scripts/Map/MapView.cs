@@ -183,7 +183,7 @@ public sealed partial class MapView : Node3D
         SetActive(true);
     }
 
-    private void SetActive(bool active)
+    private void SetActive(bool active, bool raise = true)
     {
         if (Active == active)
             return;
@@ -197,7 +197,8 @@ public sealed partial class MapView : Node3D
         }
         if (active)
             _camera.MakeCurrent();
-        ActiveChanged?.Invoke(active);
+        if (raise)
+            ActiveChanged?.Invoke(active);
         _log("[Periapsis.Godot] map view " + (active ? "on" : "off"));
     }
 
@@ -249,6 +250,8 @@ public sealed partial class MapView : Node3D
             return;
         FocusVesselIndex = index;
         FocusBodyId = -1;
+        if (StationMode)
+            Selected?.Invoke(index);
     }
 
     /// <summary>Drops the focus; the origin stays where it was.</summary>
@@ -274,7 +277,23 @@ public sealed partial class MapView : Node3D
                 bestVessel = -1;
             }
         }
-        if (_markers.Screen.TryGetValue(VesselKey, out var vesselScreen) && vesselScreen.DistanceSquaredTo(screen) < best)
+        if (StationMode)
+        {
+            // Plan 334: every vessel has a dot, keyed by its index.
+            foreach (var pair in _markers.Screen)
+            {
+                if (!TryStationKey(pair.Key, out var index))
+                    continue;
+                var d = pair.Value.DistanceSquaredTo(screen);
+                if (d < best)
+                {
+                    best = d;
+                    bestBody = -1;
+                    bestVessel = index;
+                }
+            }
+        }
+        else if (_markers.Screen.TryGetValue(VesselKey, out var vesselScreen) && vesselScreen.DistanceSquaredTo(screen) < best)
         {
             best = vesselScreen.DistanceSquaredTo(screen);
             bestBody = -1;
@@ -299,6 +318,12 @@ public sealed partial class MapView : Node3D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (StationMode)
+        {
+            // Plan 334: the station's own controller owns the keys; the map only turns, zooms and picks.
+            HandleStationInput(@event);
+            return;
+        }
         if (@event is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (Bindings.Matches("camera.toggle_map", key))
@@ -409,7 +434,11 @@ public sealed partial class MapView : Node3D
     private Vec3 FocusInertial(Periapsis.Sim.World.World world)
     {
         if (FocusVesselIndex >= 0 && FocusVesselIndex < world.Vessels.Count)
+        {
+            if (StationMode && _session.TryVesselInertialPosition(FocusVesselIndex, out var vesselPosition))
+                return vesselPosition;
             return SimPresentationAdapter.VesselInertialPosition(world, world.Vessels[FocusVesselIndex].Vessel);
+        }
         if (FocusBodyId >= 0 && world.BodyPositions.TryGetValue(FocusBodyId, out var position))
             return position;
         return _origin;
@@ -442,6 +471,8 @@ public sealed partial class MapView : Node3D
         query.Burning = _session.IsThrusting;
         query.NowSeconds = Time.GetTicksMsec() / 1000.0;
         query.Plan = _session.ManoeuvrePlan;
+        if (StationMode)
+            PrepareStationQuery(ref query, world);
         var t1 = Time.GetTicksUsec();
         _lines.Sample(world, query, _set);
         var t2 = Time.GetTicksUsec();
@@ -501,6 +532,11 @@ public sealed partial class MapView : Node3D
 
     private void UpdateOverlay(Periapsis.Sim.World.World world, Vector2 viewportSize)
     {
+        if (StationMode)
+        {
+            UpdateStationOverlay(world);
+            return;
+        }
         _markers.Begin();
         foreach (var marker in _set.Markers)
         {
