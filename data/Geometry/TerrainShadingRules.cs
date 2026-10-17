@@ -66,6 +66,24 @@ public static class TerrainShadingRules
     /// <summary>Strength of the coarse layer per family.</summary>
     public static readonly double[] CoarseStrength = { 0.35, 0.45, 0.3, 0.25 };
 
+    /// <summary>
+    /// Plan 326: the procedural ground colour (family colours, multi-scale noise, the colour map as a low-frequency tint) is whole inside
+    /// <c>ProceduralFadeNear</c> metres of the camera and gone beyond <c>ProceduralFadeFar</c>, where the colour map alone is drawn.
+    /// </summary>
+    public const double ProceduralFadeNear = 20_000.0, ProceduralFadeFar = 150_000.0;
+
+    /// <summary>Ground colour per family (grass, rock, sand, snow), linear RGB, for the home body, whose colour map is one flat land colour.</summary>
+    public static readonly double[][] FamilyColour =
+    {
+        new[] { 0.045, 0.085, 0.016 },
+        new[] { 0.156, 0.133, 0.107 },
+        new[] { 0.434, 0.352, 0.181 },
+        new[] { 0.85, 0.88, 0.92 },
+    };
+
+    /// <summary>True for a body whose own colour map is the ground colour (every body but the home one).</summary>
+    public static bool UsesMapAsBase(int bodyId) => bodyId != HomeBodyId;
+
     /// <summary>Fine detail is whole inside <c>FineFadeNear</c> metres of the camera and gone beyond <c>FineFadeFar</c>.</summary>
     public const double FineFadeNear = 60.0, FineFadeFar = 700.0;
 

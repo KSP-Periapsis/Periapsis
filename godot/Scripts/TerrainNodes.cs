@@ -64,11 +64,7 @@ public sealed class TerrainNodes : IDisposable
         _terrainMaterial = terrainMaterial;
         if (withWater)
         {
-            _waterMaterial = new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.06f, 0.2f, 0.42f),
-                Roughness = 0.2f,
-            };
+            _waterMaterial = WaterShader.CreateMaterial();
         }
         _root = new Node3D { Name = "Terrain" };
         parent.AddChild(_root);
@@ -313,6 +309,23 @@ public sealed class TerrainNodes : IDisposable
             arrays[(int)Mesh.ArrayType.Custom0] = weights;
             arrays[(int)Mesh.ArrayType.Custom1] = tile;
             flags = TerrainShader.CustomFlags;
+        }
+        else
+        {
+            // Water chunks carry the tiling position for the wave noise (plan 326).
+            var tile = new float[count * 3];
+            var period = TerrainShadingRules.TilePeriodMetres;
+            var originX = Mod(centre.X, period);
+            var originY = Mod(centre.Y, period);
+            var originZ = Mod(-centre.Z, period);
+            for (var i = 0; i < count; i++)
+            {
+                tile[i * 3] = (float)(originX + data.PositionsLocal[i].X);
+                tile[i * 3 + 1] = (float)(originY + data.PositionsLocal[i].Y);
+                tile[i * 3 + 2] = (float)(originZ - data.PositionsLocal[i].Z);
+            }
+            arrays[(int)Mesh.ArrayType.Custom1] = tile;
+            flags = WaterShader.CustomFlags;
         }
         arrays[(int)Mesh.ArrayType.Normal] = normals;
         arrays[(int)Mesh.ArrayType.Index] = data.Triangles;

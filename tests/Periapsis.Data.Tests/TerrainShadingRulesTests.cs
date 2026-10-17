@@ -169,4 +169,14 @@ public class TerrainShadingRulesTests
         // Skirt vertices are radial: up here.
         Assert.InRange(normals[n * n].Y, 0.99, 1.0);
     }
+
+    [Fact]
+    public void ProceduralGround_Plan326_FadesOutAndHomeBodyUsesFamilyColours()
+    {
+        Assert.True(TerrainShadingRules.ProceduralFadeNear < TerrainShadingRules.ProceduralFadeFar);
+        Assert.Equal(4, TerrainShadingRules.FamilyColour.Length);
+        Assert.All(TerrainShadingRules.FamilyColour, c => Assert.All(c, v => Assert.InRange(v, 0.0, 1.0)));
+        Assert.False(TerrainShadingRules.UsesMapAsBase(5));
+        Assert.True(TerrainShadingRules.UsesMapAsBase(2));
+    }
 }

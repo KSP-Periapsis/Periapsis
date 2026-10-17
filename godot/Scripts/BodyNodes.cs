@@ -120,7 +120,7 @@ public sealed class BodyNodes
             {
                 // Plan 316: the colour map shaded close up with detail textures (colour-matched, mean-preserving).
                 var (detail, means) = DetailTextures(id);
-                entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means);
+                entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means, id);
                 surface = entry.TerrainMaterial;
             }
             entry.Terrain = new TerrainNodes(

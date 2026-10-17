@@ -99,8 +99,18 @@ public sealed class TerrainShadingCheck
 
     public bool Done => _phase == Phase.Done;
 
+    /// <summary>Plan 326: the ground is no longer the colour map (one flat land colour with a coast outline), so the map agreement of plan 316 is reported, not held; what is held is that the detail shows.</summary>
     public bool Failed => _error is not null
-        || (_phase == Phase.Done && _results.Any(h => HeadingMeanError(h) is not { } e || e.Any(v => Math.Abs(v) > AgreementTolerance)));
+        || (_phase == Phase.Done && _results.Any(h => SharpnessGain(h) is not { } g || g < MinSharpnessGain));
+
+    private const double MinSharpnessGain = 1.5;
+
+    private static double? SharpnessGain(HeightResult height)
+    {
+        var lit = height.Modes.FirstOrDefault(m => m.Mode == "lit")?.Sharpness;
+        var before = height.Modes.FirstOrDefault(m => m.Mode == "before")?.Sharpness;
+        return lit is { } l && before is { } b && b > 1e-6 ? l / b : null;
+    }
 
     /// <summary>Per-channel relative error of the linear mean over the four headings (the heading means against the map means at those headings), or null when a heading is missing.</summary>
     private static double[]? HeadingMeanError(HeightResult height)
@@ -435,6 +445,8 @@ public sealed class TerrainShadingCheck
             hillLatitudeDegrees = Math.Round(_hill.Lat * 180.0 / Math.PI, 5),
             hillLongitudeDegrees = Math.Round(_hill.Lon * 180.0 / Math.PI, 5),
             agreementTolerance = AgreementTolerance,
+            minSharpnessGain = MinSharpnessGain,
+            sharpnessGain = _results.Select(SharpnessGain).ToArray(),
             heights = _results,
             headingMeanError = _results.Select(h => new { h.HeightMetres, error = HeadingMeanError(h) }).ToArray(),
             sharpnessLitOverBefore = _results.Select((r, i) => Mean(i, "before") is { } b && b > 0 ? Math.Round(Mean(i, "lit")!.Value / b, 3) : (double?)null).ToArray(),
