@@ -162,6 +162,9 @@ public sealed class GameFolder
         return new GameEntry(slug, gameDirectoryPath, info);
     }
 
+    /// <summary>True when the game has at least one resumable save point (plan 328: a game without one is a new game that was never saved).</summary>
+    public bool HasSave(string slug) => ListSavePoints(slug).Count > 0;
+
     /// <summary>Try to load a game by its slug.</summary>
     public GameEntry? TryGetGame(string slug)
     {

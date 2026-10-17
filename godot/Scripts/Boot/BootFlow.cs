@@ -276,6 +276,13 @@ public partial class BootFlow : Node
                 menu.ShowMessage($"Could not delete the game: {ex.Message}", true);
             }
         };
+        menu.StartUnsavedRequested += slug =>
+        {
+            // Plan 328: a game folder with no save (made before the hub saved on entry) opens as a new game at the hub, which then writes its save.
+            folder.TouchLastPlayed(slug);
+            GD.Print($"[Periapsis.Godot] starting the unsaved game {slug}");
+            StartFlight(new BootRequest(_installRoot, _savesRoot, slug, null, null, SpaceCentre: true));
+        };
         menu.ResumeRequested += (slug, point) =>
         {
             folder.TouchLastPlayed(slug);

@@ -46,6 +46,9 @@ public sealed partial class StartMenu : Control
     /// <summary>Raised with the game and save point to enter.</summary>
     public event Action<string, string>? ResumeRequested;
 
+    /// <summary>Plan 328: raised with the slug of a game that has no save point yet, when the player starts it from the Load page (it opens at the space-centre hub).</summary>
+    public event Action<string>? StartUnsavedRequested;
+
     /// <summary>Raised when the player asks to pick the install folder again.</summary>
     public event Action? ChangeInstallRequested;
 
@@ -141,7 +144,14 @@ public sealed partial class StartMenu : Control
         _pointCaption.Text = ("Save points of " + (game?.Info.Name ?? slug)).ToUpperInvariant();
         var points = _folder.ListSavePoints(slug);
         if (points.Count == 0)
-            _pointList.AddChild(UiKit.Text("No save points", UiTheme.FontBody, UiTheme.TextDim));
+        {
+            _pointList.AddChild(UiKit.Text("No save yet: this game was created but never saved.", UiTheme.FontBody, UiTheme.TextDim));
+            var start = UiKit.ActionButton("Start this game");
+            start.Name = "StartUnsaved_" + slug;
+            start.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
+            start.Pressed += () => StartUnsavedRequested?.Invoke(slug);
+            _pointList.AddChild(start);
+        }
         foreach (var point in points)
         {
             _listedPoints.Add(point.Name);
@@ -312,7 +322,7 @@ public sealed partial class StartMenu : Control
         {
             _listedGames.Add(game.Info.Name);
             var slug = game.Slug;
-            var button = UiKit.ActionButton(game.Info.Name);
+            var button = UiKit.ActionButton(_folder.HasSave(slug) ? game.Info.Name : game.Info.Name + " (no save yet)");
             button.Alignment = HorizontalAlignment.Left;
             button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             button.Pressed += () => SelectGame(slug);

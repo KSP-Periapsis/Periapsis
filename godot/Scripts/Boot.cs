@@ -571,7 +571,12 @@ public partial class Boot : Node3D
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
         _flightBearingPending = resumeContent?.Camera is null && _camHeadingDegrees is null && !startInHub;
         if (startInHub)
+        {
             EnterHub();
+            // Plan 328: a new game writes its persistent save as the hub opens, so it has a save point to load from the first moment.
+            if (resumePoint is null && Request?.GameSlug is not null && _quick is not null)
+                _quick.Autosave("new game");
+        }
     }
 
     public override void _Process(double delta)

@@ -306,7 +306,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         if (_bootLoad is null)
         {
             var disk = Disk;
-            _report["overwrittenGameIsNew"] = disk.TryGetGame(SeedWithPoints) is not null && disk.ListSavePoints(SeedWithPoints).Count == 0;
+            _report["overwrittenGameIsNew"] = disk.TryGetGame(SeedWithPoints) is not null && disk.ListSavePoints(SeedWithPoints).Select(p => p.Name).SequenceEqual(new[] { GameFolder.PersistentName });  // plan 328: only the save the hub entry wrote
             _report["overwriteKeptOtherGame"] = disk.TryGetGame(SeedOtherSlug) is not null;
             _report["gamesAfterOverwrite"] = SlugsOnDisk();
         }
