@@ -111,7 +111,7 @@ public readonly record struct ContactElement(
             spec.Kind == WheelKind.Motorized && spec.TorqueCurve is { Count: > 0 } curve
                 ? new Periapsis.Sim.Curves.HermiteCurve(curve)
                 : null,
-            spec.Kind == WheelKind.Motorized ? spec.FrictionAdherent : null,
+            spec.Kind == WheelKind.Motorized ? spec.FrictionPeak ?? spec.FrictionAdherent : null,
             spec.Kind != WheelKind.Leg && spec.SteeringCurve is { Count: > 0 } steer
                 ? new Periapsis.Sim.Curves.HermiteCurve(steer)
                 : null,
@@ -641,7 +641,9 @@ public static class GroundContactDynamics
         if (e.Kind == WheelKind.Motorized && System.Math.Abs(throttle) > 1e-6 && e.MaxSpeedMetresPerSecond > 0)
         {
             var forwardSpeed = vLong * System.Math.Sign(throttle);
-            var taper = 1.0 - System.Math.Clamp(forwardSpeed / e.MaxSpeedMetresPerSecond, 0.0, 1.0);
+            // Plan 333: the motor's torque curve already runs to zero near the top speed, so tapering it again took the top speed
+            // of a RoveMax M1 down to about 18 m/s. The linear taper stays only for a motor with no curve.
+            var taper = e.DriveTorqueCurve is not null ? 1.0 : 1.0 - System.Math.Clamp(forwardSpeed / e.MaxSpeedMetresPerSecond, 0.0, 1.0);
             // [H] No wheel-spin model: a driven wheel works in the low-slip regime, so its traction is
             // the part's low-slip ("adherent") friction when it declares one. On the stock rover this
             // caps a standing start near 0.3 g, under its 0.42 g wheelie threshold; at 0.7 x 0.8 it

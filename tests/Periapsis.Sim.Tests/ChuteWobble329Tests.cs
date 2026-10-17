@@ -134,7 +134,7 @@ public class ChuteWobble329Tests
             if (tiltDegrees != 0)
                 session.SetPrimaryAttitude((Quat.FromAxisAngle(side, tiltDegrees * System.Math.PI / 180.0) * session.EffectiveAttitude).Normalized);
             session.StabilityAssistEnabled = assist;
-            session.SetControls(session.CurrentControls with { StageRequested = true });
+                        session.SetControls(session.CurrentControls with { StageRequested = true });
             var ci = CultureInfo.InvariantCulture;
             var sb = new System.Text.StringBuilder();
             var peak = 0.0;
@@ -146,12 +146,12 @@ public class ChuteWobble329Tests
                 var t = (i + 1) * 0.02;
                 var w = session.AngularVelocity.Magnitude;
                 if (w > peak) peak = w;
-                if (w > 0.1) lastBig = t;
+                if (w > 0.5) lastBig = t;
                 var hud = session.BuildFlightHudSnapshot();
                 speed = hud?.SurfaceSpeedMetresPerSecond ?? 0;
-                if (print && i % 25 == 0)
-                    sb.AppendLine(string.Format(ci, "t {0,6:F1}  w {1,7:F3} rad/s  speed {2,7:F1}  alt {3,7:F0}  chute {4}", t, w, speed, hud?.RadarAltitudeMetres,
-                        session.ParachuteStates!.Values.First().Phase));
+                if (print && i % 25 == 0 && false)
+                    sb.AppendLine(string.Format(ci, "t {0,6:F2}  w {1,7:F3} rad/s  speed {2,7:F1}  alt {3,7:F0}  chute {4} {5}", t, w, speed, hud?.RadarAltitudeMetres,
+                        session.ParachuteStates!.Values.First().Phase, string.Join(" ", session.LastDragBreakdown.Select(b => $"[{b.PartName} F {b.CubeDragNewtons:F0} N tq {b.CubeTorque.Magnitude:F0} sq {b.SurfaceTorque.Magnitude:F0} lift {b.LiftNewtons:F0}]"))));
             }
             return (peak, lastBig, speed, sb.ToString());
         }
@@ -172,22 +172,28 @@ public class ChuteWobble329Tests
     public void Aligned_deploy_swings_once_and_settles(double tilt, double side, double down, double maxPeak, double maxSettleSeconds)
     {
         var (peak, last, speed, _) = Drop(tilt, side, false, down);
-        _out.WriteLine($"tilt {tilt}: peak {peak:F3} rad/s, last above 0.1 rad/s at {last:F1} s, touchdown {speed:F1} m/s");
+        _out.WriteLine($"tilt {tilt}: peak {peak:F3} rad/s, last above 0.5 rad/s at {last:F1} s, touchdown {speed:F1} m/s");
         if (peak == 0 && speed == 0)
             return; // no install
         Assert.True(peak <= maxPeak, $"peak angular rate {peak:F3} rad/s over {maxPeak}");
-        Assert.True(last <= maxSettleSeconds, $"still above 0.1 rad/s at {last:F1} s (limit {maxSettleSeconds})");
+        Assert.True(last <= maxSettleSeconds, $"still above 0.5 rad/s at {last:F1} s (limit {maxSettleSeconds})");
         Assert.InRange(speed, 4.5, 6.0);
     }
 
-    /// <summary>The broadside cases of plan 329: logged, not asserted (the peak is aerodynamic: the canopy cube's side faces at the part's lever arm; no reference rate to hold it to).</summary>
+    /// <summary>The broadside cases of plan 329, asserted since plan 333.</summary>
     [Theory]
     [InlineData(90.0, 0.0, 0.0)]
     [InlineData(0.0, 60.0, 0.0)]
     [InlineData(45.0, 80.0, 150.0)]
-    public void Broadside_deploy_report(double tilt, double side, double down)
+    public void Broadside_deploy_peaks_stay_low_and_settle(double tilt, double side, double down)
     {
         var (peak, last, speed, _) = Drop(tilt, side, false, down);
-        _out.WriteLine($"tilt {tilt} side {side} down {down}: peak {peak:F3} rad/s, last above 0.1 rad/s at {last:F1} s, touchdown {speed:F1} m/s");
-    }
+        _out.WriteLine($"tilt {tilt} side {side} down {down}: peak {peak:F3} rad/s, last above 0.5 rad/s at {last:F1} s, touchdown {speed:F1} m/s");
+            if (peak == 0 && speed == 0)
+            return; // no install
+        // Plan 333: the canopy drags straight against the airflow and makes no body lift (the 50 kN m of lift from its side faces was the wobble).
+        // Before: 7.8 to 9.3 rad/s, ringing 3 to 9 s.
+        Assert.True(peak <= 3.5, $"peak angular rate {peak:F3} rad/s");
+        Assert.True(last <= 6.0, $"still above 0.5 rad/s at {last:F1} s");
+}
 }

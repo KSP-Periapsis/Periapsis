@@ -43,7 +43,8 @@ public sealed record WheelSpec(
     IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? TorqueCurve = null,
     double? FrictionAdherent = null,
     IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? SteeringCurve = null,
-    bool AutoSteeringAdjust = true)
+    bool AutoSteeringAdjust = true,
+    double? FrictionPeak = null)
 {
     /// <summary>
     /// Maximum load in newtons.
@@ -111,6 +112,12 @@ public static class WheelPartData
                 double? frictionAdherent = FirstOrNull(node, "frictionAdherent") is { } fa
                     && double.TryParse(fa.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var faValue)
                     ? faValue
+                    : null;
+
+                // Plan 333: the slip model's peak friction, the grip a driven wheel can use once it slips a little.
+                double? frictionPeak = FirstOrNull(node, "frictionPeak") is { } fp
+                    && double.TryParse(fp.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var fpValue)
+                    ? fpValue
                     : null;
 
                 // Now extract suspension, motor, braking, and steering data from sibling MODULE nodes.
@@ -201,7 +208,8 @@ public static class WheelPartData
                     torqueCurve,
                     frictionAdherent,
                     steeringCurve,
-                    autoSteeringAdjust);
+                    autoSteeringAdjust,
+                    frictionPeak);
                 return true;
             }
         }

@@ -43,7 +43,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, HubMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
+        WaitMenu, WaitHub, HubMeasure, HubLow, HubLowMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
         InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, ClickRcs, CheckClickRcs, ClickSas, CheckClickSas2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
         PressEsc2, CheckResumed, WaitResumed, Keys, Finished,
     }
@@ -137,6 +137,12 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
             // ---- camera ----
             case Step.HubMeasure when _frames >= SettleFrames:
                 HubMeasure(flight!);
+                break;
+            case Step.HubLow when _frames >= SettleFrames:
+                Next(Step.HubLowMeasure);
+                break;
+            case Step.HubLowMeasure when _frames >= SettleFrames:
+                HubLowMeasure(flight!);
                 break;
             case Step.HubDrag:
                 DragCheck(flight!, "hub");
@@ -360,6 +366,25 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
         Check(bearing is >= 200.0 and <= 250.0, $"the hub camera's bearing from the flag must be 200-250 degrees, got {bearing:F1}");
         Check(!camera.IsPositionBehind(flag) && dx <= 0.05 && dy <= 0.05, $"the flag must be within 5 % of the screen centre, off by {dx:P1} x {dy:P1}");
         Shot("camera-hub.png");
+        _pitchBeforeLow = camera.PitchDegrees;
+        // Plan 333: tilt the orbit so it would put the camera under the ground; the clearance rule must keep it above the terrain.
+        camera.PitchDegrees = -25.0;
+        Next(Step.HubLow);
+    }
+
+    private double _pitchBeforeLow;
+
+    private void HubLowMeasure(Boot flight)
+    {
+        var camera = flight.FlightCamera!;
+        var rule = flight.CameraCollisionRule;
+        var height = rule?.HeightAboveGround(camera.GlobalPosition);
+        _report["hubLowCameraHeightAboveGroundMetres"] = height;
+        _report["hubLowCameraMovedMetres"] = rule?.LastMovedMetres;
+        _report["hubLowPitchDegrees"] = camera.PitchDegrees;
+        Check(height is >= 0.9, $"a camera tilted under the ground must stay above it, height {height:F2} m");
+        Shot("camera-hub-low.png");
+        camera.PitchDegrees = _pitchBeforeLow;
         Next(Step.HubDrag);
     }
 

@@ -117,6 +117,9 @@ public partial class OrbitCamera : Camera3D
             _up = up.Normalized();
     }
 
+    /// <summary>Plan 333: keeps the orbit out of the ground and buildings. Takes the target and the position the orbit wants (Godot world) and returns the position to use; null for none.</summary>
+    public Func<Vector3, Vector3, Vector3>? Constrain { get; set; }
+
     /// <summary>Positions the camera around the vessel. Call once per frame after the vessel and ground are posed.</summary>
     public void UpdateOrbit(Vector3 target)
     {
@@ -129,7 +132,7 @@ public partial class OrbitCamera : Camera3D
         if (_fixedHorizontal is { } horizontal)
         {
             var fixedOffset = (horizontal * Math.Cos(_pitch) + _up * Math.Sin(_pitch)) * _distance;
-            GlobalPosition = target + fixedOffset;
+            GlobalPosition = Constrain is null ? target + fixedOffset : Constrain(target, target + fixedOffset);
             LookAt(target, _up);
             return;
         }
@@ -139,7 +142,7 @@ public partial class OrbitCamera : Camera3D
             Math.Sin(_pitch),
             Math.Cos(_pitch) * Math.Cos(_yaw));
         var offset = frame * local * _distance;
-        GlobalPosition = target + offset;
+        GlobalPosition = Constrain is null ? target + offset : Constrain(target, target + offset);
         LookAt(target, _up);
     }
 

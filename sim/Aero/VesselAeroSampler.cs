@@ -386,7 +386,8 @@ public static class VesselAeroSampler
         IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
         VesselDragOcclusion? dragOcclusion = null,
         bool? bodyLift = null,
-        VesselAeroBreakdown? breakdown = null)
+        VesselAeroBreakdown? breakdown = null,
+        Vec3 angularVelocityBody = default)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -469,8 +470,35 @@ public static class VesselAeroSampler
                     double[]? reductions = null;
                     dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
 
-                    var sample = DragCubeSampler.Sample(cube, velocityPartFrame, speed, mach, density,
+                    var flowAligned = dragOcclusion?.FlowAlignedParts?.Contains(part.PartInstanceId) == true;
+                    // Plan 333: a canopy that is opening or open turns to face the airflow, so its drag is the face-on drag, straight
+                    // against the velocity (along the cube's axial direction, the sign of the flow along it). Evaluating the cube along
+                    // that axis keeps the drag area, blending and Mach terms; the side faces then make no force and no torque.
+                    var sampleVelocity = velocityPartFrame;
+                    if (flowAligned)
+                        sampleVelocity = new Vec3(0, speed, 0);
+                    var sample = DragCubeSampler.Sample(cube, sampleVelocity, speed, mach, density,
                         physics, reductions);
+                    if (flowAligned)
+                    {
+                        // The canopy faces the air whichever way the part points, so the larger axial face is the one that acts. Taking
+                        // the sign of the flow along the axis instead flipped the drag the moment the flow crossed the side of the part.
+                        var back = DragCubeSampler.Sample(cube, new Vec3(0, -speed, 0), speed, mach, density, physics, reductions);
+                        if (back.Force.Magnitude > sample.Force.Magnitude)
+                            sample = back;
+                    }
+                    if (flowAligned)
+                    {
+                        // The air at the canopy moves with respect to it at the vessel's velocity plus the point's own turning speed, which
+                        // is what damps the swing.
+                        var wind = velocityRelativeToAtmosphere + Vec3.Cross(angularVelocityBody, part.LocalPose.Position);
+                        if (wind.SqrMagnitude < 1e-12)
+                            wind = velocityRelativeToAtmosphere;
+                        sample = new DragCubeSample(
+                            Craft.CraftAssembly.BodyToAssemblyPosition(
+                                partToVessel.Inverse.Rotate(-wind.Normalized)) * sample.Force.Magnitude,
+                            Vec3.Zero, sample.DragArea, sample.DynamicPressure);
+                    }
 
                     var forceVesselFrame = partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(sample.Force));
                     if (sink is not null)
@@ -558,6 +586,8 @@ public static class VesselAeroSampler
                 && partCube is not null
                 && (liftingSurfacesByPartName is null || !liftingSurfacesByPartName.ContainsKey(part.PartName))
                 && dragOcclusion?.NoBodyLift?.Contains(part.PartInstanceId) != true
+                // Plan 333: an opening or open canopy turns to the air and only drags; its huge side faces made 50 kN m of body lift here.
+                && dragOcclusion?.FlowAlignedParts?.Contains(part.PartInstanceId) != true
                 && physics.LiftingSurfaceCurves.TryGetValue(BodyLiftCurveSetName, out var bodyCurves))
             {
                 double[]? bodyReductions = null;

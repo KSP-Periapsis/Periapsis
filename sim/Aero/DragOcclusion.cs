@@ -56,6 +56,11 @@ namespace Periapsis.Sim.Aero;
 /// Part instance id → the part's <c>CoLOffset</c> in its own axes (plan 233). The sampler applies that part's lift,
 /// induced drag and surface drag there instead of at the part origin. Parts without the key are absent.
 /// </param>
+/// <param name="FlowAlignedParts">
+/// Part instance ids whose drag turns to face the airflow (plan 333: an opening or open canopy). The sampler evaluates such a part's
+/// cube along its own axis and applies that drag straight against the velocity at the part, with no side-face force or torque
+/// from the cube. Null when none.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -73,7 +78,8 @@ public sealed record VesselDragOcclusion(
     IReadOnlyCollection<string>? ShieldedParts = null,
     IReadOnlyDictionary<string, DragCube>? ShellCubes = null,
     IReadOnlyList<BayEnclosure>? Bays = null,
-    IReadOnlyDictionary<string, Vec3>? CentreOfLiftOffsets = null);
+    IReadOnlyDictionary<string, Vec3>? CentreOfLiftOffsets = null,
+    IReadOnlyCollection<string>? FlowAlignedParts = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).

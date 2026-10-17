@@ -3,6 +3,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Content;
 using Periapsis.Data.Scene;
@@ -132,6 +133,10 @@ public partial class Boot : Node3D
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
     private SpaceCentreNodes? _siteNodes;
+    private CameraCollision? _cameraCollision;
+
+    /// <summary>Plan 333: the camera's ground and building clearance rule (the harness reads it).</summary>
+    public CameraCollision? CameraCollisionRule => _cameraCollision;
     private bool _siteTried;
     private bool _collisionAttached;
     private double _siteWaitSeconds;
@@ -410,6 +415,13 @@ public partial class Boot : Node3D
         _sun = new SunLight(this);
         _camera = new OrbitCamera();
         AddChild(_camera);
+        // Plan 333: the camera stays above the terrain and in front of buildings, in flight and in the hub.
+        _cameraCollision = new CameraCollision(
+            () => _bodies?.NodeFor(_boot!.BodyId),
+            () => _session?.World.Bodies.FirstOrDefault(b => b.Id == _boot!.BodyId),
+            () => _boot?.ElevationCatalog?.Sampler,
+            () => _siteNodes);
+        _camera.Constrain = _cameraCollision.Constrain;
         // Plan 272: a resumed flight frames the craft as it was saved (distance and pitch; the yaw zero is each head's own).
         if (resumeContent?.Camera is { } savedCamera)
         {

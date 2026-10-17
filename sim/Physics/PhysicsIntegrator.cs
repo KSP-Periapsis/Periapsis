@@ -263,7 +263,7 @@ public static class PhysicsIntegrator
             var result = VesselAeroSampler.Sample(
                 Quat.Identity, velocityBody, mach, density, bodyFrameParts!, dragCubesByPartName!, physics!,
                 liftingSurfacesByPartName: liftingSurfacesByPartName,
-                dragOcclusion: dragOcclusion);
+                dragOcclusion: dragOcclusion, angularVelocityBody: attitude.AngularVelocity);
             a += attitude.Orientation.Rotate(result.NetForce) / mass;
 
             if (!torqueCaptured)

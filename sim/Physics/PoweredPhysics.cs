@@ -802,7 +802,7 @@ public static class PoweredPhysics
                 var result = VesselAeroSampler.Sample(
                     Quat.Identity, velocityBody, mach, density, bodyFrameParts, dragCubesByPartName, vesselPhysics,
                     liftingSurfacesByPartName: liftingSurfacesByPartName,
-                    dragOcclusion: dragOcclusion);
+                    dragOcclusion: dragOcclusion, angularVelocityBody: attitude.AngularVelocity);
                 aeroAcceleration = attitude.Orientation.Rotate(result.NetForce) / mass;
             }
         }

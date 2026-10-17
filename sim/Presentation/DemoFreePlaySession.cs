@@ -4953,6 +4953,8 @@ public sealed partial class DemoFreePlaySession
             var stepOcclusion = fairingOcclusion is not null && stepCubeOverrides is not null
                 ? fairingOcclusion with { CubeOverrides = stepCubeOverrides }
                 : fairingOcclusion;
+            if (stepOcclusion is not null && _flowAlignedChutes is { Count: > 0 } alignedChutes)
+                stepOcclusion = stepOcclusion with { FlowAlignedParts = alignedChutes };
             if (_captureDragBreakdown && stepOcclusion is not null)
                 stepOcclusion = stepOcclusion with { BreakdownSink = _aeroBreakdown };
 
@@ -6191,6 +6193,10 @@ public sealed partial class DemoFreePlaySession
             return true;
         }
 
+        // Plan 333: over deep water the sea is water, not a plane at sea level (buoyancy, drag, splashdown impact).
+        if (TryApplyWater(phys, body, previousUniversalTime))
+            return IsCrashed;
+
         // Plan 068: a vessel with wheels or legs is supported by its suspension while any element
         // can reach the ground, on terrain and on the pad deck alike.
         if (TryApplyGroundContact(phys, body, previousUniversalTime, out var contactLanded))
@@ -7038,7 +7044,8 @@ public sealed partial class DemoFreePlaySession
         var state = new GroundContactState(preBodyFixed, preVelocityBodyFixed, preAttitudeBodyFixed, pre.Attitude.AngularVelocity);
 
         // Empty pool: no drive torque (plan 076, owner 2026-10-07); steering and brakes need no power.
-        var driveThrottle = IsOutOfPower ? 0.0 : _controls.PitchRate;
+        // Plan 333: the throttle is an accelerator for powered wheels too, added to W/S.
+        var driveThrottle = IsOutOfPower ? 0.0 : System.Math.Clamp(_controls.PitchRate + _controls.Throttle, -1.0, 1.0);
         var command = _isDrivable
             ? new DriveCommand(driveThrottle, _controls.YawRate, _controls.Brake > 0.5)
             : new DriveCommand(0, 0, _controls.Brake > 0.5);
@@ -7612,7 +7619,7 @@ public sealed partial class DemoFreePlaySession
 
     private bool CanHandoffFromSurface(PhysicsState? phys)
     {
-        if (IsLanded || IsCrashed)
+        if (IsLanded || IsCrashed || _inWater)
             return false;
         if (!CanFormRails(phys) || phys is not { } state)
             return false;
@@ -8384,7 +8391,7 @@ public sealed partial class DemoFreePlaySession
     /// is a drivable rover, else 0. Braking and steering alone draw nothing ([H], docs/22 §3.5 idleDrain = 0).
     /// </summary>
     private double DriveDemandFraction() =>
-        _isDrivable ? System.Math.Clamp(System.Math.Abs(_controls.PitchRate), 0.0, 1.0) : 0.0;
+        _isDrivable ? System.Math.Clamp(System.Math.Abs(_controls.PitchRate + _controls.Throttle), 0.0, 1.0) : 0.0;
 
     private static readonly IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry> EmptyReactionWheelEcDict =
         new Dictionary<string, Data.Parts.ReactionWheelEcEntry>(StringComparer.Ordinal);
@@ -9365,6 +9372,9 @@ public sealed partial class DemoFreePlaySession
     /// one flies with this step, keyed by part instance id; null when the vessel has no chutes.
     /// States of parts that have left the vessel are dropped.
     /// </summary>
+    /// <summary>Plan 333: the primary's canopies that are opening or open this step; their drag acts along the airflow.</summary>
+    private HashSet<string>? _flowAlignedChutes;
+
     private Dictionary<string, Data.Parts.DragCube>? StepParachutes(
         IReadOnlyList<CraftAssemblyPart> assemblyParts,
         IReadOnlyCollection<string>? activatedPartIds,
@@ -9395,6 +9405,7 @@ public sealed partial class DemoFreePlaySession
         double pressureAtm = 0, radarM = 0, surfaceSpeed = 0, recoveryKelvin = 0;
         var inputsReady = false;
         HashSet<string>? waiting = null;
+        HashSet<string>? aligned = null;
 
         foreach (var part in assemblyParts)
         {
@@ -9443,6 +9454,9 @@ public sealed partial class DemoFreePlaySession
             if (state.Phase == Craft.ParachutePhase.Armed && pressureAtm >= module.MinAirPressureToOpen && !state.Forced)
                 (waiting ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
             (next ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[part.PartInstanceId] = state;
+            if (state.Phase is Craft.ParachutePhase.SemiDeploying or Craft.ParachutePhase.SemiDeployed
+                or Craft.ParachutePhase.Deploying or Craft.ParachutePhase.Deployed)
+                (aligned ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
 
             if (Aero.DragCubeBlend.ForParachuteState(state, cubes, Aero.DragCubeBlend.DeployedDragScale(part.PartName)) is { } cube)
                 (overrides ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
@@ -9451,7 +9465,10 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count > vesselIndex)
             World.SetParachuteStates(vesselIndex, next);
         if (vesselIndex == PrimaryVesselIndex)
+        {
             _chutesWaitingForSafeOpen = waiting ?? EmptyIdSet;
+            _flowAlignedChutes = aligned;
+        }
 
         return overrides;
     }
