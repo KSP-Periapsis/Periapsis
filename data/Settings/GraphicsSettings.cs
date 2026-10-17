@@ -69,13 +69,13 @@ public sealed class GraphicsSettings
     public const int DefaultShadowQuality = ShadowQualityLow;
 
     /// <summary>Shadow draw distance in metres (near the focused craft one world unit is one metre).</summary>
-    public const double DefaultShadowDistanceMetres = 600.0;
+    public const double DefaultShadowDistanceMetres = 3000.0;
 
     /// <summary>Lower clamp of <see cref="ShadowDistanceMetres"/>.</summary>
     public const double MinShadowDistanceMetres = 50.0;
 
     /// <summary>Upper clamp of <see cref="ShadowDistanceMetres"/>.</summary>
-    public const double MaxShadowDistanceMetres = 5000.0;
+    public const double MaxShadowDistanceMetres = 50000.0;
 
     /// <summary>Horizontal pixels, or 0 when no resolution has been chosen yet.</summary>
     public int ResolutionWidth { get; init; }

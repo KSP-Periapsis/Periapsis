@@ -154,6 +154,13 @@ public sealed class SiteCheck
                 _camera.SetFreeView(vessel - east * 62.0 + up * 34.0, vessel - up * 4.0, up);
                 return;
             }
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "bell")
+            {
+                // Plan 329: low and close beside the engine bells, level with the deck, to see whether they stand on it.
+                var contact = vessel - up * _session.PadRestClearanceMetres;
+                _camera.SetFreeView(contact + east * 9.0 + up * 1.2, contact + up * 1.5, up);
+                return;
+            }
             if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "1")
             {
                 // Plan 287: close and high over the deck, the pad's own geometry filling the frame.
@@ -209,13 +216,24 @@ public sealed class SiteCheck
         var lowest = Vector3.Zero;
         var lowestHeight = double.PositiveInfinity;
         MeshInstance3D? lowestInstance = null;
+        // Plan 329: the lowest vertex of anything that is not a launch clamp (the clamps' trusses are stretched to the deck; the engines are what must not sink).
+        var lowestFree = Vector3.Zero;
+        var lowestFreeHeight = double.PositiveInfinity;
+        MeshInstance3D? lowestFreeInstance = null;
         foreach (var instance in AllMeshes(_vessel.Root))
         {
             var toWorld = instance.GlobalTransform;
+            var isClamp = PartOf(instance)?.StartsWith("launchClamp", StringComparison.OrdinalIgnoreCase) == true;
             foreach (var v in instance.Mesh.GetFaces())
             {
                 var w = toWorld * v;
                 var h = w.Dot(up);
+                if (!isClamp && h < lowestFreeHeight)
+                {
+                    lowestFreeHeight = h;
+                    lowestFree = w;
+                    lowestFreeInstance = instance;
+                }
                 if (h < lowestHeight)
                 {
                     lowestHeight = h;
@@ -247,6 +265,14 @@ public sealed class SiteCheck
 
         // The lowest rendered vertex against the same deck: negative when geometry hangs below it.
         double? vertexAboveDeck = hit ? (lowest - hitWorld).Dot(up) : null;
+        // Plan 329: the lowest non-clamp vertex against the deck surface directly under it.
+        double? freeAboveDeck = null;
+        string? freeDeckObject = null;
+        if (lowestFreeInstance is not null && _site.TryRayCast(lowestFree + up * 6.0, -up, out var freeHit, out var freeMesh, facility))
+        {
+            freeAboveDeck = (lowestFree - freeHit).Dot(up);
+            freeDeckObject = freeMesh?.GetParent()?.Name.ToString();
+        }
         _log($"[Periapsis.Godot] deck gap ({facility}): contact ({(onPad ? "sim rest point" : "lowest vertex")}) above deck "
             + $"{(gap is { } gv ? gv.ToString("F4") : "no deck")} m (expected {expectedGap:F4} m, within {tolerance} m), deck on '{mesh?.GetParent()?.Name}'; "
             + $"lowest rendered vertex above deck {(vertexAboveDeck is { } va ? va.ToString("F3") : "n/a")} m (part {lowestPart})");
@@ -261,6 +287,11 @@ public sealed class SiteCheck
             deckObject = mesh?.GetParent()?.Name.ToString(),
             lowestVertexPart = lowestPart,
             lowestVertexAboveDeckMetres = vertexAboveDeck is { } vm ? Math.Round(vm, 4) : (double?)null,
+            simRootRadiusMinusPadRestRadius = _session.TryGetPrimaryRelativeState(out var rs, out _) ? Math.Round(rs.Position.Magnitude - _session.PadRestBodyFixedPosition.Magnitude, 4) : (double?)null,
+            standingOnPadDeck = _session.StandingOnPadDeck,
+            lowestNonClampPart = lowestFreeInstance is null ? null : PartOf(lowestFreeInstance),
+            lowestNonClampAboveDeckMetres = freeAboveDeck is { } fm ? Math.Round(fm, 4) : (double?)null,
+            lowestNonClampDeckObject = freeDeckObject,
             vesselLowestPointMetresFromRoot = Math.Round(_vessel.LowestPointMetres, 4),
             simRestClearanceMetres = Math.Round(_session.PadRestClearanceMetres, 4),
         };
@@ -435,7 +466,7 @@ public sealed class SiteCheck
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D mi && mi.Mesh is not null)
+            if (child is MeshInstance3D mi && mi.Mesh is not null && mi.IsVisibleInTree())
                 yield return mi;
             foreach (var deeper in AllMeshes(child))
                 yield return deeper;

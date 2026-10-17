@@ -165,11 +165,11 @@ public class GameSettingsStoreTests
         var defaults = GraphicsSettings.CreateDefault();
         Assert.Equal(GraphicsSettings.ShadowQualityLow, defaults.ShadowQuality);
         Assert.True(defaults.Shadows);
-        Assert.True(Math.Abs(defaults.ShadowDistanceMetres - 600.0) < 1e-9);
+        Assert.True(Math.Abs(defaults.ShadowDistanceMetres - 3000.0) < 1e-9);
 
         Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 1.0 }.ShadowDistanceMetres - 50.0) < 1e-9);
-        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 99999.0 }.ShadowDistanceMetres - 5000.0) < 1e-9);
-        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = double.NaN }.ShadowDistanceMetres - 600.0) < 1e-9);
+        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = 99999.0 }.ShadowDistanceMetres - 50000.0) < 1e-9);
+        Assert.True(Math.Abs(new GraphicsSettings { ShadowDistanceMetres = double.NaN }.ShadowDistanceMetres - 3000.0) < 1e-9);
 
         // WithResolution keeps the shadow settings.
         var copy = new GraphicsSettings { ShadowQuality = GraphicsSettings.ShadowQualityOff, ShadowDistanceMetres = 300.0 }.WithResolution(800, 600);
@@ -187,7 +187,7 @@ public class GameSettingsStoreTests
         var loaded = GameSettingsStore.Load(_path);
 
         Assert.Equal(GraphicsSettings.ShadowQualityLow, loaded.Graphics!.ShadowQuality);
-        Assert.True(Math.Abs(loaded.Graphics.ShadowDistanceMetres - 600.0) < 1e-9);
+        Assert.True(Math.Abs(loaded.Graphics.ShadowDistanceMetres - 3000.0) < 1e-9);
     }
 
     [Theory]

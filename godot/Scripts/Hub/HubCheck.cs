@@ -339,6 +339,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         var session = flight.Session!;
         var hud = session.BuildFlightHudSnapshot();
         _report["padFlight"] = DescribeFlight(flight, hud);
+        _report["padDeck"] = MeasurePadDeck(flight);
         Check(!flight.HubActive, "picking a craft must leave the hub");
         Check(session.VesselCount == 1, $"Kerbal X must be the one vessel, got {session.VesselCount}");
         Check(session.IsLanded, "Kerbal X must stand landed on the pad");
@@ -496,6 +497,72 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
     private void Motion(Vector2 at) => FlowCheckInput.Motion(GetViewport(), at);
 
     private void Click(Vector2 at) => FlowCheckInput.Click(GetViewport(), at);
+
+    /// <summary>
+    /// Plan 329: the lowest visible vertex of the craft's parts (launch clamps left out) against the first drawn pad surface under it, along the site's up.
+    /// Negative: the engine is below the deck.
+    /// </summary>
+    private static Dictionary<string, object?> MeasurePadDeck(Boot flight)
+    {
+        var result = new Dictionary<string, object?>();
+        if (flight.Vessel is not { } vessel || flight.Site is not { } site || flight.Session is not { } session)
+            return result;
+        var up = flight.RadialUp.Normalized();
+        var frame = session.CaptureFrame();
+        var parts = frame.Vessels.Count > 0 ? frame.Vessels[0].Parts : null;
+        var lowest = Vector3.Zero;
+        var lowestHeight = double.PositiveInfinity;
+        string? lowestPart = null;
+        for (var i = 0; i < vessel.PartNodes.Count; i++)
+        {
+            var name = parts is not null && i < parts.Count ? parts[i].PartName : null;
+            if (name is not null && name.StartsWith("launchClamp", StringComparison.OrdinalIgnoreCase))
+                continue;
+            foreach (var mi in Meshes(vessel.PartNodes[i]))
+            {
+                var xf = mi.GlobalTransform;
+                foreach (var v in mi.Mesh.GetFaces())
+                {
+                    var w = xf * v;
+                    var h = w.Dot(up);
+                    if (h < lowestHeight)
+                    {
+                        lowestHeight = h;
+                        lowest = w;
+                        lowestPart = name;
+                    }
+                }
+            }
+        }
+        result["lowestPart"] = lowestPart;
+        if (lowestPart is not null && site.TryRayCast(lowest + up * 6.0, -up, out var hit, out var mesh, "LaunchPad"))
+        {
+            result["lowestAboveDeckMetres"] = Math.Round((lowest - hit).Dot(up), 4);
+            result["deckObject"] = mesh?.GetParent()?.Name.ToString();
+        }
+        // Every drawn surface under the lowest vertex, top to bottom (height relative to the vertex; positive: the surface is below it).
+        var column = new List<string>();
+        var origin = lowest + up * 6.0;
+        for (var k = 0; k < 8 && site.TryRayCast(origin, -up, out var h2, out var m2, "LaunchPad"); k++)
+        {
+            column.Add($"{m2?.GetParent()?.Name}:{(lowest - h2).Dot(up):F3}");
+            origin = h2 - up * 0.002;
+        }
+        result["surfaceColumn"] = column;
+        result["facilityTier"] = flight.FacilityTierBuilt;
+        return result;
+    }
+
+    private static IEnumerable<MeshInstance3D> Meshes(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D mi && mi.Mesh is not null && mi.IsVisibleInTree())
+                yield return mi;
+            foreach (var deeper in Meshes(child))
+                yield return deeper;
+        }
+    }
 
     private void Shot(string name) => _flow.SaveShot(Path.Combine(_outDir, name));
 

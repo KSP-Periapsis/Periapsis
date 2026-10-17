@@ -30,8 +30,11 @@ public sealed class LookCheck
     /// <summary>The shadow distance the second pass of <c>shadows</c> sets, metres.</summary>
     public const double ShortShadowDistanceMetres = 100.0;
 
+    /// <summary>The long shadow distance the third pass of <c>shadows</c> sets (plan 329), metres.</summary>
+    public const double LongShadowDistanceMetres = 20000.0;
+
     /// <summary>The camera distances of <c>shadows</c>, metres.</summary>
-    public static readonly double[] Distances = { 2.0, 10.0, 50.0, 200.0 };
+    public static readonly double[] Distances = { 2.0, 10.0, 50.0, 200.0, 1500.0, 6000.0, 15000.0 };
 
     private const int SettleFrames = 4;
     private const double BuildTimeoutMs = 240_000;
@@ -153,7 +156,7 @@ public sealed class LookCheck
 
     private void TickShadows()
     {
-        var passes = new[] { _defaultShadowDistance, ShortShadowDistanceMetres };
+        var passes = new[] { _defaultShadowDistance, ShortShadowDistanceMetres, LongShadowDistanceMetres };
         var perPass = Distances.Length;
         if (_caseIndex >= passes.Length * perPass)
         {
@@ -198,7 +201,7 @@ public sealed class LookCheck
                     var ratio = ratios.Count > 0 ? ratios.Average() : double.NaN;
                     var present = ratios.Count >= _samples.Length / 2 && ratio < PresentRatio;
                     // The shadow fades out over the last fifth of the distance: beyond the distance there is none, inside 80 % of it there must be one.
-                    var mustBePresent = distance <= limit * 0.8;
+                    var mustBePresent = distance <= limit * 0.85;
                     var mustBeAbsent = distance > limit;
                     var pass = mustBePresent ? present : mustBeAbsent ? !present : true;
                     _failed |= !pass;
@@ -251,7 +254,7 @@ public sealed class LookCheck
         else
             ground = groundGuess - up * _session.PadRestClearanceMetres;
 
-        _cubeSize = System.Math.Clamp(distance / 20.0, 2.0, 12.0);
+        _cubeSize = System.Math.Clamp(distance / 20.0, 2.0, 400.0);
         _shadowLength = _cubeSize / tanE;
         _shadowAlong = along;
         _shadowAcross = across;

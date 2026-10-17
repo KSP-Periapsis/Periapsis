@@ -62,7 +62,7 @@ public sealed class SunLight
         }
         _cascades = profile.Cascades;
         _light.DirectionalShadowMode = profile.Cascades == 2 ? DirectionalLight3D.ShadowMode.Parallel2Splits : DirectionalLight3D.ShadowMode.Parallel4Splits;
-        _light.ShadowBlur = profile.Soft ? 1.5f : 1.0f;
+        _light.ShadowBlur = 1.0f;
         RenderingServer.DirectionalShadowAtlasSetSize(profile.MapSizeTexels, true);
         RenderingServer.DirectionalSoftShadowFilterSetQuality(profile.Soft ? RenderingServer.ShadowQuality.SoftMedium : RenderingServer.ShadowQuality.Hard);
         ShadowMapTexels = profile.MapSizeTexels;
@@ -100,17 +100,22 @@ public sealed class SunLight
     private void ApplyShadowDistance()
     {
         _light.DirectionalShadowMaxDistance = (float)_shadowDistance;
-        // The cascades split the distance in a fixed ratio; the near ones get the short ranges where a craft and its gear are.
+        // Plan 329: the near cascades keep a fixed reach in metres however far the setting goes (a cascade's resolution is its reach over the map size, so a
+        // first cascade of hundreds of metres made a rover's shadow mush): about 40 m, 200 m and 2 km, and the last one takes the rest. Short distances
+        // squeeze them under the maximum (at 600 m: 0.067, 0.33, 0.9 of it).
+        var d = System.Math.Max(_shadowDistance, 1.0);
         if (_cascades == 2)
         {
-            _light.DirectionalShadowSplit1 = 0.2f;
+            _light.DirectionalShadowSplit1 = (float)System.Math.Min(0.5, 60.0 / d);
         }
         else
         {
-            _light.DirectionalShadowSplit1 = 0.05f;
-            _light.DirectionalShadowSplit2 = 0.2f;
-            _light.DirectionalShadowSplit3 = 0.5f;
+            _light.DirectionalShadowSplit1 = (float)System.Math.Min(0.15, 40.0 / d);
+            _light.DirectionalShadowSplit2 = (float)System.Math.Min(0.4, 200.0 / d);
+            _light.DirectionalShadowSplit3 = (float)System.Math.Min(0.9, 2000.0 / d);
         }
+        // Godot fades the shadow out over the last part of the distance (default: from 80 %). Hold it to the last tenth so it is there almost to the setting.
+        _light.DirectionalShadowFadeStart = 0.9f;
     }
 
     /// <summary>Points the light so its forward (−Z) runs from the sun toward the vessel.</summary>
