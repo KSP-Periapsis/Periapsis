@@ -181,6 +181,24 @@ public sealed class GameFolder
         WriteAtomic(infoPath, json);
     }
 
+    /// <summary>The agency flag url of a game (plan 350), the default flag when the game or the key is missing.</summary>
+    public string ReadFlag(string? slug)
+    {
+        var flag = string.IsNullOrEmpty(slug) ? null : TryGetGame(slug!)?.Info.Flag;
+        return string.IsNullOrWhiteSpace(flag) ? Periapsis.Data.Scene.FlagCatalogue.DefaultUrl : flag!.Trim();
+    }
+
+    /// <summary>Writes the agency flag url into a game's <c>game.json</c> (plan 350). False when the game does not exist.</summary>
+    public bool WriteFlag(string slug, string flagUrl)
+    {
+        var game = TryGetGame(slug);
+        if (game is null)
+            return false;
+        game.Info.Flag = flagUrl;
+        WriteGameInfo(slug, game.Info);
+        return true;
+    }
+
     /// <summary>Update the last-played timestamp on a game.</summary>
     public void TouchLastPlayed(string slug)
     {

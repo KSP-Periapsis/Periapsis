@@ -236,7 +236,8 @@ public sealed partial class EditorScene : Node3D
         for (var i = 0; i < entries.Count; i++)
         {
             var entry = entries[i];
-            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId));
+            var launch = entry.LaunchSettings ?? default;
+            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false);
             holder.Transform = Frames.PartTransform(entry.AssemblyPose);
             // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
             var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));
@@ -253,6 +254,16 @@ public sealed partial class EditorScene : Node3D
         _deploy.Rebuild(draft, _holders);
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
+    }
+
+    /// <summary>Paints a flag on every flag decal of the placed parts (plan 350: the craft's flag changed).</summary>
+    public void RefreshFlags(EditorAssemblyDraft draft, string url)
+    {
+        for (var i = 0; i < _holders.Count && i < draft.Entries.Count; i++)
+        {
+            var settings = draft.Entries[i].LaunchSettings ?? default;
+            _models.RepaintFlag(_holders[i], url, settings.FlagShown ?? true, settings.FlagMirrored ?? false);
+        }
     }
 
     /// <summary>Whether something is stack-mounted under the entry (the shroud rule).</summary>

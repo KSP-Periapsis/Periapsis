@@ -416,6 +416,12 @@ public partial class Boot : Node3D
 
         void Log(string message) => GD.Print(message);
         var gameData = Path.Combine(roots.InstallRoot, "GameData");
+        // Plan 350: the flags of the install and of the player's own folder; the agency flag is the game's (the save's, else game.json's).
+        FlagLibrary.Configure(gameData, SavesLocation.UserFlagsFolder(_savesRoot), Log);
+        if (string.IsNullOrWhiteSpace(_session.World.AgencyFlag))
+            _session.AgencyFlag = GameFolderOrOpen().ReadFlag(ActiveGameSlug);
+        var flagSession = _session;
+        FlagLibrary.AgencyProvider = () => flagSession.AgencyFlag;
 
         var environment = new Godot.Environment
         {
@@ -452,7 +458,7 @@ public partial class Boot : Node3D
         // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
         _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing };
         _forces = new ForceOverlayNodes(_vessel.Root);
-        _flags = new FlagNodes(this);
+        _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
         _evaChute = new EvaChuteNodes(this);
         _ground = new PadGround(this);
         // Plan 264: the clamp towers unfold against the drawn facility surfaces, along the pad's radial up.

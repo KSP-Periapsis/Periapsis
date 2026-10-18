@@ -144,7 +144,8 @@ public static class FlightSave
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_ENABLED"),
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_INVERT"),
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_AUTO"),
-            kind == VesselKind.Craft ? FirstPair(vessel, "type") : null);
+            kind == VesselKind.Craft ? FirstPair(vessel, "type") : null,
+            FirstPair(vessel, "PERIAPSIS_PLAQUE"));
         return true;
     }
 
@@ -341,13 +342,19 @@ public static class FlightSave
             }
 
             var comOffsetStr = FirstPair(child, "comOffset");
+            var flagUrl = FirstPair(child, "flag");
+            var flagShown = FirstPair(child, "flagShown");
+            var flagMirrored = FirstPair(child, "flagMirrored");
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
                 CoMOffset: string.IsNullOrWhiteSpace(comOffsetStr) ? null : TryParseVec3(comOffsetStr),
                 ParentInstanceId: string.IsNullOrWhiteSpace(parentId) ? null : parentId,
                 AttachLinks: attachLinks,
                 FuelLineTargetInstanceId: string.IsNullOrWhiteSpace(fuelLineTarget) ? null : fuelLineTarget,
                 LinkedMesh: linkedMesh,
-                StrutTargetInstanceId: string.IsNullOrWhiteSpace(strutTarget) ? null : strutTarget));
+                StrutTargetInstanceId: string.IsNullOrWhiteSpace(strutTarget) ? null : strutTarget,
+                Flag: string.IsNullOrWhiteSpace(flagUrl) ? null : flagUrl!.Trim(),
+                FlagShown: string.Equals(flagShown?.Trim(), "False", StringComparison.OrdinalIgnoreCase) ? false : null,
+                FlagMirrored: string.Equals(flagMirrored?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null));
         }
 
         return parts;

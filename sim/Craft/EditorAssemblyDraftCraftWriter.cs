@@ -153,7 +153,7 @@ public static class EditorAssemblyDraftCraftWriter
             new("steamPublishedFileId", "0"),
             new("persistentId", ConfigWriter.FormatInt(headerSeed)),
             new("rot", QuaternionToString(EditorFacilityFrame.DraftToFile(draft.Facility, draft.Entries[0].AssemblyPose).Rotation)),
-            new("missionFlag", ""),
+            new("missionFlag", draft.MissionFlag ?? ""),
             new("vesselType", "Ship"),
         };
 
@@ -466,6 +466,19 @@ public static class EditorAssemblyDraftCraftWriter
                 {
                     new ConfigPair("name", PartVariantsData.ModuleName),
                     new ConfigPair("selectedVariant", variantName),
+                });
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
+            // --- Flag decal (plan 350): every part with a decal saves whether it is shown and mirrored, as the reference does ---
+            if (Periapsis.Data.Parts.FlagDecalData.ReadPart(def) is not null)
+            {
+                var module = new ConfigNode("MODULE", new ConfigElement[]
+                {
+                    new ConfigPair("name", Periapsis.Data.Parts.FlagDecalData.ModuleName),
+                    new ConfigPair("flagDisplayed", (settings?.FlagShown ?? true) ? "True" : "False"),
+                    new ConfigPair("isMirrored", (settings?.FlagMirrored ?? false) ? "True" : "False"),
                 });
                 nodes.Add(module);
                 elements.Add(module);

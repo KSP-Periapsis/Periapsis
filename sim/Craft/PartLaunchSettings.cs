@@ -50,6 +50,12 @@ public readonly record struct PartLaunchSettings
     /// <summary>A steerable wheel's <c>autoSteeringAdjust</c> (plan 228). Null is the part config's value, else True.</summary>
     public bool? AutoSteeringAdjust { get; init; }
 
+    /// <summary>A flag decal part's <c>flagDisplayed</c> (plan 350). Null is the default, True (the decal shows).</summary>
+    public bool? FlagShown { get; init; }
+
+    /// <summary>A flag decal part's <c>isMirrored</c> (plan 350). Null is the default, False.</summary>
+    public bool? FlagMirrored { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
                            && (ResourceFills is null || ResourceFills.Count == 0)
@@ -60,7 +66,9 @@ public readonly record struct PartLaunchSettings
                            && SelectedVariant is null
                            && SteeringEnabled is null
                            && SteeringInvert is null
-                           && AutoSteeringAdjust is null;
+                           && AutoSteeringAdjust is null
+                           && FlagShown is null
+                           && FlagMirrored is null;
 
     /// <summary>Deploy choice for launch settings.</summary>
     public enum DeployChoice
@@ -102,11 +110,14 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the wheel steering flags changed (plan 228; null = the default).</summary>
     public PartLaunchSettings WithSteering(bool? enabled, bool? invert) => this with { SteeringEnabled = enabled, SteeringInvert = invert };
 
+    /// <summary>Return settings with the flag decal's shown and mirrored switches changed (plan 350; null = the default).</summary>
+    public PartLaunchSettings WithFlagDecal(bool? shown, bool? mirrored) => this with { FlagShown = shown, FlagMirrored = mirrored };
+
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
         if (Deploy != other.Deploy || SteeringEnabled != other.SteeringEnabled || SteeringInvert != other.SteeringInvert
-            || AutoSteeringAdjust != other.AutoSteeringAdjust || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
+            || AutoSteeringAdjust != other.AutoSteeringAdjust || FlagShown != other.FlagShown || FlagMirrored != other.FlagMirrored || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
             || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal))
             return false;
@@ -126,7 +137,7 @@ public readonly record struct PartLaunchSettings
     public override int GetHashCode()
     {
         var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
-        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust);
+        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

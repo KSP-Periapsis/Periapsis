@@ -58,6 +58,17 @@ public static class SavesLocation
     }
 
     /// <summary>
+    /// The folder the player's own flag images go in (plan 350, docs/31): <c>Flags</c> beside the saves root, so
+    /// <c>%LOCALAPPDATA%\Periapsis\Flags</c> on Windows. A test or harness run that points the saves root at a temp folder gets a
+    /// <c>Flags</c> folder beside it, never the player's own.
+    /// </summary>
+    public static string UserFlagsFolder(string savesRoot)
+    {
+        var full = Path.GetFullPath(savesRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return Path.Combine(Path.GetDirectoryName(full) ?? full, "Flags");
+    }
+
+    /// <summary>
     /// The saves root for the OS this process runs on (plan 272, for heads that do not choose the platform with compile defines, such as the
     /// Godot head). <paramref name="overrideRoot"/>, else the environment variable <see cref="EnvSavesRoot"/>, else the OS convention.
     /// </summary>

@@ -76,6 +76,9 @@ public sealed class EditorAssemblyDraft
 
     private EditorSymmetryMethod _toolMethod;
 
+    /// <summary>The craft's flag url (plan 350, the <c>missionFlag</c> header of the <c>.craft</c>); null means the agency flag. Not part of the part list: a change does not touch the entries.</summary>
+    public string? MissionFlag { get; set; }
+
     /// <summary>
     /// Create a new draft for the given facility. Defaults VAB if not specified for
     /// backwards compatibility.
@@ -339,6 +342,7 @@ public sealed class EditorAssemblyDraft
             _radialCount = _radialCount,
             _surfaceSnap = _surfaceSnap,
             _hangarTool = _hangarTool,
+            MissionFlag = MissionFlag,
         };
         foreach (var e in _entries)
         {

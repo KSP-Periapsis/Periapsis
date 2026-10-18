@@ -38,6 +38,13 @@ public sealed class GameInfo
     [JsonProperty("facilityTier")]
     public int FacilityTier { get; set; } = MaxFacilityTier;
 
+    /// <summary>
+    /// The agency flag (plan 350): a flag url as the original's save <c>GAME</c> header carries it (<c>flag = Squad/Flags/default</c>), chosen at new game and changed at the
+    /// space centre. The save text keeps the same pair; this is the copy the game list and a new session start from. A game written before the field existed reads the default.
+    /// </summary>
+    [JsonProperty("flag")]
+    public string Flag { get; set; } = Periapsis.Data.Scene.FlagCatalogue.DefaultUrl;
+
     /// <summary>Lowest and highest upgrade tier in the data (docs/17: every facility node has exactly three).</summary>
     public const int MinFacilityTier = 1, MaxFacilityTier = 3;
 

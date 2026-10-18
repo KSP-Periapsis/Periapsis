@@ -280,6 +280,37 @@ public sealed partial class EvaCheck
         _pendingShot = (System.IO.Path.Combine(_outDir, file), _now + 0.15);
     }
 
+    /// <summary>
+    /// Plan 350: the planted flag draws the agency flag (the cloth's material holds that flag's picture, the flag part carries its url) and shows its name on the plaque sign, and a
+    /// close picture of the cloth is taken. <c>PERIAPSIS_AGENCY_FLAG=&lt;url&gt;</c> (set before the run) makes the game's flag another one than the default.
+    /// </summary>
+    private void FlagChecks()
+    {
+        if (_flags.Count == 0)
+            return;
+        var node = _flags.Nodes[0];
+        var url = _session.AgencyFlag;
+        var expected = FlagLibrary.PreviewTexture(url);
+        var cloth = node.GetNodeOrNull<MeshInstance3D>("ClothFront");
+        var material = cloth?.MaterialOverride as StandardMaterial3D;
+        var sign = node.GetNodeOrNull<Label3D>("Plaque");
+        var planted = _session.World.Vessels[_session.World.Vessels.Count - 1];
+        var partFlag = planted.AssemblyParts is { Count: > 0 } parts ? parts[0].Flag : null;
+        Step("flagImage", new Dictionary<string, object?>
+        {
+            ["agencyFlag"] = url,
+            ["partFlag"] = partFlag,
+            ["clothTextureIsTheAgencyFlag"] = material is not null && expected is not null && material.AlbedoTexture == expected,
+            ["plaqueText"] = sign?.Text,
+            ["plaqueVisible"] = sign?.Visible,
+            ["vesselName"] = planted.Vessel.Name,
+        }, partFlag == url && material is not null && expected is not null && material.AlbedoTexture == expected && sign is { Visible: true } && sign.Text == planted.Vessel.Name);
+        var centre = node.GlobalTransform * new Vector3(0.45f, 0f, -2.0f);
+        var normal = node.GlobalBasis * new Vector3(0, 1, 0);
+        var up = DrawnUp();
+        _camera.SetFreeView(centre + normal * 3.0f - up * 0.3f, centre, up);
+    }
+
     private void ServePendingShot()
     {
         if (_pendingShot is not { } pending || _now < pending.Due)
@@ -296,6 +327,9 @@ public sealed partial class EvaCheck
     /// <summary>The hatch: where the person should come out, from the craft as it is before going outside (the pod's sphere, as the sim's go-outside rule uses it).</summary>
     private void Capture()
     {
+        // Plan 350: a scripted run may give the game another agency flag than the default (the planted flag must draw it).
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_AGENCY_FLAG") is { Length: > 0 } agency)
+            _session.AgencyFlag = agency;
         var crewPart = _session.PrimaryCrew.Keys.FirstOrDefault();
         _crewPart = crewPart ?? "";
         var sphere = _session.GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == crewPart);
@@ -395,6 +429,16 @@ public sealed partial class EvaCheck
                         ["metresFromPerson"] = Math.Round(distance, 2),
                     }, Flags() == 1 && drawnFlags == 1 && distance > 0.5 && distance < 2.0);
                     _saveShot(System.IO.Path.Combine(_outDir, "eva-flag.png"));
+                    FlagChecks();
+                    Go("flagShot");
+                }
+                break;
+            case "flagShot":
+                // The close picture of the planted flag's cloth (the free view was set by FlagChecks).
+                if (InStage >= 0.5)
+                {
+                    _saveShot(System.IO.Path.Combine(_outDir, "eva-flag-close.png"));
+                    _camera.ClearFreeView();
                     Go("ladder");
                 }
                 break;

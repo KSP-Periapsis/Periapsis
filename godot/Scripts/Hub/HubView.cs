@@ -18,6 +18,7 @@ public sealed partial class HubView : CanvasLayer
     private readonly Label _status;
     private readonly Button _resume;
     private readonly Button _settings;
+    private readonly Button _flag;
     private readonly Label _clock;
     private readonly Button _sun;
     private readonly TimeWarpBar _warpBar;
@@ -58,6 +59,19 @@ public sealed partial class HubView : CanvasLayer
         _resume.Name = "ResumeFlight";
         _resume.Visible = false;
         column.AddChild(_resume);
+        _flag = new Button
+        {
+            Name = "AgencyFlag",
+            ExpandIcon = true,
+            TooltipText = "Change the agency flag",
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.ActionButtonHeight + 18f)),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            FocusMode = Control.FocusModeEnum.None,
+            ClipText = true,
+        };
+        _flag.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        column.AddChild(_flag);
         _settings = UiKit.ActionButton("Settings", "Install, controls, graphics, cache");
         _settings.Name = "Settings";
         column.AddChild(_settings);
@@ -98,6 +112,19 @@ public sealed partial class HubView : CanvasLayer
     /// <summary>Raised when Settings is pressed.</summary>
     public event Action? SettingsRequested;
 
+    /// <summary>Raised when the agency flag button is pressed (the original changes the flag at the space centre).</summary>
+    public event Action? FlagRequested;
+
+    /// <summary>The agency flag button: the flag's picture and name.</summary>
+    public Button FlagButton => _flag;
+
+    /// <summary>Shows the agency flag on its button.</summary>
+    public void SetFlag(string url)
+    {
+        _flag.Icon = FlagLibrary.PreviewTexture(url);
+        _flag.Text = "  " + FlagLibrary.DisplayName(url);
+    }
+
     /// <summary>The notice line (the harness reads what is shown).</summary>
     public FlightMessages Notice => _notice;
 
@@ -126,6 +153,11 @@ public sealed partial class HubView : CanvasLayer
         _sun.Pressed += () => WarpToDayRequested?.Invoke();
         _resume.Pressed += () => ResumeRequested?.Invoke();
         _settings.Pressed += () => SettingsRequested?.Invoke();
+        _flag.Pressed += () =>
+        {
+            UiKit.Clicked?.Invoke();
+            FlagRequested?.Invoke();
+        };
         _root.Resized += Place;
         _title.Resized += Place;
         CallDeferred(nameof(Place));

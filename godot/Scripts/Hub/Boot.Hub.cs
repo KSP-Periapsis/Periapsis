@@ -131,6 +131,8 @@ public partial class Boot
         _hub.FacilityClicked += OnHubClick;
         _hub.View.ResumeRequested += ResumeFlightFromHub;
         _hub.View.SettingsRequested += OpenSettings;
+        _hub.View.FlagRequested += OpenFlagPicker;
+        _hub.View.SetFlag(_session!.AgencyFlag);
         _hub.View.WarpRequested += RequestHubWarp;
         _hub.View.WarpToDayRequested += WarpHubToMorning;
         _hud!.SpaceCentreRequested += ReturnToHub;
@@ -463,6 +465,51 @@ public partial class Boot
         _settingsWindow.CloseRequested += CloseSettings;
         _modalLayer.AddChild(_settingsWindow);
         _hub?.SetInputEnabled(false);
+    }
+
+    private FlagPicker? _flagPicker;
+
+    /// <summary>The agency flag picker while it is open (plan 350), or null.</summary>
+    public FlagPicker? OpenFlagPickerWindow => _flagPicker;
+
+    /// <summary>Opens the agency flag picker over the hub (what the hub's flag button does).</summary>
+    public void OpenFlagPicker()
+    {
+        if (_flagPicker is not null || _modalLayer is null)
+            return;
+        FlagLibrary.EnsureUserFolder();
+        FlagLibrary.Rescan();
+        _flagPicker = new FlagPicker("Agency flag", _session!.AgencyFlag);
+        _flagPicker.Chosen += ChangeAgencyFlag;
+        _flagPicker.Cancelled += CloseFlagPicker;
+        _modalLayer.AddChild(_flagPicker);
+        _hub?.SetInputEnabled(false);
+    }
+
+    private void CloseFlagPicker()
+    {
+        if (_flagPicker is null)
+            return;
+        _modalLayer!.RemoveChild(_flagPicker);
+        _flagPicker.QueueFree();
+        _flagPicker = null;
+        _hub?.SetInputEnabled(_settingsWindow is null && _craftPicker is null);
+    }
+
+    /// <summary>
+    /// Changes the agency flag (plan 350): the session, the game's own file and the save follow, and the pole and the hub's button show it. A craft keeps the flag it was built with
+    /// (<c>missionFlag</c>); only a craft or a planted flag that names none follows the agency flag.
+    /// </summary>
+    public void ChangeAgencyFlag(string url)
+    {
+        CloseFlagPicker();
+        var chosen = FlagLibrary.UrlOrDefault(url);
+        _session!.AgencyFlag = chosen;
+        if (ActiveGameSlug is { } slug)
+            GameFolderOrOpen().WriteFlag(slug, chosen);
+        _quick?.Autosave("agency flag");
+        _hub?.View.SetFlag(chosen);
+        GD.Print($"[Periapsis.Godot] agency flag is now {chosen}");
     }
 
     /// <summary>Closes the settings window.</summary>

@@ -142,8 +142,48 @@ public sealed class SpaceCentreNodes
     /// <summary>The names of the facilities built so far (the harness lists them).</summary>
     public IReadOnlyCollection<string> BuiltFacilityNames => _holders.Keys;
 
-    /// <summary>Builds for up to the frame budget. Call once per frame until <see cref="Done"/>.</summary>
+    /// <summary>The flag the pole's cloth shows now (plan 350), or null before it was painted.</summary>
+    public string? PoleFlagShown { get; private set; }
+
+    /// <summary>How many cloth mesh instances the pole's flag was painted on at the last paint (the harness reads it).</summary>
+    public int PoleClothPainted { get; private set; }
+
+    /// <summary>
+    /// Plan 350: the flag pole flies the agency flag. Once the pole is built, the meshes of its <c>Flag</c> objects (the cloth) get a material of their own that copies the cloth's
+    /// with the agency flag as albedo; it is painted again when the agency flag changes.
+    /// </summary>
+    private void UpdatePoleFlag()
+    {
+        if (!_holders.TryGetValue("FlagPole", out var pole) || (_tree is not null && _current?.Name == "FlagPole"))
+            return;
+        var url = FlagLibrary.Agency;
+        if (url == PoleFlagShown)
+            return;
+        PoleFlagShown = url;
+        PoleClothPainted = FlagLibrary.PaintDecals(pole, ClothObjectNames, url);
+        Aabb? box = null;
+        foreach (var mesh in FlagLibrary.DecalMeshes(pole, ClothObjectNames))
+        {
+            var world = mesh.GlobalTransform * mesh.GetAabb();
+            box = box is { } known ? known.Merge(world) : world;
+        }
+        PoleClothCentre = box?.GetCenter();
+    }
+
+    /// <summary>The centre of the pole's cloth in the Godot world once it was painted (the harness frames it), or null.</summary>
+    public Vector3? PoleClothCentre { get; private set; }
+
+    /// <summary>The facility model's object name for the pole's cloth.</summary>
+    private static readonly string[] ClothObjectNames = { "Flag" };
+
+    /// <summary>Builds for up to the frame budget, and keeps the pole's flag current. Call once per frame until <see cref="Done"/> (and after, for the flag).</summary>
     public void Step()
+    {
+        StepBuild();
+        UpdatePoleFlag();
+    }
+
+    private void StepBuild()
     {
         if (Done)
             return;

@@ -329,7 +329,8 @@ public static class SimPresentationAdapter
                         p.LocalPose.Rotation.Inverse.Rotate(forwardAssembly),
                         p.LocalPose.Rotation.Inverse.Rotate(pitchAssembly),
                         p.LocalPose.Rotation.Inverse.Rotate(yawAssembly))
-                    : default));
+                    : default,
+                p.Flag, p.FlagShown ?? true, p.FlagMirrored ?? false));
         }
         return render;
     }

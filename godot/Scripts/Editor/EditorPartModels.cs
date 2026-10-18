@@ -43,6 +43,16 @@ public sealed class EditorPartModels
         return _extracts.TryGetValue(partName, out var model) ? model : null;
     }
 
+    /// <summary>The flag url the craft being edited has (plan 350): what a part's flag decal shows when it is instanced.</summary>
+    public Func<string?>? FlagProvider { get; set; }
+
+    /// <summary>Paints <paramref name="url"/> on the flag decals of a part holder built by <see cref="Instance"/>.</summary>
+    public void RepaintFlag(Node3D holder, string url, bool shown = true, bool mirrored = false)
+    {
+        if (holder.HasMeta("part") && Definition(holder.GetMeta("part").AsString()) is { } definition && FlagLibrary.DecalsOf(definition) is { } decal)
+            FlagLibrary.PaintDecals(holder, decal.QuadNames, url, shown, mirrored);
+    }
+
     /// <summary>The catalogue definition of a part, or null.</summary>
     public PartDefinition? Definition(string partName) => _catalogue.TryGet(partName, out var def) ? def : null;
 
@@ -50,13 +60,16 @@ public sealed class EditorPartModels
     /// A holder node with a fresh copy of the part's model under it, on the editor layer. The shroud rule is applied: a shroud shows only when something stands
     /// under the part (<paramref name="bottomOccupied"/>), as in flight.
     /// </summary>
-    public Node3D Instance(string partName, bool bottomOccupied)
+    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false)
     {
+        // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
         holder.SetMeta("part", partName);
         var clone = (Node3D)Template(partName).Duplicate();
         if (Definition(partName) is { } definition)
             PartVisibility.Apply(clone, definition, null, bottomOccupied);
+        if (Definition(partName) is { } flagged && FlagLibrary.DecalsOf(flagged) is { } decal)
+            FlagLibrary.PaintDecals(clone, decal.QuadNames, FlagProvider?.Invoke(), flagShown, flagMirrored);
         holder.AddChild(clone);
         SetLayer(holder);
         return holder;

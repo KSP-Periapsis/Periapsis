@@ -58,7 +58,7 @@ public static class EditorAssemblyDraftCraftLoader
         var facility = ParseFacility(craft.Type);
 
         if (craft.Parts.Count == 0)
-            return new LoadResult.Success(new EditorAssemblyDraft(facility));
+            return new LoadResult.Success(new EditorAssemblyDraft(facility) { MissionFlag = craft.MissionFlag });
 
         // Pass 1: Validate all part names exist in the catalogue.
         var missingParts = new HashSet<string>(StringComparer.Ordinal);
@@ -79,7 +79,7 @@ public static class EditorAssemblyDraftCraftLoader
             return new LoadResult.Failure(problems);
         }
 
-        var draft = new EditorAssemblyDraft(facility);
+        var draft = new EditorAssemblyDraft(facility) { MissionFlag = craft.MissionFlag };
         var entryIdByPartValue = new Dictionary<string, string>(StringComparer.Ordinal);
         var entryIdByPartIndex = new Dictionary<int, string>();
         var unresolvedProblems = new List<string>();
@@ -879,6 +879,22 @@ public static class EditorAssemblyDraftCraftLoader
                             SteeringEnabled = steerEnabled is false ? false : settings.SteeringEnabled,
                             SteeringInvert = steerInvert is true ? true : settings.SteeringInvert,
                             AutoSteeringAdjust = steerAuto ?? settings.AutoSteeringAdjust,
+                        };
+                        hasAny = true;
+                    }
+                }
+
+                // Flag decal (plan 350): FlagDecal flagDisplayed / isMirrored, kept where they differ from the defaults (shown, not mirrored)
+                if (string.Equals(moduleName, Periapsis.Data.Parts.FlagDecalData.ModuleName, StringComparison.Ordinal))
+                {
+                    var shown = CraftDeployStates.TryReadBool(node, "flagDisplayed");
+                    var mirrored = CraftDeployStates.TryReadBool(node, "isMirrored");
+                    if (shown is false || mirrored is true)
+                    {
+                        settings = settings with
+                        {
+                            FlagShown = shown is false ? false : settings.FlagShown,
+                            FlagMirrored = mirrored is true ? true : settings.FlagMirrored,
                         };
                         hasAny = true;
                     }

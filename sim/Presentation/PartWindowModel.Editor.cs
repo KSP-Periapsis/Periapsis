@@ -25,6 +25,12 @@ public sealed partial class PartWindowModel
     /// <summary>The wheel steering direction toggle's action id.</summary>
     public const string EditorActionSteerDirection = "ToggleWheelSteerDirection";
 
+    /// <summary>The flag decal's show and hide toggle (plan 350, the original's <c>flagDisplayed</c>).</summary>
+    public const string EditorActionFlagShown = "ToggleFlagDecal";
+
+    /// <summary>The flag decal's mirror toggle (plan 350, the original's <c>isMirrored</c>).</summary>
+    public const string EditorActionFlagMirrored = "MirrorFlagDecal";
+
     /// <summary>True when the part has anything to deploy: a deployable wheel or leg, or a panel, antenna or radiator module.</summary>
     public static bool IsEditorDeployable(PartDefinition part) =>
         (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
@@ -74,6 +80,12 @@ public sealed partial class PartWindowModel
         {
             m.Actions.Add(new PartWindowActionRow(EditorActionSteering, (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled", true, null));
             m.Actions.Add(new PartWindowActionRow(EditorActionSteerDirection, (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal", true, null));
+        }
+
+        if (FlagDecalData.ReadPart(part) is not null)
+        {
+            m.Actions.Add(new PartWindowActionRow(EditorActionFlagShown, (settings.FlagShown ?? true) ? "Flag: Shown" : "Flag: Hidden", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionFlagMirrored, (settings.FlagMirrored ?? false) ? "Flag: Mirrored" : "Flag: Not mirrored", true, null));
         }
 
         var others = draft.GetGroupMembers(entryId).Count - 1;
@@ -128,6 +140,15 @@ public sealed partial class PartWindowModel
         if (actionId == EditorActionSteerDirection)
         {
             draft.SetLaunchSettings(entryId, settings.WithSteering(settings.SteeringEnabled, !(settings.SteeringInvert ?? false)));
+            return null;
+        }
+        if (actionId == EditorActionFlagShown || actionId == EditorActionFlagMirrored)
+        {
+            if (FlagDecalData.ReadPart(part) is null)
+                return "the part has no flag decal";
+            draft.SetLaunchSettings(entryId, actionId == EditorActionFlagShown
+                ? settings.WithFlagDecal(!(settings.FlagShown ?? true), settings.FlagMirrored)
+                : settings.WithFlagDecal(settings.FlagShown, !(settings.FlagMirrored ?? false)));
             return null;
         }
         return "unknown editor action " + actionId;

@@ -59,6 +59,77 @@ public static class CrewFigureNodes
     /// <summary>The figure of a person for a role.</summary>
     public static Node3D BuildPerson(string? role) => Build("CrewFigure", CrewFigureRules.Person(CrewFigureRules.RoleColour(role)));
 
-    /// <summary>The figure of a planted flag.</summary>
-    public static Node3D BuildFlag() => Build("FlagFigure", CrewFigureRules.Flag());
+    /// <summary>Metadata key on a flag figure holding the url it draws now (so a repaint only happens when the flag changed).</summary>
+    public const string FlagUrlMeta = "flag_url";
+
+    /// <summary>The cloth's width and height, m: the flag image is 2 : 1.</summary>
+    private const float ClothWidth = 0.9f, ClothHeight = 0.45f;
+
+    /// <summary>
+    /// The figure of a planted flag (plan 350): the shared pole, and a cloth panel per side that draws the flag image (read from the install at run time, never copied), so it
+    /// reads the right way round from either side. <paramref name="url"/> null draws the default flag; <paramref name="label"/> is the plaque text or the flag's name, shown by a
+    /// small sign that <see cref="FlagNodes"/> turns on near the camera.
+    /// </summary>
+    public static Node3D BuildFlag(string? url = null, string? label = null)
+    {
+        var pieces = new List<FigurePiece>();
+        foreach (var piece in CrewFigureRules.Flag())
+        {
+            if (piece.Name is not ("Cloth" or "Stripe"))
+                pieces.Add(piece);
+        }
+        var root = Build("FlagFigure", pieces);
+        var toLocal = new Basis(new Vector3(1, 0, 0), new Vector3(0, 0, -1), new Vector3(0, 1, 0));
+        var centre = new Vector3(0.45f, 2.0f, 0f);
+        var quad = new QuadMesh { Size = new Vector2(ClothWidth, ClothHeight) };
+        var back = new Basis(Vector3.Up, Mathf.Pi);
+        root.AddChild(new MeshInstance3D { Name = "ClothFront", Mesh = quad, Transform = new Transform3D(toLocal, toLocal * (centre + new Vector3(0, 0, 0.012f))) });
+        root.AddChild(new MeshInstance3D { Name = "ClothBack", Mesh = quad, Transform = new Transform3D(toLocal * back, toLocal * (centre - new Vector3(0, 0, 0.012f))) });
+        var sign = new Label3D
+        {
+            Name = "Plaque",
+            Text = label ?? "",
+            PixelSize = 0.0022f,
+            FontSize = 48,
+            OutlineSize = 10,
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+            Position = toLocal * new Vector3(0.45f, 1.55f, 0f),
+            Visible = false,
+        };
+        root.AddChild(sign);
+        SetFlag(root, url);
+        return root;
+    }
+
+    /// <summary>Paints <paramref name="url"/> on a flag figure's cloth (does nothing when it already shows that flag).</summary>
+    public static void SetFlag(Node3D figure, string? url)
+    {
+        var key = FlagLibrary.UrlOrDefault(url);
+        if (figure.HasMeta(FlagUrlMeta) && figure.GetMeta(FlagUrlMeta).AsString() == key)
+            return;
+        figure.SetMeta(FlagUrlMeta, key);
+        var texture = FlagLibrary.PreviewTexture(key);
+        foreach (var name in new[] { "ClothFront", "ClothBack" })
+        {
+            if (figure.GetNodeOrNull<MeshInstance3D>(name) is not { } cloth)
+                continue;
+            var material = new StandardMaterial3D
+            {
+                AlbedoTexture = texture,
+                AlbedoColor = texture is null ? new Color(0.15f, 0.35f, 0.75f) : Colors.White,
+                Roughness = 1f,
+                CullMode = BaseMaterial3D.CullModeEnum.Back,
+                Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor,
+                AlphaScissorThreshold = 0.5f,
+            };
+            if (texture is not null)
+            {
+                // A little of the picture glows, so the side of the cloth the sun does not reach is not black.
+                material.EmissionEnabled = true;
+                material.EmissionTexture = texture;
+                material.EmissionEnergyMultiplier = 0.4f;
+            }
+            cloth.MaterialOverride = material;
+        }
+    }
 }

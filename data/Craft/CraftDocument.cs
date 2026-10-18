@@ -34,6 +34,9 @@ public sealed class CraftDocument
     public string? Size => GetHeader("size");
     public string? Description => GetHeader("description");
 
+    /// <summary>The craft's flag url (<c>missionFlag</c>, plan 350), or null when the header has none or it is empty (the agency flag then).</summary>
+    public string? MissionFlag => GetHeader("missionFlag") is { } flag && flag.Trim().Length > 0 ? flag.Trim() : null;
+
     public string? GetHeader(string key)
     {
         foreach (var p in HeaderPairs)

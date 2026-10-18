@@ -34,6 +34,8 @@ public sealed partial class StartMenu : Control
     private readonly List<string> _listedGames = new();
     private readonly List<string> _listedPoints = new();
     private Button _continue = null!;
+    private Button _flagButton = null!;
+    private Ui.FlagPicker? _flagPicker;
 
     public StartMenu(GameFolder folder) => _folder = folder;
 
@@ -69,6 +71,17 @@ public sealed partial class StartMenu : Control
 
     /// <summary>The caption of the confirm page's yes button (Delete or Overwrite), or null when no confirmation is pending.</summary>
     public string? PendingConfirmationButton => _confirmPage.Visible ? _confirmYes.Text : null;
+
+    /// <summary>
+    /// The agency flag the new game starts with (plan 350): the default until the player picks another in the flag picker. <see cref="BootFlow"/> writes it into the game it creates.
+    /// </summary>
+    public string NewGameFlag { get; private set; } = Periapsis.Data.Scene.FlagCatalogue.DefaultUrl;
+
+    /// <summary>The New Game page's flag button (shows the flag; pressing it opens the picker).</summary>
+    public Button FlagButton => _flagButton;
+
+    /// <summary>The flag picker while it is open, or null.</summary>
+    public Ui.FlagPicker? FlagPickerOpen => _flagPicker;
 
     /// <summary>The caption of the Continue button.</summary>
     public string ContinueText => _continue.Text;
@@ -167,10 +180,46 @@ public sealed partial class StartMenu : Control
     /// <summary>Enters a save point (what clicking it in the list does).</summary>
     public void Load(string slug, string point) => ResumeRequested?.Invoke(slug, point);
 
+    /// <summary>Sets the agency flag the new game starts with and shows it on the flag button.</summary>
+    public void SetNewGameFlag(string url)
+    {
+        NewGameFlag = FlagLibrary.UrlOrDefault(url);
+        _flagButton.Icon = FlagLibrary.PreviewTexture(NewGameFlag);
+        _flagButton.Text = "  " + FlagLibrary.DisplayName(NewGameFlag) + "  (change)";
+    }
+
+    /// <summary>Opens the flag picker over the menu (what the flag button does).</summary>
+    public void OpenFlagPicker()
+    {
+        if (_flagPicker is not null)
+            return;
+        FlagLibrary.EnsureUserFolder();
+        FlagLibrary.Rescan();
+        var picker = new Ui.FlagPicker("Agency flag", NewGameFlag);
+        picker.Chosen += url =>
+        {
+            SetNewGameFlag(url);
+            CloseFlagPicker();
+        };
+        picker.Cancelled += CloseFlagPicker;
+        _flagPicker = picker;
+        AddChild(picker);
+    }
+
+    private void CloseFlagPicker()
+    {
+        if (_flagPicker is null)
+            return;
+        RemoveChild(_flagPicker);
+        _flagPicker.QueueFree();
+        _flagPicker = null;
+    }
+
     /// <summary>Opens the New Game page.</summary>
     public void OpenNewGame()
     {
         _newName.Text = "";
+        SetNewGameFlag(Periapsis.Data.Scene.FlagCatalogue.DefaultUrl);
         ShowPage(_newPage);
         _newName.GrabFocus();
     }
@@ -262,6 +311,25 @@ public sealed partial class StartMenu : Control
         _newName.PlaceholderText = "Name of the game";
         _newName.TextSubmitted += CreateGame;
         _newPage.AddChild(_newName);
+        _flagButton = new Button
+        {
+            Name = "AgencyFlag",
+            ExpandIcon = true,
+            IconAlignment = HorizontalAlignment.Left,
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight + 22f)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            FocusMode = FocusModeEnum.None,
+            ClipText = true,
+        };
+        _flagButton.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        _flagButton.Pressed += () =>
+        {
+            UiKit.Clicked?.Invoke();
+            OpenFlagPicker();
+        };
+        _newPage.AddChild(UiKit.FormRow("Agency flag", _flagButton));
+        SetNewGameFlag(NewGameFlag);
         _newPage.AddChild(MenuButton("Create and launch", () => CreateGame(_newName.Text)));
         _newPage.AddChild(MenuButton("Back", () => ShowPage(_mainPage)));
     }

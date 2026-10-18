@@ -35,6 +35,9 @@ public sealed class CraftPart
     /// <summary>Full ordered element list (pairs + nodes) of the PART body.</summary>
     public IReadOnlyList<ConfigElement> Elements { get; }
 
+    /// <summary>This part's own flag url (<c>flag</c>, plan 350; a saved vessel's part carries it, a stock <c>.craft</c> does not), or null.</summary>
+    public string? Flag => GetFirst("flag") is { } flag && flag.Trim().Length > 0 ? flag.Trim() : null;
+
     /// <summary>All <c>link</c> values in document order.</summary>
     public IReadOnlyList<string> Links => GetValues("link");
 

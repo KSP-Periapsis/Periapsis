@@ -92,7 +92,8 @@ public sealed partial class VesselEditor : Node
         _models = new EditorPartModels(catalogue, gameDataDirectory, message => GD.Print(message));
         // The install's data folder sits beside GameData (the building interiors are read from it).
         _dataDirectory = Path.Combine(Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? gameDataDirectory, "KSP_x64_Data");
-        _draft = new EditorAssemblyDraft(facility);
+        _draft = new EditorAssemblyDraft(facility) { MissionFlag = FlagLibrary.Agency };
+        _models.FlagProvider = () => CraftFlag;
         ProcessMode = ProcessModeEnum.Disabled;
     }
 
@@ -254,6 +255,7 @@ public sealed partial class VesselEditor : Node
         _partWindows.SettingChanged += _ =>
         {
             _scene.RefreshDeploy(_draft); // plan 332: a changed start state plays its animation
+            _scene.RefreshFlags(_draft, CraftFlag); // plan 350: a flag decal shown, hidden or mirrored
             UpdateStatus();
             RefreshCentres(); // a fuel amount moves the centre of mass
         };
@@ -269,7 +271,9 @@ public sealed partial class VesselEditor : Node
         _topBar.LaunchRequested += () => Launch();
         _topBar.ReturnRequested += Return;
         _topBar.CrewRequested += () => _crewWindow.Toggle();
+        _topBar.FlagRequested += OpenFlagPicker;
         _ui.AddChild(_topBar);
+        _topBar.SetFlag(CraftFlag);
 
         _scene.Rebuild(_draft);
         UpdateStatus();
@@ -399,6 +403,7 @@ public sealed partial class VesselEditor : Node
             return false;
         }
         _draft = loaded;
+        _topBar.SetFlag(CraftFlag);
         _crew.Reset(); // the seats are by part index: another craft, other seats
         _topBar.SetShipName(shipName ?? Path.GetFileNameWithoutExtension(path));
         _scene.Rebuild(_draft);
@@ -415,7 +420,7 @@ public sealed partial class VesselEditor : Node
         _placement.Cancel();
         _gizmo.ClearSelection();
         _partWindows.CloseAll();
-        _draft = new EditorAssemblyDraft(_facility);
+        _draft = new EditorAssemblyDraft(_facility) { MissionFlag = FlagLibrary.Agency };
         _crew.Reset();
         _scene.Rebuild(_draft);
         RefreshCentres();
@@ -581,6 +586,52 @@ public sealed partial class VesselEditor : Node
         _picker.Cancelled += ClosePicker;
         _modal.AddChild(_picker);
         SetWindowOpen(true);
+    }
+
+    private FlagPicker? _flagPicker;
+
+    /// <summary>The craft's flag (plan 350): its own (<c>missionFlag</c>), else the agency flag.</summary>
+    public string CraftFlag => FlagLibrary.UrlOrDefault(_draft.MissionFlag ?? FlagLibrary.Agency);
+
+    /// <summary>The flag picker while it is open, or null.</summary>
+    public FlagPicker? FlagPickerWindow => _flagPicker;
+
+    /// <summary>Opens the craft's flag picker (what the top bar's flag button does).</summary>
+    public void OpenFlagPicker()
+    {
+        if (_picker is not null || _flagPicker is not null)
+            return;
+        _placement.Cancel();
+        FlagLibrary.EnsureUserFolder();
+        FlagLibrary.Rescan();
+        _flagPicker = new FlagPicker("Craft flag", CraftFlag);
+        _flagPicker.Chosen += url =>
+        {
+            CloseFlagPicker();
+            SetCraftFlag(url);
+        };
+        _flagPicker.Cancelled += CloseFlagPicker;
+        _modal.AddChild(_flagPicker);
+        SetWindowOpen(true);
+    }
+
+    private void CloseFlagPicker()
+    {
+        if (_flagPicker is null)
+            return;
+        _modal.RemoveChild(_flagPicker);
+        _flagPicker.QueueFree();
+        _flagPicker = null;
+        SetWindowOpen(false);
+    }
+
+    /// <summary>Gives the craft a flag: every flag decal in the editor shows it, and Save and Launch write it as <c>missionFlag</c>.</summary>
+    public void SetCraftFlag(string url)
+    {
+        _draft.MissionFlag = FlagLibrary.UrlOrDefault(url);
+        _scene.RefreshFlags(_draft, _draft.MissionFlag);
+        _topBar.SetFlag(CraftFlag);
+        Note("Craft flag: " + FlagLibrary.DisplayName(_draft.MissionFlag));
     }
 
     private void ClosePicker()

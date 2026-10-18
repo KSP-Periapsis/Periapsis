@@ -7,7 +7,11 @@ using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Craft;
 
-/// <summary>One part instance in a rigid craft assembly snapshot (editor/assembly space).</summary>
+/// <summary>
+/// One part instance in a rigid craft assembly snapshot (editor/assembly space). <c>Flag</c> (plan 350) is the part's flag url: its own <c>flag</c> pair, else the craft's
+/// <c>missionFlag</c>; null means the agency flag. <c>FlagShown</c> and <c>FlagMirrored</c> are the part's <c>FlagDecal</c> switches (<c>flagDisplayed</c>, <c>isMirrored</c>);
+/// null is the default (shown, not mirrored).
+/// </summary>
 public readonly record struct CraftAssemblyPart(
     string PartInstanceId,
     string PartName,
@@ -21,7 +25,10 @@ public readonly record struct CraftAssemblyPart(
     FairingShell? Fairing = null,
     LinkedMeshAttachment? LinkedMesh = null,
     Vec3? CoMOffset = null,
-    string? StrutTargetInstanceId = null)
+    string? StrutTargetInstanceId = null,
+    string? Flag = null,
+    bool? FlagShown = null,
+    bool? FlagMirrored = null)
 {
     /// <summary>
     /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.
@@ -225,7 +232,10 @@ public sealed class CraftAssembly
                     && IsStrut(def, cp.GetPartName())
                     && instanceBySuffix.TryGetValue(strutTgt, out var strutInstance)
                     ? strutInstance
-                    : null));
+                    : null,
+                Flag: cp.Flag ?? craft.MissionFlag,
+                FlagShown: ReadDecalSwitch(cp, "flagDisplayed") is false ? false : null,
+                FlagMirrored: ReadDecalSwitch(cp, "isMirrored") is true ? true : null));
 
             foreach (var link in cp.Links)
             {
@@ -236,6 +246,20 @@ public sealed class CraftAssembly
 
         var com = ComputeCom(parts);
         return new CraftAssembly(rootIndex: 0, parts, com, unresolved);
+    }
+
+    /// <summary>A switch of the part's <c>FlagDecal</c> module (plan 350), or null when the part has none or it does not say.</summary>
+    private static bool? ReadDecalSwitch(CraftPart part, string key)
+    {
+        foreach (var node in part.ChildNodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count > 0 && string.Equals(names[0].Trim(), FlagDecalData.ModuleName, StringComparison.Ordinal))
+                return CraftDeployStates.TryReadBool(node, key);
+        }
+        return null;
     }
 
     public static CraftAssembly Build(

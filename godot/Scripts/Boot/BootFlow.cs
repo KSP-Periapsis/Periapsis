@@ -127,6 +127,8 @@ public partial class BootFlow : Node
             return;
         }
         _installRoot = InstallValidator.Validate(settings.InstallPath).InstallRoot ?? settings.InstallPath!;
+        // Plan 350: the New Game page shows flag images, so the library knows the install before the first flight.
+        FlagLibrary.Configure(System.IO.Path.Combine(_installRoot, "GameData"), SavesLocation.UserFlagsFolder(_savesRoot), message => GD.Print(message));
         ShowMenu(null);
     }
 
@@ -195,6 +197,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.LightScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.SymmetryScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.LinksScenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, EditorCheck.FlagsScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -234,6 +237,8 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, symmetry: true);
         if (string.Equals(harness, EditorCheck.LinksScenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args, links: true);
+        if (string.Equals(harness, EditorCheck.FlagsScenario, StringComparison.OrdinalIgnoreCase))
+            return EditorCheck.Create(this, _args, flags: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
@@ -289,6 +294,12 @@ public partial class BootFlow : Node
             if (overwrite && folder.DeleteGameByName(name))
                 GD.Print($"[Periapsis.Godot] overwriting: the game '{name}' was deleted");
             var slug = folder.CreateGame(name);
+            // Plan 350: the agency flag chosen on the New Game page goes into the game's own file.
+            if (folder.TryGetGame(slug) is { } created)
+            {
+                created.Info.Flag = menu.NewGameFlag;
+                folder.WriteGameInfo(slug, created.Info);
+            }
             folder.TouchLastPlayed(slug);
             GD.Print($"[Periapsis.Godot] new game '{name}' created, slug {slug}");
             // Plan 273: a new game starts at the space-centre hub, where a craft is picked and launched.

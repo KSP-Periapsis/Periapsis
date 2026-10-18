@@ -24,6 +24,16 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The part name of a flag. A save literal (docs/01 §12.4.1, 98 of 98 flag vessels).</summary>
     public const string FlagPartName = "flag";
 
+    /// <summary>
+    /// The agency flag url (plan 350): the game's flag, which a craft and a planted flag use unless they name another. Lives on the world so a save carries it; setting it changes what the
+    /// next frames draw. The default flag when none was set.
+    /// </summary>
+    public string AgencyFlag
+    {
+        get => string.IsNullOrWhiteSpace(World.AgencyFlag) ? Periapsis.Data.Scene.FlagCatalogue.DefaultUrl : World.AgencyFlag!;
+        set => World.AgencyFlag = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
     /// <summary>The resource a person outside carries. A resource-definition literal.</summary>
     public const string EvaPropellantName = "EVA Propellant";
 
@@ -644,9 +654,10 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>
     /// Plan 071b §12: plant a flag called <paramref name="flagName"/> where the controlled person stands:
-    /// a one-part vessel held on the ground, never controllable. Ground only. Returns null, or why not.
+    /// a one-part vessel held on the ground, never controllable. Ground only. Returns null, or why not. Plan 350: the flag draws <paramref name="flagUrl"/>, else the agency flag
+    /// (<see cref="AgencyFlag"/>), and carries <paramref name="plaqueText"/> (the original's <c>FlagSite</c> plaque).
     /// </summary>
-    public string? PlantFlag(string flagName)
+    public string? PlantFlag(string flagName, string? flagUrl = null, string? plaqueText = null)
     {
         if (PrimaryKind != VesselKind.Eva || !_evaOnGround)
             return "only while standing outside";
@@ -668,11 +679,12 @@ public sealed partial class DemoFreePlaySession
             Inventory: new ResourceInventory(FlagMassKg),
             PartNames: new[] { FlagPartName },
             Sit: "LANDED",
-            AssemblyParts: new[] { new CraftAssemblyPart(partId, FlagPartName, new Pose(Vec3.Zero, Quat.Identity), FlagMassKg) },
+            AssemblyParts: new[] { new CraftAssemblyPart(partId, FlagPartName, new Pose(Vec3.Zero, Quat.Identity), FlagMassKg, Flag: string.IsNullOrWhiteSpace(flagUrl) ? AgencyFlag : flagUrl!.Trim()) },
             Attitude: FacingAttitude(up, facing),
             OnRails: true,
             Kind: VesselKind.Flag,
-            FlagPlanter: planter));
+            FlagPlanter: planter,
+            PlaqueText: string.IsNullOrWhiteSpace(plaqueText) ? null : plaqueText!.Trim()));
         World.SetLandedBodyFixed(World.Vessels.Count - 1, BodyFixedFrame.FromInertial(position, theta));
         LastCrewEvent = (UniversalTime, $"flag '{flagName}' planted");
         _flagPlantedUt = UniversalTime;

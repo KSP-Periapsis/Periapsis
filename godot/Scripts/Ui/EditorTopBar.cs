@@ -21,6 +21,7 @@ public sealed partial class EditorTopBar : Control
     private Button? _launch;
     private Button? _return;
     private Button? _crew;
+    private Button? _flag;
 
     /// <param name="title">The building's name.</param>
     /// <param name="launchCaption">The Launch button's text (where it launches: the pad or the runway).</param>
@@ -41,6 +42,21 @@ public sealed partial class EditorTopBar : Control
 
     /// <summary>Raised when Return is pressed.</summary>
     public event Action? ReturnRequested;
+
+    /// <summary>Raised when the flag button is pressed (plan 350): the flag picker opens.</summary>
+    public event Action? FlagRequested;
+
+    /// <summary>The flag button: the craft's flag as a picture (plan 350).</summary>
+    public Button? FlagButton => _flag;
+
+    /// <summary>Shows the craft's flag on the flag button.</summary>
+    public void SetFlag(string url)
+    {
+        if (_flag is null)
+            return;
+        _flag.Icon = FlagLibrary.PreviewTexture(url);
+        _flag.TooltipText = "Craft flag: " + FlagLibrary.DisplayName(url) + " (click to change)";
+    }
 
     /// <summary>Raised when Crew is pressed (plan 275): the crew window opens or closes.</summary>
     public event Action? CrewRequested;
@@ -101,6 +117,21 @@ public sealed partial class EditorTopBar : Control
         _launch = Button(_launchCaption, "Save and launch the craft", () => LaunchRequested?.Invoke());
         _return = Button("Return", "Back to the space centre", () => ReturnRequested?.Invoke());
         _crew = Button("Crew", "Choose who sits in the craft's seats", () => CrewRequested?.Invoke());
+        _flag = new Button
+        {
+            Name = "Flag",
+            ExpandIcon = true,
+            IconAlignment = HorizontalAlignment.Center,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight)),
+            FocusMode = FocusModeEnum.None,
+        };
+        _flag.Pressed += () =>
+        {
+            UiKit.Clicked?.Invoke();
+            FlagRequested?.Invoke();
+        };
+        SetFlag(FlagLibrary.Agency);
+        row.AddChild(_flag);
         row.AddChild(_save);
         row.AddChild(_load);
         row.AddChild(_crew);

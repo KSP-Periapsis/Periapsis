@@ -103,6 +103,9 @@ Saves and the flight log are user data, not cache; do not delete them:
 
 `<company>/<product>` are the Unity project's company and product names (`unity/ProjectSettings/ProjectSettings.asset`).
 
+**Your own flags** (plan 350): put flag images (PNG, 2 : 1; 512 x 256 is the stock size) in the folder `Flags` next to the saves root: `%LOCALAPPDATA%\Periapsis\Flags` on Windows, `~/Library/Application Support/Periapsis/Flags` on macOS,
+`$XDG_DATA_HOME/Periapsis/Flags` (else `~/.local/share/Periapsis/Flags`) on Linux. The flag picker of the Godot head lists them after the install's own flags. Details: `docs/31-flags.md`.
+
 ## Headless tools
 
 The simulation runs without Unity, which is how most of it is exercised. `tools/Headless` ticks a

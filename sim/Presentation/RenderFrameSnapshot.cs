@@ -79,8 +79,14 @@ public readonly struct RenderPartSnapshot
         string? variantName = null,
         Craft.LinkedMeshAttachment? linkedMesh = null,
         double controlSurfaceDeflectionRadians = 0.0,
-        PartControlAxes controlAxes = default)
+        PartControlAxes controlAxes = default,
+        string? flagUrl = null,
+        bool flagShown = true,
+        bool flagMirrored = false)
     {
+        FlagUrl = flagUrl;
+        FlagShown = flagShown;
+        FlagMirrored = flagMirrored;
         ControlSurfaceDeflectionRadians = controlSurfaceDeflectionRadians;
         ControlAxes = controlAxes;
         LinkedMesh = linkedMesh;
@@ -105,6 +111,15 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>The flag url this part draws on its flag decal (plan 350: the part's own, else the craft's <c>missionFlag</c>), or null for the agency flag.</summary>
+    public string? FlagUrl { get; }
+
+    /// <summary>Whether this part's flag decal is shown (<c>flagDisplayed</c>, plan 350).</summary>
+    public bool FlagShown { get; }
+
+    /// <summary>Whether this part's flag decal is drawn mirrored (<c>isMirrored</c>, plan 350).</summary>
+    public bool FlagMirrored { get; }
 
     public string PartName { get; }
 

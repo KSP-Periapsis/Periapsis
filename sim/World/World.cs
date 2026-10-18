@@ -64,6 +64,12 @@ public sealed class World
     /// <summary>Vessel names skipped by <see cref="FromFlightSave"/> due to unknown ORBIT REF.</summary>
     public IReadOnlyList<string> SkippedUnknownRef { get; private set; }
 
+    /// <summary>
+    /// The agency flag url (plan 350): the game's own flag, the default for a craft and a planted flag. Saved as the file-scope <c>flag</c> pair (the key the original keeps in its <c>GAME</c> header)
+    /// and read from file scope or from a <c>GAME</c> node; null when the save names none.
+    /// </summary>
+    public string? AgencyFlag { get; set; }
+
     /// <summary>The game's crew roster (plan 071a).</summary>
     public CrewRoster Roster { get; private set; } = CrewRoster.Default();
 
@@ -680,13 +686,15 @@ public sealed class World
                 TypeName: snap.TypeName,
                 EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
-                DockedNames: snap.DockedNames));
+                DockedNames: snap.DockedNames,
+                PlaqueText: snap.PlaqueText));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
         }
 
         // Read roster from ROSTER node (plan 071a).
+        string? agencyFlag = null;
         var roster = CrewRoster.Default();
         Save.RevertRecord? revert = null;
         var parseResult = ConfigParser.Parse(configText);
@@ -696,6 +704,7 @@ public sealed class World
             var rosterNode = TryFindRosterNode(parseResult.File);
             if (rosterNode is not null)
                 roster = CrewRosterConfig.Read(rosterNode);
+            agencyFlag = ReadAgencyFlag(parseResult.File);
         }
 
         var world = new World(bodies, positions, any ? maxEph : 0, bodyVelocitiesInertial)
@@ -703,6 +712,7 @@ public sealed class World
             SkippedUnknownRef = skipped,
             Roster = roster,
             Revert = revert,
+            AgencyFlag = agencyFlag,
         };
         foreach (var v in loaded)
             world._vessels.Add(v);
@@ -723,6 +733,27 @@ public sealed class World
             };
         }
         return world;
+    }
+
+    /// <summary>The agency flag of a save (plan 350): the <c>flag</c> pair at file scope, else the one in a <c>GAME</c> node (the original's header). Null when absent or empty.</summary>
+    private static string? ReadAgencyFlag(ConfigFile file)
+    {
+        foreach (var pair in file.Pairs)
+        {
+            if (string.Equals(pair.Key, "flag", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(pair.Value))
+                return pair.Value.Trim();
+        }
+        foreach (var node in file.Nodes)
+        {
+            if (!string.Equals(node.Name, "GAME", StringComparison.Ordinal))
+                continue;
+            foreach (var value in node.GetValues("flag"))
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                    return value.Trim();
+            }
+        }
+        return null;
     }
 
     /// <summary>Find ROSTER node at file scope or under GAME (for stock compatibility).</summary>
@@ -775,7 +806,10 @@ public sealed class World
     /// <summary>Serialize <see cref="ToFlightStateTree"/> plus roster via <see cref="ConfigWriter"/> (plan 071a).</summary>
     public string ToFlightSaveText()
     {
-        var elements = new List<ConfigElement> { ToFlightStateTree() };
+        var elements = new List<ConfigElement>();
+        if (!string.IsNullOrWhiteSpace(AgencyFlag))
+            elements.Add(new ConfigPair("flag", AgencyFlag!.Trim()));
+        elements.Add(ToFlightStateTree());
         // Write roster at file scope, not under GAME (this file has no GAME node).
         elements.Add(CrewRosterConfig.Write(Roster));
         // Plan 324: the revert record travels with the save.
@@ -2403,6 +2437,9 @@ public sealed class World
         // Plan 071b: who planted a flag (ours; no stock key is read for it).
         if (!string.IsNullOrEmpty(entry.FlagPlanter))
             kids.Add(new ConfigPair("PERIAPSIS_FLAG_PLANTER", entry.FlagPlanter!));
+        // Plan 350: the plaque text of a planted flag.
+        if (!string.IsNullOrEmpty(entry.PlaqueText))
+            kids.Add(new ConfigPair("PERIAPSIS_PLAQUE", entry.PlaqueText!));
 
         if (!string.IsNullOrEmpty(entry.Sit))
             kids.Add(new ConfigPair("sit", entry.Sit));
@@ -2642,6 +2679,13 @@ public sealed class World
             kids.Add(new ConfigPair("parentInstanceId", part.ParentInstanceId));
         if (!string.IsNullOrEmpty(part.FuelLineTargetInstanceId))
             kids.Add(new ConfigPair("fuelLineTarget", part.FuelLineTargetInstanceId));
+        // Plan 350: the part's flag url, the original's per-PART `flag` key.
+        if (!string.IsNullOrEmpty(part.Flag))
+            kids.Add(new ConfigPair("flag", part.Flag!));
+        if (part.FlagShown is false)
+            kids.Add(new ConfigPair("flagShown", "False"));
+        if (part.FlagMirrored is true)
+            kids.Add(new ConfigPair("flagMirrored", "True"));
         // Plan 237: where a fuel line or strut reaches, so it still reaches it after a save/load.
         if (!string.IsNullOrEmpty(part.StrutTargetInstanceId))
             kids.Add(new ConfigPair("strutTarget", part.StrutTargetInstanceId));
@@ -2948,7 +2992,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? WheelSteerEnabled = null,
     IReadOnlyDictionary<string, bool>? WheelSteerInvert = null,
     IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust = null,
-    string? TypeName = null);
+    string? TypeName = null,
+    string? PlaqueText = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

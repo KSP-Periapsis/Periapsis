@@ -54,7 +54,8 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, bool>? wheelSteerEnabled = null,
         IReadOnlyDictionary<string, bool>? wheelSteerInvert = null,
         IReadOnlyDictionary<string, bool>? wheelSteerAutoAdjust = null,
-        string? typeName = null)
+        string? typeName = null,
+        string? plaqueText = null)
     {
         Name = name;
         Sit = sit;
@@ -92,7 +93,11 @@ public sealed class FlightVesselSnapshot
         WheelSteerInvert = wheelSteerInvert;
         WheelSteerAutoAdjust = wheelSteerAutoAdjust;
         TypeName = typeName;
+        PlaqueText = plaqueText;
     }
+
+    /// <summary>Plan 350: the text on a planted flag's plaque (the original's <c>FlagSite</c> <c>PlaqueText</c>), or null.</summary>
+    public string? PlaqueText { get; }
 
     /// <summary>Plan 344: the vessel type a craft was given (<c>type</c> key: Ship, Probe, Rover, ...), or null when the save names none.</summary>
     public string? TypeName { get; }

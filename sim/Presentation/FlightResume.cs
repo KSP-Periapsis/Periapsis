@@ -54,6 +54,10 @@ public static class FlightResume
         // Plan 071a: the roster travels with the save.
         session.World.SetRoster(loadedWorld.Roster);
 
+        // Plan 350: so does the agency flag (null for a save written before it: the game's own file then decides).
+        if (!string.IsNullOrWhiteSpace(loadedWorld.AgencyFlag))
+            session.World.AgencyFlag = loadedWorld.AgencyFlag;
+
         // Plan 324: so does what a revert needs (null for a save written before it).
         session.World.SetRevert(loadedWorld.Revert);
 

@@ -68,6 +68,7 @@ public sealed class VesselNodes
     private readonly List<PartHeatNodes?> _heat = new();
     private readonly List<PartGlowNodes?> _glows = new();
     private readonly List<PlumeNodes?> _plumes = new();
+    private readonly List<FlagPaint?> _flagPaints = new();
     private readonly HashSet<int> _figureParts = new();
     private readonly Node3D _plumeContainer;
     private double _plumeTime;
@@ -348,6 +349,8 @@ public sealed class VesselNodes
             var q = part.VesselBodyLocalRotation * CraftAssembly.AssemblyToBodyBasis;
             _partNodes[i].Transform = GodotFrames.VesselPartTransform(part.VesselBodyLocalPosition, q);
             PosePart(i, part, vessel, deltaSeconds, heatRatios);
+            if (i < _flagPaints.Count && _flagPaints[i] is { } paint)
+                paint.Apply(part.FlagUrl, part.FlagShown, part.FlagMirrored);
             if (i < _plumes.Count && _plumes[i] is { } plumes)
             {
                 // An engine burns when the sim says it did on the last step (plan 046), at the vessel's throttle.
@@ -360,6 +363,31 @@ public sealed class VesselNodes
 
         if (rebuilt)
             LowestPointMetres = MeasureLowestPoint();
+    }
+
+    /// <summary>The flag decal of one part (plan 350): the model nodes the part's decal quads name, and the flag painted on them now.</summary>
+    private sealed class FlagPaint
+    {
+        private readonly Node _clone;
+        private readonly IReadOnlyList<string> _quads;
+        private string? _applied;
+
+        public FlagPaint(Node clone, IReadOnlyList<string> quads)
+        {
+            _clone = clone;
+            _quads = quads;
+        }
+
+        /// <summary>Paints the part's flag (its own, else the agency's); does nothing when that is what it shows already.</summary>
+        public void Apply(string? partFlag, bool shown, bool mirrored)
+        {
+            var url = FlagLibrary.UrlOrDefault(partFlag ?? FlagLibrary.Agency);
+            var state = url + (shown ? "|s" : "|h") + (mirrored ? "|m" : "|n");
+            if (state == _applied)
+                return;
+            _applied = state;
+            FlagLibrary.PaintDecals(_clone, _quads, url, shown, mirrored);
+        }
     }
 
     /// <summary>Gimbal, deploy, wheel, chute, light, heat and clamp state of one part for this frame, in the Unity head's order.</summary>
@@ -443,6 +471,7 @@ public sealed class VesselNodes
         _heat.Clear();
         _glows.Clear();
         _plumes.Clear();
+        _flagPaints.Clear();
         _figureParts.Clear();
         foreach (var child in _plumeContainer.GetChildren().ToList())
         {
@@ -468,7 +497,7 @@ public sealed class VesselNodes
             Root.AddChild(holder);
             var figure = CrewFigureRules.IsCrewOrFlagPart(part.PartName);
             var clone = figure
-                ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag() : BuildCrew())
+                ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag(part.FlagUrl ?? FlagLibrary.Agency) : BuildCrew())
                 : InstancePart(part.PartName);
             holder.AddChild(clone);
             if (figure)
@@ -504,9 +533,12 @@ public sealed class VesselNodes
                     glowNodes.Glow.Restore(carried);
                 _glows.Add(glowNodes);
                 _plumes.Add(PlumeNodes.Capture(holder, clone, def, _plumeContainer));
+                // Plan 350: a part with a flag decal draws the craft's flag (painted in the pose loop, and again when the flag changes).
+                _flagPaints.Add(FlagLibrary.DecalsOf(def) is { } decal ? new FlagPaint(clone, decal.QuadNames) : null);
             }
             else
             {
+                _flagPaints.Add(null);
                 _plumes.Add(null);
                 _definitions.Add(null);
                 _partPoses.Add(null);
