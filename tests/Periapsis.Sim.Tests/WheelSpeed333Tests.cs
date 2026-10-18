@@ -103,7 +103,7 @@ public class WheelSpeed333Tests
         }
         """;
 
-    private const string PartsText = """
+    internal const string PartsText = """
         PART
         {
             name = test.roverCore
@@ -158,7 +158,7 @@ public class WheelSpeed333Tests
         }
         """;
 
-    private const string RoverCraft = """
+    internal const string RoverCraft = """
         ship = Test Rover
         version = periapsis-test
         type = VAB

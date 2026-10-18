@@ -2186,14 +2186,10 @@ public sealed partial class DemoFreePlaySession
         }
 
         // Compute surface and orbital speeds.
-        double surfaceSpeed = 0;
         double orbitalSpeed = relState.Velocity.Magnitude;
 
-        if (body.RotationPeriod.HasValue)
-        {
-            var surfaceVel = BodyFixedFrame.SurfaceVelocity(relState.Position, body.RotationPeriod.Value);
-            surfaceSpeed = (relState.Velocity - surfaceVel).Magnitude;
-        }
+        // Plan 338: a body that does not turn (no period) has no surface motion to subtract; the speed over its ground is the whole velocity (it read 0 there before, so a rover driving on such a body showed a stopped speedometer).
+        var surfaceSpeed = (relState.Velocity - BodyFixedFrame.SurfaceVelocity(relState.Position, body.RotationPeriod)).Magnitude;
 
         // Plan 259: climb rate, the radial component of the surface-relative velocity (positive up). A body that does not
         // turn has no surface motion to subtract.

@@ -404,6 +404,7 @@ public sealed partial class DeployDebugCheck
             Check(Math.Abs(lat * 180 / Math.PI + 12.5) < 0.05 && Math.Abs(lon * 180 / Math.PI - 100) < 0.05, "the craft must be at -12.5, 100");
             Shot("debug-moon-landed.png");
         });
+        AddCameraUpSteps();
         // And a circular orbit round the moon.
         Do(() =>
         {
@@ -425,12 +426,91 @@ public sealed partial class DeployDebugCheck
             Check(window.Status.Contains("not a number", StringComparison.Ordinal), $"text must be refused, got '{window.Status}'");
         });
         WaitSeconds(1.0);
+        Do(() => CameraUpCheck("moon orbit"));
         Do(() => Shot("debug-moon-orbit.png"));
         DoThenWait(() => AltF12(true), 2);
         DoThenWait(() => AltF12(false), 3);
     }
 
     private int _moonId;
+
+    /// <summary>
+    /// Plan 338: the flight camera's up is the local vertical of the body the craft is on, after a debug landing anywhere (the moon at three places, another
+    /// planet, the home body again). The vertical is read from the craft's body-relative position, not from the head's own computation.
+    /// </summary>
+    private void AddCameraUpSteps()
+    {
+        var cases = new List<(string Name, Func<int?> Body, double Lat, double Lon)>
+        {
+            ("moon 60,-30", () => _moonId, 60, -30),
+            ("moon -85,10", () => _moonId, -85, 10),
+            ("other planet 20,200", OtherBodyId, 20, 200),
+            ("home 45,20", () => _homeId, 45, 20),
+        };
+        foreach (var (name, body, lat, lon) in cases)
+        {
+            DoThenWait(() =>
+            {
+                if (body() is not { } id)
+                {
+                    Check(false, $"camera up: no body for {name}");
+                    return;
+                }
+                var ok = Session.DebugLandOnSurface(id, lat, lon, out var message);
+                Check(ok, $"camera up: landing at {name} refused ({message})");
+            }, 12);
+            WaitSeconds(2.0);
+            Do(() => CameraUpCheck(name));
+        }
+    }
+
+    private int? OtherBodyId()
+    {
+        var home = Home();
+        var bodies = Session.DebugBodies();
+        foreach (var b in bodies)
+        {
+            if (b.Id != _homeId && b.Id != _moonId && b.EquatorialRadius is > 0 && b.ParentId != null && b.Id != 1)
+                return b.Id;
+        }
+        return null;
+    }
+
+    private void CameraUpCheck(string label)
+    {
+        Session.TryPrimaryPhys(out var phys, out var body);
+        var vertical = GodotFrames.Direction(phys.Position).Normalized();
+        var camera = Flight.FlightCamera!;
+        var dot = camera.Up.Dot(vertical);
+        var angle = Math.Acos(Math.Clamp(dot, -1.0, 1.0)) * 180.0 / Math.PI;
+        // The camera node itself: its own up is the vertical tilted by its pitch only, so the horizon stays level (no roll about the view axis).
+        var roll = camera.GlobalBasis.X.Dot(vertical);
+        // Where the camera is relative to the craft: it orbits the craft (distance as set, never below the craft's local horizon by more than the orbit allows) and the craft is in view.
+        var craft = Flight.Vessel!.Root.GlobalPosition;
+        var offset = camera.GlobalPosition - craft;
+        var heightOverCraft = offset.Dot(vertical);
+        var screen = camera.UnprojectPosition(craft);
+        var onScreen = !camera.IsPositionBehind(craft) && screen.X > 0 && screen.Y > 0 && screen.X < Flight.GetViewport().GetVisibleRect().Size.X && screen.Y < Flight.GetViewport().GetVisibleRect().Size.Y;
+        _cameraUp[label + " position"] = new Dictionary<string, object?> { ["cameraToCraftMetres"] = offset.Length(), ["orbitDistanceMetres"] = camera.Distance, ["cameraHeightOverCraftMetres"] = heightOverCraft, ["craftOnScreen"] = onScreen };
+        // The readouts on the same body: surface speed against the craft's own surface-relative velocity (a body with no spin has none to subtract), height over the ground when landed.
+        if (Session.BuildFlightHudSnapshot() is { } hud)
+        {
+            var expectedSpeed = (phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod)).Magnitude;
+            _cameraUp[label + " hud"] = new Dictionary<string, object?> { ["hudSurfaceSpeed"] = hud.SurfaceSpeedMetresPerSecond, ["expectedSurfaceSpeed"] = expectedSpeed, ["aboveTerrain"] = hud.AboveTerrainMetres, ["landed"] = Session.IsLanded, ["latitude"] = hud.LatitudeDegrees, ["longitude"] = hud.LongitudeDegrees, ["verticalSpeed"] = hud.VerticalSpeedMetresPerSecond };
+            Check(Math.Abs(hud.SurfaceSpeedMetresPerSecond - expectedSpeed) < 0.5, $"hud ({label}): surface speed {hud.SurfaceSpeedMetresPerSecond:F2} against {expectedSpeed:F2}");
+            if (Session.IsLanded)
+                Check(hud.AboveTerrainMetres > -1.0 && hud.AboveTerrainMetres < 10.0, $"hud ({label}): {hud.AboveTerrainMetres:F2} m above the terrain while landed");
+        }
+        Check(onScreen, $"camera up ({label}): the craft must be on screen");
+        Check(Math.Abs(offset.Length() - camera.Distance) < 0.5 || offset.Length() < camera.Distance, $"camera up ({label}): camera {offset.Length():F1} m from the craft, orbit distance {camera.Distance:F1}");
+        _cameraUp[label] = new Dictionary<string, object?> { ["bodyId"] = body.Id, ["currentBodyId"] = Flight.CurrentBodyId, ["angleToVerticalDegrees"] = angle, ["cameraRightDotVertical"] = roll };
+        _report["cameraUp"] = _cameraUp;
+        Check(body.Id == Flight.CurrentBodyId, $"camera up ({label}): the head's current body {Flight.CurrentBodyId} must be the craft's body {body.Id}");
+        Check(angle < 0.1, $"camera up ({label}): {angle:F3} deg from the local vertical");
+        Check(Math.Abs(roll) < 0.01, $"camera up ({label}): horizon rolled, right . vertical = {roll:F4}");
+    }
+
+    private readonly Dictionary<string, object?> _cameraUp = new();
 
     /// <summary>Every second from now the craft's tilt from the vertical and its speed over the ground are noted under <paramref name="key"/>.</summary>
     private void StartRestTrace(string key)

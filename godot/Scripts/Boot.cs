@@ -124,6 +124,22 @@ public partial class Boot : Node3D
     private FlightSound? _sound;
     private PrecisionCheck? _precisionCheck;
     private bool _absoluteScene;
+    private int _groundBodyId = int.MinValue;
+
+    /// <summary>Plan 338: the body the active craft is over (its dominant body); the launch body while there is no craft.</summary>
+    public int CurrentBodyId
+    {
+        get
+        {
+            var index = DemoFreePlaySession.PrimaryVesselIndex;
+            if (_session is not null && index >= 0 && index < _session.World.Vessels.Count)
+                return _session.World.Vessels[index].Vessel.DominantBodyId;
+            return _boot?.BodyId ?? 0;
+        }
+    }
+
+    /// <summary>The body the camera keeps off: the launch body in the hub, the craft's body in flight.</summary>
+    private int CollisionBodyId => _hubActive ? _boot!.BodyId : CurrentBodyId;
     private string _precisionMode = "float";
     private AsymmetricPhysicsCheck? _asymPhysicsCheck;
     private SmokeNodes? _smoke;
@@ -417,10 +433,11 @@ public partial class Boot : Node3D
         AddChild(_camera);
         // Plan 333: the camera stays above the terrain and in front of buildings, in flight and in the hub.
         _cameraCollision = new CameraCollision(
-            () => _bodies?.NodeFor(_boot!.BodyId),
-            () => _session?.World.Bodies.FirstOrDefault(b => b.Id == _boot!.BodyId),
+            () => _bodies?.NodeFor(CollisionBodyId),
+            () => _session?.World.Bodies.FirstOrDefault(b => b.Id == CollisionBodyId),
             () => _boot?.ElevationCatalog?.Sampler,
-            () => _siteNodes);
+            // The space centre's buildings stand on the launch body only.
+            () => CollisionBodyId == _boot!.BodyId ? _siteNodes : null);
         _camera.Constrain = _cameraCollision.Constrain;
         // Plan 272: a resumed flight frames the craft as it was saved (distance and pitch; the yaw zero is each head's own).
         if (resumeContent?.Camera is { } savedCamera)
@@ -802,14 +819,22 @@ public partial class Boot : Node3D
     private void PoseNodes(RenderFrameSnapshot frame, double deltaSeconds = Harness.FixedStepSeconds)
     {
         var poseStartUsec = Time.GetTicksUsec();
-        if (_absoluteScene && _boot is not null && FindBody(frame, _boot.BodyId) is { } homeBody)
+        var currentBodyId = CurrentBodyId;
+        if (_absoluteScene && _boot is not null && FindBody(frame, currentBodyId) is { } homeBody)
             GodotFrames.SceneOrigin = -GodotFrames.Position(GodotFrames.LocalSim(homeBody));
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
         _flags?.Update(frame);
         if (_others is not null && _session is not null)
             _others.Update(frame, _session.World, deltaSeconds);
-        var home = frame.Bodies.Count > 0 ? FindBody(frame, _boot!.BodyId) : null;
+        // Plan 338: the body the craft is over now (a debug landing or a sphere-of-influence change moves it off the launch body); everything below that
+        // measures "up" or "ground" uses it. What was calibrated against the old body starts over.
+        var home = frame.Bodies.Count > 0 ? FindBody(frame, currentBodyId) : null;
+        if (currentBodyId != _groundBodyId)
+        {
+            _ground?.Reset();
+            _groundBodyId = currentBodyId;
+        }
         UpdateSite();
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
         {
