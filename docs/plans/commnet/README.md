@@ -1,0 +1,43 @@
+# Communication network: implementation roadmap
+
+Planning only. No code. Same workflow as [`../career/README.md`](../career/README.md) and [`../godot/README.md`](../godot/README.md): a step becomes the next plan number plus a task doc when picked up. Godot only (ADR-017); rules in `sim/` and `data/`.
+
+Default stance: follow the original game's behaviour; data from install bytes; **formulas the install does not hold are marked [VERIFY]** (the owner checks them against the original in play and records an observation in `docs/observations/` before they become `[C]`). Until then they are `[H]` and sit in one tuning table. No trademarks in project text.
+
+## What exists today
+
+- `ModuleDataTransmitter` is on **42 parts** with `requiredResource = ElectricCharge` (42/42) and `packetResourceCost` 12.0 x34, 24.0 x4, 20.0 x2, 18.0 x2 (`docs/22` section 3.6). Nothing reads it in the sim. Other keys expected on the module and to be censused: `packetInterval`, `packetSize`, `antennaPower`, `antennaCombinable`, `antennaCombinableExponent`, `antennaType` (internal, direct, relay), `DataRate`-style display keys.
+- Probe cores carry a control module (`ModuleCommand` with `minimumCrew = 0`; the "has crew" rule matters for control); probe hibernation exists (plan 197), the Tracking Station (plans 334, 344), the vessel list and types (`VesselTypes`, including Relay and Probe), the map view with orbit lines and patched conics (plans 269, 270, 331), electric charge (plan 076), body radii and positions (`sim/Bodies`, `sim/Orbit`).
+- Science (career 05-06) is the main consumer of transmission; contracts (career 09) the second.
+- Not present: any link or signal concept, ground stations, a connection overlay.
+
+## Steps
+
+| # | Step | Size | Depends on |
+|---|---|---|---|
+| 01 | [Antenna data and the decoded power model](01-antenna-data.md) | S | none |
+| 02 | [Ground stations and the home network](02-ground-stations.md) | M | 01 |
+| 03 | [Link math and the path graph](03-link-graph.md) | L | 01, 02 |
+| 04 | [Occlusion by bodies](04-occlusion.md) | M | 03 |
+| 05 | [Control and connection states](05-control-states.md) | L | 03, 04 |
+| 06 | [Science transmission over the network](06-science-transmission.md) | M | 03; career 05 |
+| 07 | [Map view overlay and signal UI](07-overlay-ui.md) | L | 03, 04 |
+| 08 | [Difficulty options and the career interplay](08-difficulty-career.md) | M | 03, 05; career 01, 03 |
+
+Steps 01-04 are headless and testable by arithmetic; 05 and 07 are the visible gameplay. A game can ship after 05+07 with an instant-transmit science (step 06 later). Step 08 is a small pass and can fold into others when the career features exist.
+
+## Cross-cutting rules
+
+1. **One data table per decoded source, one tuning table for [VERIFY] values** (the `RotationPeriods` pattern with a `Source` column).
+2. **The network is a pure function.** `CommNetwork.Solve(vessels, stations, bodies, time, options)` returns each vessel's best connection (path, signal strength, home-connected flag); no hidden state, deterministic, unit-testable with hand-built geometry. A cache keyed on a time step keeps it cheap (see the performance note in 03).
+3. **Off by default in sandbox and per game.** A game option "enable comm network" (step 08) gates all effects; with it off the game is exactly today's. Existing saves read as off.
+4. **Compute on a step, not per frame**: the solve runs at a fixed interval (about 1 s of game time at normal rate, and once per warp step on rails), not each render frame.
+5. **Verification pattern:** unit tests with hand-solved geometry; Godot harness scenarios (a probe behind a body loses signal at the right time); both window sizes for UI; temp saves root.
+
+## Out of scope
+
+Relay signal delay (light-time), bandwidth sharing between concurrent transfers beyond a simple queue, mod-defined networks, Unity.
+
+## Owner observations needed (collected)
+
+The range formula constants and the strength curve; the combinability exponent behaviour; the DSN range per tracking station level; the control-loss behaviour list; the science transmit time and loss rules; the occlusion margin; the overlay's colours and line states. Each is also in the step that uses it.
