@@ -3140,6 +3140,120 @@ python -I analysis-tools/biomeorient.py <install-root> <dumpDir>      # the vess
 `dumpDir`, it also writes the raw payload and a colour→name list for the two orientation tools. Those dumps
 are game content; keep them in a scratch directory and never commit them.
 
+## 7.23 Procedural terrain modifiers: the five bodies with no height map **[C for the byte layouts and the per-body values; [P] for field roles; [H] for everything the noise function does]**
+
+*Plan 347.* §7.14.5 binds 10 bodies to a §7.13 elevation map. Five solid bodies have none: ids 4, 7, 9, 15 and 16 (7 is the small moon of the home body; 4 is a moon of the third planet, 9 a moon of the desert world, 15 and 16 moons of the gas giant). Plan 339 found that no terrain is built for them and that their relief "comes from procedural modifiers whose fields are not decoded". This section decodes the fields. **It does not give the noise function**: that is code, and the bytes hold only its parameters.
+
+### 7.23.1 Method and census **[C]**
+
+Every PQS root (§7.6, scriptId `27D4...`, 18 objects) was walked to all descendants (§7.14); the 360 `MonoBehaviour`s below them were grouped by scriptId and the shared §7.14.1 header read (`assetprobe procmods census`). The families that carry a vertical displacement are the ones whose parameter values are metre-scaled and whose nodes are named `_Height`, `_HeightNoise`, `_FineDetail` or `VertexPlanet`. The census, with "instances under the 18 roots" as the denominator:
+
+| scriptId (first 8 hex) | own bytes | instances | order keys (§7.14.1 +20) | on bodies (ids) |
+|---|---|---|---|---|
+| `085CCAA0` | 64 | 12 | 10 12 20 21 30 50 | 4 9 15 16; and 2 5 8 10 13 14 |
+| `F3AF0E07` | 64 | 7 | 11 20 21 59 102 | 9; and 2 3 6 10 14 17 (all have a height map) |
+| `567D219F` | 60 | 8 | 10 11 19 21 22 | 4 9 15 16; and 10 12 13 17 |
+| `DAF1E029` | 36 | 1 | 80 | 16 |
+| `BD064A53` | 36 | 5 | 11 21 22 25 60 | 16; and 2 10 14 17 |
+| `BDC90123` | 700 | 1 | 100 | 7 |
+
+All 27 instances of the first three families have `enabled == 1` (§7.14.1 +16) and all 27 are read (`Install_Terms_HaveSaneStoredParameters`). The other families under the five bodies' roots (`_Color`, `Scatter`, `_PQSROCControl`, `QuadMeshColliders`, `_CelestialBody`, `_Material_*`, the anomaly objects `0C1973EC...`, and on id 15 two enabled crater decals `A8E17262...` plus two disabled `B1DB8FD7...`) are colour, collision, scenery or local decals and carry no global height term. The decals belong with the launch-site and anomaly work (§7.14.6, plan 346) and are not read here.
+
+### 7.23.2 The noise-term layouts **[C]**
+
+Offsets are from the start of the component's own data (the §7.14.1 header first). Doubles sit at 4-aligned, not 8-aligned, offsets where the layout puts them there (§7.14.4's note).
+
+```
+Rolling term (085CCAA0..., F3AF0E07...), 64 bytes, 19 instances:
++24 int32   0
++28 int32   seed
++32 double  amplitude, metres
++40 double  octaves            (integer valued: 1 .. 8, 12)
++48 double  persistence        (0.5 .. 0.8; some are a float widened to a double, e.g. 0.800000012)
++56 double  frequency          (0.5 .. 25)
+
+Octave term (567D219F...), 60 bytes, 8 instances:
++24 int32   0       +28 int32 1
++32 float32 amplitude, metres
++36 int32   seed
++40 float32 frequency          (1.5 .. 18)
++44 float32 lacunarity         (1.5 .. 3)
++48 float32 persistence        (0.5 .. 0.7)
++52 int32   octaves            (4 .. 8)
++56 int32   0
+
+Offset term (DAF1E029...), 36 bytes:    +24 int32 0   +28 double metres
+Identity term (BD064A53...), 36 bytes:  +24 int32 0   +28 double 1.0   (5 of 5 instances)
+```
+
+Exact byte consumption on every instance (19 of 64, 8 of 60, 1 of 36, 5 of 36 bytes). Field roles are `[P]`: they follow from the value ranges (a metre-scaled amplitude, an integer 1 to 12, a 0.5 to 0.8 persistence, a lacunarity 1.5 to 3 where one is stored, a frequency) and from the shape of conventional noise parameters; the bytes themselves say only "int, double, double, double, double". The octave term's `+28 int32 1` does not vary (8 of 8). The identity term is read as no change (`[H]`: it is a multiplier or a 1 m offset; either is below any scale here).
+
+### 7.23.3 The values of ids 4, 9, 15 and 16 **[C]**
+
+Terms are listed in ascending order key, which is the order they are added in (`[P]`: §7.14.1's `+20` is an ordering key). Amplitude in metres.
+
+| id | order | family | seed | amplitude | octaves | persistence | frequency | lacunarity |
+|---|---|---|---|---|---|---|---|---|
+| 4 | 10 | rolling | 12 | 8,000 | 3 | 0.5 | 0.5 | - |
+| 4 | 19 | octave | 111,111,112 | 150 | 6 | 0.5 | 4 | 2.5 |
+| 9 | 10 | rolling | 2,297 | 12,000 | 2 | 0.5 | 1 | - |
+| 9 | 19 | octave | 8,893,284 | 1,600 | 8 | 0.5 | 3 | 2.5 |
+| 9 | 20 | rolling (F3AF) | 56,899,452 | 100 | 8 | 0.5 | 12 | - |
+| 15 | 10 | rolling | 3,339,066 | 24,000 | 3 | 0.5 | 0.8 | - |
+| 15 | 19 | octave | 45,756 | 600 | 8 | 0.5 | 5 | 2.5 |
+| 16 | 10 | octave | 546,345 | 2,600 | 4 | 0.5 | 1.5 | 2.5 |
+| 16 | 11 | identity | - | 1.0 | - | - | - | - |
+| 16 | 20 | rolling | 2,312 | 3,000 | 6 | 0.5 | 2 | - |
+| 16 | 21 | rolling | 5,645,667 | 800 | 8 | 0.5 | 6 | - |
+| 16 | 80 | offset | - | -700 | - | - | - | - |
+
+The sum of a body's stored amplitudes (8,150 / 13,700 / 24,600 / 5,700 for ids 4 / 9 / 15 / 16, the last after its -700) is the largest height its terms can add: a bound the data gives, not a measurement of the original's tallest point.
+
+### 7.23.4 The planet term of id 7 **[C] layout, [H] meaning**
+
+One component, `BDC90123...`, 700 bytes, `enabled == 1`, order 100 (flags 96): the only height component under that root. Layout from the start of its own data (offsets 4-aligned; doubles at 4 mod 8 occur):
+
+```
++28   int32   seed 23123
++32   double  5000      (the metre-scale value: an amplitude)
++40   double  6000
++48..+75      28 bytes of zeros
++76   double  0.1 (a float widened)
++84   double  2.0      +92 double -2.0      +100 double 0.4
++108  double  1.0      +116 double 1.0      +124 double 10
++132  double  0.4      +140 double 1.0      +148 double 1.0   +156 double 4
++164  double  0.5      +172 double 0.5      +180 double 50    +188 double 4
++196  double  0.55     +204 double 1.5      +212 double 0.001
++220  int32   4
++224  double  0.5  +232 0.5  +240 1.0  +248 12  +256 0.7  +264 4
++272  int32   0     +276 int32 4 (the number of band records)
++280  four band records, then  +692 double 0.1  (ends at +700, exact)
+```
+
+A band record is `[string name][double altStart][double altEnd][float x4 colour][float x4 colour][double x5][int32 flag]` (aligned strings, §2). The four records, in order, hold altitude ranges **[0, 0.001], [0.001, 0.45], [0.45, 0.9] and [0.9, 2.0]**, two RGBA colours each, five doubles (0.2/1/4/0.6/4, then 0.2/1/4/0.6/4, 0.3/1/4/0.6/3, 0.4/1/4/0.6/2) and a flag 1, 1, 1, 0. The names are four ordinary terrain-band names (data strings the loader reads). Consumed: 700 of 700 bytes.
+
+`[C]`: the seed, the 5,000 and 6,000 doubles, the four ranges. `[P]`: the ranges are fractions of the 5,000 amplitude, because the highest is open-ended at 2.0 and the lowest is 0.001 wide, so a **level floor at the datum** is implied (a 0.001-wide band is a clamp, not a slope range) and nothing much above 1.15 of the amplitude is expected. `[H]`: which stored double is a frequency or a persistence of which noise. 4, 10 and 50 recur as frequencies and 0.4, 0.5 as persistences; this project uses 4 and 0.4 (a broad field), 10 and 0.4 (a ruggedness field) and 50 and 0.5 (fine detail), read at `+156/+132`, `+124/+100`, `+180/+164`. There is a single instance, so no cross-body test can separate the groups.
+
+### 7.23.5 What the noise convention is checked against **[P]**
+
+Two checks bound the convention that matters here, "a rolling term spans 0 to its amplitude":
+
+1. The home body (id 5) carries one rolling term, order 20, amplitude 485 m, 8 octaves, persistence 0.6, frequency 24. Plan 256 measured the home body's positive rolling layer from the reconstruction readings (`OBS-2026-10-14` section 1, itself capped at `[P]`) as **mean 241.6 m, sd 52.9 m**. The record's mean over the stored amplitude is 0.498, which is the mean of a term spanning 0 to its amplitude (a signed term would have a mean near 0). With one stretch constant, `ProceduralBodyTerrain.NoiseSpread = 1.10`, this project's noise gives mean 243.9 m and sd 53.8 m over the sphere (`Install_HomeBodyNoiseTerm_ReproducesTheRecordedRollingLayer`). The spread is the only fitted constant.
+2. Body 16's offset of -700 m is a subtraction from terms that sum to a positive mean; authored against signed terms it would be an odd choice (`[H]`, indirect).
+
+This fixes the amplitude convention; it does not decode the noise. The lattice, the hash and the fade are this project's (value noise on the unit-sphere direction), so a hill is where the stored amplitude allows one, not where the original has it. Every statement about the shape of these bodies' ground is `[H]`.
+
+### 7.23.6 Tooling
+
+```
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data> procmods census
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data>/sharedassets9.assets procmods bodylist <PQS root GameObject name>
+dotnet run --project analysis-tools/assetprobe -- <...>/sharedassets9.assets procmods table <scriptId> <layout>   # layout letters i f d p .
+dotnet run --project analysis-tools/assetprobe -- <...>/sharedassets9.assets procmods <scriptId> [body|-] words
+```
+
+Reader: `data/Scene/ProceduralTerrainReader.cs`. Model and noise: `data/Scene/ProceduralBodyTerrain.cs`.
+
 ---
 
 ## 8. Not yet decoded

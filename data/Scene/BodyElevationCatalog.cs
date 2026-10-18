@@ -23,11 +23,13 @@ public sealed class BodyElevationCatalog
     private BodyElevationCatalog(
         IReadOnlyList<HeightBinding> bindings,
         IReadOnlyList<LaunchSiteDecalBinding> decals,
-        BiomeCatalogue? biomes)
+        BiomeCatalogue? biomes,
+        IReadOnlyDictionary<int, ProceduralBodyTerrain> procedural)
     {
         Bindings = bindings;
         Decals = decals;
         Biomes = biomes;
+        ProceduralTerrains = procedural;
     }
 
     /// <summary>Elevation map bindings resolved from the install (docs/14 §7.14.5).</summary>
@@ -38,6 +40,9 @@ public sealed class BodyElevationCatalog
 
     /// <summary>Per-body biome maps (plan 210). Null when they could not be built.</summary>
     public BiomeCatalogue? Biomes { get; }
+
+    /// <summary>Plan 347: procedural terrain of the bodies that have no stored height map, by body id (ids 4, 7, 9, 15, 16 in the install).</summary>
+    public IReadOnlyDictionary<int, ProceduralBodyTerrain> ProceduralTerrains { get; }
 
     /// <summary>
     /// The CPU-side elevation query, built on first use from <see cref="Bindings"/> and <see cref="Decals"/>. There is one
@@ -60,6 +65,8 @@ public sealed class BodyElevationCatalog
                             sampler.SetSeaLevelCorrection(binding.Map.Name,
                                 BodyElevationSampler.HomeSeaLevelByteShift / 255.0 * binding.A);
                     }
+                    foreach (var (bodyId, terrain) in ProceduralTerrains)
+                        sampler.SetProceduralTerrain(bodyId, terrain);
                     _sampler = sampler;
                 }
                 return _sampler;
@@ -98,6 +105,19 @@ public sealed class BodyElevationCatalog
             var bindings = BodyHeightMapCatalog.ReadAll(sf);
             var decals = LaunchSiteDecalCatalog.ReadAll(sf);
 
+            // Plan 347: terrain for the bodies with no height map, from the procedural modifiers under their terrain roots.
+            IReadOnlyDictionary<int, ProceduralBodyTerrain> procedural = new Dictionary<int, ProceduralBodyTerrain>();
+            try
+            {
+                var proceduralClock = System.Diagnostics.Stopwatch.StartNew();
+                procedural = ProceduralTerrainReader.ReadMaplessBodies(sf);
+                log?.Invoke($"[Periapsis] Procedural terrain: {procedural.Count} of 5 map-less bodies read in {proceduralClock.ElapsedMilliseconds} ms");
+            }
+            catch (Exception ex)
+            {
+                warn?.Invoke($"[Periapsis] Failed to read procedural terrain: {ex.Message}");
+            }
+
             // Plan 210: the per-body biome maps live in the same file, so they are built here, once, beside the
             // elevation bindings, from the already-parsed container. The catalogue keeps each map as the packed
             // RGB bytes read from the file (about 200 MB across 15 maps), never expanded per texel.
@@ -120,7 +140,7 @@ public sealed class BodyElevationCatalog
             // rather than assume it silently (CLAUDE.md working agreements — numbers need a denominator).
             log?.Invoke($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
             log?.Invoke($"[Periapsis] Launch-site decal bindings: {decals.Count} resolved");
-            return new BodyElevationCatalog(bindings, decals, biomes);
+            return new BodyElevationCatalog(bindings, decals, biomes, procedural);
         }
         catch (Exception ex)
         {

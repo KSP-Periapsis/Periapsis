@@ -76,7 +76,8 @@ public static class SurfaceQuery
     /// Radius of the first thing a descending craft hits: dry ground when elevation
     /// is positive, otherwise the sea-level sphere (equatorial radius). The height
     /// map goes well below sea level over the ocean; the water visual sits at
-    /// <c>R</c>, so radar altitude and landing must not use the seabed.
+    /// <c>R</c>, so radar altitude and landing must not use the seabed. A body with procedural terrain and no
+    /// map (plan 347) has no sea: contact follows its ground even where that dips below <c>R</c>.
     /// </summary>
     public static double ContactRadius(BodyRecord body, BodyElevationSampler? sampler,
         double latitudeRadians, double longitudeRadians)
@@ -91,7 +92,8 @@ public static class SurfaceQuery
 
         // Plan 220: the drawn terrain, not the levelled plane, so a craft off the paving rests on the visible ground.
         var ground = DrawnGroundRadius(body, sampler, latitudeRadians, longitudeRadians);
-        return ground > R ? ground : R;
+        // Plan 347: a body whose terrain is procedural has no water at the datum, so ground below it is still the ground.
+        return ground > R || !sampler.FloorsContactAtDatum(body.Id) ? ground : R;
     }
 
     /// <summary>

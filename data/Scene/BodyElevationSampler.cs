@@ -79,6 +79,44 @@ public sealed class BodyElevationSampler
     private readonly IReadOnlyList<LaunchSiteDecalBinding> _decals;
     private readonly List<SiteFlatten> _flattens = new();
     private readonly Dictionary<int, TerrainDetail> _details = new();
+    private readonly Dictionary<int, ProceduralBodyTerrain> _procedural = new();
+
+    /// <summary>
+    /// Plan 347: give a body that has no stored height map (ids 4, 7, 9, 15, 16) its terrain, from the procedural
+    /// modifiers the install attaches to it (<see cref="ProceduralTerrainReader"/>). Registered before any query; the
+    /// same value then serves contact, drawing and altitude, so the mesh and the ground agree. A body that also has
+    /// a map keeps the map: this is the fallback for the bodies the maps do not cover.
+    /// </summary>
+    public void SetProceduralTerrain(int bodyId, ProceduralBodyTerrain terrain)
+    {
+        Guard.ThrowIfNull(terrain);
+        _procedural[bodyId] = terrain;
+    }
+
+    /// <summary>
+    /// How far above the nominal radius the ground can reach that is not in the radius: the largest value a procedural terrain can take
+    /// (0 for a body with a stored map, whose terrain a head already handles within its radius, and for a body with neither).
+    /// </summary>
+    public double MaximumProceduralElevationMetres(int bodyId) =>
+        _procedural.TryGetValue(bodyId, out var t) && !BodyMapNames.ContainsKey(bodyId) ? Math.Max(0.0, t.MaximumPossibleMetres()) : 0.0;
+
+    /// <summary>
+    /// True when the body's datum sphere is a surface craft meet before the ground below it: every body except those whose terrain is procedural
+    /// only (plan 347). A body with a stored height map keeps the rule that ground below the datum is not what a craft rests on (the home body's
+    /// sea, drawn at the datum); a procedural body has no water, and its ground may dip below the datum (id 16 by up to 700 m), so contact follows the ground.
+    /// </summary>
+    public bool FloorsContactAtDatum(int bodyId) => BodyMapNames.ContainsKey(bodyId) || !_procedural.ContainsKey(bodyId);
+
+    /// <summary>The procedural terrain registered for <paramref name="bodyId"/>, or null.</summary>
+    public ProceduralBodyTerrain? GetProceduralTerrain(int bodyId) =>
+        _procedural.TryGetValue(bodyId, out var t) ? t : null;
+
+    /// <summary>
+    /// True when <see cref="TryGetElevationMetres"/> can answer for the body: it has an elevation map in
+    /// <see cref="BodyMapNames"/> or a registered <see cref="ProceduralBodyTerrain"/>. Callers that decide
+    /// whether to build terrain ask this rather than testing <see cref="BodyMapNames"/> (plan 347).
+    /// </summary>
+    public bool HasTerrain(int bodyId) => BodyMapNames.ContainsKey(bodyId) || _procedural.ContainsKey(bodyId);
 
     /// <summary>Width (m) of the band outside a levelled site over which plan 256's relief fades in.</summary>
     public const double DetailSiteFadeMetres = 20_000.0;
@@ -238,6 +276,8 @@ public sealed class BodyElevationSampler
             w.Write(LaunchSiteDecalBinding.AlphaBlurRadiusTexels); // plan 337: how the weight is read
             w.Write(LaunchSiteDecalBinding.DiscEdgeFadeMetres);
         }
+        if (_procedural.TryGetValue(bodyId, out var procedural))
+            procedural.WriteFingerprint(w);
         if (_details.TryGetValue(bodyId, out var detail))
         {
             w.Write(TerrainDetail.Version);
@@ -396,7 +436,13 @@ public sealed class BodyElevationSampler
         elevationMetres = 0;
 
         if (!BodyMapNames.TryGetValue(bodyId, out var mapNames))
-            return false;
+        {
+            // Plan 347: a body with no stored map but a procedural terrain.
+            if (!_procedural.ContainsKey(bodyId))
+                return false;
+            elevationMetres = ApplySiteFlattens(bodyId, latitudeRadians, longitudeRadians, SampleNatural(bodyId, latitudeRadians, longitudeRadians));
+            return true;
+        }
 
         bool any = false;
         double total = 0;
@@ -476,7 +522,7 @@ public sealed class BodyElevationSampler
     public bool TryGetNaturalElevationMetres(int bodyId, double latitudeRadians, double longitudeRadians, out double elevationMetres)
     {
         elevationMetres = 0;
-        if (!BodyMapNames.ContainsKey(bodyId))
+        if (!BodyMapNames.ContainsKey(bodyId) && !_procedural.ContainsKey(bodyId)) // plan 347: a map-less body with procedural terrain has a natural ground too
             return false;
         elevationMetres = SampleNatural(bodyId, latitudeRadians, longitudeRadians);
         return true;
@@ -486,7 +532,12 @@ public sealed class BodyElevationSampler
     private double SampleNatural(int bodyId, double latitudeRadians, double longitudeRadians)
     {
         if (!BodyMapNames.TryGetValue(bodyId, out var mapNames))
-            return 0;
+        {
+            // Plan 347: the procedural terrain of a map-less body (decals still apply).
+            return _procedural.TryGetValue(bodyId, out var procedural)
+                ? ApplyDecals(bodyId, latitudeRadians, longitudeRadians, procedural.ElevationMetres(latitudeRadians, longitudeRadians))
+                : 0;
+        }
 
         double total = 0;
         foreach (var mapName in mapNames)

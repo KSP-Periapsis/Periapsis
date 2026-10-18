@@ -352,7 +352,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
     {
         var home = S.PadBodyId;
         return S.DebugBodies()
-            .Where(b => b.Id != home && b.Id != 1 && b.EquatorialRadius is > 0 && BodyElevationSampler.BodyMapNames.ContainsKey(b.Id))
+            .Where(b => b.Id != home && b.Id != 1 && b.EquatorialRadius is > 0 && (S.ElevationSampler?.HasTerrain(b.Id) ?? BodyElevationSampler.BodyMapNames.ContainsKey(b.Id)))
             .Select(b => b.Id)
             .Take(_bodyCount)
             .ToList();

@@ -76,11 +76,11 @@ public static class StockBodyConfigGenerator
     public sealed record RotationPeriod(string BodyName, double PeriodSeconds, string Source);
 
     /// <summary>
-    /// Plan 341: sidereal days by body, the single place rotation periods enter the project. Every body listed here spins in the sim and in the
-    /// drawing (the body config's <c>rotPeriod</c>); a body that is absent does not rotate. Rotation is not among the fields decoded from the install
-    /// (<c>docs/15</c>; a probe of the body objects in <c>sharedassets9.assets</c> found no per-body period field, plan 341), so only the home body has a
-    /// row, from the interactive scene's own value. <b>Owner measurement needed: one sidereal day per other body</b>, as an observation record; add a row
-    /// with that record as its source and the body turns everywhere, no other change.
+    /// Plan 341: sidereal days that are set by the project, the single place a period is overridden. A body listed here spins with this value
+    /// (the body config's <c>rotPeriod</c>) whatever the install stores. Plan 347 found that the install does store one per body
+    /// (<see cref="BodyRotationReader"/>, <c>docs/15</c> section 11), so a body that is absent here takes that value
+    /// (<see cref="ResolveRotationPeriod"/>); only the home body keeps a row, from the interactive scene's own value, which the install's
+    /// stored value equals.
     /// </summary>
     public static readonly IReadOnlyList<RotationPeriod> RotationPeriods = new[]
     {
@@ -94,6 +94,36 @@ public static class StockBodyConfigGenerator
             if (string.Equals(row.BodyName, bodyName, StringComparison.Ordinal))
                 return row.PeriodSeconds;
         return null;
+    }
+
+    /// <summary>
+    /// Plan 347: the sidereal day written for a body. The <see cref="RotationPeriods"/> row wins (the home body); otherwise the period stored in the
+    /// install's <c>CelestialBody</c> object (<see cref="BodyRotationReader"/>, docs/15 section 11, <c>[P]</c>); where that holds the 100 s placeholder
+    /// (four bodies) the period of the body's own orbit about its parent, a synchronous rotation (<c>[H]</c>: the placeholder is not a period and
+    /// nothing in the data says what replaces it). The star (no orbit) does not rotate here.
+    /// </summary>
+    public static double? ResolveRotationPeriod(FullBodyData body, IReadOnlyDictionary<string, double> storedRotations)
+    {
+        if (RotationPeriodSeconds(body.Name) is double row)
+            return row;
+        if (body.Orbit is not { } orbit || body.Parent is null || !storedRotations.TryGetValue(body.Name, out var stored))
+            return null;
+        if (!BodyRotationReader.IsPlaceholder(stored))
+            return stored;
+        var mu = body.Parent.Physical.GravitationalParameter;
+        var a = orbit.SemiMajorAxisMetres;
+        return mu > 0 && a > 0 ? 2.0 * Math.PI * Math.Sqrt(a * a * a / mu) : null;
+    }
+
+    private static IReadOnlyDictionary<string, double> LoadStoredRotations(string? kspDataDirectory)
+    {
+        var empty = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(kspDataDirectory))
+            return empty;
+        var assetsPath = Path.Combine(kspDataDirectory, "sharedassets9.assets");
+        if (!File.Exists(assetsPath))
+            return empty;
+        return BodyRotationReader.ReadStoredPeriods(SerializedFile.Parse(File.ReadAllBytes(assetsPath)));
     }
 
     /// <summary>
@@ -123,6 +153,7 @@ public static class StockBodyConfigGenerator
         Guard.ThrowIfNull(catalog);
 
         var (atmospheresByName, visualsByName) = LoadAtmospheres(kspDataDirectory);
+        var storedRotations = LoadStoredRotations(kspDataDirectory);
 
         var sb = new StringBuilder();
         sb.AppendLine("// Auto-generated from reference install via BodyCatalogue (docs/15).");
@@ -150,7 +181,7 @@ public static class StockBodyConfigGenerator
 
         foreach (var (body, id) in bodies)
         {
-            WriteBody(sb, body, id, atmospheresByName, visualsByName);
+            WriteBody(sb, body, id, atmospheresByName, visualsByName, storedRotations);
             sb.AppendLine();
         }
 
@@ -216,7 +247,8 @@ public static class StockBodyConfigGenerator
     private static void WriteBody(
         StringBuilder sb, FullBodyData body, int id,
         IReadOnlyDictionary<string, AtmosphereData> atmospheresByName,
-        IReadOnlyDictionary<string, AtmosphereShellVisual> visualsByName)
+        IReadOnlyDictionary<string, AtmosphereShellVisual> visualsByName,
+        IReadOnlyDictionary<string, double> storedRotations)
     {
         var physical = body.Physical;
         var orbit = body.Orbit;
@@ -233,8 +265,9 @@ public static class StockBodyConfigGenerator
         sb.AppendLine($"	soi = {FormatDouble(soi ?? 1e18)}"); // fallback for Sun
         sb.AppendLine($"	parent = {parentId}");
 
-        // Plan 341: every body with a row in RotationPeriods spins; the others do not until their periods are measured.
-        if (RotationPeriodSeconds(body.Name) is double rotationPeriod)
+        // Plan 341: every body with a row in RotationPeriods spins. Plan 347: the others spin with the period stored in their CelestialBody
+        // object (docs/15 section 11), or synchronously when it holds the placeholder.
+        if (ResolveRotationPeriod(body, storedRotations) is double rotationPeriod)
             sb.AppendLine($"	rotPeriod = {FormatDouble(rotationPeriod)}");
 
         if (AtmosphereTopMetresByName.TryGetValue(body.Name, out var atmTop))

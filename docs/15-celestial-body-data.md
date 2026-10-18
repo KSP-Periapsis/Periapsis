@@ -460,3 +460,38 @@ fields were found by lowering `minHits` and manually inspecting neighbouring off
 anchored the region. `scanstrings` (§3) is the same recurring-value-by-offset technique applied to aligned
 strings instead of numbers: flags every offset where a plausible length-prefixed printable-ASCII run occurs,
 across every instance of a scriptId.
+
+---
+
+## 11. The stored rotation period **[C for the field's position and for 13 of 17 values; [P] for its meaning; [H] for the four placeholder bodies]**
+
+*Plan 347.* Plan 341 scanned the body objects for a rotation period and found none: it looked for a double near the home day and for integer-valued doubles in the first 400 bytes, and the field is 600 to 2,400 bytes in. It is there, in all 17 objects.
+
+### 11.1 Where it is **[C]**
+
+Every `CelestialBody` object carries a double `100000` at `+364` (group A, §2) or `+368` (group B), i.e. 288 bytes after the radius (§4); it is the anchor. The rotation period is a **double (seconds) at the first 4-aligned offset after anchor+300 whose preceding int32 is 1 and whose value is in 50 .. 1e8** (`data/Scene/BodyRotationReader.cs`, `assetprobe procmods cbdoubles`). In the 11 objects of 1,248 or 1,252 bytes it is at radius+912 (`+988` group A, `+992` group B); in the six larger objects (curve arrays shift it) it is at a body-specific place: the object-relative offsets are 1,688 (id 3), 1,604 (id 8), 1,632 (id 11), 2,392 (id 5), 1,776 (id 12) and 1,408 (id 1). A second double 28 bytes later holds 230 or 90 where checked (not a period; not used).
+
+| id | stored (s) | id | stored (s) | id | stored (s) |
+|---|---|---|---|---|---|
+| 1 (star) | 432,000 | 7 | 40,400 | 13 | 100 |
+| 2 | 1,210,000 | 8 | 65,517.859375 | 14 | 100 |
+| 3 | 80,500 | 9 | 100 | 15 | 12,950 |
+| 4 | 28,255 | 10 | 34,800 | 16 | 14,800 |
+| 5 (home) | 21,600 | 11 | 36,000 | 17 | 19,460 |
+| 6 | 100 | 12 | 21,600 | | |
+
+(`Install_StoredRotationPeriods_AllSeventeenBodies`: 17 of 17 found, 13 plausible periods, 4 of 17 equal to 100.)
+
+### 11.2 What is established and what is not
+
+- `[C]` position and width. `[P]` meaning: a double of seconds at that position, with 13 of 17 values in 12,950 .. 1,210,000 and round or float-widened (65,517.859375 is a float widened), and the home body's value, **21,600**, equal to the six-hour day the project already used for it (plan 341: "the interactive scene's own 6 h"). That is one independent value of 17; the rest are not checked against any second source.
+- `[H]` **four bodies (ids 6, 9, 13, 14) store 100.** It is not a period (a 60 km body turning in 100 s would move its equator at 3.8 km/s). They are the only 4 of 17 with that value, no other 4-byte word of the object separates them from the four bodies of that group that store a real period (a word-by-word comparison of the 8 group-A objects ids 2, 6, 9, 10, 13, 14, 15, 16 finds only this double). The data does not say what replaces it, or that they are locked to their orbits. `StockBodyConfigGenerator.ResolveRotationPeriod` turns each into the period of the body's own orbit about its parent (a synchronous rotation); that choice is `[H]`.
+- `[P]`/suspect: **id 12 stores 21,600, identical to the home body's.** Both ocean-and-atmosphere bodies share one object shape, so a copied default is likely; the project uses the stored value (the data is the only source) and the `RotationPeriods` table overrides it when a measurement exists.
+- Not read: the star's value is kept in the table above but the generator writes no rotation for a body without an orbit.
+
+### 11.3 Tooling
+
+```
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data>/sharedassets9.assets procmods cbdoubles <lo> <hi> [all]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data>/sharedassets9.assets procmods goscripts <body GameObject name> 336B6C216939DF4710FA42DF36EECF85
+```

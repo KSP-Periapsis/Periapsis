@@ -149,12 +149,14 @@ public sealed class BodyNodes
 
     private void UpdateTerrain(RenderBodySnapshot body, BodyEntry entry, Vector3 cameraWorld)
     {
-        if (_sampler is null || body.RadiusMetres <= 0 || !BodyElevationSampler.BodyMapNames.ContainsKey(body.Id))
+        if (_sampler is null || body.RadiusMetres <= 0 || !_sampler.HasTerrain(body.Id))
             return;
 
         var radius = (double)body.RadiusMetres;
         var distance = (cameraWorld - entry.Root.GlobalPosition).Length();
-        var want = TerrainDisplayRule.WantsTerrain(distance, radius);
+        // Plan 347: a body whose ground rises well above its radius (the procedural bodies: up to 8 km on a 13 km body) draws its terrain from that much further
+        // out, or the camera is inside the ground before the terrain appears.
+        var want = TerrainDisplayRule.WantsTerrain(distance, radius + _sampler.MaximumProceduralElevationMetres(body.Id));
         // Plan 345: terrain of a body the camera has been away from for a while is freed (chunks, build workers, material), not kept hidden: a flight over five bodies and a return
         // to the hub left the nodes and the memory of all five. It is built again, a few seconds' work, if the camera comes back.
         if (!want && entry.Terrain is not null)
@@ -236,6 +238,10 @@ public sealed class BodyNodes
     private BodyEntry Create(RenderBodySnapshot body)
     {
         var radius = body.RadiusMetres > 0 ? body.RadiusMetres : 1000f;
+        // Plan 347: a body with procedural terrain has its typical ground above the nominal radius; the far globe is sized to it so it neither sinks into the
+        // terrain nor leaves a gap when the terrain takes over.
+        if (_sampler?.GetProceduralTerrain(body.Id) is { } procedural && !BodyElevationSampler.BodyMapNames.ContainsKey(body.Id))
+            radius += (float)Math.Max(0.0, procedural.MeanMetres());
         var sphere = new SphereMesh
         {
             Radius = radius,

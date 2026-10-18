@@ -105,11 +105,19 @@ public sealed class TerrainShadingCheck
 
     private const double MinSharpnessGain = 1.5;
 
+    /// <summary>
+    /// Plan 347: the floor under the <c>before</c> sharpness, in display units. Since plan 326 the ground colour is one flat colour and the mesh is smooth at 2 m and 50 m, so the
+    /// <c>before</c> picture is perfectly uniform there (sharpness 0.000, a flat green plane in <c>terrain-shading-2m-before.png</c>); a ratio over zero is undefined and the held gain read
+    /// "null" (plan 343 reported the scenario failing on exactly this). The gain is lit over the larger of <c>before</c> and this floor: 0.25 is a quarter of one display step of difference from the local mean (the noise floor of an 8-bit picture),
+    /// so a lit picture at 0.375 or more still counts as detail that was not there.
+    /// </summary>
+    private const double SharpnessFloor = 0.25;
+
     private static double? SharpnessGain(HeightResult height)
     {
         var lit = height.Modes.FirstOrDefault(m => m.Mode == "lit")?.Sharpness;
         var before = height.Modes.FirstOrDefault(m => m.Mode == "before")?.Sharpness;
-        return lit is { } l && before is { } b && b > 1e-6 ? l / b : null;
+        return lit is { } l && before is { } b ? l / Math.Max(b, SharpnessFloor) : null;
     }
 
     /// <summary>Per-channel relative error of the linear mean over the four headings (the heading means against the map means at those headings), or null when a heading is missing.</summary>

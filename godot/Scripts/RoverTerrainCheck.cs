@@ -14,7 +14,7 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// The <c>rover-terrain</c> scenario (plan 341): the ground a rover is simulated on against the ground that is drawn under it. The craft (<c>-craft</c>, a rover) is put on
-/// the moon (<c>-rt-body moon</c>, default) or the home body (<c>-rt-body home</c>) at <c>-rt-lat</c>/<c>-rt-lon</c> (default 10, 20), settles, then drives at full throttle. Every
+/// the moon (<c>-rt-body moon</c>, default), the home body (<c>-rt-body home</c>) or any body by id (<c>-rt-body 7</c>, plan 347) at <c>-rt-lat</c>/<c>-rt-lon</c> (default 10, 20), settles, then drives at full throttle. Every
 /// frame five points under it (the centre and four 1.5 m away) are measured two ways: the sim's contact radius (<see cref="SurfaceQuery.ContactRadius"/>, what the
 /// wheels rest on) and a ray cast straight down through the triangles the head has uploaded for that spot (what is drawn). The report holds the gap (median, 95th
 /// percentile, largest), the shallowest quadtree level a point was drawn at, the frames the terrain was still building and the rover's top speed, for the rest and for the drive.
@@ -100,7 +100,11 @@ public sealed class RoverTerrainCheck
             _placed = true;
             var home = _session.PadBodyId;
             var id = home;
-            if (!string.Equals(_bodyKind, "home", StringComparison.OrdinalIgnoreCase))
+            if (int.TryParse(_bodyKind, out var explicitId))
+            {
+                id = explicitId; // plan 347: -rt-body <id> puts the rover on any body (the procedural bodies have no moon-of-home shortcut)
+            }
+            else if (!string.Equals(_bodyKind, "home", StringComparison.OrdinalIgnoreCase))
             {
                 var moon = _session.DebugBodies().FirstOrDefault(b => b.ParentId == home);
                 if (moon.EquatorialRadius is null)

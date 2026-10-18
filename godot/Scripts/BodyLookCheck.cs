@@ -16,6 +16,11 @@ namespace Periapsis.GodotHead;
 public sealed class BodyLookCheck
 {
     public static readonly double[] HeightsMetres = { 2.0, 1_000.0, 20_000.0 };
+
+    /// <summary>Plan 347: <c>-look-heights a,b,c</c> replaces <see cref="HeightsMetres"/> (and is not held to 15 % of the radius): a height past the terrain distance draws the far globe, which is not waited for.</summary>
+    public double[]? CustomHeights { get; set; }
+
+    private double[] Heights => CustomHeights ?? HeightsMetres;
     private static readonly double[] PitchDegrees = { 20.0, 25.0, 40.0 };
     private const int StarBodyId = 1;
     private const int MinSettleFrames = 12;
@@ -72,6 +77,12 @@ public sealed class BodyLookCheck
 
     private Vector3 Up => _ground.Normalized();
 
+    /// <summary>Plan 347: the picture heights above the ground, held to 15 % of the body's radius so a small body's terrain is still drawn there (it is drawn out to 1.17 radii).</summary>
+    private double HeightAbove() => CustomHeights is null ? Math.Min(HeightsMetres[_height], 0.15 * _radius) : Heights[_height];
+
+    /// <summary>True when the camera at this height is past the distance terrain is drawn at, so the far globe is what the picture shows.</summary>
+    private bool FarGlobe() => HeightAbove() > 0.17 * _radius + 1.17 * _sampler.MaximumProceduralElevationMetres(_bodyId) + 1.0;
+
     /// <summary>A point given by -look-lat / -look-lon (plan 343): the sun is placed from the point itself, <c>_sunElevation</c> degrees over the horizon toward the east, so the picture does not depend on the time of day.</summary>
     private Vector3 CustomSun()
     {
@@ -88,10 +99,16 @@ public sealed class BodyLookCheck
         var side = up.Cross(_sunLocal).Normalized();
         if (side.LengthSquared() < 1e-6f)
             side = Vector3.Up.Cross(up).Normalized();
-        var pitch = PitchDegrees[_height] * Math.PI / 180.0;
-        var camLocal = _ground + up * (float)HeightsMetres[_height];
+        var pitch = PitchDegrees[Math.Min(_height, PitchDegrees.Length - 1)] * Math.PI / 180.0;
+        var camLocal = _ground + up * (float)HeightAbove();
         var direction = side * (float)Math.Cos(pitch) - up * (float)Math.Sin(pitch);
         _bodies.TerrainCameraOverrideBodyLocal = camLocal;
+        if (FarGlobe())
+        {
+            // Plan 347: an orbit-height picture looks at the body (the far globe), upright about the heading.
+            _camera.SetFreeView(root.ToGlobal(camLocal), root.ToGlobal(Vector3.Zero), root.GlobalBasis * side);
+            return;
+        }
         _camera.SetFreeView(root.ToGlobal(camLocal), root.ToGlobal(camLocal + direction * 100f), root.GlobalBasis * up);
     }
 
@@ -132,10 +149,11 @@ public sealed class BodyLookCheck
         Place(root);
         _setSun(_at is null ? star.GlobalPosition - root.ToGlobal(_ground) : root.GlobalBasis * _sunLocal);
         var terrain = _bodies.TerrainFor(_bodyId);
-        if (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames)
+        var globe = FarGlobe();
+        if (globe ? _phaseFrames < MinSettleFrames : (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames))
             return;
 
-        if (_phase == Phase.Wait)
+        if (_phase == Phase.Wait && terrain is not null)
         {
             // Snap the ground to the drawn surface (a ray down through the triangles), then settle at the first height.
             var up = Up;
@@ -147,7 +165,7 @@ public sealed class BodyLookCheck
             return;
         }
 
-        var name = $"look-{_bodyId}{_tag}-{(int)HeightsMetres[_height]}m.png";
+        var name = $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png";
         var path = Path.Combine(_outDir, name);
         _saveShot(path);
         var image = Image.LoadFromFile(path);
@@ -170,11 +188,11 @@ public sealed class BodyLookCheck
         }
         var mean = sum / count;
         var spread = Math.Sqrt(Math.Max(0.0, sumSq / count - mean * mean));
-        _results.Add(new { picture = name, heightMetres = HeightsMetres[_height], lumaMean = Math.Round(mean, 4), lumaSpread = Math.Round(spread, 4) });
+        _results.Add(new { picture = name, heightMetres = HeightAbove(), lumaMean = Math.Round(mean, 4), lumaSpread = Math.Round(spread, 4) });
         _height++;
         _phaseFrames = 0;
         _phaseStartMs = Time.GetTicksMsec();
-        if (_height >= HeightsMetres.Length)
+        if (_height >= Heights.Length)
         {
             _bodies.TerrainCameraOverrideBodyLocal = null;
             _camera.ClearFreeView();
