@@ -55,6 +55,7 @@ public static class TerrainShader
         var sandColour = TerrainShadingRules.ShoreSandColour;
         material.SetShaderParameter("beach_col", new Vector3((float)sandColour[0], (float)sandColour[1], (float)sandColour[2]));
         material.SetShaderParameter("map_base", TerrainShadingRules.UsesMapAsBase(bodyId) ? 1.0f : 0.0f);
+        material.SetShaderParameter("weight_fix", System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_WEIGHTFIX") == "0" ? 0.0f : 1.0f);
         if (biome is not null)
             SetBiome(material, biome);
         // Plan 339: the dressing of a body that is not the home one (macro noise, slope, highlands, craters), all from the shared rules.
@@ -149,6 +150,8 @@ uniform float debug_albedo = 0.0;
 uniform float lod_bias = 1.5;
 // Plan 345 harness: 0 draws the sheen the ground had before it was made matte (roughness 0.95, the default specular), for the before and after pictures.
 uniform float matte_on = 1.0;
+// Plan 354 harness: 0 draws the family shares as they were before they were made to sum to 1 (the dark smears on steep slopes), for the before and after pictures.
+uniform float weight_fix = 1.0;
 uniform float detail_quality = 2.0;
 
 // Plan 351: the shoreline sand band, whatever the biome: x full below (m), y gone above (m), z the noise wobble of the edges (m); cosines of the steep and flat limits; the sand colour.
@@ -447,6 +450,9 @@ void fragment() {
         // as the last one (mean 1: the average look is unchanged).
         float dmod = vnoise_np(ROT1 * body_pos + vec3(4177.0, 9011.0, 1523.0), 700.0, 77u);
         m = (1.0 + fine_sum * fine_f * (0.7 + 0.6 * dmod)) * (1.0 + coarse_sum * coarse_f * (0.4 + 1.2 * dmod));
+        // Plan 354: the rock detail (strength 0.8, two lookups that can both land in a dark crack) drove this factor below zero, so the pixel clamped to pure black; on a steep face the triplanar
+        // projection stretches those cracks into black streaks. The detail never takes more than 65 % of the colour away.
+        if (weight_fix > 0.5) { m = max(m, 0.35); }
     }
 
     vec3 colour = base * max(m, 0.0);
@@ -496,13 +502,18 @@ void fragment() {
             wn *= 1.0 - beach;
             ws = ws * (1.0 - beach) + beach;
         }
+        // Plan 354: the family shares must sum to 1. On the steepest slopes the rock share is 1 (slope >= 38 degrees) and `rest` is clamped to 0.0001, so the noise that lowers `rock` (0.6 * n_mid, down
+        // to 0.4) has no other family to hand the difference to (`scale` multiplies zero shares): the ground was drawn with 40 to 100 % of its colour, dark mottled smears on every steep face, on every body.
+        // Whatever is missing goes back to rock.
+        float share_sum = wg + rock + ws + wn;
+        if (weight_fix > 0.5 && share_sum < 1.0) { rock += 1.0 - share_sum; }
         bool home_biome = biome_on > 0.5 && map_base < 0.5;
         vec3 grass_base = home_biome ? mix(fam_col0, soil, biome_k) : fam_col0;
         vec3 sand_base = home_biome ? mix(fam_col2, soil, biome_k) : fam_col2;
         vec3 grass = grass_base * mix(vec3(1.0), mix(vec3(1.9, 1.5, 0.6), vec3(1.3, 1.15, 0.85), biome_k), smoothstep(-0.05, 0.4, n_col));
         vec3 sand = mix(sand_base, beach_col, beach) * (1.0 + 0.5 * n_col);
         vec3 ground = grass * wg + fam_col1 * rock + sand * ws + fam_col3 * wn;
-        ground *= max(1.0 + 1.1 * n_mid + 0.8 * n_fine, 0.1);
+        ground *= max(1.0 + 1.1 * n_mid + 0.8 * n_fine, weight_fix > 0.5 ? 0.3 : 0.1); // plan 354: floor raised from 0.1 (near black) to 0.3
         if (home_biome) { ground *= lk.x; }
         // Below the shore: sand under shallow water going to dark sea floor.
         float depth = clamp(-elev, 0.0, 200.0) * (1.0 - map_base);

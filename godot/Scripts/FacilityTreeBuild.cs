@@ -28,6 +28,9 @@ public sealed class FacilityTreeBuild
 {
     private const float FallbackGrey = 0.62f;
 
+    /// <summary>Plan 354 diagnostic: <c>PERIAPSIS_SCENERY_HIDE=a,b</c> leaves out every material whose shader or name contains one of the words (to see which layer makes a picture).</summary>
+    private static readonly string[] HideTokens = System.Environment.GetEnvironmentVariable("PERIAPSIS_SCENERY_HIDE") is { Length: > 0 } hide ? hide.Split(',') : Array.Empty<string>();
+
     private readonly Queue<(Node3D Parent, ObjectNode Node, bool IsRoot, Transform3D ParentToSite)> _queue = new();
     private readonly FacilityModelResult _result;
     private readonly FacilityTextures _textures;
@@ -152,6 +155,8 @@ public sealed class FacilityTreeBuild
         if (entries is null || entries.Length == 0 || index < 0)
             return new StandardMaterial3D { AlbedoColor = new Color(FallbackGrey, FallbackGrey, FallbackGrey), Roughness = 0.9f };
         var entry = entries[index];
+        if (HideTokens.Length > 0 && HideTokens.Any(t => entry.Material.ShaderName?.Contains(t, StringComparison.OrdinalIgnoreCase) == true || entry.Material.Name?.Contains(t, StringComparison.OrdinalIgnoreCase) == true))
+            return new StandardMaterial3D { Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = new Color(0f, 0f, 0f, 0f) };
         if (!_materials.TryGetValue(entry, out var material))
         {
             material = Build(entry);
@@ -165,7 +170,9 @@ public sealed class FacilityTreeBuild
         if (GroundSplatRules.IsSplat(entry.Material.Properties))
             return BuildGround(entry);
         var material = new StandardMaterial3D { Roughness = 0.9f, ResourceName = entry.Material.Name };
-        var isDecal = entry.Material.Name?.Contains("decal", StringComparison.OrdinalIgnoreCase) == true;
+        // Plan 354: the shader decides how the surface is composited (SceneryMaterialRules), not the presence of a value or a name.
+        var draw = SceneryMaterialRules.DrawOf(entry.Material);
+        var opacity = 1f;
         var color = new Color(FallbackGrey, FallbackGrey, FallbackGrey);
         var tint = (Color?)null;
         float? cutoff = null;
@@ -187,10 +194,14 @@ public sealed class FacilityTreeBuild
                 case MaterialPropertyKind.Scalar when p.Floats is { Length: >= 1 } f && p.Name == "_Emission":
                     emission = f[0];
                     break;
+                case MaterialPropertyKind.Scalar when p.Floats is { Length: >= 1 } f && p.Name == "_Opacity":
+                    opacity = f[0];
+                    break;
             }
         }
 
         var texture = TextureOf(entry, "_MainTex");
+        var tiling = SceneryMaterialRules.TilingOf(entry.Material, "_MainTex");
         if (texture is not null)
         {
             material.AlbedoTexture = texture;
@@ -214,8 +225,28 @@ public sealed class FacilityTreeBuild
             }
         }
 
-        if (isDecal)
-            return DecalShader.CreateMaterial(entry.Material.Name ?? "decal", texture);
+        if (draw is SceneryDraw.DecalBlend or SceneryDraw.Multiply)
+        {
+            var colour = tint ?? Colors.White;
+            if (draw == SceneryDraw.DecalBlend)
+                colour.A *= Math.Clamp(opacity, 0f, 1f);
+            return DecalShader.CreateMaterial(entry.Material.Name ?? "decal", texture, draw == SceneryDraw.Multiply, colour, tiling);
+        }
+        // Plan 222 in this head (plan 354): the material's texture scale and offset (the Unity head applies them; paving and walls tile instead of stretching once across the mesh).
+        if (tiling != (1f, 1f, 0f, 0f))
+        {
+            material.Uv1Scale = new Vector3(tiling.ScaleX, tiling.ScaleY, 1f);
+            material.Uv1Offset = new Vector3(tiling.OffsetX, tiling.OffsetY, 0f);
+        }
+        if (draw == SceneryDraw.AlphaBlend && entry.Material.ShaderName?.Contains("MaskedTexture", StringComparison.Ordinal) == true)
+        {
+            // A flare billboard (the tower's beacon, the mobile pads' lamps): the texture's own alpha is the glow, drawn unlit, in both faces, and kept out of the depth buffer.
+            material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+            material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+            return material;
+        }
         if (glow)
         {
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
@@ -223,27 +254,19 @@ public sealed class FacilityTreeBuild
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
             material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         }
-        else if (cutoff is { } threshold && IsCutout(entry.Material))
+        else if (cutoff is { } threshold && draw == SceneryDraw.Cutout)
         {
             material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
             material.AlphaScissorThreshold = threshold;
             material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         }
-        else if (entry.Material.Family == MaterialFamily.Transparent)
+        else if (draw == SceneryDraw.AlphaBlend)
         {
             // Plan 320: a shader that blends by alpha (the launch pad's service bars, window panes) is blended, not drawn opaque.
             material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
         }
         return material;
     }
-
-    /// <summary>
-    /// Plan 320: whether a material's shader cuts pixels out by alpha. The shader decides, not the presence of a <c>_Cutoff</c> value: the launch pad's deck material is a
-    /// <c>KSP/Scenery/Bumped Specular</c> that carries one nothing reads, and cutting it by its texture's alpha (a gloss map) discarded most of the pad. Without a resolved shader name the
-    /// value is all there is to go on.
-    /// </summary>
-    private static bool IsCutout(MaterialData material) =>
-        material.ShaderName is null || material.Family == MaterialFamily.Cutout;
 
     /// <summary>The ground splat of the space centre (plan 280): the shared rule's parameters and the family's four textures in <see cref="GroundSplatShader"/>.</summary>
     private Material BuildGround(SceneMaterialEntry entry)

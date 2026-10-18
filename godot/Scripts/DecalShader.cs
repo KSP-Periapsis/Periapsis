@@ -23,10 +23,12 @@ public static class DecalShader
     private static float Override(string variable, float fallback) =>
         float.TryParse(System.Environment.GetEnvironmentVariable(variable), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
 
-    private const string Code = @"
+    private static string Code(string blend) => @"
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_mix, skip_vertex_transform;
+render_mode unshaded, cull_disabled, depth_draw_never, " + blend + @", skip_vertex_transform;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec4 tint = vec4(1.0);
+uniform vec4 uv_tiling = vec4(1.0, 1.0, 0.0, 0.0);
 uniform float bias_metres = 0.02;
 uniform float bias_per_metre = 0.0006;
 void vertex() {
@@ -35,21 +37,32 @@ void vertex() {
     VERTEX = v - (v / max(d, 1e-4)) * (bias_metres + d * bias_per_metre);
 }
 void fragment() {
-    vec4 c = texture(albedo_tex, UV);
+    vec4 c = texture(albedo_tex, UV * uv_tiling.xy + uv_tiling.zw) * tint;
     ALBEDO = c.rgb;
     ALPHA = c.a;
 }
 ";
 
-    private static Shader? _shader;
+    private static Shader? _mixShader;
+    private static Shader? _mulShader;
 
-    /// <summary>The decal material for one texture (null draws a flat white decal, as before).</summary>
-    public static ShaderMaterial CreateMaterial(string name, Texture2D? texture)
+    /// <summary>
+    /// The overlay material for one texture (null draws a flat white one). <paramref name="multiply"/> darkens or tints what is behind by the colour (plan 354: the island's grass-shading layer)
+    /// instead of blending by alpha; <paramref name="tint"/> is the material's colour and opacity, <paramref name="tiling"/> the texture's scale and offset.
+    /// </summary>
+    public static ShaderMaterial CreateMaterial(string name, Texture2D? texture, bool multiply = false, Color? tint = null, (float ScaleX, float ScaleY, float OffsetX, float OffsetY)? tiling = null)
     {
-        _shader ??= new Shader { Code = Code, ResourceName = "Decal" };
-        var material = new ShaderMaterial { Shader = _shader, ResourceName = name, RenderPriority = 1 };
+        Shader shader;
+        if (multiply)
+            shader = _mulShader ??= new Shader { Code = Code("blend_mul"), ResourceName = "DecalMultiply" };
+        else
+            shader = _mixShader ??= new Shader { Code = Code("blend_mix"), ResourceName = "Decal" };
+        var material = new ShaderMaterial { Shader = shader, ResourceName = name, RenderPriority = 1 };
         material.SetShaderParameter("bias_metres", BiasMetres);
         material.SetShaderParameter("bias_per_metre", BiasPerMetre);
+        material.SetShaderParameter("tint", tint ?? Colors.White);
+        if (tiling is { } t)
+            material.SetShaderParameter("uv_tiling", new Vector4(t.ScaleX, t.ScaleY, t.OffsetX, t.OffsetY));
         if (texture is not null)
             material.SetShaderParameter("albedo_tex", texture);
         return material;

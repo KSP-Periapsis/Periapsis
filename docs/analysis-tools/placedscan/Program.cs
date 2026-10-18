@@ -92,6 +92,166 @@ var extractor = new FacilityModelExtractor(data, path, sf, new AssetWorkspace(da
 FacilityModelResult Extract(string name) =>
     extractor.Extract(SurfaceObjectCatalogue.ReadAll(sf).First(r => r.Name == name && !r.IsPrefabRoot).GameObjectPathId);
 
+if (mode == "shaderstates")
+{
+    // shaderstates <name-regex>  one line per pass of the matching player-file shaders: pass name, blend factors (src dst), z write / test, cull, tags, subshader tags (plan 354).
+    string V(object? o) => o is Periapsis.Data.Shaders.TypeTreeStruct t ? (t.Fields.FirstOrDefault(f => f.Key == "val").Value?.ToString() ?? "?") : o?.ToString() ?? "?";
+    string Tags(object? map)
+    {
+        if (map is not Periapsis.Data.Shaders.TypeTreeStruct ts) return "";
+        foreach (var f in ts.Fields)
+            if (f.Value is Periapsis.Data.Shaders.TypeTreeMap m)
+                return string.Join(",", m.Pairs.Select(p => $"{p.Key}={p.Value}"));
+        return "";
+    }
+    var rx2 = new Regex(args[2]);
+    foreach (var (name, file, pathId, parsed) in Periapsis.Data.Shaders.ShaderBundleBuilder.ReadParsedShaders(install).Where(s => rx2.IsMatch(s.Name)).OrderBy(s => s.Name))
+    {
+        var subs = (System.Collections.IList)parsed["m_SubShaders"]!;
+        foreach (Periapsis.Data.Shaders.TypeTreeStruct sub in subs)
+        {
+            var subTags = Tags(sub.Fields.FirstOrDefault(f => f.Key == "m_Tags").Value);
+            var passes = (System.Collections.IList)sub["m_Passes"]!;
+            var lines = new List<string>();
+            foreach (Periapsis.Data.Shaders.TypeTreeStruct pass in passes)
+            {
+                var st = (Periapsis.Data.Shaders.TypeTreeStruct)pass["m_State"]!;
+                var b = (Periapsis.Data.Shaders.TypeTreeStruct)st["rtBlend0"]!;
+                lines.Add($"{V(st["m_Name"])}[{V(b["srcBlend"])}>{V(b["destBlend"])} zw={V(st["zWrite"])} zt={V(st["zTest"])} cull={V(st["culling"])} tags={Tags(pass.Fields.FirstOrDefault(f => f.Key == "m_Tags").Value) + Tags(st.Fields.FirstOrDefault(f => f.Key == "m_Tags").Value)}]");
+            }
+            Console.WriteLine($"{name} sub[{subTags}] {string.Join(" ", lines)}");
+        }
+    }
+    return;
+}
+
+if (mode == "shaderdump")
+{
+    // shaderdump <name-substring> [depth]  the m_ParsedForm of the player-file shaders whose name contains the text, as a tree down to `depth` (plan 354).
+    var depth = args.Length > 3 ? int.Parse(args[3]) : 6;
+    void Dump(object? v, string name, int d, int level)
+    {
+        var pad = new string(' ', level * 2);
+        switch (v)
+        {
+            case Periapsis.Data.Shaders.TypeTreeStruct st:
+                Console.WriteLine($"{pad}{name} {{");
+                if (d > 0) foreach (var f in st.Fields) Dump(f.Value, f.Key, d - 1, level + 1);
+                Console.WriteLine($"{pad}}}");
+                break;
+            case System.Collections.IList list when v is not byte[]:
+                Console.WriteLine($"{pad}{name}[{list.Count}]");
+                if (d > 0) { var i = 0; foreach (var e in list) Dump(e, $"[{i++}]", d - 1, level + 1); }
+                break;
+            default:
+                Console.WriteLine($"{pad}{name} = {(v is byte[] b ? "bytes(" + b.Length + ")" : v)}");
+                break;
+        }
+    }
+    foreach (var (name, file, pathId, parsed) in Periapsis.Data.Shaders.ShaderBundleBuilder.ReadParsedShaders(install).Where(s => s.Name.Contains(args[2])))
+    {
+        Console.WriteLine($"=== {name} ({file}#{pathId})");
+        Dump(parsed, "m_ParsedForm", depth, 0);
+    }
+    return;
+}
+
+if (mode == "materials")
+{
+    // materials [name-regex]  every material of every placed object: shader, family, whether each texture property resolves, and the mesh facts that decide how it is drawn (plan 354).
+    var rx = new Regex(args.Length > 2 ? args[2] : ".*");
+    var total = 0; var unresolved = 0; var noShader = 0;
+    foreach (var rec in SurfaceObjectCatalogue.ReadAll(sf).Where(r => !r.IsPrefabRoot && rx.IsMatch(r.Name)).OrderBy(r => r.BodyName).ThenBy(r => r.Name))
+    {
+        var res = Extract(rec.Name);
+        Console.WriteLine($"## {rec.BodyName} {rec.Name}");
+        void Walk(ObjectNode n, string path)
+        {
+            var p2 = path + "/" + n.Name;
+            if (res.MaterialsByGoName.TryGetValue(n.Name, out var entries))
+            {
+                var vis = n.Meshes.Where(m => !m.IsCollision).ToList();
+                Console.WriteLine($"  {p2} meshes={vis.Count} v={vis.Sum(m => m.VertexCount)} subs={vis.Sum(m => m.Submeshes.Count)} uv0={(vis.Count > 0 && vis.All(m => m.Uv0 != null) ? "y" : vis.Count == 0 ? "-" : "N")} active={n.IsActive}");
+                foreach (var vm in vis)
+                {
+                    for (var si = 0; si < vm.Submeshes.Count; si++)
+                    {
+                        var ix = vm.Submeshes[si].Indices;
+                        string col = "colors=none";
+                        if (vm.Colors is { Length: > 0 } cl && ix.Length > 0)
+                        {
+                            double r = 0, g = 0, b = 0, a = 0; foreach (var i in ix) { r += cl[i * 4]; g += cl[i * 4 + 1]; b += cl[i * 4 + 2]; a += cl[i * 4 + 3]; }
+                            col = $"vcol mean=({r / ix.Length:0.00},{g / ix.Length:0.00},{b / ix.Length:0.00},{a / ix.Length:0.00})";
+                        }
+                        double minY = 1e9, maxY = -1e9, minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, area = 0;
+                        foreach (var i in ix) { var py = vm.Positions[i * 3 + 1]; minY = Math.Min(minY, py); maxY = Math.Max(maxY, py); minX = Math.Min(minX, vm.Positions[i * 3]); maxX = Math.Max(maxX, vm.Positions[i * 3]); minZ = Math.Min(minZ, vm.Positions[i * 3 + 2]); maxZ = Math.Max(maxZ, vm.Positions[i * 3 + 2]); }
+                        for (var t = 0; t + 2 < ix.Length; t += 3)
+                        {
+                            double ax = vm.Positions[ix[t + 1] * 3] - vm.Positions[ix[t] * 3], az = vm.Positions[ix[t + 1] * 3 + 2] - vm.Positions[ix[t] * 3 + 2], bx = vm.Positions[ix[t + 2] * 3] - vm.Positions[ix[t] * 3], bz = vm.Positions[ix[t + 2] * 3 + 2] - vm.Positions[ix[t] * 3 + 2];
+                            area += Math.Abs(ax * bz - az * bx) / 2;
+                        }
+                        Console.WriteLine($"      sub{si}: {ix.Length / 3} tris {col} y=[{minY:0.0},{maxY:0.0}] x=[{minX:0},{maxX:0}] z=[{minZ:0},{maxZ:0}] area(xz)={area:0}");
+                    }
+                }
+                foreach (var e in entries)
+                {
+                    total++;
+                    var props = new List<string>();
+                    foreach (var pr in e.Material.Properties)
+                    {
+                        if (pr.Kind == MaterialPropertyKind.Texture && pr.TextureIndex is int ti)
+                        {
+                            var ptr = ti < e.TexturePPtrs.Count ? e.TexturePPtrs[ti] : (0, 0L);
+                            var ok = ptr != (0, 0L) && res.TextureReferences.ContainsKey(FacilityModelExtractor.TextureRefKey.For(ptr.Item1, ptr.Item2));
+                            if (!ok) unresolved++;
+                            var where = ok ? "ok:" + FacilityTextureDecoder.TextureName(res.TextureReferences[FacilityModelExtractor.TextureRefKey.For(ptr.Item1, ptr.Item2)]) + "#" + res.TextureReferences[FacilityModelExtractor.TextureRefKey.For(ptr.Item1, ptr.Item2)].PPtr.PathId : ptr == (0, 0L) ? "NULL" : "UNRESOLVED";
+                            props.Add(pr.Name + "=" + where + " st=(" + string.Join(",", pr.Floats!.Select(f => f.ToString("0.##"))) + ")");
+                        }
+                        else if (pr.Kind == MaterialPropertyKind.Color && pr.Floats is { Length: >= 4 } c)
+                            props.Add($"{pr.Name}=({c[0]:0.##},{c[1]:0.##},{c[2]:0.##},{c[3]:0.##})");
+                        else if (pr.Floats is { Length: >= 1 } fl)
+                            props.Add($"{pr.Name}={fl[0]:0.###}");
+                    }
+                    if (e.Material.ShaderName is null) noShader++;
+                    Console.WriteLine($"    mat '{e.Material.Name}' shader='{e.Material.ShaderName ?? "?"}' family={e.Material.Family} {string.Join(" ", props)}");
+                }
+            }
+            foreach (var k in n.Children) Walk(k, p2);
+        }
+        Walk(res.RootNode!, "");
+    }
+    // The failure classes (plan 354), over the materials printed above: how the old builder drew a material against how the shared rule draws it.
+    static string OldDraw(Periapsis.Data.Model.MaterialData m)
+    {
+        if (m.Name?.Contains("decal", StringComparison.OrdinalIgnoreCase) == true) return "decal";
+        if (m.Properties.Any(p => p.Name == "_TintColor")) return "glow";
+        var cut = m.Properties.Any(p => p.Name == "_Cutoff");
+        if (cut && (m.ShaderName is null || m.Family == Periapsis.Data.Model.MaterialFamily.Cutout)) return "cutout";
+        if (m.Family == Periapsis.Data.Model.MaterialFamily.Transparent) return "alpha";
+        return "opaque";
+    }
+    var changes = new Dictionary<string, int>();
+    var tiled = 0; var mats = 0; var mainTexNull = 0;
+    foreach (var rec in SurfaceObjectCatalogue.ReadAll(sf).Where(r => !r.IsPrefabRoot && rx.IsMatch(r.Name)))
+    {
+        foreach (var kv in Extract(rec.Name).MaterialsByGoName)
+        foreach (var e in kv.Value)
+        {
+            mats++;
+            var o = OldDraw(e.Material); var n = SceneryMaterialRules.DrawOf(e.Material).ToString().ToLowerInvariant();
+            var o2 = o is "glow" ? "additive" : o is "decal" ? "decalblend" : o;
+            if (o2 != n) { var key = $"{e.Material.ShaderName}: old {o} -> new {n}"; changes[key] = changes.GetValueOrDefault(key) + 1; }
+            var t = SceneryMaterialRules.TilingOf(e.Material, "_MainTex");
+            if (t != (1f, 1f, 0f, 0f)) tiled++;
+            if (e.Material.Properties.Any(p => p.Name == "_MainTex" && p.Kind == MaterialPropertyKind.Texture) && !(e.TexturePPtrs.Count > 0 && e.Material.MainTexIndex is int mi && mi < e.TexturePPtrs.Count && e.TexturePPtrs[mi] != (0, 0L))) mainTexNull++;
+        }
+    }
+    Console.WriteLine($"CLASSES (per material entry, with repeats; {mats} entries): draw mode changed {changes.Values.Sum()}; non-unit _MainTex tiling now applied {tiled}; _MainTex bound to nothing {mainTexNull}");
+    foreach (var kv in changes.OrderByDescending(k => k.Value)) Console.WriteLine($"  {kv.Value,4}  {kv.Key}");
+    Console.WriteLine($"TOTAL materials={total} unresolved-or-null textures={unresolved} materials without a shader name={noShader}");
+    return;
+}
+
 if (mode == "tree")
 {
     void Walk(ObjectNode n, int depth)

@@ -360,6 +360,28 @@ public sealed class TerrainNodes : IDisposable
                 tile[i * 3 + 1] = (float)(originY + data.PositionsLocal[i].Y);
                 tile[i * 3 + 2] = (float)(originZ - data.PositionsLocal[i].Z);
             }
+            if (NanCheck)
+            {
+                int badNormals = 0, badElevations = 0, badWeights = 0, steep = 0;
+                for (var i = 0; i < count; i++)
+                {
+                    var n = normals[i];
+                    if (!double.IsFinite(n.X + n.Y + n.Z) || n.LengthSquared() < 0.5) badNormals++;
+                    if (!double.IsFinite(elevations[i].X + elevations[i].Y)) badElevations++;
+                    if (!float.IsFinite(weights[i * 4] + weights[i * 4 + 1] + weights[i * 4 + 2] + weights[i * 4 + 3])) badWeights++;
+                    if (elevations[i].Y < 0.6)
+                    {
+                        steep++;
+                        if (steep == 1)
+                        {
+                            var wp = new Vector3(centre.X + data.PositionsLocal[i].X, centre.Y + data.PositionsLocal[i].Y, -(centre.Z + data.PositionsLocal[i].Z)).Normalized();
+                            GD.Print($"[Periapsis.Godot] terrain nancheck: steep vertex at lat {Math.Asin(Math.Clamp(wp.Y, -1.0, 1.0)) * 180.0 / Math.PI:F4} lon {Math.Atan2(wp.X, -wp.Z) * 180.0 / Math.PI:F4} elevation {elevations[i].X:F0} m cos {elevations[i].Y:F3}");
+                        }
+                    }
+                }
+                if (badNormals + badElevations + badWeights > 0 || steep > 0)
+                    GD.Print($"[Periapsis.Godot] terrain nancheck: chunk {count} vertices, bad normals {badNormals}, bad elevations {badElevations}, bad weights {badWeights}, slopes past 53 degrees {steep}");
+            }
             arrays[(int)Mesh.ArrayType.TexUV] = uvs;
             arrays[(int)Mesh.ArrayType.TexUV2] = elevations;
             arrays[(int)Mesh.ArrayType.Custom0] = weights;
@@ -390,6 +412,9 @@ public sealed class TerrainNodes : IDisposable
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, flags);
         return mesh;
     }
+
+    /// <summary>Plan 354 diagnostic: <c>PERIAPSIS_TERRAIN_NANCHECK=1</c> reports chunks with non-finite or zero normals, elevations or family weights.</summary>
+    private static readonly bool NanCheck = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_NANCHECK") == "1";
 
     private static double Mod(double value, double period) => value - Math.Floor(value / period) * period;
 

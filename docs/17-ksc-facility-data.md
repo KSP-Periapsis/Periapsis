@@ -1264,6 +1264,24 @@ site is levelled at the height the ground had, and the object does not depend on
 - **The `d − 12` flag's neighbours** (`d − 16`, `d − 8`, `d − 4`: 0/1 values, one per behaviour switch) and the `lod` arrays after `d + 40`; `d + 12`, `d + 20` and `d − 20` (a float 1.0 on every 336-byte record).
 - **Why the Mun records store a tenth** (§13.2) and the meaning of `d + 16` (§13.4).
 
+### 13.11 Materials of the placed scenery **[C for the shader table; [P] for how the island deck is meant to look]** (plan 354)
+
+Every scene material names its shader by pointer, and the shader's own blend state is readable (`analysis-tools/placedscan shaderstates`, through the type tree of the part-shader bundle builder: first forward pass of the first sub-shader).
+For the shaders the 55 placed records use (blend factors `src>dst` with the engine's numbering: 0 Zero, 1 One, 3 SrcColor, 5 SrcAlpha, 10 OneMinusSrcAlpha):
+
+| Shader | First pass | Meaning |
+|---|---|---|
+| `KSP/Scenery/Diffuse`, `Diffuse Multiply` | 5>10, depth written, opaque queue | a lit solid (the multiply in the name is a colour multiplied into the texture; `_Opacity` is 1) |
+| `KSP/Scenery/Diffuse Multiply (Fixed UV)` | 1>0 | a solid |
+| `KSP/Scenery/Decal/Blended` | 5>10, no depth write, transparent queue | a decal blended by its texture's alpha |
+| `KSP/Scenery/Decal/Multiply`, `Mobile/Particles/Multiply` | 0>3, transparent | a product with what is behind |
+| `MaskedTexture` | 5>10, no depth write, transparent | the flare quads (the island's tower beacon, the mobile pads' lamps) |
+| `Shader Forge/Monolith` | 1>0 | a solid with an emissive mask the monolith's own numbers keep faint |
+
+The island's deck is one submesh of `_ground` (2,739 of 2,812 triangles, y from -155 to 0 about the object, 0.97 km2) with `Diffuse Multiply`, a dark asphalt noise texture and `_Color` (0.29, 0.40, 0.18, 0.40); the apron is sub-meshes 0 to 3
+(17 to 282 triangles). **The placed object has no runway markings**: the `_decals` mesh is 6 m2 at the tower. 142 of the 439 material entries have a non-unit `_MainTex` tiling; 0 of 752 texture slots fail to resolve (47 `_MainTex` slots are
+empty on colour-only materials). `data/Scene/SceneryMaterialRules` is the rule the heads share; `SurfaceMaterials354Tests` pins it to these states.
+
 ### 13.10 Tooling
 
 `analysis-tools/placedscan` (new; `dotnet run --project analysis-tools/placedscan -- <install root> <mode>`), one question per mode and the invariant culture (§12's lesson):
@@ -1275,6 +1293,8 @@ ground                    each static record's place against the sampler's groun
 tree <name>               the extracted tree: transforms, meshes, colliders with their trigger flag, active flags
 extent <name> <mesh> <y>  bounds of the meshes whose node name contains <mesh>, composed to the root, and their principal axis in x-z
 markers <regex>           nodes whose name matches, with their composed pose in each record's root
+materials [regex]         (plan 354) every material: shader, family, texture slots and whether they resolve, values, per-submesh triangles and extents, failure-class counts
+shaderstates <regex>      (plan 354) blend factors, depth write, cull and queue of the player-file shaders; shaderdump <name> [depth] prints the whole m_ParsedForm
 ```
 
 Shipped code that reads these records: `data/Scene/SurfaceObjectCatalogue` (the layout of §13.2), `data/Scene/SurfaceObjectSource` (the trees and markers), `sim/Frames/SurfaceObjectFrames` (§13.3 and §13.4),

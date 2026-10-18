@@ -78,6 +78,39 @@ public static class ShaderBundleBuilder
         return (hash, files, unityVersion);
     }
 
+    /// <summary>
+    /// Every player-file Shader object read through its type tree (docs/27 §3.5): the declared name, the file and path id it lives at, and the whole <c>m_ParsedForm</c>
+    /// (properties, sub-shaders, passes, render state). The compiled programs stay opaque. Read-only; builds nothing (plan 354: the draw rules read blend state from here).
+    /// </summary>
+    public static IReadOnlyList<(string Name, string File, long PathId, TypeTreeStruct Parsed)> ReadParsedShaders(string installRoot)
+    {
+        var common = InstallLayout.LoadCommonStrings(installRoot)
+            ?? throw new InvalidDataException("shared type-tree string table not found in the engine binary");
+        var (hash, shaderFiles, playerVersion) = ReadPlayerShaderIdentity(installRoot);
+        var want = FromHex(hash);
+        var (template, _) = FindTemplate(installRoot, want, playerVersion, common)
+            ?? throw new InvalidDataException($"no bundle carries a Shader type tree with layout {hash}");
+        var shaderType = template.Types.First(t => t.ClassId == ShaderClassId && t.Root != null && t.OldTypeHash.AsSpan().SequenceEqual(want));
+        var result = new List<(string, string, long, TypeTreeStruct)>();
+        foreach (var path in shaderFiles)
+        {
+            var sf = SerializedFileReader.ReadMetadata(path, CommonStringTable.Empty);
+            using var fs = File.OpenRead(path);
+            foreach (var o in sf.Objects.Where(o => sf.ClassOf(o) == ShaderClassId))
+            {
+                var bytes = new byte[o.Size];
+                fs.Position = sf.DataOffset + o.Start;
+                ReadExactly(fs, bytes);
+                var rd = new TypeTree.Reader(bytes, 0, bytes.Length);
+                var v = (TypeTreeStruct)rd.Read(shaderType.Root!)!;
+                if (rd.Consumed != o.Size)
+                    throw new InvalidDataException($"{sf.Name}#{o.PathId}: Shader consumed {rd.Consumed} of {o.Size} bytes");
+                result.Add((ShaderName(v), Path.GetFileName(path), o.PathId, (TypeTreeStruct)v["m_ParsedForm"]!));
+            }
+        }
+        return result;
+    }
+
     public static ShaderBundleBuildResult Build(string installRoot)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();

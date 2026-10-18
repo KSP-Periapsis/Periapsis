@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Linq;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Godot;
@@ -84,6 +85,7 @@ public sealed class FacilityTextures
                 }
                 else
                 {
+                    DumpForDiagnostics(image, name, key);
                     texture = ImageTexture.CreateFromImage(image);
                     texture.ResourceName = name;
                 }
@@ -97,6 +99,27 @@ public sealed class FacilityTextures
         }
         _cache[key] = texture;
         return texture;
+    }
+
+    /// <summary>Plan 354 diagnostic: <c>PERIAPSIS_FACILITY_TEXDUMP=&lt;folder&gt;</c> writes every facility texture as a PNG (name, size, source id) so a wrong picture can be looked at.</summary>
+    private static void DumpForDiagnostics(Image image, string name, string key)
+    {
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FACILITY_TEXDUMP") is not { Length: > 0 } folder)
+            return;
+        try
+        {
+            var copy = (Image)image.Duplicate();
+            if (copy.IsCompressed())
+                copy.Decompress();
+            copy.Convert(Image.Format.Rgba8);
+            System.IO.Directory.CreateDirectory(folder);
+            var safe = string.Concat((name ?? "tex").Select(c => char.IsLetterOrDigit(c) || c is '_' or '-' ? c : '_'));
+            copy.SavePng(System.IO.Path.Combine(folder, $"{safe}_{key.Split('#').Last()}_{copy.GetWidth()}x{copy.GetHeight()}.png"));
+        }
+        catch (Exception)
+        {
+            // Diagnostic only.
+        }
     }
 
     private static Image? ToImage(DecodedTexture decoded)

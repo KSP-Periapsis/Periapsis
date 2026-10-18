@@ -25,6 +25,12 @@ public sealed class SurfaceObjectsCheck
     {
         new View("island-strip", 5, "IslandAirfield", (-355.0, 28.0, -48.0), (-60.0, 18.0, -110.0), (-277.0, -66.0)),
         new View("island-top", 5, "IslandAirfield", (-100.0, 900.0, -150.0), (-100.0, 0.0, -150.0), (-100.0, -150.0), (0.0, 0.0, 1.0)),
+        new View("island-tower", 5, "IslandAirfield", (20.0, 78.0, -170.0), (-30.0, 72.0, -230.0), (-30.0, -230.0)),
+        new View("island-runway", 5, "IslandAirfield", (-300.0, 24.0, -201.0), (-120.0, 17.0, -201.0), (-300.0, -201.0)),
+        new View("island-slope-a", 5, "IslandAirfield", (-60.0, 150.0, -200.0), (-60.0, 10.0, 400.0), (-60.0, -200.0)),
+        new View("island-slope-b", 5, "IslandAirfield", (-60.0, 150.0, -200.0), (-60.0, 10.0, -800.0), (-60.0, -200.0)),
+        new View("island-slope-c", 5, "IslandAirfield", (-60.0, 150.0, -200.0), (-700.0, 10.0, -200.0), (-60.0, -200.0)),
+        new View("island-slope-d", 5, "IslandAirfield", (-60.0, 150.0, -200.0), (600.0, 10.0, -200.0), (-60.0, -200.0)),
         new View("island-ahead", 5, "IslandAirfield", (-262.0, 20.5, -69.0), (-345.0, 18.5, -52.0), (-277.0, -66.0)),
         new View("island-air", 5, "IslandAirfield", (-60.0, 160.0, 330.0), (-60.0, 15.0, -190.0), (-100.0, -150.0)),
         new View("monolith", 5, "Monolith01", (22.0, 8.0, -38.0), (0.0, 8.0, 0.0), (0.0, 0.0)),
