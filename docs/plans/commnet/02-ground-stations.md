@@ -1,4 +1,4 @@
-# CommNet 02: ground stations and the home network
+﻿# CommNet 02: ground stations and the home network
 
 **Size:** M. **Depends on:** 01. **Ships:** the ground station set, with positions on the home body and their range.
 
@@ -18,7 +18,7 @@ The space centre geodetic position and body rotation (plans 261-263, `docs/17`),
 ## New shared sim rules
 
 - `GroundStation` (id, name, body, latitude, longitude, altitude, power by DSN level). `GroundStations.Position(station, time)` using the body's rotation to give the inertial position.
-- DSN power per tracking station level (three levels; the original's are on the order of 2 Gm, 50 Gm, 250 Gm **[VERIFY, do not trust this memory]**).
+- DSN power per tracking station level (three levels) **[VERIFY: values come from the install's data or an owner observation; none are recorded yet]**.
 - Stations are always "relay"-capable and "connected to home".
 - The station's own horizon: the elevation mask (stations see a vessel above the local horizon: handled by occlusion, step 04).
 
