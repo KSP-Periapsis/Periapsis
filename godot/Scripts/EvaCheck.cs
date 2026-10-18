@@ -95,9 +95,8 @@ public sealed partial class EvaCheck
 
     private int Flags() => _session.World.Vessels.Count(v => v.Kind == VesselKind.Flag);
 
-    /// <summary>The figure drawn for the controlled person: the number of figure pieces under the vessel root.</summary>
-    private int DrawnPieces() => _vessel.Root.GetChildren().OfType<Node3D>().SelectMany(h => h.GetChildren().OfType<Node3D>())
-        .Where(n => n.Name == "CrewFigure").Sum(n => n.GetChildCount());
+    /// <summary>The figure drawn for the controlled person (plan 348: the install's figure, <see cref="CrewFigureActor"/>): the number of nodes of its skeleton and tree; 0 when none is drawn.</summary>
+    private int DrawnPieces() => _vessel.CrewFigures.Sum(a => a.NodeCount);
 
     private Vector3 DrawnFacing() => (_vessel.Root.GlobalBasis * CrewFigureNodes.FacingLocal).Normalized();
 
@@ -227,6 +226,69 @@ public sealed partial class EvaCheck
             _gapRightAfterKey = (PersonPosition() - _hatchCentre).Magnitude - _hatchRadius - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
     }
 
+    // Plan 348: close pictures and clip checks of the install's figure (env PERIAPSIS_EVA_CLOSE=1, set by the harness runs that want them).
+    private readonly bool _close = System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_CLOSE") == "1";
+    private bool _walkShot, _climbShot, _floatShot, _jetShot, _chuteFigureShot;
+
+    private CrewFigureActor? Figure() => _vessel.CrewFigures.FirstOrDefault();
+
+    private string? FigureClip() => Figure()?.CurrentClip;
+
+    private (string File, double Due)? _pendingShot;
+
+    private readonly MeshRayCast _sightCast = new();
+
+    /// <summary>
+    /// A picture of the figure: the camera goes 2.2 m from the person, a little above their middle, at the first of a fixed list of bearings around them (front three-quarter views first)
+    /// from which nothing drawn of another vessel stands between it and them (a line of sight cast through the drawn triangles), looking at their middle; the picture is saved 0.15 s later
+    /// (the viewport has drawn the new view by then) and the free view is given back after it.
+    /// </summary>
+    private void FigureShot(string file, double radius = 2.2)
+    {
+        var centre = _vessel.Root.GlobalPosition + DrawnUp() * 0.15f;
+        var occluders = new List<MeshInstance3D>();
+        for (var i = 0; i < _session.World.Vessels.Count; i++)
+        {
+            if (_otherNodes?.Invoke(i) is { } other)
+                occluders.AddRange(other.Root.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>());
+        }
+        var facing = DrawnFacing();
+        var side = DrawnSide();
+        var up = DrawnUp();
+        var chosen = Vector3.Zero;
+        var found = false;
+        var bearings = new List<double> { 40.0, -40.0, 80.0, -80.0, 0.0, 120.0, -120.0, 160.0, -160.0, 180.0 };
+        // Diagnostic: PERIAPSIS_EVA_BEARING=<degrees> tries that bearing first (180 is from behind the person).
+        if (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_BEARING"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var preferred))
+            bearings.Insert(0, preferred);
+        foreach (var degrees in bearings)
+        {
+            var a = Mathf.DegToRad(degrees);
+            var position = centre + (facing * (float)Math.Cos(a) + side * (float)Math.Sin(a)) * (float)radius + up * 0.25f;
+            var toPerson = centre - position;
+            var blocked = _sightCast.TryCast(occluders, position, toPerson, out var hit, out _) && (hit - position).Length() < toPerson.Length() - 0.45;
+            if (!blocked)
+            {
+                chosen = position;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            chosen = centre + facing * (float)radius * 0.9f + up * 0.25f;
+        _camera.SetFreeView(chosen, centre, up);
+        _pendingShot = (System.IO.Path.Combine(_outDir, file), _now + 0.15);
+    }
+
+    private void ServePendingShot()
+    {
+        if (_pendingShot is not { } pending || _now < pending.Due)
+            return;
+        _saveShot(pending.File);
+        _camera.ClearFreeView();
+        _pendingShot = null;
+    }
+
     private double _gapRightAfterKey = double.NaN;
     private bool _finishedJets;
     private bool _boardButtonFound;
@@ -247,6 +309,7 @@ public sealed partial class EvaCheck
     public void Sample(double t)
     {
         _now = t;
+        ServePendingShot();
         switch (_stage)
         {
             case "went":
@@ -270,6 +333,13 @@ public sealed partial class EvaCheck
                 }
                 break;
             case "walk":
+                if (_close && !_walkShot && InStage >= 0.9)
+                {
+                    _walkShot = true;
+                    var fig = Figure();
+                    Step("figureWalk", new Dictionary<string, object?> { ["clip"] = FigureClip(), ["clipTime"] = Math.Round(fig?.ClipTime ?? 0, 3), ["fading"] = fig?.Fading, ["tickMicroseconds"] = fig?.LastTickMicroseconds, ["poseMicroseconds"] = fig?.LastPoseMicroseconds, ["skinMicroseconds"] = fig?.LastSkinMicroseconds }, FigureClip() is CrewClipTable.Run or CrewClipTable.Walk);
+                    FigureShot("eva-fig-walk.png");
+                }
                 var moved = PersonLocal() - _walkStartLocal;
                 if (moved.Length() >= WalkMetres || InStage > 15.0)
                 {
@@ -287,6 +357,18 @@ public sealed partial class EvaCheck
                     Go("flag");
                 }
                 break;
+            case "idleShot":
+                if (InStage >= 1.5)
+                {
+                    Step("figureIdle", new Dictionary<string, object?> { ["clip"] = FigureClip(), ["female"] = Figure()?.Female }, FigureClip() == CrewClipTable.Idle);
+                    FigureShot("eva-fig-idle.png");
+                    Go("idleShot2");
+                }
+                break;
+            case "idleShot2":
+                if (InStage >= 0.3)
+                    Go("walk");
+                break;
             case "away":
                 if (BodyLocalDirection(DrawnFacing()).Dot(_facingAtStartLocal) < -0.97 || InStage > 5.0)
                 {
@@ -296,7 +378,7 @@ public sealed partial class EvaCheck
                     Step("turn", new Dictionary<string, object?> { ["turnedDegrees"] = Math.Round(turned, 1), ["seconds"] = Math.Round(InStage, 2), ["drawnVsSimFacingDegrees"] = Math.Round(gap, 3) }, turned > 150.0 && gap < 1.0);
                     _walkStartLocal = PersonLocal();
                     _walkFacingLocal = BodyLocalDirection(DrawnFacing());
-                    Go("walk");
+                    Go(_close ? "idleShot" : "walk");
                 }
                 break;
             case "flag":
@@ -328,6 +410,12 @@ public sealed partial class EvaCheck
                 }
                 break;
             case "climb":
+                if (_close && !_climbShot && InStage >= 1.3)
+                {
+                    _climbShot = true;
+                    Step("figureClimb", new Dictionary<string, object?> { ["clip"] = FigureClip(), ["clipTime"] = Math.Round(Figure()?.ClipTime ?? 0, 3) }, FigureClip() == CrewClipTable.LadderUp);
+                    FigureShot("eva-fig-climb.png");
+                }
                 if (InStage >= 2.0)
                 {
                     var rise = Altitude() - _heightStart;
@@ -372,7 +460,13 @@ public sealed partial class EvaCheck
                 }
                 break;
             case "jetSettle":
-                if (InStage >= 0.5)
+                if (_close && !_floatShot && InStage >= 0.45)
+                {
+                    _floatShot = true;
+                    Step("figureFloat", new Dictionary<string, object?> { ["clip"] = FigureClip() }, FigureClip() == CrewClipTable.Float);
+                    FigureShot("eva-fig-float.png");
+                }
+                if (InStage >= 0.8 || (!_close && InStage >= 0.5))
                 {
                     _jetIndex = 0;
                     _jetKey = JetKeys[0];
@@ -430,14 +524,15 @@ public sealed partial class EvaCheck
             ["vesselsBefore"] = _vesselsBefore,
             ["aboardBefore"] = _aboardBefore,
             ["aboardNow"] = CrewAboardOfCraft(),
-            ["figurePiecesDrawn"] = drawn,
+            ["figureNodesDrawn"] = drawn,
+            ["figureClip"] = _vessel.CrewFigures.FirstOrDefault()?.CurrentClip,
             ["cameraMetres"] = Math.Round(_camera.Distance, 2),
             ["gapToHatchMetres"] = Math.Round(gapMetres, 3),
             ["panelNow"] = _hud.Crew?.HeaderText,
             ["drawnFacingVsSimDegrees"] = Math.Round(Mathf.RadToDeg(DrawnFacing().AngleTo(SimFacing())), 3),
         },
             _session.PrimaryKind == VesselKind.Eva && Persons() == 1 && _session.World.Vessels.Count == _vesselsBefore + 1 && CrewAboardOfCraft() == _aboardBefore - 1
-            && drawn == CrewFigureRules.Person(CrewFigureRules.RoleColour(null)).Count && Math.Abs(_camera.Distance - CameraSwitchRules.EvaCameraMetres) < 1e-6
+            && drawn >= 4 && Math.Abs(_camera.Distance - CameraSwitchRules.EvaCameraMetres) < 1e-6
             && gapMetres > 0.1 && gapMetres < 0.3);
         _hud.Crew?.Refresh();
         if (_orbit)
@@ -549,6 +644,12 @@ public sealed partial class EvaCheck
                 }
             }
         }
+        if (_close && !_chuteFigureShot && state is { Phase: Periapsis.Sim.Craft.ParachutePhase.Deployed } && FigureClip() == CrewClipTable.ChuteIdle)
+        {
+            _chuteFigureShot = true;
+            Step("figureChute", new Dictionary<string, object?> { ["clip"] = FigureClip(), ["clipTime"] = Math.Round(Figure()?.ClipTime ?? 0, 3) }, true);
+            FigureShot("eva-fig-chute.png", 3.0);
+        }
         if (_session.EvaOnGround || InStage > 20.0)
         {
             var riserOk = Math.Abs(_chute.RiserNow) < 1e-9 || Math.Abs(_chute.RiserNow - EvaChuteCanopyRules.RiserMetres) < 1e-6;
@@ -575,6 +676,12 @@ public sealed partial class EvaCheck
 
     private void AfterJet()
     {
+        if (_close && !_jetShot && _jetKey == "forward" && InStage >= 0.6)
+        {
+            _jetShot = true;
+            Step("figureJetpack", new Dictionary<string, object?> { ["clip"] = FigureClip() }, FigureClip() == CrewClipTable.FloatJetpack);
+            FigureShot("eva-fig-jetpack.png");
+        }
         if (InStage < 1.0)
             return;
         var dv = PersonVelocity() - _velocityStart;

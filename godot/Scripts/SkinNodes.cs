@@ -36,10 +36,17 @@ public sealed partial class SkinNodes : Node
         public required Node3D[] Bones;
         public required Transform3D[] Bind;
         public required Material?[] Materials;
-        public required Vector3[] Positions;
-        public Vector3[]? Normals;
-        public float[]? Tangents;
+        // The rest vertices as floats (x, y, z interleaved; normals; tangents x, y, z, w) and the output arrays the skin writes each frame and hands to the mesh (plan 348: a person's
+        // body is skinned every frame, so nothing is allocated or converted per frame).
+        public required float[] Rest;
+        public float[]? RestNormals;
+        public float[]? RestTangents;
+        public required Vector3[] OutPositions;
+        public Vector3[]? OutNormals;
+        public float[]? OutTangents;
         public Vector2[]? Uvs;
+        public required int[][] Indices;
+        public required float[] Matrices;
         public Transform3D[] LastBones = Array.Empty<Transform3D>();
         public Transform3D LastCarrier;
         public bool Built;
@@ -85,11 +92,38 @@ public sealed partial class SkinNodes : Node
             for (var s = 0; s < materials.Length; s++)
                 materials[s] = mesh.SurfaceGetMaterial(s);
             var arrays = mesh.SurfaceGetArrays(0);
+            var positions = ModelBuilder.ConvertPositions(p.Data);
+            var normals = ModelBuilder.ConvertNormals(p.Data);
+            var tangents = ModelBuilder.ConvertTangents(p.Data);
+            var rest = new float[positions.Length * 3];
+            for (var v = 0; v < positions.Length; v++)
+            {
+                rest[v * 3] = (float)positions[v].X;
+                rest[v * 3 + 1] = (float)positions[v].Y;
+                rest[v * 3 + 2] = (float)positions[v].Z;
+            }
+            float[]? restNormals = null;
+            if (normals is not null)
+            {
+                restNormals = new float[normals.Length * 3];
+                for (var v = 0; v < normals.Length; v++)
+                {
+                    restNormals[v * 3] = (float)normals[v].X;
+                    restNormals[v * 3 + 1] = (float)normals[v].Y;
+                    restNormals[v * 3 + 2] = (float)normals[v].Z;
+                }
+            }
+            var indices = new int[p.Data.Submeshes.Count][];
+            for (var k = 0; k < indices.Length; k++)
+                indices[k] = ModelBuilder.ConvertIndices(p.Data.Submeshes[k].Indices);
             skin._bindings.Add(new Binding
             {
                 Instance = p.Instance, Data = p.Data, Carrier = p.Carrier, Bones = bones, Bind = bind, Materials = materials,
-                Positions = ModelBuilder.ConvertPositions(p.Data), Normals = ModelBuilder.ConvertNormals(p.Data), Tangents = ModelBuilder.ConvertTangents(p.Data),
+                Rest = rest, RestNormals = restNormals, RestTangents = tangents,
+                OutPositions = new Vector3[positions.Length], OutNormals = normals is null ? null : new Vector3[normals.Length],
+                OutTangents = tangents is null ? null : new float[tangents.Length],
                 Uvs = arrays.Count > (int)Mesh.ArrayType.TexUV && arrays[(int)Mesh.ArrayType.TexUV].VariantType != Variant.Type.Nil ? arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array() : null,
+                Indices = indices, Matrices = new float[bones.Length * 12],
             });
         }
         if (skin._bindings.Count == 0)
@@ -133,60 +167,101 @@ public sealed partial class SkinNodes : Node
     {
         var data = b.Data.Skin!;
         var count = b.Data.VertexCount;
-        var matrices = new Transform3D[bones.Length];
-        for (var i = 0; i < matrices.Length; i++)
-            matrices[i] = bones[i] * b.Bind[i];
         var inverse = carrier.AffineInverse();
-        var positions = new Vector3[count];
-        var normals = b.Normals is null ? null : new Vector3[count];
-        float[]? tangents = b.Tangents is null ? null : new float[b.Tangents.Length];
+        // One matrix per bone, bone x bind pose, taken back into the carrier's space (the weights sum to 1, so the affine map commutes with the blend): 3x3 rows and the origin.
+        var m = b.Matrices;
+        for (var i = 0; i < bones.Length; i++)
+        {
+            var t = inverse * (bones[i] * b.Bind[i]);
+            var o = i * 12;
+            m[o] = (float)t.Basis.Row0.X; m[o + 1] = (float)t.Basis.Row0.Y; m[o + 2] = (float)t.Basis.Row0.Z; m[o + 3] = (float)t.Origin.X;
+            m[o + 4] = (float)t.Basis.Row1.X; m[o + 5] = (float)t.Basis.Row1.Y; m[o + 6] = (float)t.Basis.Row1.Z; m[o + 7] = (float)t.Origin.Y;
+            m[o + 8] = (float)t.Basis.Row2.X; m[o + 9] = (float)t.Basis.Row2.Y; m[o + 10] = (float)t.Basis.Row2.Z; m[o + 11] = (float)t.Origin.Z;
+        }
+        var rest = b.Rest;
+        var restNormals = b.RestNormals;
+        var restTangents = b.RestTangents;
+        var positions = b.OutPositions;
+        var normals = b.OutNormals;
+        var tangents = b.OutTangents;
+        var weights = data.Weights;
+        var boneIndices = data.BoneIndices;
         for (var v = 0; v < count; v++)
         {
-            var p = Vector3.Zero;
-            var n = Vector3.Zero;
-            var tx = Vector3.Zero;
-            var total = 0f;
+            float px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0, tx = 0, ty = 0, tz = 0, total = 0;
+            float x = rest[v * 3], y = rest[v * 3 + 1], z = rest[v * 3 + 2];
+            float ax = 0, ay = 0, az = 0;
+            if (restNormals is not null)
+            {
+                ax = restNormals[v * 3]; ay = restNormals[v * 3 + 1]; az = restNormals[v * 3 + 2];
+            }
+            float bx = 0, by = 0, bz = 0;
+            if (restTangents is not null)
+            {
+                bx = restTangents[v * 4]; by = restTangents[v * 4 + 1]; bz = restTangents[v * 4 + 2];
+            }
             for (var k = 0; k < 4; k++)
             {
-                var w = data.Weights[v * 4 + k];
-                var bi = data.BoneIndices[v * 4 + k];
-                if (w <= 0f || bi < 0 || bi >= matrices.Length)
+                var w = weights[v * 4 + k];
+                var bi = boneIndices[v * 4 + k];
+                if (w <= 0f || bi < 0 || bi >= bones.Length)
                     continue;
-                var m = matrices[bi];
-                p += w * (m * b.Positions[v]);
-                if (normals is not null)
-                    n += w * (m.Basis * b.Normals![v]);
-                if (tangents is not null)
-                    tx += w * (m.Basis * new Vector3(b.Tangents![v * 4], b.Tangents[v * 4 + 1], b.Tangents[v * 4 + 2]));
+                var o = bi * 12;
+                px += w * (m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]);
+                py += w * (m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7]);
+                pz += w * (m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11]);
+                if (restNormals is not null)
+                {
+                    nx += w * (m[o] * ax + m[o + 1] * ay + m[o + 2] * az);
+                    ny += w * (m[o + 4] * ax + m[o + 5] * ay + m[o + 6] * az);
+                    nz += w * (m[o + 8] * ax + m[o + 9] * ay + m[o + 10] * az);
+                }
+                if (restTangents is not null)
+                {
+                    tx += w * (m[o] * bx + m[o + 1] * by + m[o + 2] * bz);
+                    ty += w * (m[o + 4] * bx + m[o + 5] * by + m[o + 6] * bz);
+                    tz += w * (m[o + 8] * bx + m[o + 9] * by + m[o + 10] * bz);
+                }
                 total += w;
             }
             if (total <= 1e-6f)
             {
                 // No bone claims this vertex: keep it where the carrier object puts it.
-                positions[v] = b.Positions[v];
+                positions[v] = new Vector3(x, y, z);
                 if (normals is not null)
-                    normals[v] = b.Normals![v];
+                    normals[v] = new Vector3(ax, ay, az);
                 if (tangents is not null)
-                    Array.Copy(b.Tangents!, v * 4, tangents, v * 4, 4);
+                    Array.Copy(restTangents!, v * 4, tangents, v * 4, 4);
                 continue;
             }
-            positions[v] = inverse * p;
+            positions[v] = new Vector3(px, py, pz);
             if (normals is not null)
-                normals[v] = (inverse.Basis * n).Normalized();
+            {
+                var len = MathF.Sqrt(nx * nx + ny * ny + nz * nz);
+                if (len > 1e-12f)
+                {
+                    var inv = 1f / len;
+                    normals[v] = new Vector3(nx * inv, ny * inv, nz * inv);
+                }
+                else
+                {
+                    normals[v] = new Vector3(ax, ay, az);
+                }
+            }
             if (tangents is not null)
             {
-                var t = (inverse.Basis * tx).Normalized();
-                tangents[v * 4] = (float)t.X;
-                tangents[v * 4 + 1] = (float)t.Y;
-                tangents[v * 4 + 2] = (float)t.Z;
-                tangents[v * 4 + 3] = b.Tangents![v * 4 + 3];
+                var len = MathF.Sqrt(tx * tx + ty * ty + tz * tz);
+                var inv = len > 1e-12f ? 1f / len : 0f;
+                tangents[v * 4] = tx * inv;
+                tangents[v * 4 + 1] = ty * inv;
+                tangents[v * 4 + 2] = tz * inv;
+                tangents[v * 4 + 3] = restTangents![v * 4 + 3];
             }
         }
 
         var mesh = (ArrayMesh)b.Instance.Mesh;
         mesh.ClearSurfaces();
-        var surface = 0;
-        foreach (var submesh in b.Data.Submeshes)
+        for (var surface = 0; surface < b.Indices.Length; surface++)
         {
             var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
@@ -194,10 +269,9 @@ public sealed partial class SkinNodes : Node
             if (normals is not null) arrays[(int)Mesh.ArrayType.Normal] = normals;
             if (tangents is not null) arrays[(int)Mesh.ArrayType.Tangent] = tangents;
             if (b.Uvs is not null) arrays[(int)Mesh.ArrayType.TexUV] = b.Uvs;
-            arrays[(int)Mesh.ArrayType.Index] = ModelBuilder.ConvertIndices(submesh.Indices);
+            arrays[(int)Mesh.ArrayType.Index] = b.Indices[surface];
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
             mesh.SurfaceSetMaterial(surface, surface < b.Materials.Length ? b.Materials[surface] : null);
-            surface++;
         }
     }
 

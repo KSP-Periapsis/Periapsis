@@ -296,6 +296,9 @@ intent and not licence.
       non-resolving curve path classified (157 = 116 rig controls + 35 sibling-only + 6 orphan). Non-legacy binding path
       = CRC-32 of node path, 127 of 132 clips fully bound; facial expression is bone animation on the in-cockpit figure.
       Open: decoding non-legacy clip values, bind-pose matrix order, state-to-clip mapping (observation). `30` §9.
+      *Later (2026-10-18): non-legacy values decoded (`30` §5.5); bind-pose order closed (row-major, plan 348); the state-to-clip mapping is a documented `[H]` table in the product.*
+- [x] **Crew figure drawn and animated in the Godot head** (plan 348, `30` §11): `data/Scene/CrewFigureReader` + `FigureAnimator`, 831 of 831 renderers and 28 of 28 roots read, bind poses row-major,
+      the male or female walking figure skinned and playing 28 of its 86 clips by state on EVA.
 - [ ] Parse Unity *SerializedFile* node payloads to answer whether any bundle content is load-bearing for
       gameplay. One clearly-scoped parser, no longer unbounded. `08` §1.4.
 - [ ] Fix the 9-bundle edge case in the directory reader.

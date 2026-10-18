@@ -162,6 +162,15 @@ public sealed class VesselNodes
     /// </summary>
     public Func<string?>? CrewRole { get; set; }
 
+    /// <summary>Plan 348: whether the person this vessel is is a woman, for which of the install's two figures is drawn. Set by <see cref="Boot"/>.</summary>
+    public Func<bool>? CrewFemale { get; set; }
+
+    /// <summary>Plan 348: what the person this vessel is is doing, for choosing the figure's animation clip. Set by <see cref="Boot"/>.</summary>
+    public Func<Periapsis.Sim.Presentation.CrewMotion>? CrewMotion { get; set; }
+
+    /// <summary>Plan 348: the figures drawn for people (one per person vessel: harness reads their clips and poses).</summary>
+    public IEnumerable<CrewFigureActor> CrewFigures => Root.FindChildren("*", "Node3D", true, false).OfType<CrewFigureActor>();
+
     /// <summary>The throttle the engines burn at (the session's current controls). Set by <see cref="Boot"/>.</summary>
     public Func<double>? ThrottleProvider { get; set; }
 
@@ -307,7 +316,7 @@ public sealed class VesselNodes
 
         var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
         if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
-            layout += "|" + (CrewRole?.Invoke() ?? "");
+            layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m");
         var rebuilt = false;
         if (layout != _layout)
         {
@@ -459,7 +468,7 @@ public sealed class VesselNodes
             Root.AddChild(holder);
             var figure = CrewFigureRules.IsCrewOrFlagPart(part.PartName);
             var clone = figure
-                ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag() : CrewFigureNodes.BuildPerson(CrewRole?.Invoke()))
+                ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag() : BuildCrew())
                 : InstancePart(part.PartName);
             holder.AddChild(clone);
             if (figure)
@@ -544,6 +553,24 @@ public sealed class VesselNodes
             result.Add((def.Name, PlumeNodes.Capture(holder, clone, def, container)));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Plan 348: the figure of a person outside: the install's walking figure of their sex (<see cref="CrewFigureLibrary"/>), grounded so its feet are the sim's
+    /// <see cref="CrewFigureRules.FeetBelowCentreMetres"/> below the vessel's centre and driven by their motion. The project-authored stand-in (<see cref="CrewFigureNodes.BuildPerson"/>) is drawn
+    /// only when the install's figure cannot be read, which is logged.
+    /// </summary>
+    private Node3D BuildCrew()
+    {
+        var dataDirectory = CrewFigureLibrary.DataDirectoryOf(_gameDataDirectory);
+        // PERIAPSIS_CREW_STANDIN=1 draws the project-authored stand-in (diagnostic, for before and after pictures).
+        var actor = dataDirectory is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_STANDIN") == "1" ? null : CrewFigureLibrary.Create(dataDirectory, CrewFemale?.Invoke() == true, _log);
+        if (actor is null)
+            return CrewFigureNodes.BuildPerson(CrewRole?.Invoke());
+        actor.Motion = () => CrewMotion?.Invoke() ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
+        // The model's own up and facing are the person's (+Y, +Z); the origin goes where the feet reach the sim's ground, the radius of the person's sphere below its centre.
+        actor.Transform = GodotFrames.ModelNodeTransform(new Vector3(0, (float)(-CrewFigureRules.FeetBelowCentreMetres) + actor.FeetBelowOrigin, 0), Quaternion.Identity, Vector3.One);
+        return actor;
     }
 
     /// <summary>A fresh copy of the part's model (shares meshes and materials with the template).</summary>

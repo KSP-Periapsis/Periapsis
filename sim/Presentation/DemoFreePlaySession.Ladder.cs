@@ -350,6 +350,10 @@ public sealed partial class DemoFreePlaySession
         _evaOnGround = false;
         IsLanded = false;
         LastEvaClearanceMetres = null;
+        _crewMotion = new CrewMotion(
+            OnGround: false, OnLadder: true,
+            ClimbSpeed: EvaLadder.ClimbSpeedMetresPerSecond * System.Math.Clamp(input.Forward, -1.0, 1.0) * (end == 0 ? 1 : 0),
+            TurnInput: 0, JetpackThrust: false);
 
         var skip = MaintainNearbyPhysics(deltaTime);
         skip.Add(PrimaryVesselIndex);

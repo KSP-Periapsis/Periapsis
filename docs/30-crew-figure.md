@@ -1,6 +1,6 @@
 # The crew figure — skinned meshes, skeleton, and animation clips
 
-**Status:** draft 2 (2026-10-18; draft 1 2026-10-13, non-legacy clip values added in §5.5). **Located and parsed completely.** The crew figure is not a `.mu` model: it ships
+**Status:** draft 3 (2026-10-18; draft 1 2026-10-13, non-legacy clip values added in §5.5; draft 2 the same day; draft 3 plan 348: bind-pose order closed §3, measured clip speeds and the pack variants §6.5, product reader §11). **Located and parsed completely.** The crew figure is not a `.mu` model: it ships
 only as Unity prefabs inside `KSP_x64_Data/sharedassets0.assets` (§1). Every figure prefab there — **28** roots — has
 been walked: **831 of 831** `SkinnedMeshRenderer`s parse with zero slop, have `bones == bindposes`, and resolve every
 bone inside their own prefab; the skin weights pass an independent oracle on every vertex (§3). The legacy
@@ -112,8 +112,14 @@ geometry, slim suit body) are mesh swaps on the same rig.
 | **Blend shapes:** `m_Shapes` empty, `m_BlendShapeWeights` empty | 831 of 831 (corpus-wide per `20` §11) | `[C]` |
 | Figure meshes are inline, never streamed | 831 of 831 | `[C]` |
 
-`m_BindPose` element order (row- vs column-major) stays open as in `20` §12 item 7; the figure is the natural place to
-settle it (open question 2).
+**`m_BindPose` element order is row-major, the translation in the last column [C]** (draft 3, closing open question 2 and `20` §12 item 7 for scene meshes). The test is the exact
+oracle the question named. Compose each bone's world matrix from the prefab hierarchy and multiply it by the stored bind pose, read both ways; the product must be the skinned
+renderer's own world matrix. Over the **124 (renderer, bone) pairs of the 42 male renderers** (76 distinct bones): read row-major, every matrix element of
+`world(bone) · bind` equals `S · world(renderer)` within **2.3 × 10⁻⁵**; read column-major, the worst element is off by **2**. `S` is one translation, by the local position of
+`globalMove01` (0, −0.2614, 0): the rest hierarchy holds the skeleton's root-motion carrier 0.2614 m below where the bind poses were taken, and every clip leaves that node where it is
+(§6.5), so a figure drawn by `Σ weight · bone · bind · vertex` stands with its feet on the prefab root's origin plane (0.262 m below it for the male body mesh at the idle pose). The
+first reading of a bind pose here was column-major (the order matrices are kept in memory); it was wrong, and the oracle is what told the two apart.
+Test: `CrewFigure348Tests.Bind_poses_are_row_major_and_agree_with_the_rest_hierarchy`.
 
 ## 4. The legacy `Animation` component (`classId 111`) [C]
 
@@ -441,6 +447,20 @@ behaviour, open question 5).
 twice) are referenced by no `Animation` component in the file. They share names with the non-legacy expression clips
 of §7 and probably serve the same figures by a non-component reference `[H]`; not part of the walking set.
 
+### 6.5 What plan 348 measured to play the walking figure (draft 3)
+
+- **The locomotion clips carry no root motion [C]**: the spine's position (`bn_spA01`) at the first and the last key differs by at most 0.004 m in `wkC_forward`, `wkC_run`, `wkC_backwards`,
+  `wkC_sideRight`, `wkC_loG_forward`, `leftTurn` and `ladder_up`/`down`, and none of those 16 clips examined has a position curve on `globalMove01`. The exceptions are the one-shot `climb`
+  (0.131 to 0.200 m) and the stand-up clips. A player moves the figure itself; the clip only works the limbs.
+- **Ground speed each locomotion clip walks at**, from the planted foot's slide against the body (`be_l_footEnd01` in the figure's frame over the clip's longest low-foot run, 49 samples a cycle):
+  `wkC_forward` **0.64 m/s**, `wkC_run` **1.62 m/s**, `wkC_backwards` 0.46 m/s, `wkC_loG_forward` 0.31 m/s; `wkC_sideRight` shows no clean planted stretch (−0.06 m/s). The rates a player plays them at
+  to keep the feet on the ground are those over the figure's speed (`CrewFigure348Tests.Locomotion_clips_walk_at_the_speeds_the_table_plays_them_at` was the measurement; the constants are in `CrewClipTable`).
+- **The prefab root is inactive** (`m_IsActive = 0` on `maleEVA`), and the `model/` subtree holds every pack variant active at the same time: `EVAparachute` (canopy inactive), `EVABackpack`,
+  `EVAStorage`, `EVAStorageSlim`, and three `_standalone`/`_container` copies. Which one a figure shows is not in the data; the product shows none of them, only the figure's own jetpack under
+  `model01/jetpack01` (`[H]`). `model01/helmet01/headlamp` carries four additive flare sprites, `jetpack01/jetpackColliderModel` a collision mesh and `FXGroupHolder` six empty effect anchors.
+- **The visor is a Standard-shader material in transparent mode** (`_Mode = 3`) whose `_MainTex` has an alpha channel; drawn with that alpha the face shows through it.
+- **Grounding**: the male body mesh at the idle pose reaches 0.262 m below the prefab root's origin (the feet), measured from the skinned vertices.
+
 ## 7. The in-cockpit figure and facial expression
 
 **Facial expression exists as data, and it is bone animation** `[C]`: no figure mesh has blend shapes (§3), and the
@@ -467,7 +487,7 @@ are not duplicated here because nothing can *play* them until open question 1 is
 ## 8. What an engine can do with this today
 
 - Build every walking-figure variant from `sharedassets0.assets`: hierarchy (`14`), meshes and skin (`20`, §3), bind
-  poses (`20`, matrix order open).
+  poses (row-major, §3; *corrected draft 3*: this line said "matrix order open").
 - Play all 86 walking-figure clips: legacy keyframe curves are fully specified (§5.1–5.2) and resolve against the rig.
 - Play the in-cockpit and expression clips too: their streamed (cubic), dense and constant values are decoded (§5.5).
   *Corrected 2026-10-18:* this line said "inventory and bind, but not play", because the value blocks were
@@ -479,8 +499,9 @@ are not duplicated here because nothing can *play* them until open question 1 is
    consumed exactly but not interpreted; nor is the mapping from `GenericBinding` order to curve index. *Settle by*
    data analysis: a single-node clip (`head_rotation_zigzagMotion`, 2 nodes) gives few curves to fit; `m_ValueArrayDelta`
    start/stop pairs give per-curve first/last values to check a decode against.
-2. **`m_BindPose` matrix order.** *Settle by* data: compose each bone's rest world transform from the hierarchy and check
-   which order makes `bindpose × world ≈ identity` across the 76 bones (an exact oracle).
+2. **~~`m_BindPose` matrix order.~~ Closed 2026-10-18, §3.** Row-major, translation in the last column; the oracle ran on all 124 bone pairs of the male figure. *Original text, kept for the record:*
+   settle by data: compose each bone's rest world transform from the hierarchy and check which order makes `bindpose × world ≈ identity` across the 76 bones (an exact oracle).
+   The "≈ identity" of that wording was too strong: the product is the renderer's world matrix shifted by `globalMove01`'s local position, §3.
 3. **Weighted tangents** — whether any figure key has `weightedMode ≠ 0`. *Settle by* data (add the census to
    `ClipParser`).
 4. **The 5 unbound non-legacy clips.** Their 303–306 binding hashes match no hierarchy in `sharedassets0.assets`.
@@ -490,6 +511,10 @@ are not duplicated here because nothing can *play* them until open question 1 is
    rotation), crossfade times, the combination of clip and component wrap, playback speed scaling with `walkSpeed` and
    friends in `kerbalEVA.cfg`, and whether unresolved curves are silently ignored. Not determinable from data:
    *settle by* behavioural observation (`11`); a candidate entry for `observations/QUEUE.md`.
+   **Plan 348 chose, as `[H]`, one table** (`sim/Presentation/CrewAnimationRules.cs`, `CrewClipTable`; hand-value tests in `CrewAnimationRules348Tests`): by clip name and by what the figure does
+   (§6.5 gives the measured speeds the playback rates are taken from). It is a choice, not a finding: the table stays `[H]` until observed in the original.
+   *Checked against the rendered result:* the wrap flags the data carries (§5.2) did not decide it either way. The table loops by state (idle, walk, run, turns, ladder climb, swim, float,
+   chute hang) and holds the last pose of the one-shots (ladder grab, chute opening, a fidget, the flag plant); nothing looked wrong with either flag read as inert.
 6. **Expansion bundles.** Whether `serenity_assets` / `makinghistory_assets` carry further suit meshes or clips.
    *Settle by* data once `UnityFS` node payloads are parsed (`00` §2.3).
 7. **Why bones with zero weight are listed** in `neckRing` and `headMesh02` — harmless for skinning; recorded only.
@@ -519,7 +544,21 @@ are not duplicated here because nothing can *play* them until open question 1 is
 | Streamed blocks decoding exactly; `k3` = value at key; cubic continuity | 167 of 167; 16,391 of 16,391; 247,692 of 247,720 (28 in 6 stepped user-interface clips) | `mecvalues` |
 | Dense first/last frames; constant values vs deltas | 757 of 757; 70,488 of 70,488 | `mecvalues` |
 | Rotation bindings unit at start, in-order mapping | 8,697 of 8,697 (shift-by-one control 5,895) | `mecvalues` |
+| Product reader, plan 348 (`CrewFigure348Tests`): roots / skinned renderers / vertex visits / bad indices / bad sums | 28 of 28 / 831 / 242,982 / 0 / 0 | `data/Scene/CrewFigureReader` |
+| Bind pose read row-major: worst element of `world(bone) · bind − S · world(renderer)` over 124 bone pairs; column-major | 2.3 × 10⁻⁵; 2 | `CrewFigure348Tests` |
+| Locomotion clip ground speed (planted-foot slide): `wkC_forward` / `wkC_run` / `wkC_backwards` | 0.64 / 1.62 / 0.46 m/s | `CrewFigure348Tests.Locomotion_clips_walk_at_the_speeds_the_table_plays_them_at` (draft 3, §6.5) |
 | Raw `bn_spA01` occurrences | `sharedassets0` 10,700; `sharedassets12` 3,332; `sharedassets5` 424; `level12`–`17` 34–38 each; `sharedassets2` 40; `level2` 13; `resources.assets` 0 | byte grep |
+
+## 11. The product reader (plan 348)
+
+The figure is read at run time from the player's install, by `data/Scene`, and nothing of it is kept in the repository: `CrewFigureReader.Read(dataDirectory, rootName)` returns the prefab's node tree with
+meshes (the skinned ones carry `SkinData`: bone names in the renderer's order, four (bone, weight) pairs per vertex, row-major bind poses), the materials and textures, and the clips of the root's `Animation`
+component in slot order (`FigureClipParser`, `FigureCurve`: cubic Hermite between keys, an infinite slope holding the earlier key). `FigureAnimator` plays them with crossfades. Tests against this
+document's numbers (`CrewFigure348Tests`, install-backed): 28 of 28 roots found; **831 skinned renderers**, **242,982** vertex visits, 0 bad bone indices, 0 bad weight sums; bones 76 / 67 / 64 / 58 for
+`maleEVA` / `femaleEVA` / `kerbalMale` / `kerbalFemale`; 237 and 242 nodes, 86 clips each, 0 unreadable slots; the wrap distribution of §5.2 (male 71 / 8 / 5 / 2, female 80 / 5 / 1); the curve counts, rates
+and lengths of eight rows of §6.2; **8,151 of 8,157** path instances on the root's own 86 clips (7,438 resolve, 206 distinct paths of which 90 resolve; the spec's 6 more instances and 1 more distinct path
+are the three parachute nodes' `canopyrot` clips, which belong to those nodes, not the root). The in-cockpit clips of §5.5 and the `GenericBinding` hashes are not in the product reader yet: no head
+draws an in-cockpit figure (`docs/plans/backlog/crew-iva-portraits.md`).
 
 **Tooling** (`analysis-tools/assetprobe`, corpus path as the first argument, never hardcoded):
 

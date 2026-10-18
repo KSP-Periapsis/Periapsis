@@ -120,6 +120,15 @@ public sealed class FacilityModelExtractor
     // Mesh decode cache: (fileKey, pathId) → MeshData. Decoded once per unique mesh.
     private readonly Dictionary<(string, long), MeshData> _meshCache = new();
 
+    // Plan 348: the decoded geometry and mesh object behind each cached MeshData, kept only when IncludeSkin is set (the skin channels are read from it).
+    private readonly Dictionary<(string, long), (SceneMesh Mesh, SceneMeshGeometry Geometry)> _skinSources = new();
+
+    /// <summary>
+    /// Plan 348: attach each skinned renderer's <see cref="SkinData"/> (bone names in the renderer's bone order, weights, bone indices and bind poses) to the mesh it yields.
+    /// Off by default: the facility prefabs have no skinned renderers worth skinning, and the figure reader (<see cref="CrewFigureReader"/>) is the one caller that turns it on.
+    /// </summary>
+    public bool IncludeSkin { get; init; }
+
     // Distinct mesh names across this extraction.
     private readonly HashSet<string> _distinctMeshNames = new();
 
@@ -254,6 +263,7 @@ public sealed class FacilityModelExtractor
     {
         // Reset per-extraction state.
         _meshCache.Clear();
+        _skinSources.Clear();
         _distinctMeshNames.Clear();
         _goMaterials.Clear();
         _uniqueTexRefs.Clear();
@@ -411,6 +421,8 @@ public sealed class FacilityModelExtractor
                     if (smr != null)
                     {
                         var meshData = ResolveAndDecodeMesh(smr.Mesh, isExternalRef: smr.Mesh.FileId != 0);
+                        if (meshData != null && IncludeSkin)
+                            meshData = WithSkin(meshData, smr);
                         if (meshData != null) meshes.Add(meshData);
                         // Plan 287: a skinned renderer's materials sit behind the same 64-byte prefix as a mesh renderer's.
                         ParseMaterialsFromRenderer(name, smrBytes);
@@ -676,7 +688,34 @@ public sealed class FacilityModelExtractor
             _distinctMeshNames.Add(geom.Name);
 
         _meshCache[cacheKey] = meshData;
+        if (IncludeSkin)
+            _skinSources[cacheKey] = (sceneMesh, geom);
         return meshData;
+    }
+
+    /// <summary>Plan 348: <paramref name="mesh"/> as a skinned mesh of renderer <paramref name="smr"/> (docs/30 section 3). Left plain when its source or a bone cannot be resolved.</summary>
+    private MeshData WithSkin(MeshData mesh, SceneSkinnedMeshRenderer smr)
+    {
+        (string, long)? key = null;
+        foreach (var (k, v) in _meshCache)
+        {
+            if (ReferenceEquals(v, mesh)) { key = k; break; }
+        }
+        if (key is null || !_skinSources.TryGetValue(key.Value, out var source))
+            return mesh;
+        var names = new string[smr.Bones.Count];
+        for (var i = 0; i < names.Length; i++)
+        {
+            var (fileId, pathId) = smr.Bones[i];
+            if (fileId != 0 || !_hierarchy.TransformsByPathId.TryGetValue(pathId, out var t)
+                || !_hierarchy.GameObjectsByPathId.TryGetValue(t.GameObject.PathId, out var go))
+                return mesh;
+            names[i] = go.Name;
+        }
+        var skin = CrewFigureSkin.Build(source.Mesh, source.Geometry, names);
+        if (skin is null)
+            return mesh;
+        return new MeshData(mesh.Positions, mesh.Submeshes, mesh.Normals, mesh.Tangents, mesh.Uv0, mesh.Uv1, mesh.Name, mesh.MaterialIndices, mesh.Colors, mesh.IsCollision, isSkinned: true) { Skin = skin };
     }
 
     /// <summary>

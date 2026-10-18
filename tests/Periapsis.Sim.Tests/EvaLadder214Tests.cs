@@ -648,4 +648,28 @@ public class EvaLadder214Tests
             """);
         Assert.Equal(DeployPhase.Retracted, probe.States["test.ladderpod_1"].Phase);
     }
+
+    /// <summary>Plan 348: a person holding a ladder reports it for the figure's clip (CrewMotionOf), with the climb speed along the ladder: up with W, down with S, none standing still.</summary>
+    [Fact]
+    public void CrewMotion_OnALadder_ReportsTheHoldAndTheClimbSpeed()
+    {
+        var (session, _) = Create(new[] { Box(1.0, 0.0) });
+        Assert.Null(session.PlaceEvaNearLadder());
+        Assert.False(session.CrewMotionOf(0).OnLadder);
+        Assert.Null(session.GrabLadder());
+        Run(session, 0.1);
+        var held = session.CrewMotionOf(0);
+        Assert.True(held.OnLadder);
+        Assert.False(held.OnGround);
+        Assert.Equal(0.0, held.ClimbSpeed, 1e-9);
+
+        Run(session, 0.3, new EvaInput(Forward: 1));
+        Assert.Equal(EvaLadder.ClimbSpeedMetresPerSecond, session.CrewMotionOf(0).ClimbSpeed, 1e-9);
+        Run(session, 0.1, new EvaInput(Forward: -0.5));
+        Assert.Equal(-0.5 * EvaLadder.ClimbSpeedMetresPerSecond, session.CrewMotionOf(0).ClimbSpeed, 1e-9);
+
+        Assert.Null(session.ReleaseLadder());
+        Run(session, 0.1);
+        Assert.False(session.CrewMotionOf(0).OnLadder);
+    }
 }

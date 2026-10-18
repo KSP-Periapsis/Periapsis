@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+using Periapsis.Data.Model;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The crew figures of the install, read once per run and built per person (plan 348). The prefab (<see cref="CrewFigureModel"/>: nodes, meshes, clips, materials, textures) is read from
+/// <c>sharedassets0.assets</c> on first use, about a second, and kept; the textures are decoded once (<see cref="FacilityTextures"/>); each person gets a figure of their own
+/// (<see cref="CrewFigureActor"/>), because the CPU-skinned meshes and the bone transforms are per figure and the materials are shared.
+/// </summary>
+public static class CrewFigureLibrary
+{
+    private static readonly object Gate = new();
+    private static readonly Dictionary<string, CrewFigureModel?> Models = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<SceneMaterialEntry, Material> Materials = new();
+    private static FacilityTextures? _textures;
+    private static string? _textureDirectory;
+
+    /// <summary>Drops everything read (tests and a changed install).</summary>
+    public static void Reset()
+    {
+        lock (Gate)
+            Models.Clear();
+        Materials.Clear();
+        _textures = null;
+        _textureDirectory = null;
+    }
+
+    /// <summary>The prefab for a crew member's sex, read on first use; null when the install's player file has none of that name.</summary>
+    public static CrewFigureModel? Model(string dataDirectory, bool female, Action<string> log)
+    {
+        var name = CrewFigureReader.PrefabNameFor(female);
+        var key = dataDirectory + "|" + name;
+        // One reader at a time (the background prefetch may be mid-read): the second caller finds it done.
+        lock (Gate)
+        {
+            if (Models.TryGetValue(key, out var cached))
+                return cached;
+            CrewFigureModel? model = null;
+            try
+            {
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                model = CrewFigureReader.Read(dataDirectory, name);
+                if (model is null)
+                    log($"[Periapsis.Godot] crew figure '{name}' not found in {CrewFigureReader.FileName}");
+                else
+                    log($"[Periapsis.Godot] crew figure '{name}': {model.NodePaths().Count} nodes, {model.Clips.Count} clips, read in {started.ElapsedMilliseconds} ms");
+            }
+            catch (Exception ex)
+            {
+                log($"[Periapsis.Godot] crew figure '{name}' failed to read ({ex.GetType().Name}: {ex.Message})");
+            }
+            Models[key] = model;
+            return model;
+        }
+    }
+
+    /// <summary>
+    /// Reads the figure prefabs and decodes the textures their drawn meshes use on a background thread, so the first person to go outside does not stop a frame for seconds (the male suit
+    /// texture alone is a 2048 x 2048 block-compressed image decoded in software). Call it once the flight has a crew; it touches no engine object and returns at once.
+    /// </summary>
+    public static void Prefetch(string dataDirectory, IEnumerable<bool> females, Action<string> log)
+    {
+        var wanted = new HashSet<bool>(females);
+        if (wanted.Count == 0)
+            return;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    if (_textures is null || _textureDirectory != dataDirectory)
+                    {
+                        _textures = new FacilityTextures(dataDirectory, log);
+                        _textureDirectory = dataDirectory;
+                    }
+                }
+                foreach (var female in wanted)
+                {
+                    var model = Model(dataDirectory, female, log);
+                    if (model is null)
+                        continue;
+                    foreach (var entry in DrawnMaterials(model))
+                    {
+                        foreach (var reference in MainTextureReferences(model, entry))
+                            _textures!.Prepare(reference);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log($"[Periapsis.Godot] crew figure prefetch failed ({ex.GetType().Name}: {ex.Message})");
+            }
+        });
+    }
+
+    /// <summary>The material entries of the nodes <see cref="CrewFigureActor"/> draws (those not hidden by <see cref="CrewFigureVisibility"/>).</summary>
+    private static IEnumerable<SceneMaterialEntry> DrawnMaterials(CrewFigureModel model)
+    {
+        var seen = new HashSet<SceneMaterialEntry>();
+        var stack = new Stack<(ObjectNode Node, string Path, bool Parent)>();
+        if (model.Model.RootNode is { } root)
+            stack.Push((root, "", true));
+        while (stack.Count > 0)
+        {
+            var (node, path, parent) = stack.Pop();
+            var shown = path.Length == 0 || (parent && node.IsActive && !CrewFigureVisibility.IsHidden(path));
+            if (shown && model.Model.MaterialsByGoName.TryGetValue(node.Name, out var entries))
+            {
+                foreach (var entry in entries)
+                    if (seen.Add(entry))
+                        yield return entry;
+            }
+            foreach (var child in node.Children)
+                stack.Push((child, path.Length == 0 ? child.Name : path + "/" + child.Name, shown));
+        }
+    }
+
+    private static IEnumerable<FacilityModelExtractor.TextureReference> MainTextureReferences(CrewFigureModel model, SceneMaterialEntry entry)
+    {
+        foreach (var p in entry.Material.Properties)
+        {
+            if (p.Kind != MaterialPropertyKind.Texture || p.Name != "_MainTex" || p.TextureIndex is not { } index || index < 0 || index >= entry.TexturePPtrs.Count)
+                continue;
+            var (fileId, pathId) = entry.TexturePPtrs[index];
+            if (fileId == 0 && pathId == 0)
+                continue;
+            if (model.Model.TextureReferences.TryGetValue(FacilityModelExtractor.TextureRefKey.For(fileId, pathId), out var reference))
+                yield return reference;
+        }
+    }
+
+    /// <summary>A new figure for a person, or null when the prefab cannot be read.</summary>
+    public static CrewFigureActor? Create(string dataDirectory, bool female, Action<string> log)
+    {
+        var model = Model(dataDirectory, female, log);
+        if (model is null)
+            return null;
+        lock (Gate)
+        {
+            if (_textures is null || _textureDirectory != dataDirectory)
+            {
+                _textures = new FacilityTextures(dataDirectory, log);
+                _textureDirectory = dataDirectory;
+            }
+        }
+        var started = Time.GetTicksMsec();
+        var actor = CrewFigureActor.Build(model, female, entry => MaterialOf(model, entry));
+        log($"[Periapsis.Godot] crew figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {actor.Skin?.Count ?? 0} skinned meshes, feet {actor.FeetBelowOrigin:0.###} m below the origin)");
+        return actor;
+    }
+
+    /// <summary>The data folder (<c>KSP_x64_Data</c>) beside a <c>GameData</c> folder.</summary>
+    public static string? DataDirectoryOf(string? gameDataDirectory)
+    {
+        if (string.IsNullOrEmpty(gameDataDirectory))
+            return null;
+        var root = Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return root is null ? null : Path.Combine(root, "KSP_x64_Data");
+    }
+
+    private static Material MaterialOf(CrewFigureModel model, SceneMaterialEntry entry)
+    {
+        if (!Materials.TryGetValue(entry, out var material))
+        {
+            material = Build(model, entry);
+            Materials[entry] = material;
+        }
+        return material;
+    }
+
+    /// <summary>
+    /// The install's figure shaders as Godot materials: the main texture and colour (every family), the visor's Standard shader as a glossy dark glass, the eyes and teeth as
+    /// plain diffuse colours. Not mapped: the normal map (<c>_BumpMap</c>) and the specular and rim terms; they are polish, as in the facility builder.
+    /// </summary>
+    private static Material Build(CrewFigureModel model, SceneMaterialEntry entry)
+    {
+        var material = new StandardMaterial3D { Roughness = 0.75f, ResourceName = entry.Material.Name };
+        var tint = new Color(1f, 1f, 1f, 1f);
+        float? cutoff = null;
+        var mode = 0f;
+        foreach (var p in entry.Material.Properties)
+        {
+            if (p.Kind == MaterialPropertyKind.Color && p.Floats is { Length: >= 4 } f && p.Name == "_Color")
+                tint = new Color(f[0], f[1], f[2], f[3]);
+            else if (p.Kind == MaterialPropertyKind.Scalar && p.Floats is { Length: >= 1 } c && p.Name == "_Cutoff")
+                cutoff = c[0];
+            else if (p.Kind == MaterialPropertyKind.Scalar && p.Floats is { Length: >= 1 } m && p.Name == "_Mode")
+                mode = m[0];
+        }
+
+        var texture = TextureOf(model, entry, "_MainTex");
+        material.AlbedoColor = tint;
+        if (texture is not null)
+            material.AlbedoTexture = texture;
+        var shader = entry.Material.ShaderName ?? "";
+        if (shader.StartsWith("Standard", StringComparison.Ordinal))
+        {
+            // The visor: a glossy dark pane.
+            material.Roughness = 0.12f;
+            material.Metallic = 0.3f;
+        }
+        else if (shader.Contains("Bumped Specular", StringComparison.Ordinal))
+        {
+            material.Roughness = 0.6f;
+        }
+        // The Standard shader's rendering mode: 1 cutout, 2 fade, 3 transparent (the visor is 3: the face shows through its alpha).
+        var standardBlended = shader.StartsWith("Standard", StringComparison.Ordinal) && mode >= 2f;
+        if (standardBlended || shader.Contains("Transparent", StringComparison.Ordinal) || entry.Material.Family == MaterialFamily.Transparent)
+        {
+            material.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+        }
+        else if (cutoff is { } threshold && entry.Material.Family == MaterialFamily.Cutout)
+        {
+            material.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+            material.AlphaScissorThreshold = threshold;
+        }
+        return material;
+    }
+
+    private static ImageTexture? TextureOf(CrewFigureModel model, SceneMaterialEntry entry, string propertyName)
+    {
+        if (_textures is null)
+            return null;
+        foreach (var p in entry.Material.Properties)
+        {
+            if (p.Kind != MaterialPropertyKind.Texture || p.Name != propertyName || p.TextureIndex is not { } index)
+                continue;
+            if (index < 0 || index >= entry.TexturePPtrs.Count)
+                return null;
+            var (fileId, pathId) = entry.TexturePPtrs[index];
+            if (fileId == 0 && pathId == 0)
+                return null;
+            if (!model.Model.TextureReferences.TryGetValue(FacilityModelExtractor.TextureRefKey.For(fileId, pathId), out var reference))
+                return null;
+            var started = Time.GetTicksMsec();
+            var texture = _textures.Get(reference);
+            if (Time.GetTicksMsec() - started > 100)
+                GD.Print($"[Periapsis.Godot] crew texture {texture?.ResourceName} took {Time.GetTicksMsec() - started} ms");
+            return texture;
+        }
+        return null;
+    }
+}

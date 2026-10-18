@@ -47,6 +47,27 @@ public sealed partial class DemoFreePlaySession
     private (EvaInput Input, int Steps)? _evaInputOverride;
     private bool _evaOnGround;
 
+    // Plan 348: what the controlled person is doing, for drawing them (the clip table of CrewClipTable), set at the end of each person step.
+    private CrewMotion _crewMotion = CrewMotion.Standing;
+    private double? _flagPlantedUt;
+
+    /// <summary>
+    /// Plan 348: what the person that is vessel <paramref name="vesselIndex"/> is doing, for choosing their animation clip (<see cref="CrewAnimationController"/>).
+    /// The controlled person's is read off their last step (ground or air, the ladder, the chute phase, the speeds in their own frame, the turn key and the jetpack
+    /// keys); any other person is still (on the ground when the world holds them there, else floating).
+    /// </summary>
+    public CrewMotion CrewMotionOf(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return CrewMotion.Standing;
+        if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
+        {
+            var planting = _flagPlantedUt is { } at && UniversalTime - at >= 0 && UniversalTime - at < CrewClipTable.FlagPlantSeconds;
+            return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _inWater };
+        }
+        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null);
+    }
+
     /// <summary>The kind of the controlled vessel.</summary>
     public VesselKind PrimaryKind => World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].Kind : VesselKind.Craft;
 
@@ -420,6 +441,7 @@ public sealed partial class DemoFreePlaySession
 
         Vec3 position, velocity;
         Quat attitude;
+        Vec3 moveBf = velBf;
         if (onGround)
         {
             if (!_evaOnGround)
@@ -440,6 +462,7 @@ public sealed partial class DemoFreePlaySession
             position = BodyFixedFrame.ToInertial(g.Position, theta1);
             velocity = BodyFixedFrame.ToInertial(g.Velocity, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
             attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * g.Attitude).Normalized;
+            moveBf = g.Velocity;
             _evaOnGround = true;
             IsLanded = true;
         }
@@ -471,6 +494,17 @@ public sealed partial class DemoFreePlaySession
         _flight = FlightSession.FromPhysics(next, _flight?.Policy, entry.Vessel.Name).WithAttitude(state);
         _attitude = state;
         _controls = _controls with { Attitude = attitude };
+
+        // Plan 348: the person's own frame at the end of the step (facing +Z, up +Y; the right hand is facing x up, the frame being right-handed).
+        var upBf = (BodyFixedFrame.FromInertial(position, body.RotationAngleAt(ut1))).Normalized;
+        var facingBf = (Quat.FromAxisAngle(Vec3.UnitZ, -body.RotationAngleAt(ut1)) * attitude).Rotate(Vec3.UnitZ);
+        facingBf = (facingBf - upBf * Vec3.Dot(facingBf, upBf)).Normalized;
+        var rightBf = Vec3.Cross(facingBf, upBf);
+        _crewMotion = new CrewMotion(
+            OnGround: _evaOnGround, OnLadder: false, ClimbSpeed: 0, InWater: false, Chute: chuteState.Phase,
+            ForwardSpeed: Vec3.Dot(moveBf, facingBf), RightSpeed: Vec3.Dot(moveBf, rightBf), UpSpeed: Vec3.Dot(moveBf, upBf),
+            TurnInput: System.Math.Clamp(input.Turn, -1.0, 1.0),
+            JetpackThrust: !_evaOnGround && propellant > 0 && (input.Forward != 0 || input.Right != 0 || input.Up != 0));
 
         var skip = MaintainNearbyPhysics(deltaTime);
         skip.Add(PrimaryVesselIndex);
@@ -641,6 +675,7 @@ public sealed partial class DemoFreePlaySession
             FlagPlanter: planter));
         World.SetLandedBodyFixed(World.Vessels.Count - 1, BodyFixedFrame.FromInertial(position, theta));
         LastCrewEvent = (UniversalTime, $"flag '{flagName}' planted");
+        _flagPlantedUt = UniversalTime;
         return null;
     }
 }

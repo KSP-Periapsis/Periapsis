@@ -425,13 +425,26 @@ public partial class Boot : Node3D
         _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log, _boot.ElevationCatalog?.Biomes);
         _bodies.BiomeDressing = _lookBiomes;
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
+        // Plan 348: a flight with crew reads the figure prefabs and decodes their suit textures in the background, so going outside is not a seconds-long frame.
+        if (_session is not null)
+        {
+            var sexes = new List<bool>();
+            foreach (var names in _session.PrimaryCrew.Values)
+                foreach (var name in names)
+                    sexes.Add(_session.Roster.Find(name)?.Female == true);
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_FEMALE") == "1")
+                sexes.Add(true);
+            CrewFigureLibrary.Prefetch(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), sexes, Log);
+        }
         // Plan 315: the engine, air and staging sound; a harness run reads the settings file only when the flow opened one (never the player's own).
         _sound = new FlightSound(roots.InstallRoot, Settings, Log);
         AddChild(_sound);
         UiKit.Clicked = _sound.PlayUiClick;
         _vessel.CrewRole = PrimaryCrewRole;
+        _vessel.CrewFemale = () => CrewFemaleOf(DemoFreePlaySession.PrimaryVesselIndex);
+        _vessel.CrewMotion = () => _session?.CrewMotionOf(DemoFreePlaySession.PrimaryVesselIndex) ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
         // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
-        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf };
+        _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing };
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this);
         _evaChute = new EvaChuteNodes(this);
@@ -839,6 +852,22 @@ public partial class Boot : Node3D
                 return _session.Roster.Find(names[0])?.Role.ToString();
         }
         return null;
+    }
+
+    /// <summary>Plan 348: whether the person vessel <paramref name="index"/> is is a woman (the roster's sex), for which of the install's two figures is drawn; a person the roster does not know is a man.</summary>
+    private bool CrewFemaleOf(int index)
+    {
+        // PERIAPSIS_CREW_FEMALE=1 draws the female figure for every person (diagnostic, for pictures: the default roster's first crew are men).
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_FEMALE") == "1")
+            return true;
+        if (_session is null || index < 0 || index >= _session.World.Vessels.Count || _session.World.Vessels[index].Crew is not { } crew)
+            return false;
+        foreach (var names in crew.Values)
+        {
+            if (names.Count > 0)
+                return _session.Roster.Find(names[0])?.Female == true;
+        }
+        return false;
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>

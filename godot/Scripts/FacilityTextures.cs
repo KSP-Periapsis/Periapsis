@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Data.Scene;
@@ -23,6 +24,8 @@ public sealed class FacilityTextures
     private readonly Action<string> _log;
     private readonly Dictionary<string, ImageTexture?> _cache = new(StringComparer.Ordinal);
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
+    // Plan 348: decodes that may be started off the main thread (Prepare) and are taken by Get; a Lazy, so a Get that arrives while one runs waits for it instead of decoding twice.
+    private readonly ConcurrentDictionary<string, Lazy<DecodedTexture?>> _decoded = new(StringComparer.Ordinal);
 
     /// <summary>Count of distinct textures that could not be given to Godot (crunched or undecodable).</summary>
     public int Unavailable { get; private set; }
@@ -31,6 +34,28 @@ public sealed class FacilityTextures
     {
         _dataDirectory = dataDirectory;
         _log = log;
+    }
+
+    /// <summary>
+    /// Plan 348: decodes the texture now, on the calling thread (any thread: no engine object is touched), so the <see cref="Get"/> that follows on the main thread only builds the image.
+    /// A big one (a 2048 x 2048 block-compressed suit texture) is seconds of work, which a crew figure's first appearance should not spend in a frame.
+    /// </summary>
+    public void Prepare(FacilityModelExtractor.TextureReference reference)
+    {
+        try
+        {
+            _ = DecodedOf(reference);
+        }
+        catch (Exception)
+        {
+            // Get reports it.
+        }
+    }
+
+    private DecodedTexture? DecodedOf(FacilityModelExtractor.TextureReference reference)
+    {
+        var key = reference.SourceFilePath + "#" + reference.PPtr.PathId;
+        return _decoded.GetOrAdd(key, _ => new Lazy<DecodedTexture?>(() => FacilityTextureDecoder.Decode(reference, _dataDirectory, expandCrunched: true))).Value;
     }
 
     /// <summary>The texture for a reference from an extraction, or null.</summary>
@@ -43,7 +68,8 @@ public sealed class FacilityTextures
         ImageTexture? texture = null;
         try
         {
-            var decoded = FacilityTextureDecoder.Decode(reference, _dataDirectory, expandCrunched: true);
+            var decoded = DecodedOf(reference);
+            _decoded.TryRemove(key, out _);
             var name = FacilityTextureDecoder.TextureName(reference);
             if (decoded is null)
                 Unavailable++;
