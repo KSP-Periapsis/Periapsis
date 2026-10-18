@@ -162,6 +162,11 @@ public sealed partial class EvaCheck
             case "settle" when t >= 1.5:
                 _aboardBefore = CrewAboard(_session);
                 _vesselsBefore = _session.World.Vessels.Count;
+                if (_site == "portraits")
+                {
+                    Go("p_pre");
+                    break;
+                }
                 Capture();
                 if (_site == "hatch")
                 {
@@ -483,6 +488,9 @@ public sealed partial class EvaCheck
                 break;
             case "cPlace" or "cWalk" or "cPrompt" or "cBoardKey" or "cBrake" or "cOut2" or "cRight" or "cWindow" or "cBoarded":
                 CollideSample();
+                break;
+            case "p_pre" or "p_measure0" or "p_wait" or "p_measure1" or "p_fear" or "p_select" or "p_detailShot" or "p_hidden":
+                PortraitSample();
                 break;
             case "chuteKey":
                 if (InStage >= 0.05)

@@ -122,7 +122,9 @@ public sealed partial class HubView : CanvasLayer
     public void SetFlag(string url)
     {
         _flag.Icon = FlagLibrary.PreviewTexture(url);
-        _flag.Text = "  " + FlagLibrary.DisplayName(url);
+        _flag.Text = "";
+        _flag.TooltipText = "Change flag";
+        _flag.SetMeta("flagName", FlagLibrary.DisplayName(url));
     }
 
     /// <summary>The notice line (the harness reads what is shown).</summary>

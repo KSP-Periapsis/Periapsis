@@ -2,35 +2,61 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Godot;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The crew tool's panel (plan 285), the Godot counterpart of the Unity head's crew tool. The content is the shared <see cref="CrewPanelModel"/>: aboard, a row per
-/// person (name, role, an EVA button that sends that person outside); outside, who and how they move, with a Board button. A press goes to the session
-/// (<c>GoEva</c>, <c>Board</c>), the same calls the keys make through <see cref="CrewInputRules"/>; a refusal is said through <see cref="Message"/>.
+/// The crew tool's panel (plan 285, portraits plan 352), the Godot counterpart of the Unity head's crew tool. The content is the shared <see cref="CrewPanelModel"/>: aboard, a live portrait
+/// per person (<see cref="CrewPortraitTile"/>: the in-cockpit figure, name, trait), at most <see cref="PageSize"/> to a page with a pager when more are aboard; a click on a portrait shows that
+/// person's details (role, status, mood, g-load) and their EVA button; outside, who and how they move, with a Board button. A press goes to the session (<c>GoEva</c>, <c>Board</c>), the same
+/// calls the keys make through <see cref="CrewInputRules"/>; a refusal is said through <see cref="Message"/>. Hidden, the panel's portraits do no work.
 /// </summary>
 public sealed partial class CrewPanel : PanelContainer
 {
+    /// <summary>Portraits per page (three columns, two rows).</summary>
+    public const int PageSize = 6;
+
+    private const int Columns = 3;
+
     private readonly DemoFreePlaySession _session;
     private readonly Func<string> _goOutsideKeyName;
+    private readonly string _dataDirectory;
+    private readonly Action<string> _log;
+    private readonly Func<CrewMood> _mood;
     private readonly Label _header;
     private readonly VBoxContainer _rows;
-    private readonly List<(string Name, Button Eva)> _evaButtons = new();
+    private readonly Dictionary<string, CrewPortraitTile> _tiles = new();
+    private readonly List<string> _aboard = new();
+    private readonly GridContainer _grid;
+    private readonly HBoxContainer _pager;
+    private readonly Label _pageLabel;
+    private readonly VBoxContainer _details;
+    private readonly Label _detailName;
+    private readonly Label _detailLines;
+    private readonly Button _detailEva;
     private Button? _board;
     private string _shown = "";
+    private string? _selected;
+    private int _page;
 
     /// <summary>Where a refusal goes (the flight messages); null drops it.</summary>
     public Action<string>? Message { get; set; }
 
     /// <param name="session">The session the buttons command.</param>
     /// <param name="goOutsideKeyName">The display name of the go-outside key (the header names it).</param>
-    public CrewPanel(DemoFreePlaySession session, Func<string> goOutsideKeyName)
+    /// <param name="dataDirectory">The install's <c>KSP_x64_Data</c> folder (the portrait figures are read from it).</param>
+    /// <param name="log">Log sink.</param>
+    /// <param name="mood">The mood the people aboard show (from the vessel's load).</param>
+    public CrewPanel(DemoFreePlaySession session, Func<string> goOutsideKeyName, string dataDirectory, Action<string> log, Func<CrewMood> mood)
     {
         _session = session;
         _goOutsideKeyName = goOutsideKeyName;
+        _dataDirectory = dataDirectory;
+        _log = log;
+        _mood = mood;
         MouseFilter = MouseFilterEnum.Stop; // a click on the panel must not reach the 3D view
         Visible = false;
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
@@ -47,56 +73,111 @@ public sealed partial class CrewPanel : PanelContainer
         _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(_rows);
         AddChild(column);
+
+        _grid = new GridContainer { Name = "Portraits", Columns = Columns, MouseFilter = MouseFilterEnum.Ignore };
+        _grid.AddThemeConstantOverride("h_separation", UiTheme.PxI(6f));
+        _grid.AddThemeConstantOverride("v_separation", UiTheme.PxI(8f));
+        _pager = new HBoxContainer { Name = "Pager", MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        var previous = UiKit.ActionButton("<", "Previous page");
+        previous.Pressed += () => ShowPage(_page - 1);
+        var next = UiKit.ActionButton(">", "Next page");
+        next.Pressed += () => ShowPage(_page + 1);
+        _pageLabel = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _pager.AddChild(previous);
+        _pager.AddChild(_pageLabel);
+        _pager.AddChild(next);
+        _details = new VBoxContainer { Name = "Details", MouseFilter = MouseFilterEnum.Ignore };
+        _detailName = UiKit.Text("", UiTheme.FontHeading, UiTheme.Text);
+        _detailLines = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _detailEva = UiKit.IconButton(null, "EVA", "Send this person outside");
+        _detailEva.Name = "Eva";
+        _detailEva.Pressed += () =>
+        {
+            if (_selected is { } who && _session.GoEva(who) is { } failed)
+                Message?.Invoke("Cannot go outside: " + failed);
+        };
+        _details.AddChild(UiKit.HorizontalDivider());
+        _details.AddChild(_detailName);
+        _details.AddChild(_detailLines);
+        _details.AddChild(_detailEva);
     }
 
     /// <summary>The header line as drawn.</summary>
     public string HeaderText => _header.Text;
 
-    /// <summary>The EVA button of a person aboard, or null.</summary>
+    /// <summary>The person whose details are shown, or null.</summary>
+    public string? SelectedName => _selected;
+
+    /// <summary>The page shown (0 based).</summary>
+    public int Page => _page;
+
+    /// <summary>The pager's row (hidden with one page).</summary>
+    public Control Pager => _pager;
+
+    /// <summary>The portrait of a person aboard, or null.</summary>
+    public CrewPortraitTile? TileFor(string name) => _tiles.TryGetValue(name, out var tile) ? tile : null;
+
+    /// <summary>The portraits built (harness).</summary>
+    public IReadOnlyCollection<CrewPortraitTile> Tiles => _tiles.Values;
+
+    /// <summary>Shows a person's details, as a click on their portrait does.</summary>
+    public void Select(string name)
+    {
+        if (!_aboard.Contains(name))
+            return;
+        _selected = name;
+        foreach (var (key, tile) in _tiles)
+            tile.SetSelected(key == name);
+        UpdateDetails();
+    }
+
+    /// <summary>The EVA button of a person aboard (the details' button, showing that person: it selects them first), or null.</summary>
     public Button? EvaButtonFor(string name)
     {
-        foreach (var (rowName, button) in _evaButtons)
-        {
-            if (rowName == name)
-                return button;
-        }
-        return null;
+        if (!_aboard.Contains(name))
+            return null;
+        if (_selected != name)
+            Select(name);
+        return _detailEva;
     }
 
     /// <summary>The Board button while a person outside is controlled, or null.</summary>
     public Button? BoardButton => _board;
 
-    /// <summary>The names of the rows as drawn (aboard), in order.</summary>
-    public IReadOnlyList<string> RowNames
-    {
-        get
-        {
-            var names = new List<string>();
-            foreach (var (name, _) in _evaButtons)
-                names.Add(name);
-            return names;
-        }
-    }
+    /// <summary>The names aboard as drawn (all pages), in order.</summary>
+    public IReadOnlyList<string> RowNames => _aboard;
 
-    /// <summary>Redraws from the session when the model changed.</summary>
+    /// <summary>Redraws from the session when the model changed, and keeps the details current.</summary>
     public void Refresh()
     {
         var model = CrewPanelModel.Build(_session, _goOutsideKeyName());
-        if (model.Signature == _shown)
-            return;
-        _shown = model.Signature;
-        _header.Text = model.Header;
+        if (model.Signature != _shown)
+        {
+            _shown = model.Signature;
+            _header.Text = model.Header;
+            Rebuild(model);
+            // A container does not shrink on its own when its content does (a person who left): ask for the smallest size again.
+            CallDeferred(Control.MethodName.ResetSize);
+        }
+        UpdateDetails();
+    }
+
+    private void Rebuild(CrewPanelModel model)
+    {
         foreach (var child in _rows.GetChildren())
         {
             _rows.RemoveChild(child);
-            child.QueueFree();
+            if (child != _grid && child != _pager && child != _details)
+                child.QueueFree();
         }
-        _evaButtons.Clear();
         _board = null;
+        _aboard.Clear();
 
         switch (model.Mode)
         {
             case CrewPanelMode.Outside:
+                DropTiles();
+                _selected = null;
                 _rows.AddChild(UiKit.Text(model.Hint, UiTheme.FontBody, UiTheme.Text));
                 _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat (;)");
                 _board.Name = "Board";
@@ -108,30 +189,85 @@ public sealed partial class CrewPanel : PanelContainer
                 _rows.AddChild(_board);
                 break;
             case CrewPanelMode.Aboard:
+                var rows = new Dictionary<string, CrewPanelRow>();
                 foreach (var row in model.Rows)
                 {
-                    var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Row_" + row.Name };
-                    var name = UiKit.Text(row.Name, UiTheme.FontBody, UiTheme.Text);
-                    name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                    name.ClipText = true;
-                    var role = UiKit.Text(row.Role, UiTheme.FontCaption, UiTheme.TextDim);
-                    var eva = UiKit.IconButton(null, "EVA", "Send " + row.Name + " outside");
-                    eva.Name = "Eva_" + row.Name;
-                    var who = row.Name;
-                    eva.Pressed += () =>
-                    {
-                        if (_session.GoEva(who) is { } failed)
-                            Message?.Invoke("Cannot go outside: " + failed);
-                    };
-                    line.AddChild(name);
-                    line.AddChild(role);
-                    line.AddChild(eva);
-                    _rows.AddChild(line);
-                    _evaButtons.Add((row.Name, eva));
+                    _aboard.Add(row.Name);
+                    rows[row.Name] = row;
                 }
+                // Portraits of people who left go; new ones are made (their figures build on their first visible frame).
+                foreach (var name in new List<string>(_tiles.Keys))
+                {
+                    if (!rows.ContainsKey(name))
+                    {
+                        _tiles[name].QueueFree();
+                        _tiles.Remove(name);
+                    }
+                }
+                foreach (var row in model.Rows)
+                {
+                    if (_tiles.ContainsKey(row.Name))
+                        continue;
+                    var female = _session.Roster.Find(row.Name)?.Female == true;
+                    var tile = new CrewPortraitTile(row.Name, row.Role.Length == 0 ? "Crew" : row.Role, female, _dataDirectory, _mood, _log);
+                    tile.Clicked += Select;
+                    _tiles[row.Name] = tile;
+                }
+                if (_selected is not null && !_aboard.Contains(_selected))
+                    _selected = null;
+                _page = Math.Clamp(_page, 0, Math.Max(0, PageCount - 1));
+                _rows.AddChild(_grid);
+                _rows.AddChild(_pager);
+                _rows.AddChild(_details);
+                ShowPage(_page);
                 break;
         }
-        // A container does not shrink on its own when its content does (the rows of a person who left): ask for the smallest size again.
+    }
+
+    private int PageCount => Math.Max(1, (_aboard.Count + PageSize - 1) / PageSize);
+
+    private void ShowPage(int page)
+    {
+        _page = Math.Clamp(page, 0, PageCount - 1);
+        foreach (var child in _grid.GetChildren())
+            _grid.RemoveChild(child);
+        var first = _page * PageSize;
+        for (var i = first; i < Math.Min(_aboard.Count, first + PageSize); i++)
+        {
+            if (_tiles.TryGetValue(_aboard[i], out var tile))
+            {
+                _grid.AddChild(tile);
+                tile.SetSelected(_aboard[i] == _selected);
+            }
+        }
+        _pager.Visible = PageCount > 1;
+        _pageLabel.Text = " " + (_page + 1).ToString(CultureInfo.InvariantCulture) + " / " + PageCount.ToString(CultureInfo.InvariantCulture) + " ";
         CallDeferred(Control.MethodName.ResetSize);
+    }
+
+    private void DropTiles()
+    {
+        foreach (var tile in _tiles.Values)
+            tile.QueueFree();
+        _tiles.Clear();
+        foreach (var child in _grid.GetChildren())
+            _grid.RemoveChild(child);
+    }
+
+    private void UpdateDetails()
+    {
+        _details.Visible = _selected is not null;
+        if (_selected is not { } name)
+            return;
+        var member = _session.Roster.Find(name);
+        var text = "Trait: " + (member?.Role.ToString() ?? "Crew")
+            + "\nStatus: aboard"
+            + "\nSex: " + (member?.Female == true ? "female" : "male")
+            + "\nMood: " + CrewPortraitRules.Label(_mood())
+            + "\nLoad: " + _session.CrewGLoad.ToString("0.0", CultureInfo.InvariantCulture) + " g";
+        if (_detailLines.Text != text)
+            _detailLines.Text = text;
+        if (_detailName.Text != name)
+            _detailName.Text = name;
     }
 }

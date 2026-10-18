@@ -192,7 +192,35 @@ public sealed partial class VesselEditor : Node
     public bool Active { get; private set; }
 
     /// <summary>Where a launch from this building goes: the assembly building to the pad, the hangar to the runway.</summary>
-    public SpawnSite LaunchSite => _facility == EditorFacility.SPH ? SpawnSite.Runway : SpawnSite.Pad;
+    public SpawnSite LaunchSite => _siteChoice ?? DefaultSite;
+
+    private SpawnSite DefaultSite => _facility == EditorFacility.SPH ? SpawnSite.Runway : SpawnSite.Pad;
+
+    private SpawnSite? _siteChoice;
+
+    /// <summary>Plan 352: the sites the Launch button's list offers: the space centre's own first, then the building's other sites (runways for the hangar, pads for the assembly building, <see cref="SurfaceSites"/>).</summary>
+    public IReadOnlyList<(SpawnSite Site, string Label)> LaunchSites()
+    {
+        var runway = _facility == EditorFacility.SPH;
+        var sites = new List<(SpawnSite, string)> { (DefaultSite, runway ? "Space centre runway" : "Space centre launch pad") };
+        foreach (var other in SurfaceSites.LaunchSitesFor(runway))
+            sites.Add((other.Site, other.Label));
+        return sites;
+    }
+
+    /// <summary>Launches the craft from another site than the default (a pick from the Launch button's list); returns the launch file's path, or null when the launch was refused.</summary>
+    public string? LaunchAt(SpawnSite site)
+    {
+        _siteChoice = site;
+        try
+        {
+            return Launch();
+        }
+        finally
+        {
+            _siteChoice = null;
+        }
+    }
 
     /// <summary>The part models (the harness reads the definitions through it).</summary>
     public EditorPartModels Models => _models;
@@ -269,6 +297,13 @@ public sealed partial class VesselEditor : Node
         _topBar.SaveRequested += name => Save(name);
         _topBar.LoadRequested += OpenLoad;
         _topBar.LaunchRequested += () => Launch();
+        _topBar.SetLaunchSites(System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(LaunchSites(), s => s.Label)));
+        _topBar.LaunchSiteRequested += index =>
+        {
+            var sites = LaunchSites();
+            if (index >= 0 && index < sites.Count)
+                LaunchAt(sites[index].Site);
+        };
         _topBar.ReturnRequested += Return;
         _topBar.CrewRequested += () => _crewWindow.Toggle();
         _topBar.FlagRequested += OpenFlagPicker;

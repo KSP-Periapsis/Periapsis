@@ -557,8 +557,22 @@ component in slot order (`FigureClipParser`, `FigureCurve`: cubic Hermite betwee
 document's numbers (`CrewFigure348Tests`, install-backed): 28 of 28 roots found; **831 skinned renderers**, **242,982** vertex visits, 0 bad bone indices, 0 bad weight sums; bones 76 / 67 / 64 / 58 for
 `maleEVA` / `femaleEVA` / `kerbalMale` / `kerbalFemale`; 237 and 242 nodes, 86 clips each, 0 unreadable slots; the wrap distribution of §5.2 (male 71 / 8 / 5 / 2, female 80 / 5 / 1); the curve counts, rates
 and lengths of eight rows of §6.2; **8,151 of 8,157** path instances on the root's own 86 clips (7,438 resolve, 206 distinct paths of which 90 resolve; the spec's 6 more instances and 1 more distinct path
-are the three parachute nodes' `canopyrot` clips, which belong to those nodes, not the root). The in-cockpit clips of §5.5 and the `GenericBinding` hashes are not in the product reader yet: no head
-draws an in-cockpit figure (`docs/plans/backlog/crew-iva-portraits.md`).
+are the three parachute nodes' `canopyrot` clips, which belong to those nodes, not the root). The in-cockpit clips of §5.5 and the `GenericBinding` hashes are read by plan 352 (below).
+
+### 11.1 Non-legacy clips and the crew portraits (plan 352)
+
+`FigureClipParser.ParseNonLegacy` returns a `MecanimClip` (`data/Scene/MecanimClip.cs`): name, start and stop, loop flag, the bindings (path hash, attribute, type, first curve, width), the streamed cubic keys per
+curve, the dense samples, the constants and the clip's own first/last value array. Tests (`MecanimClip352Tests`): **167 of 167** non-legacy clips parse and end exactly at their events; `S + D + K` equals the
+delta count and the sum of binding widths on **167 of 167**; evaluating every curve at the clip's start and stop equals the stored delta on **87,636 of 87,636** curves (worst relative error 0); **127 of the 132**
+non-legacy clips of `sharedassets0.assets` bind completely to one of its **27** Animator hierarchies (15,834 transform bindings among them). `m_MuscleClipSize` is **not** the serialized length of the muscle block:
+it runs 388 bytes over on every clip, so it cannot serve as an end oracle (the object's end after the events does). The quaternion order x, y, z, w gave upright heads in the first picture, which settles it as far as a picture can.
+`ToFigureClip` turns a bound clip into keyframed curves for `FigureAnimator`: a streamed cubic is reproduced exactly by Hermite from the key values and the slopes at both ends of each piece; the in-cockpit
+prefabs bind **69** (`kerbalMale`) and **41** (`kerbalFemale`) clips (the user-interface icon clips bind only the root and are left out).
+
+**The portrait table, `[H]`** (`CrewPortraitTable`; the data does not say which clip goes with which state): body layer `head_idle` looped (a 20.8 s whole-upper-body loop with the blinks), with an `idle_anim*` one-shot
+every 6 to 12 s; head layer a `head_rotation_*` look-around every 4 to 9 s when calm, and while afraid the looped `head_rotation_panicLookingUp`, `panicShakeFront`, `panicShakeCircle`; face layer a happy or excited face
+every 8 to 16 s when calm, and the male rig's looped `head_faceExp_panic_smallAmount`, `_halfOpen`, `_extremeVar2` in the three stages of fear (the female rig has no `head_faceExp_*` clips and shows the head shakes
+only). The mood is entered at a g-load of 3, 5 or 8 g or a spin of 1, 2.5 or 5 rad/s and left below 80 % of that (`CrewPortraitRules`).
 
 **Tooling** (`analysis-tools/assetprobe`, corpus path as the first argument, never hardcoded):
 

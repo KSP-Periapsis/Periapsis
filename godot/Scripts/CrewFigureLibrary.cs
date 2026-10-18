@@ -22,6 +22,10 @@ public static class CrewFigureLibrary
     private static readonly Dictionary<SceneMaterialEntry, Material> Materials = new();
     private static FacilityTextures? _textures;
     private static string? _textureDirectory;
+    private static int _prefetching;
+
+    /// <summary>True while a background prefetch is still reading prefabs and decoding textures (the harness waits for it before measuring frame times).</summary>
+    public static bool PrefetchBusy => System.Threading.Volatile.Read(ref _prefetching) > 0;
 
     /// <summary>Drops everything read (tests and a changed install).</summary>
     public static void Reset()
@@ -34,9 +38,9 @@ public static class CrewFigureLibrary
     }
 
     /// <summary>The prefab for a crew member's sex, read on first use; null when the install's player file has none of that name.</summary>
-    public static CrewFigureModel? Model(string dataDirectory, bool female, Action<string> log)
+    public static CrewFigureModel? Model(string dataDirectory, bool female, Action<string> log, bool cockpit = false)
     {
-        var name = CrewFigureReader.PrefabNameFor(female);
+        var name = cockpit ? (female ? "kerbalFemale" : "kerbalMale") : CrewFigureReader.PrefabNameFor(female);
         var key = dataDirectory + "|" + name;
         // One reader at a time (the background prefetch may be mid-read): the second caller finds it done.
         lock (Gate)
@@ -47,7 +51,7 @@ public static class CrewFigureLibrary
             try
             {
                 var started = System.Diagnostics.Stopwatch.StartNew();
-                model = CrewFigureReader.Read(dataDirectory, name);
+                model = CrewFigureReader.Read(dataDirectory, name, includeNonLegacy: cockpit);
                 if (model is null)
                     log($"[Periapsis.Godot] crew figure '{name}' not found in {CrewFigureReader.FileName}");
                 else
@@ -66,11 +70,12 @@ public static class CrewFigureLibrary
     /// Reads the figure prefabs and decodes the textures their drawn meshes use on a background thread, so the first person to go outside does not stop a frame for seconds (the male suit
     /// texture alone is a 2048 x 2048 block-compressed image decoded in software). Call it once the flight has a crew; it touches no engine object and returns at once.
     /// </summary>
-    public static void Prefetch(string dataDirectory, IEnumerable<bool> females, Action<string> log)
+    public static void Prefetch(string dataDirectory, IEnumerable<bool> females, Action<string> log, bool alsoPortraits = true)
     {
         var wanted = new HashSet<bool>(females);
         if (wanted.Count == 0)
             return;
+        System.Threading.Interlocked.Increment(ref _prefetching);
         System.Threading.Tasks.Task.Run(() =>
         {
             try
@@ -85,19 +90,26 @@ public static class CrewFigureLibrary
                 }
                 foreach (var female in wanted)
                 {
-                    var model = Model(dataDirectory, female, log);
-                    if (model is null)
-                        continue;
-                    foreach (var entry in DrawnMaterials(model))
+                    foreach (var cockpit in alsoPortraits ? new[] { false, true } : new[] { false })
                     {
-                        foreach (var reference in MainTextureReferences(model, entry))
-                            _textures!.Prepare(reference);
+                        var model = Model(dataDirectory, female, log, cockpit);
+                        if (model is null)
+                            continue;
+                        foreach (var entry in DrawnMaterials(model))
+                        {
+                            foreach (var reference in MainTextureReferences(model, entry))
+                                _textures!.Prepare(reference);
+                        }
                     }
                 }
             }
             catch (Exception ex)
             {
                 log($"[Periapsis.Godot] crew figure prefetch failed ({ex.GetType().Name}: {ex.Message})");
+            }
+            finally
+            {
+                System.Threading.Interlocked.Decrement(ref _prefetching);
             }
         });
     }
@@ -155,6 +167,26 @@ public static class CrewFigureLibrary
         var started = Time.GetTicksMsec();
         var actor = CrewFigureActor.Build(model, female, entry => MaterialOf(model, entry));
         log($"[Periapsis.Godot] crew figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {actor.Skin?.Count ?? 0} skinned meshes, feet {actor.FeetBelowOrigin:0.###} m below the origin)");
+        return actor;
+    }
+
+    /// <summary>Plan 352: a portrait figure (the in-cockpit prefab with its non-legacy clips) for a person, or null when it cannot be read.</summary>
+    public static CrewFigureActor? CreatePortrait(string dataDirectory, bool female, int seed, Action<string> log)
+    {
+        var model = Model(dataDirectory, female, log, cockpit: true);
+        if (model is null)
+            return null;
+        lock (Gate)
+        {
+            if (_textures is null || _textureDirectory != dataDirectory)
+            {
+                _textures = new FacilityTextures(dataDirectory, log);
+                _textureDirectory = dataDirectory;
+            }
+        }
+        var started = Time.GetTicksMsec();
+        var actor = CrewFigureActor.BuildPortrait(model, female, entry => MaterialOf(model, entry), seed);
+        log($"[Periapsis.Godot] crew portrait figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {model.Clips.Count} clips)");
         return actor;
     }
 

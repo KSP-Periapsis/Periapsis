@@ -13,7 +13,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state (remaining sets blocked on `questions.md`) |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
 | [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |
-| [`crew-iva-portraits`](crew-iva-portraits.md) | The in-cockpit crew figures and faces animate (the non-legacy clips) |
+| [`crew-iva-portraits`](crew-iva-portraits.md) | The crewed part's interior spaces (portraits and non-legacy clips are done, plan 352) |
 | [`sound-part-b`](sound-part-b.md) | Sound, part two: other vessels, RCS, crew, docking, music, Vorbis clips |
 
 Godot head work has its own folder and roadmap: [`../godot/`](../godot/README.md).

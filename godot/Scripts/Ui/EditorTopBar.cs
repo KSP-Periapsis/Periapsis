@@ -37,6 +37,76 @@ public sealed partial class EditorTopBar : Control
     /// <summary>Raised when Load is pressed.</summary>
     public event Action? LoadRequested;
 
+    /// <summary>Plan 352: raised with the index into <see cref="SetLaunchSites"/>'s list when a site is picked from the Launch button's list (press and hold about 0.4 s, or a right click).</summary>
+    public event Action<int>? LaunchSiteRequested;
+
+    /// <summary>How long a press on Launch is held before the site list opens, seconds.</summary>
+    public const double HoldSeconds = 0.4;
+
+    private PopupMenu? _siteMenu;
+    private bool _launchHeld;
+    private bool _suppressLaunch;
+    private int _holdToken;
+
+    /// <summary>The site list the Launch button opens: labels in order (the first is the default site).</summary>
+    public PopupMenu? SiteMenu => _siteMenu;
+
+    /// <summary>Gives the Launch button its list of launch sites (plan 352); a plain click still launches at the default.</summary>
+    public void SetLaunchSites(System.Collections.Generic.IReadOnlyList<string> labels)
+    {
+        if (_launch is null)
+            return;
+        if (_siteMenu is null)
+        {
+            _siteMenu = new PopupMenu { Name = "LaunchSites" };
+            _siteMenu.IdPressed += id =>
+            {
+                UiKit.Clicked?.Invoke();
+                LaunchSiteRequested?.Invoke((int)id);
+            };
+            AddChild(_siteMenu);
+            _launch.ButtonDown += () =>
+            {
+                _launchHeld = true;
+                var token = ++_holdToken;
+                GetTree().CreateTimer(HoldSeconds).Timeout += () =>
+                {
+                    if (_launchHeld && token == _holdToken)
+                    {
+                        _suppressLaunch = true;
+                        OpenSiteMenu();
+                    }
+                };
+            };
+            _launch.ButtonUp += () =>
+            {
+                _launchHeld = false;
+                _holdToken++;
+            };
+            _launch.GuiInput += e =>
+            {
+                if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+                {
+                    _suppressLaunch = false;
+                    OpenSiteMenu();
+                }
+            };
+        }
+        _siteMenu.Clear();
+        for (var i = 0; i < labels.Count; i++)
+            _siteMenu.AddItem(labels[i], i);
+        _launch.TooltipText = "Save and launch the craft (hold or right-click for other launch sites)";
+    }
+
+    /// <summary>Opens the site list under the Launch button (what the hold and the right click do).</summary>
+    public void OpenSiteMenu()
+    {
+        if (_siteMenu is null || _launch is null || _siteMenu.ItemCount == 0)
+            return;
+        _siteMenu.Position = (Vector2I)(_launch.GlobalPosition + new Vector2(0, _launch.Size.Y));
+        _siteMenu.Popup();
+    }
+
     /// <summary>Raised when Launch is pressed.</summary>
     public event Action? LaunchRequested;
 
@@ -55,7 +125,7 @@ public sealed partial class EditorTopBar : Control
         if (_flag is null)
             return;
         _flag.Icon = FlagLibrary.PreviewTexture(url);
-        _flag.TooltipText = "Craft flag: " + FlagLibrary.DisplayName(url) + " (click to change)";
+        _flag.TooltipText = "Change flag";
     }
 
     /// <summary>Raised when Crew is pressed (plan 275): the crew window opens or closes.</summary>
@@ -114,7 +184,16 @@ public sealed partial class EditorTopBar : Control
         row.AddChild(_name);
         _save = Button("Save", "Save the craft to the game's Ships folder", () => SaveRequested?.Invoke(ShipName));
         _load = Button("Load", "Load a craft into the editor", () => LoadRequested?.Invoke());
-        _launch = Button(_launchCaption, "Save and launch the craft", () => LaunchRequested?.Invoke());
+        _launch = Button(_launchCaption, "Save and launch the craft", () =>
+        {
+            // A press that was held long enough to open the site list is not a launch.
+            if (_suppressLaunch)
+            {
+                _suppressLaunch = false;
+                return;
+            }
+            LaunchRequested?.Invoke();
+        });
         _return = Button("Return", "Back to the space centre", () => ReturnRequested?.Invoke());
         _crew = Button("Crew", "Choose who sits in the craft's seats", () => CrewRequested?.Invoke());
         _flag = new Button

@@ -134,19 +134,27 @@ public sealed class FigureCurve
 /// </summary>
 public sealed class FigureClip
 {
-    public FigureClip(string name, float sampleRate, int wrapMode, IReadOnlyList<FigureCurve> curves)
+    public FigureClip(string name, float sampleRate, int wrapMode, IReadOnlyList<FigureCurve> curves, float? length = null)
     {
         Name = name;
         SampleRate = sampleRate;
         WrapMode = wrapMode;
         Curves = curves;
+        Length = length ?? Length0(curves);
+    }
+
+    /// <summary>For a clip read from a non-legacy clip: its own loop flag (<c>m_LoopTime</c>); false for a legacy clip.</summary>
+    public bool LoopFlag { get; init; }
+
+    private static float Length0(IReadOnlyList<FigureCurve> curves)
+    {
         var length = 0f;
         foreach (var curve in curves)
         {
             if (curve.KeyCount > 0)
                 length = Math.Max(length, curve.Times[curve.KeyCount - 1]);
         }
-        Length = length;
+        return length;
     }
 
     public string Name { get; }
@@ -164,7 +172,7 @@ public sealed class FigureClip
 }
 
 /// <summary>Parses the legacy <c>AnimationClip</c> (classId 74) layout of docs/30 section 5.1 and the <c>Animation</c> component (classId 111) of section 4.</summary>
-public static class FigureClipParser
+public static partial class FigureClipParser
 {
     /// <summary>The class id of an AnimationClip object.</summary>
     public const int AnimationClipClassId = 74;
@@ -181,8 +189,20 @@ public static class FigureClipParser
         try
         {
             var r = new Reader(data);
+            return ParseLegacyPart(ref r, out _);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or IndexOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Walks the head of a clip (name, flags, the keyframed curve vectors, rate, wrap), leaving the reader at the bounds that follow.</summary>
+    private static FigureClip ParseLegacyPart(ref Reader r, out bool legacy)
+    {
+        {
             var name = r.String();
-            r.U8(); // legacy
+            legacy = r.U8() != 0;
             r.U8(); // compressed
             r.U8(); // high quality
             r.Align();
@@ -231,10 +251,6 @@ public static class FigureClipParser
             var rate = r.F();
             var wrap = r.I32();
             return new FigureClip(name, rate, wrap, curves);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or IndexOutOfRangeException)
-        {
-            return null;
         }
     }
 

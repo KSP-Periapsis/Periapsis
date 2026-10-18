@@ -31,6 +31,24 @@ public sealed partial class CrewFigureActor : Node3D
     private SkinNodes? _skin;
     private CrewAnimationController _controller = null!;
     private bool _female;
+    private Dictionary<string, Node3D> _byName = new(StringComparer.Ordinal);
+
+    // Plan 352: the in-cockpit figure of a crew portrait: the body animator above is layer 0; the head and face clips play over it.
+    private bool _portrait;
+    private FigureAnimator _headLayer = null!;
+    private FigureAnimator _faceLayer = null!;
+    private CrewPortraitController _portraitController = null!;
+    private float _headWeight, _faceWeight;
+    private string? _headLast, _faceLast, _bodyLast;
+
+    /// <summary>The clips the three layers asked for last (harness): body, head and face, null for none.</summary>
+    public (string? Body, string? Head, string? Face) PortraitClips => (_bodyLast, _headLast, _faceLast);
+
+    /// <summary>The mood the portrait showed last.</summary>
+    public CrewMood PortraitMood { get; private set; }
+
+    /// <summary>A bone or node of the figure by name, or null.</summary>
+    public Node3D? NodeNamed(string name) => _byName.TryGetValue(name, out var n) ? n : null;
 
     /// <summary>The person's motion each frame; null keeps the idle clip. Set by <see cref="VesselNodes"/>.</summary>
     public Func<CrewMotion>? Motion { get; set; }
@@ -87,6 +105,65 @@ public sealed partial class CrewFigureActor : Node3D
         actor.ApplyPose();
         actor.MeasureFeet();
         return actor;
+    }
+
+    /// <summary>
+    /// Plan 352: the in-cockpit figure (kerbalMale / kerbalFemale read with their non-legacy clips) for a crew portrait: built like the walking figure and played in three layers by
+    /// <see cref="CrewPortraitController"/> through <see cref="PortraitTick"/>. <paramref name="seed"/> varies the timings per person.
+    /// </summary>
+    public static CrewFigureActor BuildPortrait(CrewFigureModel model, bool female, Func<SceneMaterialEntry, Material> materials, int seed)
+    {
+        var actor = new CrewFigureActor { Name = ActorName, _model = model, _female = female, _portrait = true };
+        actor._animator = new FigureAnimator(model);
+        actor._headLayer = new FigureAnimator(model);
+        actor._faceLayer = new FigureAnimator(model);
+        actor._pose = new FigurePose(actor._animator.NodeCount);
+        actor._portraitController = new CrewPortraitController(name => model.Clips.TryGetValue(name, out var clip) ? clip.Length : 0.0, seed);
+        actor.BuildNodes(materials);
+        actor.PortraitTick(0.0166f, CrewMood.Calm);
+        return actor;
+    }
+
+    private static float Toward(float value, float target, float step) =>
+        value < target ? Math.Min(target, value + step) : Math.Max(target, value - step);
+
+    private static void PlayLayer(FigureAnimator layer, CrewLayerRequest request, ref string? last, ref float weight, float dt)
+    {
+        if (request.Clip is { } clip)
+        {
+            // A clip asked for after a gap starts from its beginning, even when it is the one that played last.
+            layer.Play(clip, request.Loop, 1f, (float)request.FadeSeconds, restart: last is null);
+            weight = Toward(weight, 1f, dt / 0.25f);
+        }
+        else
+        {
+            weight = Toward(weight, 0f, dt / 0.25f);
+            if (weight <= 0f)
+                layer.Stop();
+        }
+        last = request.Clip;
+    }
+
+    /// <summary>One portrait frame (dt seconds since the last): the layers' clips for the mood, the clocks on, the pose written and the skin re-derived.</summary>
+    public void PortraitTick(float dt, CrewMood mood)
+    {
+        var started = Time.GetTicksUsec();
+        var request = _portraitController.Update(dt, mood);
+        PortraitMood = mood;
+        if (request.Body.Clip is { } body)
+            _animator.Play(body, true, 1f, (float)request.Body.FadeSeconds);
+        _bodyLast = request.Body.Clip;
+        PlayLayer(_headLayer, request.Head, ref _headLast, ref _headWeight, dt);
+        PlayLayer(_faceLayer, request.Face, ref _faceLast, ref _faceWeight, dt);
+        _animator.Advance(dt);
+        _headLayer.Advance(dt);
+        _faceLayer.Advance(dt);
+        _animator.Evaluate(_pose);
+        _headLayer.EvaluateOver(_pose, _headWeight);
+        _faceLayer.EvaluateOver(_pose, _faceWeight);
+        WritePose();
+        _skin?.Refresh();
+        LastTickMicroseconds = Time.GetTicksUsec() - started;
     }
 
     private void BuildNodes(Func<SceneMaterialEntry, Material> materials)
@@ -152,6 +229,7 @@ public sealed partial class CrewFigureActor : Node3D
 
         Walk(root, this, "", true, true);
         _nodes = nodes.ToArray();
+        _byName = byName;
 
         foreach (var (instance, boneName, bind, visible) in rigid)
         {
@@ -212,7 +290,11 @@ public sealed partial class CrewFigureActor : Node3D
         FeetBelowOrigin = any ? -lowest : 0f;
     }
 
-    public override void _Process(double delta) => Tick((float)delta);
+    public override void _Process(double delta)
+    {
+        if (!_portrait)
+            Tick((float)delta);
+    }
 
     /// <summary>One frame: the table's clip for the person's motion, the clocks on, the pose written to the nodes, the skin re-derived.</summary>
     public void Tick(float deltaSeconds)
@@ -244,6 +326,11 @@ public sealed partial class CrewFigureActor : Node3D
     private void ApplyPose()
     {
         _animator.Evaluate(_pose);
+        WritePose();
+    }
+
+    private void WritePose()
+    {
         for (var i = 1; i < _nodes.Length; i++)
         {
             _nodes[i].Transform = GodotFrames.ModelNodeTransform(

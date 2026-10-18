@@ -3707,6 +3707,7 @@ public sealed partial class DemoFreePlaySession
             var body = FindBody(World, flight.DominantBodyId);
             primaryForceSnapshot = BuildForceSnapshot(flight, body, vessel, UniversalTime);
         }
+        UpdateCrewLoad(primaryForceSnapshot);
 
         // Plan 039e: per-wheel live state (steering/spin/compression), keyed by PartInstanceId so
         // BuildRenderParts can look each one up without colliding on shared part names (a rover's

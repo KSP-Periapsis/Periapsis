@@ -142,7 +142,7 @@ public sealed partial class EditorCheck
             _report["gameJsonFlag"] = folder.ReadFlag(slug);
             Check(folder.ReadFlag(slug) == AgencyChoice, $"game.json must hold the flag chosen at new game, it holds {folder.ReadFlag(slug)}");
             Check(Flight.Session!.AgencyFlag == AgencyChoice, $"the session must carry the chosen agency flag, it carries {Flight.Session.AgencyFlag}");
-            Check(Flight.Hub!.View.FlagButton.Text.Contains("rings"), "the hub's flag button must show the chosen flag");
+            Check(Flight.Hub!.View.FlagButton.GetMeta("flagName", "").AsString().Contains("rings"), "the hub's flag button must show the chosen flag");
         });
         Add(() =>
         {
@@ -203,7 +203,7 @@ public sealed partial class EditorCheck
             Check(Flight.Session.AgencyFlag == "User/" + UserFlagName, "the hub's change must reach the session");
             Check(Flight.Site.PoleFlagShown == "User/" + UserFlagName, "the hub's change must reach the pole");
             Check(persistent.Contains("flag = User/" + UserFlagName), "the hub's change must be in the saved game (the flag key)");
-            Check(Flight.Hub!.View.FlagButton.Text.Contains(UserFlagName), "the hub's button shows the new flag");
+            Check(Flight.Hub!.View.FlagButton.GetMeta("flagName", "").AsString().Contains(UserFlagName), "the hub's button shows the new flag");
         });
         Do(() => AimAtPole(1));
         Add(() => _stepSeconds > 0.6);

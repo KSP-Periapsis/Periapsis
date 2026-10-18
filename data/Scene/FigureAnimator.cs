@@ -160,6 +160,27 @@ public sealed class FigureAnimator
         Apply(_current, pose, _fade);
     }
 
+    /// <summary>
+    /// Plays the current clip over a pose another animator already wrote (plan 352: the head and face layers over the body): no rest pose is written, and only the nodes the clip drives
+    /// move, each towards the clip's value by <paramref name="weight"/> (times the crossfade weight while one runs). Does nothing with no clip or a weight of 0.
+    /// </summary>
+    public void EvaluateOver(FigurePose pose, float weight)
+    {
+        if (_current is null || weight <= 1e-4f)
+            return;
+        if (_previous is not null)
+            Apply(_previous, pose, weight);
+        Apply(_current, pose, weight * _fade);
+    }
+
+    /// <summary>Stops the current clip and any crossfade (the layer has nothing to play).</summary>
+    public void Stop()
+    {
+        _current = null;
+        _previous = null;
+        _fade = 1f;
+    }
+
     private static void Step(Playback? p, float dt)
     {
         if (p is null)

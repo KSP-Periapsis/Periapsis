@@ -185,7 +185,9 @@ public sealed partial class StartMenu : Control
     {
         NewGameFlag = FlagLibrary.UrlOrDefault(url);
         _flagButton.Icon = FlagLibrary.PreviewTexture(NewGameFlag);
-        _flagButton.Text = "  " + FlagLibrary.DisplayName(NewGameFlag) + "  (change)";
+        _flagButton.Text = "";
+        _flagButton.TooltipText = "Change flag";
+        _flagButton.SetMeta("flagName", FlagLibrary.DisplayName(NewGameFlag));
     }
 
     /// <summary>Opens the flag picker over the menu (what the flag button does).</summary>

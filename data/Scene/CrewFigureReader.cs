@@ -19,6 +19,9 @@ public sealed class CrewFigureModel
     /// <summary>The clips by name, every non-null slot of the prefab's animation component.</summary>
     public IReadOnlyDictionary<string, FigureClip> Clips { get; init; } = new Dictionary<string, FigureClip>();
 
+    /// <summary>Non-legacy clips in the file when they were asked for (<see cref="CrewFigureReader.Read"/> with <c>includeNonLegacy</c>); the ones that bind to this figure are in <see cref="Clips"/>.</summary>
+    public int NonLegacyClipsSeen { get; init; }
+
     /// <summary>The clip names in slot order (a slot whose clip could not be read is left out).</summary>
     public IReadOnlyList<string> ClipOrder { get; init; } = Array.Empty<string>();
 
@@ -61,7 +64,7 @@ public static class CrewFigureReader
     public static string PrefabNameFor(bool female) => female ? FemaleName : MaleName;
 
     /// <summary>Reads the prefab named <paramref name="rootName"/> from the data folder (<c>KSP_x64_Data</c>), or null when no root node of that name is in the file.</summary>
-    public static CrewFigureModel? Read(string dataDirectory, string rootName)
+    public static CrewFigureModel? Read(string dataDirectory, string rootName, bool includeNonLegacy = false)
     {
         Guard.ThrowIfNullOrEmpty(dataDirectory);
         Guard.ThrowIfNullOrEmpty(rootName);
@@ -125,10 +128,43 @@ public static class CrewFigureReader
             }
         }
 
+        var nonLegacySeen = 0;
+        if (includeNonLegacy)
+        {
+            // The in-cockpit figures play non-legacy clips through an Animator (docs/30 section 7). Every non-legacy clip of the file whose path hashes all resolve
+            // against this prefab's nodes is one of the figure's (docs/30 section 5.4); legacy slots (a null one on these roots) are not involved.
+            var paths = new CrewFigureModel { Model = model }.NodePaths();
+            var hashes = new HashSet<uint>();
+            foreach (var path2 in paths)
+                hashes.Add(PathHash.Crc32(path2));
+            foreach (var (clipObject, _) in file.EnumerateByClassId(FigureClipParser.AnimationClipClassId))
+            {
+                var mecanim = FigureClipParser.ParseNonLegacy(file.ReadObjectBytes(clipObject));
+                if (mecanim is null)
+                    continue;
+                nonLegacySeen++;
+                var bound = mecanim.Bindings.Any(b => b.IsTransform);
+                foreach (var binding in mecanim.Bindings)
+                {
+                    if (!hashes.Contains(binding.PathHash))
+                    {
+                        bound = false;
+                        break;
+                    }
+                }
+                if (bound && !clips.ContainsKey(mecanim.Name))
+                {
+                    clips[mecanim.Name] = mecanim.ToFigureClip(paths);
+                    order.Add(mecanim.Name);
+                }
+            }
+        }
+
         return new CrewFigureModel
         {
             Name = rootName,
             Model = model,
+            NonLegacyClipsSeen = nonLegacySeen,
             Clips = clips,
             ClipOrder = order,
             UnreadableSlots = unreadable,

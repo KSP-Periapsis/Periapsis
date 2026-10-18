@@ -299,6 +299,8 @@ intent and not licence.
       *Later (2026-10-18): non-legacy values decoded (`30` §5.5); bind-pose order closed (row-major, plan 348); the state-to-clip mapping is a documented `[H]` table in the product.*
 - [x] **Crew figure drawn and animated in the Godot head** (plan 348, `30` §11): `data/Scene/CrewFigureReader` + `FigureAnimator`, 831 of 831 renderers and 28 of 28 roots read, bind poses row-major,
       the male or female walking figure skinned and playing 28 of its 86 clips by state on EVA.
+- [x] **Live crew portraits in the flight Crew window** (plan 352, `30` §11): `data/Scene/MecanimClip` reads the non-legacy clips (167 of 167 clips, 87,636 curves with first and last value equal to the clip's own delta,
+      127 of 132 clips of the player file bound by CRC-32 to an Animator's hierarchy); the in-cockpit figures play three layers by `[H]` table (`sim/Presentation/CrewPortraitRules`).
 - [ ] Parse Unity *SerializedFile* node payloads to answer whether any bundle content is load-bearing for
       gameplay. One clearly-scoped parser, no longer unbounded. `08` §1.4.
 - [ ] Fix the 9-bundle edge case in the directory reader.

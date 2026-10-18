@@ -41,6 +41,14 @@ public partial class Hud : CanvasLayer
     /// <summary>The resources panel; null until the node is in the tree.</summary>
     public ResourcesPanel? Resources { get; private set; }
 
+    private CrewMood _crewMood = CrewMood.Calm;
+
+    /// <summary>Plan 352: forces the mood the crew portraits show (harness); null follows the vessel's load.</summary>
+    public CrewMood? CrewMoodOverride { get; set; }
+
+    /// <summary>The mood the crew portraits show now.</summary>
+    public CrewMood CrewMoodNow => _crewMood;
+
     /// <summary>The crew panel (plan 285); null until the node is in the tree.</summary>
     public CrewPanel? Crew { get; private set; }
 
@@ -165,7 +173,7 @@ public partial class Hud : CanvasLayer
         root.AddChild(WarpBar);
         Resources = new ResourcesPanel();
         root.AddChild(Resources);
-        Crew = new CrewPanel(_session, () => GoOutsideKeyName());
+        Crew = new CrewPanel(_session, () => GoOutsideKeyName(), System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), _log, () => _crewMood);
         root.AddChild(Crew);
         Docking = new DockingPanel(_session);
         root.AddChild(Docking);
@@ -433,6 +441,7 @@ public partial class Hud : CanvasLayer
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp, ResourceSummary? resources = null, double? refusedWarp = null)
     {
         Navball?.Refresh(snapshot);
+        _crewMood = CrewMoodOverride ?? CrewPortraitRules.NextMood(_crewMood, _session.CrewGLoad, _session.CrewSpinRate);
         RefreshBoardPrompt();
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
         Stack?.Refresh(snapshot.StageStack);
