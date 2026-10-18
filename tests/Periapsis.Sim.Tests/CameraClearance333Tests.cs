@@ -52,4 +52,14 @@ public class CameraClearance333Tests
         var p = CameraClearance.Constrain(new Vec3(0, 0, 0), new Vec3(8, 3, 0), Up, Flat, null);
         Assert.True((p - new Vec3(0, 0, 0)).Magnitude > 5.0, $"collapsed to {(p - new Vec3(0, 0, 0)).Magnitude:F2} m");
     }
+
+    [Fact]
+    public void A_target_deep_under_the_ground_is_a_body_centre_and_leaves_the_camera_alone_342()
+    {
+        // Focus on the body itself: the target is its centre, 600 km under the surface, the camera 720 km out.
+        double Sphere(Vec3 p) => p.Magnitude - 600_000.0;
+        var desired = new Vec3(720_000, 0, 0);
+        var p = CameraClearance.Constrain(new Vec3(0, 0, 0), desired, new Vec3(1, 0, 0), Sphere, null);
+        Assert.Equal(720_000.0, p.X, 6);
+    }
 }

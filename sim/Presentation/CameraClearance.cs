@@ -29,6 +29,9 @@ public static class CameraClearance
     /// <summary>The nearest the camera may be pulled to its target (m): it never ends up inside what it looks at.</summary>
     public const double MinPulledDistanceMetres = 1.5;
 
+    /// <summary>A target this far under the ground is not standing on it but a body's centre (a body focus): the rule leaves the camera alone (plan 342).</summary>
+    public const double BuriedTargetMetres = 100.0;
+
     /// <param name="target">What the camera looks at.</param>
     /// <param name="desired">Where the orbit puts the camera.</param>
     /// <param name="up">Unit local up at the target (away from the body); the camera is lifted along it.</param>
@@ -42,6 +45,10 @@ public static class CameraClearance
         var offset = desired - target;
         var distance = offset.Magnitude;
         if (distance < 1e-6)
+            return desired;
+        // Plan 342: a camera orbiting the body's own centre looks through all of the terrain by construction; pulling it to the surface made a
+        // body focus sit on the ground instead of at its framing distance.
+        if (heightAboveGround(target) < -BuriedTargetMetres)
             return desired;
         var direction = offset / distance;
         var reach = distance;

@@ -366,7 +366,7 @@ public sealed class VesselsCheck
             ["keyHint"] = panel.KeyHintText,
             ["switchEnabledRow0"] = panel.SwitchButtonFor(0)?.Disabled == false,
             ["switchEnabledRow1"] = panel.SwitchButtonFor(1)?.Disabled == false,
-        }, panel.Visible && panel.KeyHintText.Contains(" P ", StringComparison.Ordinal) && panel.HeaderText == "2 vessels" && panel.RowCount == 2 && panel.InfoOf(1) == VesselsToolModel.InfoLine(rows.First(r => r.Index == 1))
+        }, panel.Visible && panel.KeyHintText == $"[ and ] focus a vessel, {Hud.TakeControlKeyName()} takes control of the focused one" && panel.HeaderText == "2 vessels" && panel.RowCount == 2 && panel.InfoOf(1) == VesselsToolModel.InfoLine(rows.First(r => r.Index == 1))
             && panel.InfoOf(0)!.EndsWith("controlled", StringComparison.Ordinal) && panel.SwitchButtonFor(0)!.Disabled && !panel.SwitchButtonFor(1)!.Disabled);
 
         // Camera focus: ] moves it onto the other vessel, 0 back.

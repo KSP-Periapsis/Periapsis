@@ -289,6 +289,29 @@ public class OrbitLines269Tests
     }
 
     [Fact]
+    public void Map_wheel_on_a_body_is_a_proportional_18_percent_step_342()
+    {
+        Assert.Equal(0.82, MapCameraRules.WheelZoomMultiplier(false, 0.01, 1), 1e-12);
+        Assert.Equal(0.82, MapCameraRules.WheelZoomMultiplier(false, 50, 1), 1e-12);
+        Assert.Equal(1.0, MapCameraRules.WheelZoomMultiplier(false, 3, 1) * MapCameraRules.WheelZoomMultiplier(false, 3, -1), 1e-12);
+        // 1.5e9 m (system view) to 19.5 km (a small moon at its closest zoom) is 57 notches of 18 %; the same distance took thousands at 2 %.
+        var notches = System.Math.Log(1.5e9 / 19_500.0) / -System.Math.Log(0.82);
+        Assert.True(notches < 60);
+    }
+
+    [Fact]
+    public void Map_body_focus_zooms_to_one_and_a_half_radii_342()
+    {
+        // A small moon (13 km) can be approached to 19.5 km, the home body (600 km) to 900 km; a craft focus and an unknown radius keep the map floor.
+        Assert.Equal(19_500.0, MapCameraRules.OrbitMinMetres(true, false, 13_000), 1e-6);
+        Assert.Equal(900_000.0, MapCameraRules.OrbitMinMetres(true, false, 600_000), 1e-6);
+        Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, true, 13_000));
+        Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, false, 0.0));
+        Assert.Equal(19_500.0, MapCameraRules.ClampOrbitMetres(1_000.0, true, false, 13_000), 1e-6);
+        Assert.Equal(1.5e6, MapCameraRules.ClampOrbitMetres(1.5e6, true, false, 13_000), 1e-6);
+    }
+
+    [Fact]
     public void Map_camera_limits_and_toggle_distances()
     {
         Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, true, 600_000));

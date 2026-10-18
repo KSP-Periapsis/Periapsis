@@ -20,17 +20,20 @@ public static class MapCameraRules
     /// <summary>Map view: do not zoom in closer than this.</summary>
     public const double MapMinOrbitMetres = 700_000.0;
 
+    /// <summary>Plan 342: closest zoom on a focused body in the map, in its radii from the centre (a small moon then fills most of the screen).</summary>
+    public const double MapBodyMinRadii = 1.5;
+
     /// <summary>Closest zoom on a craft outside the map.</summary>
     public const double CraftMinZoomMetres = 5.0;
 
     /// <summary>Farthest zoom of the map or of a body view.</summary>
     public const double OrbitMaxMetres = 1e12;
 
-    /// <summary>Closest zoom: in the map <see cref="MapMinOrbitMetres"/>; on a craft <see cref="CraftMinZoomMetres"/>; on a body 1.2 radii (never the crust); else 1 m.</summary>
+    /// <summary>Closest zoom: in the map <see cref="MapMinOrbitMetres"/> on a craft (or with no radius known), <see cref="MapBodyMinRadii"/> radii on a body (plan 342); on a craft <see cref="CraftMinZoomMetres"/>; on a body 1.2 radii (never the crust); else 1 m.</summary>
     public static double OrbitMinMetres(bool mapView, bool hasCraftFocus, double nearbyRadiusMetres)
     {
         if (mapView)
-            return MapMinOrbitMetres;
+            return !hasCraftFocus && nearbyRadiusMetres > 0.0 ? nearbyRadiusMetres * MapBodyMinRadii : MapMinOrbitMetres;
         if (hasCraftFocus)
             return CraftMinZoomMetres;
         if (nearbyRadiusMetres > 0.0)
@@ -80,13 +83,25 @@ public static class MapCameraRules
         return Clamp(currentOrbitMetres, near, far);
     }
 
-    /// <summary>Fraction of the distance one wheel notch changes: a flat 12 % on a craft; on a body 2 % scaled down for display distances under 10 (heightmap work).</summary>
-    public static double WheelStepFraction(bool hasCraftFocus, double displayDistance) =>
-        hasCraftFocus ? 0.12 : 0.02 * Clamp(displayDistance, 0.01, 10.0) / 10.0;
+    /// <summary>Plan 342: fraction of the distance one wheel notch removes on a body or in the open map: a flat 18 %, so system view to a small moon takes a dozen notches at most.</summary>
+    public const double BodyWheelStepFraction = 0.18;
 
-    /// <summary>The multiplier for one wheel notch; <paramref name="scrollSign"/> is +1 (in: smaller) or -1.</summary>
-    public static double WheelZoomMultiplier(bool hasCraftFocus, double displayDistance, double scrollSign) =>
-        1.0 - WheelStepFraction(hasCraftFocus, displayDistance) * System.Math.Sign(scrollSign);
+    /// <summary>Fraction of the distance one wheel notch changes: a flat 12 % on a craft, <see cref="BodyWheelStepFraction"/> otherwise (plan 342; was 2 % scaled down near the body).</summary>
+    public static double WheelStepFraction(bool hasCraftFocus, double displayDistance) =>
+        hasCraftFocus ? 0.12 : BodyWheelStepFraction;
+
+    /// <summary>
+    /// The multiplier for one wheel notch; <paramref name="scrollSign"/> is +1 (in: smaller) or -1. On a craft the step is linear (0.88 in, 1.12 out); on a body it is
+    /// logarithmic, out being the exact inverse of in, so a notch in and a notch out return to the same distance (plan 342).
+    /// </summary>
+    public static double WheelZoomMultiplier(bool hasCraftFocus, double displayDistance, double scrollSign)
+    {
+        var fraction = WheelStepFraction(hasCraftFocus, displayDistance);
+        var sign = System.Math.Sign(scrollSign);
+        if (hasCraftFocus)
+            return 1.0 - fraction * sign;
+        return sign > 0 ? 1.0 - fraction : sign < 0 ? 1.0 / (1.0 - fraction) : 1.0;
+    }
 
     // ---- Focus cycle: every body in world order, then every craft, then "none" ---------------------------------------------------
 

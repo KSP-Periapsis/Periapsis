@@ -202,8 +202,11 @@ public partial class Boot
         _ground?.Hide();
         if (_session.VesselCount == 0 && _vessel is not null)
             _vessel.Root.Visible = false;
+        // Plan 342: the hub's camera is the hub's own: no pinned heading or free view from the flight, framed again about the home body's pad.
+        _camera!.ClearFixedHeading();
+        _camera.ClearFreeView();
         _hub!.Enter(GameDisplayName());
-        _camera!.MakeCurrent();
+        _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
 

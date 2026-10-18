@@ -227,8 +227,12 @@ public sealed partial class DeployDebugCheck
         {
             var window = Flight.OpenDebugWindow!;
             window.LandBody.Select(IndexOfBody(window.LandBody, _homeId));
-            window.LatitudeField.Text = "5";
-            window.LongitudeField.Text = "-60";
+            // Plan 342: (5, -60) is open sea since plan 333 (the craft floats). The spot is the first one on a coarse grid whose drawn ground is 20 m to 1500 m above the sea.
+            var (landLat, landLon) = FindDrySpot();
+            _landLat = landLat;
+            _landLon = landLon;
+            window.LatitudeField.Text = landLat.ToString(CultureInfo.InvariantCulture);
+            window.LongitudeField.Text = landLon.ToString(CultureInfo.InvariantCulture);
             window.Land();
             _report["landStatus"] = window.Status;
             Check(Session.IsLanded && !Session.IsCrashed, $"Land must leave the craft landed ({window.Status})");
@@ -250,13 +254,37 @@ public sealed partial class DeployDebugCheck
                 ["landed"] = session.IsLanded, ["crashed"] = session.IsCrashed, ["parts"] = session.World.Vessels[0].AssemblyParts!.Count, ["craftLine"] = Flight.OpenDebugWindow?.CraftLine,
             };
             Check(session.IsLanded && !session.IsCrashed, "the craft must rest on the surface");
-            Check(Math.Abs(lat * 180 / Math.PI - 5) < 0.02 && Math.Abs(lon * 180 / Math.PI + 60) < 0.02, $"the craft must be at 5, -60, is {lat * 180 / Math.PI:F3}, {lon * 180 / Math.PI:F3}");
+            Check(Math.Abs(lat * 180 / Math.PI - _landLat) < 0.02 && Math.Abs(Math.IEEERemainder(lon * 180 / Math.PI - _landLon, 360.0)) < 0.02, $"the craft must be at {_landLat}, {_landLon}, is {lat * 180 / Math.PI:F3}, {lon * 180 / Math.PI:F3}");
             Check(speed < 0.5, $"the craft must be at rest on the ground, moving at {speed:F2} m/s");
             Shot("debug-landed.png");
         });
         DoThenWait(() => AltF12(true), 2);
         DoThenWait(() => AltF12(false), 3);
         Do(() => Check(Flight.OpenDebugWindow is null, "Alt+F12 again must close the debug window"));
+    }
+
+    private double _landLat, _landLon;
+
+    /// <summary>The first (latitude, longitude) on a coarse grid of the home body whose drawn ground is dry land, 20 m to 1500 m up (plan 342).</summary>
+    private (double Lat, double Lon) FindDrySpot()
+    {
+        var body = Home();
+        var sampler = Session.ElevationSampler;
+        var radius = body.EquatorialRadius ?? 0.0;
+        if (sampler is not null)
+        {
+            foreach (var lat in new[] { 0.0, 10.0, -10.0, 20.0, -20.0, 30.0, 40.0, 45.0 })
+            {
+                for (var lon = -170.0; lon <= 170.0; lon += 10.0)
+                {
+                    var up = SurfaceQuery.DrawnGroundRadius(body, sampler, lat * Math.PI / 180.0, lon * Math.PI / 180.0) - radius;
+                    if (up is > 20.0 and < 1500.0)
+                        return (lat, lon);
+                }
+            }
+        }
+        Check(false, "no dry land found on the coarse grid of the home body");
+        return (0.0, 0.0);
     }
 
     private bool session_IsExtendedPanel(CraftAssemblyPart part) =>
@@ -404,6 +432,8 @@ public sealed partial class DeployDebugCheck
             Check(Math.Abs(lat * 180 / Math.PI + 12.5) < 0.05 && Math.Abs(lon * 180 / Math.PI - 100) < 0.05, "the craft must be at -12.5, 100");
             Shot("debug-moon-landed.png");
         });
+        // Plan 342: back to the space centre from the moon: the hub's camera is the hub's own (home body's vertical, default bearing), not the moon flight's.
+        AddHubRoundTrip("moon");
         AddCameraUpSteps();
         // And a circular orbit round the moon.
         Do(() =>
@@ -447,6 +477,8 @@ public sealed partial class DeployDebugCheck
             ("other planet 20,200", OtherBodyId, 20, 200),
             ("home 45,20", () => _homeId, 45, 20),
         };
+        var lastCase = cases.Count - 1;
+        var index = 0;
         foreach (var (name, body, lat, lon) in cases)
         {
             DoThenWait(() =>
@@ -461,7 +493,52 @@ public sealed partial class DeployDebugCheck
             }, 12);
             WaitSeconds(2.0);
             Do(() => CameraUpCheck(name));
+            if (index++ == lastCase)
+            {
+                // Flight on the home body to the hub and back: the flight camera is as it was.
+                AddHubRoundTrip("home");
+                Do(() => CameraUpCheck("home after the hub"));
+            }
         }
+    }
+
+    /// <summary>
+    /// Plan 342: the flight menu's Space Centre, then the hub's camera against the hub's own frame: its up within 0.1 degree of the home body's vertical at the pad, its bearing from the
+    /// flag pole the default one, its distance the default; then the Resume button and the flight is live again.
+    /// </summary>
+    private void AddHubRoundTrip(string from)
+    {
+        DoThenWait(() => Flight.FlightHud!.RequestSpaceCentre(), 4);
+        WaitSeconds(1.5);
+        Do(() =>
+        {
+            Check(Flight.HubActive, $"hub ({from}): Space Centre must show the hub");
+            var camera = Flight.FlightCamera!;
+            var up = GodotFrames.Direction(Session.CurrentPadInertialPosition).Normalized();
+            var angle = Math.Acos(Math.Clamp(camera.Up.Dot(up), -1.0, 1.0)) * 180.0 / Math.PI;
+            var roll = camera.GlobalBasis.X.Dot(up);
+            var tilt = camera.GlobalBasis.Y.Dot(up);
+            var target = Flight.Hub?.FlagCentre ?? Vector3.Zero;
+            var offset = camera.GlobalPosition - target;
+            var horizontal = offset - up * offset.Dot(up);
+            var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
+            var east = north.Cross(up).Normalized();
+            var bearing = (Math.Atan2(horizontal.Dot(east), horizontal.Dot(north)) * 180.0 / Math.PI + 360.0) % 360.0;
+            var wanted = Periapsis.Sim.Presentation.CameraFramingRules.HubFlagBearingDegrees;
+            var bearingError = Math.Abs(Math.IEEERemainder(bearing - wanted, 360.0));
+            _report[$"hubFrom-{from}"] = new Dictionary<string, object?>
+            {
+                ["angleToHomeVerticalDegrees"] = angle, ["cameraRightDotVertical"] = roll, ["cameraYDotVertical"] = tilt, ["bearingDegrees"] = bearing, ["wantedBearingDegrees"] = wanted,
+                ["distanceMetres"] = camera.Distance, ["pitchDegrees"] = camera.PitchDegrees, ["currentBodyId"] = Flight.CurrentBodyId,
+            };
+            Check(angle < 0.1, $"hub ({from}): the camera's up is {angle:F3} deg from the home body's vertical at the pad");
+            Check(Math.Abs(roll) < 0.01 && tilt > 0.0, $"hub ({from}): the camera is rolled or upside down (right . vertical {roll:F4}, up . vertical {tilt:F4})");
+            Check(bearingError < 3.0, $"hub ({from}): the bearing from the flag is {bearing:F1}, the default is {wanted:F1}");
+            Check(Math.Abs(camera.Distance - HubController.DefaultDistanceMetres) < 1.0, $"hub ({from}): the distance is {camera.Distance:F1}, the default is {HubController.DefaultDistanceMetres:F1}");
+            Shot($"hub-from-{from}.png");
+        });
+        DoThenWait(() => Press(Flight.Hub!.View.FindChild("ResumeFlight", true, false) as Button), 4);
+        Do(() => Check(!Flight.HubActive, $"hub ({from}): Resume must give the flight back"));
     }
 
     private int? OtherBodyId()

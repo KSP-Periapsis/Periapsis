@@ -135,10 +135,8 @@ public sealed class ResourcesCheck
         foreach (var id in ToolRail.ToolIds())
         {
             var button = rail.ButtonFor(id);
-            // Resources works since plan 267, Manoeuvre since plan 270 and Crew since plan 285; the rest are disabled with a tooltip naming their roadmap step.
-            var works = id == ToolRail.ResourcesId || id == ToolRail.ManoeuvreId || id == ToolRail.CrewId;
-            var tooltipOk = works || button.TooltipText.Contains("roadmap step", StringComparison.Ordinal);
-            pass &= works ? !button.Disabled : button.Disabled && tooltipOk;
+            // Plan 342: every tool of the rail works now (Resources 267, Manoeuvre 270, Crew 285, Docking and Vessels 286, Transfer): each must be enabled and none may still name a roadmap step.
+            pass &= !button.Disabled && !button.TooltipText.Contains("roadmap step", StringComparison.Ordinal);
             tools.Add(new Dictionary<string, object?> { ["id"] = id, ["disabled"] = button.Disabled, ["tooltip"] = button.TooltipText });
         }
         Failed |= !pass;

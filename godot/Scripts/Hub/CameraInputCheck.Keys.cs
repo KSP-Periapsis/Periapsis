@@ -38,6 +38,7 @@ public sealed partial class CameraInputCheck
     private void Add(Action act, int frames = 3, Func<bool>? until = null) => _script.Add(new Entry(act, frames, until));
 
     private double _waitStart;
+    private int _zoomFrames;
 
     /// <summary>Waits <paramref name="seconds"/> of wall-clock time (a double click's interval is real time).</summary>
     private void WaitSeconds(double seconds) => Add(() => _waitStart = _seconds, 1, () => _seconds - _waitStart >= seconds);
@@ -65,7 +66,10 @@ public sealed partial class CameraInputCheck
     private void KeysTick(Boot flight, double delta)
     {
         if (_zoomHeld)
+        {
             _zoomProduct *= MapCameraRules.KeyboardZoomMultiplier(_zoomDirection, delta, true, 1.0);
+            _zoomFrames++;
+        }
         if (_frames < _scriptWait || (_scriptUntil is not null && !_scriptUntil()))
         {
             if (_stepSeconds > 60.0)
@@ -268,6 +272,7 @@ public sealed partial class CameraInputCheck
             _zoomDirection = direction;
             d0 = camera.Distance;
             _zoomProduct = 1.0;
+            _zoomFrames = 0;
             _zoomHeld = true;
             Press(key);
         }
@@ -278,7 +283,11 @@ public sealed partial class CameraInputCheck
             var ratio = camera.Distance / d0;
             zoomLog.Add(new Dictionary<string, object?> { ["key"] = what, ["from"] = d0, ["to"] = camera.Distance, ["ratio"] = ratio, ["expectedProduct"] = _zoomProduct });
             Check(outward ? ratio > 1.1 : ratio < 0.9, $"{what}: the distance must {(outward ? "grow" : "shrink")}, {d0:F2} -> {camera.Distance:F2}");
-            Check(Math.Abs(ratio / _zoomProduct - 1.0) < 0.10, $"{what}: the distance ratio {ratio:F3} must match the shared multiplier's product {_zoomProduct:F3} within 10 %");
+            // Plan 342: the key press and release land on a frame either side of the scenario's own count, so the flight applied the multiplier on N-2 to N+2 of the frames counted here.
+            // The allowance is the logarithm of two frames' worth of zoom plus 2 %, scaled to the run instead of a flat 10 % (which a short run of a fast frame rate broke).
+            var perFrame = _zoomFrames > 0 ? Math.Abs(Math.Log(_zoomProduct)) / _zoomFrames : 0.0;
+            var allowance = 2.0 * perFrame + 0.02;
+            Check(Math.Abs(Math.Log(ratio / _zoomProduct)) < allowance, $"{what}: the distance ratio {ratio:F3} must match the shared multiplier's product {_zoomProduct:F3} within two frames' worth ({allowance:F3} in log)");
         }
         Add(() => ZoomStart(zoomOut, +1.0), 20);
         Add(() => ZoomEnd(zoomOut, "PageDown held", true), 3);
