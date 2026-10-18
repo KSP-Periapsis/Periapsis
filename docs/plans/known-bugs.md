@@ -120,6 +120,9 @@ The debug window's *Land here* (plan 332) puts the Kerbal X on the ground with i
 ### Godot hub: the space centre's buildings keep the CPU at about 16 ms a frame - [found 2026-10-18, plan 345]
 With the GPU out of the way (Low preset, 1920x1200, no other process) the hub still takes 16.7 ms: 442 draw calls, 300 of them the facilities' meshes, none batched or instanced, drawn again in the shadow pass; the tracking station (7 calls) takes 2.6 ms. Batching or merging the static facility meshes per material is the lever. [verified]
 
+### Godot editor: the protective rocket nose cones have no catalogue picture - [found 2026-10-19, plan 353]
+`editor-catalogue` reports `rocketNoseCone_v2`, `rocketNoseCone_v3` and `rocketNoseConeSize3` (two `MODEL` blocks each, the cover and the cone) as never rendered: the preview renderer finds no visible mesh in them. The same on `main` before plan 353. [verified]
+
 ### Godot hub: a fresh hub holds 3.4 GB of working set - [found 2026-10-18, plan 345]
 1.36 GB managed, the rest native (textures and meshes of the space centre, the install's detail textures, the driver's share of system memory on an integrated GPU). Not a leak (it is the same after a restart and does not grow with the session beyond 0.3 GB) and not examined further. [verified]
 

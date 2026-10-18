@@ -11,6 +11,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Presentation;
 
@@ -60,6 +61,8 @@ public sealed partial class VesselEditor : Node
     private ConfirmDialog? _confirm;
     private bool _showCentres;
     private EditorCentres.Centres? _centres;
+    private bool _showLift;
+    private Vec3? _centreOfLift;
     private string _lastNote = "";
     private bool _wasPlacing;
 
@@ -141,6 +144,15 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>The centres the markers were last put at (the shared <see cref="EditorCentres"/> of the draft), or null for an empty draft.</summary>
     public EditorCentres.Centres? Centres => _centres;
+
+    /// <summary>True while the centre-of-lift marker is shown (plan 353).</summary>
+    public bool CentreOfLiftShown => _showLift;
+
+    /// <summary>The centre of lift the marker was last put at (the shared <see cref="EditorCentreOfLift"/> of the draft), or null for a craft with no lifting surface.</summary>
+    public Vec3? CentreOfLift => _centreOfLift;
+
+    /// <summary>The install's physics configuration (its lift curves), for the centre-of-lift marker; null until the session has loaded it.</summary>
+    public Func<Periapsis.Data.Physics.PhysicsConfig?>? PhysicsConfig { get; init; }
 
     /// <summary>The offset gizmo.</summary>
     public EditorGizmo Gizmo => _gizmo;
@@ -272,6 +284,7 @@ public sealed partial class VesselEditor : Node
         _toolStrip = new EditorToolStrip(() => _draft);
         _toolStrip.ClearRequested += RequestClear;
         _toolStrip.MarkersToggled += () => ShowCentres(!_showCentres);
+        _toolStrip.LiftToggled += () => ShowCentreOfLift(!_showLift);
         _toolStrip.ToolChosen += tool =>
         {
             if (tool == EditorHangarTool.Place)
@@ -505,7 +518,15 @@ public sealed partial class VesselEditor : Node
         RefreshCentres();
     }
 
-    /// <summary>Puts the markers at the shared <see cref="EditorCentres"/> of the draft as it stands.</summary>
+    /// <summary>Shows or hides the centre-of-lift marker (plan 353; hidden by default).</summary>
+    public void ShowCentreOfLift(bool show)
+    {
+        _showLift = show;
+        _toolStrip.SetLiftShown(show);
+        RefreshCentres();
+    }
+
+    /// <summary>Puts the markers at the shared <see cref="EditorCentres"/> and <see cref="EditorCentreOfLift"/> of the draft as it stands.</summary>
     public void RefreshCentres()
     {
         if (_scene is null)
@@ -513,12 +534,16 @@ public sealed partial class VesselEditor : Node
         if (_draft.Entries.Count == 0)
         {
             _centres = null;
+            _centreOfLift = null;
             _scene.SetCentres(null, null, _showCentres);
+            _scene.SetCentreOfLift(null, _showLift);
             return;
         }
         var centres = EditorCentres.Compute(_draft, _catalogue);
         _centres = centres;
         _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, _showCentres);
+        _centreOfLift = PhysicsConfig?.Invoke() is { } physics ? EditorCentreOfLift.Compute(_draft, _catalogue, physics) : null;
+        _scene.SetCentreOfLift(_centreOfLift, _showLift);
     }
 
     // ---- autosave (plan 309) -------------------------------------------------------------------------------------------------------------
@@ -730,10 +755,33 @@ public sealed partial class VesselEditor : Node
         return $"{entry.PartName} selected: drag a {(_draft.HangarTool == EditorHangarTool.Rotate ? "ring to turn it" : "arrow to move it")}. Escape deselects.";
     }
 
+    private string? _outlinedId;
+    private int _outlinedVersion = -1;
+    private int _outlinedMembers = -1;
+
+    /// <summary>Plan 353: the selected part (the Move or Rotate tool's) and the members of its symmetry set carry the outline; it follows the gizmo's selection and the scene's rebuilds.</summary>
+    private void RefreshSelectionOutline()
+    {
+        var id = _draft.HangarTool == EditorHangarTool.Place ? null : _gizmo.Selected;
+        var ids = new List<string>();
+        if (id is not null && _draft.TryGetEntry(id, out _))
+        {
+            foreach (var member in _draft.GetGroupMembers(id))
+                ids.Add(member.EntryId);
+        }
+        if (id == _outlinedId && _scene.Version == _outlinedVersion && ids.Count == _outlinedMembers)
+            return;
+        _outlinedId = id;
+        _outlinedVersion = _scene.Version;
+        _outlinedMembers = ids.Count;
+        _scene.SetSelection(IndicesOf(ids));
+    }
+
     public override void _Process(double delta)
     {
         if (!Active)
             return;
+        RefreshSelectionOutline();
         if (_gizmo.Dragging)
             UpdateStatus();
         var typing = (_topBar.NameField?.HasFocus() ?? false) || (_cataloguePanel.SearchField?.HasFocus() ?? false);

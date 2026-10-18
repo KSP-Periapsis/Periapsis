@@ -17,6 +17,7 @@ namespace Periapsis.GodotHead;
 public sealed class ModelBuilder
 {
     private readonly TextureCache _textures;
+    private IReadOnlyDictionary<string, string>? _textureMap;
 
     public ModelBuilder(TextureCache textures) => _textures = textures;
 
@@ -26,8 +27,10 @@ public sealed class ModelBuilder
     /// <param name="modelScale">The part definition's model scale (Unity <c>partDef.ModelScale</c>).</param>
     /// <param name="rootObject">The object tree to build instead of <c>model.RootObject</c> (the part's tree after <see cref="WheelColliderPose.Neutralise"/>).</param>
     /// <param name="buildInactive">Build the objects the file marks inactive too, hidden (plan 265: a part variant can show one).</param>
-    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false)
+    /// <param name="textureMap">The part's <c>MODEL</c> texture replacements (<see cref="PartTextureMap.Read"/>, plan 353), or null.</param>
+    public Node3D Build(ModelExtract model, string modelDirectory, double modelScale, ObjectNode? rootObject = null, bool buildInactive = false, IReadOnlyDictionary<string, string>? textureMap = null)
     {
+        _textureMap = textureMap;
         var materials = new Dictionary<int, StandardMaterial3D>();
         var clone = new Node3D { Name = "clone" };
         clone.SetMeta(ModelNodeNameMeta, (rootObject ?? model.RootObject)?.Name ?? "clone");
@@ -136,9 +139,9 @@ public sealed class ModelBuilder
             surface = PartMaterialRules.Describe(data);
             var reference = model.MainTextureRef(data);
             if (reference is not null)
-                texture = _textures.Get(dir, reference);
+                texture = _textures.Get(dir, reference, _textureMap);
             if (surface.EmissiveColor is { } emissive && TextureRefOf(model, data, PartMaterialRules.EmissiveTextureProperty) is { } emissiveRef
-                && _textures.Get(dir, emissiveRef) is { } emissiveTexture)
+                && _textures.Get(dir, emissiveRef, _textureMap) is { } emissiveTexture)
             {
                 material.EmissionEnabled = true;
                 material.EmissionTexture = emissiveTexture;

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using Periapsis.Data.Parts;
 using Periapsis.Data.Texture;
 
 namespace Periapsis.GodotHead;
@@ -34,6 +35,20 @@ public sealed class TextureCache
     public ImageTexture? Get(string directory, string reference)
     {
         var resolved = TextureResolver.Resolve(directory, reference);
+        if (!resolved.Success || resolved.ResolvedPath is null)
+        {
+            WarnOnce("unresolved|" + directory + "|" + reference, $"texture '{reference}' not found beside '{directory}'; untextured");
+            return null;
+        }
+        return Load(resolved.ResolvedPath);
+    }
+
+    /// <summary>Resolves <paramref name="reference"/> as <see cref="PartTextureMap.Resolve"/> does (the part's <c>MODEL</c> texture replacements first, plan 353), then loads it.</summary>
+    public ImageTexture? Get(string directory, string reference, IReadOnlyDictionary<string, string>? textureMap)
+    {
+        if (textureMap is not { Count: > 0 })
+            return Get(directory, reference);
+        var resolved = PartTextureMap.Resolve(directory, reference, textureMap);
         if (!resolved.Success || resolved.ResolvedPath is null)
         {
             WarnOnce("unresolved|" + directory + "|" + reference, $"texture '{reference}' not found beside '{directory}'; untextured");

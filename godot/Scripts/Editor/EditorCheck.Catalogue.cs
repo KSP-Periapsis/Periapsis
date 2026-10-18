@@ -75,7 +75,7 @@ public sealed partial class EditorCheck
                     return FailOnce($"{name}: {tiles.Count} tiles, the shared query lists {expected}");
                 var missing = tiles.Count(t => Editor.Catalogue.TilePicture(t) is null);
                 if (missing > 0)
-                    return _stepSeconds > PreviewTimeoutSeconds && FailOnce($"{name}: {missing} of {tiles.Count} previews not ready after {PreviewTimeoutSeconds} s");
+                    return _stepSeconds > PreviewTimeoutSeconds && FailOnce($"{name}: {missing} of {tiles.Count} previews not ready after {PreviewTimeoutSeconds} s ({string.Join(", ", tiles.Where(t => Editor.Catalogue.TilePicture(t) is null).Take(6))})");
                 var flat = tiles.Where(t => !PictureLooksRendered(Editor.Catalogue.TilePicture(t)!)).ToArray();
                 foreach (var part in flat)
                     Editor.Catalogue.TilePicture(part)!.GetImage().SavePng(System.IO.Path.Combine(_outDir, $"flat-{part}.png"));

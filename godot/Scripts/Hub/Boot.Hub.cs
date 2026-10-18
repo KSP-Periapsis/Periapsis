@@ -326,6 +326,7 @@ public partial class Boot
                 () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName))
             {
                 TextureCatalog = _bodies?.SharedCatalog,
+                PhysicsConfig = () => _boot?.PhysicsConfig,
             };
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);

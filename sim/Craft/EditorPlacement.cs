@@ -53,6 +53,12 @@ public static class EditorPlacement
     /// <summary>A stack node snaps only when the held part's own node is within this distance of it, in metres.</summary>
     public const double SnapDistanceMetres = 0.5;
 
+    /// <summary>
+    /// Plan 353: how far on screen, in pixels, the held part's own node may be from a free node of a placed part for the stack snap (the head projects both through the camera).
+    /// About the marker's size times five at 1600 x 900; the cursor chooses between nodes by closeness, not by the 3D position it has on the plane the ghost slides in. [H] our choice.
+    /// </summary>
+    public const double SnapScreenPixels = 90.0;
+
     /// <summary>Degrees of one rotation step, and of a step with the flip modifier held.</summary>
     public const double RotationStepDegrees = 90.0;
     public const double RotationFlipDegrees = 180.0;
@@ -233,7 +239,7 @@ public static class EditorPlacement
     // ---- stack snap ---------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The stack node the held part would snap to. Parents are searched in draft order and the first with a candidate wins. On one parent the nearest free,
+    /// The stack node the held part would snap to. The nearest legal pair over every connected parent wins. On one parent the nearest free,
     /// mating node whose mate (the held part's own node, at its place for the current free rotation) lies within <see cref="SnapDistanceMetres"/> is chosen,
     /// then the rule is run on that pair alone: an illegal nearest node means no candidate on that parent, never the next-nearest.
     /// </summary>
@@ -243,15 +249,22 @@ public static class EditorPlacement
     /// <param name="held">The held part.</param>
     /// <param name="ghostPosition">Where the ghost is before the snap.</param>
     /// <param name="ghostRotation">The ghost's rotation before the snap (the free rotation).</param>
+    /// <param name="project">The head's projection of an assembly-frame point to screen pixels (null when it is behind the camera), or null to measure in metres in the assembly frame.</param>
     public static EditorStackCandidate? FindStackCandidate(
         EditorAssemblyDraft draft,
         Func<string, PartDefinition?> lookup,
         Func<string, Pose?> poseOf,
         PartDefinition held,
         Vec3 ghostPosition,
-        Quat ghostRotation)
+        Quat ghostRotation,
+        Func<Vec3, (double X, double Y)?>? project = null)
     {
+        // Plan 353: with a projection the nearest pair is judged on screen, over every part: a part hanging off the side of the craft (a tank on a fuselage) has free nodes
+        // that are nowhere near the plane the ghost slides in, and the first parent with any node in range used to win whatever its distance. Without one, the old 3D rule, but
+        // still the nearest pair over all parents (not the first parent in draft order).
         var heldNodes = held.GetAttachmentNodes();
+        EditorStackCandidate? best = null;
+        var bestMeasure = double.MaxValue;
         foreach (var entry in draft.Entries)
         {
             // Plan 335: a part not connected to the root (parked, drawn see-through) is never a snap target.
@@ -265,7 +278,8 @@ public static class EditorPlacement
 
             AttachmentNode? nearest = null;
             var nearestChild = default(AttachmentNode);
-            var nearestDistSq = double.MaxValue;
+            var nearestMeasure = double.MaxValue;
+            var nearestMetres = 0.0;
             foreach (var parentNode in parentNodes)
             {
                 if (AttachmentNode.IsSurfaceKey(parentNode.Key) || draft.IsNodeOccupied(entry.EntryId, parentNode.Key))
@@ -274,22 +288,40 @@ public static class EditorPlacement
                     continue;
                 var parentNodeWorld = parentPose.TransformPoint(Position(parentNode));
                 var childNodeGuess = ghostPosition + ghostRotation.Rotate(Position(childNode));
-                var distSq = (parentNodeWorld - childNodeGuess).SqrMagnitude;
-                if (distSq < nearestDistSq && distSq <= SnapDistanceMetres * SnapDistanceMetres)
+                double measure;
+                if (project is not null)
                 {
-                    nearestDistSq = distSq;
+                    if (project(parentNodeWorld) is not { } screenParent || project(childNodeGuess) is not { } screenChild)
+                        continue;
+                    var dx = screenParent.X - screenChild.X;
+                    var dy = screenParent.Y - screenChild.Y;
+                    measure = System.Math.Sqrt(dx * dx + dy * dy);
+                    if (measure > SnapScreenPixels)
+                        continue;
+                }
+                else
+                {
+                    measure = (parentNodeWorld - childNodeGuess).Magnitude;
+                    if (measure > SnapDistanceMetres)
+                        continue;
+                }
+                if (measure < nearestMeasure)
+                {
+                    nearestMeasure = measure;
+                    nearestMetres = (parentNodeWorld - childNodeGuess).Magnitude;
                     nearest = parentNode;
                     nearestChild = childNode;
                 }
             }
-            if (nearest is not { } chosen)
+            if (nearest is not { } chosen || nearestMeasure >= bestMeasure)
                 continue;
             var verdict = EvaluateStackMate(held, parent, chosen, occupied: false);
             if (!verdict.IsLegal)
                 continue;
-            return new EditorStackCandidate(entry.EntryId, chosen, nearestChild, System.Math.Sqrt(nearestDistSq));
+            bestMeasure = nearestMeasure;
+            best = new EditorStackCandidate(entry.EntryId, chosen, nearestChild, nearestMetres);
         }
-        return null;
+        return best;
     }
 
     /// <summary>
@@ -559,7 +591,7 @@ public static class EditorPlacement
         if (primaryMap is { Count: > 0 })
             copyMaps.Add(primaryMap);
 
-        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part));
+        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part));
         if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)
             warnings.Add($"no symmetry copies for count {draft.RadialCount} method {draft.ToolMethod} on {candidate.ParentEntryId}");
 
@@ -598,7 +630,7 @@ public static class EditorPlacement
                 continue;
             }
 
-            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part));
+            var pose = EditorSymmetryCopies.CommitPose(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface);
             var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes);
             landed.Add(id);
             if (subtree is { Count: > 1 })
@@ -627,12 +659,20 @@ public static class EditorPlacement
     }
 
     /// <summary>
-    /// Plan 327: whether a twin of this part keeps its fore/aft direction. Wheels and legs must stay standing on the ground instead, so they keep the turn about the vertical.
-    /// Decided from the part's name ([H]: the definition carries no module list here): wheel, gear, leg.
+    /// Plan 353 (revises plan 327): whether the twin of a part may swap its up and down (true) or must keep standing on the ground (false: wheels, landing gear, legs). Both are the reflection of
+    /// the primary's frame and keep the fore/aft direction wherever the part's shape allows it (<see cref="EditorSymmetry.RadialOpposite"/>); plan 327 turned every wheel and leg about the
+    /// vertical, which flipped them front to back. Decided from the part's name ([H]: the definition carries no module list here): wheel, gear, leg.
     /// </summary>
     public static bool KeepsForwardWhenMirrored(PartDefinition part) =>
         !(part.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase) || part.Name.Contains("gear", StringComparison.OrdinalIgnoreCase)
           || part.Name.Contains("leg", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The direction of the part's own surface node in its own numbers (its mount axis), or null when it has none, and for a wheel: a wheel's twin is turned half a turn about the vertical
+    /// (it is the same wheel back to front, and it stays upright whatever angle its mount has), where the reflection a gear or leg gets would lean it over at a tilted mount.
+    /// </summary>
+    public static Vec3? SurfaceNodeDirection(PartDefinition part) =>
+        !part.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase) && TryGetSurfaceNode(part.GetAttachmentNodes(), out var node) ? Direction(node) : null;
 
     /// <summary>The surface rule the primary was placed under (<see cref="EditorSurfaceAttach.EvaluateMount"/>) for a copy's parent.</summary>
     private static bool SurfaceMountLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId) =>

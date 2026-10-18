@@ -44,6 +44,7 @@ public sealed partial class EditorScene : Node3D
     private readonly MeshInstance3D _marker;
     private readonly MeshInstance3D _comMarker;
     private readonly MeshInstance3D _cotMarker;
+    private readonly MeshInstance3D _colMarker;
     private readonly DirectionalLight3D _sun;
     private double _placedLowest;
     private readonly List<int> _highlighted = new();
@@ -74,6 +75,7 @@ public sealed partial class EditorScene : Node3D
         };
         _comMarker = CentreMarker("CentreOfMassMarker", Colors.Yellow);
         _cotMarker = CentreMarker("CentreOfThrustMarker", Colors.Cyan);
+        _colMarker = CentreMarker("CentreOfLiftMarker", new Color(0.35f, 0.55f, 1f));
         _sun = new DirectionalLight3D
         {
             Name = "EditorLight",
@@ -90,6 +92,7 @@ public sealed partial class EditorScene : Node3D
         AddChild(_marker);
         AddChild(_comMarker);
         AddChild(_cotMarker);
+        AddChild(_colMarker);
         PlaceFloor(0);
     }
 
@@ -108,6 +111,17 @@ public sealed partial class EditorScene : Node3D
 
     /// <summary>The centre-of-thrust marker (cyan).</summary>
     public MeshInstance3D CentreOfThrustMarker => _cotMarker;
+
+    /// <summary>The centre-of-lift marker (blue; plan 353).</summary>
+    public MeshInstance3D CentreOfLiftMarker => _colMarker;
+
+    /// <summary>Puts the centre-of-lift marker at an assembly-frame point (plan 353, the shared <see cref="EditorCentreOfLift"/>); hidden when the craft has no lifting surface (<paramref name="lift"/> null) or while <paramref name="show"/> is false.</summary>
+    public void SetCentreOfLift(Vec3? lift, bool show)
+    {
+        _colMarker.Visible = show && lift is not null;
+        if (lift is { } l)
+            _colMarker.Position = Frames.ToGodot(l);
+    }
 
     /// <summary>
     /// Puts the two markers at assembly-frame points (plan 309, the shared <see cref="EditorCentres"/>). The thrust marker is hidden when the craft has no engine
@@ -178,6 +192,99 @@ public sealed partial class EditorScene : Node3D
         }
     }
 
+    /// <summary>Name of the outline copies of a selected part's meshes (plan 353); they are not part of the part, so <see cref="EditorPartModels.Meshes"/> skips them.</summary>
+    public const string OutlineName = "SelectionOutline";
+
+    /// <summary>Counts every <see cref="Rebuild"/>: the holders are new after one, so the editor draws the selection again.</summary>
+    public int Version { get; private set; }
+
+    /// <summary>The indices of the placed parts drawn with the selection outline (plan 353).</summary>
+    public IReadOnlyList<int> Selected => _selected;
+
+    private readonly List<int> _selected = new();
+    private ShaderMaterial? _outlineMaterial;
+
+    /// <summary>
+    /// Plan 353: draws the selected parts (the one the Move or Rotate tool has, and its symmetry copies) with an outline in the kit's accent colour, a few pixels wide at any distance: a
+    /// second, slightly grown copy of each mesh drawn back-faces only. An empty list clears it.
+    /// </summary>
+    public void SetSelection(IReadOnlyList<int> indices)
+    {
+        ClearOutlines();
+        _outlineMaterial ??= BuildOutlineMaterial();
+        _outlineMaterial.SetShaderParameter("outline_colour", UiTheme.Accent);
+        foreach (var i in indices)
+        {
+            if (i < 0 || i >= _holders.Count || _selected.Contains(i))
+                continue;
+            _selected.Add(i);
+            foreach (var mesh in MeshesOf(i).ToList())
+            {
+                if (mesh.GetParent() is null)
+                    continue;
+                var outline = new MeshInstance3D
+                {
+                    Name = OutlineName, Mesh = mesh.Mesh, MaterialOverride = _outlineMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Layers = mesh.Layers,
+                };
+                mesh.AddChild(outline);
+            }
+        }
+    }
+
+    private void ClearOutlines()
+    {
+        foreach (var i in _selected)
+        {
+            if (HolderAt(i) is not { } holder)
+                continue;
+            foreach (var outline in FindOutlines(holder).ToList())
+            {
+                outline.GetParent()?.RemoveChild(outline);
+                outline.QueueFree();
+            }
+        }
+        _selected.Clear();
+    }
+
+    private static IEnumerable<MeshInstance3D> FindOutlines(Node node)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is MeshInstance3D outline && outline.Name == OutlineName)
+                yield return outline;
+            else
+            {
+                foreach (var deeper in FindOutlines(child))
+                    yield return deeper;
+            }
+        }
+    }
+
+    private static ShaderMaterial BuildOutlineMaterial()
+    {
+        var shader = new Shader
+        {
+            Code = @"shader_type spatial;
+render_mode unshaded, cull_front, depth_draw_opaque, shadows_disabled;
+uniform vec4 outline_colour : source_color = vec4(0.3, 0.86, 0.95, 1.0);
+uniform float pixel_width = 5.0;
+void vertex() {
+    vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+    vec4 world = MODEL_MATRIX * vec4(VERTEX, 1.0);
+    float dist = length(world.xyz - CAMERA_POSITION_WORLD);
+    float per_pixel = 2.0 * dist / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+    world.xyz += n * per_pixel * pixel_width;
+    POSITION = PROJECTION_MATRIX * VIEW_MATRIX * world;
+}
+void fragment() {
+    ALBEDO = outline_colour.rgb;
+}
+",
+        };
+        return new ShaderMaterial { Shader = shader };
+    }
+
     private void Overlay(int index, Material? material)
     {
         foreach (var mesh in MeshesOf(index))
@@ -232,6 +339,8 @@ public sealed partial class EditorScene : Node3D
         _holders.Clear();
         _linked.Clear();
         _highlighted.Clear();
+        _selected.Clear();
+        Version++;
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count; i++)
         {

@@ -18,6 +18,7 @@ public sealed partial class EditorToolStrip : Control
     private HBoxContainer? _row;
     private Button? _clear;
     private Button? _markers;
+    private Button? _lift;
 
     public EditorToolStrip(Func<EditorAssemblyDraft> draft) => _draft = draft;
 
@@ -29,6 +30,19 @@ public sealed partial class EditorToolStrip : Control
 
     /// <summary>Raised when the CoM/CoT button is pressed (plan 309): the editor shows or hides the two markers.</summary>
     public event Action? MarkersToggled;
+
+    /// <summary>Raised when the CoL button is pressed (plan 353): the editor shows or hides the centre-of-lift marker.</summary>
+    public event Action? LiftToggled;
+
+    /// <summary>The CoL button (plan 353).</summary>
+    public Button? LiftButton => _lift;
+
+    /// <summary>Lights the CoL button while the centre-of-lift marker is shown.</summary>
+    public void SetLiftShown(bool shown)
+    {
+        if (_lift is not null)
+            UiKit.SetButtonLook(_lift, shown ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
 
     /// <summary>The segmented row of buttons (the harness presses its buttons).</summary>
     public HBoxContainer? Row => _row;
@@ -69,6 +83,12 @@ public sealed partial class EditorToolStrip : Control
         StripStyle(_markers);
         _markers.Pressed += () => MarkersToggled?.Invoke();
         strip.AddChild(_markers);
+        _lift = UiKit.ActionButton("CoL", "Show the centre of lift (blue): where the wings and control surfaces lift, at 100 m/s and 5 degrees of attack");
+        _lift.Name = "LiftMarker";
+        _lift.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        StripStyle(_lift);
+        _lift.Pressed += () => LiftToggled?.Invoke();
+        strip.AddChild(_lift);
         var panel = UiKit.Panel(strip);
         panel.Name = "ToolStripPanel";
         panel.MouseFilter = MouseFilterEnum.Stop;

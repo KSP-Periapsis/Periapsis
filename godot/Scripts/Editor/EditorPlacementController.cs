@@ -84,6 +84,9 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>The candidate the ghost is snapped to, or null (free, or nothing in hand).</summary>
     public EditorCandidate? Candidate => _candidate;
 
+    /// <summary>The attach point and normal of the surface mount the hover decided (plan 353; meaningful while <see cref="Candidate"/> is a surface one).</summary>
+    public EditorSurfaceHit SurfaceHit => _surfaceHit;
+
     /// <summary>The ghost's pose in the assembly frame.</summary>
     public Pose GhostPose => _ghostPose;
 
@@ -242,7 +245,7 @@ public sealed partial class EditorPlacementController : Node
 
         if (!_wasRoot)
         {
-            var found = EditorPlacement.FindStackCandidate(draft, _models.Definition, PoseOf, hand, free, rotation);
+            var found = EditorPlacement.FindStackCandidate(draft, _models.Definition, PoseOf, hand, free, rotation, ProjectToScreen);
             if (found is { } stack)
             {
                 _candidate = new EditorCandidate(stack.ParentEntryId, stack.ParentNode, stack.ChildNode, Surface: false);
@@ -262,7 +265,7 @@ public sealed partial class EditorPlacementController : Node
             }
             else if (c.Surface)
             {
-                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, GhostMeshCentre(), _surfaceRoll, _surfaceTilt);
+                _ghostPose = EditorSurfaceAttach.GhostPose(parent.AssemblyPose, _surfaceHit, c.ChildNode, GhostMeshCentre(), _surfaceRoll, _surfaceTilt, FlushAxes(draft, parent));
             }
             else
             {
@@ -271,9 +274,20 @@ public sealed partial class EditorPlacementController : Node
         }
 
         _copies = _candidate is { } cand
-            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand))
+            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand), EditorPlacement.SurfaceNodeDirection(hand))
             : Array.Empty<EditorSymmetryCopy>();
         ShowGhost();
+    }
+
+    /// <summary>An assembly-frame point in viewport pixels, or null when it is behind the camera (plan 353: the stack snap is judged on screen).</summary>
+    private (double X, double Y)? ProjectToScreen(Vec3 point)
+    {
+        var camera = _scene.Camera;
+        var world = _scene.Frames.ToGodot(point);
+        if (camera.IsPositionBehind(world))
+            return null;
+        var screen = camera.UnprojectPosition(world);
+        return (screen.X, screen.Y);
     }
 
     private Pose? PoseOf(string entryId) => _draft().TryGetEntry(entryId, out var e) ? e.AssemblyPose : null;
@@ -313,14 +327,17 @@ public sealed partial class EditorPlacementController : Node
         return index >= 0 && index < entries.Count && _draft().IsConnectedToRoot(entries[index].EntryId);
     }
 
-    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor(bool skipLines = false)
+    /// <param name="skipLines">A fuel line or strut in hand starts on a real part (plan 336).</param>
+    /// <param name="includeParked">Plan 353: true for picking (a click, a right click): a part not connected to the root (parked, drawn see-through) can be grabbed and dragged again, though it is never a snap target (false: the mount's search).</param>
+    private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor(bool skipLines = false, bool includeParked = false)
     {
         var camera = _scene.Camera;
         var frames = _scene.Frames;
         var origin = camera.ProjectRayOrigin(_cursor);
         var direction = camera.ProjectRayNormal(_cursor);
         // Plan 336: a fuel line or strut in hand starts on a real part, never on another line lying across it.
-        var meshes = (skipLines ? OtherPartMeshes(IsConnectedIndex) : _scene.PlacedMeshes(i => IsConnectedIndex(i))).Where(m => !_scene.IsGhost(m));
+        Func<int, bool> take = includeParked ? (_ => true) : IsConnectedIndex;
+        var meshes = (skipLines ? OtherPartMeshes(take) : _scene.PlacedMeshes(take)).Where(m => !_scene.IsGhost(m));
         if (!_rays.TryCast(meshes, origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
             return null;
         var index = _scene.PartIndexOf(mesh);
@@ -365,8 +382,38 @@ public sealed partial class EditorPlacementController : Node
         }
 
         _surfaceHit = EditorSurfaceAttach.Resolve(parentEntry.AssemblyPose, hit.Point, hit.Normal, rayOrigin, rayDirection, draft.SurfaceSnap && !Input.IsKeyPressed(Key.Alt), Probe);
+        if (_scene.HolderAt(hit.Index) is { } parentHolder && EditorPartModels.MeshBoundsLocal(parentHolder) is { } parentBox && EditorSurfaceAttach.FlatAxisOf(parentBox.Size) is var plate and >= 0)
+        {
+            // Plan 353: on a flat plate (a wing) an edge hit lies out of the edge, not along the bevel's slope.
+            var thin = parentEntry.AssemblyPose.Rotation.Rotate(plate == 0 ? Vec3.UnitX : plate == 1 ? Vec3.UnitY : Vec3.UnitZ);
+            _surfaceHit = new EditorSurfaceHit(_surfaceHit.Point, EditorSurfaceAttach.FlattenEdgeNormal(_surfaceHit.Normal, thin));
+        }
         _candidate = new EditorCandidate(parentEntry.EntryId, parentNode, childNode, Surface: true);
         _hoverText = $"Mount on {parentEntry.PartName} surface";
+    }
+
+    /// <summary>
+    /// Plan 353: when the part in hand and the parent are both flat plates (a control surface on a wing's edge), the thin axis of each (the part's own local axis, the parent's in the
+    /// assembly frame), so the roll about the node axis lays the part flush with the parent. Null otherwise.
+    /// </summary>
+    private (Vec3, Vec3)? FlushAxes(EditorAssemblyDraft draft, EditorAssemblyDraftEntry parent)
+    {
+        if (_scene.InHandHolder is not { } held || EditorPartModels.MeshBoundsLocal(held) is not { } own)
+            return null;
+        var index = -1;
+        for (var i = 0; i < draft.Entries.Count; i++)
+        {
+            if (draft.Entries[i].EntryId == parent.EntryId)
+                index = i;
+        }
+        if (index < 0 || _scene.HolderAt(index) is not { } holder || EditorPartModels.MeshBoundsLocal(holder) is not { } theirs)
+            return null;
+        var ownAxis = EditorSurfaceAttach.FlatAxisOf(own.Size);
+        var parentAxis = EditorSurfaceAttach.FlatAxisOf(theirs.Size);
+        if (ownAxis < 0 || parentAxis < 0)
+            return null;
+        static Vec3 Unit(int i) => i == 0 ? Vec3.UnitX : i == 1 ? Vec3.UnitY : Vec3.UnitZ;
+        return (Unit(ownAxis), parent.AssemblyPose.Rotation.Rotate(Unit(parentAxis)));
     }
 
     /// <summary>The centre of the part in hand's visible meshes in its own numbers (it tells the surface rule which way the part faces).</summary>
@@ -468,7 +515,7 @@ public sealed partial class EditorPlacementController : Node
     /// </summary>
     public bool PickOff(bool duplicate)
     {
-        if (Placing || SurfaceHitUnderCursor() is not { } hit)
+        if (Placing || SurfaceHitUnderCursor(includeParked: true) is not { } hit)
             return false;
         var draft = _draft();
         if (hit.Index >= draft.Entries.Count)
@@ -520,7 +567,7 @@ public sealed partial class EditorPlacementController : Node
                 _rightDragged = false;
                 if (click && Placing)
                     Cancel();
-                else if (click && SurfaceHitUnderCursor() is { } windowHit && windowHit.Index < _draft().Entries.Count)
+                else if (click && SurfaceHitUnderCursor(includeParked: true) is { } windowHit && windowHit.Index < _draft().Entries.Count)
                     PartWindowRequested?.Invoke(windowHit.Index, _cursor);
                 else if (click)
                     PartWindowRequested?.Invoke(-1, _cursor); // plan 332: a right click on empty space closes the unpinned windows too
@@ -609,7 +656,7 @@ public sealed partial class EditorPlacementController : Node
         // A press on a handle of the selected part's gizmo is the gizmo's.
         if (tool != EditorHangarTool.Place && Gizmo is { } gizmo && gizmo.TryBegin(_cursor))
             return;
-        if (SurfaceHitUnderCursor() is not { } hit || hit.Index >= draft.Entries.Count)
+        if (SurfaceHitUnderCursor(includeParked: true) is not { } hit || hit.Index >= draft.Entries.Count)
         {
             Gizmo?.ClearSelection();
             return;

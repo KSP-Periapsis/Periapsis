@@ -28,6 +28,13 @@ public static class EditorSurfaceAttach
     /// <summary>Meridians the azimuth snap quantises to (8 gives 45 degrees).</summary>
     public const int SnapDivisions = 8;
 
+    /// <summary>
+    /// The largest angle, in degrees, between a hit normal's heading around the parent's axis and the radial direction from the axis to the hit for the hit to count as on a
+    /// round hull (plan 353). Beyond it the surface is flat or an edge (a wing's face or trailing edge) and neither the meridian snap nor the squaring applies: they would move the
+    /// point to another face of the part. Wide enough for the facet error of an 8-sided hull (22.5 degrees). [H] our choice.
+    /// </summary>
+    public const double RoundHullMaxHeadingDegrees = 25.0;
+
     /// <summary>How far above the snapped point the re-probe starts, in metres.</summary>
     public const double ReprobeLiftMetres = 5.0;
 
@@ -103,7 +110,7 @@ public static class EditorSurfaceAttach
             point = meshPoint;
             normal = meshNormal;
         }
-        if (snap)
+        if (snap && IsOnRoundHull(parentPose, point, normal))
         {
             (point, normal) = SnapToMeridian(parentPose, point, normal);
             if (probe is not null && probe(point + normal * ReprobeLiftMetres, -normal, out var snapPoint, out var snapNormal))
@@ -114,6 +121,24 @@ public static class EditorSurfaceAttach
         }
         normal = SquareNormalToAxis(parentPose, point, normal);
         return new EditorSurfaceHit(point, normal);
+    }
+
+    /// <summary>
+    /// Whether a hit is on a round hull about the parent's axis: an end cap (the normal along the axis) or a side whose normal heads the way the point lies from the axis.
+    /// A flat face or an edge of a wing (its normal is across the axis, not away from it) is not, and keeps its own point and normal (plan 353: the snap used to turn the
+    /// normal to the radial direction and re-probe along it, which landed a part aimed at a wing's face on its edge).
+    /// </summary>
+    public static bool IsOnRoundHull(Pose parentPose, Vec3 point, Vec3 normal)
+    {
+        var axis = parentPose.Rotation.Rotate(Vec3.UnitY);
+        var heading = normal - axis * Vec3.Dot(normal, axis);
+        if (heading.SqrMagnitude < 1e-8)
+            return true;
+        var fromAxis = point - parentPose.Position;
+        var radial = fromAxis - axis * Vec3.Dot(fromAxis, axis);
+        if (radial.SqrMagnitude < 1e-8)
+            return true;
+        return AngleDegrees(heading, radial) <= RoundHullMaxHeadingDegrees;
     }
 
     /// <summary>
@@ -168,7 +193,8 @@ public static class EditorSurfaceAttach
     /// <param name="meshCentreLocal">The centre of the held part's visible meshes in its own frame, or null when unknown. A part whose mesh lies along +node_attach (chutes, sensors, batteries) is aligned with its node on +normal so the mesh points outward; one whose mesh lies against it (decouplers, fins, panels, struts) with the node on -normal.</param>
     /// <param name="rollDegrees">Roll about the normal.</param>
     /// <param name="tilt">Tilt in the surface frame (identity for none).</param>
-    public static Pose GhostPose(Pose parentPose, EditorSurfaceHit hit, AttachmentNode childNode, Vec3? meshCentreLocal, double rollDegrees, Quat tilt)
+    /// <param name="flush">Plan 353: set when both parts are flat plates (a control surface on a wing's edge, a panel on a wing): the part's thin axis (its own local axis, positive sense) and the parent's thin axis in the assembly frame. The roll about the node axis is then chosen so the two thin axes agree, which lays the part flush with the parent's plane instead of turned across it.</param>
+    public static Pose GhostPose(Pose parentPose, EditorSurfaceHit hit, AttachmentNode childNode, Vec3? meshCentreLocal, double rollDegrees, Quat tilt, (Vec3 ChildThinLocal, Vec3 ParentThinWorld)? flush = null)
     {
         var normal = hit.Normal.SqrMagnitude > 1e-8 ? hit.Normal.Normalized : Vec3.UnitY;
         var childLocal = new Vec3(childNode.PosX, childNode.PosY, childNode.PosZ);
@@ -177,7 +203,9 @@ public static class EditorSurfaceAttach
         var parentForward = parentPose.Rotation.Rotate(Vec3.UnitZ);
 
         var targetDir = -normal;
-        if (meshCentreLocal is { } centre && centre.SqrMagnitude > 1e-8 && Vec3.Dot(centre.Normalized, childDir) > 0)
+        // Plan 353: the mesh lies "along the node" when its centre is on the node's direction side of the NODE (not of the part's origin: a fuselage's surface node sits on
+        // its hull, 0.625 m from the origin, pointing at the centre; measured from the origin the centre is ambiguous and the part was put inside its parent).
+        if (meshCentreLocal is { } centre && (centre - childLocal).SqrMagnitude > 1e-8 && Vec3.Dot((centre - childLocal).Normalized, childDir) > 0)
             targetDir = normal;
 
         var partRef = ProjectOnPlane(Vec3.UnitY, childDir);
@@ -187,11 +215,87 @@ public static class EditorSurfaceAttach
         if (worldRef.SqrMagnitude < 1e-6)
             worldRef = ProjectOnPlane(parentForward, targetDir);
         var baseRot = LookRotation(targetDir, worldRef) * LookRotation(childDir, partRef).Inverse;
+        if (flush is { } align)
+        {
+            baseRot = FlushRoll(baseRot, targetDir, align.ChildThinLocal, align.ParentThinWorld);
+            // On an edge (the normal lies in the plate's plane) the part's body goes out of the edge: its centre, seen from the node and projected into its own plate, onto the normal.
+            // A control surface is hinged on its leading edge with its span along the node's direction, so the node's direction cannot say which way it points; the body can.
+            if (meshCentreLocal is { } body && System.Math.Abs(Vec3.Dot(normal, align.ParentThinWorld.Normalized)) < 0.2)
+            {
+                var offset = ProjectOnPlane(body - childLocal, align.ChildThinLocal);
+                if (offset.SqrMagnitude > 0.0025)
+                    baseRot = FlushEdgeRotation(align.ChildThinLocal, align.ParentThinWorld, offset, normal);
+            }
+        }
         var frameUp = worldRef.SqrMagnitude > 1e-6 ? ProjectOnPlane(worldRef, normal) : ProjectOnPlane(parentForward, normal);
         var surfaceFrame = LookRotation(normal, frameUp);
         var tilted = surfaceFrame * tilt * surfaceFrame.Inverse;
         var rotation = (Quat.FromAxisAngle(normal, rollDegrees * System.Math.PI / 180.0) * tilted * baseRot).Normalized;
         return new Pose(hit.Point - rotation.Rotate(childLocal), rotation);
+    }
+
+    /// <summary>The flat-plate ratio: a part whose thinnest side is under this fraction of its middle side counts as a plate (a wing, a control surface, a panel). [H] our choice (stock wings are about 0.1).</summary>
+    public const double FlatPlateRatio = 0.4;
+
+    /// <summary>
+    /// A hit on a flat plate's bevelled edge: the part's own normal there leans between the plate's face and its edge (a wing's trailing edge is 45 degrees), and a part laid on it
+    /// tilts the same way ("odd angles", plan 353). When the normal is more than about 37 degrees off the plate's face direction it is replaced by its in-plane component, the
+    /// direction straight out of the edge; a face hit (normal near the thin axis) and a normal with nothing in-plane are left alone.
+    /// </summary>
+    public static Vec3 FlattenEdgeNormal(Vec3 normal, Vec3 thinAxis)
+    {
+        if (thinAxis.SqrMagnitude < 1e-12 || normal.SqrMagnitude < 1e-12)
+            return normal;
+        var t = thinAxis.Normalized;
+        var n = normal.Normalized;
+        var along = Vec3.Dot(n, t);
+        if (System.Math.Abs(along) >= EdgeFaceDot)
+            return normal;
+        var inPlane = n - t * along;
+        return inPlane.SqrMagnitude < 0.09 ? normal : inPlane.Normalized;
+    }
+
+    /// <summary>A hit normal whose dot with a plate's thin axis is at least this is the plate's face, not its edge (cosine of 37 degrees). [H] our choice.</summary>
+    public const double EdgeFaceDot = 0.8;
+
+    /// <summary>The index (0 to 2) of the thin axis of a part whose box is <paramref name="size"/>, or -1 when it is not a flat plate (<see cref="FlatPlateRatio"/>).</summary>
+    public static int FlatAxisOf(Vec3 size)
+    {
+        double[] e = { System.Math.Abs(size.X), System.Math.Abs(size.Y), System.Math.Abs(size.Z) };
+        var thin = e[0] <= e[1] && e[0] <= e[2] ? 0 : e[1] <= e[2] ? 1 : 2;
+        var others = new List<double>();
+        for (var i = 0; i < 3; i++)
+        {
+            if (i != thin)
+                others.Add(e[i]);
+        }
+        others.Sort();
+        return e[thin] < FlatPlateRatio * others[0] ? thin : -1;
+    }
+
+    /// <summary>The rotation that takes a plate's thin axis (<paramref name="childThinLocal"/>) onto the parent's and the part's body direction (<paramref name="bodyOffsetLocal"/>, in the plate's plane) onto the edge's outward <paramref name="normal"/> projected into the parent's plane.</summary>
+    public static Quat FlushEdgeRotation(Vec3 childThinLocal, Vec3 parentThinWorld, Vec3 bodyOffsetLocal, Vec3 normal)
+    {
+        var worldOut = ProjectOnPlane(normal, parentThinWorld);
+        if (worldOut.SqrMagnitude < 1e-8)
+            worldOut = ProjectOnPlane(Vec3.UnitY, parentThinWorld);
+        var local = LookRotation(childThinLocal, ProjectOnPlane(bodyOffsetLocal, childThinLocal));
+        var world = LookRotation(parentThinWorld, worldOut);
+        return (world * local.Inverse).Normalized;
+    }
+
+    /// <summary>Turns <paramref name="rotation"/> about <paramref name="nodeAxis"/> (which keeps the node's direction) until the part's thin axis agrees with the parent's, as seen along the node axis. Skipped when either thin axis lies along the node axis.</summary>
+    public static Quat FlushRoll(Quat rotation, Vec3 nodeAxis, Vec3 childThinLocal, Vec3 parentThinWorld)
+    {
+        var axis = nodeAxis.Normalized;
+        var a = ProjectOnPlane(rotation.Rotate(childThinLocal), axis);
+        var b = ProjectOnPlane(parentThinWorld, axis);
+        if (a.SqrMagnitude < 1e-6 || b.SqrMagnitude < 1e-6)
+            return rotation;
+        a = a.Normalized;
+        b = b.Normalized;
+        var angle = System.Math.Atan2(Vec3.Dot(axis, Vec3.Cross(a, b)), Vec3.Dot(a, b));
+        return (Quat.FromAxisAngle(axis, angle) * rotation).Normalized;
     }
 
     /// <summary>

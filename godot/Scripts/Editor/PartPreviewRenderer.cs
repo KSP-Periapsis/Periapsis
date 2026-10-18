@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Godot;
+using Periapsis.Data.Scene;
 
 namespace Periapsis.GodotHead;
 
@@ -182,12 +183,23 @@ public sealed partial class PartPreviewRenderer : Node
         return sorted[sorted.Length / 2];
     }
 
+    private static readonly EditorFrames SphFrames = new(EditorFacility.SPH, Vector3.Zero);
+
+    /// <summary>
+    /// The pose a part has on the stage (plan 353): upright, as above (an identity-rotation pose in the assembly building), except for a part that lies nose forward
+    /// (<see cref="Periapsis.Sim.Presentation.PartPreviewRules.LiesNoseForward"/>, the cockpits), which gets the pose the spaceplane hangar draws it in, along the build axis with its roof up.
+    /// </summary>
+    public static Transform3D HolderTransform(Periapsis.Data.Parts.PartDefinition? part) =>
+        part is not null && Periapsis.Sim.Presentation.PartPreviewRules.LiesNoseForward(part)
+            ? SphFrames.PartTransform(Periapsis.Sim.Math.Pose.Identity)
+            : new Transform3D(GodotFrames.SimBasis.Inverse(), Vector3.Zero);
+
     private bool SetUp(Slot slot, string name)
     {
         var holder = _models.Instance(name, false);
         // Plan 327: the pose the editor gives a part with an identity rotation (EditorFrames.PartTransform): the import's own frame undone, so the part stands as the editor shows it
         // (stack axis up). Without it each part was drawn in the import frame, and a pod looked at from below or the side.
-        holder.Transform = new Transform3D(GodotFrames.SimBasis.Inverse(), Vector3.Zero);
+        holder.Transform = HolderTransform(_models.Definition(name));
         slot.Stage.AddChild(holder);
         // Each mesh's box corners in the stage. Meshes of an animated part that the clip would pose (a drill head, a deployed arm) can stand far from the body in the model's rest pose; they
         // are left out of the framing when their centre is far (more than StrayMetres) from the median centre of all the part's meshes.

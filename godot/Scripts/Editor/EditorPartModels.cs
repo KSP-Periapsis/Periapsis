@@ -127,7 +127,7 @@ public sealed class EditorPartModels
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree())
+            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree() && mesh.Name != EditorScene.OutlineName)
                 yield return mesh;
             foreach (var deeper in Meshes(child))
                 yield return deeper;
@@ -163,7 +163,7 @@ public sealed class EditorPartModels
                     var model = MuMeshExtractor.ExtractFile(path);
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    return _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null);
+                    return _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameData));
                 }
                 catch (Exception ex)
                 {

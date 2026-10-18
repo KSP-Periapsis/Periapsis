@@ -135,6 +135,15 @@ strips directories before searching, will fail a large fraction of stock content
 **Empty reference sets [C]:** a model may contribute **zero** texture references (no tag-12 table, or
 `count = 0` — see `02` §5.4). That is success with denominator 0 for that file, not a resolution failure.
 
+### 3.1.1 `MODEL` texture lines replace a texture by name (plan 353)
+
+A part config's `MODEL` block may carry `texture = <name>, <GameData-rooted path>` lines: the model's texture called `<name>` is the file at the path instead. The rule above is
+for the references the model stores; this one is checked first, by the name stem (case-insensitive, extension ignored), and the path resolves as a stem the same way (section 3.1 on the
+folder it names). In the stock install 12 `MODEL` blocks carry 19 lines and all 19 resolve. Nine lines on five parts name a texture that **also exists beside the model as a tiny
+placeholder** (the HECS2 probe core: `hecsDiffuse.dds` 16 x 16, 496 bytes beside `HECS2.mu`, against the 512 x 512 file in `probeCoreHex_v2/`; likewise the Octo2 probe core, the rover
+body and two Serenity nose cones with rotor blades), so resolving beside the model alone draws the placeholder. The reader is `data/Parts/PartTextureMap` (the `MODEL` block that names
+the part's model; a part-level `model` key has none). `PartTextureMap353Tests` holds the counts and the HECS2 sizes.
+
 ### 3.2 Ambiguity is negligible but real
 
 Across 1694 distinct (directory, stem) pairs, only **1** has more than one candidate extension present —

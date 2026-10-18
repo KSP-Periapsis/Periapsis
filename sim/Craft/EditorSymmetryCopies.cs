@@ -26,7 +26,8 @@ public static class EditorSymmetryCopies
     /// <param name="surfaceAttach">True for a surface mount.</param>
     /// <param name="primary">The primary's pose in the assembly frame.</param>
     /// <param name="hangarUp">The assembly-frame direction that is up in the hangar.</param>
-    /// <param name="keepForward">The twin keeps the part's fore/aft direction (<see cref="EditorSymmetry.RadialOpposite"/>); false for wheels and legs.</param>
+    /// <param name="keepForward">The twin keeps the part's fore/aft direction by reflecting its frame (<see cref="EditorSymmetry.RadialOpposite"/>); false for a part symmetric about its own lateral plane (wheels, gear, legs), whose twin keeps its orientation.</param>
+    /// <param name="nodeDirLocal">The part's surface-node direction in its own numbers (<see cref="EditorPlacement.SurfaceNodeDirection"/>), or null.</param>
     /// <param name="renderedPoseOf">The pose a head draws an entry at (assembly frame), or null to use the stored poses. A head whose drawn frame is shifted from the stored one passes it so the copies sit where the ghost is.</param>
     public static IReadOnlyList<EditorSymmetryCopy> Collect(
         EditorAssemblyDraft draft,
@@ -35,7 +36,8 @@ public static class EditorSymmetryCopies
         Pose primary,
         Vec3 hangarUp,
         Func<string, Pose?>? renderedPoseOf = null,
-        bool keepForward = false)
+        bool keepForward = false,
+        Vec3? nodeDirLocal = null)
     {
         var copies = new List<EditorSymmetryCopy>();
         if (string.IsNullOrEmpty(candidateParentId) || draft.RadialCount <= 1)
@@ -54,7 +56,7 @@ public static class EditorSymmetryCopies
             {
                 if (string.Equals(member.EntryId, candidateParentId, StringComparison.Ordinal))
                     continue;
-                copies.Add(new EditorSymmetryCopy(EditorSymmetry.MapByParent(fromPose, PoseOf(member), primary), member.EntryId));
+                copies.Add(new EditorSymmetryCopy(CarryToSibling(draft, from, fromPose, member, PoseOf(member), primary, surfaceAttach, hangarUp, nodeDirLocal), member.EntryId));
             }
             return copies;
         }
@@ -65,7 +67,7 @@ public static class EditorSymmetryCopies
         var parentPose = PoseOf(parent);
         if (draft.ToolMethod == EditorSymmetryMethod.Radial)
         {
-            var twin = EditorSymmetry.RadialOpposite(parentPose, primary, hangarUp, keepForward);
+            var twin = EditorSymmetry.RadialOpposite(parentPose, primary, hangarUp, keepForward, nodeDirLocal);
             if ((twin.Position - primary.Position).SqrMagnitude >= MinTwinSeparationSquared)
                 copies.Add(new EditorSymmetryCopy(twin, candidateParentId!));
             return copies;
@@ -75,6 +77,22 @@ public static class EditorSymmetryCopies
         for (var i = 1; i < images.Count; i++)
             copies.Add(new EditorSymmetryCopy(images[i], candidateParentId!));
         return copies;
+    }
+
+    /// <summary>
+    /// A part mounted on <paramref name="from"/> carried onto its symmetric sibling <paramref name="to"/>. The rigid map (the turn that takes one parent onto the other) is right for a ring
+    /// and for a stack mount, whose node geometry it keeps; a surface mount on one of a mirror pair is the reflection of it instead (<see cref="EditorSymmetry.ReflectAcrossPair"/>),
+    /// or a part on the top of one wing would land under the other (plan 353).
+    /// </summary>
+    private static Pose CarryToSibling(
+        EditorAssemblyDraft draft, EditorAssemblyDraftEntry from, Pose fromPose, EditorAssemblyDraftEntry to, Pose toPose, Pose subject, bool surfaceAttach, Vec3 hangarUp, Vec3? nodeDirLocal)
+    {
+        if (surfaceAttach && nodeDirLocal is { } nodeDir && from.SymmetryGroupId is { Length: > 0 } group
+            && draft.GetGroupMembers(from.EntryId).Count == 2
+            && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Radial
+            && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir) is { } reflected)
+            return reflected;
+        return EditorSymmetry.MapByParent(fromPose, toPose, subject);
     }
 
     /// <summary>
@@ -90,19 +108,21 @@ public static class EditorSymmetryCopies
         int copyIndex,
         Vec3 hangarUp,
         Pose fallback,
-        bool keepForward = false)
+        bool keepForward = false,
+        Vec3? nodeDirLocal = null,
+        bool surfaceAttach = false)
     {
         if (draft.GetGroupMembers(destParentId).Count < 2
             && draft.TryGetEntry(destParentId, out var destParent)
             && draft.TryGetEntry(primaryId, out var primaryEntry))
         {
-            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward);
+            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal);
             return images.Count > copyIndex + 1 ? images[copyIndex + 1] : primaryEntry.AssemblyPose;
         }
         if (draft.TryGetEntry(candidateParentId, out var fromParent)
             && draft.TryGetEntry(destParentId, out var toParent)
             && draft.TryGetEntry(primaryId, out var primaryStored))
-            return EditorSymmetry.MapByParent(fromParent.AssemblyPose, toParent.AssemblyPose, primaryStored.AssemblyPose);
+            return CarryToSibling(draft, fromParent, fromParent.AssemblyPose, toParent, toParent.AssemblyPose, primaryStored.AssemblyPose, surfaceAttach, hangarUp, nodeDirLocal);
         return fallback;
     }
 }
