@@ -1,4 +1,4 @@
-﻿# CommNet 02: ground stations and the home network
+# CommNet 02: ground stations and the home network
 
 **Size:** M. **Depends on:** 01. **Ships:** the ground station set, with positions on the home body and their range.
 

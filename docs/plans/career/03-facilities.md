@@ -1,4 +1,4 @@
-﻿# Career 03: facility upgrades and their limits
+# Career 03: facility upgrades and their limits
 
 **Size:** L. **Depends on:** 01, 02. **Ships:** per-building levels (not one global tier), upgrade purchases, and the limits each level imposes.
 
@@ -14,7 +14,7 @@ In career each building has its own level (1-3) and is upgraded for funds from t
 ## Data to decode
 
 - **Upgrade costs per building and level** and **the limits per level** are not known to be in a cfg. Look first in the facility `Facility` component records of `sharedassets` (docs/17 section on the facility `scriptId`s) and in the localisation dictionary (the upgrade tooltips read "max parts: ..", "max mass: .." and so on). Expected limits to find, per building:
-  - Vessel Assembly (and Spaceplane Hangar): max part count, max mass, max size (x y z) by level by level **[OBS: values come from the install's data or an owner observation; none are recorded yet]**.
+  - Vessel Assembly (and Spaceplane Hangar): max part count, max mass, max size (x y z) by level **[OBS: values come from the install's data or an owner observation; none are recorded yet]**.
   - Launch Pad / Runway: max mass and craft size by level **[OBS]**.
   - Tracking Station: patched conics, number of tracked objects, map-view features, DSN power (commnet).
   - Astronaut Complex: crew cap per level, EVA, flag planting availability.
