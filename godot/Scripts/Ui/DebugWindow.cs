@@ -143,6 +143,10 @@ public sealed partial class DebugWindow : PanelContainer
 
     public override void _Input(InputEvent @event)
     {
+        // Plan 340: a click outside the field being edited, like Enter in it, gives the keyboard back to the game.
+        if (@event is InputEventMouseButton { Pressed: true } && GetViewport().GuiGetFocusOwner() is LineEdit edit
+            && !edit.GetGlobalRect().HasPoint(edit.GetGlobalMousePosition()))
+            edit.ReleaseFocus();
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && TypingInField)
         {
             // Escape leaves the field first; the window stays.
@@ -196,9 +200,15 @@ public sealed partial class DebugWindow : PanelContainer
         return picker;
     }
 
-    private static LineEdit Field(string name, string text) => new()
+    private static LineEdit Field(string name, string text)
     {
-        Name = name, Text = text, CustomMinimumSize = new Vector2(UiTheme.Px(120), UiTheme.Px(UiTheme.SettingsRowHeight)),
-        SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
-    };
+        var field = new LineEdit
+        {
+            Name = name, Text = text, CustomMinimumSize = new Vector2(UiTheme.Px(120), UiTheme.Px(UiTheme.SettingsRowHeight)),
+            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+        };
+        // Plan 340: Enter leaves the field, so the flight keys work again.
+        field.TextSubmitted += _ => field.ReleaseFocus();
+        return field;
+    }
 }

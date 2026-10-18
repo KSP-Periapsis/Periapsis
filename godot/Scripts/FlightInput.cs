@@ -23,7 +23,7 @@ public struct FlightKeyState
     public bool Brake;
 
     // Pressed this frame.
-    public bool ThrottleMax, ThrottleCut, Stage, ToggleRcs, ToggleStabilityAssist, Gear, WarpFaster, WarpSlower, WarpReset;
+    public bool ThrottleMax, ThrottleCut, Stage, ToggleRcs, ToggleStabilityAssist, Gear, Lights, WarpFaster, WarpSlower, WarpReset;
 
     /// <summary>Plan 285: the crew keys (go outside, board, plant a flag, take control, the person's parachute, grab or let go of a ladder), pressed this frame.</summary>
     public bool GoOutside, Board, PlantFlag, TakeControl, EvaChute, GrabLadder;
@@ -48,7 +48,7 @@ public struct FlightKeyState
         ThrottleUp || ThrottleDown || PitchNoseDown || PitchNoseUp || YawPositive || YawNegative || RollPositive || RollNegative
         || TranslateRightPositive || TranslateRightNegative || TranslateUpPositive || TranslateUpNegative
         || TranslateForwardPositive || TranslateForwardNegative || Brake
-        || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || WarpFaster || WarpSlower || WarpReset
+        || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || Lights || WarpFaster || WarpSlower || WarpReset
         || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder
         || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
         || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut;
@@ -218,6 +218,7 @@ public sealed class FlightInput
         ToggleRcs = Edge("flight.toggle_rcs"),
         ToggleStabilityAssist = Edge("flight.toggle_stability_assist"),
         Gear = Edge("flight.gear"),
+        Lights = Edge("flight.lights"),
         Stage = Edge("flight.stage"),
         GoOutside = Edge("crew.go_outside"),
         Board = Edge("crew.board"),
@@ -352,6 +353,17 @@ public sealed class FlightInput
             }
         }
 
+        if (keys.Lights)
+        {
+            // Plan 340: the U key; only a refusal is said on screen.
+            var refusal = _session.ToggleAllLights();
+            if (refusal is not null)
+            {
+                Message?.Invoke("Lights: " + refusal);
+                _log("[Periapsis.Godot] Lights toggle: " + refusal);
+            }
+        }
+
         var input = FlightInputRules.Evaluate(new FlightInputFrame
         {
             ThrottleUpHeld = keys.ThrottleUp,
@@ -392,7 +404,7 @@ public sealed class FlightInput
             TranslateRight: input.TranslateRight,
             TranslateUp: input.TranslateUp,
             TranslateForward: input.TranslateForward,
-            Brake: keys.Brake ? 1.0 : 0.0));
+            Brake: keys.Brake || _session.BrakeLatched ? 1.0 : 0.0));
     }
 
     private bool Held(string actionId) => _bindings.IsHeld(actionId);

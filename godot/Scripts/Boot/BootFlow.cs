@@ -198,7 +198,8 @@ public partial class BootFlow : Node
         || string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, Tracking.TrackingCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, CameraInputCheck.SwitchesScenario, StringComparison.OrdinalIgnoreCase);
 
     private Node? CreateCheck(string harness)
     {
@@ -231,7 +232,8 @@ public partial class BootFlow : Node
         if (string.Equals(harness, Tracking.TrackingCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return Tracking.TrackingCheck.Create(this, _args);
         if (string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase))
+            || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(harness, CameraInputCheck.SwitchesScenario, StringComparison.OrdinalIgnoreCase))
             return CameraInputCheck.Create(this, _args, harness);
         return BootCheck.Create(this, _args);
     }

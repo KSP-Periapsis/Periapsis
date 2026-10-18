@@ -38,6 +38,7 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _ut;
     private readonly Label _warp;
     private Button? _rcsButton;
+    private Button? _brakeButton, _gearButton, _lightsButton;
     private readonly PanelContainer _altitudePanel;
     private readonly PanelContainer _dataPanel;
     private readonly Label _apoapsis;
@@ -52,7 +53,8 @@ public sealed partial class FlightReadouts : Control
     private readonly PanelContainer _statusPanel;
 
     /// <summary>Builds the readouts. <paramref name="setHoldMode"/> sets the session's hold mode (a click on a hold button).</summary>
-    public FlightReadouts(Action<StabilityHoldMode> setHoldMode, Action? clickAssist = null, Action? clickRcs = null)
+    public FlightReadouts(Action<StabilityHoldMode> setHoldMode, Action? clickAssist = null, Action? clickRcs = null,
+        Action? clickBrake = null, Action? clickGear = null, Action? clickLights = null)
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
@@ -133,6 +135,25 @@ public sealed partial class FlightReadouts : Control
                 top.AddChild(button);
                 top.AddChild(_rcsButton);
                 column.AddChild(top);
+                // Plan 340: the brake, gear and light switches in the same style, in a row of their own (B / G / U; lit = on, a click does what the key does).
+                var switches = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                switches.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+                _brakeButton = UiKit.IconButton(null, "BRK", "brakes (B holds them; a click keeps them on)");
+                _brakeButton.Name = "BrakeButton";
+                _gearButton = UiKit.IconButton(null, "GEAR", "landing gear (G)");
+                _gearButton.Name = "GearButton";
+                _lightsButton = UiKit.IconButton(null, "LGT", "lights (U)");
+                _lightsButton.Name = "LightsButton";
+                if (clickBrake is not null)
+                    _brakeButton.Pressed += clickBrake;
+                if (clickGear is not null)
+                    _gearButton.Pressed += clickGear;
+                if (clickLights is not null)
+                    _lightsButton.Pressed += clickLights;
+                switches.AddChild(_brakeButton);
+                switches.AddChild(_gearButton);
+                switches.AddChild(_lightsButton);
+                column.AddChild(switches);
             }
             else
             {
@@ -217,6 +238,11 @@ public sealed partial class FlightReadouts : Control
     /// <summary>The RCS switch button next to SAS (plan 327; the harness reads its look).</summary>
     public Button RcsButton => _rcsButton!;
 
+    /// <summary>The brake, gear and light buttons (plan 340; the harness reads their look and clicks them).</summary>
+    public Button BrakeButton => _brakeButton!;
+    public Button GearButton => _gearButton!;
+    public Button LightsButton => _lightsButton!;
+
     /// <summary>The hold button of a mode (harness reads its look).</summary>
     public Button HoldButton(StabilityHoldMode mode) => _buttons[mode];
 
@@ -254,5 +280,12 @@ public sealed partial class FlightReadouts : Control
         }
         if (_rcsButton is not null)
             UiKit.SetButtonLook(_rcsButton, snapshot.RcsEnabled ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Dim);
+        // Plan 340: lit = on; a craft with no gear or no lights shows the switch as unavailable.
+        if (_brakeButton is not null)
+            UiKit.SetButtonLook(_brakeButton, snapshot.BrakesOn ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Dim);
+        if (_gearButton is not null)
+            UiKit.SetButtonLook(_gearButton, snapshot.GearDown is not { } g ? UiKit.ButtonLook.Disabled : g ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Dim);
+        if (_lightsButton is not null)
+            UiKit.SetButtonLook(_lightsButton, snapshot.LightsOn is not { } l ? UiKit.ButtonLook.Disabled : l ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Dim);
     }
 }

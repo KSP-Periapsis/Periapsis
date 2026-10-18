@@ -152,7 +152,11 @@ public partial class Hud : CanvasLayer
                     _session.StabilityAssistEnabled = true;
             },
             ClickAssist,
-            () => _session.ToggleRcs());
+            () => _session.ToggleRcs(),
+            // Plan 340: the brake latch, the G key's action and the U key's action.
+            () => _session.ToggleBrakeLatch(),
+            () => { if (_session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, "", DemoFreePlaySession.ActionToggleGear) is { } r) Messages?.Show(HudText.GearMessage(r)); },
+            () => { if (_session.ToggleAllLights() is { } r) Messages?.Show("Lights: " + r); });
         root.AddChild(Readouts);
 
         Stack = new StageStackView(new StageIconAtlas(_catalog, _log));

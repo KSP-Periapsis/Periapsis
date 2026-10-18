@@ -33,6 +33,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
 {
     public const string CameraScenario = "camera";
     public const string InputScenario = "input";
+    public const string SwitchesScenario = "switches";
 
     private const int SettleFrames = 6;
     private const double Timeout = 420.0;
@@ -45,7 +46,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
     {
         WaitMenu, WaitHub, HubMeasure, HubLow, HubLowMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
         InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, ClickRcs, CheckClickRcs, ClickSas, CheckClickSas2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
-        PressEsc2, CheckResumed, WaitResumed, Keys, Finished,
+        PressEsc2, CheckResumed, WaitResumed, Keys, Switches, Finished,
     }
 
     private BootFlow _flow = null!;
@@ -129,7 +130,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.WaitHub:
                 if (flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
-                    Next(IsCamera ? Step.HubMeasure : Step.InputSettle);
+                    Next(IsCamera ? Step.HubMeasure : _scenario == SwitchesScenario ? Step.Switches : Step.InputSettle);
                 else if (_stepSeconds > Timeout)
                     Fail("the hub did not come up in time");
                 break;
@@ -309,6 +310,9 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 _report["pausedAfterSecondEscape"] = flight!.Paused;
                 Check(!flight.Paused, "Escape again must resume the flight");
                 Next(Step.WaitResumed);
+                break;
+            case Step.Switches:
+                SwitchesTick(flight!);
                 break;
             case Step.Keys:
                 KeysTick(flight!, delta);

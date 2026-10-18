@@ -51,4 +51,14 @@ public sealed class FlightKeyConflicts286Tests
         Assert.Null(ControlsRules.FindConflict(null, "crew.board", "B"));
         Assert.Equal("flight.brake", ControlsRules.FindConflict(null, "crew.go_outside", "B")?.Id);
     }
+
+    [Fact]
+    public void Plan_340_lights_key_is_U_in_the_craft_and_does_not_clash_with_the_flag_key()
+    {
+        var lights = InputActionCatalog.Find("flight.lights")!;
+        var flag = InputActionCatalog.Find("crew.plant_flag")!;
+        Assert.Equal("U", lights.DefaultKeyName);
+        Assert.Equal(ControlState.Craft, lights.ActiveWhile);
+        Assert.False(InputActionCatalog.AreSimultaneous(lights, flag));
+    }
 }

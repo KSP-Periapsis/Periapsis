@@ -105,6 +105,15 @@ public readonly record struct FlightHudSnapshot
     /// <summary>True when stability-assist/SAS is enabled (read from <see cref="DemoFreePlaySession.StabilityAssistEnabled"/>).</summary>
     public bool StabilityAssistEnabled { get; init; }
 
+    /// <summary>Plan 340: the brake is applied (key held or latched).</summary>
+    public bool BrakesOn { get; init; }
+
+    /// <summary>Plan 340: landing gear down (true) or up (false); null when the craft has none.</summary>
+    public bool? GearDown { get; init; }
+
+    /// <summary>Plan 340: any light on (true) or all off (false); null when the craft has none.</summary>
+    public bool? LightsOn { get; init; }
+
     /// <summary>
     /// Why the craft cannot be steered ("No power — no control", plan 121), or null when it can. The HUD shows it.
     /// </summary>

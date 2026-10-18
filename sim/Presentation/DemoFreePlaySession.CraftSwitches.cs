@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Craft;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 340: the brake, landing-gear and light switches the HUD shows as indicator buttons. Each state is read from the
+/// vessel itself (never from the button), so a change made by a key, an action or a click all show the same way.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>
+    /// The brake kept on by the HUD button (or an action). The B key is the original's held brake and stays held-only; this is the
+    /// latched half, so the brake is applied while the key is down OR this is set.
+    /// </summary>
+    public bool BrakeLatched { get; set; }
+
+    /// <summary>Flip <see cref="BrakeLatched"/> and return the new state.</summary>
+    public bool ToggleBrakeLatch() => BrakeLatched = !BrakeLatched;
+
+    /// <summary>True while the brake is applied (the key held or the latch set).</summary>
+    public bool BrakesApplied => BrakeLatched || _controls.Brake > 0.5;
+
+    /// <summary>
+    /// The landing gear state of the controlled vessel: null when it has no legs or gear, true when every one is down or going down
+    /// (the same rule the G key uses to choose lowering or raising), false when any is up or going up.
+    /// </summary>
+    public bool? GearDown
+    {
+        get
+        {
+            if (_wheelsByPartName is null || World.Vessels.Count <= PrimaryVesselIndex)
+                return null;
+            var entry = World.Vessels[PrimaryVesselIndex];
+            if (entry.AssemblyParts is not { } parts)
+                return null;
+            var any = false;
+            foreach (var part in parts)
+            {
+                if (part.PartName is null || !_wheelsByPartName.TryGetValue(part.PartName, out var spec)
+                    || !(spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable))
+                    continue;
+                any = true;
+                if (DeployStateOf(entry, part.PartInstanceId).Phase is DeployPhase.Retracted or DeployPhase.Retracting)
+                    return false;
+            }
+            return any ? true : null;
+        }
+    }
+
+    /// <summary>The light state of the controlled vessel: null when it has no lights, true when any is on.</summary>
+    public bool? LightsOn
+    {
+        get
+        {
+            if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { } parts)
+                return null;
+            var any = false;
+            foreach (var part in parts)
+            {
+                if (part.PartName is null || !IsLightPart(part.PartName))
+                    continue;
+                any = true;
+                if (IsLightOn(PrimaryVesselIndex, part.PartInstanceId))
+                    return true;
+            }
+            return any ? false : null;
+        }
+    }
+
+    /// <summary>
+    /// The U key and the HUD button: switch every light on when none is, else every light off. Returns a refusal ("no lights", or
+    /// the first reason a light would not come on) or null.
+    /// </summary>
+    public string? ToggleAllLights()
+    {
+        if (LightsOn is not { } on)
+            return "no lights";
+        var (_, refusal) = SetAllLights(PrimaryVesselIndex, !on);
+        return refusal;
+    }
+}
