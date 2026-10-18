@@ -54,6 +54,7 @@ public sealed class BodyLookCheck
     private bool _haveGround;
     private Vector3 _sunLocal = Vector3.Right;
     private string? _error;
+    private object? _alignment;
 
     public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun, (double Lat, double Lon)? at = null, double sunElevationDegrees = 40.0)
     {
@@ -129,6 +130,7 @@ public sealed class BodyLookCheck
             Fail($"did not settle in {_phase}");
             return;
         }
+        _alignment ??= GlobeAlignment(root);
         _sunLocal = _at is null ? root.ToLocal(star.GlobalPosition).Normalized() : CustomSun();
 
         if (!_haveGround)
@@ -206,5 +208,64 @@ public sealed class BodyLookCheck
         _phase = Phase.Done;
     }
 
-    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results } };
+    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, globeAlignment = _alignment } };
+
+    private static bool IsSea(Color c) => c.B >= c.G && c.B > c.R * 1.3f;
+
+    /// <summary>
+    /// Plan 349: the far globe's colour map against the elevation sampler's land and sea. For every vertex of the drawn sphere (position and UV straight from the mesh) the colour map's
+    /// sea-or-land at the UV, shifted a quarter, half and three quarters of a turn and mirrored, is compared with the sampler at the vertex's own place (rows within 70 degrees of the
+    /// equator: the poles are ice either way). The drawn mapping is the row with shift 0 and no mirror; the chunks' mapping (u = longitude / 2 pi + 0.5 on the sampler's longitude) is the control.
+    /// </summary>
+    private object? GlobeAlignment(Node3D root)
+    {
+        if (root.GetNodeOrNull<MeshInstance3D>("Sphere") is not { Mesh: SphereMesh mesh } node
+            || node.MaterialOverride is not BaseMaterial3D { AlbedoTexture: { } texture })
+        {
+            _log($"[Periapsis.Godot] bodylook: globe alignment: body {_bodyId} has no sphere texture to score");
+            return null;
+        }
+        var image = texture.GetImage();
+        if (image.IsCompressed())
+            image.Decompress();
+        image.Convert(Image.Format.Rgba8);
+        var drawn = (BaseMaterial3D)node.MaterialOverride;
+        var arrays = mesh.GetMeshArrays();
+        var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var uvs = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+        var w = image.GetWidth();
+        var h = image.GetHeight();
+        var shifts = new[] { 0.0, 0.25, 0.5, 0.75 };
+        // 16 readings of the picture: u as drawn or mirrored, v as drawn or flipped, u moved by a turn fraction.
+        var agree = new int[16];
+        var control = new int[16];
+        var n = 0;
+        for (var i = 0; i < vertices.Length; i++)
+        {
+            var unit = vertices[i].Normalized();
+            var (lat, lon) = LatLon(unit);
+            if (Math.Abs(lat) > 70.0 * Math.PI / 180.0 || !_sampler.TryGetElevationMetres(_bodyId, lat, lon, out var elevation))
+                continue;
+            var land = elevation > 1.0;
+            n++;
+            var du = uvs[i].X * drawn.Uv1Scale.X + drawn.Uv1Offset.X; // the UV as the material draws it
+            var cu = lon / (2.0 * Math.PI) + 0.5;                      // the chunks' UV
+            for (var k = 0; k < 16; k++)
+            {
+                var flipU = (k & 1) != 0; var flipV = (k & 2) != 0; var shift = shifts[k >> 2];
+                double V(double v) => flipV ? 1.0 - v : v;
+                double U(double u0) => (((flipU ? 1.0 - u0 : u0) + shift) % 1.0 + 1.0) % 1.0;
+                if (IsSea(image.GetPixel(Math.Clamp((int)(U(du) * w), 0, w - 1), Math.Clamp((int)(V(uvs[i].Y) * h), 0, h - 1))) != land)
+                    agree[k]++;
+                if (IsSea(image.GetPixel(Math.Clamp((int)(U(cu) * w), 0, w - 1), Math.Clamp((int)(V(0.5 - lat / Math.PI) * h), 0, h - 1))) != land)
+                    control[k]++;
+            }
+        }
+        var rows = new List<object>();
+        for (var k = 0; k < 16; k++)
+            rows.Add(new { mirroredU = (k & 1) != 0, flippedV = (k & 2) != 0, shiftTurns = shifts[k >> 2], drawn = Math.Round(agree[k] / (double)Math.Max(n, 1), 4), chunks = Math.Round(control[k] / (double)Math.Max(n, 1), 4) });
+        var bestControl = Array.IndexOf(control, control.Max());
+        _log($"[Periapsis.Godot] bodylook: globe alignment body {_bodyId}: {n} vertices, as drawn {agree[0] / (double)Math.Max(n, 1):F4}, chunk mapping {control[0] / (double)Math.Max(n, 1):F4}, best chunk reading k={bestControl} {control[bestControl] / (double)Math.Max(n, 1):F4}");
+        return new { vertices = n, drawnMaterialUvScale = node.MaterialOverride is BaseMaterial3D m ? m.Uv1Scale.X : 0f, candidates = rows };
+    }
 }

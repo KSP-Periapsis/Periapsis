@@ -163,8 +163,14 @@ public static class TerrainShadingRules
     /// <summary>Plan 339: crater lattice cell sizes in metres (a crater is at most a quarter cell across its radius), and the share of cells that hold one.</summary>
     public static readonly double[] CraterCellMetres = { 6_000.0, 1_500.0, 400.0, 100.0 };
 
-    /// <summary>Plan 339: the share of crater cells that hold a crater.</summary>
-    public const double CraterCellOccupancy = 0.55;
+    /// <summary>Plan 349: the share of cells of each crater lattice (same order as <see cref="CraterCellMetres"/>) that hold a crater: very few large ones, more small ones (plan 339 had 0.55 on every lattice, which spotted the whole body).</summary>
+    public static readonly double[] CraterCellOccupancy = { 0.03, 0.07, 0.12, 0.18 };
+
+    /// <summary>Plan 349: crater strength is scaled by this (gentle rim and floor tone change; plan 339's rings read as bright spots).</summary>
+    public const double CraterStrengthScale = 0.6;
+
+    /// <summary>Plan 349: the shader craters fade out between these two pixel footprints (metres per pixel): full strength close up, gone from map view and orbit where the body's own colour map shows its real craters.</summary>
+    public const double CraterFadeStartFootprint = 3.0, CraterFadeEndFootprint = 30.0;
 
     /// <summary>Hermite smooth step.</summary>
     public static double SmoothStep(double edge0, double edge1, double x)

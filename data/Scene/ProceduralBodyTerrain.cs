@@ -24,7 +24,7 @@ namespace Periapsis.Data.Scene;
 public sealed class ProceduralBodyTerrain
 {
     /// <summary>Changing any constant in this file must change this, so terrain caches rebuild.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>
     /// How far a noise value (about ±0.6 for the fBm below) is stretched so that a term's top reaches about its
@@ -230,6 +230,15 @@ public sealed class PlanetNoiseTerm : ProceduralHeightTerm
     /// <summary>Exponent on the height above the floor: below 1 of the range the ground stays low and flat, summits stay (project choice, <c>[H]</c>).</summary>
     public const double HeightExponent = 1.5;
 
+    /// <summary>The stored lowest band's altitude range as a fraction of the amplitude ([0, 0.001], <c>docs/14</c> 7.23.4, <c>[P]</c>): ground that would rise less than this is clamped to the datum, so the floor is exactly level (plan 349).</summary>
+    public const double FloorBandFraction = 0.001;
+
+    /// <summary>
+    /// How far (in units of the broad field's rise above the floor, 0 to 1) the slopes take to come up to their full steepness after the level floor: the rise is eased in over this width
+    /// with a smoothstep, so a flat meets its slopes within about two kilometres instead of creeping up for tens (plan 349, project choice, <c>[H]</c>).
+    /// </summary>
+    public const double SlopeEaseWidth = 0.12;
+
     public PlanetNoiseTerm(
         int order, int seed, double amplitudeMetres,
         double broadFrequency, double broadPersistence,
@@ -261,12 +270,16 @@ public sealed class PlanetNoiseTerm : ProceduralHeightTerm
         var above = (broad - FloorFraction) / (TopFraction - FloorFraction);
         if (above <= 0)
             return 0.0;
-        above = Math.Pow(above, HeightExponent);
+        var ease = Math.Min(above / SlopeEaseWidth, 1.0);
+        ease = ease * ease * (3.0 - 2.0 * ease);
+        above = Math.Pow(above, HeightExponent) * ease;
         var rugged = ProceduralNoise.Unit(ProceduralNoise.Fbm(x, y, z, RuggedFrequency, 5, RuggedPersistence, 2.0, Seed + 17));
         var detail = ProceduralNoise.Fbm(x, y, z, DetailFrequency, 4, DetailPersistence, 2.0, Seed + 31);
         // High ground is craggier than low ground: ruggedness and detail grow with the height.
         var shape = above * (0.80 + 0.40 * rugged) + 0.02 * above * detail;
-        if (shape < 0) shape = 0;
+        // The stored lowest band is 0.001 of the amplitude wide: ground inside it is the level floor (exactly 0), the rest rises from it without a step.
+        shape -= FloorBandFraction;
+        if (shape <= 0) return 0.0;
         // Above 0.9 of the amplitude the top is compressed smoothly toward NormalisedPeakFraction (no flat cap).
         const double knee = 0.90;
         if (shape > knee)

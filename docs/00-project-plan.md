@@ -1627,3 +1627,9 @@ above. Text unchanged apart from the number.*
       same pass found the **rotation period stored in all 17 `CelestialBody` objects** (plan 341 had found none): 13 plausible
       periods (home 21,600 s equals the project's value), 4 of 17 hold a 100 s placeholder. Tools: `assetprobe procmods`
       (`census`, `bodylist`, `table`, `cbdoubles`, `goscripts`).
+- [x] 53. **Level flats, grass at the space centre, quieter shader craters, aligned globe colour map** (plan 349). The small
+      moon's stored lowest band (0.001 of the amplitude) is the clamp of a level floor: median deviation 0.0000 m over a 300 m disc
+      on 12,460 of 61,560 grid points, flats level to 12 km, mesh and contact gap 0.0002 m. The biome map calls the space centre
+      "Shores" (sand); a site override makes it grass within 4 km (pad texel grass 0.13 to 0.81). Shader craters: occupancy 0.03 to 0.18
+      (was 0.55), cubed size weighting, 0.6 strength, faded by pixel footprint. The home globe's colour map agreed with the sampler
+      0.3995 and now 0.985 (equal to the terrain chunks' own mapping) after `u' = 0.5 - u`, `v' = 1 - v`. Debug window from the pause menu closes the menu.

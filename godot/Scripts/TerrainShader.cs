@@ -57,7 +57,9 @@ public static class TerrainShader
         material.SetShaderParameter("macro_cells_b", new Vector4((float)macro[3], (float)macro[4], (float)macro[5], (float)macro[6]));
         material.SetShaderParameter("macro_persistence", (float)TerrainShadingRules.MacroPersistence);
         material.SetShaderParameter("crater_cells", new Vector4((float)crater[0], (float)crater[1], (float)crater[2], (float)crater[3]));
-        material.SetShaderParameter("crater_occupancy", (float)TerrainShadingRules.CraterCellOccupancy);
+        var occ = TerrainShadingRules.CraterCellOccupancy;
+        material.SetShaderParameter("crater_occupancy", new Vector4((float)occ[0], (float)occ[1], (float)occ[2], (float)occ[3]));
+        material.SetShaderParameter("crater_fade", new Vector3((float)TerrainShadingRules.CraterFadeStartFootprint, (float)TerrainShadingRules.CraterFadeEndFootprint, (float)TerrainShadingRules.CraterStrengthScale));
         material.SetShaderParameter("slope_cos", new Vector2(
             (float)Math.Cos(TerrainShadingRules.LookSlopeStartDegrees * Math.PI / 180.0), (float)Math.Cos(TerrainShadingRules.LookSlopeFullDegrees * Math.PI / 180.0)));
         material.SetShaderParameter("proc_fade", new Vector2((float)TerrainShadingRules.ProceduralFadeNear, (float)TerrainShadingRules.ProceduralFadeFar));
@@ -150,7 +152,8 @@ uniform vec3 macro_cells_a = vec3(40000.0, 16000.0, 7000.0);
 uniform vec4 macro_cells_b = vec4(3000.0, 1300.0, 560.0, 240.0);
 uniform float macro_persistence = 0.78;
 uniform vec4 crater_cells = vec4(6000.0, 1500.0, 400.0, 100.0);
-uniform float crater_occupancy = 0.55;
+uniform vec4 crater_occupancy = vec4(0.03, 0.07, 0.12, 0.18);
+uniform vec3 crater_fade = vec3(3.0, 30.0, 0.6);
 uniform vec2 slope_cos = vec2(0.9976, 0.9135);
 uniform vec2 proc_fade = vec2(20000.0, 150000.0);
 // Plan 343: the biome images (blurred, see BiomeSurfaceImages): soil colour and strength, family targets, tone / crater / slope multipliers. biome_on 0 draws the ground without them.
@@ -320,16 +323,16 @@ vec3 macro_noise(vec3 p, float footprint) {
 
 // One crater lattice: a crater sits inside its cell (centre kept in the middle 30 %, radius at most a quarter of the cell, so nothing crosses a cell edge), a dark floor,
 // a bright rim and a faint ejecta halo. Fades out while its radius is under a few pixels (no aliasing). Returns a brightness change.
-float crater_layer(vec3 p, float cell, uint seed, float footprint) {
+float crater_layer(vec3 p, float cell, uint seed, float footprint, float occupancy) {
     vec3 q = p / cell;
     vec3 ci = floor(q);
     vec3 f = q - ci;
     ivec3 b = ivec3(ci);
-    if (hash_np(b, seed) > crater_occupancy) { return 0.0; }
+    if (hash_np(b, seed) > occupancy) { return 0.0; }
     vec3 c = vec3(hash_np(b, seed + 1u), hash_np(b, seed + 2u), hash_np(b, seed + 3u)) * 0.3 + 0.35;
     float age = hash_np(b, seed + 5u);
     float size = hash_np(b, seed + 4u);
-    float r = mix(0.06, 0.25, size * size);
+    float r = mix(0.06, 0.25, size * size * size); // many small, very few large
     float seen = smoothstep(1.0, 5.0, r * cell / max(footprint * (lod_bias / 1.5), 0.0001));
     if (seen <= 0.0) { return 0.0; }
     // A wobbly outline (the radius varies around the crater) and a rim brighter on one side (a random direction) than the other.
@@ -338,9 +341,9 @@ float crater_layer(vec3 p, float cell, uint seed, float footprint) {
     vec3 lean = normalize(vec3(hash_np(b, seed + 6u), hash_np(b, seed + 7u), hash_np(b, seed + 8u)) - 0.5);
     float d = length(f - c) / r * (1.0 + 0.16 * wobble);
     float rim_d = (d - 1.0) * 2.4;
-    float floor_dark = -0.20 * (1.0 - smoothstep(0.25, 1.0, d));
-    float rim = 0.30 * exp(-rim_d * rim_d) * (0.7 + 0.5 * dot(away, lean));
-    float halo = 0.10 * (1.0 - smoothstep(1.05, 1.4, d)) * smoothstep(0.9, 1.05, d);
+    float floor_dark = -0.10 * (1.0 - smoothstep(0.25, 1.0, d));
+    float rim = 0.10 * exp(-rim_d * rim_d * 0.5) * (0.7 + 0.5 * dot(away, lean));
+    float halo = 0.03 * (1.0 - smoothstep(1.05, 1.4, d)) * smoothstep(0.9, 1.05, d);
     return (floor_dark + rim + halo) * seen * mix(1.0, 0.4, age);
 }
 
@@ -361,11 +364,12 @@ vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 b
     float dust = (1.0 - steep) * smoothstep(0.0, 0.5, 0.5 - mac.z) * 0.08;
     col *= 1.0 + dust;
     if (look_a.w > 0.001) {
-        float c = crater_layer(ROT1 * body_pos, crater_cells.x, 5003u, footprint)
-            + crater_layer(ROT2 * body_pos + vec3(911.0, 313.0, 577.0), crater_cells.y, 6007u, footprint)
-            + crater_layer(ROT0 * body_pos + vec3(2711.0, 1931.0, 877.0), crater_cells.z, 7019u, footprint)
-            + crater_layer(ROT1 * body_pos + vec3(4241.0, 3331.0, 5167.0), crater_cells.w, 8039u, footprint);
-        col *= max(1.0 + look_a.w * lk.y * c, 0.2);
+        float c = crater_layer(ROT1 * body_pos, crater_cells.x, 5003u, footprint, crater_occupancy.x)
+            + crater_layer(ROT2 * body_pos + vec3(911.0, 313.0, 577.0), crater_cells.y, 6007u, footprint, crater_occupancy.y)
+            + crater_layer(ROT0 * body_pos + vec3(2711.0, 1931.0, 877.0), crater_cells.z, 7019u, footprint, crater_occupancy.z)
+            + crater_layer(ROT1 * body_pos + vec3(4241.0, 3331.0, 5167.0), crater_cells.w, 8039u, footprint, crater_occupancy.w);
+        float far_fade = 1.0 - smoothstep(crater_fade.x, crater_fade.y, footprint);
+        col *= max(1.0 + look_a.w * lk.y * c * crater_fade.z * far_fade, 0.2);
     }
     return col;
 }

@@ -228,7 +228,7 @@ public sealed class BodyNodes
         if (_biomes.TryGetMap(bodyId, out var map))
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
-            images = BiomeSurfaceImages.Bake(map, bodyId);
+            images = BiomeSurfaceImages.Bake(map, bodyId, overrides: BiomeSurfaceRules.OverridesFor(bodyId));
             _log($"[Periapsis.Godot] biome images for body {bodyId}: {images.Width}x{images.Height} baked in {started.ElapsedMilliseconds} ms");
         }
         _biomeImages[bodyId] = images;
@@ -260,6 +260,11 @@ public sealed class BodyNodes
         {
             material.AlbedoTexture = texture;
             material.AlbedoColor = Colors.White;
+            // Plan 349: the colour map is laid out like the elevation map (EquirectMap: u = elevation longitude / 2 pi, lon = atan2(X, Y) on the body-fixed sim axes; v = 0.5 + lat / pi, the first stored row
+            // is the south), which the terrain chunks use. The engine's sphere has u = 0 at -Z growing toward +X (so u = 0.25 + geodetic longitude / 2 pi) and v = 0 at the north pole:
+            // u' = 0.5 - u and v' = 1 - v put every texel where the chunks and the sampler have it (measured: the harness's globe alignment, plan 349).
+            material.Uv1Scale = new Vector3(-1f, -1f, 1f);
+            material.Uv1Offset = new Vector3(0.5f, 1f, 0f);
         }
         else
         {

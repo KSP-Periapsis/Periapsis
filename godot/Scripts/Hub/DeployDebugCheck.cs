@@ -223,6 +223,33 @@ public sealed partial class DeployDebugCheck : Node, IBootFlowCheck
         DoThenWait(() => { FlowCheckInput.Key(Key.Escape, true); FlowCheckInput.Key(Key.Escape, false); }, 4);
         Do(() => Check(_flow.Flight!.OpenPauseMenuWindow is null, "Escape again must close the hub's menu"));
 
+        // Plan 349: Debug window from the pause menu closes the menu (and unpauses): only the debug window stays. Settings from the menu keeps its behaviour (the menu stays behind it).
+        DoThenWait(() => { FlowCheckInput.Key(Key.Escape, true); FlowCheckInput.Key(Key.Escape, false); }, 4);
+        DoThenWait(() => Press(_flow.Flight!.OpenPauseMenuWindow?.SettingsButton), 4);
+        Do(() =>
+        {
+            var f = _flow.Flight!;
+            _report["pauseSettings349"] = new Dictionary<string, object?> { ["settingsOpen"] = f.OpenSettingsWindow is not null, ["menuOpen"] = f.OpenPauseMenuWindow is not null };
+            Check(f.OpenSettingsWindow is not null, "Settings from the pause menu opens the settings window");
+        });
+        DoThenWait(() => _flow.Flight!.CloseSettings(), 3);
+        Do(() =>
+        {
+            var f = _flow.Flight!;
+            _report["pauseSettingsClosed349"] = new Dictionary<string, object?> { ["settingsOpen"] = f.OpenSettingsWindow is not null, ["menuOpen"] = f.OpenPauseMenuWindow is not null };
+            if (f.OpenPauseMenuWindow is null)
+                { FlowCheckInput.Key(Key.Escape, true); FlowCheckInput.Key(Key.Escape, false); }
+        });
+        DoThenWait(() => { }, 4);
+        DoThenWait(() => Press(_flow.Flight!.OpenPauseMenuWindow?.FindChild("Debug", true, false) as Button), 4);
+        Do(() =>
+        {
+            var f = _flow.Flight!;
+            _report["pauseDebug349"] = new Dictionary<string, object?> { ["menuOpen"] = f.OpenPauseMenuWindow is not null, ["debugOpen"] = f.OpenDebugWindow is not null, ["paused"] = f.Paused };
+            Check(f.OpenPauseMenuWindow is null && f.OpenDebugWindow is not null && !f.Paused, "Debug from the pause menu closes the menu, unpauses and leaves only the debug window");
+            f.CloseDebug();
+        });
+
         AddHubSpinSteps();
         AddEditorSteps();
         AddFlightSteps();

@@ -532,7 +532,12 @@ public partial class Boot
         GD.Print($"[Periapsis.Godot] resumed at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
 
-    private void OpenDebugFromPause() => OpenDebug();
+    /// <summary>Plan 349: the debug window opened from the pause menu closes the menu (and so unpauses): only the debug window stays. Settings from the menu is unchanged.</summary>
+    private void OpenDebugFromPause()
+    {
+        ClosePauseMenu();
+        OpenDebug();
+    }
 
     private void PauseToHub()
     {

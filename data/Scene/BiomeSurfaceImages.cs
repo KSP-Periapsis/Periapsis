@@ -51,7 +51,7 @@ public sealed class BiomeSurfaceImages
     }
 
     /// <summary>Bake one body's images from its map and the shared surface table.</summary>
-    public static BiomeSurfaceImages Bake(BiomeMapData map, int bodyId, int maxWidth = MaxWidth, double sigmaTexels = BlurSigmaTexels)
+    public static BiomeSurfaceImages Bake(BiomeMapData map, int bodyId, int maxWidth = MaxWidth, double sigmaTexels = BlurSigmaTexels, IReadOnlyList<SiteSurfaceOverride>? overrides = null)
     {
         Guard.ThrowIfNull(map);
         var factor = 1;
@@ -81,6 +81,42 @@ public sealed class BiomeSurfaceImages
                 lastIndex = (short)map.AttributeIndexOfRgb(payload[t * 3], payload[t * 3 + 1], payload[t * 3 + 2]);
             }
             index[t] = lastIndex;
+        }
+
+        // Plan 349: site overrides, each a box of map texels holding the weight (0 to 1) of the replacement surface.
+        var patches = new List<(int From, int To, int X0, int Y0, int W, int H, float[] Weight)>();
+        foreach (var o in overrides ?? Array.Empty<SiteSurfaceOverride>())
+        {
+            if (o.BodyId != bodyId)
+                continue;
+            int from = -1, to = -1;
+            for (var i = 0; i < map.Attributes.Count; i++)
+            {
+                if (string.Equals(map.Attributes[i].Name, o.FromBiome, StringComparison.OrdinalIgnoreCase)) from = i;
+                if (string.Equals(map.Attributes[i].Name, o.ToBiome, StringComparison.OrdinalIgnoreCase)) to = i;
+            }
+            if (from < 0 || to < 0)
+                continue;
+            var lat0 = o.LatitudeDegrees * Math.PI / 180.0;
+            var lon0 = o.ElevationLongitudeDegrees * Math.PI / 180.0;
+            var dLat = o.OuterMetres / o.BodyRadiusMetres;
+            var dLon = dLat / Math.Max(0.05, Math.Cos(lat0));
+            var px = Math.Max(2, (int)Math.Ceiling(dLon / (2 * Math.PI) * map.Width) + 2);
+            var py = Math.Max(2, (int)Math.Ceiling(dLat / Math.PI * map.Height) + 2);
+            var (cx, cy) = EquirectMap.NearestTexel(lat0, lon0, map.Width, map.Height);
+            var x0 = cx - px; var y0 = Math.Max(0, cy - py); var w = px * 2 + 1; var h = Math.Min(map.Height - 1, cy + py) - y0 + 1;
+            var weight = new float[w * h];
+            for (var yy = 0; yy < h; yy++)
+                for (var xx = 0; xx < w; xx++)
+                {
+                    var lat = ((y0 + yy) + 0.5) / map.Height * Math.PI - Math.PI / 2;
+                    var lon = (((x0 + xx) + 0.5) / map.Width - EquirectMap.UOffset) * 2 * Math.PI; // inverse of EquirectMap.U (u = lon / 2 pi + UOffset)
+                    var sLat = Math.Sin((lat - lat0) / 2); var sLon = Math.Sin((lon - lon0) / 2);
+                    var a = sLat * sLat + Math.Cos(lat) * Math.Cos(lat0) * sLon * sLon;
+                    var metres = 2 * o.BodyRadiusMetres * Math.Asin(Math.Min(1.0, Math.Sqrt(a)));
+                    weight[yy * w + xx] = (float)(1.0 - TerrainShadingRules.SmoothStep(o.InnerMetres, o.OuterMetres, metres));
+                }
+            patches.Add((from, to, x0, y0, w, h, weight));
         }
 
         float Channel(BiomeSurface s, int image, int channel) => (image, channel) switch
@@ -127,7 +163,30 @@ public sealed class BiomeSurfaceImages
                         {
                             var a = index[row + sx];
                             var t = (a >= 0 ? a : surfaces.Length) * 12 + image * 4;
-                            r += table[t]; g += table[t + 1]; b += table[t + 2]; a4 += table[t + 3];
+                            var wt = 0f;
+                            var tTo = 0;
+                            foreach (var p in patches)
+                            {
+                                if (a != p.From)
+                                    continue;
+                                var mx = ((x * factor + sx - p.X0) % map.Width + map.Width) % map.Width;
+                                var my = y * factor + sy - p.Y0;
+                                if (mx < p.W && my >= 0 && my < p.H && p.Weight[my * p.W + mx] > wt)
+                                {
+                                    wt = p.Weight[my * p.W + mx];
+                                    tTo = p.To * 12 + image * 4;
+                                }
+                            }
+                            var keep = 1f - wt;
+                            if (wt > 0f)
+                            {
+                                r += table[t] * keep + table[tTo] * wt; g += table[t + 1] * keep + table[tTo + 1] * wt;
+                                b += table[t + 2] * keep + table[tTo + 2] * wt; a4 += table[t + 3] * keep + table[tTo + 3] * wt;
+                            }
+                            else
+                            {
+                                r += table[t]; g += table[t + 1]; b += table[t + 2]; a4 += table[t + 3];
+                            }
                         }
                     }
                     plane[o] = r * inverse; plane[o + 1] = g * inverse; plane[o + 2] = b * inverse; plane[o + 3] = a4 * inverse;

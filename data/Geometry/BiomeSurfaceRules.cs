@@ -26,6 +26,14 @@ public readonly record struct BiomeSurface(
 }
 
 /// <summary>
+/// Plan 349: a disc around a place where one biome's ground is dressed as another's. The home body's map calls the whole peninsula under the space centre "Shores" (sand), but the
+/// space centre stands on grass; inside <paramref name="InnerMetres"/> every <paramref name="FromBiome"/> texel takes <paramref name="ToBiome"/>'s surface, easing back to its own by
+/// <paramref name="OuterMetres"/>. Other biomes (the sea, real beaches beyond the disc) are untouched. Latitude and longitude are in the elevation-map convention the biome map uses.
+/// </summary>
+public readonly record struct SiteSurfaceOverride(
+    int BodyId, double LatitudeDegrees, double ElevationLongitudeDegrees, double BodyRadiusMetres, double InnerMetres, double OuterMetres, string FromBiome, string ToBiome);
+
+/// <summary>
 /// The biome-to-surface table (plan 343): one list, chosen by biome <i>name</i> (the stored identifier, case-insensitive), first match wins. The home body has
 /// exact names of its own (its biomes are land classes: grass, highlands, shores, ...); every other body is matched by words in the name (lowlands darker with
 /// fewer craters, highlands brighter, crater regions with more craters, poles, canyons, ridges), so a name nobody wrote a rule for still gets a sensible look from
@@ -128,6 +136,18 @@ public static class BiomeSurfaceRules
         }
         return false;
     }
+
+    /// <summary>
+    /// Plan 349: the space centre's grass. The pad is at geodetic longitude -74.557674 (elevation-map longitude 90 degrees minus that); the map's "Shores" within 4 km of it are grass,
+    /// easing back to sand by 9 km. The sea is a different biome and stays as it was, and the beaches beyond the disc stay sand.
+    /// </summary>
+    public static readonly SiteSurfaceOverride[] SpaceCentreGrass =
+    {
+        new(HomeBodyId, -0.096910, 90.0 + 74.557674, 600_000.0, 4_000.0, 9_000.0, "Shores", "Grasslands"),
+    };
+
+    /// <summary>The overrides of a body (<see cref="SpaceCentreGrass"/> for the home body).</summary>
+    public static IReadOnlyList<SiteSurfaceOverride> OverridesFor(int bodyId) => bodyId == HomeBodyId ? SpaceCentreGrass : Array.Empty<SiteSurfaceOverride>();
 
     /// <summary>The surface of a biome on a body, by name; <see cref="BiomeSurface.Neutral"/> when no rule matches.</summary>
     public static BiomeSurface Find(int bodyId, string biomeName)
