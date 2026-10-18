@@ -1,6 +1,6 @@
 # The crew figure — skinned meshes, skeleton, and animation clips
 
-**Status:** draft 1 (2026-10-13). **Located and parsed completely.** The crew figure is not a `.mu` model: it ships
+**Status:** draft 2 (2026-10-18; draft 1 2026-10-13, non-legacy clip values added in §5.5). **Located and parsed completely.** The crew figure is not a `.mu` model: it ships
 only as Unity prefabs inside `KSP_x64_Data/sharedassets0.assets` (§1). Every figure prefab there — **28** roots — has
 been walked: **831 of 831** `SkinnedMeshRenderer`s parse with zero slop, have `bones == bindposes`, and resolve every
 bone inside their own prefab; the skin weights pass an independent oracle on every vertex (§3). The legacy
@@ -9,8 +9,8 @@ bone inside their own prefab; the skin weights pass an independent oracle on eve
 prefab (§6); **174** distinct legacy clip objects are reachable from the 28 figure prefabs, all parse, and their curve
 paths are checked against the prefab hierarchy. Facial expression is **bone-driven, not blend shapes** (§7): **0** blend
 shapes on any figure mesh; expressions are non-legacy (`Mecanim`) clips on the in-cockpit figure. **Boundaries, stated
-plainly:** (a) the *values* of non-legacy clips (streamed/dense/constant sample blocks) are consumed but not decoded,
-so those clips can be inventoried and bound but not yet played (§8, open question 1); (b) three curve families
+plainly:** (a) *superseded 2026-10-18:* the *values* of non-legacy clips were consumed but not decoded; they are now
+decoded and checked against the clip's own first/last-value array (§5.5), so those clips can be played; (b) three curve families
 (compressed rotation, Euler, object-reference) and one muscle-clip array occur **nowhere** in the corpus and are layout
 `[P]`; (c) which clip plays in which state is out of scope (open question 5).
 **Derived from:** the 39-file `SerializedFile` corpus of `20-unity-mesh-format.md` (all files directly under
@@ -241,6 +241,58 @@ Binding tuples seen in `sharedassets0.assets` (typeID / customType / attribute):
 `Animator`-level values, 94 each (root-motion-style curves, not node animation) `[P]`; `212/23/0` with
 `isPPtrCurve = 1` — sprite swaps, 8, only in the user-interface app-icon clips (`anim_*`), not the figure.
 
+### 5.5 Non-legacy clip values (added 2026-10-18; closes open question 1)
+
+Measured over **all 167** non-legacy clips in the corpus (`mecvalues`). The oracle is `m_ValueArrayDelta`, which
+stores each value's first and last sample separately from the sample blocks. A decode can be checked against it
+without reference to any program.
+
+**Curve count and index order [C].** Write `S` = streamed `curveCount`, `D` = dense `curveCount`, `K` = constant
+array length. Then `S + D + K` = `m_ValueArrayDelta` length on **167 of 167** clips, and equals the sum of binding
+widths on **167 of 167**: `Transform` position 3, rotation 4, scale 3, every other binding 1. The global curve index runs
+streamed `0…S−1`, then dense `S…S+D−1`, then constant. Each block's values match the deltas at those indices (below).
+Bindings take curve indices **in binding order**, each consuming its width. Test: on that mapping, a rotation binding's
+four start values form a unit quaternion on **8,697 of 8,697** rotation bindings. Shifted by one curve, they do so on only
+5,895, so 2,802 fail. That control is weak, because many rotations sit near identity and neighbouring values often come
+out unit too. It is the zero failures against thousands that settle it.
+
+**Constant block [C].** One `float` per curve, constant over the clip: equals delta start **and** stop on **70,488 of
+70,488** curves.
+
+**Dense block [C].** Samples are frame-major: sample `(frame, curve)` is at `frame × D + curve`. Frame 0 and frame
+`frameCount − 1` equal delta start/stop on **757 of 757** dense curves. The sample time is `beginTime + frame / sampleRate`.
+This is `[P]`: `sampleRate` and `beginTime` are read, but the time formula is not tested by this oracle.
+
+**Streamed block [C].** The `uint32` words are a run of frames, decoding exactly on **167 of 167** clips:
+
+```
+frame = float32 time; uint32 n; n × key
+key   = uint32 curveIndex (< S); float32 k0, k1, k2, k3
+```
+
+- Frame times are non-decreasing in every clip. Every curve index is below `S`. The words are consumed exactly.
+- **Sentinels.** Every block ends with a frame at `time = +∞` (**167 of 167**). Every block with curves opens with a
+  frame at `time = −3.4028235 × 10³⁸`, the most negative `float32` (**165 of 165**). The other **2**
+  (`head_idle`, `S = 0`) hold only the `+∞` frame, so the block is 2 words.
+- **`k3` is the value at the key [C].** It equals delta start at the curve's first key, and delta stop at its last key at
+  or before `m_StopTime`, on **16,391 of 16,391** streamed curves. `k0`–`k2` match only where all coefficients are zero
+  (1,112 / 1,055).
+- **Between keys the value is a cubic [C]:** `v(t) = ((k0·dt + k1)·dt + k2)·dt + k3`, with `dt = t − key time`.
+  Falsification test: evaluate each segment at the next key's time and compare with that key's `k3`.
+  - Continuous on **247,692 of 247,720** segments.
+  - Controls: the reversed coefficient order, 10,244; a linear reading `k2·dt + k3`, 133,416.
+  - The **28** misses all lie in 6 user-interface clips (`anim_contractsapp`, `anim_sms`, `anim_missionsapp*`,
+    `anim_missionssapp`). Each has one curve that steps through whole numbers `0, 1, 2, …` with `k0 = k1 = k2 = 0`, so
+    the value is held and jumps at each key. That this is the sprite-swap curve of §5.4 (`typeID 212`, `isPPtrCurve = 1`)
+    is `[P]`. The clip names match, but the per-clip binding was not cross-tabulated.
+- A key's coefficients describe the segment **from** that key to the curve's next key. A curve with no key in a frame
+  holds its previous segment `[P]`. That follows from the per-curve key lists, but no partial-frame case was counted
+  separately.
+
+What remains open is semantics, not bytes: how the seven `Animator`-level values (`typeID 95`) map to motion, and the
+quaternion convention (component order of the four rotation curves). Unit norm holds whatever the order. Order is `[P]`
+x, y, z, w, by analogy with §5.1's legacy `quat` keys, and is not separately tested.
+
 ## 6. Walking-figure clip inventory
 
 ### 6.1 Denominators
@@ -417,12 +469,13 @@ are not duplicated here because nothing can *play* them until open question 1 is
 - Build every walking-figure variant from `sharedassets0.assets`: hierarchy (`14`), meshes and skin (`20`, §3), bind
   poses (`20`, matrix order open).
 - Play all 86 walking-figure clips: legacy keyframe curves are fully specified (§5.1–5.2) and resolve against the rig.
-- Inventory and bind, but **not play**, the in-cockpit and expression clips: their sample values are in the muscle
-  clip's streamed/dense/constant blocks, consumed but not decoded.
+- Play the in-cockpit and expression clips too: their streamed (cubic), dense and constant values are decoded (§5.5).
+  *Corrected 2026-10-18:* this line said "inventory and bind, but not play", because the value blocks were
+  undecoded then.
 
 ## 9. Open questions
 
-1. **Decoding non-legacy clip values.** The streamed block (`uint32` words), dense sample array and constant array are
+1. **~~Decoding non-legacy clip values.~~ Closed 2026-10-18, §5.5.** *Original text, kept for the record:* the streamed block (`uint32` words), dense sample array and constant array are
    consumed exactly but not interpreted; nor is the mapping from `GenericBinding` order to curve index. *Settle by*
    data analysis: a single-node clip (`head_rotation_zigzagMotion`, 2 nodes) gives few curves to fit; `m_ValueArrayDelta`
    start/stop pairs give per-curve first/last values to check a decode against.
@@ -462,6 +515,10 @@ are not duplicated here because nothing can *play* them until open question 1 is
 | `maleEVA` curve-path instances resolved | 7,444 of 8,157; distinct animated paths 207 (91 resolve) | `animbind … 9702 v` |
 | Non-resolving curve paths, all figures | 157 distinct = 116 rig controls + 35 sibling-only bones + 6 orphan names | `animbind … v` |
 | Non-legacy clips in `sharedassets0` fully bound by CRC-32 path hash | 127 of 132 | `mecbind` |
+| Non-legacy curve count `S+D+K` = value deltas = binding widths | 167 of 167 | `mecvalues` |
+| Streamed blocks decoding exactly; `k3` = value at key; cubic continuity | 167 of 167; 16,391 of 16,391; 247,692 of 247,720 (28 in 6 stepped user-interface clips) | `mecvalues` |
+| Dense first/last frames; constant values vs deltas | 757 of 757; 70,488 of 70,488 | `mecvalues` |
+| Rotation bindings unit at start, in-order mapping | 8,697 of 8,697 (shift-by-one control 5,895) | `mecvalues` |
 | Raw `bn_spA01` occurrences | `sharedassets0` 10,700; `sharedassets12` 3,332; `sharedassets5` 424; `level12`–`17` 34–38 each; `sharedassets2` 40; `level2` 13; `resources.assets` 0 | byte grep |
 
 **Tooling** (`analysis-tools/assetprobe`, corpus path as the first argument, never hardcoded):
@@ -471,6 +528,7 @@ dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> animcomp [
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> animclip [file-to-list]
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> animbind sharedassets0.assets <rootGoPathId> [v]
 dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> mecbind sharedassets0.assets [v]
+dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> mecvalues [v]
 ```
 
 Root pathIds used above (this build): `maleEVA` 9702, `femaleEVA` 6663, `kerbalEVA` 4051, `kerbalMale` 3011,

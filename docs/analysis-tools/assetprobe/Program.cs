@@ -173,6 +173,9 @@ static class Program
         }
         if (mode == "blobprobe") { BlobProbe.Run(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 64); return; }
         if (mode == "blobchannels") { BlobChannels.Run(files, args[2], long.Parse(args[3]), int.Parse(args[4]), int.Parse(args[5])); return; }
+        if (mode == "objat") { ObjAt.Run(files, args[2], args[3].Split(',').Select(long.Parse)); return; }
+        if (mode == "biomemaps") { BiomeMaps.Run(files, args[2], args.Length > 3 ? args[3] : null); return; }
+        if (mode == "biomealign") { BiomeAlign.Run(args[2], args[3], args[4], args[5], args[6].Split(',')); return; }
         if (mode == "mapassets") { MapAssets.Run(files, args[2]); return; }
         if (mode == "decaldump") { Decal.Dump(files, args[2]); return; }
         if (mode == "objstrings") { ObjFields.Strings(files, args[2], long.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 3); return; }
@@ -229,6 +232,7 @@ static class Program
         if (mode == "animclip") { AnimClipMode.Run(files, args.Length > 2 ? args[2] : null); return; }
         if (mode == "animbind") { AnimBindMode.Run(files, args[2], long.Parse(args[3]), args.Length > 4 && args[4] == "v"); return; }
         if (mode == "mecbind") { MecBindMode.Run(files, args[2], args.Length > 3 && args[3] == "v"); return; }
+        if (mode == "mecvalues") { MecValuesMode.Run(files, args.Length > 2 && args[2] == "v"); return; }
         if (mode == "animcomp") { CrewFigure.RunAnimComp(files, args.Length > 2 ? args[2] : null); return; }
         if (mode == "audioclip") { AudioClipMode.Run(files); return; }
         if (mode == "audiores") { AudioClipMode.Run2(files, args.Length > 2 && args[2] == "list"); return; }

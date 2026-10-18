@@ -442,6 +442,10 @@ false`, `14` §3 and §8 item 2) has not been done.
       `OBS-2026-10-11-wing-lift-reconstruction.md` — `Aeris 4A` wing-surface lift 222 / 405 / 546 kN at
       100 / 160 / 256 m/s, AoA 7°, 500 m (12-case table, AoA 0–10°); lone `deltaWing` 87.5 kN at 160 m/s, 7°;
       lift-off 92.7 m/s at 9.5°. Periapsis (plan 168) is 9.6–10.1× lower over all three speeds; lift-off 367 m/s.
+      Body lift vs AoA + home terrain grid (2026-10-14, same `[P]` ceiling):
+      `OBS-2026-10-14-terrain-grid-and-body-lift-reconstruction.md` — 5 lone parts × AoA 0/3/7/10/15 at
+      100 m/s, 500 m (matches §4.9 to ≤ 0.6 %); 2,121 exact-point terrain heights. The layers add back up
+      to the altitude to 0.000 m at all 2,121; elevation-map layer max 2,953 m, procedural layers up to +1,925 m.
 - [x] Parachutes (plan 050): `data/Parts/ParachuteData.cs` (`ModuleParachute` keys; 5 of 5 stock
       chutes parsed), `sim/Craft/ParachuteState.cs` (Stowed → Armed → semi → full → Cut, rates from the
       module), `sim/Aero/DragCubeBlend.cs` (state → cube, linear blend across transitions) via
@@ -912,7 +916,7 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       §7.13–§7.15 decode the shared 24-byte PQS sub-component header (279 components), the stored elevation /
       colour / surface-index map format (25 of 25, zero anomalies), `_TextureAtlas`, `_PQSROCControl`,
       `_CoastlineLOD`, `_Height`, and the land-class/scatter component including the home body's 11 biome
-      names and per-biome scatter meshes. Remaining for this item: SOI (still derivable rather than found), and
+      names and per-biome scatter meshes. **Biome map found (2026-10-13, `14` §7.22):** `scriptId 73A9E60A…`, 15 bodies (all but the star and the gas giant), a §7.13-format RGB map plus a 145-entry attribute array (colour, name, `#autoLOC` key); 15/15 exact byte consumption, 66,060,288/66,060,288 texels match an attribute colour exactly, 15/15 bound from their own `CelestialBody`, and 9/9 testable bodies share their elevation map's pixel grid (no flip, shift 0 ±2 cols; `Duna` +11 cols residual). No per-biome science multiplier stored (145/145 zero). §7.15's "biome" wording corrected to terrain land class. Remaining for this item: SOI (still derivable rather than found), and
       the texel→metres elevation scale rule (`14` §8 item 12), which is a behavioural-observation task.
 - [x]/[ ] 12. **Sim implementation order** per `09` §6: frames → Kepler fixtures → SOI machine → cfg loaders
       (synthetic bodies until item 11). **Substantially done and then some** — `sim/` now has 14
@@ -1533,3 +1537,79 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
       `KSP/Particles/Additive (Soft)` in 6 and **four `unity_builtin_extra` shaders outside the 243 in 21** — a named gap.
       Two dangling group names on one part (`powersmoke`, `powerflame`). New `analysis-tools/effectscensus.py` and
       `assetprobe` mode `fxprefabs`; outputs committed alongside.
+- [x] 46. **Non-legacy clip values decoded** (`30` §5.5, draft 2, closes `30` open question 1; 2026-10-18). Checked on
+      all 167 non-legacy `AnimationClip`s against each clip's own first/last-value array (`m_ValueArrayDelta`):
+      - curve count `S + D + K` = deltas = binding widths (position 3, rotation 4, scale 3, other 1), **167 of 167**;
+      - streamed block = frames `{time, n, n × (curve, k0…k3)}` with −max/+∞ sentinel frames, exact on **167 of 167**;
+      - `k3` = value at the key, **16,391 of 16,391** curves;
+      - cubic `((k0·dt + k1)·dt + k2)·dt + k3` continuous on **247,692 of 247,720** segments (the 28 misses are in 6
+        stepped user-interface clips);
+      - dense **757 of 757**, constant **70,488 of 70,488**;
+      - in-order binding → curve mapping gives a unit quaternion on **8,697 of 8,697** rotation bindings.
+
+      New `assetprobe` mode `mecvalues` (`analysis-tools/assetprobe/MecValues.cs`; `AnimClip.cs` now keeps the
+      value arrays). Same day: `analysis-tools/` back-ported from the workshop copy (`objat`, `biomemaps`,
+      `biomealign`, `biomeorient.py`, `biomewaypoints.py`; `decalfit.csproj` resolves from either location).
+
+*Items 47–50 were brought over from the workshop's research plan (`format-docs/00-project-plan.md`) on
+2026-10-18 and renumbered: there they are 45, 46, 47 and an unnumbered entry, and 45/46 collide with items 45/46
+above. Text unchanged apart from the number.*
+- [x] 47. **Part animation semantics — `21-part-animation.md` draft 1.** Builds on `02` §8.10's container decode.
+      Curve word 0 is the target kind (0 transform / 1 material / 2 component): **13,098/13,098** curves, no
+      property string under two kinds. Words 1–2 are `8, 8` on all 13,098 (`[H]` meaning). Clip block = 6
+      floats (`[P]` bounds) + a mode word, `2` only on the 3 loop-named clips (`[P]` wrap mode). Config→clip
+      references resolve **159/191**, all 32 misses classified: 16 crew parts with no `.mu`, 5 deprecated
+      dangling paths, **9 genuinely missing clips** and 2 name mismatches, so a loader must tolerate a missing
+      clip. Transform-name keys resolve **172/172**. New model-resolution fallback: `mesh =` names a missing
+      file on 14 parts, each with exactly one `.mu` in its directory (`[P]`). Solar panels: deployable ⇔
+      `animationName` on **11/11**. The deploy clip animates `pivotName` on 9/9 antennas and radiators.
+      `deployedPosition` matches clip direction on 8/8. Stored pose is the first key on 59 clips and the last
+      on 11 (all three larger gears), so parts must be posed from clip + state, never from the stored pose.
+      Open: the tracking pivot of the 9 deployable panels (no `pivotName`). New tools: `analysis-tools/animcensus`,
+      `animcfgbind.py`, `animtrfcheck.py`, `animrestpose.py`.
+- [x] 48. **Air intake data — `24-air-intake-data.md` draft 1.** Whole-install census (753 `.cfg`, 220 `.craft`,
+      75 `.sfs`, 234 `.loadmeta`): **0 parse anomalies**, all 794 occurrences of `ntake` classified, 0 unexplained.
+      **12 of 489 live parts** carry `ModuleResourceIntake` (0 of 76 deprecated), one module each, keys
+      `name resourceName checkForOxygen area intakeSpeed intakeTransformName [occludeNode]` in two orders. `machCurve`
+      on **11/12**: 50/50 keyframes four-field, `time` strictly ascending and `value(1) = 1` on **11/11**, three
+      distinct shapes (5 / 5 / 1 parts), interior tangents authored (11 of 28 outside the two adjacent secants, so
+      not re-inferable). A transform named exactly `Intake` is present in **12/12** referenced models (byte-pattern
+      search, `[P]`; one via the `21` §2.3 fallback). One `IntakeAir` definition; every intake part stores it
+      (12/12, full). 7 engine modules on 6 parts burn it (`ignoreForIsp = True` 7/7); 2 rotor servos draw it by
+      `rate`. Saved state: 134 `.craft` + 4 `.sfs` modules with an identical key sequence (138/138), closure
+      **82/82** intake-part instances carry the module and 0 stray ones on resolvable parts; flight saves hold the
+      store empty (4/4). **Open (`24` §7):** the supply law and the units of `area`/`intakeSpeed` — the data cannot
+      give one scale for both the rotors (`rate` 0.5, 0.6) and the jets; the Mach-curve axes and out-of-range value;
+      oxygen gating (no oxygen field in `15`/`16`). Side finding for `01` §2.1: 14 of 220 `.craft` files are not valid
+      UTF-8. New tool: `analysis-tools/intakedatacensus.py` (output committed beside it). Doc number 24 chosen
+      after checking both trees and every branch of the product repo (22, 23 exist only there).
+- [x] 49. **Stored pressure curve found — `16-atmosphere-data.md` draft 3 (§5.5).** Each `CelestialBody` block
+      holds eight `AnimationCurve`s, not two. A structural oracle (`N`, `+4+28N` landing on `(2,2,4)`, every key
+      weights `1/3`) run over each body's whole custom data finds **8 curves on 6 of 17 bodies** (the five of §2.1
+      plus `Sun`; the other 11 show 6 empty ones) at identical relative offsets. The eighth is a pressure
+      profile: strictly increasing time, non-increasing value, 0…`atmosphereDepth`, last value 0 on **6/6**;
+      `value[0]` equals the scalar sea-level pressure on **5/6** (`Jool` is 10/3 ×, §6 Q7, unexplained).
+      `Kerbin` 21 keys 101.325 → 0 kPa. **It is not derived from the body's own gravity:** against the stored
+      keys the barometric integral of curve 1 is within 5 % on **1/5** bodies (`Laythe`, 3.3 %), an isothermal fit
+      on 0/5; `Kerbin`'s keys imply g ≈ 12.2 m/s² (surface 9.81), matching an Earth reference atmosphere with
+      altitudes × 0.808 to 3.3 % worst (`[P]`). **Corrections in place:** §3.2's "roughly a quarter of real
+      heights" is 0.80–0.81; §6 Q4's "nothing past curve 2 examined / may not need storing" overturned and the
+      reason recorded; §6 Q6 (`Sun` populates curves 1 and 8). Curves 3 and 6 (altitude-keyed 1→1.2 on `Kerbin`)
+      and the 16-/64-byte gaps are undecoded. Q-16-pressure-model reframed to a three-reading confirmation.
+      New: `assetprobe curvescan`, `analysis-tools/atmopressurefit.py` (outputs committed beside them).
+      Follow-up (same day): `analysis-tools/pressureprobe/` — a flight-scene plugin for the reference install that
+      logs the flight pressure readout every 250 m and, on Alt+F10, sweeps the body's pressure function, plus
+      `pressureprobe-compare.py` to check either against the stored curve. Compiled against the install's public
+      assemblies (0 errors); the comparison script was exercised on synthetic data (a recording drawn from the
+      curve reads 0.001 % error, an isothermal imposter is flagged). **Not yet run in the game.**
+      Run-time check (same day, owner-run in the decompiled reconstruction, reconstruction-sourced): `OBS-2026-10-10-pressure-curve-reconstruction.md` — the game's pressure function returns the stored curve on **5/5** bodies (worst 0.0013 / 0.0011 / 0.0324 / 0.46 / 0.62 %, the last two only in the final 1,000 m, ≤ 2.1e-8 kPa). `[P]` ceiling; shipped-game check outstanding.
+- [x] 50. **Compiled shaders located, layout specified, runtime load route demonstrated** (`27`, new). **243** Shader
+      objects in 7 player files cover all **27** model-vocabulary names. The Shader type tree is matched by layout hash
+      `ED2A06CE…` from the one bundle built with the player's engine version, and it consumes **243/243** exactly; the
+      wrong-version tree consumes **0/243** (falsification run). The type-tree reader/writer round-trips **59,325/59,325**
+      bundle objects byte-identically. A synthetic bundle built at runtime from the user's install loads in the target
+      engine with **243 loaded / 240 supported**, the 3 explained (`27` §6.1). Real stock parts render correctly
+      (`27` §6.3). The core bundle's 19 shaders load as shipped but are an **older revision** without
+      `_UnderwaterFogFactor` (`27` §2.2). Opaque-blob rule and provenance table: `27` §7. Using it is an owner
+      decision, recorded there and not taken. Corrections made in place in `08` §1.1 (2019 bundles *do* load in a
+      modern engine) and `08` §1.3 (data blocks are LZMA). Tool: `analysis-tools/shaderprobe`.

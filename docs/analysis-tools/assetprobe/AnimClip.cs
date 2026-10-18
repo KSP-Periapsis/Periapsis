@@ -24,6 +24,11 @@ class ClipInfo
     public List<(uint path, uint attr, int typeId, byte custom, byte isPPtr)> Binds = new();
     public List<string> EventNames = new();
     public byte HasGenericRoot, HasMotionFloat;
+    // value blocks of a non-legacy clip, kept for the decode work (doc 30 open question 1)
+    public uint[] Streamed = Array.Empty<uint>(); public uint StreamedCurves;
+    public float[] DenseSamples = Array.Empty<float>(); public float DenseRate, DenseBegin;
+    public float[] Const = Array.Empty<float>();
+    public (float start, float stop)[] Delta = Array.Empty<(float, float)>();
     public long End = -1; public string? Error;
     public Dictionary<string, int> ArrayLens = new();   // every variable-length array's element count, for the exercised-field census
     public float Length => Curves.Count == 0 ? 0 : Curves.Max(c => c.T1);
@@ -40,6 +45,8 @@ static class ClipParser
         public uint U32() { Need(4); var v = BitConverter.ToUInt32(B, P); P += 4; return v; }
         public float F() { Need(4); var v = BitConverter.ToSingle(B, P); P += 4; return v; }
         public byte U8() { Need(1); return B[P++]; }
+        public uint[] U32s(int n) { var a = new uint[n]; for (int i = 0; i < n; i++) a[i] = U32(); return a; }
+        public float[] Fs(int n) { var a = new float[n]; for (int i = 0; i < n; i++) a[i] = F(); return a; }
         public void Align() { long rel = P - Start; if (rel % 4 != 0) P += (int)(4 - rel % 4); }
         public void Skip(long n) { Need(n); P += (int)n; }
         public int Count(int max = 10_000_000) { int n = I32(); if (n < 0 || n > max) throw new Exception($"bad count {n} at +{P - 4 - Start}"); return n; }
@@ -126,12 +133,12 @@ static class ClipParser
             n = r.Count(); c.ArrayLens["tdof"] = n; r.Skip(12L * n);                      // TDoF array
             Xform(r); Xform(r); Xform(r); Xform(r);              // start, stop, left/right foot start
             r.Skip(12);                                         // average speed
-            n = r.Count(); r.Skip(4L * n); c.StreamedWords = n; r.U32();  // streamed clip
-            c.DenseFrames = r.I32(); c.DenseCurves = (int)r.U32(); r.F(); r.F(); n = r.Count(); c.ArrayLens["denseSamples"] = n; r.Skip(4L * n); // dense
-            n = r.Count(); r.Skip(4L * n); c.ConstCount = n;     // constant clip
+            n = r.Count(); c.Streamed = r.U32s(n); c.StreamedWords = n; c.StreamedCurves = r.U32();  // streamed clip
+            c.DenseFrames = r.I32(); c.DenseCurves = (int)r.U32(); c.DenseRate = r.F(); c.DenseBegin = r.F(); n = r.Count(); c.ArrayLens["denseSamples"] = n; c.DenseSamples = r.Fs(n); // dense
+            n = r.Count(); c.Const = r.Fs(n); c.ConstCount = n;     // constant clip
             c.StartTime = r.F(); c.StopTime = r.F(); r.Skip(4 * 4); // orientOffsetY, level, cycleOffset, avgAngularSpeed
             n = r.Count(); c.ArrayLens["index"] = n; r.Skip(4L * n);                       // index array
-            n = r.Count(); c.ArrayLens["valueDelta"] = n; r.Skip(8L * n);                       // value-array delta
+            n = r.Count(); c.ArrayLens["valueDelta"] = n; c.Delta = new (float, float)[n]; for (int i = 0; i < n; i++) c.Delta[i] = (r.F(), r.F());                       // value-array delta
             n = r.Count(); c.ArrayLens["refPose"] = n; r.Skip(4L * n);                       // value-array reference pose
             r.U8(); c.LoopTime = r.U8(); c.LoopBlend = r.U8(); r.Skip(8); r.Align(); // mirror, loopTime, loopBlend, 8 more flags
             // AnimationClipBindingConstant
