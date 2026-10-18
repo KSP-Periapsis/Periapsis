@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.Data.Craft;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -18,6 +19,8 @@ public sealed partial class CraftPicker : Control
     private readonly string _title;
     private readonly string _siteLine;
     private readonly IReadOnlyList<CraftListEntry> _entries;
+    private readonly IReadOnlyList<(SpawnSite Site, string Label)> _sites;
+    private OptionButton? _siteChoice;
     private readonly List<string> _names = new();
     private readonly Dictionary<string, Button> _buttons = new(StringComparer.OrdinalIgnoreCase);
     private ScrollContainer? _scroll;
@@ -28,11 +31,36 @@ public sealed partial class CraftPicker : Control
     /// <param name="title">The window's title (the site the pick launches at).</param>
     /// <param name="siteLine">A line under the title (what a pick replaces).</param>
     /// <param name="entries">The craft to offer, in list order.</param>
-    public CraftPicker(string title, string siteLine, IReadOnlyList<CraftListEntry> entries)
+    /// <param name="sites">
+    /// Plan 346: the launch sites the building offers (the first is the one clicked); more than one shows a "Launch site" choice, and
+    /// <see cref="SelectedSite"/> is what a pick launches at. Null or one entry: no choice is shown.
+    /// </param>
+    public CraftPicker(string title, string siteLine, IReadOnlyList<CraftListEntry> entries, IReadOnlyList<(SpawnSite Site, string Label)>? sites = null)
     {
         _title = title;
         _siteLine = siteLine;
         _entries = entries;
+        _sites = sites ?? Array.Empty<(SpawnSite, string)>();
+    }
+
+    /// <summary>The launch site chosen in the window (the first offered until the player picks another).</summary>
+    public SpawnSite SelectedSite =>
+        _siteChoice is { } choice && choice.Selected >= 0 && choice.Selected < _sites.Count ? _sites[choice.Selected].Site : _sites.Count > 0 ? _sites[0].Site : SpawnSite.Pad;
+
+    /// <summary>The launch site choice control (the harness sets it), or null when the building offers one site.</summary>
+    public OptionButton? SiteChoice => _siteChoice;
+
+    /// <summary>Chooses a launch site by identity; false when it is not offered.</summary>
+    public bool SelectSite(SpawnSite site)
+    {
+        for (var i = 0; i < _sites.Count; i++)
+        {
+            if (_sites[i].Site != site)
+                continue;
+            _siteChoice?.Select(i);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Raised with the craft the player picked.</summary>
@@ -65,6 +93,20 @@ public sealed partial class CraftPicker : Control
         var site = UiKit.Text(_siteLine, UiTheme.FontCaption, UiTheme.TextDim);
         site.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         column.AddChild(site);
+        if (_sites.Count > 1)
+        {
+            var siteRow = new HBoxContainer();
+            siteRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            var siteLabel = UiKit.Text("Launch site", UiTheme.FontBody, UiTheme.TextDim);
+            siteLabel.VerticalAlignment = VerticalAlignment.Center;
+            siteRow.AddChild(siteLabel);
+            _siteChoice = new OptionButton { Name = "LaunchSite", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None };
+            foreach (var (_, label) in _sites)
+                _siteChoice.AddItem(label);
+            _siteChoice.Select(0);
+            siteRow.AddChild(_siteChoice);
+            column.AddChild(siteRow);
+        }
         column.AddChild(UiKit.HorizontalDivider());
 
         // Plan 327: two tabs instead of one long list: "Own" (the game's craft for this building) and "Stock" (the install's).

@@ -256,6 +256,12 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
             case Step.PickAeris when _frames >= SettleFrames:
                 Check(flight!.OpenCraftPickerWindow?.Tab == CraftSource.Install, "a click on the Stock tab must show it");
                 Shot("hub-runway-picker.png");
+                // Plan 346: PERIAPSIS_HUB_SITE=island (or another SpawnSite name) picks that launch site in the picker's Launch site choice before the craft is chosen.
+                if (PickerSite is { } chosenSite)
+                {
+                    Check(flight!.OpenCraftPickerWindow?.SelectSite(chosenSite) == true, $"the runway picker must offer {chosenSite}");
+                    _report["pickerSites"] = flight.OpenCraftPickerWindow?.SiteChoice is { } choice ? Enumerable.Range(0, choice.ItemCount).Select(choice.GetItemText).ToArray() : null;
+                }
                 flight!.OpenCraftPickerWindow?.ButtonFor(RunwayCraft)?.EmitSignal(BaseButton.SignalName.Pressed);
                 Next(Step.WaitRunwayFlight);
                 break;
@@ -529,6 +535,10 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         _frames = 0;
     }
 
+    /// <summary>The launch site the runway pick is made at, from <c>PERIAPSIS_HUB_SITE</c> (plan 346), or null for the space centre's own runway.</summary>
+    private static SpawnSite? PickerSite =>
+        System.Environment.GetEnvironmentVariable("PERIAPSIS_HUB_SITE") is { Length: > 0 } name && Enum.TryParse<SpawnSite>(name, true, out var site) ? site : null;
+
     private void OnRunwayFlight(Boot flight)
     {
         var session = flight.Session!;
@@ -553,11 +563,11 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         _report["runwayCraftLaunched"] = Path.GetFileNameWithoutExtension(flight.LastLaunchedCraft ?? "");
         Check(!flight.HubActive, "picking a craft must leave the hub");
         Check(session.VesselCount == 1, $"Aeris 4A must be the one vessel, got {session.VesselCount}");
-        Check(session.PrimaryLaunchSite == "Runway", $"the launch site must be the runway, got '{session.PrimaryLaunchSite}'");
+        Check(session.PrimaryLaunchSite == (PickerSite?.ToString() ?? "Runway"), $"the launch site must be {PickerSite?.ToString() ?? "the runway"}, got '{session.PrimaryLaunchSite}'");
         Check(session.IsLanded, "Aeris 4A must stand on the runway");
         // The sim aims a runway launch along the tier 3 strip (DemoFreePlaySession.StockRunway* constants); another tier's runway is a different strip, so the heading is only a check at tier 3.
         _report["runwayHeadingCheckSkippedBelowTier3"] = (_tier ?? GameInfo.MaxFacilityTier) < GameInfo.MaxFacilityTier;
-        if ((_tier ?? GameInfo.MaxFacilityTier) == GameInfo.MaxFacilityTier)
+        if (PickerSite is null && (_tier ?? GameInfo.MaxFacilityTier) == GameInfo.MaxFacilityTier)
             Check(error <= 1.0, $"Aeris 4A's heading must be 090 degrees within 1, got {heading:F2} (error {error:F2})");
         Shot("hub-runway-flight.png");
         Finish();

@@ -233,6 +233,10 @@ on `Monolith02`/`Kerbin`. One value shared verbatim across 15 instances that han
 cannot be a per-instance position; and the node's own name says the object is randomly sited. Reporting the
 excluded set rather than dropping it silently follows `14` §7.14.1's `pqsbase` convention.
 
+**Corrected by plan 346 (2026-10-18, §13.2): the residuals are explained, and the reasoning that left them open was wrong in one respect.** This section read the vector as *the* place of every instance. For the **eight Mun records
+whose `Transform` position is body-sized** the vector is not the place at all (a flag 12 bytes before it says so; the `Transform` is), and for the rest only the vector's *direction* is. That is why a length is not a radius
+for them, and why `DeadKraken`'s 1.2145 means nothing. What follows is the text as first written.
+
 **The three residual exceptions are reported, not explained.** `RockArch00`/`01`/`02`, all under `Mun`, give
 `|v| / R` = 0.1006, 0.1005, 0.1012 — a consistent factor of ten, not scatter, so a shared authoring convention
 rather than three independent errors, but nothing in these bytes says which. `DeadKraken`/`Bop` gives 1.2145.
@@ -710,6 +714,9 @@ carrying a `6A102EB8` named-location component (§2.3) that the purely-decorativ
 `IslandAirfield` likewise carries a `SpawnPoint` child directly (not inside a tier prefab), and references
 2 prefabs (`model_island_ap_exterior_v41`, `IslandParts`).
 
+**Corrected by plan 346 (§13.6): the marker is not misplaced.** Composed through its prefab's rotation and scale, `ZZZZZZZship_spawn` lands at (−798.09, 2.65, −930.72) relative to `KSC2`, within 0.1 m horizontally of the
+`launchpad` child (−798.1, −3.1, −930.8). It is the launch pad's marker; only its parent is odd. §10 item 11 is closed by the same measurement.
+
 ---
 
 ## 8. Per-building data: destructibility, colliders, animation, effects **[C for the counts; [P] for meaning]**
@@ -898,11 +905,10 @@ Recorded per `05`'s instruction to write these down, because each one saves a re
 6. **`4FC9F363` (46 instances, §8.4), `963C3B7E` (217 instances, 4 bytes of own data, §8.2), `6C94DD12`,
    `940640B8`, `B02F9F29` (`SpaceCenterMarker`), `C8A42CDA` (the 696-byte roster component)** — all located,
    none decoded.
-7. **Why three `RockArch` instances' direction vectors are a factor of ten short of the owning body's radius,
-   and why `DeadKraken`'s is 21 % long** (§3.1). The factor-of-ten family is consistent across all three, so it
-   is a convention rather than three errors; the data does not say which. Settling this needs either another
-   instance of the same pattern on a different body, or a behavioural observation of where those objects
-   actually appear.
+7. ~~**Why three `RockArch` instances' direction vectors are a factor of ten short of the owning body's radius,
+   and why `DeadKraken`'s is 21 % long** (§3.1).~~ — **CLOSED by §13.2 (`[P]`).** The three are Transform-placed (a flag says so); their vectors are
+   their positions divided by about 10.1, which the bytes do not explain, and `DeadKraken`'s vector length is not a place. The earlier text here guessed "a convention"; it was a
+   different placement mechanism, found by comparing the eight objects with a far-from-origin `Transform`.
 8. **Why the terrain-decal component's direction vector differs from the static-object component's for the same
    site** (§3.3) — 0.19° for the space centre, 0.03° for the airfield. Two candidate readings (the decal is
    deliberately centred elsewhere; the middle `float32` is not part of the triple in that component) are
@@ -915,8 +921,8 @@ Recorded per `05`'s instruction to write these down, because each one saves a re
     agree exactly. Latitude and longitude agree on 4 of 4, so this is not an offset error. Either the two
     records mean different things by "altitude" (site datum versus prop-group origin) or one is stale content;
     the data cannot distinguish them with a denominator of 1.
-11. **`ZZZZZZZship_spawn`'s placement under the `tracking station` prefab rather than the `launchpad` prefab**
-    at the secondary complex (§7.4). Observed; not explained.
+11. ~~**`ZZZZZZZship_spawn`'s placement under the `tracking station` prefab rather than the `launchpad` prefab**
+    at the secondary complex (§7.4).~~ — **CLOSED by §13.6 `[C]`.** Composed through its parent it is at the launch pad's own position (0.1 m); only its parent is odd.
 12. **Whether the tier-array cardinality of exactly 3 is a hard structural constant or a stock-content
     coincidence.** 11 of 11 upgradable structures have exactly three tiers, but the `*_DemolitionFX` roster
     contains `Level5` entries (`VAB_Level5_DemolitionFX`, `RnD_Level5_*`, `Launchpad_Level5_DemolitionFX`) with
@@ -1087,3 +1093,189 @@ Two changes to existing code were needed and are noted because they affect every
 `136 CapsuleCollider`, `137 SkinnedMeshRenderer`, `198 ParticleSystem`, `199 ParticleSystemRenderer`, and
 others). These are Unity's public Class ID Reference values, so they carry `14` §4's `[P]` caveat: plausible
 from public documentation, not independently confirmed against this corpus's content.
+
+---
+
+## 13. Placed surface objects: the island airfield, the anomalies, the other launch sites **[C for the roster, the tree contents and the record offsets; [P] for the placement rules, as marked]**
+
+*Added 2026-10-18 (plan 346). Instrument: `analysis-tools/placedscan` (modes `list`, `fields`, `ground`, `tree`, `extent`, `markers`, §13.10). Derived from the bytes of
+`KSP_x64_Data/sharedassets9.assets`; the game's own placement, terrain or launch code was not consulted and no decompiled source was read. One input comes from outside the install
+and is labelled where it enters: `observations/OBS-2026-10-03-launch-site-terrain-heights.md` (the island deck's altitude, §13.5), whose §0 caps anything taken from it at `[P]`.
+Anything shown as a heading, a name or a body is a data literal quoted from the file.*
+
+### 13.1 Where the placed scenery lives, on every body **[C]**
+
+§2.1 found the home body's installations as children of its PQS `GameObject`. The same walk, started from every body's PQS `GameObject`, finds **55 placed records on 15 bodies**
+(`placedscan list`): **45** of the `0C1973EC` family (§3) and **10** of the `D112EBFB` family (§4). A record with no body above it (the `MobileLaunchPad` prefab root, the
+`*_Launch_Site` roots in `sharedassets9.assets` and the nine set-dressing roots in `sharedassets0.assets`) is a template, not a place, and is left out.
+
+| Body (data literal) | Records |
+|---|---|
+| `Kerbin` (20) | `KSC`, `KSC2`, `IslandAirfield`, `Monolith00`–`02`, `Randolith`, `Pyramids`, `UFO`, `Anniversary1`, `Anniversary2`, 5 × `CommNetDish`, `Cove_Launch_Site`, `Crater_Launch_Site`, `GlacierLake_Launch_Site`, `MahiMahi_Launch_Site` |
+| `Mun` (9) | `ArmstrongMemorial`, `Monolith00`–`02`, `RockArch00`–`02`, `UFO`, `Randolith` |
+| `Duna` (5) | `Pyramid`, `Face`, `MSL`, `Anniversary4`, `Randolith` |
+| `Vall`, `Tylo`, `Moho`, `Minmus`, `Laythe`, `Ike`, `Eeloo`, `Dres`, `Bop` (2 each) | `Icehenge` · `Cave` · `Mohole` · `Monolith00` · `Anniversary7` · `Anniversary5` · `Anniversary3` · `Anniversary6` · `DeadKraken`, and a `Randolith` on each |
+| `Pol`, `Gilly`, `Eve` (1 each) | `Randolith` |
+
+Every one of them is **ordinary scene data in the same file**: the record's own `GameObject` is the root of a subtree of `Transform`s, `MeshFilter`s (internal or through the externals
+table, `14` §7.17), colliders, materials and textures, and the facility extraction (`20`, `FacilityModelExtractor`) reads it unchanged. **55 of 55 records extract with no error**;
+two carry nothing to draw (`Mohole` has no child, the `Duna` `Pyramid` holds only an audio source). Sizes, as a measure of the work: most anomalies are one mesh (`Monolith`:
+72 vertices; `ArmstrongMemorial` 1,316; `UFO` 642; `RockArch01`/`02` 270 each; `Cave` 807; `Icehenge` 864 over 16 pieces), the larger ones are `RockArch00` (7,280),
+`Anniversary2` (6,308), `Anniversary6` (18,429), `Anniversary4` (19,825), `Anniversary3` (11,873), `Anniversary7` (92,266 over 56 meshes), `IslandAirfield` (36,525), the four
+mobile pads (41,902 each, one shared prefab) and `KSC2` (46,271).
+
+### 13.2 The static-object record beyond its direction vector **[C for the offsets; [P] for what the fields mean]**
+
+§3.1 located the direction vector at `customLen − 256`. Read across all 45 instances (`placedscan fields`, per-offset variation within each of the five length families),
+the same anchor gives the rest of the record. `d` is the vector's offset:
+
+| Offset | Type | Content |
+|---|---|---|
+| `d − 12` | `int32` | **Placed-by-vector flag** (the 336-byte family and longer only): `1` on 22, `0` on the **8 whose own `Transform` is far from the origin** |
+| `d + 0` | `float32 × 3` | the direction vector (§3.1) |
+| `d + 16` | `float32` | a small signed length in metres, −3.6 to +6.4 (§13.4) |
+| `d + 20` | `int32` | `1` |
+| `d + 24` | `float32 × 3` | an **initial up** vector: (0, 1, 0) on **45 of 45** |
+| `d + 36` | `float32` | an angle in degrees: −117.65 to 230 (`KSC` −15, `IslandAirfield` 150, `KSC2` −117.65, `Randolith` 45) |
+
+**The flag, and the Mun's eight objects `[P]`.** The records whose flag is `0` are exactly `ArmstrongMemorial`, `Monolith00`–`02`, `RockArch00`–`02` and `UFO`, all on the Mun, and
+they are exactly the records whose `Transform` position is a body-sized vector (|position| 200,6xx m) instead of the origin. For them the `Transform` is the place and the vector is
+not; for the other 37 static records the `Transform` is at the origin (two carry a small local offset, `UFO`/`Kerbin` 64 m and `Anniversary1` 2.9 m, and `Anniversary4`
+a scale of 0.01) and the vector is the place. **This closes §3.1's three residuals.** `RockArch00`–`02`'s vectors are 0.1006, 0.1005 and 0.1012 of the Mun's radius because
+they are not positions; each is the `Transform` position divided by 10.07, 10.13 and 10.10 on all three axes (`RockArch00`: vector (15,233, 4,336, 12,414) against position
+(153,332, 43,645, 124,957)); why the authors stored a tenth is not in the bytes. `DeadKraken`'s 1.2145 is a vector length that is not used either: for a vector-placed object only the
+*direction* is the place (§13.4), and the vectors' lengths do not track the ground (`KSC` −8,772 m against the radius, a `Minmus` `Monolith00` −56,354 m).
+
+### 13.3 Orientation **[P, with two independent checks and one falsifier]**
+
+A vector-placed object is stood on the local vertical by the shortest rotation taking its initial up (0, 1, 0) to the radial, in the scene's own y-up axes, and then turned by the
+stored angle about the radial, positive from local +Z toward local +X. A Transform-placed object keeps its stored rotation. The scene's axes become body-fixed as (x, y, z) → (x, z, y),
+a reflection (`17` §3.2, `23` §1).
+
+| Check | Result |
+|---|---|
+| The space centre's stored −15° must turn the reference orientation to true north (the one fact the rule was built on, and the site frame's measured heading: plan 262) | local +Z comes out **0.400°** east of north. The reference alone leaves it 15.4° out; the opposite sign of the angle gives 30.8° out |
+| The island airfield's strip must run east–west, as the space centre's does (not used to fit anything) | the spawn marker's x axis comes out **89.62° / 269.62°**, the deck mesh's flat top (principal axis, §13.5) within **4.3°** of it |
+| Transform-placed objects: the quaternion convention (matrix from the stored rotation, `(x, y, z)` as the vector part) must stand the object's local +Y on the radial | **8 of 8** at cosine 1.0000 |
+| **The strongest, and not fitted to anything:** where the rule puts the island's spawn marker, 270 m from the object's origin through the heading, against the reference reading of the original's own spawn point (`OBS-2026-10-03`, §0 caps it at `[P]`: (−1.529275, −71.885305)) | **(−1.529275, −71.885307)**: 2 × 10⁻⁶ degrees, about 0.2 m. The origin's direction, the angle, the axes' mirror and the marker's pose all have to be right for a point 270 m away to land there |
+
+The two 0.4° residuals are the same number: the reference rotation's heading error at longitude −74.6° and −71.9°, which a round-number stored angle cannot absorb. `[P]`, not `[C]`, because
+two sites near one meridian test one convention twice; an object at a very different longitude has not been checked against an independent fact.
+
+### 13.4 Height **[P]**
+
+Only the direction is the place; the object stands on the **ground at that direction**, plus the record's small length (`d + 16`). Evidence, from the oracle the eight Mun records give
+(their `Transform` position is the place the original authors put the object, so its height above the datum is the original's ground there; `placedscan ground`):
+
+| Mun object | Stored position above the datum (m) | This project's sampler, same place (m) |
+|---|---|---|
+| `ArmstrongMemorial` | 680.4 | 676.3 |
+| `Monolith00` | 1,439.9 | 1,430.6 |
+| `RockArch00` | 2,558.0 | 2,593.8 |
+| `Monolith01` | 3,722.9 | 3,568.0 |
+| `RockArch01` | 3,840.5 | 3,793.3 |
+| `Monolith02` | 4,318.0 | 4,725.9 |
+| `UFO` | 4,482.8 | 4,467.9 |
+| `RockArch02` | 4,637.4 | 4,864.7 |
+
+**8 of 8 agree within 10 %** (largest: `Monolith02`, 9.4 %). That is also a check of the sampler (`14` §7.14) against ground the sampler was never fitted to. The small length
+(`ArmstrongMemorial` 3.69, `Monolith` 2.7 to 5.2) is read as the lift of the object's origin above the ground, because the objects' own geometry sits at that height below the origin
+(`KSC2`'s pad stands 3.1 m under its origin and its length is 3.64); it is `[H]`: it is the same number the space centre's record carries (3.08) and no field says what it is.
+
+### 13.5 The island airfield **[C for the tree and the numbers below; [P] for the deck's altitude]**
+
+`IslandAirfield` has three children (`model_island_ap_exterior_v41`, `IslandParts`, `SpawnPoint`) and 22 nodes in all, 36,525 vertices (`placedscan tree IslandAirfield`):
+
+- `model_island_ap_exterior_v41` at (−59.7, 17.9, −200.7): `_ground` (2,617 vertices), `_ground_collider` (264, mesh collider), `_structures` (mesh collider), `_decals`, an `ExtraTowerCollider` box and a flare.
+- `IslandParts` at (−103, 18.9, −109): `fuelTank`, `liquidEngine`, `mk1pod` (scale 3), part models laid on the apron; no colliders.
+- `SpawnPoint` at **(−277.00, 18.11, −66.20)**, its z axis (−0.20, 0, −0.98) and its x axis (−0.98, 0, 0.20).
+
+**The deck.** 2,248 of `_ground`'s 2,617 vertices lie above y = 14 and *all* sit at y = **17.87** (`placedscan extent IslandAirfield ground 14`): a perfectly flat top spanning x −684 to 573 and
+z −400 to 19 (about 1.26 km by 0.42 km), principal axis **15.8°** from +x toward −z (the collider: 13.7°). The spawn point is 0.24 m above it. The mesh below 14 m is a skirt down to −140 m.
+**The strip runs along the spawn point's x axis**, which is perpendicular to its z axis to 0.1°, and agrees with the mesh's principal axis to 4°; in the body-fixed frame it heads 89.6° / 269.6°.
+**A runway marker's +x axis is the take-off heading `[C]`** (§13.6: the space centre's `End09` has x axis (1, 0, 0) and `End27` (−1, 0, 0), each named for the heading it takes off on), so the island marker, x axis (−0.98, 0, 0.20),
+points a craft at **89.6°, east**. The deck has 407 m of flat top ahead of it and 850 m behind, with the two hangars (a 22 m block at x −200 to −150, z −120 to −70) west of it and a thin 0.65 m object on the
+centreline 62 m ahead (`_structures`, a mesh collider).
+
+**The spawn point is on the apron, not on the strip `[P]`.** Binned along the marker's x axis (`placedscan widths IslandAirfield ground 14 -277 -66.2 -0.98 0.20 50`), the deck's width across the axis is **60 to 116 m for the 550 m west of
+the spawn point** (along −900 to −350), **227 to 276 m for the 400 m around it** (the apron, along −300 to 50) and **61 to 139 m for the 350 m east** (along 100 to 400). The narrow runs are one strip, 1.3 km long, centred about
+**135 m north of the spawn point** (across +97 to +205), beyond the hangars; the spawn point stands on the apron in front of them, facing east.
+
+**The collider covers only part of it.** `_ground_collider` is a coarse shell: a ray cast straight down every 5 m from the spawn point along the strip hits it at 17.87 m for the **first 85 m** and
+then at heights falling to −28 m (its skirt), where the drawn deck is flat for another 400 m. So the rest of the take-off run is carried by the **terrain**, which the island's decal (`C05DC8FF`, §3.3, 256 × 256, disc radius
+1,200 m) levels in play. That decal's height rule is not decoded (`14` §7.14.6.4: not determined for the island); this project levels the ground itself (§13.8).
+
+**The deck's altitude `[P]`.** The object's origin is 20.8 m below the deck (17.87 plus the small length 2.94), so the stored numbers alone do not give the airfield's height. The one reading of the original's
+terrain there is `OBS-2026-10-03`'s island spawn point, **114.927 m** (less the point's 0.24 m above the deck: **114.69 m**). The terrain model of this project gives 134.8 m at the object's origin without
+its procedural relief and 338 m with it, so the airfield is stood at the measured altitude and not on the model's ground.
+
+### 13.6 Launch markers **[C for the markers; [P] for which of them the original lets a craft launch from]**
+
+`placedscan markers 'spawn|marker|bottomcenter'` composes each marker's pose down its tree (rotation and scale included, the record's own transform left out):
+
+| Object | Marker | Position in the object's axes |
+|---|---|---|
+| `IslandAirfield` | `SpawnPoint` | (−277.00, 18.11, −66.20), x axis (−0.98, 0, 0.20): the take-off heading, along the strip (§13.5) |
+| `KSC2` | `ZZZZZZZship_spawn` (under the `tracking station` child) | **(−798.09, 2.65, −930.72)** |
+| `Cove_Launch_Site`, `Crater_Launch_Site`, `GlacierLake_Launch_Site`, `MahiMahi_Launch_Site` | `SpawnPoint` (under `MobileLaunchPad`) | (−0.04, 1.56, −4.00), identical on all four |
+| `KSC` | `SpaceCenterMarker` | (−307.30, 24.78, 51.86): a marker for the space centre, not a spawn |
+
+**The marker's x axis is the heading `[C]`.** The space centre's runway markers, composed the same way (the `Runway` tier-3 prefab: `End09` at site-local (−1,303, 24.9, 496.9), `End27` at (1,124.7, 24.9, 496.7)), have x axes
+**(1, 0, 0)** and **(−1, 0, 0)** and z axes (0, 0, 1) and (0, 0, −1): the strip runs along x, `End09` faces +x (east, 090) and `End27` −x (270), the name each carries (`OBS-2026-10-03` §5, finding 2). A spawn marker's +x axis is
+the direction a craft on it faces; 2 of 2 space-centre markers agree, and the island's follows the same rule.
+
+**This closes §7.4's open observation `[C]`.** `ZZZZZZZship_spawn` is not at the tracking station: composed through the `tracking station` prefab's own rotation and scale (1.69) it lands at
+(−798.09, 2.65, −930.72), **within 0.1 m horizontally of the `launchpad` child's position (−798.1, −3.1, −930.8)**. It is the launch pad's marker, parked under the wrong prefab; the leading `Z`s are the sort-order hack §7.4 said.
+
+The mobile pad's deck (`floor2 1`, 1,362 vertices) spans x −11 to 11, z −15 to 7, top at y 1.23 under the marker, and **no collider covers it**: the prefab's boxes are a side block (7.5 × 3.7 × 8.1 m at
+(7.5, −0.6, −11.3)), the ladders and the ramp, and its capsule colliders sit under inactive groups (`PontoonColliders`, `PontoonLadders`, the `pontoons` meshes are all `m_IsActive == false`). Whether the original
+launches from these four pads is **not** in these bytes (they come with the expansion's set-dressing roots, §4.3, and the expansion's own asset bundles, §13.9); the data supports a pad with a marker.
+
+### 13.7 Anomalies: what each is, and what is missing **[C for the extraction; [P] for the readings]**
+
+| Record | Body | Reading |
+|---|---|---|
+| `Monolith00`–`02` | `Kerbin`, `Minmus`, `Mun` | a 16 m, 72-vertex slab with one mesh collider (`monolith00`); `Randolith` is the same slab (`monolith01`) on **every** body |
+| `Randolith` (15) | every body | all 15 carry the byte-identical vector (513,856, −290,549, −122,798), also `Monolith02`'s on `Kerbin` (§3.1); the two coincide on `Kerbin`, so one is drawn |
+| `UFO` | `Kerbin` (82° N), `Mun` | a 642-vertex saucer, tilted (the stored rotation on the Mun, the angle 80° on `Kerbin`) |
+| `ArmstrongMemorial` | `Mun` | a plinth and a plaque (1,316 vertices; a capsule collider) |
+| `RockArch00`–`02` | `Mun` | `RockArch00` is a 311 m arch of two meshes (7,280 vertices, mesh colliders) with light flares; `01` and `02` 270 vertices |
+| `Icehenge`, `Cave`, `Face`, `MSL`, `DeadKraken` | `Vall`, `Tylo`, `Duna`, `Duna`, `Bop` | a ring of standing slabs (16 pieces), a cave mouth, a head, a lander with its rock, a wreck |
+| `Anniversary1`–`7` | `Kerbin` ×2, `Eeloo`, `Duna`, `Ike`, `Dres`, `Laythe` | seven props (a rocket, a satellite, a snowman, a rover at scale 0.01, a boulder, a car, a whale); their vector length is *exactly* the body's radius (§3.1) |
+| `CommNetDish` | `Kerbin` ×5 | the same 13-node dish at five stored (lat, lon) pairs (§4.3), altitude 0 |
+| `Pyramids` | `Kerbin` | `The Great Pyramid`, 352 vertices **entirely below its own origin**: y −103.8 to −30.7. It stands in a pit that its terrain decal (`pyramid`, `A8E17262`, `14` §7.14.6) digs; without the decal it is buried |
+| `Pyramid`, `Mohole` | `Duna`, `Moho` | nothing to draw (an audio source; no child). `Mohole` is stored at (90°, 0°) |
+
+### 13.8 What levels the ground **[P / H]**
+
+The data names the mechanism and not its rule: the island (`C05DC8FF`, §3.3) and the secondary complex (`A8E17262`, `14` §7.14.6) carry map decals, and so do `Pyramid`, `_Crater1`, `_Crater2` and `Sagan`;
+none has a decoded height rule except the space centre's (`14` §7.14.6.4). So the levelling this project applies is its own, built on the sampler's existing site flatten (a tangent plane about a point,
+blending back over a band), not a decoded rule: the island airfield (the deck's plane, 114.69 m at the origin's direction, 800 m inner and 1,100 m outer), the second space centre (the ground at its origin, 1,300 and 1,800 m)
+and the four mobile pads (the ground at the object, 120 and 300 m). Every other object stands on the unlevelled ground. The ground an object stands on is always the terrain *without* the flattens, so a levelled
+site is levelled at the height the ground had, and the object does not depend on its own flatten.
+
+### 13.9 Not decoded, and why it is not guessed
+
+- **Heading of the geodetic records (`D112EBFB`).** Its layout past the (lat, lon, alt) triple is variable (a name string, a prefab reference and set-dressing group references; 412 to 488 bytes). Three of the four launch sites keep an identity `Transform`
+  and no field that reads as an angle was found; `Crater_Launch_Site` alone carries a full `Transform` (position and a rotation). Those three are stood level with +Z north, `[H]`.
+- **The decals' height rules** (§13.8), and with them the pits and mounds some anomalies depend on (`Pyramids`; the shapes of `Face`, `Cave`).
+- **The expansion's own launch sites.** The install also carries the expansion's content as Unity AssetBundles under `GameData/SquadExpansion/MakingHistory/AssetBundles/`, whose readme names two more launch sites; the bundle format
+  (`08`) is not read for scene objects here.
+- **The `d − 12` flag's neighbours** (`d − 16`, `d − 8`, `d − 4`: 0/1 values, one per behaviour switch) and the `lod` arrays after `d + 40`; `d + 12`, `d + 20` and `d − 20` (a float 1.0 on every 336-byte record).
+- **Why the Mun records store a tenth** (§13.2) and the meaning of `d + 16` (§13.4).
+
+### 13.10 Tooling
+
+`analysis-tools/placedscan` (new; `dotnet run --project analysis-tools/placedscan -- <install root> <mode>`), one question per mode and the invariant culture (§12's lesson):
+
+```
+list                      every placed record: body, name, placement mode, vector or triple, offset, angle, Transform, children
+fields [name [body]]      the 0C1973EC bytes as int/float words, or the per-offset variation table of each length family
+ground                    each static record's place against the sampler's ground (the Mun's Transform-placed ones are the oracle)
+tree <name>               the extracted tree: transforms, meshes, colliders with their trigger flag, active flags
+extent <name> <mesh> <y>  bounds of the meshes whose node name contains <mesh>, composed to the root, and their principal axis in x-z
+markers <regex>           nodes whose name matches, with their composed pose in each record's root
+```
+
+Shipped code that reads these records: `data/Scene/SurfaceObjectCatalogue` (the layout of §13.2), `data/Scene/SurfaceObjectSource` (the trees and markers), `sim/Frames/SurfaceObjectFrames` (§13.3 and §13.4),
+`sim/Presentation/SurfaceSites` (§13.5 to §13.8); the tests `SurfaceObjectFrames346Tests` and `SurfaceObjectWorld346Tests` pin the checks of §13.3 and §13.5 on the corpus.

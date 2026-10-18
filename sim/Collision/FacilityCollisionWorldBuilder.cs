@@ -30,11 +30,19 @@ public sealed class FacilityCollisionWorldBuilder
 {
     private readonly FacilityCollisionWorld _world;
     private readonly SpaceCentreSiteFrame _frame;
+    private readonly bool _skipInactive;
 
-    public FacilityCollisionWorldBuilder(FacilityCollisionWorld world, SpaceCentreSiteFrame frame)
+    /// <param name="world">The world to add to.</param>
+    /// <param name="frame">The frame taking the authored numbers to body-fixed.</param>
+    /// <param name="skipInactive">
+    /// Plan 346: leave out an inactive object and everything under it (a disabled collider is not a surface). The space centre keeps every one, as the Unity
+    /// builder does; the placed surface objects carry inactive collider groups (a mobile pad's pontoons) that are not there in play.
+    /// </param>
+    public FacilityCollisionWorldBuilder(FacilityCollisionWorld world, SpaceCentreSiteFrame frame, bool skipInactive = false)
     {
         _world = world;
         _frame = frame;
+        _skipInactive = skipInactive;
     }
 
     /// <summary>The world being built.</summary>
@@ -83,6 +91,8 @@ public sealed class FacilityCollisionWorldBuilder
 
     private void Walk(ObjectNode node, Mat parent, bool isRoot, V rootUp, int facilityIndex, string? facilityName, Tally tally)
     {
+        if (_skipInactive && !isRoot && !node.IsActive)
+            return;
         var world = isRoot
             ? parent
             : parent * Mat.Trs(

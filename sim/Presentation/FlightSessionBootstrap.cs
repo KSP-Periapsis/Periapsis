@@ -140,6 +140,24 @@ public static class FlightSessionBootstrap
                 // Plan 256: procedural relief on top of the elevation map. Registered with the flatten so it never exists
                 // without the site that keeps it off the pad.
                 sampler.SetTerrainDetail(bodyId, new TerrainDetail(seed: 256));
+                // Plan 346: level the ground under the other placed sites too (the island airfield, the second space centre, the mobile pads).
+                try
+                {
+                    var surfaceRecords = SurfaceObjectCatalogue.ReadInstall(root);
+                    if (surfaceRecords is not null)
+                    {
+                        foreach (var (siteName, siteFlatten) in SurfaceSites.Flattens(surfaceRecords, sampler, bodyId, kscRadius))
+                        {
+                            sampler.AddSiteFlatten(siteFlatten);
+                            log.Warn($"[Periapsis] site flatten registered for '{siteName}': inner={siteFlatten.InnerRadiusMetres:F0} outer={siteFlatten.OuterRadiusMetres:F0} "
+                                     + $"pinned={(siteFlatten.CentreElevationMetres is { } pin ? pin.ToString("F2") : "natural")}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Warn("[Periapsis] surface-object site flattens NOT registered: " + ex.Message);
+                }
                 log.Warn($"[Periapsis] KSC site flatten registered on body {bodyId} "
                          + $"radius={kscRadius:F0} "
                          + $"inner={flatten.InnerRadiusMetres:F0} "

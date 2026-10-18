@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Collision;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -33,9 +35,66 @@ public sealed partial class DemoFreePlaySession
         FacilityCollisionReady = true;
     }
 
+    // Plan 346: the collision worlds of surface objects (the island airfield, the anomalies, other launch sites), one per place, on any body. The space
+    // centre's world above keeps its own probe; each frame the probe of the world nearest the craft, on the craft's body, measures.
+    private readonly List<(int BodyId, FacilityContactProbe Probe, Vec3 Centre, double Radius)> _surfaceProbes = new();
+
+    /// <summary>The number of surface-object collision worlds attached (plan 346).</summary>
+    public int SurfaceCollisionWorldCount => _surfaceProbes.Count;
+
+    /// <summary>
+    /// Attaches the collision world of a placed surface object group on <paramref name="bodyId"/> (plan 346). The world is in that body's body-fixed
+    /// numbers. The session measures the craft against the nearest attached world on the craft's body; the space centre's own stays
+    /// <see cref="AttachFacilityCollision"/>.
+    /// </summary>
+    public void AttachSurfaceCollision(int bodyId, FacilityCollisionWorld world)
+    {
+        Guard.ThrowIfNull(world);
+        world.Build();
+        world.GetBoundingSphere(out var centre, out var radius);
+        _surfaceProbes.Add((bodyId, new FacilityContactProbe(world), centre, radius));
+        FacilityCollisionReady = true;
+    }
+
+    /// <summary>Removes a surface-object collision world (its node was freed).</summary>
+    public void DetachSurfaceCollision(FacilityCollisionWorld world) =>
+        _surfaceProbes.RemoveAll(p => ReferenceEquals(p.Probe.World, world));
+
+    private FacilityContactProbe? NearestProbe()
+    {
+        if (_surfaceProbes.Count == 0)
+            return _facilityProbe;
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return _facilityProbe;
+        var bodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(UniversalTime));
+        var best = _facilityProbe;
+        var bestDistance = double.MaxValue;
+        // The space centre's world sits on the pad's body.
+        if (_facilityProbe is { } kscProbe && body.Id == PadBodyId)
+        {
+            kscProbe.World.GetBoundingSphere(out var kscCentre, out var kscRadius);
+            bestDistance = (bodyFixed - kscCentre).Magnitude - kscRadius;
+        }
+        else
+            best = null;
+        foreach (var (bodyId, probe, centre, radius) in _surfaceProbes)
+        {
+            if (bodyId != body.Id)
+                continue;
+            // The gap to the world's bounding sphere: inside one is negative, so the world the craft is in wins over a nearer centre.
+            var d = (bodyFixed - centre).Magnitude - radius;
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                best = probe;
+            }
+        }
+        return best;
+    }
+
     private void RunFacilityProbe(double deltaTime, double warpRate)
     {
-        if (_facilityProbe is not { } probe || !FacilityCollisionReady)
+        if (!FacilityCollisionReady || NearestProbe() is not { } probe)
             return;
         // The probe's lead ray looks ahead by one frame of real time; the step is the frame scaled by the warp.
         var start = System.Diagnostics.Stopwatch.GetTimestamp();

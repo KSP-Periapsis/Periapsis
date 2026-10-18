@@ -285,12 +285,16 @@ public partial class Boot
     private void OpenCraftPicker(string nodeName, HubClick click)
     {
         var entries = CraftFor(click.Facility);
-        var site = click.Site == SpawnSite.Runway ? "runway" : "launch pad";
+        var site = click.Site.IsRunway() ? "runway" : "launch pad";
+        // Plan 346: the other places the building launches from (the clicked one first).
+        var sites = new List<(SpawnSite Site, string Label)> { (click.Site, click.Site.IsRunway() ? "Space centre runway" : "Space centre launch pad") };
+        foreach (var other in SurfaceSites.LaunchSitesFor(click.Site.IsRunway()))
+            sites.Add((other.Site, other.Label));
         var replaces = _session!.VesselCount > 0
             ? " The flight in progress was saved when you left it; launching replaces it."
             : "";
-        _craftPicker = new CraftPicker($"Launch from the {site}", $"{HubFacilityRules.DisplayName(nodeName)}: craft of the {(click.Facility == CraftFacility.Sph ? "spaceplane hangar" : "assembly building")}.{replaces}", entries);
-        _craftPicker.Chosen += entry => LaunchFromHub(entry, click.Site);
+        _craftPicker = new CraftPicker($"Launch from the {site}", $"{HubFacilityRules.DisplayName(nodeName)}: craft of the {(click.Facility == CraftFacility.Sph ? "spaceplane hangar" : "assembly building")}.{replaces}", entries, sites);
+        _craftPicker.Chosen += entry => LaunchFromHub(entry, _craftPicker!.SelectedSite);
         _craftPicker.Cancelled += CloseCraftPicker;
         _modalLayer!.AddChild(_craftPicker);
         _hub!.SetInputEnabled(false);
@@ -388,7 +392,8 @@ public partial class Boot
     private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null)
     {
         CloseCraftPicker();
-        var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site);
+        (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
+        var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site, place);
         if (!result.Spawned)
         {
             _hub!.View.ShowNotice($"Could not launch {entry.Name}.");
@@ -412,7 +417,7 @@ public partial class Boot
         if (_session.UseGameRosterForLaunch(crewManifest, slug, saveText) is { } rosterWarning)
             GD.PushWarning(rosterWarning);
         RecordLaunchForRevert(entry, site, crewManifest, revertOf);
-        _siteName = result.Site == SpawnSite.Runway ? "runway" : "pad";
+        _siteName = result.Site.IsRunway() ? "runway" : result.Site == SpawnSite.Pad ? "pad" : result.Site.ToString();
         // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
         _vessel!.Invalidate();
         // Plan 277: the last flight's smoke hangs over the pad in the body's frame, and its RCS puffs belong to a vessel that is gone.
@@ -683,6 +688,7 @@ public partial class Boot
             _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         UpdateSite();
+        UpdateSurfaceObjects(frame);
         var up = Vector3.Up;
         if (FindBody(frame, _boot!.BodyId) is { } home)
         {

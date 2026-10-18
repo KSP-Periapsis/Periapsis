@@ -51,7 +51,8 @@ public partial class Boot
             (body, altitude) => AfterDebugPlacement(session.DebugSetCircularOrbit(body, altitude, out var message), message),
             (body, latitude, longitude) => AfterDebugPlacement(session.DebugLandOnSurface(body, latitude, longitude, out var message), message),
             DescribeActiveCraft,
-            () => session.TryPrimaryPhys(out _, out var current) ? current.Id : -1));
+            () => session.TryPrimaryPhys(out _, out var current) ? current.Id : -1,
+            DebugSites));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
         _debugWindow.Position = new Vector2(UiTheme.Px(UiTheme.Margin), UiTheme.Px(UiTheme.Margin * 3));

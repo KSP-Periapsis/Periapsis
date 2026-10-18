@@ -102,9 +102,9 @@ public partial class Boot
             return;
         }
         var path = target.CraftPath;
-        var runway = target.Site == SpawnSite.Runway;
+        var runway = target.Site.IsRunway();
         var entry = new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, runway ? CraftFacility.Sph : CraftFacility.Vab, DateTime.UtcNow);
-        LaunchFromHub(entry, runway ? SpawnSite.Runway : SpawnSite.Pad);
+        LaunchFromHub(entry, target.Site);
         RevertCount++;
     }
 

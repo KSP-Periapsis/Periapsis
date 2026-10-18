@@ -24,10 +24,11 @@ public static class RevertRule
     /// otherwise <paramref name="lastSite"/>.
     /// </summary>
     public static SpawnSite ResolveSite(string? savedSite, SpawnSite lastSite) =>
-        Enum.TryParse<SpawnSite>(savedSite, true, out var saved) && Enum.IsDefined(typeof(SpawnSite), saved) ? saved : lastSite;
+        // By name only: Enum.TryParse also takes "7" for the eighth site (plan 346 gave the enum more than two), and a number is not what a save stores.
+        !string.IsNullOrEmpty(savedSite) && !char.IsDigit(savedSite![0]) && Enum.TryParse<SpawnSite>(savedSite, true, out var saved) && Enum.IsDefined(typeof(SpawnSite), saved) ? saved : lastSite;
 
     /// <summary>True when the revert returns to the runway (the flight report then says "Revert to runway" and "Revert to SPH").</summary>
-    public static bool FromRunway(string? savedSite, SpawnSite lastSite) => ResolveSite(savedSite, lastSite) == SpawnSite.Runway;
+    public static bool FromRunway(string? savedSite, SpawnSite lastSite) => ResolveSite(savedSite, lastSite).IsRunway();
 
     /// <summary>The revert target, or false with the reason when there is nothing to revert to.</summary>
     /// <param name="craftPath">The craft file the flight recorded, or null.</param>

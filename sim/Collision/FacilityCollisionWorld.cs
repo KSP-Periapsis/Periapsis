@@ -46,6 +46,33 @@ public sealed class FacilityCollisionWorld
     /// <summary>Triangles in the world (a box counts twelve).</summary>
     public int TriangleCount => _triShape.Count;
 
+    /// <summary>
+    /// The centre of the world's triangles' bounding box and the radius of the sphere about it that holds them all (plan 346: the session picks the
+    /// world nearest the craft by it). Zero when the world is empty.
+    /// </summary>
+    public void GetBoundingSphere(out Vec3 centre, out double radius)
+    {
+        centre = Vec3.Zero;
+        radius = 0;
+        if (_tri.Count == 0)
+            return;
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        for (var i = 0; i + 2 < _tri.Count; i += 3)
+        {
+            var x = _tri[i];
+            var y = _tri[i + 1];
+            var z = _tri[i + 2];
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (z < minZ) minZ = z;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+            if (z > maxZ) maxZ = z;
+        }
+        centre = new Vec3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        radius = new Vec3(maxX - minX, maxY - minY, maxZ - minZ).Magnitude * 0.5;
+    }
+
     /// <summary>Bounding-volume nodes (after the hierarchy is built).</summary>
     public int NodeCount
     {

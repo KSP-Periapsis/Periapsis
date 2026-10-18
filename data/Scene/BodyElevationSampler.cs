@@ -469,6 +469,19 @@ public sealed class BodyElevationSampler
         return elevation;
     }
 
+    /// <summary>
+    /// The terrain height with the site flattens left out (the maps, detail and decals only; plan 346). A flattened site's own level is taken from this, so it
+    /// does not depend on itself. False when the body has no elevation map.
+    /// </summary>
+    public bool TryGetNaturalElevationMetres(int bodyId, double latitudeRadians, double longitudeRadians, out double elevationMetres)
+    {
+        elevationMetres = 0;
+        if (!BodyMapNames.ContainsKey(bodyId))
+            return false;
+        elevationMetres = SampleNatural(bodyId, latitudeRadians, longitudeRadians);
+        return true;
+    }
+
     /// <summary>Natural (unflattened) elevation, so a slab's own height does not depend on itself.</summary>
     private double SampleNatural(int bodyId, double latitudeRadians, double longitudeRadians)
     {

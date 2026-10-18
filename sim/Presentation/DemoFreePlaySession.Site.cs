@@ -15,6 +15,34 @@ public enum SpawnSite
 
     /// <summary>The runway (lying level, nose along the strip).</summary>
     Runway,
+
+    /// <summary>The island airfield's runway (plan 346).</summary>
+    IslandRunway,
+
+    /// <summary>The second space centre's launch pad (plan 346).</summary>
+    SecondaryPad,
+
+    /// <summary>A mobile launch pad (plan 346).</summary>
+    CovePad,
+
+    /// <summary>A mobile launch pad (plan 346).</summary>
+    GlacierLakePad,
+
+    /// <summary>A mobile launch pad (plan 346).</summary>
+    MahiMahiPad,
+
+    /// <summary>A mobile launch pad (plan 346).</summary>
+    CraterPad,
+}
+
+/// <summary>What kind of ground a <see cref="SpawnSite"/> is (plan 346).</summary>
+public static class SpawnSites
+{
+    /// <summary>True for a runway: the craft lies level with its nose along the strip.</summary>
+    public static bool IsRunway(this SpawnSite site) => site is SpawnSite.Runway or SpawnSite.IslandRunway;
+
+    /// <summary>True for a place the space centre's own pad and runway do not cover: its spawn is resolved from the placed surface objects.</summary>
+    public static bool IsSurfaceObjectSite(this SpawnSite site) => site is not (SpawnSite.Pad or SpawnSite.Runway);
 }
 
 /// <summary>What <see cref="DemoFreePlaySession.TrySpawnCraftAtSite"/> did.</summary>
@@ -55,14 +83,29 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// Replace the world with a craft at a named launch site: the pad, or the runway of this session's pad body (read from
     /// <see cref="World"/> and <see cref="ElevationSampler"/>). A runway the body cannot give falls back to the pad and says so
-    /// in the result. Sets <see cref="PrimaryLaunchSite"/> to the site used.
+    /// in the result. Sets <see cref="PrimaryLaunchSite"/> to the site used. <paramref name="place"/> is the resolved body-fixed spawn of a surface-object site
+    /// (plan 346).
     /// </summary>
     public SiteSpawnResult TrySpawnCraftAtSite(
         string absoluteCraftPath,
         PartCatalogue? catalogue,
         IReadOnlyDictionary<string, double>? resourceDensities,
-        SpawnSite requested)
+        SpawnSite requested,
+        (Vec3 Surface, Vec3? Nose)? place = null)
     {
+        // Plan 346: a surface-object site brings its own resolved place (the head has the install's records); without one it falls back to the pad.
+        if (requested.IsSurfaceObjectSite())
+        {
+            if (place is { } resolved && TrySpawnCraftOnSurface(absoluteCraftPath, catalogue, resourceDensities, resolved.Surface, resolved.Nose))
+            {
+                PrimaryLaunchSite = requested.ToString();
+                return new SiteSpawnResult(true, requested, false);
+            }
+            return place is null && TrySpawnCraftOnSurface(absoluteCraftPath, catalogue, resourceDensities, null, null)
+                ? new SiteSpawnResult(true, SpawnSite.Pad, requested.IsRunway())
+                : new SiteSpawnResult(false, SpawnSite.Pad, false);
+        }
+
         Vec3? surface = null;
         Vec3? nose = null;
         var fellBack = false;

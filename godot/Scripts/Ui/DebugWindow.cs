@@ -13,12 +13,17 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="Land">Lands the active craft: body id, latitude and longitude in degrees. Returns whether it worked and the line to show.</param>
 /// <param name="Craft">One line on the active craft (its name and where it is), or "no craft in flight".</param>
 /// <param name="CurrentBody">The id of the body the active craft is at (the pickers start on it), or -1.</param>
+/// <param name="Sites">
+/// Plan 346: the placed sites the window can go to (launch sites, installations and anomalies on every body): a label, the body and the geodetic latitude and
+/// longitude, in degrees, of a spot beside the object to land at. Null: no list.
+/// </param>
 public sealed record DebugActions(
     Func<IReadOnlyList<(int Id, string Name)>> Bodies,
     Func<int, double, (bool Ok, string Message)> SetOrbit,
     Func<int, double, double, (bool Ok, string Message)> Land,
     Func<string> Craft,
-    Func<int> CurrentBody);
+    Func<int> CurrentBody,
+    Func<IReadOnlyList<(string Label, int BodyId, double Latitude, double Longitude)>>? Sites = null);
 
 /// <summary>
 /// The debug window (plan 332): opened with Alt+F12 or from the settings window, a small panel over the flight that moves the active craft without flying there.
@@ -35,6 +40,8 @@ public sealed partial class DebugWindow : PanelContainer
     private LineEdit _altitude = null!;
     private LineEdit _latitude = null!;
     private LineEdit _longitude = null!;
+    private OptionButton? _siteChoice;
+    private IReadOnlyList<(string Label, int BodyId, double Latitude, double Longitude)> _sites = Array.Empty<(string, int, double, double)>();
     private Label _craft = null!;
     private Label _status = null!;
     private double _refresh;
@@ -63,6 +70,9 @@ public sealed partial class DebugWindow : PanelContainer
 
     /// <summary>The body choice of the landing row.</summary>
     public OptionButton LandBody => _landBody;
+
+    /// <summary>The site choice of the "Go to site" row (plan 346), or null when no sites are offered.</summary>
+    public OptionButton? SiteChoice => _siteChoice;
 
     /// <summary>The last result line.</summary>
     public string Status => _status.Text;
@@ -125,6 +135,26 @@ public sealed partial class DebugWindow : PanelContainer
         land.Pressed += Land;
         column.AddChild(UiKit.FormRow("", land));
 
+        if (_actions.Sites is { } siteList && siteList() is { Count: > 0 } sites)
+        {
+            _sites = sites;
+            column.AddChild(UiKit.HorizontalDivider());
+            column.AddChild(UiKit.Section("Go to site"));
+            _siteChoice = new OptionButton
+            {
+                Name = "Site", FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(220), UiTheme.Px(UiTheme.SettingsRowHeight)),
+                SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+            };
+            foreach (var site in sites)
+                _siteChoice.AddItem(site.Label);
+            _siteChoice.Select(0);
+            column.AddChild(UiKit.FormRow("Site", _siteChoice));
+            var go = UiKit.ActionButton("Go to site");
+            go.Name = "GoToSite";
+            go.Pressed += GoToSite;
+            column.AddChild(UiKit.FormRow("", go));
+        }
+
         column.AddChild(UiKit.HorizontalDivider());
         _status = UiKit.Text("Acts on the active craft only.", UiTheme.FontCaption, UiTheme.TextDim);
         _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -171,6 +201,27 @@ public sealed partial class DebugWindow : PanelContainer
         if (!TryNumber(_latitude, "latitude", out var latitude) || !TryNumber(_longitude, "longitude", out var longitude))
             return;
         var (_, message) = _actions.Land(BodyId(_landBody), latitude, longitude);
+        _status.Text = message;
+        _craft.Text = _actions.Craft();
+    }
+
+    /// <summary>The Go to site button (plan 346): lands the active craft beside the chosen object, by the same action as Land.</summary>
+    public void GoToSite() => GoToSite(_siteChoice is { Selected: >= 0 } choice ? choice.Selected : -1);
+
+    /// <summary>Goes to the site at an index of the list.</summary>
+    public void GoToSite(int index)
+    {
+        if (index < 0 || index >= _sites.Count)
+            return;
+        var site = _sites[index];
+        _siteChoice?.Select(index);
+        // The landing row shows where it went.
+        var bodyIndex = _bodyIds.IndexOf(site.BodyId);
+        if (bodyIndex >= 0)
+            _landBody.Select(bodyIndex);
+        _latitude.Text = site.Latitude.ToString("F5", CultureInfo.InvariantCulture);
+        _longitude.Text = site.Longitude.ToString("F5", CultureInfo.InvariantCulture);
+        var (_, message) = _actions.Land(site.BodyId, site.Latitude, site.Longitude);
         _status.Text = message;
         _craft.Text = _actions.Craft();
     }

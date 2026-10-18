@@ -92,6 +92,25 @@ public sealed class SpaceCentreSiteFrame
         return new SpaceCentreSiteFrame(anchorBodyFixed, anchorSiteLocal, east, north, up, lat, lon);
     }
 
+    /// <summary>
+    /// A frame given by the body-fixed images of the local axes (plan 346): where a surface object stands and which way its authored
+    /// +X, +Y and +Z point. Unlike <see cref="Create"/> the three need not be east, up and north (the properties of those names then hold the
+    /// images of X, Y and Z, which is what the heads use). The local origin is the anchor.
+    /// </summary>
+    /// <param name="originBodyFixed">Body-fixed position of the local origin, metres.</param>
+    /// <param name="xAxis">Body-fixed image of local +X (unit).</param>
+    /// <param name="yAxis">Body-fixed image of local +Y (unit).</param>
+    /// <param name="zAxis">Body-fixed image of local +Z (unit).</param>
+    public static SpaceCentreSiteFrame FromBasis(GVec originBodyFixed, GVec xAxis, GVec yAxis, GVec zAxis)
+    {
+        var r = originBodyFixed.Length;
+        if (r <= 0)
+            throw new ArgumentException("The origin must not be the body centre.", nameof(originBodyFixed));
+        var lat = Math.Asin(Math.Clamp(originBodyFixed.Z / r, -1.0, 1.0));
+        var lon = Math.Atan2(originBodyFixed.Y, originBodyFixed.X);
+        return new SpaceCentreSiteFrame(originBodyFixed, (0, 0, 0), xAxis, zAxis, yAxis, lat, lon);
+    }
+
     /// <summary>Body-fixed position of site-local (0, 0, 0).</summary>
     public GVec OriginBodyFixed => LocalToBodyFixed((0, 0, 0));
 

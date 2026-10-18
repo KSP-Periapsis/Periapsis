@@ -100,6 +100,7 @@ public partial class Boot : Node3D
     private bool _harnessFailed;
     private TerrainCheck? _terrainCheck;
     private BodyLookCheck? _bodyLookCheck;
+    private SurfaceObjectsCheck? _surfaceObjectsCheck;
     private int _lookBodyId = 6;
     private (double Lat, double Lon)? _lookAt;
     private double _lookSun = 40.0;
@@ -239,7 +240,7 @@ public partial class Boot : Node3D
         if (quickScenario)
             harnessScenario = null;
         if (!string.IsNullOrEmpty(harness) && !quickScenario && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
-            && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario && harnessScenario != Harness.BodyLookScenario
+            && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario && harnessScenario != Harness.BodyLookScenario && harnessScenario != Harness.SurfaceObjectsScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
@@ -250,7 +251,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, bodylook, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, quicksave, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -343,9 +344,10 @@ public partial class Boot : Node3D
         var spaceCentre = Request?.SpaceCentre == true;
         var startInHub = spaceCentre;
         var site = (ReadArg(args, "-site") ?? "pad").ToLowerInvariant();
-        if (site != "pad" && site != "runway" && site != "orbit")
+        // Plan 346: "island" starts on the island airfield's runway (a surface-object site, resolved once the install's objects are open).
+        if (site != "pad" && site != "runway" && site != "orbit" && site != "island" && !SurfaceSiteArgs.ContainsKey(site))
         {
-            GD.PushError($"-site must be 'pad', 'runway' or 'orbit', got '{site}'.");
+            GD.PushError($"-site must be 'pad', 'runway', 'orbit', 'island' or a launch site name ({string.Join(", ", SurfaceSiteArgs.Keys)}), got '{site}'.");
             GetTree().Quit(1);
             return;
         }
@@ -361,7 +363,7 @@ public partial class Boot : Node3D
                 // Plan 280: a harness may start at a chosen sun elevation (the gear lights scenario at night); a player's game never does.
                 StartSunElevationDegrees = harnessScenario == Harness.GearLightsScenario ? -15.0
                     : double.TryParse(ReadArg(args, "-sun-elevation") ?? (harnessScenario == Harness.AtmosphereScenario ? AtmosphereCheck.DefaultSunElevationDegrees.ToString(CultureInfo.InvariantCulture) : null), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
-                SpawnOnPad = site == "pad" && !spaceCentre,
+                SpawnOnPad = (site == "pad" || site == "island" || SurfaceSiteArgs.ContainsKey(site)) && !spaceCentre,
                 AltitudeMetres = PrecisionCheck.IsScenario(harnessScenario) ? 600_000.0 : 100_000.0,
                 SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
@@ -458,6 +460,13 @@ public partial class Boot : Node3D
         {
             // No facility data in the install (or one that does not parse): the flat PadGround plane stays.
             _facilitySource = FacilitySiteSource.Open(roots.InstallRoot);
+            _surfaceSource = SurfaceObjectSource.Open(roots.InstallRoot);
+            // Plan 346: a run that starts at a surface-object launch site puts its craft there now that the install's objects are open.
+            if (SurfaceSiteArg(_siteName) is { } startSite && _session is not null && !string.IsNullOrEmpty(craft))
+            {
+                var spawn = _session.TrySpawnCraftAtSite(craft, _boot.PartCatalogue, _boot.ResourceDensities, startSite, ResolveSurfaceSite(startSite));
+                GD.Print($"[Periapsis.Godot] start at {startSite}: {(spawn.Spawned ? "spawned" : "FAILED")}, site {spawn.Site}");
+            }
         }
         catch (Exception ex)
         {
@@ -633,7 +642,7 @@ public partial class Boot : Node3D
             return map;
         };
         if (harnessScenario is not null)
-            _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, site,
+            _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, SurfaceSiteArg(site) is { } surfaceStart && surfaceStart.IsRunway() ? "runway" : site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
                     ? settleSeconds : Harness.ContactsSettleSeconds);
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
@@ -767,6 +776,14 @@ public partial class Boot : Node3D
     /// </summary>
     private bool WaitingForSite(double realDeltaSeconds)
     {
+        // Plan 346: a craft launched at a surface-object site is held for that body's objects (the space centre's world is ready long before).
+        if (_session is { SpawnedOnPad: true } && SurfaceLaunchBody() is { } surfaceBody && _surfaceSource is not null)
+        {
+            if ((_surfaceNodes.TryGetValue(surfaceBody, out var nodes) && nodes.CollisionAttached) || _siteWaitSeconds >= MaxSiteCollisionWaitSeconds)
+                return false;
+            _siteWaitSeconds += realDeltaSeconds;
+            return true;
+        }
         if (_facilitySource is null || _session is null || _session.FacilityCollisionReady || !_session.SpawnedOnPad)
             return false;
         if (_siteTried && _siteNodes is null)
@@ -893,6 +910,7 @@ public partial class Boot : Node3D
             _groundBodyId = currentBodyId;
         }
         UpdateSite();
+        UpdateSurfaceObjects(frame);
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
         {
             // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
@@ -1150,6 +1168,15 @@ public partial class Boot : Node3D
                 return;
             }
 
+            if (_surfaceObjectsCheck is not null)
+            {
+                PoseNodes(_lastHarnessFrame!);
+                _surfaceObjectsCheck.Tick();
+                if (_surfaceObjectsCheck.Done)
+                    FinishHarness(_lastHarnessFrame!);
+                return;
+            }
+
             if (_bodyLookCheck is not null)
             {
                 PoseNodes(_lastHarnessFrame!);
@@ -1272,6 +1299,9 @@ public partial class Boot : Node3D
                     BeginTerrainCheck();
                 else if (_harness.Scenario == Harness.BodyLookScenario)
                     BeginBodyLookCheck();
+                else if (_harness.Scenario == Harness.SurfaceObjectsScenario)
+                    _surfaceObjectsCheck = new SurfaceObjectsCheck(
+                        _bodies!, _camera!, id => _surfaceNodes.GetValueOrDefault(id), ForceSurfaceObjects, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), GoToSiteForHarness);
                 else if (_harness.Scenario == Harness.SiteScenario)
                     BeginSiteCheck();
                 else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GearLightsScenario or Harness.DecalFightScenario)
@@ -1425,9 +1455,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _bodyLookCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true })
             _harnessFailed = true;
