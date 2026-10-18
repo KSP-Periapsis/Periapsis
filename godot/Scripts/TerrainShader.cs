@@ -3,6 +3,7 @@
 using System;
 using Godot;
 using Periapsis.Data.Geometry;
+using Periapsis.Data.Scene;
 
 namespace Periapsis.GodotHead;
 
@@ -29,7 +30,7 @@ public static class TerrainShader
     public static Shader Shader => _shader ??= new Shader { Code = Code, ResourceName = "TerrainShading" };
 
     /// <summary>A material for one body from its colour map and the four detail textures (a null one stays white: no modulation from that family).</summary>
-    public static ShaderMaterial CreateMaterial(string name, Texture2D map, Texture2D?[] detail, float[] meanLuminance, int bodyId, double radiusMetres = 0.0)
+    public static ShaderMaterial CreateMaterial(string name, Texture2D map, Texture2D?[] detail, float[] meanLuminance, int bodyId, double radiusMetres = 0.0, BiomeSurfaceImages? biome = null)
     {
         var material = new ShaderMaterial { Shader = Shader, ResourceName = name };
         material.SetShaderParameter("map_tex", map);
@@ -43,6 +44,8 @@ public static class TerrainShader
             material.SetShaderParameter("fam_col" + i, new Vector3((float)c[0], (float)c[1], (float)c[2]));
         }
         material.SetShaderParameter("map_base", TerrainShadingRules.UsesMapAsBase(bodyId) ? 1.0f : 0.0f);
+        if (biome is not null)
+            SetBiome(material, biome);
         // Plan 339: the dressing of a body that is not the home one (macro noise, slope, highlands, craters), all from the shared rules.
         var look = TerrainShadingRules.BodyLook(bodyId);
         var macro = TerrainShadingRules.MacroCellMetres;
@@ -74,6 +77,25 @@ public static class TerrainShader
         material.SetShaderParameter("smooth_fade", new Vector2((float)TerrainShadingRules.SmoothFadeNear, (float)TerrainShadingRules.SmoothFadeFar));
         return material;
     }
+
+    /// <summary>Plan 343: the baked biome images as three textures on a terrain material (bilinear, longitude wraps), and the border-meander amplitude (1.2 texels in uv).</summary>
+    public static void SetBiome(ShaderMaterial material, BiomeSurfaceImages biome)
+    {
+        material.SetShaderParameter("biome_soil", Texture(biome, biome.Soil));
+        material.SetShaderParameter("biome_family", Texture(biome, biome.Family));
+        material.SetShaderParameter("biome_look", Texture(biome, biome.Look));
+        material.SetShaderParameter("biome_soil_scale", (float)biome.SoilScale);
+        material.SetShaderParameter("biome_warp", 1.2f / biome.Width);
+        material.SetShaderParameter("biome_on", 1.0f);
+        material.SetMeta("has_biome", true);
+    }
+
+    private static ImageTexture Texture(BiomeSurfaceImages biome, byte[] rgba) =>
+        ImageTexture.CreateFromImage(Image.CreateFromData(biome.Width, biome.Height, false, Image.Format.Rgba8, rgba));
+
+    /// <summary>Harness switch (plan 343): the biome dressing on or off on a terrain material that has biome images (the before and after pictures).</summary>
+    public static void SetBiomeEnabled(ShaderMaterial material, bool enabled) =>
+        material.SetShaderParameter("biome_on", enabled && material.HasMeta("has_biome") ? 1.0f : 0.0f);
 
     /// <summary>The preset's shader levels on a terrain material (plan 345): the octave retirement bias and the detail lookups (see the shader's uniforms).</summary>
     public static void SetQuality(ShaderMaterial material, float lodBias, float detailQuality)
@@ -131,6 +153,13 @@ uniform vec4 crater_cells = vec4(6000.0, 1500.0, 400.0, 100.0);
 uniform float crater_occupancy = 0.55;
 uniform vec2 slope_cos = vec2(0.9976, 0.9135);
 uniform vec2 proc_fade = vec2(20000.0, 150000.0);
+// Plan 343: the biome images (blurred, see BiomeSurfaceImages): soil colour and strength, family targets, tone / crater / slope multipliers. biome_on 0 draws the ground without them.
+uniform sampler2D biome_soil : filter_linear, repeat_enable, hint_default_black;
+uniform sampler2D biome_family : filter_linear, repeat_enable, hint_default_black;
+uniform sampler2D biome_look : filter_linear, repeat_enable, hint_default_white;
+uniform float biome_on = 0.0;
+uniform float biome_soil_scale = 1.0;
+uniform float biome_warp = 0.0;
 
 varying float elev;
 varying vec4 fam;
@@ -317,16 +346,16 @@ float crater_layer(vec3 p, float cell, uint seed, float footprint) {
 
 // The dressing of a body that is not the home one (plan 339): the palette from its own colour map (low frequency, looked up in new places by the macro noise), brightness
 // from the non-repeating macro field, high ground lighter, slopes darker and rockier, and crater rings. `pal` is the palette colour, `gn` the periodic ground noise.
-vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 body_pos) {
+vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 body_pos, vec3 lk) {
     float hl = 1.0 + look_a.y * (2.0 * smoothstep(-look_b.x, look_b.x, elev) - 1.0);
     float tone = 1.0 + look_a.x * (1.7 * mac.x + 0.7 * gn.x + 0.3 * gn.y);
-    tone = max(tone, 0.12) * hl;
+    tone = max(tone, 0.12) * hl * lk.x;
     // Slopes: darker and greyer, in patches (the macro field's third component decides how much of a slope shows bare rock).
     float steep = 1.0 - smoothstep(slope_cos.y, slope_cos.x, slope);
     float lum = max(dot(pal, vec3(0.2126, 0.7152, 0.0722)), 0.002);
     vec3 rocky = mix(pal, vec3(lum), 0.45) * 0.62;
     float patch = clamp(0.65 + 0.7 * mac.z + 0.5 * gn.x, 0.0, 1.0);
-    float slope_m = steep * look_a.z * 2.0 * patch;
+    float slope_m = steep * look_a.z * lk.z * 2.0 * patch;
     vec3 col = mix(pal * tone, rocky * tone, clamp(slope_m, 0.0, 1.0));
     // Flat low ground collects dust: slightly brighter. Crater rings on top.
     float dust = (1.0 - steep) * smoothstep(0.0, 0.5, 0.5 - mac.z) * 0.08;
@@ -336,7 +365,7 @@ vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 b
             + crater_layer(ROT2 * body_pos + vec3(911.0, 313.0, 577.0), crater_cells.y, 6007u, footprint)
             + crater_layer(ROT0 * body_pos + vec3(2711.0, 1931.0, 877.0), crater_cells.z, 7019u, footprint)
             + crater_layer(ROT1 * body_pos + vec3(4241.0, 3331.0, 5167.0), crater_cells.w, 8039u, footprint);
-        col *= max(1.0 + look_a.w * c, 0.2);
+        col *= max(1.0 + look_a.w * lk.y * c, 0.2);
     }
     return col;
 }
@@ -386,6 +415,25 @@ void fragment() {
         float n_fine = gn.y;
         float n_col = gn.z;
         vec4 f = fam;
+        // Plan 343: the biome under this pixel. The lookup is moved by a low-frequency noise so a border meanders instead of following the image's texel grid; family shares move toward
+        // the biome's (the slope rule's rock is kept), soil is its colour (home body) or a tint (others), lk = tone, crater and slope multipliers.
+        float biome_k = 0.0;
+        vec3 soil = vec3(1.0);
+        vec3 lk = vec3(1.0);
+        if (biome_on > 0.5) {
+            float wy = vnoise(tile_pos + vec3(371.0, 1013.0, 17.0), 8, 4242u) * 2.0 - 1.0;
+            vec2 buv = UV + vec2(gn.x, wy * 0.5) * biome_warp;
+            vec4 sa = texture(biome_soil, buv);
+            vec4 fa = texture(biome_family, buv);
+            lk = texture(biome_look, buv).rgb * 2.0;
+            biome_k = sa.a;
+            soil = sa.rgb / max(sa.a, 0.02) * biome_soil_scale;
+            vec4 t = f * (1.0 - biome_k) + fa;
+            float keep_rock = max(t.y, f.y);
+            float others = max(t.x + t.z + t.w, 0.0001);
+            f = vec4(t.x, 0.0, t.z, t.w) * ((1.0 - keep_rock) / others);
+            f.y = keep_rock;
+        }
         float rock = f.y > 0.02 ? clamp(f.y + 0.6 * n_mid, 0.0, 1.0) : 0.0;
         float rest = max(1.0 - f.y, 0.0001);
         float scale = (1.0 - rock) / rest;
@@ -396,10 +444,14 @@ void fragment() {
         float snow_cover = smoothstep(-0.15, 0.25, n_mid + 0.5 * n_fine + (f.w - 0.5) * 0.8);
         wn *= snow_cover;
         rock = clamp(rock + f.w * (1.0 - snow_cover), 0.0, 1.0);
-        vec3 grass = fam_col0 * mix(vec3(1.0), vec3(1.9, 1.5, 0.6), smoothstep(-0.05, 0.4, n_col));
-        vec3 sand = fam_col2 * (1.0 + 0.5 * n_col);
+        bool home_biome = biome_on > 0.5 && map_base < 0.5;
+        vec3 grass_base = home_biome ? mix(fam_col0, soil, biome_k) : fam_col0;
+        vec3 sand_base = home_biome ? mix(fam_col2, soil, biome_k) : fam_col2;
+        vec3 grass = grass_base * mix(vec3(1.0), mix(vec3(1.9, 1.5, 0.6), vec3(1.3, 1.15, 0.85), biome_k), smoothstep(-0.05, 0.4, n_col));
+        vec3 sand = sand_base * (1.0 + 0.5 * n_col);
         vec3 ground = grass * wg + fam_col1 * rock + sand * ws + fam_col3 * wn;
         ground *= max(1.0 + 1.1 * n_mid + 0.8 * n_fine, 0.1);
+        if (home_biome) { ground *= lk.x; }
         // Below the shore: sand under shallow water going to dark sea floor.
         float depth = clamp(-elev, 0.0, 200.0) * (1.0 - map_base);
         ground = mix(ground, mix(fam_col2 * 0.75, vec3(0.012, 0.035, 0.05), smoothstep(2.0, 40.0, depth)), smoothstep(0.0, 1.5, depth));
@@ -422,7 +474,8 @@ void fragment() {
             vec3 pal = mix(textureLod(map_tex, UV, 6.0).rgb, textureLod(map_tex, UV + jit, 5.0).rgb, 0.7) * (wg * 1.0 + rock * 0.8 + ws * 1.1);
             // A mild warm / cool drift from the second macro field: the palette is the body's own, its patches are not all one colour.
             pal *= vec3(1.0 + 0.10 * mac.y, 1.0 + 0.02 * mac.y, 1.0 - 0.10 * mac.y);
-            ground = body_look(pal, mac, gn, footprint, cos_slope, body_pos) + fam_col3 * wn;
+            if (biome_on > 0.5) { pal *= mix(vec3(1.0), soil, biome_k); }
+            ground = body_look(pal, mac, gn, footprint, cos_slope, body_pos, lk) + fam_col3 * wn;
         }
         ground *= max(m, 0.0);
         colour = mix(colour, ground, proc_f);

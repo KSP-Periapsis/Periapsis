@@ -101,6 +101,10 @@ public partial class Boot : Node3D
     private TerrainCheck? _terrainCheck;
     private BodyLookCheck? _bodyLookCheck;
     private int _lookBodyId = 6;
+    private (double Lat, double Lon)? _lookAt;
+    private double _lookSun = 40.0;
+    private bool _lookBiomes = true;
+    private string _lookTag = "";
     private SiteCheck? _siteCheck;
     private LookCheck? _lookCheck;
     private AtmosphereCheck? _atmosphereCheck;
@@ -270,6 +274,16 @@ public partial class Boot : Node3D
         _sunElevationArg = ReadArg(args, "-sun-elevation");
         if (ReadArg(args, "-look-body") is { } lookBody && int.TryParse(lookBody, out var lookBodyId))
             _lookBodyId = lookBodyId;
+        // Plan 343: -look-lat / -look-lon (degrees, the elevation-map convention) put the bodylook point at a place instead of 35 degrees from the sub-solar point (-look-sun: the sun's
+        // elevation there, default 40); -look-biomes 0 draws the ground without its biomes; -look-tag names the pictures.
+        if (ReadArg(args, "-look-lat") is { } lookLat && ReadArg(args, "-look-lon") is { } lookLon
+            && double.TryParse(lookLat, NumberStyles.Float, CultureInfo.InvariantCulture, out var lookLatDegrees)
+            && double.TryParse(lookLon, NumberStyles.Float, CultureInfo.InvariantCulture, out var lookLonDegrees))
+            _lookAt = (lookLatDegrees * Math.PI / 180.0, lookLonDegrees * Math.PI / 180.0);
+        if (ReadArg(args, "-look-sun") is { } lookSun && double.TryParse(lookSun, NumberStyles.Float, CultureInfo.InvariantCulture, out var lookSunDegrees))
+            _lookSun = lookSunDegrees;
+        _lookBiomes = ReadArg(args, "-look-biomes") != "0";
+        _lookTag = ReadArg(args, "-look-tag") ?? "";
         // Plan 300: how the snapshot's positions reach the scene. double (default) = camera-local float64; float = camera-local float32 (before plan 300); the -abs modes also put the
         // home body at the scene origin and the vessel at its true place (no floating origin in the scene).
         var precision = (ReadArg(args, "-precision") ?? "double").ToLowerInvariant();
@@ -408,7 +422,8 @@ public partial class Boot : Node3D
         AddChild(new WorldEnvironment { Environment = environment });
         // Plan 283: the background becomes the starfield and every body with air gets its shell; the sky numbers follow from the shared rules.
         _atmosphere = new AtmosphereNodes(environment);
-        _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log);
+        _bodies = new BodyNodes(this, roots.InstallRoot, _boot.ElevationCatalog?.Sampler, Log, _boot.ElevationCatalog?.Biomes);
+        _bodies.BiomeDressing = _lookBiomes;
         _vessel = new VesselNodes(this, _boot.PartCatalogue, gameData, Log);
         // Plan 315: the engine, air and staging sound; a harness run reads the settings file only when the flow opened one (never the player's own).
         _sound = new FlightSound(roots.InstallRoot, Settings, Log);
@@ -1370,7 +1385,7 @@ public partial class Boot : Node3D
         if (sampler is null || FindBody(_lastHarnessFrame!, _lookBodyId) is not { } body || _camera is null || _bodies is null)
             throw new InvalidOperationException("bodylook scenario needs the elevation sampler, the body, and the camera");
         _bodyLookCheck = new BodyLookCheck(
-            _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun));
+            _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), _lookAt, _lookSun) { Tag = _lookTag };
     }
 
     private static double ParseDouble(string? text, double fallback) =>

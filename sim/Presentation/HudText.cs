@@ -188,6 +188,10 @@ public static class HudText
     public static string AboveTerrainValue(in FlightHudSnapshot snapshot) =>
         System.Math.Abs(snapshot.AboveTerrainMetres) < 1000 ? snapshot.AboveTerrainMetres.ToString("F1", Inv) + " m" : FormatDistance(snapshot.AboveTerrainMetres);
 
+    /// <summary>Plan 343: the biome row under the coordinates, the localized biome name (or the facility the craft touches), "-" over a body with no biome map.</summary>
+    public static string BiomeValue(in FlightHudSnapshot snapshot) =>
+        string.IsNullOrEmpty(snapshot.BiomeDisplayName) ? "\u2014" : snapshot.BiomeDisplayName!;
+
     /// <summary>The craft's total delta-v: "3420 m/s" (<see cref="FormatStageDeltaV"/>'s unit rule), or an em dash when there is none.</summary>
     public static string TotalDeltaVValue(double metresPerSecond) => metresPerSecond > 0 ? FormatStageDeltaV(metresPerSecond) : "—";
 

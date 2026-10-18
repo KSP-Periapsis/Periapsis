@@ -47,10 +47,29 @@ public sealed class BodyNodes
     private BodyTextureCatalog? _catalog;
     private bool _catalogTried;
 
-    public BodyNodes(Node3D parent, string? installRoot, BodyElevationSampler? sampler, Action<string> log)
+    private readonly BiomeCatalogue? _biomes;
+    private readonly Dictionary<int, BiomeSurfaceImages?> _biomeImages = new();
+
+    /// <summary>Plan 343: false draws every body's ground without its biomes (the harness's before pictures); it is read when a terrain material is built and applied to the ones that exist.</summary>
+    public bool BiomeDressing
+    {
+        get => _biomeDressing;
+        set
+        {
+            _biomeDressing = value;
+            foreach (var entry in _nodes.Values)
+                if (entry.TerrainMaterial is { } material)
+                    TerrainShader.SetBiomeEnabled(material, value);
+        }
+    }
+
+    private bool _biomeDressing = true;
+
+    public BodyNodes(Node3D parent, string? installRoot, BodyElevationSampler? sampler, Action<string> log, BiomeCatalogue? biomes = null)
     {
         _parent = parent;
         _sampler = sampler;
+        _biomes = biomes;
         _log = log;
         _kspDataDirectory = installRoot is null ? null : Path.Combine(installRoot, "KSP_x64_Data");
     }
@@ -167,7 +186,8 @@ public sealed class BodyNodes
             {
                 // Plan 316: the colour map shaded close up with detail textures (colour-matched, mean-preserving).
                 var (detail, means) = DetailTextures(id);
-                entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means, id, radius);
+                entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means, id, radius, BiomeImagesFor(id));
+                TerrainShader.SetBiomeEnabled(entry.TerrainMaterial, _biomeDressing);
                 TerrainShader.SetQuality(entry.TerrainMaterial, _lodBias, _detailQuality);
                 surface = entry.TerrainMaterial;
             }
@@ -193,6 +213,24 @@ public sealed class BodyNodes
         // should, so no crack needs a backing); a brief hole before the first chunks are built is what the Unity head has too.
         var terrainShown = want && entry.Terrain.DrawnChunkCount > 0;
         entry.Sphere.Visible = !terrainShown;
+    }
+
+    /// <summary>Plan 343: the baked biome images of a body, made once per run (the terrain is freed and rebuilt as the camera comes and goes), or null for a body with no biome map.</summary>
+    private BiomeSurfaceImages? BiomeImagesFor(int bodyId)
+    {
+        if (_biomes is null)
+            return null;
+        if (_biomeImages.TryGetValue(bodyId, out var cached))
+            return cached;
+        BiomeSurfaceImages? images = null;
+        if (_biomes.TryGetMap(bodyId, out var map))
+        {
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            images = BiomeSurfaceImages.Bake(map, bodyId);
+            _log($"[Periapsis.Godot] biome images for body {bodyId}: {images.Width}x{images.Height} baked in {started.ElapsedMilliseconds} ms");
+        }
+        _biomeImages[bodyId] = images;
+        return images;
     }
 
     private BodyEntry Create(RenderBodySnapshot body)

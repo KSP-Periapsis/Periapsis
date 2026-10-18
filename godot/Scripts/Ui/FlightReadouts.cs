@@ -48,6 +48,7 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _totalDeltaV;
     private readonly Label _coordinates;
     private readonly Label _aboveTerrain;
+    private readonly Label _biome;
     private readonly Control[] _coordinateRows;
     private readonly PanelContainer _holdPanel;
     private readonly PanelContainer _statusPanel;
@@ -83,9 +84,12 @@ public sealed partial class FlightReadouts : Control
         var (dvRow, dv) = UiKit.Row("DELTA-V (VAC)", "—");
         var (posRow, pos) = UiKit.Row("LAT / LON", "0.000  0.000");
         var (terrainRow, terrain) = UiKit.Row("ABOVE TERRAIN", "0.0 m");
+        var (biomeRow, biome) = UiKit.Row("BIOME", "\u2014");
         _coordinates = pos;
         _aboveTerrain = terrain;
-        _coordinateRows = new Control[] { posRow, terrainRow };
+        _biome = biome;
+        _coordinateRows = new Control[] { posRow, terrainRow, biomeRow };
+        biomeRow.Name = "BiomeRow";
         posRow.Name = "CoordinatesRow";
         terrainRow.Name = "AboveTerrainRow";
         _apoapsis = ap;
@@ -105,6 +109,7 @@ public sealed partial class FlightReadouts : Control
         data.AddChild(dvRow);
         data.AddChild(posRow);
         data.AddChild(terrainRow);
+        data.AddChild(biomeRow);
         data.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
         _dataPanel = UiKit.Panel(data);
         _dataPanel.Name = "DataPanel";
@@ -194,6 +199,9 @@ public sealed partial class FlightReadouts : Control
     /// <summary>The coordinates and height-over-terrain texts as drawn (plan 337).</summary>
     public (string Coordinates, string AboveTerrain, bool Visible) CoordinateTexts => (_coordinates.Text, _aboveTerrain.Text, _coordinateRows[0].Visible);
 
+    /// <summary>The biome row's text as drawn (plan 343).</summary>
+    public string BiomeText => _biome.Text;
+
     /// <summary>The orbit, thrust and attitude panel (the harness reads its place and size).</summary>
     public Control DataPanel => _dataPanel;
 
@@ -262,6 +270,7 @@ public sealed partial class FlightReadouts : Control
         _totalDeltaV.Text = HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV);
         _coordinates.Text = HudText.CoordinatesValue(snapshot);
         _aboveTerrain.Text = HudText.AboveTerrainValue(snapshot);
+        _biome.Text = HudText.BiomeValue(snapshot);
 
         foreach (var (mode, button) in _buttons)
         {

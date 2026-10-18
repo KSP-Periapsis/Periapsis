@@ -108,6 +108,10 @@ public sealed class BiomeCatalogue
         return index < 0 ? null : new BiomeSample(map, index);
     }
 
+    /// <summary>The biome at a point with its blend weights (plan 343): <see cref="BiomeBlend.Sample"/> over the body's map. Null for a body with no map.</summary>
+    public BiomeBlendSample? LookupBlend(int bodyId, double latitudeRadians, double longitudeRadians) =>
+        _byBodyId.TryGetValue(bodyId, out var b) ? BiomeBlend.Sample(b.Map, latitudeRadians, longitudeRadians) : null;
+
     /// <summary>A catalogue over hand-built maps, keyed by body id (tests, and callers that already hold maps).</summary>
     public static BiomeCatalogue FromMaps(IEnumerable<(int BodyId, string BodyName, BiomeMapData Map)> maps)
     {

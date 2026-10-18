@@ -50,12 +50,14 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
     private bool _shots;
     private bool _bodyProbes;
     private bool _abProbes;
+    private string? _abOnly;
+    private int? _quality;
     private (int Width, int Height)? _size;
     private string? _loadSlug;
 
     private bool _collecting;
     private Action? _revert;
-    private const int ToggleCount = 17;
+    private const int ToggleCount = 18;
     private readonly List<double> _wallMs = new();
     private readonly List<double> _gpuMs = new();
     private readonly List<double> _cpuMs = new();
@@ -88,6 +90,9 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         check._shots = FlowCheckInput.Arg(args, "-tour-shots") == "1";
         check._bodyProbes = FlowCheckInput.Arg(args, "-tour-body-probes") == "1";
         check._abProbes = FlowCheckInput.Arg(args, "-tour-ab") == "1";
+        check._abOnly = FlowCheckInput.Arg(args, "-tour-ab-only");
+        if (int.TryParse(FlowCheckInput.Arg(args, "-tour-quality"), out var quality))
+            check._quality = quality;
         if (FlowCheckInput.Arg(args, "-tour-size") is { } size && size.Split('x') is { Length: 2 } parts && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
             check._size = (w, h);
         check._loadSlug = FlowCheckInput.Arg(args, "-tour-load");
@@ -219,6 +224,9 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 if (toggle is { } index)
                 {
                     var toggles = Flight.TourToggles();
+                    // Plan 343: -tour-ab-only <text> measures only the switches whose name holds the text (the fresh hub too, not only a saved game); the others are skipped, unrecorded.
+                    if (_abOnly is not null && !toggles[index].Name.Contains(_abOnly, StringComparison.OrdinalIgnoreCase))
+                        return true;
                     label = nameAfterIndex ? label.Replace("|N|", "|" + toggles[index].Name + "|") : label + toggles[index].Name;
                     if (apply)
                         _revert = toggles[index].Off();
@@ -379,6 +387,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
             if (_size is { } size)
                 DisplayApplier.ApplyWindowSize(size.Width, size.Height);
+            if (_quality is { } preset)
+                Flight.TourSetQuality(preset);
             RenderingServer.ViewportSetMeasureRenderTime(Flight.GetViewport().GetViewportRid(), true);
             _report["window"] = $"{(int)Flight.GetViewport().GetVisibleRect().Size.X}x{(int)Flight.GetViewport().GetVisibleRect().Size.Y}";
         });
@@ -398,6 +408,11 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             AddShots();
         if (_probes)
             Probes("1p fresh hub ");
+        if (_abOnly is not null)
+        {
+            AbProbes();
+            return;
+        }
 
         DoThenWait(() => Flight.LaunchCraft(new CraftListEntry(PadCraft, Path.Combine(_flow.InstallRoot, "Ships", "VAB", PadCraft + ".craft"), CraftSource.Install, CraftFacility.Vab, DateTime.UtcNow), SpawnSite.Pad), 2);
         WaitUntil(() => Flight is { HubActive: false } && S.VesselCount == 1, 90, "the launch");

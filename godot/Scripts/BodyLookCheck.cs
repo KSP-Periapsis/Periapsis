@@ -33,6 +33,13 @@ public sealed class BodyLookCheck
     private readonly Action<string> _saveShot;
     private readonly Action<string> _log;
     private readonly Action<Vector3> _setSun;
+    private readonly (double Lat, double Lon)? _at;
+    private readonly double _sunElevation;
+
+    /// <summary>Added to the picture names (<c>look-6-border-1000m.png</c>): lets one run's pictures be told from another's.</summary>
+    public string Tag { set => _tag = value.Length == 0 ? "" : "-" + value; }
+
+    private string _tag = "";
     private readonly List<object> _results = new();
     private Phase _phase = Phase.Wait;
     private double _phaseStartMs = Time.GetTicksMsec();
@@ -43,8 +50,10 @@ public sealed class BodyLookCheck
     private Vector3 _sunLocal = Vector3.Right;
     private string? _error;
 
-    public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun)
+    public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun, (double Lat, double Lon)? at = null, double sunElevationDegrees = 40.0)
     {
+        _at = at;
+        _sunElevation = sunElevationDegrees;
         _setSun = setSun;
         _bodies = bodies;
         _camera = camera;
@@ -62,6 +71,15 @@ public sealed class BodyLookCheck
     private static (double Lat, double Lon) LatLon(Vector3 unit) => (Math.Asin(Math.Clamp(unit.Y, -1f, 1f)), Math.Atan2(unit.X, -unit.Z));
 
     private Vector3 Up => _ground.Normalized();
+
+    /// <summary>A point given by -look-lat / -look-lon (plan 343): the sun is placed from the point itself, <c>_sunElevation</c> degrees over the horizon toward the east, so the picture does not depend on the time of day.</summary>
+    private Vector3 CustomSun()
+    {
+        var up = _haveGround ? Up : new Vector3((float)(Math.Cos(_at!.Value.Lat) * Math.Sin(_at.Value.Lon)), (float)Math.Sin(_at.Value.Lat), (float)(-Math.Cos(_at.Value.Lat) * Math.Cos(_at.Value.Lon)));
+        var east = up.Cross(Vector3.Up).Normalized();
+        var e = _sunElevation * Math.PI / 180.0;
+        return up * (float)Math.Sin(e) + east * (float)Math.Cos(e);
+    }
 
     private void Place(Node3D root)
     {
@@ -94,7 +112,7 @@ public sealed class BodyLookCheck
             Fail($"did not settle in {_phase}");
             return;
         }
-        _sunLocal = root.ToLocal(star.GlobalPosition).Normalized();
+        _sunLocal = _at is null ? root.ToLocal(star.GlobalPosition).Normalized() : CustomSun();
 
         if (!_haveGround)
         {
@@ -102,7 +120,9 @@ public sealed class BodyLookCheck
             var axis = _sunLocal.Cross(Vector3.Up);
             if (axis.LengthSquared() < 1e-6f)
                 axis = Vector3.Right;
-            var unit = _sunLocal.Rotated(axis.Normalized(), (float)(SunAngleDegrees * Math.PI / 180.0));
+            var unit = _at is { } at
+                ? new Vector3((float)(Math.Cos(at.Lat) * Math.Sin(at.Lon)), (float)Math.Sin(at.Lat), (float)(-Math.Cos(at.Lat) * Math.Cos(at.Lon)))
+                : _sunLocal.Rotated(axis.Normalized(), (float)(SunAngleDegrees * Math.PI / 180.0));
             var (lat, lon) = LatLon(unit);
             var elevation = _sampler.TryGetRenderElevationMetres(_bodyId, lat, lon, out var e) ? e : 0.0;
             _ground = unit * (float)(_radius + elevation);
@@ -110,7 +130,7 @@ public sealed class BodyLookCheck
             _log($"[Periapsis.Godot] bodylook: body {_bodyId} point lat {lat * 180 / Math.PI:F2} lon {lon * 180 / Math.PI:F2} elevation {elevation:F0} m");
         }
         Place(root);
-        _setSun(star.GlobalPosition - root.ToGlobal(_ground));
+        _setSun(_at is null ? star.GlobalPosition - root.ToGlobal(_ground) : root.GlobalBasis * _sunLocal);
         var terrain = _bodies.TerrainFor(_bodyId);
         if (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames)
             return;
@@ -127,7 +147,7 @@ public sealed class BodyLookCheck
             return;
         }
 
-        var name = $"look-{_bodyId}-{(int)HeightsMetres[_height]}m.png";
+        var name = $"look-{_bodyId}{_tag}-{(int)HeightsMetres[_height]}m.png";
         var path = Path.Combine(_outDir, name);
         _saveShot(path);
         var image = Image.LoadFromFile(path);

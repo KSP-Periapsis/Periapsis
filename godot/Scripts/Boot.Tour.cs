@@ -71,6 +71,13 @@ public partial class Boot
         return count;
     }
 
+    /// <summary>Plan 343 harness: sets the graphics preset (0 Low, 1 Medium, 2 High) before a measurement.</summary>
+    public void TourSetQuality(int preset)
+    {
+        if (Settings is { } settings)
+            settings.SetGraphics(settings.Graphics.WithQuality(preset));
+    }
+
     /// <summary>
     /// Plan 345 harness: the features whose frame cost the <c>tour</c> and <c>hubperf</c> scenarios measure, each as a switch that turns it off and returns what turns it back on.
     /// </summary>
@@ -96,6 +103,12 @@ public partial class Boot
             var m = _bodies?.TerrainMaterialFor(bodyId);
             m?.SetShaderParameter("detail_on", 0.0f);
             return () => m?.SetShaderParameter("detail_on", 1.0f);
+        }));
+        list.Add(("biome dressing off", () =>
+        {
+            if (_bodies is null) return () => { };
+            _bodies.BiomeDressing = false;
+            return () => { _bodies.BiomeDressing = true; };
         }));
         list.Add(("atmosphere shells off", () =>
         {
