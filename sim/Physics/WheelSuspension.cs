@@ -12,8 +12,12 @@ namespace Periapsis.Sim.Physics;
 public readonly record struct WheelState(
     double CompressionMetres,
     double SpinAngleRadians,
-    double SteeringAngleRadians)
+    double SteeringAngleRadians,
+    double SpinRateRadiansPerSecond = 0.0)
 {
+    /// <summary>Plan 341: the wheel's own spin rate (rad/s, the sign the renderer's spin angle advances with); it follows the ground while in contact and coasts down in the air.</summary>
+    public double SpinRateRadiansPerSecond { get; init; } = SpinRateRadiansPerSecond;
+
     /// <summary>Suspension compression in metres (≥ 0, clamped to suspension distance).</summary>
     public double CompressionMetres { get; init; } = CompressionMetres;
 
@@ -22,6 +26,29 @@ public readonly record struct WheelState(
 
     /// <summary>Steering deflection in radians, clamped to steering range.</summary>
     public double SteeringAngleRadians { get; init; } = SteeringAngleRadians;
+}
+
+/// <summary>
+/// Plan 341: each wheel's visual spin, with inertia. In contact the wheel is brought to the rate that matches the ground speed
+/// (time constant <see cref="GripSeconds"/>); in the air it keeps what it had and loses it slowly (<see cref="CoastSeconds"/>).
+/// </summary>
+public static class WheelSpin
+{
+    /// <summary>[H] Time constant (s) with which a wheel in contact comes up to the rate of the ground.</summary>
+    public const double GripSeconds = 0.12;
+
+    /// <summary>[H] Time constant (s) of the bearing and air drag that slows a wheel off the ground.</summary>
+    public const double CoastSeconds = 4.0;
+
+    /// <summary>The wheel's spin rate after <paramref name="dt"/>, given the rate the ground would turn it at.</summary>
+    public static double Advance(double rate, double groundRate, bool inContact, double dt)
+    {
+        if (dt <= 0)
+            return rate;
+        return inContact
+            ? groundRate + (rate - groundRate) * System.Math.Exp(-dt / GripSeconds)
+            : rate * System.Math.Exp(-dt / CoastSeconds);
+    }
 }
 
 /// <summary>
@@ -82,6 +109,21 @@ public static class WheelSuspension
         if (spec.SuspensionDistanceMetres <= 0 || spec.MaximumLoadNewtons <= 0 || spec.SpringRatio <= 0)
             return 0.0;
         return spec.SpringRatio * spec.MaximumLoadNewtons / spec.SuspensionDistanceMetres / SpringNormalisingConstant;
+    }
+
+    /// <summary>
+    /// [H] Plan 341: at the weight it actually carries, a wheel sags by <c>SagConstant / springRatio</c> of its travel (the M1, ratio 28: 29 %;
+    /// a ratio-144 free wheel: 6 %). The rated-load rule above gave a 1 t rover on four 10 t wheels a 3 mm sag, a spring that is rigid on any
+    /// ground that is not flat to the millimetre (two wheels of four hung in the air on the moon).
+    /// </summary>
+    public const double SagConstant = 8.0;
+
+    /// <summary>Spring constant in N/m for a wheel that carries <paramref name="massShareKg"/> at <paramref name="accelerationMetresPerSecondSquared"/> and sags by <see cref="SagConstant"/> / springRatio of its travel.</summary>
+    public static double LoadSpringConstant(double springRatio, double massShareKg, double accelerationMetresPerSecondSquared, double travelMetres)
+    {
+        if (springRatio <= 0 || massShareKg <= 0 || accelerationMetresPerSecondSquared <= 0 || travelMetres <= 0)
+            return 0.0;
+        return springRatio * massShareKg * accelerationMetresPerSecondSquared / travelMetres / SagConstant;
     }
 
     /// <summary>

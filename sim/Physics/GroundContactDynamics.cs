@@ -49,7 +49,9 @@ public readonly record struct ContactElement(
     Periapsis.Sim.Curves.HermiteCurve? DriveTorqueCurve = null,
     double? DriveFrictionCoefficient = null,
     Periapsis.Sim.Curves.HermiteCurve? SteerCurve = null,
-    double SteerSign = 1.0)
+    double SteerSign = 1.0,
+    double SpringRatio = 0.0,
+    double DamperRatio = 0.0)
 {
     /// <summary>[H] Tyre friction coefficient; no surface-dependent friction yet (plan 068 Future 6).</summary>
     public const double WheelFrictionCoefficient = 0.8;
@@ -118,7 +120,9 @@ public readonly record struct ContactElement(
             // Plan 228 [P]: the craft's steeringEnabled / steeringInvert, flipped once more behind the wheelbase midpoint with autoSteeringAdjust.
             // The foot (the anchor) is measured along the nose: the control frame's +Z, body -Y for an SPH plane; body +Z when the caller gives none.
             Periapsis.Sim.Craft.WheelSteering.Resolve(steeringEnabled, steeringInvert, Vec3.Dot(anchorVesselFrame, noseVesselFrame ?? Vec3.UnitZ),
-                autoSteeringAdjust ?? spec.AutoSteeringAdjust, steerReferenceAlongNose));
+                autoSteeringAdjust ?? spec.AutoSteeringAdjust, steerReferenceAlongNose),
+            spec.SpringRatio,
+            spec.DamperRatio);
     }
 }
 
@@ -284,7 +288,8 @@ public static class GroundContactDynamics
         IReadOnlyList<Vec3>? hullPointsVesselFrame = null,
         ContactElementState[]? hullStates = null,
         IGroundProbe? hullProbe = null,
-        IReadOnlyList<IGroundProbe?>? hullProbes = null)
+        IReadOnlyList<IGroundProbe?>? hullProbes = null,
+        double springReferenceAcceleration = 0.0)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -341,6 +346,7 @@ public static class GroundContactDynamics
             var force = gravityGroundFrame * massKg;
             var torqueGround = Vec3.Zero;
             var omegaGround = state.Attitude.Rotate(state.AngularVelocity);
+            var driveThrottle = throttle * TractionLimit(elements, elementStates, throttle, SlopeCosine(elementStates, gravityGroundFrame));
 
             for (var i = 0; i < elements.Count; i++)
             {
@@ -365,8 +371,21 @@ public static class GroundContactDynamics
                 var penetration = reach - hit.Distance;
                 var compression = System.Math.Clamp(penetration, 0.0, e.TravelMetres);
 
-                var k = System.Math.Min(e.SpringNPerMetre, MaxStiffness(massShare, dt));
-                var c = System.Math.Min(e.DamperNSecPerMetre, MaxDamping(massShare, dt));
+                // Plan 341: the spring that carries this share of the weight at the local gravity sags by SagConstant / springRatio of its travel
+                // (never stiffer than the rated-load spring), so a light rover keeps all its wheels on rough ground. The damper follows the same spring.
+                var springN = e.SpringNPerMetre;
+                var damperN = e.DamperNSecPerMetre;
+                if (springReferenceAcceleration > 0 && e.SpringRatio > 0 && e.TravelMetres > 0 && e.Kind != WheelKind.Leg)
+                {
+                    var loaded = WheelSuspension.LoadSpringConstant(e.SpringRatio, massShare, springReferenceAcceleration, e.TravelMetres);
+                    if (loaded < springN)
+                    {
+                        springN = loaded;
+                        damperN = WheelSuspension.DamperCoefficient(e.DamperRatio, springN, massShare);
+                    }
+                }
+                var k = System.Math.Min(springN, MaxStiffness(massShare, dt));
+                var c = System.Math.Min(damperN, MaxDamping(massShare, dt));
                 var normalForce = k * compression + c * closing;
 
                 var bottomed = penetration >= e.TravelMetres;
@@ -387,7 +406,7 @@ public static class GroundContactDynamics
 
                 var vTangent = vPoint - n * Vec3.Dot(vPoint, n);
                 var (friction, hasAnchor, anchorPoint) = Friction(
-                    e, previous, n, p, vTangent, normalForce, massShare, dt, throttle, steer, command.Brake, state.Attitude);
+                    e, previous, n, p, vTangent, normalForce, massShare, dt, driveThrottle, steer, command.Brake, state.Attitude);
 
                 var total = n * normalForce + friction;
                 force += total;
@@ -411,6 +430,77 @@ public static class GroundContactDynamics
         }
 
         return (state, Summarise(elementStates, anyBottom, peakClosing, hullStates, hullCount, peakHullClosing));
+    }
+
+    /// <summary>Plan 341: the leading wheels' share of the wheel load below which the drive starts to be cut (the front wheels are about to lift).</summary>
+    public const double LeadLoadFullDriveShare = 0.16;
+
+    /// <summary>Plan 341: the leading wheels' share of the wheel load at and below which the drive is cut completely.</summary>
+    public const double LeadLoadNoDriveShare = 0.07;
+
+    /// <summary>
+    /// Plan 341, traction control [H]: a drive force below the centre of mass pitches the craft up, and on a low-gravity body the motors can
+    /// outdo the grip (full throttle on the moon stood a rover on its tail with its front wheels in the air). The drive of a craft with driven
+    /// wheels at two or more places along its heading is scaled by how much of the wheel load the leading wheels still carry: full above
+    /// <see cref="LeadLoadFullDriveShare"/>, none at <see cref="LeadLoadNoDriveShare"/>. The load is last substep's.
+    /// </summary>
+    public static double TractionLimit(IReadOnlyList<ContactElement> elements, ContactElementState[] states, double throttle, double slopeCosine = 1.0)
+    {
+        if (System.Math.Abs(throttle) < 1e-6)
+            return 1.0;
+        var heading = Vec3.Zero;
+        foreach (var e in elements)
+            if (e.Kind == WheelKind.Motorized)
+            {
+                heading = e.ForwardVesselFrame;
+                break;
+            }
+        if (heading.SqrMagnitude < 0.5)
+            return 1.0;
+        heading *= System.Math.Sign(throttle);
+        double min = double.MaxValue, max = double.MinValue, total = 0;
+        for (var i = 0; i < elements.Count; i++)
+        {
+            if (elements[i].Kind == WheelKind.Leg)
+                continue;
+            var along = Vec3.Dot(elements[i].AnchorVesselFrame, heading);
+            min = System.Math.Min(min, along);
+            max = System.Math.Max(max, along);
+        }
+        if (max - min < 0.3)
+            return 1.0;
+        var mid = 0.5 * (min + max);
+        double lead = 0;
+        for (var i = 0; i < elements.Count; i++)
+        {
+            if (elements[i].Kind == WheelKind.Leg || !states[i].InContact)
+                continue;
+            total += states[i].LoadNewtons;
+            if (Vec3.Dot(elements[i].AnchorVesselFrame, heading) > mid)
+                lead += states[i].LoadNewtons;
+        }
+        if (total <= 0)
+            return 1.0;
+        var share = lead / total;
+        // On a slope the weight moves to the downhill wheels by itself (and a craft climbing it should not be held back for that), so the shares that count shrink to nothing between a 20 degree slope (cosine 0.94) and a 45 degree one (0.71).
+        var slope = System.Math.Clamp((slopeCosine - 0.7) / 0.25, 0.0, 1.0);
+        if (slope <= 1e-3)
+            return 1.0;
+        var full = LeadLoadFullDriveShare * slope;
+        var none = LeadLoadNoDriveShare * slope;
+        return System.Math.Clamp((share - none) / (full - none), 0.0, 1.0);
+    }
+
+    /// <summary>Cosine of the slope the craft stands on: the ground normal of a loaded wheel against the opposite of the non-contact acceleration (gravity). 1 when no wheel is down.</summary>
+    private static double SlopeCosine(ContactElementState[] states, Vec3 gravityGroundFrame)
+    {
+        if (gravityGroundFrame.SqrMagnitude < 1e-12)
+            return 1.0;
+        var up = -gravityGroundFrame.Normalized;
+        foreach (var st in states)
+            if (st.InContact && st.NormalGroundFrame.SqrMagnitude > 0.5)
+                return Vec3.Dot(st.NormalGroundFrame.Normalized, up);
+        return 1.0;
     }
 
     /// <summary>A hull point's cached ground plane: a point on it and its unit normal, ground frame.</summary>

@@ -43,6 +43,8 @@ public sealed class TerrainNodes : IDisposable
     }
 
     private readonly int _bodyId;
+    private readonly double _radiusMetres;
+    private readonly Func<double, double, double> _elevation;
     private readonly Node3D _root;
     private readonly Material _terrainMaterial;
     private readonly Material? _waterMaterial;
@@ -61,6 +63,8 @@ public sealed class TerrainNodes : IDisposable
         Node3D parent, double radiusMetres, Func<double, double, double> elevation, Material terrainMaterial, bool withWater, int bodyId = 0)
     {
         _bodyId = bodyId;
+        _radiusMetres = radiusMetres;
+        _elevation = elevation;
         _terrainMaterial = terrainMaterial;
         if (withWater)
         {
@@ -148,7 +152,7 @@ public sealed class TerrainNodes : IDisposable
     public void Update(Vector3 cameraBodyLocal, Vector3? cameraForwardBodyLocal = null)
     {
         // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
-        _scheduler.Update(MeshSpace(cameraBodyLocal), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
+        _scheduler.Update(LodCamera(MeshSpace(cameraBodyLocal)), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
         var active = _scheduler.ActiveChunkCount;
         _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle ? _quietFrames + 1 : 0;
         _lastActive = active;
@@ -235,6 +239,25 @@ public sealed class TerrainNodes : IDisposable
             return null;
         var t = e2.Dot(q) * inv;
         return t > 0.0 ? t : null;
+    }
+
+    /// <summary>
+    /// Plan 341: the camera position the level of detail is chosen from. The quadtree measures distance to chunk centres that sit on the sea-level sphere, so a camera on
+    /// high ground (a moon's plateau, thousands of metres up) was always far from every fine chunk and the ground under a craft stayed at level 7: tens of metres between vertices,
+    /// 0.27 m above the surface the craft rests on. The camera is moved radially down by the ground's height under it (never up: sea floors keep their old behaviour), so
+    /// the distance is the camera's height over the ground.
+    /// </summary>
+    private Vec3d LodCamera(Vec3d camera)
+    {
+        var length = camera.Length;
+        if (length < 1.0)
+            return camera;
+        var dir = camera * (1.0 / length);
+        var ground = _elevation(Math.Asin(Math.Clamp(dir.Y, -1.0, 1.0)), Math.Atan2(dir.X, dir.Z));
+        if (!(ground > 0.0))
+            return camera;
+        var height = Math.Max(length - _radiusMetres - ground, 0.0);
+        return dir * (_radiusMetres + height);
     }
 
     // Mesh space (X, Y, Z) <-> Godot body-local (X, Y, -Z): the same self-inverse map both ways.

@@ -7035,6 +7035,7 @@ public sealed partial class DemoFreePlaySession
             _contactLoadedSeconds = 0;
             if (IsLanded)
                 ReleaseLanded("out of probe range");
+            CoastWheelSpin(dt);
             return Decide(false, "out of probe range");
         }
 
@@ -7078,7 +7079,8 @@ public sealed partial class DemoFreePlaySession
             SitePatchRadiusMetres(state.Velocity.Magnitude, UniversalTime - _siteSurfaceHitsUt, dt));
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
-            _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe));
+            _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe),
+            preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0);
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _contactSummary = summary;
@@ -7545,6 +7547,18 @@ public sealed partial class DemoFreePlaySession
         return Vec3.Dot(axle, lateral) > 0 ? 1.0 : -1.0;
     }
 
+    /// <summary>Plan 341: no wheel is on the ground; each keeps turning and slows down.</summary>
+    private void CoastWheelSpin(double dt)
+    {
+        if (_wheelStates is not { } wheels)
+            return;
+        for (var i = 0; i < wheels.Length; i++)
+        {
+            var rate = Physics.WheelSpin.Advance(wheels[i].SpinRateRadiansPerSecond, 0.0, false, dt);
+            wheels[i] = wheels[i] with { SpinAngleRadians = wheels[i].SpinAngleRadians + rate * dt, SpinRateRadiansPerSecond = rate };
+        }
+    }
+
     private void UpdateWheelStatesFromContacts(GroundContactState state, double dt, DriveCommand command)
     {
         if (_contactElements is not { } elements || _contactStates is not { } states)
@@ -7556,9 +7570,16 @@ public sealed partial class DemoFreePlaySession
         {
             var e = elements[i];
             var spin = _wheelStates[i].SpinAngleRadians;
-            if (e.Kind != Data.Parts.WheelKind.Leg && states[i].InContact && e.RadiusMetres > 0)
-                spin += SpinSign(i, e) * Vec3.Dot(velocityVessel, e.ForwardVesselFrame) / e.RadiusMetres * dt;
-            _wheelStates[i] = new WheelState(states[i].CompressionMetres, spin, command.Steer * e.SteerSign * e.SteerLimitRadians(state.Velocity.Magnitude));
+            var rate = _wheelStates[i].SpinRateRadiansPerSecond;
+            if (e.Kind != Data.Parts.WheelKind.Leg && e.RadiusMetres > 0)
+            {
+                // Plan 341: every wheel has its own rate, up to the ground in contact, coasting down in the air.
+                var wheelVelocity = velocityVessel + Vec3.Cross(state.AngularVelocity, e.AnchorVesselFrame); // the wheel's own point, so a turn gives the inner and outer wheels their own rates
+                var groundRate = SpinSign(i, e) * Vec3.Dot(wheelVelocity, e.ForwardVesselFrame) / e.RadiusMetres;
+                rate = Physics.WheelSpin.Advance(rate, groundRate, states[i].InContact, dt);
+                spin += rate * dt;
+            }
+            _wheelStates[i] = new WheelState(states[i].CompressionMetres, spin, command.Steer * e.SteerSign * e.SteerLimitRadians(state.Velocity.Magnitude), rate);
         }
     }
 

@@ -69,6 +69,33 @@ public static class StockBodyConfigGenerator
     /// </summary>
     public const double HomeBodySiderealDaySeconds = 6.0 * 3600.0;
 
+    /// <summary>One row of <see cref="RotationPeriods"/>: a body's sidereal day and where the number came from.</summary>
+    /// <param name="BodyName">Data literal of the body.</param>
+    /// <param name="PeriodSeconds">Sidereal day in seconds.</param>
+    /// <param name="Source">Provenance of the number. A row with no source does not belong in the table.</param>
+    public sealed record RotationPeriod(string BodyName, double PeriodSeconds, string Source);
+
+    /// <summary>
+    /// Plan 341: sidereal days by body, the single place rotation periods enter the project. Every body listed here spins in the sim and in the
+    /// drawing (the body config's <c>rotPeriod</c>); a body that is absent does not rotate. Rotation is not among the fields decoded from the install
+    /// (<c>docs/15</c>; a probe of the body objects in <c>sharedassets9.assets</c> found no per-body period field, plan 341), so only the home body has a
+    /// row, from the interactive scene's own value. <b>Owner measurement needed: one sidereal day per other body</b>, as an observation record; add a row
+    /// with that record as its source and the body turns everywhere, no other change.
+    /// </summary>
+    public static readonly IReadOnlyList<RotationPeriod> RotationPeriods = new[]
+    {
+        new RotationPeriod("Kerbin", HomeBodySiderealDaySeconds, "project value of the interactive scene (6 h); not decoded from the install"),
+    };
+
+    /// <summary>The sidereal day of <paramref name="bodyName"/> from <see cref="RotationPeriods"/>, or null when none is known.</summary>
+    public static double? RotationPeriodSeconds(string bodyName)
+    {
+        foreach (var row in RotationPeriods)
+            if (string.Equals(row.BodyName, bodyName, StringComparison.Ordinal))
+                return row.PeriodSeconds;
+        return null;
+    }
+
     /// <summary>
     /// Atmosphere outer altitude (m, sea-level) from docs/16 §3.3. Written as
     /// <c>atmTop</c> so the space / camera line uses the real depth. Keys are
@@ -206,9 +233,9 @@ public static class StockBodyConfigGenerator
         sb.AppendLine($"	soi = {FormatDouble(soi ?? 1e18)}"); // fallback for Sun
         sb.AppendLine($"	parent = {parentId}");
 
-        // Home body only — other bodies stay non-rotating until their periods are decoded.
-        if (string.Equals(body.Name, "Kerbin", StringComparison.Ordinal))
-            sb.AppendLine($"	rotPeriod = {FormatDouble(HomeBodySiderealDaySeconds)}");
+        // Plan 341: every body with a row in RotationPeriods spins; the others do not until their periods are measured.
+        if (RotationPeriodSeconds(body.Name) is double rotationPeriod)
+            sb.AppendLine($"	rotPeriod = {FormatDouble(rotationPeriod)}");
 
         if (AtmosphereTopMetresByName.TryGetValue(body.Name, out var atmTop))
         {

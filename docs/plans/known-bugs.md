@@ -19,6 +19,10 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Other bodies do not rotate: owner measurement needed, one sidereal day per body - [blocked, plan 341]
+
+The sim and the head rotate any body whose config has `rotPeriod`, but the install body data has no per-body rotation period that the current decoding finds (`docs/15`; plan 341 probed the 17 `CelestialBody` objects of `sharedassets9.assets`: nothing). `StockBodyConfigGenerator.RotationPeriods` holds the home body 6 h only, so every other body stands still. **Owner measurement needed: one sidereal day per body** (an observation record in `docs/observations/`); add one row with the record as its `Source` per body and it turns everywhere. [blocked]
+
 ### Most engine sounds are silent: embedded Vorbis clips cannot be decoded - [found 2026-10-16, plan 315]
 The Vorbis banks in the player files have no setup headers (`docs/08` section 2.2.7), so engage, disengage, flameout, jet, ion and vent clips (130 of 193 engine voices in the census) play nothing; only PCM16 and loose WAVE clips sound, with two stand-ins for the heavy engines' loop. The Unity head's sound player has not been run in the Editor. Backlog `sound-part-b`. [verified]
 
