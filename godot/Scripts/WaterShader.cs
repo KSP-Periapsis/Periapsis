@@ -21,9 +21,13 @@ public static class WaterShader
     /// <summary>The preset's wave level on a water material (plan 345): the octave retirement bias.</summary>
     public static void SetQuality(ShaderMaterial material, float lodBias) => material.SetShaderParameter("lod_bias", lodBias);
 
-    public static ShaderMaterial CreateMaterial() => new() { Shader = _shader ??= new Shader { Code = Code, ResourceName = "TerrainWater" }, ResourceName = "Water" };
+    public static ShaderMaterial CreateMaterial()
+    {
+        HazeShader.EnsureGlobals();
+        return new ShaderMaterial { Shader = _shader ??= new Shader { Code = Code, ResourceName = "TerrainWater" }, ResourceName = "Water" };
+    }
 
-    private const string Code = @"
+    private static readonly string Code = @"
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
@@ -34,7 +38,7 @@ uniform float clear_depth = 6.0;
 uniform float deep_depth = 60.0;
 // Plan 345: the quality preset: the footprint multiplier that retires a wave octave (1.5: its cell under one and a half pixels; larger drops the fine waves sooner).
 uniform float lod_bias = 1.5;
-
+" + HazeShader.Chunk + @"
 varying vec3 tile_pos;
 varying vec3 mnormal;
 
@@ -106,9 +110,12 @@ void fragment() {
     // Grazing view: the sea mirrors the sky (a pale blue), more so the flatter the view, with the wave field breaking it up.
     float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 4.0);
     colour = mix(colour, vec3(0.20, 0.34, 0.50) * (0.8 + 0.5 * h0), clamp(fres * 1.2, 0.0, 0.85));
-    ALBEDO = colour;
+    // Plan 351: distance haze over the water, after lighting (the surface's own colour thinned, the sky's colour added).
+    float haze = haze_opacity(VERTEX, VIEW_MATRIX);
+    ALBEDO = colour * (1.0 - haze);
+    EMISSION = haze_col * haze;
     ROUGHNESS = mix(0.06, 0.6, foam);
-    SPECULAR = 0.6;
+    SPECULAR = 0.6 * (1.0 - haze);
     ALPHA = clamp(max(mix(0.0, 0.96, opacity_depth), foam * 0.9) * smoothstep(0.0, 0.25, column), 0.0, 1.0);
 }
 ";

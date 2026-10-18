@@ -34,6 +34,13 @@ public sealed class AtmosphereNodes
     private bool _probe;
 
     private bool _harnessHidden;
+    private bool _hazeOff;
+
+    /// <summary>Plan 351 harness: turns the distance haze off (the before pictures and the frame cost of the haze).</summary>
+    public void SetHazeEnabledForHarness(bool enabled) => _hazeOff = !enabled;
+
+    /// <summary>The haze this frame: opacity of a surface 10 km away on level ground at the camera's height (0 with no air, in space or with the haze off); for the harness.</summary>
+    public double HazeOpacityAt10Km { get; private set; }
 
     /// <summary>Plan 345 harness: hides every shell (to measure what the sky costs).</summary>
     public void SetShellsHiddenForHarness(bool hidden) => _harnessHidden = hidden;
@@ -94,6 +101,7 @@ public sealed class AtmosphereNodes
             RadianceSize = Sky.RadianceSizeEnum.Size32,
         };
         _environment.BackgroundEnergyMultiplier = 1.0f;
+        HazeShader.EnsureGlobals();
     }
 
     /// <summary>
@@ -114,6 +122,7 @@ public sealed class AtmosphereNodes
     {
         var zenith = 0.0;
         var sunlight = new Vec3(1, 1, 1);
+        var haze = false;
         foreach (var body in frame.Bodies)
         {
             if (body.RadiusMetres <= 0 || bodyNodeFor(body.Id) is not { } root)
@@ -141,7 +150,13 @@ public sealed class AtmosphereNodes
                 zenith = AtmosphereRules.ZenithBrightness(c, s, shell.Settings);
                 _focusBodyId = body.Id;
                 sunlight = AtmosphereRules.SunlightColour(c, s, shell.Settings);
+                haze = UpdateHaze(root, camera, shell, visual!, cameraLocal, sunLocal);
             }
+        }
+        if (!haze)
+        {
+            HazeOpacityAt10Km = 0.0;
+            HazeShader.Set(0.0, 8400.0, 0.0, AerialPerspectiveRules.MaxOpacity, Vector3.Up, Vector3.Zero);
         }
 
         ZenithBrightness = zenith;
@@ -153,6 +168,44 @@ public sealed class AtmosphereNodes
             ? AtmosphereRules.SunVisibility(from.Normalized, sun.Normalized, radius, from.Magnitude)
             : 1.0;
     }
+
+    /// <summary>
+    /// Plan 351: the distance haze for the body the camera is at. Density by the body's density scale, thinning with the camera's height (the air column's scale height) and fading out toward
+    /// space; the colour is the sky toward the horizon the camera faces (so it follows the sun's angle), as a linear colour. Written to the shader globals the terrain and water read.
+    /// </summary>
+    private bool UpdateHaze(Node3D root, Camera3D camera, Shell shell, BodyAtmosphereVisual visual, Vector3 cameraLocal, Vector3 sunLocal)
+    {
+        if (_hazeOff || _probe || _harnessHidden)
+            return false;
+        var centreDistance = cameraLocal.Length();
+        if (centreDistance < 1e-6f)
+            return false;
+        var altitude = (centreDistance - AtmosphereRules.InnerRadiusLocal) * 2.0 * shell.RadiusMetres;
+        var k0 = AerialPerspectiveRules.SeaLevelExtinction(visual) * AerialPerspectiveRules.SpaceFade(altitude, visual.OuterAltitudeMetres);
+        if (k0 <= 0.0)
+            return false;
+        var scaleHeight = AerialPerspectiveRules.ScaleHeight(visual);
+        var upLocal = cameraLocal / centreDistance;
+        // The direction the camera faces, flattened onto the local horizontal, then raised to just over the true horizon: the sky colour there is the colour far ground fades to.
+        var forwardLocal = root.GlobalBasis.Inverse() * (-camera.GlobalBasis.Z);
+        var horizontal = forwardLocal - upLocal * forwardLocal.Dot(upLocal);
+        if (horizontal.LengthSquared() < 1e-4f)
+            horizontal = upLocal.Cross(Vector3.Right);
+        horizontal = horizontal.Normalized();
+        // The horizon dips below the horizontal from up high (cos dip = radius / distance from the centre); the colour is looked up just over the true horizon.
+        var dip = System.Math.Acos(System.Math.Clamp(AtmosphereRules.InnerRadiusLocal / centreDistance, 0.0, 1.0));
+        var e = AerialPerspectiveRules.ColourElevationDegrees * System.Math.PI / 180.0 - dip;
+        var view = horizontal * (float)System.Math.Cos(e) + upLocal * (float)System.Math.Sin(e);
+        var display = AtmosphereRules.SkyColour(
+            new Vec3(cameraLocal.X, cameraLocal.Y, cameraLocal.Z), new Vec3(view.X, view.Y, view.Z), new Vec3(sunLocal.X, sunLocal.Y, sunLocal.Z), shell.Settings);
+        var colour = new Vector3(DisplayToLinear(display.X), DisplayToLinear(display.Y), DisplayToLinear(display.Z));
+        var upWorld = (root.GlobalBasis * upLocal).Normalized();
+        HazeShader.Set(k0, scaleHeight, altitude, AerialPerspectiveRules.MaxOpacity, upWorld, colour);
+        HazeOpacityAt10Km = AerialPerspectiveRules.Opacity(AerialPerspectiveRules.OpticalDepth(k0, scaleHeight, altitude, 0.0, 10_000.0));
+        return true;
+    }
+
+    private static float DisplayToLinear(double c) => (float)(c <= 0.04045 ? c / 12.92 : System.Math.Pow((c + 0.055) / 1.055, 2.4));
 
     private static double? FocusRadius(RenderFrameSnapshot frame, int bodyId)
     {

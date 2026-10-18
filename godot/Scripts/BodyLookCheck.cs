@@ -21,7 +21,12 @@ public sealed class BodyLookCheck
     public double[]? CustomHeights { get; set; }
 
     private double[] Heights => CustomHeights ?? HeightsMetres;
-    private static readonly double[] PitchDegrees = { 20.0, 25.0, 40.0 };
+    private static readonly double[] DefaultPitchDegrees = { 20.0, 25.0, 40.0 };
+
+    /// <summary>Plan 351: <c>-look-pitches a,b,c</c> replaces the camera's downward pitch per picture (degrees; a small one looks toward the horizon, a negative one above it).</summary>
+    public double[]? CustomPitches { get; set; }
+
+    private double[] PitchDegrees => CustomPitches ?? DefaultPitchDegrees;
     private const int StarBodyId = 1;
     private const int MinSettleFrames = 12;
     private const double SettleTimeoutMs = 120_000;

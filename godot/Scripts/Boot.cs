@@ -107,6 +107,7 @@ public partial class Boot : Node3D
     private bool _lookBiomes = true;
     private string _lookTag = "";
     private double[]? _lookHeights;
+    private double[]? _lookPitches;
     private SiteCheck? _siteCheck;
     private LookCheck? _lookCheck;
     private AtmosphereCheck? _atmosphereCheck;
@@ -287,6 +288,8 @@ public partial class Boot : Node3D
         _lookBiomes = ReadArg(args, "-look-biomes") != "0";
         _lookTag = ReadArg(args, "-look-tag") ?? "";
         // Plan 347: -look-heights a,b,c (metres above the ground) replaces the bodylook picture heights; one past the terrain distance shows the far globe.
+        if (ReadArg(args, "-look-pitches") is { } lookPitches)
+            _lookPitches = lookPitches.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
         if (ReadArg(args, "-look-heights") is { } lookHeights)
             _lookHeights = lookHeights.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
         // Plan 300: how the snapshot's positions reach the scene. double (default) = camera-local float64; float = camera-local float32 (before plan 300); the -abs modes also put the
@@ -1454,7 +1457,7 @@ public partial class Boot : Node3D
         if (sampler is null || FindBody(_lastHarnessFrame!, _lookBodyId) is not { } body || _camera is null || _bodies is null)
             throw new InvalidOperationException("bodylook scenario needs the elevation sampler, the body, and the camera");
         _bodyLookCheck = new BodyLookCheck(
-            _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), _lookAt, _lookSun) { Tag = _lookTag, CustomHeights = _lookHeights };
+            _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), _lookAt, _lookSun) { Tag = _lookTag, CustomHeights = _lookHeights, CustomPitches = _lookPitches };
     }
 
     private static double ParseDouble(string? text, double fallback) =>

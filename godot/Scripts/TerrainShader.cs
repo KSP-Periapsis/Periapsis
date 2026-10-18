@@ -27,7 +27,13 @@ public static class TerrainShader
 
     private static Shader? _shader;
 
-    public static Shader Shader => _shader ??= new Shader { Code = Code, ResourceName = "TerrainShading" };
+    public static Shader Shader => _shader ??= MakeShader();
+
+    private static Shader MakeShader()
+    {
+        HazeShader.EnsureGlobals();
+        return new Shader { Code = Code, ResourceName = "TerrainShading" };
+    }
 
     /// <summary>A material for one body from its colour map and the four detail textures (a null one stays white: no modulation from that family).</summary>
     public static ShaderMaterial CreateMaterial(string name, Texture2D map, Texture2D?[] detail, float[] meanLuminance, int bodyId, double radiusMetres = 0.0, BiomeSurfaceImages? biome = null)
@@ -43,6 +49,11 @@ public static class TerrainShader
             var c = TerrainShadingRules.FamilyColour[i];
             material.SetShaderParameter("fam_col" + i, new Vector3((float)c[0], (float)c[1], (float)c[2]));
         }
+        material.SetShaderParameter("beach_a", new Vector3((float)TerrainShadingRules.ShoreSandFullMetres, (float)TerrainShadingRules.ShoreSandEndMetres, (float)TerrainShadingRules.ShoreSandWobbleMetres));
+        material.SetShaderParameter("beach_cos", new Vector2(
+            (float)Math.Cos(TerrainShadingRules.ShoreSandSteepDegrees * Math.PI / 180.0), (float)Math.Cos(TerrainShadingRules.ShoreSandFlatDegrees * Math.PI / 180.0)));
+        var sandColour = TerrainShadingRules.ShoreSandColour;
+        material.SetShaderParameter("beach_col", new Vector3((float)sandColour[0], (float)sandColour[1], (float)sandColour[2]));
         material.SetShaderParameter("map_base", TerrainShadingRules.UsesMapAsBase(bodyId) ? 1.0f : 0.0f);
         if (biome is not null)
             SetBiome(material, biome);
@@ -114,7 +125,7 @@ public static class TerrainShader
         material.SetShaderParameter("smooth_on", smoothing ? 1.0f : 0.0f);
     }
 
-    private const string Code = @"
+    private static readonly string Code = @"
 shader_type spatial;
 
 uniform sampler2D map_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -140,6 +151,11 @@ uniform float lod_bias = 1.5;
 uniform float matte_on = 1.0;
 uniform float detail_quality = 2.0;
 
+// Plan 351: the shoreline sand band, whatever the biome: x full below (m), y gone above (m), z the noise wobble of the edges (m); cosines of the steep and flat limits; the sand colour.
+uniform vec3 beach_a = vec3(4.0, 8.0, 1.5);
+uniform vec2 beach_cos = vec2(0.8988, 0.9848);
+uniform vec3 beach_col = vec3(0.42, 0.36, 0.24);
+" + HazeShader.Chunk + @"
 uniform vec3 fam_col0 = vec3(0.1, 0.2, 0.04);
 uniform vec3 fam_col1 = vec3(0.2, 0.19, 0.17);
 uniform vec3 fam_col2 = vec3(0.35, 0.3, 0.2);
@@ -229,30 +245,6 @@ float vnoise(vec3 x, int cells, uint seed) {
     return mix(mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y), mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
 }
 
-// Eight octaves from 1024 m cells to 8 m cells: x = the four coarse (patches of tens to hundreds of metres), y = the four fine (grain), z = the two coarsest
-// (dry / lush colour patches), each about [-1, 1]. An octave whose cell is under about one and a half pixels (footprint = metres per pixel) fades out: no aliasing.
-vec3 ground_noise(vec3 p, float footprint) {
-    float lo = 0.0, hi = 0.0, col = 0.0;
-    float lo_n = 0.0, hi_n = 0.0, col_n = 0.0;
-    float amp = 1.0;
-    int cells = 4;
-    for (int k = 0; k < 8; k++) {
-        float cell_m = 4096.0 / float(cells);
-        float vis = clamp(1.0 - (footprint * lod_bias) / cell_m, 0.0, 1.0);
-        if (k < 2 && map_base > 0.5) { vis = 0.0; }
-        if (vis > 0.0) {
-            float v = amp * vis * (vnoise(p, cells, 11u + uint(k) * 7919u) * 2.0 - 1.0);
-            if (k < 4) { lo += v; } else { hi += v; }
-            if (k < 2) { col += v; }
-        }
-        if (k < 4) { lo_n += amp; } else { hi_n += amp; }
-        if (k < 2) { col_n += amp; }
-        amp *= 0.7;
-        cells *= 2;
-    }
-    return vec3(lo / lo_n, hi / hi_n, col / col_n);
-}
-
 // One triplanar lookup of a detail image (a high-pass luminance ratio, see BodyNodes): the coordinates are turned by `rot`, scaled and shifted first.
 float detail_lookup(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile, mat2 rot, float scale, vec2 shift) {
     float d = 0.0;
@@ -321,6 +313,45 @@ vec3 macro_noise(vec3 p, float footprint) {
     return vec3(a, b, c) / norm;
 }
 
+// Plan 351: the ground's multi-scale noise, x = the coarse octaves (patches of tens to thousands of metres), y = the fine ones (grain), z = the dry / lush colour patches, each about [-1, 1].
+// The six coarse octaves (cells 6 km down to 128 m) are NOT periodic: they are lattices of the body-fixed position `np` (metres), each on its own turned and shifted copy so no two share an axis,
+// so nothing repeats however far the camera looks (the periodic noise of plan 326 repeated every 4,096 m, which from the hub's height was a visible tiling). The four fine octaves (64 m to 8 m cells)
+// stay periodic at 4,096 m, which is invisible at that grain, but their strength follows a slow non-periodic field so a repeat of the same grain is never at the same strength.
+// An octave whose cell is under about one and a half pixels (footprint = metres per pixel) fades out: no aliasing.
+vec3 ground_noise(vec3 p, vec3 np, float footprint) {
+    float lo = 0.0, hi = 0.0, col = 0.0;
+    float lo_n = 0.0, hi_n = 0.0, col_n = 0.0;
+    float slow = 0.0;
+    float cells_m[6] = float[6](6144.0, 2560.0, 1024.0, 512.0, 256.0, 128.0);
+    float amps[6] = float[6](0.6, 0.8, 1.0, 0.7, 0.49, 0.343);
+    for (int k = 0; k < 6; k++) {
+        float cell_m = cells_m[k];
+        float vis = clamp(1.0 - (footprint * lod_bias) / cell_m, 0.0, 1.0);
+        bool is_patch = k < 4;
+        if (is_patch && map_base > 0.5) { vis = 0.0; }
+        if (vis > 0.0) {
+            mat3 rot = (k % 3 == 0) ? ROT0 : ((k % 3 == 1) ? ROT1 : ROT2);
+            float raw = vnoise_np(rot * np + vec3(float(k) * 7919.0 + 311.0, float(k) * 104729.0 + 17.0, float(k) * 1299709.0 + 523.0), cell_m * (1.0 + 0.037 * float(k)), 11u + uint(k) * 7919u) * 2.0 - 1.0;
+            lo += amps[k] * vis * raw;
+            if (is_patch) { col += amps[k] * vis * raw; }
+            if (k == 1) { slow = raw * vis; }
+        }
+        lo_n += amps[k];
+        if (is_patch) { col_n += amps[k]; }
+    }
+    float amp = 0.2401;
+    int cells = 64;
+    for (int k = 4; k < 8; k++) {
+        float cell_m = 4096.0 / float(cells);
+        float vis = clamp(1.0 - (footprint * lod_bias) / cell_m, 0.0, 1.0);
+        if (vis > 0.0) { hi += amp * vis * (vnoise(p, cells, 11u + uint(k) * 7919u) * 2.0 - 1.0); }
+        hi_n += amp;
+        amp *= 0.7;
+        cells *= 2;
+    }
+    return vec3(lo / lo_n, hi / hi_n * (1.0 + 0.5 * slow), col / col_n);
+}
+
 // One crater lattice: a crater sits inside its cell (centre kept in the middle 30 %, radius at most a quarter of the cell, so nothing crosses a cell edge), a dark floor,
 // a bright rim and a faint ejecta halo. Fades out while its radius is under a few pixels (no aliasing). Returns a brightness change.
 float crater_layer(vec3 p, float cell, uint seed, float footprint, float occupancy) {
@@ -375,6 +406,10 @@ vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 b
 }
 
 void fragment() {
+    // Plan 351: the body-fixed position in metres from the map's longitude and latitude (never repeats; sub-metre precision is plenty for cells of 128 m and up).
+    float lon = (UV.x - 0.5) * 6.2831853;
+    float lat = (0.5 - UV.y) * 3.14159265;
+    vec3 body_pos = vec3(cos(lat) * sin(lon), sin(lat), -cos(lat) * cos(lon)) * body_radius;
     float proc_f = 1.0 - smoothstep(proc_fade.x, proc_fade.y, length(VERTEX));
     float dist = length(VERTEX);
     vec3 tdx = dFdx(tile_pos);
@@ -408,13 +443,16 @@ void fragment() {
             if (f.z > 0.01) { coarse_sum += f.z * coarse_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z * coarse_factor, two) - 1.0); }
             if (f.w > 0.01) { coarse_sum += f.w * coarse_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w * coarse_factor, two) - 1.0); }
         }
-        m = (1.0 + fine_sum * fine_f) * (1.0 + coarse_sum * coarse_f);
+        // Plan 351: the detail textures repeat (16 m and 256 m tiles); a slow non-periodic field varies how strongly each shows from place to place, so a repeat is never the same strength
+        // as the last one (mean 1: the average look is unchanged).
+        float dmod = vnoise_np(ROT1 * body_pos + vec3(4177.0, 9011.0, 1523.0), 700.0, 77u);
+        m = (1.0 + fine_sum * fine_f * (0.7 + 0.6 * dmod)) * (1.0 + coarse_sum * coarse_f * (0.4 + 1.2 * dmod));
     }
 
     vec3 colour = base * max(m, 0.0);
     if (proc_f > 0.001 && detail_on > 0.5) {
         float footprint = max(length(tdx), length(tdy));
-        vec3 gn = ground_noise(tile_pos, footprint);
+        vec3 gn = ground_noise(tile_pos, body_pos, footprint);
         float n_mid = gn.x;
         float n_fine = gn.y;
         float n_col = gn.z;
@@ -448,11 +486,21 @@ void fragment() {
         float snow_cover = smoothstep(-0.15, 0.25, n_mid + 0.5 * n_fine + (f.w - 0.5) * 0.8);
         wn *= snow_cover;
         rock = clamp(rock + f.w * (1.0 - snow_cover), 0.0, 1.0);
+        // Plan 351: the shoreline sand, whatever the biome says (a space centre on grass still has a sand beach): low flat ground just above the sea, its upper edge moved by noise.
+        float beach = 0.0;
+        if (map_base < 0.5) {
+            float shift = beach_a.z * clamp(gn.x * 2.0, -1.0, 1.0);
+            beach = (1.0 - smoothstep(beach_a.x + shift, beach_a.y + shift, elev)) * smoothstep(beach_cos.x, beach_cos.y, cos_slope);
+            wg *= 1.0 - beach;
+            rock *= 1.0 - beach;
+            wn *= 1.0 - beach;
+            ws = ws * (1.0 - beach) + beach;
+        }
         bool home_biome = biome_on > 0.5 && map_base < 0.5;
         vec3 grass_base = home_biome ? mix(fam_col0, soil, biome_k) : fam_col0;
         vec3 sand_base = home_biome ? mix(fam_col2, soil, biome_k) : fam_col2;
         vec3 grass = grass_base * mix(vec3(1.0), mix(vec3(1.9, 1.5, 0.6), vec3(1.3, 1.15, 0.85), biome_k), smoothstep(-0.05, 0.4, n_col));
-        vec3 sand = sand_base * (1.0 + 0.5 * n_col);
+        vec3 sand = mix(sand_base, beach_col, beach) * (1.0 + 0.5 * n_col);
         vec3 ground = grass * wg + fam_col1 * rock + sand * ws + fam_col3 * wn;
         ground *= max(1.0 + 1.1 * n_mid + 0.8 * n_fine, 0.1);
         if (home_biome) { ground *= lk.x; }
@@ -470,9 +518,6 @@ void fragment() {
         float sea_f = smoothstep(0.0, 1.5, depth);
         if (map_base > 0.5) {
             // Plan 339: a body that is not the home one. The body-fixed position (from the map's longitude and latitude, so it never repeats) drives the macro field.
-            float lon = (UV.x - 0.5) * 6.2831853;
-            float lat = (0.5 - UV.y) * 3.14159265;
-            vec3 body_pos = vec3(cos(lat) * sin(lon), sin(lat), -cos(lat) * cos(lon)) * body_radius;
             vec3 mac = macro_noise(body_pos, footprint);
             vec2 jit = vec2(mac.x, mac.y * 0.5) * look_b.y / (6.2831853 * body_radius);
             vec3 pal = mix(textureLod(map_tex, UV, 6.0).rgb, textureLod(map_tex, UV + jit, 5.0).rgb, 0.7) * (wg * 1.0 + rock * 0.8 + ws * 1.1);
@@ -494,7 +539,11 @@ void fragment() {
         SPECULAR = 0.0;
         EMISSION = colour;
     } else {
-        ALBEDO = colour;
+        // Plan 351: distance haze, after lighting (the surface's colour thinned, the sky's colour toward the horizon added).
+        float haze = haze_opacity(VERTEX, VIEW_MATRIX);
+        ALBEDO = colour * (1.0 - haze);
+        EMISSION = haze_col * haze;
+        SPECULAR *= 1.0 - haze;
     }
 }
 ";

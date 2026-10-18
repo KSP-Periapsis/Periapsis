@@ -88,7 +88,8 @@ public static class TerrainShadingRules
     public const double FineFadeNear = 60.0, FineFadeFar = 700.0;
 
     /// <summary>The coarse layer's fade distances.</summary>
-    public const double CoarseFadeNear = 500.0, CoarseFadeFar = 6_000.0;
+    /// <remarks>Plan 351: 300 to 3,500 m (was 500 to 6,000): its texture tile is 256 m, which from a hub-height view is a pattern repeating every 70 pixels, so it goes sooner and is also broken up by a non-repeating noise in the shader.</remarks>
+    public const double CoarseFadeNear = 300.0, CoarseFadeFar = 3_500.0;
 
     /// <summary>The colour map's smoothing (a cubic filter that hides its coarse texels) is whole inside the first and gone beyond the second distance.</summary>
     public const double SmoothFadeNear = 1_500.0, SmoothFadeFar = 8_000.0;
@@ -101,6 +102,30 @@ public static class TerrainShadingRules
 
     /// <summary>Beach on the home body: sand at and below the first elevation, grass from the second.</summary>
     public const double BeachFullMetres = 8.0, BeachEndMetres = 40.0;
+
+    /// <summary>
+    /// Plan 351: the shoreline sand band, independent of the biome (a biome that dresses the coast as grass, such as the space centre's, would otherwise draw grass down to the water). Sand
+    /// is whole up to <see cref="ShoreSandFullMetres"/> above sea level and gone by <see cref="ShoreSandEndMetres"/>, the upper edge moved by up to <see cref="ShoreSandWobbleMetres"/> of
+    /// noise so it is not a contour line, and only on ground flatter than <see cref="ShoreSandSteepDegrees"/> (whole under <see cref="ShoreSandFlatDegrees"/>): a cliff stays rock. [H] by eye.
+    /// </summary>
+    public const double ShoreSandFullMetres = 4.0, ShoreSandEndMetres = 8.0, ShoreSandWobbleMetres = 1.5, ShoreSandFlatDegrees = 10.0, ShoreSandSteepDegrees = 26.0;
+
+    /// <summary>The shoreline sand's colour, linear RGB (the same as the "Shores" biome's soil).</summary>
+    public static readonly double[] ShoreSandColour = { 0.420, 0.360, 0.240 };
+
+    /// <summary>
+    /// Plan 351: the share of shoreline sand (0 to 1) at an elevation over sea level and a surface slope (cosine of the angle from the vertical), with <paramref name="wobble"/> (about -1 to 1)
+    /// moving the upper edge. The GPU does the same arithmetic.
+    /// </summary>
+    public static double ShoreSand(double elevationMetres, double cosSlope, double wobble)
+    {
+        var shift = ShoreSandWobbleMetres * wobble;
+        var height = 1.0 - SmoothStep(ShoreSandFullMetres + shift, ShoreSandEndMetres + shift, elevationMetres);
+        var cosFlat = Math.Cos(ShoreSandFlatDegrees * Math.PI / 180.0);
+        var cosSteep = Math.Cos(ShoreSandSteepDegrees * Math.PI / 180.0);
+        var flat = SmoothStep(cosSteep, cosFlat, cosSlope);
+        return height * flat;
+    }
 
     /// <summary>Layer strengths stay under this so <see cref="Modulation"/> never goes negative.</summary>
     public const double MaxStrength = 0.85;

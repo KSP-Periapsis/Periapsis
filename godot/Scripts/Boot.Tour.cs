@@ -115,6 +115,11 @@ public partial class Boot
             _atmosphere?.SetShellsHiddenForHarness(true);
             return () => _atmosphere?.SetShellsHiddenForHarness(false);
         }));
+        list.Add(("distance haze off", () =>
+        {
+            _atmosphere?.SetHazeEnabledForHarness(false);
+            return () => _atmosphere?.SetHazeEnabledForHarness(true);
+        }));
         list.Add(("sun shadows off", () =>
         {
             var was = _sun?.Shadows ?? false;
