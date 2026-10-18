@@ -34,6 +34,26 @@ public sealed class ControlSurfaceState
     public Vec3 LastAuthority { get; internal set; }
 
     /// <summary>
+    /// Plan 355: the stability-assist trim torque, N·m per control axis (pitch X, yaw Y, roll Z), accumulated by
+    /// <see cref="Periapsis.Sim.Physics.FlightControls.AssistTrimIntegralSeconds"/>. It lives here, with the deflections, because it is carried between
+    /// steps by the same owner and only aerodynamic-surface axes use it. Zero when assist is off or nothing flies.
+    /// </summary>
+    public Vec3 AssistTrim { get; private set; }
+
+    /// <summary>Add one step of trim integration: <paramref name="integrand"/> (N·m) over <paramref name="deltaTime"/>, bounded to the surfaces' authority on each axis.</summary>
+    internal void IntegrateTrim(Vec3 integrand, double deltaTime, Vec3 limit)
+    {
+        var next = AssistTrim + integrand * (deltaTime / Periapsis.Sim.Physics.FlightControls.AssistTrimIntegralSeconds);
+        AssistTrim = new Vec3(
+            System.Math.Clamp(next.X, -limit.X, limit.X),
+            System.Math.Clamp(next.Y, -limit.Y, limit.Y),
+            System.Math.Clamp(next.Z, -limit.Z, limit.Z));
+    }
+
+    /// <summary>Forget the trim (assist off, controls lost, no surfaces).</summary>
+    internal void ResetTrim() => AssistTrim = Vec3.Zero;
+
+    /// <summary>
     /// The authority record (surfaces, signs, per-surface responses) given to the last <see cref="ControlSurfaces.Advance"/>;
     /// null when there was none (no airflow, or nothing has advanced yet). A readout for the harness (plan 176).
     /// </summary>
@@ -88,6 +108,7 @@ public sealed class ControlSurfaceState
         LastCommand = Vec3.Zero;
         LastAuthority = Vec3.Zero;
         LastMeasured = null;
+        AssistTrim = Vec3.Zero;
     }
 }
 
@@ -317,8 +338,23 @@ public static class ControlSurfaces
             }
 
             var current = state.DeflectionOf(surface.PartInstanceId);
-            var step = surface.SpeedRadiansPerSecond * deltaTime;
-            var next = current + System.Math.Clamp(target - current, -step, step);
+            double next;
+            if (surface.Entry.IsAirbrake)
+            {
+                // A brake panel sweeps its range at the actuator speed (plan 125).
+                var step = surface.SpeedRadiansPerSecond * deltaTime;
+                next = current + System.Math.Clamp(target - current, -step, step);
+            }
+            else
+            {
+                // Plan 355 [H]: a steering surface follows its command as a first-order lag whose rate is the module's
+                // actuatorSpeed read as a 1/s constant, closing the fraction 1 - exp(-speed * dt) of the gap each step (a
+                // lerp), not a slew of speed degrees per second. At 40 deg/s a full 25 degree stroke took 0.6 s and the
+                // SAS braked a pitch-up 1 s late: 10.6 degrees past the release attitude, against 1.4 with the lag
+                // (stock actuatorSpeed 25-40 gives time constants of 25-40 ms).
+                var perSecond = surface.SpeedRadiansPerSecond * 180.0 / System.Math.PI;
+                next = current + (target - current) * (1.0 - System.Math.Exp(-perSecond * deltaTime));
+            }
             state.Set(surface.PartInstanceId, next, surface.RangeRadians);
         }
         state.LastCommand = command;

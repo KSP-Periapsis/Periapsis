@@ -456,6 +456,9 @@ public sealed partial class DemoFreePlaySession
     public (Vec3 Command, Vec3 AuthorityNewtonMetres) ControlSurfaceReadout =>
         (_controlSurfaces.LastCommand, _controlSurfaces.LastAuthority);
 
+    /// <summary>Plan 355: the stability-assist trim torque (control frame pitch, yaw, roll, N.m) the trim integrator holds; zero with assist off.</summary>
+    public Vec3 AssistTrimTorque => _controlSurfaces.AssistTrim;
+
     /// <summary>
     /// The per-surface authority record (signs and responses in the control frame) the last step gave the surfaces; null
     /// without airflow (plan 176 readout).
@@ -3479,8 +3482,13 @@ public sealed partial class DemoFreePlaySession
             // Resolver declined (Current, a reserved mode, or a degenerate frame): hold-current
             // bookkeeping. Follow the craft while the player steers, stand still when they let go.
             var steering = _controls.PitchRate != 0 || _controls.YawRate != 0 || _controls.RollRate != 0;
+            var seated = false;
             if (steering || _holdAttitude is null)
+            {
                 _holdAttitude = currentOrientation;
+                seated = true;
+            }
+            FollowHorizonWithHold(seated);
         }
         else
         {
@@ -3490,6 +3498,36 @@ public sealed partial class DemoFreePlaySession
         }
 
         DirectionalHoldResolved = resolvedHold is not null;
+    }
+
+    /// <summary>The local vertical (unit, inertial frame) at the last <see cref="FollowHorizonWithHold"/> call; null before the first.</summary>
+    private Vec3? _holdHorizonUp;
+
+    /// <summary>
+    /// Plan 355: a hold-current target in the air turns with the local horizon. The hold is an inertial attitude, and a plane
+    /// at 300 m/s over a 600 km body sees its horizon tip 0.029 degrees per second (the track's curvature plus the body's spin
+    /// under it), so an inertial pitch target drifted the nose 1.7 degrees up in a minute: +9 m/s of climb at the stick-centred
+    /// cruise. For a craft that flies on aerodynamic surfaces in air the target is carried with the vertical (the same shortest
+    /// rotation the landed case applies for the body's spin), so "hold" means "hold level and on heading". Rockets and craft
+    /// outside the air keep the inertial hold.
+    /// </summary>
+    private void FollowHorizonWithHold(bool seatedThisStep)
+    {
+        if (!TryPrimaryPhys(out var phys, out _) || phys.Position.SqrMagnitude <= 0)
+        {
+            _holdHorizonUp = null;
+            return;
+        }
+
+        var up = phys.Position.Normalized;
+        if (_holdHorizonUp is { } previous && !seatedThisStep && _holdAttitude is { } hold
+            && _controlSurfaces.LastAuthority.SqrMagnitude > 0)
+        {
+            var turn = ControlFrames.ShortestArc(previous, up);
+            _holdAttitude = (turn * hold).Normalized;
+        }
+
+        _holdHorizonUp = up;
     }
 
     /// <summary>

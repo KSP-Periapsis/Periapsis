@@ -795,7 +795,17 @@ public sealed class FlightSession
                             throttle,
                             holdAttitude,
                             isGroundedAndWheeled,
-                            surfaceAuthority?.Authority ?? default);
+                            surfaceAuthority?.Authority ?? default,
+                            controlSurfaces?.AssistTrim ?? default);
+
+                        // Plan 355: the trim follows the proportional demand while assist flies the aerodynamic surfaces.
+                        if (controlSurfaces is not null)
+                        {
+                            if (stabilityAssist && surfaceAuthority is not null)
+                                controlSurfaces.IntegrateTrim(result.AssistIntegrand, dt, surfaceAuthority.Authority);
+                            else
+                                controlSurfaces.ResetTrim();
+                        }
 
                         surfaceCommand = result.SurfaceCommand;
                         controlTorque = result.Torque;

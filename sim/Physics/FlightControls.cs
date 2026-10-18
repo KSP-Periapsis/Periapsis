@@ -223,7 +223,25 @@ public readonly record struct FlightControls(
         /// aero sampler computes at the deflection this command produces, so adding it here would count it twice.
         /// It is credited against the demand so the wheels and RCS are not asked for the same torque.
         /// </summary>
-        Vec3 SurfaceTorque = default);
+        Vec3 SurfaceTorque = default,
+        /// <summary>
+        /// Plan 355: what the stability-assist trim integrator should accumulate this step, N·m per control axis: the
+        /// proportional demand on each axis where the trim acts (aerodynamic-surface axes under assist, not commanded by hand,
+        /// not on the ground) and where the demand is not already beyond what the actuators can supply. The caller integrates
+        /// it (<see cref="AssistTrimIntegralSeconds"/>) and hands the sum back as <c>assistTrim</c>.
+        /// </summary>
+        Vec3 AssistIntegrand = default);
+
+    /// <summary>
+    /// Time constant of the stability-assist trim integrator (plan 355): the trim torque grows by the proportional demand
+    /// divided by this each second. The proportional-only law has a steady error under a steady disturbance: an aerodynamic
+    /// pitching moment M left the stock plane holding an attitude error of M · tau · responseTime / I (11 degrees at
+    /// 300 m/s with the wheels' 0.25 s and the hold's 1 s) and so descending at 50 m/s with the stick centred. The
+    /// integral takes that error out. 0.5 s keeps all three closed-loop poles stable and the pair well damped for the 0.25 s inner and 1 s
+    /// outer loops (s^3 + 4 s^2 + (4 + 4/Ti) s + 4/Ti: at Ti = 0.5 a real root at -0.86 and a pair at -1.57 +/- 2.61 j, damping 0.51; at Ti = 1 the pair is damped 0.69 but the trim takes 4 s to build, which
+    /// let the nose sag 6 degrees after a pull).
+    /// </summary>
+    public const double AssistTrimIntegralSeconds = 0.5;
 
     /// <summary>
     /// Default time constant for the rate controller: the time it would take to null a body-rate
@@ -392,7 +410,8 @@ public readonly record struct FlightControls(
         double throttle = 1.0,
         Quat? holdAttitude = null,
         bool isGroundedAndWheeled = false,
-        Vec3 surfaceAuthority = default)
+        Vec3 surfaceAuthority = default,
+        Vec3 assistTrim = default)
     {
         if (momentOfInertia <= 0)
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia), "Moment of inertia must be > 0.");
@@ -510,6 +529,14 @@ public readonly record struct FlightControls(
         // This is the "hold current" mode 023's umbrella assigns to 023b, implemented early because
         // T is unusable without it. 023b extends the same seam with the other hold targets
         // (prograde, normal, radial, target) by supplying a different holdAttitude.
+        // YAW DAMPER (plan 355). A craft with an aerodynamic yaw surface (a rudder) in air does not hold its heading on the yaw
+        // axis: assist only nulls the yaw rate there, so the airframe's own weathervane turns the nose into the airflow. A held
+        // heading made the stock plane fly sideways (a steady 3.6 degrees of sideslip eight seconds after a 0.5 s rudder tap),
+        // because the rudder's authority outweighs the tail's restoring moment and the velocity turns toward the nose only as
+        // fast as the side force can curve the path (about a 13 s time constant at 300 m/s). Pitch and roll keep the attitude
+        // hold (level flight and a bank are what the pilot holds); a pilot's yaw command still works.
+        var yawDamperOnly = stabilityAssist && !isGroundedAndWheeled && surfaceAuthority.Y > 1e-9;
+
         if (stabilityAssist && holdAttitude is { } hold)
         {
             // Error expressed in BODY frame: the rotation that would take the craft from where it
@@ -561,7 +588,10 @@ public readonly record struct FlightControls(
                 // sum to exactly 1, not up to sqrt(3)).
                 var unitAxis = axis / sinHalf;
                 var wheelCapacity = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll);
-                var totalCapacity = wheelCapacity + gimbalCapacity + rcsCapacity;
+                // Plan 355: aerodynamic surfaces are actuators too. Left out, a plane with weak wheels (or none) got a zero or tiny
+                // braking rate and the hold either never turned it back or crawled at the wheels' rate while the surfaces could
+                // have done it in seconds.
+                var totalCapacity = wheelCapacity + gimbalCapacity + rcsCapacity + surfaceAuthority;
                 var axisTorqueCapacity =
                     unitAxis.X * unitAxis.X * totalCapacity.X +
                     unitAxis.Y * unitAxis.Y * totalCapacity.Y +
@@ -587,7 +617,7 @@ public readonly record struct FlightControls(
                 // Only on axes the player is not driving. A commanded axis stays the player's.
                 commandedRate = new Vec3(
                     controls.PitchRate == 0 ? holdRate.X : controls.PitchRate,
-                    controls.YawRate == 0 ? holdRate.Y : -controls.YawRate,
+                    controls.YawRate == 0 ? (yawDamperOnly ? 0.0 : holdRate.Y) : -controls.YawRate,
                     controls.RollRate == 0 ? holdRate.Z : controls.RollRate);
             }
         }
@@ -608,6 +638,22 @@ public readonly record struct FlightControls(
                 controls.PitchRate == 0 ? 0 : demand.X,
                 controls.YawRate == 0 ? 0 : demand.Y,
                 controls.RollRate == 0 ? 0 : demand.Z);
+        }
+
+        // TRIM INTEGRATOR (plan 355). Under assist the demand is proportional in the rate error, so a steady disturbance
+        // (an aerodynamic moment about the centre of mass) leaves a steady attitude error. On the axes whose actuator is
+        // an aerodynamic surface the demand is offset by the accumulated trim torque, which the caller integrates from
+        // AssistIntegrand. Not applied on an axis the player is commanding, on the ground (the wheels' contact moments are not a
+        // trim), or on an axis with no surface authority (the gimbal and wheels of a rocket keep the old, exact behaviour).
+        var assistIntegrand = Vec3.Zero;
+        if (stabilityAssist && !isGroundedAndWheeled && surfaceAuthority.SqrMagnitude > 0)
+        {
+            var wheelCap = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll);
+            var capacity = wheelCap + gimbalCapacity + rcsCapacity + surfaceAuthority;
+            assistIntegrand = new Vec3(
+                TrimAxis(ref demand, 0, controls.PitchRate, surfaceAuthority.X, assistTrim.X, capacity.X),
+                TrimAxis(ref demand, 1, controls.YawRate, yawDamperOnly ? 0.0 : surfaceAuthority.Y, assistTrim.Y, capacity.Y),
+                TrimAxis(ref demand, 2, controls.RollRate, surfaceAuthority.Z, assistTrim.Z, capacity.Z));
         }
 
         // GIMBAL FIRST, then wheels, then RCS.
@@ -788,7 +834,25 @@ public readonly record struct FlightControls(
             residualForce,
             rcsFiringThrusters,
             surfaceCommand,
-            surfaceCredit);
+            surfaceCredit,
+            assistIntegrand);
+    }
+
+    /// <summary>
+    /// One axis of the trim integrator (plan 355): add the trim to <paramref name="demand"/> on this axis when it applies, and
+    /// return the proportional demand the caller should integrate (zero when the axis is commanded, has no surface
+    /// authority, or the total demand already exceeds the capacity in the direction of the error: anti-windup).
+    /// </summary>
+    private static double TrimAxis(ref Vec3 demand, int axis, double playerRate, double authority, double trim, double capacity)
+    {
+        if (playerRate != 0 || authority <= 1e-9)
+            return 0.0;
+        var p = axis == 0 ? demand.X : axis == 1 ? demand.Y : demand.Z;
+        var total = p + trim;
+        demand = axis == 0 ? new Vec3(total, demand.Y, demand.Z)
+            : axis == 1 ? new Vec3(demand.X, total, demand.Z)
+            : new Vec3(demand.X, demand.Y, total);
+        return System.Math.Abs(total) > capacity && System.Math.Sign(total) == System.Math.Sign(p) ? 0.0 : p;
     }
 
     /// <summary>

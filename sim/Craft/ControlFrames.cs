@@ -104,13 +104,14 @@ public static class ControlFrames
         double throttle = 1.0,
         Quat? holdAttitude = null,
         bool isGroundedAndWheeled = false,
-        Vec3 surfaceAuthority = default)
+        Vec3 surfaceAuthority = default,
+        Vec3 assistTrim = default)
     {
         if (IsIdentity(k))
             return FlightControls.ControlTorque(
                 controls, current, momentOfInertia, reactionWheelTorque, rcsThrusters, rcsEnabled,
                 responseTimeSeconds, stabilityAssist, gimbalMounts, throttle, holdAttitude, isGroundedAndWheeled,
-                surfaceAuthority);
+                surfaceAuthority, assistTrim);
 
         var kInv = k.Inverse;
         var result = FlightControls.ControlTorque(
@@ -126,7 +127,8 @@ public static class ControlFrames
             throttle,
             holdAttitude is { } hold ? (hold * k).Normalized : null,
             isGroundedAndWheeled,
-            surfaceAuthority);
+            surfaceAuthority,
+            assistTrim);
 
         return result with
         {

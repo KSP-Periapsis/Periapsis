@@ -210,6 +210,11 @@ Three fixture facts, each of which has silently invalidated a test:
   `CarryAttitude` (the landed co-rotation) never runs and a landed-attitude test passes on broken code (plan 096).
   Give such a test its own body with `rotPeriod` set.
 
+- **Stability assist is on by default, so a "stick centred" flight test with assist off measures the airframe, not what the player sees.**
+  A plane hands off settles where its pitch moment is zero (the stock `Aeris 4A`: AoA -1.2 degrees, level at 300 m/s needs 4.1); with assist on the
+  trim integrator holds it level (plan 355). Set `StabilityAssistEnabled` explicitly and say which in the test's name. `Plane355` (the `Aeris 4A` at
+  altitude, gear up) and `PlaneHandling355Tests` are the fixture to copy.
+
 `tests/Periapsis.Sim.Tests/GimbalEndToEndTests.cs` documents the first two at their point of use;
 read it before writing a new flight fixture.
 

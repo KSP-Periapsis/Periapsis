@@ -165,12 +165,24 @@ public static class VesselAeroSampler
         double speed,
         double mach,
         double density,
-        PhysicsConfig physics)
+        PhysicsConfig physics,
+        Vec3 angularVelocityBody = default)
     {
         if (speed <= 0 || density <= 0)
             return (Vec3.Zero, Vec3.Zero);
 
         var partToVessel = orientation * part.LocalPose.Rotation;
+
+        // Plan 355: the flow at the cube centre includes the part's own turning speed (omega x r).
+        var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+        var lever = part.LocalPose.Position + partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(centre));
+        var localFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, lever);
+        var localSpeed = localFlow.Magnitude;
+        if (localSpeed <= 0)
+            return (Vec3.Zero, Vec3.Zero);
+        mach = mach * localSpeed / speed;
+        velocityRelativeToAtmosphere = localFlow;
+        speed = localSpeed;
         var vHat = velocityRelativeToAtmosphere.Normalized;
         var force = Vec3.Zero;
 
@@ -201,8 +213,6 @@ public static class VesselAeroSampler
                      * (sinAlpha > 0 ? -magnitude : magnitude);
         }
 
-        var centre = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-        var lever = part.LocalPose.Position + partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(centre));
         return (force, Vec3.Cross(lever, force));
 
         static double FaceArea(DragCube c, IReadOnlyList<double>? reductions, int i)
@@ -463,8 +473,24 @@ public static class VesselAeroSampler
                     // last step. Without it, flight along the nose (body +Z) was scored as part +Z:
                     // every stack part met the air with a side face, and drag did not depend on the
                     // flow direction or on occlusion at all (plan 048 Editor flight, 3.3 m² either way).
+                    // Plan 355: the air a part meets is the vessel's velocity plus the part's own turning speed about the
+                    // CoM (omega x r), at the point the cube's force acts. At zero angular velocity this is the vessel's
+                    // velocity exactly.
+                    var cubeLever = part.LocalPose.Position;
+                    if (dragOcclusion?.CentreOfPressureOffsets is { } copsForFlow
+                        && copsForFlow.TryGetValue(part.PartInstanceId, out var copForFlow))
+                        cubeLever += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(copForFlow));
+                    var cubeFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, cubeLever);
+                    var cubeSpeed = cubeFlow.Magnitude;
+                    if (cubeSpeed <= 1e-9)
+                    {
+                        // A point turning exactly as fast as the vessel flies: no air moves past it; fall back to the vessel's flow.
+                        cubeFlow = velocityRelativeToAtmosphere;
+                        cubeSpeed = speed;
+                    }
+                    var cubeMach = speed > 0 ? mach * cubeSpeed / speed : mach;
                     var velocityPartFrame = Craft.CraftAssembly.BodyToAssemblyPosition(
-                        partToVessel.Inverse.Rotate(velocityRelativeToAtmosphere));
+                        partToVessel.Inverse.Rotate(cubeFlow));
 
                     // Look up per-part occlusion reductions (plan 048).
                     double[]? reductions = null;
@@ -477,7 +503,7 @@ public static class VesselAeroSampler
                     var sampleVelocity = velocityPartFrame;
                     if (flowAligned)
                         sampleVelocity = new Vec3(0, speed, 0);
-                    var sample = DragCubeSampler.Sample(cube, sampleVelocity, speed, mach, density,
+                    var sample = DragCubeSampler.Sample(cube, sampleVelocity, flowAligned ? speed : cubeSpeed, flowAligned ? mach : cubeMach, density,
                         physics, reductions);
                     if (flowAligned)
                     {
@@ -504,7 +530,7 @@ public static class VesselAeroSampler
                     if (sink is not null)
                     {
                         bkCubeForce = forceVesselFrame;
-                        var dom = DragCubeSampler.DominantFace(cube, velocityPartFrame, speed, mach, density,
+                        var dom = DragCubeSampler.DominantFace(cube, velocityPartFrame, cubeSpeed, cubeMach, density,
                             physics, reductions);
                         bkDragArea = sample.DragArea;
                         bkFace = dom.Face;
@@ -558,7 +584,7 @@ public static class VesselAeroSampler
 
                 var (liftForceVessel, partLiftTorque) = SampleLiftingSurface(
                     part, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density,
-                    physics, deflection, colOffset);
+                    physics, deflection, colOffset, angularVelocityBody);
 
                 liftForce += liftForceVessel;
                 netForce += liftForceVessel;
@@ -594,7 +620,7 @@ public static class VesselAeroSampler
                 dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out bodyReductions);
                 var (bodyForce, bodyTorque) = SampleBodyLift(
                     part, partCube, bodyReductions, bodyCurves, orientation, velocityRelativeToAtmosphere, speed,
-                    mach, density, physics);
+                    mach, density, physics, angularVelocityBody);
                 liftForce += bodyForce;
                 netForce += bodyForce;
                 liftTorque += bodyTorque;
@@ -646,9 +672,31 @@ public static class VesselAeroSampler
         double density,
         PhysicsConfig physics,
         double deflectionRadians = 0,
-        Vec3? centreOfLiftOffset = null)
+        Vec3? centreOfLiftOffset = null,
+        Vec3 angularVelocityBody = default)
     {
         var partToVessel = orientation * part.LocalPose.Rotation;
+
+        // Lever arm: the part's CoM-relative position, moved to its centre of lift when it declares one (plan 233:
+        // CoLOffset, in the part's own axes, through the same body basis and part rotation as the CoP path).
+        var leverArm = part.LocalPose.Position;
+        if (centreOfLiftOffset is { } col)
+            leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(col));
+
+        // Plan 355: the air the surface meets is the vessel's velocity plus the surface's own turning speed about the CoM
+        // (omega x r) at its centre of lift. This is what damps a pitch, roll or yaw rate: a tail that moves down meets
+        // air moving up past it and lifts back.
+        if (angularVelocityBody.SqrMagnitude > 0)
+        {
+            var localFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, leverArm);
+            var localSpeed = localFlow.Magnitude;
+            if (localSpeed > 0 && speed > 0)
+            {
+                mach = mach * localSpeed / speed;
+                speed = localSpeed;
+                velocityRelativeToAtmosphere = localFlow;
+            }
+        }
 
         // Surface normal: the module's axis (transformDir/transformSign, default +Z) through
         // the body basis, then through partToVessel.
@@ -685,12 +733,16 @@ public static class VesselAeroSampler
             force = LiftingSurfaceSampler.Force(liftSample, velocityRelativeToAtmosphere, surfaceNormalVessel);
         }
 
-        // Lever arm: the part's CoM-relative position, moved to its centre of lift when it declares one (plan 233:
-        // CoLOffset, in the part's own axes, through the same body basis and part rotation as the CoP path).
-        var leverArm = part.LocalPose.Position;
-        if (centreOfLiftOffset is { } col)
-            leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(col));
         return (force, Vec3.Cross(leverArm, force));
     }
+
+    /// <summary>
+    /// The air velocity a point <paramref name="lever"/> (CoM-relative, vessel frame) meets: the vessel's velocity relative
+    /// to the air plus the point's own velocity from turning, omega x r (plan 355). Both in the vessel frame.
+    /// </summary>
+    internal static Vec3 LocalFlow(Vec3 velocityRelativeToAtmosphere, Vec3 angularVelocityBody, Vec3 lever) =>
+        angularVelocityBody.SqrMagnitude > 0
+            ? velocityRelativeToAtmosphere + Vec3.Cross(angularVelocityBody, lever)
+            : velocityRelativeToAtmosphere;
 
 }

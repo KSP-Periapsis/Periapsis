@@ -257,7 +257,7 @@ public class ControlSurfaces112M2Tests
     // -----------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void A_surface_moves_toward_its_target_at_the_actuator_speed_and_stops_at_the_range()
+    public void A_surface_follows_its_target_as_a_lag_at_the_actuator_rate_and_stops_at_the_range()
     {
         var parts = new List<CraftAssemblyPart> { Part("e_1", "elevon", new Vec3(0, 0, -4)) };
         var entries = new Dictionary<string, LiftingSurfaceEntry> { ["elevon"] = Elevon(range: 20, speed: 40) };
@@ -266,24 +266,30 @@ public class ControlSurfaces112M2Tests
             surfaces, parts, Quat.Identity, PositiveAoaVelocity(150, 0), 0.3, 1.2, DragCubeSamplerTests.Fixture());
         var state = new ControlSurfaceState();
 
-        // Full nose-up command on X; the surface's X sign is -1, so its target is +range.
+        // Full nose-up command on X; the surface's X sign is -1, so its target is +range. Plan 355 [H]: the deflection closes
+        // 1 - exp(-actuatorSpeed x dt) of the gap each step (a lerp), not 40 degrees per second.
         var command = new Vec3(-1, 0, 0);
         ControlSurfaces.Advance(state, surfaces, authority, command, 0.05);
-        Assert.Equal(2.0 * Deg, state.DeflectionOf("e_1"), 9); // 40 deg/s * 0.05 s
+        Assert.Equal(20.0 * Deg * (1.0 - System.Math.Exp(-2.0)), state.DeflectionOf("e_1"), 9);
 
         for (var i = 0; i < 40; i++)
             ControlSurfaces.Advance(state, surfaces, authority, command, 0.05);
-        Assert.Equal(20.0 * Deg, state.DeflectionOf("e_1"), 9);
+        Assert.Equal(20.0 * Deg, state.DeflectionOf("e_1"), 6);
 
-        // Half command: target 10 degrees, reached from above at the same rate.
+        // Half command: target 10 degrees, reached from above.
         for (var i = 0; i < 40; i++)
             ControlSurfaces.Advance(state, surfaces, authority, new Vec3(-0.5, 0, 0), 0.05);
-        Assert.Equal(10.0 * Deg, state.DeflectionOf("e_1"), 9);
+        Assert.Equal(10.0 * Deg, state.DeflectionOf("e_1"), 6);
+
+        // Never past the target, whatever the step: a lag cannot overshoot.
+        var big = new ControlSurfaceState();
+        ControlSurfaces.Advance(big, surfaces, authority, command, 10.0);
+        Assert.InRange(big.DeflectionOf("e_1"), 0.0, 20.0 * Deg + 1e-12);
 
         // No airflow measured: neutral.
         for (var i = 0; i < 40; i++)
             ControlSurfaces.Advance(state, surfaces, null, command, 0.05);
-        Assert.Equal(0.0, state.DeflectionOf("e_1"), 9);
+        Assert.Equal(0.0, state.DeflectionOf("e_1"), 6);
     }
 
     // -----------------------------------------------------------------------------------------------------
@@ -434,9 +440,11 @@ public class ControlSurfaces112M2Tests
     public void A_nose_up_command_deflects_the_tail_surface_and_pitches_the_nose_up()
     {
         // Control law sign: pitch rate is about +X, positive takes the nose DOWN; a nose-up command is negative.
-        var up = Fly(pitchRate: -0.7854, speed: 150, steps: 6);
-        var down = Fly(pitchRate: +0.7854, speed: 150, steps: 6);
-        var none = Fly(pitchRate: -0.7854, speed: 150, steps: 6, withSurfaceState: false);
+        // Plan 355: the surface follows its command as a lag (17.3 degrees of the 20 after one 0.05 s step), and this tail-only craft
+        // (840 kg m2, a fin 4 m aft) weathercocks within a quarter second, so the response is read after two steps.
+        var up = Fly(pitchRate: -0.7854, speed: 150, steps: 2);
+        var down = Fly(pitchRate: +0.7854, speed: 150, steps: 2);
+        var none = Fly(pitchRate: -0.7854, speed: 150, steps: 2, withSurfaceState: false);
         _output.WriteLine(
             $"nose-up stick: omega.X={up.Attitude.AngularVelocity.X:E4}, deflection={up.Surfaces.DeflectionOf("fin_1") / Deg:F2} deg; " +
             $"nose-down stick: omega.X={down.Attitude.AngularVelocity.X:E4}, deflection={down.Surfaces.DeflectionOf("fin_1") / Deg:F2} deg; " +
@@ -447,14 +455,12 @@ public class ControlSurfaces112M2Tests
         Assert.True(up.Attitude.AngularVelocity.X < 0.0, "nose-up command: angular velocity about +X is negative (nose-up)");
         Assert.True(down.Surfaces.DeflectionOf("fin_1") < 0.0);
         Assert.True(down.Attitude.AngularVelocity.X > 0.0);
-        // The two senses are mirror images up to gravity: it bends the velocity 1 degree toward body -Y over the run, which
-        // adds to the nose-down deflection's angle of attack and subtracts from the nose-up one (measured 1.006 vs 1.212
-        // rad/s). Equal within 25 %.
+        // The two senses are mirror images up to gravity, which bends the velocity toward body -Y. Equal within 25 %.
         Near(-up.Attitude.AngularVelocity.X, down.Attitude.AngularVelocity.X, System.Math.Abs(up.Attitude.AngularVelocity.X) * 0.25);
-        // 6 steps of 0.05 s at 40 deg/s: 12 degrees, inside the 20 degree range.
-        Assert.Equal(12.0 * Deg, up.Surfaces.DeflectionOf("fin_1"), 6);
-        // Without the surface state the same stick barely turns the craft (measured 0.025 rad/s against 1.006): the fin still
-        // lifts passively at the 1 degree angle of attack gravity gives it, but nothing answers the stick.
+        // Two 0.05 s steps of a lag at 40 per second: 20 degrees x (1 - exp(-40 x 0.1)) = 19.63 degrees, inside the 20 degree range.
+        Assert.Equal(20.0 * Deg * (1.0 - System.Math.Exp(-4.0)), up.Surfaces.DeflectionOf("fin_1"), 6);
+        // Without the surface state the same stick barely turns the craft: the fin still lifts passively at the 1 degree angle of
+        // attack gravity gives it, but nothing answers the stick.
         Assert.True(System.Math.Abs(none.Attitude.AngularVelocity.X) < 0.1 * System.Math.Abs(up.Attitude.AngularVelocity.X));
     }
 
@@ -474,8 +480,8 @@ public class ControlSurfaces112M2Tests
     {
         // The identical craft turned 90 degrees about X so forward is body -Y (the SPH cockpit's control frame K). Pitch is
         // about the control frame's X, which is still body X, so the same stick gives the same body-X angular velocity.
-        var plain = Fly(pitchRate: -0.7854, speed: 150, steps: 6);
-        var turned = Fly(pitchRate: -0.7854, speed: 150, steps: 6, sphFrame: true);
+        var plain = Fly(pitchRate: -0.7854, speed: 150, steps: 2);
+        var turned = Fly(pitchRate: -0.7854, speed: 150, steps: 2, sphFrame: true);
         _output.WriteLine(
             $"plain: omega={plain.Attitude.AngularVelocity}, deflection {plain.Surfaces.DeflectionOf("fin_1") / Deg:F2} deg; " +
             $"turned frame: omega={turned.Attitude.AngularVelocity}, deflection {turned.Surfaces.DeflectionOf("fin_1") / Deg:F2} deg");
