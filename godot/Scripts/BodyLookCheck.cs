@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+using Periapsis.Data.Scene;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>bodylook</c> scenario (plan 339): the ground of any body that has terrain, as pictures only. A lit ground point is chosen (about 35 degrees from the
+/// sub-solar point, so relief is lit from the side), and the camera is put 2 m, 1 km and 20 km above it looking at the ground ahead, perpendicular to the sun.
+/// One picture per height, <c>look-&lt;body&gt;-&lt;height&gt;.png</c>, plus the mean and spread of the ground region's luminance (a numeric check that the ground is not flat).
+/// </summary>
+public sealed class BodyLookCheck
+{
+    public static readonly double[] HeightsMetres = { 2.0, 1_000.0, 20_000.0 };
+    private static readonly double[] PitchDegrees = { 20.0, 25.0, 40.0 };
+    private const int StarBodyId = 1;
+    private const int MinSettleFrames = 12;
+    private const double SettleTimeoutMs = 120_000;
+    private const double SunAngleDegrees = 35.0;
+
+    private enum Phase { Wait, Settle, Done }
+
+    private readonly BodyNodes _bodies;
+    private readonly OrbitCamera _camera;
+    private readonly BodyElevationSampler _sampler;
+    private readonly int _bodyId;
+    private readonly double _radius;
+    private readonly string _outDir;
+    private readonly Action<string> _saveShot;
+    private readonly Action<string> _log;
+    private readonly Action<Vector3> _setSun;
+    private readonly List<object> _results = new();
+    private Phase _phase = Phase.Wait;
+    private double _phaseStartMs = Time.GetTicksMsec();
+    private int _phaseFrames;
+    private int _height;
+    private Vector3 _ground;
+    private bool _haveGround;
+    private Vector3 _sunLocal = Vector3.Right;
+    private string? _error;
+
+    public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun)
+    {
+        _setSun = setSun;
+        _bodies = bodies;
+        _camera = camera;
+        _sampler = sampler;
+        _bodyId = bodyId;
+        _radius = radiusMetres;
+        _outDir = outDir;
+        _saveShot = saveShot;
+        _log = log;
+    }
+
+    public bool Done => _phase == Phase.Done;
+    public bool Failed => _error is not null;
+
+    private static (double Lat, double Lon) LatLon(Vector3 unit) => (Math.Asin(Math.Clamp(unit.Y, -1f, 1f)), Math.Atan2(unit.X, -unit.Z));
+
+    private Vector3 Up => _ground.Normalized();
+
+    private void Place(Node3D root)
+    {
+        var up = Up;
+        // Heading: horizontal, perpendicular to the sun, so the sun's side lights the relief.
+        var side = up.Cross(_sunLocal).Normalized();
+        if (side.LengthSquared() < 1e-6f)
+            side = Vector3.Up.Cross(up).Normalized();
+        var pitch = PitchDegrees[_height] * Math.PI / 180.0;
+        var camLocal = _ground + up * (float)HeightsMetres[_height];
+        var direction = side * (float)Math.Cos(pitch) - up * (float)Math.Sin(pitch);
+        _bodies.TerrainCameraOverrideBodyLocal = camLocal;
+        _camera.SetFreeView(root.ToGlobal(camLocal), root.ToGlobal(camLocal + direction * 100f), root.GlobalBasis * up);
+    }
+
+    public void Tick()
+    {
+        if (_phase == Phase.Done)
+            return;
+        _phaseFrames++;
+        var root = _bodies.NodeFor(_bodyId);
+        var star = _bodies.NodeFor(StarBodyId);
+        if (root is null || star is null)
+        {
+            Fail("no body or star node");
+            return;
+        }
+        if (Time.GetTicksMsec() - _phaseStartMs > SettleTimeoutMs)
+        {
+            Fail($"did not settle in {_phase}");
+            return;
+        }
+        _sunLocal = root.ToLocal(star.GlobalPosition).Normalized();
+
+        if (!_haveGround)
+        {
+            // Pick the lit point: rotate the sub-solar direction away from the sun, about a horizontal axis, by SunAngleDegrees.
+            var axis = _sunLocal.Cross(Vector3.Up);
+            if (axis.LengthSquared() < 1e-6f)
+                axis = Vector3.Right;
+            var unit = _sunLocal.Rotated(axis.Normalized(), (float)(SunAngleDegrees * Math.PI / 180.0));
+            var (lat, lon) = LatLon(unit);
+            var elevation = _sampler.TryGetRenderElevationMetres(_bodyId, lat, lon, out var e) ? e : 0.0;
+            _ground = unit * (float)(_radius + elevation);
+            _haveGround = true;
+            _log($"[Periapsis.Godot] bodylook: body {_bodyId} point lat {lat * 180 / Math.PI:F2} lon {lon * 180 / Math.PI:F2} elevation {elevation:F0} m");
+        }
+        Place(root);
+        _setSun(star.GlobalPosition - root.ToGlobal(_ground));
+        var terrain = _bodies.TerrainFor(_bodyId);
+        if (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames)
+            return;
+
+        if (_phase == Phase.Wait)
+        {
+            // Snap the ground to the drawn surface (a ray down through the triangles), then settle at the first height.
+            var up = Up;
+            if (terrain.TryRayCast(up * (float)(_radius + 12_000.0), -up, out var hit, out _))
+                _ground = hit;
+            _phase = Phase.Settle;
+            _phaseFrames = 0;
+            _phaseStartMs = Time.GetTicksMsec();
+            return;
+        }
+
+        var name = $"look-{_bodyId}-{(int)HeightsMetres[_height]}m.png";
+        var path = Path.Combine(_outDir, name);
+        _saveShot(path);
+        var image = Image.LoadFromFile(path);
+        image.Convert(Image.Format.Rgba8);
+        var w = image.GetWidth();
+        var h = image.GetHeight();
+        var data = image.GetData();
+        double sum = 0.0, sumSq = 0.0;
+        var count = 0;
+        for (var y = h * 6 / 10; y < h - h / 20; y++)
+        {
+            for (var x = w / 10; x < w - w / 10; x++)
+            {
+                var o = (y * w + x) * 4;
+                var l = (0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2]) / 255.0;
+                sum += l;
+                sumSq += l * l;
+                count++;
+            }
+        }
+        var mean = sum / count;
+        var spread = Math.Sqrt(Math.Max(0.0, sumSq / count - mean * mean));
+        _results.Add(new { picture = name, heightMetres = HeightsMetres[_height], lumaMean = Math.Round(mean, 4), lumaSpread = Math.Round(spread, 4) });
+        _height++;
+        _phaseFrames = 0;
+        _phaseStartMs = Time.GetTicksMsec();
+        if (_height >= HeightsMetres.Length)
+        {
+            _bodies.TerrainCameraOverrideBodyLocal = null;
+            _camera.ClearFreeView();
+            _phase = Phase.Done;
+        }
+    }
+
+    private void Fail(string message)
+    {
+        _error = message;
+        _phase = Phase.Done;
+    }
+
+    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results } };
+}

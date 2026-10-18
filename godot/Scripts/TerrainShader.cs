@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
 using Godot;
 using Periapsis.Data.Geometry;
 
@@ -28,7 +29,7 @@ public static class TerrainShader
     public static Shader Shader => _shader ??= new Shader { Code = Code, ResourceName = "TerrainShading" };
 
     /// <summary>A material for one body from its colour map and the four detail textures (a null one stays white: no modulation from that family).</summary>
-    public static ShaderMaterial CreateMaterial(string name, Texture2D map, Texture2D?[] detail, float[] meanLuminance, int bodyId)
+    public static ShaderMaterial CreateMaterial(string name, Texture2D map, Texture2D?[] detail, float[] meanLuminance, int bodyId, double radiusMetres = 0.0)
     {
         var material = new ShaderMaterial { Shader = Shader, ResourceName = name };
         material.SetShaderParameter("map_tex", map);
@@ -42,6 +43,20 @@ public static class TerrainShader
             material.SetShaderParameter("fam_col" + i, new Vector3((float)c[0], (float)c[1], (float)c[2]));
         }
         material.SetShaderParameter("map_base", TerrainShadingRules.UsesMapAsBase(bodyId) ? 1.0f : 0.0f);
+        // Plan 339: the dressing of a body that is not the home one (macro noise, slope, highlands, craters), all from the shared rules.
+        var look = TerrainShadingRules.BodyLook(bodyId);
+        var macro = TerrainShadingRules.MacroCellMetres;
+        var crater = TerrainShadingRules.CraterCellMetres;
+        material.SetShaderParameter("body_radius", (float)Math.Max(radiusMetres, 1000.0));
+        material.SetShaderParameter("look_a", new Vector4((float)look.Macro, (float)look.Highland, (float)look.SlopeDarken, (float)look.Crater));
+        material.SetShaderParameter("look_b", new Vector2((float)look.ElevationScaleMetres, (float)look.TintJitterMetres));
+        material.SetShaderParameter("macro_cells_a", new Vector3((float)macro[0], (float)macro[1], (float)macro[2]));
+        material.SetShaderParameter("macro_cells_b", new Vector4((float)macro[3], (float)macro[4], (float)macro[5], (float)macro[6]));
+        material.SetShaderParameter("macro_persistence", (float)TerrainShadingRules.MacroPersistence);
+        material.SetShaderParameter("crater_cells", new Vector4((float)crater[0], (float)crater[1], (float)crater[2], (float)crater[3]));
+        material.SetShaderParameter("crater_occupancy", (float)TerrainShadingRules.CraterCellOccupancy);
+        material.SetShaderParameter("slope_cos", new Vector2(
+            (float)Math.Cos(TerrainShadingRules.LookSlopeStartDegrees * Math.PI / 180.0), (float)Math.Cos(TerrainShadingRules.LookSlopeFullDegrees * Math.PI / 180.0)));
         material.SetShaderParameter("proc_fade", new Vector2((float)TerrainShadingRules.ProceduralFadeNear, (float)TerrainShadingRules.ProceduralFadeFar));
         material.SetShaderParameter("detail_mean", new Vector4(meanLuminance[0], meanLuminance[1], meanLuminance[2], meanLuminance[3]));
         material.SetShaderParameter("fine_tile", new Vector4(
@@ -93,18 +108,29 @@ uniform vec3 fam_col1 = vec3(0.2, 0.19, 0.17);
 uniform vec3 fam_col2 = vec3(0.35, 0.3, 0.2);
 uniform vec3 fam_col3 = vec3(0.85, 0.87, 0.9);
 uniform float map_base = 0.0;
+uniform float body_radius = 600000.0;
+uniform vec4 look_a = vec4(0.35, 0.1, 0.4, 0.5);
+uniform vec2 look_b = vec2(4000.0, 9000.0);
+uniform vec3 macro_cells_a = vec3(40000.0, 16000.0, 7000.0);
+uniform vec4 macro_cells_b = vec4(3000.0, 1300.0, 560.0, 240.0);
+uniform float macro_persistence = 0.78;
+uniform vec4 crater_cells = vec4(6000.0, 1500.0, 400.0, 100.0);
+uniform float crater_occupancy = 0.55;
+uniform vec2 slope_cos = vec2(0.9976, 0.9135);
 uniform vec2 proc_fade = vec2(20000.0, 150000.0);
 
 varying float elev;
 varying vec4 fam;
 varying vec3 tile_pos;
 varying vec3 mnormal;
+varying float cos_slope;
 
 void vertex() {
     fam = CUSTOM0;
     tile_pos = CUSTOM1.xyz;
     mnormal = NORMAL;
     elev = UV2.x;
+    cos_slope = UV2.y;
 }
 
 // Cubic B-spline filtering of the colour map with four bilinear taps: smooth, and it keeps the map's mean.
@@ -167,6 +193,7 @@ vec3 ground_noise(vec3 p, float footprint) {
     for (int k = 0; k < 8; k++) {
         float cell_m = 4096.0 / float(cells);
         float vis = clamp(1.0 - (footprint * 1.5) / cell_m, 0.0, 1.0);
+        if (k < 2 && map_base > 0.5) { vis = 0.0; }
         if (vis > 0.0) {
             float v = amp * vis * (vnoise(p, cells, 11u + uint(k) * 7919u) * 2.0 - 1.0);
             if (k < 4) { lo += v; } else { hi += v; }
@@ -180,14 +207,123 @@ vec3 ground_noise(vec3 p, float footprint) {
     return vec3(lo / lo_n, hi / hi_n, col / col_n);
 }
 
-// One family's detail value at a tile size: the triplanar lookup of the detail image (a high-pass luminance ratio, see BodyNodes), over its mean so a patch averages 1.
-float detail_value(sampler2D t, float mean_ratio, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile) {
+// One triplanar lookup of a detail image (a high-pass luminance ratio, see BodyNodes): the coordinates are turned by `rot`, scaled and shifted first.
+float detail_lookup(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile, mat2 rot, float scale, vec2 shift) {
     float d = 0.0;
     float used = 0.0;
-    if (w.x > 0.02) { used += w.x; d += w.x * textureGrad(t, p.yz / tile, dx.yz / tile, dy.yz / tile).r; }
-    if (w.y > 0.02) { used += w.y; d += w.y * textureGrad(t, p.xz / tile, dx.xz / tile, dy.xz / tile).r; }
-    if (w.z > 0.02) { used += w.z; d += w.z * textureGrad(t, p.xy / tile, dx.xy / tile, dy.xy / tile).r; }
-    return d / (max(used, 0.001) * mean_ratio);
+    float k = scale / tile;
+    if (w.x > 0.02) { used += w.x; d += w.x * textureGrad(t, rot * p.yz * k + shift, rot * dx.yz * k, rot * dy.yz * k).r; }
+    if (w.y > 0.02) { used += w.y; d += w.y * textureGrad(t, rot * p.xz * k + shift, rot * dx.xz * k, rot * dy.xz * k).r; }
+    if (w.z > 0.02) { used += w.z; d += w.z * textureGrad(t, rot * p.xy * k + shift, rot * dx.xy * k, rot * dy.xy * k).r; }
+    return d / max(used, 0.001);
+}
+
+// One family's detail value at a tile size, over its mean so a patch averages 1. Plan 339: two lookups, the second turned 37 degrees and 1.37 times finer with an offset,
+// combined as 1 + (a + b - 2) / sqrt(2): the mean stays 1 and the contrast stays, but the pattern no longer repeats at the tile size (the two periods do not line up).
+float detail_value(sampler2D t, float mean_ratio, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile) {
+    float a = detail_lookup(t, p, dx, dy, w, tile, mat2(vec2(1.0, 0.0), vec2(0.0, 1.0)), 1.0, vec2(0.0)) / mean_ratio;
+    float b = detail_lookup(t, p, dx, dy, w, tile, mat2(vec2(0.7986, 0.6018), vec2(-0.6018, 0.7986)), 1.37, vec2(0.317, 0.713)) / mean_ratio;
+    return 1.0 + (a + b - 2.0) * 0.70711;
+}
+
+// Fixed turns of the body-fixed position, so a lattice's axes never line up with the surface (value noise on a cubic lattice shows streaks along its axes).
+const mat3 ROT0 = mat3(vec3(0.64864, 0.68211, -0.33762), vec3(-0.57400, 0.72972, 0.37152), vec3(0.49979, -0.04719, 0.86486));
+const mat3 ROT1 = mat3(vec3(0.59684, 0.28817, 0.74882), vec3(-0.77196, -0.04821, 0.63384), vec3(0.21876, -0.95636, 0.19368));
+const mat3 ROT2 = mat3(vec3(-0.11965, 0.19459, -0.97356), vec3(-0.81233, -0.58296, -0.01668), vec3(-0.57079, 0.78886, 0.22783));
+
+float hash_np(ivec3 p, uint seed) {
+    uint h = uint(p.x) * 73856093u ^ uint(p.y) * 19349663u ^ uint(p.z) * 83492791u ^ seed;
+    h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
+    return float(h & 0xffffffu) / 16777215.0;
+}
+
+// Non-periodic 3D value noise (plan 339): the body-fixed position in metres, `cell` metres per lattice cell.
+float vnoise_np(vec3 x, float cell, uint seed) {
+    vec3 q = x / cell;
+    vec3 i = floor(q);
+    vec3 f = q - i;
+    f = f * f * (3.0 - 2.0 * f);
+    ivec3 b = ivec3(i);
+    float c000 = hash_np(b, seed);
+    float c100 = hash_np(b + ivec3(1, 0, 0), seed);
+    float c010 = hash_np(b + ivec3(0, 1, 0), seed);
+    float c110 = hash_np(b + ivec3(1, 1, 0), seed);
+    float c001 = hash_np(b + ivec3(0, 0, 1), seed);
+    float c101 = hash_np(b + ivec3(1, 0, 1), seed);
+    float c011 = hash_np(b + ivec3(0, 1, 1), seed);
+    float c111 = hash_np(b + ivec3(1, 1, 1), seed);
+    return mix(mix(mix(c000, c100, f.x), mix(c010, c110, f.x), f.y), mix(mix(c001, c101, f.x), mix(c011, c111, f.x), f.y), f.z);
+}
+
+float macro_octave(vec3 p, float cell, uint seed, float footprint) {
+    float vis = clamp(1.0 - (footprint * 1.5) / cell, 0.0, 1.0);
+    return vis > 0.0 ? vis * (vnoise_np(p, cell, seed) * 2.0 - 1.0) : 0.0;
+}
+
+// The non-repeating large-scale field: x and y are two independent fields in about [-1, 1] (brightness, and where the palette is looked up), z a third for the slope patches.
+vec3 macro_noise(vec3 p, float footprint) {
+    float a = 0.0, b = 0.0, c = 0.0, norm = 0.0, amp = 1.0;
+    float cells[7] = float[7](macro_cells_a.x, macro_cells_a.y, macro_cells_a.z, macro_cells_b.x, macro_cells_b.y, macro_cells_b.z, macro_cells_b.w);
+    for (int k = 0; k < 7; k++) {
+        a += amp * macro_octave(ROT0 * p, cells[k], 101u + uint(k) * 31u, footprint);
+        b += amp * macro_octave(ROT1 * p + vec3(7919.0, 104729.0, 1299709.0), cells[k] * 1.13, 211u + uint(k) * 37u, footprint);
+        c += amp * macro_octave(ROT2 * p + vec3(15485863.0, 32452843.0, 49979687.0), cells[k] * 0.81, 307u + uint(k) * 41u, footprint);
+        norm += amp;
+        amp *= macro_persistence;
+    }
+    return vec3(a, b, c) / norm;
+}
+
+// One crater lattice: a crater sits inside its cell (centre kept in the middle 30 %, radius at most a quarter of the cell, so nothing crosses a cell edge), a dark floor,
+// a bright rim and a faint ejecta halo. Fades out while its radius is under a few pixels (no aliasing). Returns a brightness change.
+float crater_layer(vec3 p, float cell, uint seed, float footprint) {
+    vec3 q = p / cell;
+    vec3 ci = floor(q);
+    vec3 f = q - ci;
+    ivec3 b = ivec3(ci);
+    if (hash_np(b, seed) > crater_occupancy) { return 0.0; }
+    vec3 c = vec3(hash_np(b, seed + 1u), hash_np(b, seed + 2u), hash_np(b, seed + 3u)) * 0.3 + 0.35;
+    float age = hash_np(b, seed + 5u);
+    float size = hash_np(b, seed + 4u);
+    float r = mix(0.06, 0.25, size * size);
+    float seen = smoothstep(1.0, 5.0, r * cell / max(footprint, 0.0001));
+    if (seen <= 0.0) { return 0.0; }
+    // A wobbly outline (the radius varies around the crater) and a rim brighter on one side (a random direction) than the other.
+    float wobble = vnoise_np(p, cell * 0.12, seed + 9u) * 2.0 - 1.0;
+    vec3 away = (f - c) / max(length(f - c), 0.0001);
+    vec3 lean = normalize(vec3(hash_np(b, seed + 6u), hash_np(b, seed + 7u), hash_np(b, seed + 8u)) - 0.5);
+    float d = length(f - c) / r * (1.0 + 0.16 * wobble);
+    float rim_d = (d - 1.0) * 2.4;
+    float floor_dark = -0.20 * (1.0 - smoothstep(0.25, 1.0, d));
+    float rim = 0.30 * exp(-rim_d * rim_d) * (0.7 + 0.5 * dot(away, lean));
+    float halo = 0.10 * (1.0 - smoothstep(1.05, 1.4, d)) * smoothstep(0.9, 1.05, d);
+    return (floor_dark + rim + halo) * seen * mix(1.0, 0.4, age);
+}
+
+// The dressing of a body that is not the home one (plan 339): the palette from its own colour map (low frequency, looked up in new places by the macro noise), brightness
+// from the non-repeating macro field, high ground lighter, slopes darker and rockier, and crater rings. `pal` is the palette colour, `gn` the periodic ground noise.
+vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 body_pos) {
+    float hl = 1.0 + look_a.y * (2.0 * smoothstep(-look_b.x, look_b.x, elev) - 1.0);
+    float tone = 1.0 + look_a.x * (1.7 * mac.x + 0.7 * gn.x + 0.3 * gn.y);
+    tone = max(tone, 0.12) * hl;
+    // Slopes: darker and greyer, in patches (the macro field's third component decides how much of a slope shows bare rock).
+    float steep = 1.0 - smoothstep(slope_cos.y, slope_cos.x, slope);
+    float lum = max(dot(pal, vec3(0.2126, 0.7152, 0.0722)), 0.002);
+    vec3 rocky = mix(pal, vec3(lum), 0.45) * 0.62;
+    float patch = clamp(0.65 + 0.7 * mac.z + 0.5 * gn.x, 0.0, 1.0);
+    float slope_m = steep * look_a.z * 2.0 * patch;
+    vec3 col = mix(pal * tone, rocky * tone, clamp(slope_m, 0.0, 1.0));
+    // Flat low ground collects dust: slightly brighter. Crater rings on top.
+    float dust = (1.0 - steep) * smoothstep(0.0, 0.5, 0.5 - mac.z) * 0.08;
+    col *= 1.0 + dust;
+    if (look_a.w > 0.001) {
+        float c = crater_layer(ROT1 * body_pos, crater_cells.x, 5003u, footprint)
+            + crater_layer(ROT2 * body_pos + vec3(911.0, 313.0, 577.0), crater_cells.y, 6007u, footprint)
+            + crater_layer(ROT0 * body_pos + vec3(2711.0, 1931.0, 877.0), crater_cells.z, 7019u, footprint)
+            + crater_layer(ROT1 * body_pos + vec3(4241.0, 3331.0, 5167.0), crater_cells.w, 8039u, footprint);
+        col *= max(1.0 + look_a.w * c, 0.2);
+    }
+    return col;
 }
 
 void fragment() {
@@ -252,7 +388,7 @@ void fragment() {
         vec3 ground = grass * wg + fam_col1 * rock + sand * ws + fam_col3 * wn;
         ground *= max(1.0 + 1.1 * n_mid + 0.8 * n_fine, 0.1);
         // Below the shore: sand under shallow water going to dark sea floor.
-        float depth = clamp(-elev, 0.0, 200.0);
+        float depth = clamp(-elev, 0.0, 200.0) * (1.0 - map_base);
         ground = mix(ground, mix(fam_col2 * 0.75, vec3(0.012, 0.035, 0.05), smoothstep(2.0, 40.0, depth)), smoothstep(0.0, 1.5, depth));
         // The map at low frequency: the ground colour itself on other bodies; only a tint on the home body (its map is one flat land colour with a coast outline).
         vec3 mid = textureLod(map_tex, UV, 5.0).rgb;
@@ -263,8 +399,18 @@ void fragment() {
         float lum_tint = clamp(l_mid / l_broad, 0.7, 1.4);
         ground *= mix(vec3(1.0), chroma * lum_tint, 0.7 * (1.0 - map_base));
         float sea_f = smoothstep(0.0, 1.5, depth);
-        vec3 from_map = mid * (wg * 1.0 + rock * 0.8 + ws * 1.1) + fam_col3 * wn;
-        ground = mix(ground, from_map * max(1.0 + 0.55 * n_mid + 0.35 * n_fine, 0.1), map_base * (1.0 - sea_f));
+        if (map_base > 0.5) {
+            // Plan 339: a body that is not the home one. The body-fixed position (from the map's longitude and latitude, so it never repeats) drives the macro field.
+            float lon = (UV.x - 0.5) * 6.2831853;
+            float lat = (0.5 - UV.y) * 3.14159265;
+            vec3 body_pos = vec3(cos(lat) * sin(lon), sin(lat), -cos(lat) * cos(lon)) * body_radius;
+            vec3 mac = macro_noise(body_pos, footprint);
+            vec2 jit = vec2(mac.x, mac.y * 0.5) * look_b.y / (6.2831853 * body_radius);
+            vec3 pal = mix(textureLod(map_tex, UV, 6.0).rgb, textureLod(map_tex, UV + jit, 5.0).rgb, 0.7) * (wg * 1.0 + rock * 0.8 + ws * 1.1);
+            // A mild warm / cool drift from the second macro field: the palette is the body's own, its patches are not all one colour.
+            pal *= vec3(1.0 + 0.10 * mac.y, 1.0 + 0.02 * mac.y, 1.0 - 0.10 * mac.y);
+            ground = body_look(pal, mac, gn, footprint, cos_slope, body_pos) + fam_col3 * wn;
+        }
         ground *= max(m, 0.0);
         colour = mix(colour, ground, proc_f);
     }

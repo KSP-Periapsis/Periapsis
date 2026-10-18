@@ -115,6 +115,57 @@ public static class TerrainShadingRules
         _ => DetailFamily.Rock,
     };
 
+    /// <summary>
+    /// Plan 339: how a body that is not the home one is dressed on top of the palette taken from its own colour map. Every value is a strength in 0..1 (or metres).
+    /// </summary>
+    /// <param name="Macro">Brightness variation from the non-repeating large-scale noise (about 30 km down to 500 m features).</param>
+    /// <param name="Highland">Brightness gained from the top to the bottom of the elevation range: high ground lighter, low ground darker.</param>
+    /// <param name="SlopeDarken">How much a slope is darkened and turned rocky (grey, less saturated).</param>
+    /// <param name="Crater">Strength of the crater-like rings (bright rim, dark floor); 0 for a body with weather.</param>
+    /// <param name="ElevationScaleMetres">Half of the elevation range over which <paramref name="Highland"/> acts.</param>
+    /// <param name="TintJitterMetres">How far the colour-map lookup is moved by the macro noise, so the palette's own colours recur in new places.</param>
+    public readonly record struct BodyLookParams(double Macro, double Highland, double SlopeDarken, double Crater, double ElevationScaleMetres, double TintJitterMetres);
+
+    /// <summary>Plan 339: the look parameters of a body (the home body is not dressed this way: it has its own ground families).</summary>
+    public static BodyLookParams BodyLook(int bodyId) => bodyId switch
+    {
+        6 => new(0.55, 0.14, 0.40, 1.00, 4_000.0, 9_000.0),      // the large airless moon: maria and highlands, many craters
+        2 => new(0.50, 0.10, 0.45, 0.85, 6_000.0, 9_000.0),
+        4 or 7 or 9 or 10 or 15 or 16 => new(0.48, 0.10, 0.40, 0.70, 3_000.0, 6_000.0),
+        13 or 14 => new(0.45, 0.10, 0.38, 0.50, 5_000.0, 12_000.0),
+        17 => new(0.38, 0.08, 0.35, 0.35, 3_000.0, 12_000.0),    // ice: bright, few craters
+        8 => new(0.50, 0.10, 0.45, 0.12, 4_000.0, 12_000.0),     // desert: wind, thin air
+        3 or 12 => new(0.45, 0.08, 0.35, 0.0, 3_000.0, 10_000.0),
+        _ => new(0.42, 0.08, 0.35, 0.30, 3_000.0, 8_000.0),
+    };
+
+    /// <summary>Plan 339: a slope is "steep" for the look from the first angle (degrees from the vertical) and fully so by the second.</summary>
+    public const double LookSlopeStartDegrees = 4.0, LookSlopeFullDegrees = 24.0;
+
+    /// <summary>Plan 339: the slope mask of the body look, 0 on flat ground and 1 on steep ground.</summary>
+    public static double LookSlopeMask(double cosSlope)
+    {
+        var start = Math.Cos(LookSlopeStartDegrees * Math.PI / 180.0);
+        var full = Math.Cos(LookSlopeFullDegrees * Math.PI / 180.0);
+        return 1.0 - SmoothStep(full, start, cosSlope);
+    }
+
+    /// <summary>Plan 339: the highland term of the body look, a brightness factor from <c>1 - highland</c> at <c>-scale</c> metres to <c>1 + highland</c> at <c>+scale</c>.</summary>
+    public static double HighlandFactor(double elevationMetres, double scaleMetres, double highland) =>
+        1.0 + highland * (2.0 * SmoothStep(-scaleMetres, scaleMetres, elevationMetres) - 1.0);
+
+    /// <summary>Plan 339: the macro noise lattice cell sizes in metres, coarsest first (7 octaves, none repeating over the body); and the amplitude falloff per octave.</summary>
+    public static readonly double[] MacroCellMetres = { 40_000.0, 16_000.0, 7_000.0, 3_000.0, 1_300.0, 560.0, 240.0 };
+
+    /// <summary>Plan 339: amplitude of each macro octave relative to the one before.</summary>
+    public const double MacroPersistence = 0.78;
+
+    /// <summary>Plan 339: crater lattice cell sizes in metres (a crater is at most a quarter cell across its radius), and the share of cells that hold one.</summary>
+    public static readonly double[] CraterCellMetres = { 6_000.0, 1_500.0, 400.0, 100.0 };
+
+    /// <summary>Plan 339: the share of crater cells that hold a crater.</summary>
+    public const double CraterCellOccupancy = 0.55;
+
     /// <summary>Hermite smooth step.</summary>
     public static double SmoothStep(double edge0, double edge1, double x)
     {

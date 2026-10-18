@@ -179,4 +179,60 @@ public class TerrainShadingRulesTests
         Assert.False(TerrainShadingRules.UsesMapAsBase(5));
         Assert.True(TerrainShadingRules.UsesMapAsBase(2));
     }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(6)]
+    [InlineData(8)]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
+    [InlineData(17)]
+    [InlineData(99)]
+    public void Body_look_parameters_are_sane_for_every_body(int bodyId)
+    {
+        var look = TerrainShadingRules.BodyLook(bodyId);
+        Assert.InRange(look.Macro, 0.2, 0.6);
+        Assert.InRange(look.Highland, 0.0, 0.3);
+        Assert.InRange(look.SlopeDarken, 0.2, 0.7);
+        Assert.InRange(look.Crater, 0.0, 1.0);
+        Assert.True(look.ElevationScaleMetres > 0 && look.TintJitterMetres > 0);
+    }
+
+    [Fact]
+    public void Airless_bodies_carry_craters_and_bodies_with_weather_fewer_or_none()
+    {
+        Assert.True(TerrainShadingRules.BodyLook(6).Crater > TerrainShadingRules.BodyLook(8).Crater);
+        Assert.Equal(0.0, TerrainShadingRules.BodyLook(3).Crater);
+    }
+
+    [Fact]
+    public void Look_slope_mask_is_zero_on_flat_ground_and_one_on_steep_ground()
+    {
+        Assert.InRange(TerrainShadingRules.LookSlopeMask(1.0), 0.0, 1e-9);
+        Assert.InRange(TerrainShadingRules.LookSlopeMask(Math.Cos(2.0 * Math.PI / 180.0)), 0.0, 1e-9);
+        Assert.InRange(TerrainShadingRules.LookSlopeMask(Math.Cos(30.0 * Math.PI / 180.0)), 1.0 - 1e-9, 1.0);
+        var mid = TerrainShadingRules.LookSlopeMask(Math.Cos(14.0 * Math.PI / 180.0));
+        Assert.InRange(mid, 0.1, 0.5);
+    }
+
+    [Fact]
+    public void Highland_factor_is_one_at_the_middle_and_symmetric()
+    {
+        Assert.InRange(TerrainShadingRules.HighlandFactor(0.0, 4_000.0, 0.14), 1.0 - 1e-9, 1.0 + 1e-9);
+        Assert.InRange(TerrainShadingRules.HighlandFactor(9_000.0, 4_000.0, 0.14), 1.14 - 1e-9, 1.14 + 1e-9);
+        Assert.InRange(TerrainShadingRules.HighlandFactor(-9_000.0, 4_000.0, 0.14), 0.86 - 1e-9, 0.86 + 1e-9);
+    }
+
+    [Fact]
+    public void Macro_cells_are_coarse_to_fine_and_never_repeat_inside_the_tiling_period_scale()
+    {
+        for (var i = 1; i < TerrainShadingRules.MacroCellMetres.Length; i++)
+            Assert.True(TerrainShadingRules.MacroCellMetres[i] < TerrainShadingRules.MacroCellMetres[i - 1]);
+        // The finest macro cell is bigger than the coarsest periodic one (1024 m cells over the 4096 m period) halved, so the two ranges meet without a gap.
+        Assert.True(TerrainShadingRules.MacroCellMetres[^1] >= 128.0);
+        Assert.True(TerrainShadingRules.MacroCellMetres[0] > 4.0 * TerrainShadingRules.TilePeriodMetres);
+    }
 }

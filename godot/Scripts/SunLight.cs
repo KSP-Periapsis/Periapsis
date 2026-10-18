@@ -118,6 +118,15 @@ public sealed class SunLight
         _light.DirectionalShadowFadeStart = 0.9f;
     }
 
+    /// <summary>Plan 339 harness: points the light along a world direction toward the sun at full level (a ground view on a body far from the home one).</summary>
+    public void SetWorldDirectionToSun(Vector3 toSun)
+    {
+        var forward = -toSun.Normalized();
+        var up = System.Math.Abs(forward.Dot(Vector3.Up)) > 0.999 ? Vector3.Forward : Vector3.Up;
+        _light.Basis = Basis.LookingAt(forward, up);
+        Level = 1.0;
+    }
+
     /// <summary>Points the light so its forward (−Z) runs from the sun toward the vessel.</summary>
     /// <param name="sunDirectionCameraLocal">The snapshot's camera-local unit direction toward the sun, or null if unknown.</param>
     public void Update(Float3? sunDirectionCameraLocal)

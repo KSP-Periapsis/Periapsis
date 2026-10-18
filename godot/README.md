@@ -312,3 +312,5 @@ header of `Scripts/VesselNodes.cs` before changing either. Plan 278 added the ru
 
 Modern C# (`net8.0`, nullable on). The Unity head's C# 9 limit does not apply here. Node scripts are
 `public partial class`, one class per file.
+
+`-harness bodylook -look-body <id>` (plan 339): ground pictures of a body with terrain at 2 m, 1 km and 20 km (`look-<id>-<h>.png`, `harness-bodylook.json` with the ground luminance mean and spread). The point is lit (35 degrees from the sub-solar point) and the sun light is pointed at the star from there. Bodies without a height map have no terrain and fail.
