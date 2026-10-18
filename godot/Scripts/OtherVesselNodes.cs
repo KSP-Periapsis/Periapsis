@@ -49,6 +49,22 @@ public sealed class OtherVesselNodes
         _shared = shared;
     }
 
+    /// <summary>How many vessels have nodes kept (drawn or waiting to be freed; plan 345).</summary>
+    public int EntryCount => _entries.Count;
+
+    /// <summary>How many of the kept vessels are drawn (plan 345).</summary>
+    public int VisibleEntryCount => _entries.Values.Count(e => e.Nodes.Root.Visible);
+
+    /// <summary>Frees every vessel's nodes at once (plan 345: the flight is put away behind the hub or the tracking station; the next flight frame builds what it shows).</summary>
+    public void ReleaseAll()
+    {
+        foreach (var entry in _entries.Values)
+            entry.Nodes.Release();
+        _entries.Clear();
+        Drawn = Array.Empty<(int, VesselNodes)>();
+        Count = 0;
+    }
+
     /// <summary>How many vessels were posed at the last <see cref="Update"/>.</summary>
     public int Count { get; private set; }
 

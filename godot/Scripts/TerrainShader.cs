@@ -75,6 +75,13 @@ public static class TerrainShader
         return material;
     }
 
+    /// <summary>The preset's shader levels on a terrain material (plan 345): the octave retirement bias and the detail lookups (see the shader's uniforms).</summary>
+    public static void SetQuality(ShaderMaterial material, float lodBias, float detailQuality)
+    {
+        material.SetShaderParameter("lod_bias", lodBias);
+        material.SetShaderParameter("detail_quality", detailQuality);
+    }
+
     /// <summary>Harness switches: the colour alone as emission (no lighting), the detail layers and the colour-map smoothing.</summary>
     public static void SetModes(ShaderMaterial material, bool albedoOnly, bool detail, bool smoothing)
     {
@@ -102,6 +109,12 @@ uniform vec2 smooth_fade = vec2(1500.0, 8000.0);
 uniform float detail_on = 1.0;
 uniform float smooth_on = 1.0;
 uniform float debug_albedo = 0.0;
+// Plan 345: the quality preset. lod_bias multiplies the pixel footprint that retires a noise octave or a crater layer (1.5: an octave goes when its cell is under one and a half pixels;
+// a larger value drops the fine octaves sooner, so far ground is cheaper); detail_quality 2 = both detail lookups everywhere, 1 = the second (turned) lookup only within 1500 m, 0 = one lookup.
+uniform float lod_bias = 1.5;
+// Plan 345 harness: 0 draws the sheen the ground had before it was made matte (roughness 0.95, the default specular), for the before and after pictures.
+uniform float matte_on = 1.0;
+uniform float detail_quality = 2.0;
 
 uniform vec3 fam_col0 = vec3(0.1, 0.2, 0.04);
 uniform vec3 fam_col1 = vec3(0.2, 0.19, 0.17);
@@ -160,7 +173,8 @@ vec3 map_smooth(vec2 uv) {
 
 // Periodic 3D value noise: the tiling position repeats every 4096 m, so `cells` lattice cells span the period and the field is seamless across chunks.
 float hash3(ivec3 p, int cells, uint seed) {
-    p = ((p % cells) + cells) % cells;
+    // Plan 345: `cells` is a power of two, so the wrap is a mask (the same result for negatives in two's complement) instead of two integer modulos, which are slow on an integrated GPU.
+    p = p & ivec3(cells - 1);
     uint h = uint(p.x) * 73856093u ^ uint(p.y) * 19349663u ^ uint(p.z) * 83492791u ^ seed;
     h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
     return float(h & 0xffffffu) / 16777215.0;
@@ -192,7 +206,7 @@ vec3 ground_noise(vec3 p, float footprint) {
     int cells = 4;
     for (int k = 0; k < 8; k++) {
         float cell_m = 4096.0 / float(cells);
-        float vis = clamp(1.0 - (footprint * 1.5) / cell_m, 0.0, 1.0);
+        float vis = clamp(1.0 - (footprint * lod_bias) / cell_m, 0.0, 1.0);
         if (k < 2 && map_base > 0.5) { vis = 0.0; }
         if (vis > 0.0) {
             float v = amp * vis * (vnoise(p, cells, 11u + uint(k) * 7919u) * 2.0 - 1.0);
@@ -220,8 +234,9 @@ float detail_lookup(sampler2D t, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile, m
 
 // One family's detail value at a tile size, over its mean so a patch averages 1. Plan 339: two lookups, the second turned 37 degrees and 1.37 times finer with an offset,
 // combined as 1 + (a + b - 2) / sqrt(2): the mean stays 1 and the contrast stays, but the pattern no longer repeats at the tile size (the two periods do not line up).
-float detail_value(sampler2D t, float mean_ratio, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile) {
+float detail_value(sampler2D t, float mean_ratio, vec3 p, vec3 dx, vec3 dy, vec3 w, float tile, bool second) {
     float a = detail_lookup(t, p, dx, dy, w, tile, mat2(vec2(1.0, 0.0), vec2(0.0, 1.0)), 1.0, vec2(0.0)) / mean_ratio;
+    if (!second) { return a; }
     float b = detail_lookup(t, p, dx, dy, w, tile, mat2(vec2(0.7986, 0.6018), vec2(-0.6018, 0.7986)), 1.37, vec2(0.317, 0.713)) / mean_ratio;
     return 1.0 + (a + b - 2.0) * 0.70711;
 }
@@ -256,7 +271,7 @@ float vnoise_np(vec3 x, float cell, uint seed) {
 }
 
 float macro_octave(vec3 p, float cell, uint seed, float footprint) {
-    float vis = clamp(1.0 - (footprint * 1.5) / cell, 0.0, 1.0);
+    float vis = clamp(1.0 - (footprint * lod_bias) / cell, 0.0, 1.0);
     return vis > 0.0 ? vis * (vnoise_np(p, cell, seed) * 2.0 - 1.0) : 0.0;
 }
 
@@ -286,7 +301,7 @@ float crater_layer(vec3 p, float cell, uint seed, float footprint) {
     float age = hash_np(b, seed + 5u);
     float size = hash_np(b, seed + 4u);
     float r = mix(0.06, 0.25, size * size);
-    float seen = smoothstep(1.0, 5.0, r * cell / max(footprint, 0.0001));
+    float seen = smoothstep(1.0, 5.0, r * cell / max(footprint * (lod_bias / 1.5), 0.0001));
     if (seen <= 0.0) { return 0.0; }
     // A wobbly outline (the radius varies around the crater) and a rim brighter on one side (a random direction) than the other.
     float wobble = vnoise_np(p, cell * 0.12, seed + 9u) * 2.0 - 1.0;
@@ -346,21 +361,19 @@ void fragment() {
         vec4 f = fam;
         float fine_sum = 0.0;
         float coarse_sum = 0.0;
-        if (f.x > 0.01) {
-            fine_sum += f.x * fine_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x) - 1.0);
-            coarse_sum += f.x * coarse_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x * coarse_factor) - 1.0);
+        // Plan 345: a layer that has faded out is not looked up at all (the fine one is gone past ~700 m, the coarse one past ~6 km), and the turned second lookup is a quality option.
+        bool two = detail_quality > 1.5 || (detail_quality > 0.5 && dist < 1500.0);
+        if (fine_f > 0.001) {
+            if (f.x > 0.01) { fine_sum += f.x * fine_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x, two) - 1.0); }
+            if (f.y > 0.01) { fine_sum += f.y * fine_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y, two) - 1.0); }
+            if (f.z > 0.01) { fine_sum += f.z * fine_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z, two) - 1.0); }
+            if (f.w > 0.01) { fine_sum += f.w * fine_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w, two) - 1.0); }
         }
-        if (f.y > 0.01) {
-            fine_sum += f.y * fine_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y) - 1.0);
-            coarse_sum += f.y * coarse_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y * coarse_factor) - 1.0);
-        }
-        if (f.z > 0.01) {
-            fine_sum += f.z * fine_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z) - 1.0);
-            coarse_sum += f.z * coarse_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z * coarse_factor) - 1.0);
-        }
-        if (f.w > 0.01) {
-            fine_sum += f.w * fine_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w) - 1.0);
-            coarse_sum += f.w * coarse_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w * coarse_factor) - 1.0);
+        if (coarse_f > 0.001) {
+            if (f.x > 0.01) { coarse_sum += f.x * coarse_strength.x * (detail_value(grass_tex, detail_mean.x, tile_pos, tdx, tdy, w, fine_tile.x * coarse_factor, two) - 1.0); }
+            if (f.y > 0.01) { coarse_sum += f.y * coarse_strength.y * (detail_value(rock_tex, detail_mean.y, tile_pos, tdx, tdy, w, fine_tile.y * coarse_factor, two) - 1.0); }
+            if (f.z > 0.01) { coarse_sum += f.z * coarse_strength.z * (detail_value(sand_tex, detail_mean.z, tile_pos, tdx, tdy, w, fine_tile.z * coarse_factor, two) - 1.0); }
+            if (f.w > 0.01) { coarse_sum += f.w * coarse_strength.w * (detail_value(snow_tex, detail_mean.w, tile_pos, tdx, tdy, w, fine_tile.w * coarse_factor, two) - 1.0); }
         }
         m = (1.0 + fine_sum * fine_f) * (1.0 + coarse_sum * coarse_f);
     }
@@ -414,7 +427,11 @@ void fragment() {
         ground *= max(m, 0.0);
         colour = mix(colour, ground, proc_f);
     }
-    ROUGHNESS = 0.95;
+    // Plan 345: grass, soil and sand are matte (roughness 1, almost no specular: no sheen at a low sun); rock a little less rough, snow keeps some sheen.
+    float rock_sheen = clamp(fam.y, 0.0, 1.0);
+    float snow_sheen = clamp(fam.w, 0.0, 1.0);
+    ROUGHNESS = matte_on > 0.5 ? 1.0 - 0.05 * rock_sheen - 0.2 * snow_sheen : 0.95;
+    SPECULAR = matte_on > 0.5 ? 0.02 + 0.06 * rock_sheen + 0.28 * snow_sheen : 0.5;
     if (debug_albedo > 0.5) {
         ALBEDO = vec3(0.0);
         SPECULAR = 0.0;

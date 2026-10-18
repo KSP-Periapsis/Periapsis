@@ -36,6 +36,7 @@ public sealed class BodyNodes
         public StandardMaterial3D Material = null!;
         public TerrainNodes? Terrain;
         public ShaderMaterial? TerrainMaterial;
+        public ulong UnwantedSinceMs;
     }
 
     private readonly Node3D _parent;
@@ -62,6 +63,30 @@ public sealed class BodyNodes
     /// real camera. The harness uses it to get the finest chunks at a measured point (plan 261). Null in normal play.
     /// </summary>
     public Vector3? TerrainCameraOverrideBodyLocal { get; set; }
+
+    /// <summary>The camera's forward in Godot world space (plan 345): terrain chunks are requested starting where the camera looks. Null leaves the order to the distance alone.</summary>
+    public Vector3? CameraForwardWorld { get; set; }
+
+    /// <summary>How long a body's terrain stays built after the camera left it, milliseconds (plan 345).</summary>
+    public const ulong FreeTerrainAfterMs = 8000;
+
+    private float _lodBias = 1.5f;
+    private float _detailQuality = 2.0f;
+
+    /// <summary>
+    /// Plan 345: the graphics preset's shader levels (<see cref="Periapsis.Data.Settings.GraphicsQualityRules.ShaderLevels"/>), on every terrain material now and on the ones made later.
+    /// </summary>
+    public void SetQuality(float lodBias, float detailQuality)
+    {
+        _lodBias = lodBias;
+        _detailQuality = detailQuality;
+        foreach (var entry in _nodes.Values)
+        {
+            if (entry.TerrainMaterial is { } material)
+                TerrainShader.SetQuality(material, _lodBias, _detailQuality);
+            entry.Terrain?.SetWaterLodBias(_lodBias);
+        }
+    }
 
     private Color _starTint = Colors.White;
 
@@ -111,6 +136,28 @@ public sealed class BodyNodes
         var radius = (double)body.RadiusMetres;
         var distance = (cameraWorld - entry.Root.GlobalPosition).Length();
         var want = TerrainDisplayRule.WantsTerrain(distance, radius);
+        // Plan 345: terrain of a body the camera has been away from for a while is freed (chunks, build workers, material), not kept hidden: a flight over five bodies and a return
+        // to the hub left the nodes and the memory of all five. It is built again, a few seconds' work, if the camera comes back.
+        if (!want && entry.Terrain is not null)
+        {
+            var now = Time.GetTicksMsec();
+            if (entry.UnwantedSinceMs == 0)
+                entry.UnwantedSinceMs = now;
+            if (now - entry.UnwantedSinceMs >= FreeTerrainAfterMs)
+            {
+                entry.Terrain.FreeAll();
+                entry.Terrain = null;
+                entry.TerrainMaterial = null;
+                entry.UnwantedSinceMs = 0;
+                entry.Sphere.Visible = true;
+                _log($"[Periapsis.Godot] terrain for body '{body.Name ?? body.Id.ToString()}' (id {body.Id}) freed");
+                return;
+            }
+        }
+        else
+        {
+            entry.UnwantedSinceMs = 0;
+        }
         if (want && entry.Terrain is null)
         {
             var id = body.Id;
@@ -121,6 +168,7 @@ public sealed class BodyNodes
                 // Plan 316: the colour map shaded close up with detail textures (colour-matched, mean-preserving).
                 var (detail, means) = DetailTextures(id);
                 entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means, id, radius);
+                TerrainShader.SetQuality(entry.TerrainMaterial, _lodBias, _detailQuality);
                 surface = entry.TerrainMaterial;
             }
             entry.Terrain = new TerrainNodes(
@@ -128,6 +176,7 @@ public sealed class BodyNodes
                 (lat, lon) => sampler.TryGetRenderElevationMetres(id, lat, lon, out var elevation) ? elevation : 0.0,
                 surface,
                 withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id);
+            entry.Terrain.SetWaterLodBias(_lodBias);
             _log($"[Periapsis.Godot] terrain for body '{body.Name ?? id.ToString()}' (id {id}): max level {TerrainNodes.MaxLevel}, "
                 + $"radius {radius:F0} m");
         }
@@ -136,7 +185,10 @@ public sealed class BodyNodes
             return;
         entry.Terrain.Visible = want;
         if (want)
-            entry.Terrain.Update(TerrainCameraOverrideBodyLocal ?? entry.Root.ToLocal(cameraWorld));
+        {
+            Vector3? forward = TerrainCameraOverrideBodyLocal is null && CameraForwardWorld is { } look ? entry.Root.GlobalBasis.Inverse() * look : null;
+            entry.Terrain.Update(TerrainCameraOverrideBodyLocal ?? entry.Root.ToLocal(cameraWorld), forward);
+        }
         // Once chunks are drawn the sphere stops being the surface. Plan 296: it no longer backs the terrain (the skirt walls now face the way they
         // should, so no crack needs a backing); a brief hole before the first chunks are built is what the Unity head has too.
         var terrainShown = want && entry.Terrain.DrawnChunkCount > 0;

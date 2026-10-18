@@ -103,6 +103,38 @@ public sealed class TerrainNodes : IDisposable
     /// <summary>The last exception a build job threw, or null.</summary>
     public Exception? LastError => _scheduler.Queue.LastError;
 
+    /// <summary>
+    /// Plan 345: frees everything this terrain holds (every chunk's nodes, the build workers and the root): the body is not the one the camera is at any more. The object is not usable
+    /// afterwards.
+    /// </summary>
+    public void FreeAll()
+    {
+        _scheduler.ReleaseAll();
+        _drawn.Clear();
+        if (GodotObject.IsInstanceValid(_root))
+        {
+            _root.GetParent()?.RemoveChild(_root);
+            _root.Free();
+        }
+    }
+
+    /// <summary>Plan 345: the graphics preset's wave level on this terrain's water.</summary>
+    public void SetWaterLodBias(float lodBias)
+    {
+        if (_waterMaterial is ShaderMaterial water)
+            WaterShader.SetQuality(water, lodBias);
+    }
+
+    /// <summary>Plan 345 harness: shows or hides the drawn water chunks (to measure what the water costs).</summary>
+    public void SetWaterVisible(bool visible)
+    {
+        foreach (var chunk in _drawn.Values)
+        {
+            if (chunk.Water is not null)
+                chunk.Water.Visible = visible;
+        }
+    }
+
     public bool Visible
     {
         get => _root.Visible;
@@ -113,9 +145,10 @@ public sealed class TerrainNodes : IDisposable
     /// Updates the quadtree for a camera position given in the body's local Godot space (metres from the body centre, the spin
     /// node's own space), then uploads finished chunks and chooses what is drawn.
     /// </summary>
-    public void Update(Vector3 cameraBodyLocal)
+    public void Update(Vector3 cameraBodyLocal, Vector3? cameraForwardBodyLocal = null)
     {
-        _scheduler.Update(MeshSpace(cameraBodyLocal));
+        // Plan 345: the chunks the camera looks at are built first (the forward is mapped like the position).
+        _scheduler.Update(MeshSpace(cameraBodyLocal), cameraForwardBodyLocal is { } look ? MeshSpace(look) : null);
         var active = _scheduler.ActiveChunkCount;
         _quietFrames = active == _lastActive && _scheduler.Queue.IsIdle ? _quietFrames + 1 : 0;
         _lastActive = active;

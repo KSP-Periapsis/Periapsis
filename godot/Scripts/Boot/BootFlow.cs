@@ -71,6 +71,9 @@ public partial class BootFlow : Node
         var harness = ReadArg("-harness");
         // Plan 273: the settings file, with the harness rule (a scripted run never reads or writes the player's own file), applied to the window now and on every change.
         _settings = SettingsService.Open(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+        // Plan 345: a game that never chose a graphics quality starts on the preset the machine suits (Medium on an integrated GPU, High on a discrete one). A scripted run keeps the options it was given.
+        if (harness is null && _settings.Graphics.Quality < 0)
+            _settings.SetGraphics(_settings.Graphics.WithQuality(DisplayApplier.DefaultQualityForThisMachine()));
         _cachePath = new GodotCachePath(ReadArg("-cache"));
         _fps = new FpsCounter();
         AddChild(_fps);
@@ -197,11 +200,19 @@ public partial class BootFlow : Node
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, Tracking.TrackingCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, Tracking.TourCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.CameraScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.InputScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, CameraInputCheck.SwitchesScenario, StringComparison.OrdinalIgnoreCase);
 
     private Node? CreateCheck(string harness)
+    {
+        if (string.Equals(harness, Tracking.TourCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return Tracking.TourCheck.Create(this, _args);
+        return CreateCheckCore(harness);
+    }
+
+    private Node? CreateCheckCore(string harness)
     {
         if (string.Equals(harness, HubCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return HubCheck.Create(this, _args);

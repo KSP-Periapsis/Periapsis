@@ -36,6 +36,8 @@ public sealed class GodotGraphicsSettings
     private const string ShowFpsKey = "showFps";
     private const string ShowCoordinatesKey = "showCoordinates";
     private const string FpsCornerKey = "fpsCorner";
+    private const string QualityKey = "quality";
+    private const string RenderScaleKey = "renderScale";
 
     /// <summary>Corner for the frame-rate counter (plan 332): top left.</summary>
     public const int FpsCornerTopLeft = 0;
@@ -95,6 +97,21 @@ public sealed class GodotGraphicsSettings
     /// <summary>Whether the flight readouts show latitude, longitude and height over the terrain (plan 337). On by default.</summary>
     public bool ShowCoordinates { get; init; } = true;
 
+    /// <summary>The lowest 3D render scale.</summary>
+    public const double MinRenderScale = 0.5;
+
+    /// <summary>The graphics quality preset the player chose (<see cref="GraphicsQualityRules"/>), or -1 when none was ever chosen (the head then picks one for the machine).</summary>
+    public int Quality { get; init; } = -1;
+
+    private double _renderScale = 1.0;
+
+    /// <summary>The 3D render scale (plan 345): 1 draws at the window's pixels, less draws smaller and upscales. Clamped to 0.5..1; 1 by default.</summary>
+    public double RenderScale
+    {
+        get => _renderScale;
+        init => _renderScale = double.IsNaN(value) ? 1.0 : Math.Min(1.0, Math.Max(MinRenderScale, value));
+    }
+
     private int _fpsCorner = FpsCornerTopLeft;
 
     /// <summary>The corner the counter sits in, one of the <c>FpsCorner…</c> codes (clamped; anything else is top left).</summary>
@@ -105,7 +122,7 @@ public sealed class GodotGraphicsSettings
     }
 
     private GodotGraphicsSettings Copy(
-        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null) => new()
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null) => new()
     {
         WindowMode = windowMode ?? WindowMode,
         VSync = vsync ?? VSync,
@@ -116,6 +133,8 @@ public sealed class GodotGraphicsSettings
         ShowFps = showFps ?? ShowFps,
         FpsCorner = fpsCorner ?? FpsCorner,
         ShowCoordinates = showCoordinates ?? ShowCoordinates,
+        Quality = quality ?? Quality,
+        RenderScale = renderScale ?? RenderScale,
     };
 
     /// <summary>A copy with the resolution replaced; every other option kept.</summary>
@@ -138,6 +157,19 @@ public sealed class GodotGraphicsSettings
 
     /// <summary>A copy with the flight coordinates shown or hidden (plan 337); every other option kept.</summary>
     public GodotGraphicsSettings WithShowCoordinates(bool show) => Copy(showCoordinates: show);
+
+    /// <summary>
+    /// A copy on quality preset <paramref name="level"/> (plan 345): the preset's shadow level, antialiasing and render scale are written (the player can change any of them after), and the
+    /// preset is remembered.
+    /// </summary>
+    public GodotGraphicsSettings WithQuality(int level)
+    {
+        var profile = GraphicsQualityRules.Profile(level);
+        return Copy(shadowQuality: profile.ShadowQuality, msaa: profile.Msaa, renderScale: profile.RenderScale, quality: profile.Level);
+    }
+
+    /// <summary>A copy with the 3D render scale replaced; every other option kept.</summary>
+    public GodotGraphicsSettings WithRenderScale(double scale) => Copy(renderScale: scale);
 
     /// <summary>A copy with the counter's corner replaced (plan 332); every other option kept.</summary>
     public GodotGraphicsSettings WithFpsCorner(int corner) => Copy(fpsCorner: corner);
@@ -176,6 +208,8 @@ public sealed class GodotGraphicsSettings
             ShowFps = ParseBool(head.Get(ShowFpsKey), false),
             ShowCoordinates = ParseBool(head.Get(ShowCoordinatesKey), true),
             FpsCorner = int.TryParse(head.Get(FpsCornerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var corner) ? corner : FpsCornerTopLeft,
+            Quality = int.TryParse(head.Get(QualityKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var quality) && quality is >= GraphicsQualityRules.Low and <= GraphicsQualityRules.High ? quality : -1,
+            RenderScale = double.TryParse(head.Get(RenderScaleKey), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale : 1.0,
         };
     }
 
@@ -195,7 +229,9 @@ public sealed class GodotGraphicsSettings
             .With(ResolutionHeightKey, ResolutionHeight.ToString(CultureInfo.InvariantCulture))
             .With(ShowFpsKey, ShowFps ? "true" : "false")
             .With(ShowCoordinatesKey, ShowCoordinates ? "true" : "false")
-            .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture));
+            .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture))
+            .With(QualityKey, Quality.ToString(CultureInfo.InvariantCulture))
+            .With(RenderScaleKey, RenderScale.ToString("R", CultureInfo.InvariantCulture));
     }
 
     private static int ParseWindowMode(string? text) =>

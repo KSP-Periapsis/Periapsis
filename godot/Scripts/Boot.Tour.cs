@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>One body's terrain as the <c>tour</c> scenario (plan 345) reads it.</summary>
+public readonly record struct TourBodyTerrain(int Id, string Name, bool HasTerrain, bool TerrainVisible, int Drawn, int Cached, int Pending);
+
+/// <summary>What the scene holds at one moment: what the <c>tour</c> scenario records at each step (plan 345).</summary>
+public sealed record TourSceneStats(
+    IReadOnlyList<TourBodyTerrain> Terrain, int OtherVesselEntries, int OtherVesselsVisible, int Flags, int PrimaryVesselNodes, bool PrimaryVisible);
+
+public partial class Boot
+{
+    /// <summary>Plan 345 harness: the terrain schedulers per body, the other-vessel entries, the flags and the primary vessel's node count.</summary>
+    public TourSceneStats TourStats()
+    {
+        var terrain = new List<TourBodyTerrain>();
+        if (_bodies is not null && _session is not null)
+        {
+            foreach (var body in _session.World.Bodies)
+            {
+                var t = _bodies.TerrainFor(body.Id);
+                terrain.Add(new TourBodyTerrain(body.Id, body.Name ?? ("body" + body.Id), t is not null, t?.Visible ?? false, t?.DrawnChunkCount ?? 0, t?.CachedChunkCount ?? 0, t?.PendingChunkCount ?? 0));
+            }
+        }
+        return new TourSceneStats(
+            terrain, _others?.EntryCount ?? 0, _others?.VisibleEntryCount ?? 0, _flags?.Nodes.Count(n => n.Visible) ?? 0,
+            _vessel is null ? 0 : CountNodes(_vessel.Root), _vessel?.Root.Visible ?? false);
+    }
+
+    /// <summary>Plan 345 harness: what the debug window does after a placement that was accepted.</summary>
+    public void AfterDebugPlacementForHarness() => AfterDebugPlacement(true, "harness");
+
+    /// <summary>Plan 345 harness: the lod bias and detail quality the home terrain's material holds now, or null before it has terrain.</summary>
+    public (float LodBias, int DetailQuality)? TourTerrainShaderLevels()
+    {
+        var material = _bodies?.TerrainMaterialFor(_boot?.BodyId ?? 0);
+        if (material is null)
+            return null;
+        return ((float)material.GetShaderParameter("lod_bias"), (int)System.Math.Round((float)material.GetShaderParameter("detail_quality")));
+    }
+
+    /// <summary>Plan 345 harness: the spin root of a body (or null).</summary>
+    public Node3D? TourBodyNode(int bodyId) => _bodies?.NodeFor(bodyId);
+
+    /// <summary>Plan 345 harness: the hub's sun button (the clock runs to the next local morning, the sun low).</summary>
+    public void TourWarpToMorning() => WarpHubToMorning();
+
+    /// <summary>Plan 345 harness: the home body's ground drawn matte (the plan's look) or as it was before it.</summary>
+    public void TourSetMatte(bool matte) => _bodies?.TerrainMaterialFor(_boot?.BodyId ?? 0)?.SetShaderParameter("matte_on", matte ? 1.0f : 0.0f);
+
+    /// <summary>The number of <see cref="Node3D"/> nodes under (and including) <paramref name="node"/>: the scene, without the interface.</summary>
+    public static int CountNodes3D(Node node)
+    {
+        var count = node is Node3D ? 1 : 0;
+        foreach (var child in node.GetChildren())
+            count += CountNodes3D(child);
+        return count;
+    }
+
+    /// <summary>The number of nodes under (and including) <paramref name="node"/>.</summary>
+    public static int CountNodes(Node node)
+    {
+        var count = 1;
+        foreach (var child in node.GetChildren())
+            count += CountNodes(child);
+        return count;
+    }
+
+    /// <summary>
+    /// Plan 345 harness: the features whose frame cost the <c>tour</c> and <c>hubperf</c> scenarios measure, each as a switch that turns it off and returns what turns it back on.
+    /// </summary>
+    public IReadOnlyList<(string Name, System.Func<System.Action> Off)> TourToggles()
+    {
+        var list = new List<(string, System.Func<System.Action>)>();
+        var bodyId = _boot?.BodyId ?? 0;
+        list.Add(("home terrain hidden", () =>
+        {
+            var t = _bodies?.TerrainFor(bodyId);
+            if (t is null) return () => { };
+            t.Visible = false;
+            return () => { t.Visible = true; };
+        }));
+        list.Add(("home water hidden", () =>
+        {
+            var t = _bodies?.TerrainFor(bodyId);
+            t?.SetWaterVisible(false);
+            return () => t?.SetWaterVisible(true);
+        }));
+        list.Add(("terrain detail and procedural off", () =>
+        {
+            var m = _bodies?.TerrainMaterialFor(bodyId);
+            m?.SetShaderParameter("detail_on", 0.0f);
+            return () => m?.SetShaderParameter("detail_on", 1.0f);
+        }));
+        list.Add(("atmosphere shells off", () =>
+        {
+            _atmosphere?.SetShellsHiddenForHarness(true);
+            return () => _atmosphere?.SetShellsHiddenForHarness(false);
+        }));
+        list.Add(("sun shadows off", () =>
+        {
+            var was = _sun?.Shadows ?? false;
+            if (_sun is not null) _sun.Shadows = false;
+            return () => { if (_sun is not null) _sun.Shadows = was; };
+        }));
+        list.Add(("facilities hidden", () =>
+        {
+            var root = _siteNodes?.SiteRoot;
+            if (root is null) return () => { };
+            root.Visible = false;
+            return () => { root.Visible = true; };
+        }));
+        list.Add(("other bodies hidden", () =>
+        {
+            var hidden = new List<Node3D>();
+            if (_session is not null && _bodies is not null)
+            {
+                foreach (var body in _session.World.Bodies)
+                {
+                    if (body.Id != bodyId && _bodies.NodeFor(body.Id) is { Visible: true } node)
+                    {
+                        node.Visible = false;
+                        hidden.Add(node);
+                    }
+                }
+            }
+            return () => { foreach (var n in hidden) n.Visible = true; };
+        }));
+        list.Add(("3D resolution 50 %", () =>
+        {
+            var viewport = GetViewport();
+            var was = viewport.Scaling3DScale;
+            viewport.Scaling3DScale = 0.5f;
+            return () => { viewport.Scaling3DScale = was; };
+        }));
+        list.Add(("primary vessel hidden", () =>
+        {
+            var root = _vessel?.Root;
+            if (root is null) return () => { };
+            var was = root.Visible;
+            root.Visible = false;
+            return () => { root.Visible = was; };
+        }));
+        foreach (var mode in new[] { Viewport.Scaling3DModeEnum.Bilinear, Viewport.Scaling3DModeEnum.Fsr })
+        {
+            var scaling = mode;
+            list.Add(("3D scale 77 % " + scaling + " (hub frozen: window settings left alone)", () =>
+            {
+                var viewport = GetViewport();
+                var wasScale = viewport.Scaling3DScale;
+                var wasMode = viewport.Scaling3DMode;
+                viewport.Scaling3DScale = 0.77f;
+                viewport.Scaling3DMode = scaling;
+                return () => { viewport.Scaling3DScale = wasScale; viewport.Scaling3DMode = wasMode; };
+            }));
+        }
+        foreach (var level in new[] { 0, 1, 2 })
+        {
+            var preset = level;
+            list.Add(("quality preset " + Periapsis.Data.Settings.GraphicsQualityRules.Names[preset] + " (instead of the default)", () =>
+            {
+                var settings = Settings;
+                if (settings is null) return () => { };
+                var was = settings.Graphics;
+                settings.SetGraphics(was.WithQuality(preset));
+                return () => settings.SetGraphics(was);
+            }));
+        }
+        // The terrain shader's parts, one at a time (the shader's own uniforms).
+        list.Add(("terrain ground noise and procedural dressing off", () =>
+        {
+            var m = _bodies?.TerrainMaterialFor(bodyId);
+            var was = m?.GetShaderParameter("proc_fade");
+            m?.SetShaderParameter("proc_fade", new Vector2(0.0f, 0.001f));
+            return () => { if (m is not null && was is { } v) m.SetShaderParameter("proc_fade", v); };
+        }));
+        list.Add(("terrain detail textures off", () =>
+        {
+            var m = _bodies?.TerrainMaterialFor(bodyId);
+            var wasFine = m?.GetShaderParameter("fine_fade");
+            var wasCoarse = m?.GetShaderParameter("coarse_fade");
+            m?.SetShaderParameter("fine_fade", new Vector2(0.0f, 0.001f));
+            m?.SetShaderParameter("coarse_fade", new Vector2(0.0f, 0.001f));
+            return () =>
+            {
+                if (m is null) return;
+                if (wasFine is { } f) m.SetShaderParameter("fine_fade", f);
+                if (wasCoarse is { } c) m.SetShaderParameter("coarse_fade", c);
+            };
+        }));
+        list.Add(("terrain colour-map smoothing off", () =>
+        {
+            var m = _bodies?.TerrainMaterialFor(bodyId);
+            m?.SetShaderParameter("smooth_on", 0.0f);
+            return () => m?.SetShaderParameter("smooth_on", 1.0f);
+        }));
+        return list;
+    }
+}

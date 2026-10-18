@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Settings;
 
@@ -18,12 +19,16 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private static readonly string[] WindowModes = { "Windowed", "Fullscreen", "Borderless" };
     private static readonly string[] OnOff = { "Off", "On" };
     private static readonly string[] Antialiasing = { "Off", "2x", "4x", "8x" };
+    private static readonly string[] RenderScales = { "59 %", "77 %", "100 %" };
+    private static readonly double[] ScaleValues = { 0.59, 0.77, 1.0 };
     private static readonly string[] Corners = { "Top left", "Top right", "Bottom left", "Bottom right" };
 
     private readonly SettingsService _settings;
     private HBoxContainer _windowMode = null!;
     private HBoxContainer _vsync = null!;
     private HBoxContainer _msaa = null!;
+    private HBoxContainer _quality = null!;
+    private HBoxContainer _renderScale = null!;
     private HBoxContainer _shadows = null!;
     private HBoxContainer _fps = null!;
     private HBoxContainer _fpsCorner = null!;
@@ -42,6 +47,23 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private (int Width, int Height) _pendingSize;
 
     public SettingsGraphicsPage(SettingsService settings) => _settings = settings;
+
+    /// <summary>The graphics quality preset choice (Low, Medium, High; plan 345).</summary>
+    public HBoxContainer QualityRow => _quality;
+
+    /// <summary>The 3D render scale choice (plan 345).</summary>
+    public HBoxContainer RenderScaleRow => _renderScale;
+
+    private static int ClosestScale(double scale)
+    {
+        var best = 0;
+        for (var i = 1; i < ScaleValues.Length; i++)
+        {
+            if (Math.Abs(ScaleValues[i] - scale) < Math.Abs(ScaleValues[best] - scale))
+                best = i;
+        }
+        return best;
+    }
 
     /// <summary>The window-mode choice (the harness presses its buttons).</summary>
     public HBoxContainer WindowModeRow => _windowMode;
@@ -236,6 +258,11 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Quality"));
+        // Plan 345: a preset sets the options below it (shadows, antialiasing, render scale) and the terrain and water detail; any of them can still be changed after.
+        _quality = UiKit.Segmented(GraphicsQualityRules.Names, Math.Max(0, current.Quality), i => Change(g => g.WithQuality(i)));
+        AddChild(UiKit.FormRow("Quality preset", _quality));
+        _renderScale = UiKit.Segmented(RenderScales, ClosestScale(current.RenderScale), i => Change(g => g.WithRenderScale(ScaleValues[i])));
+        AddChild(UiKit.FormRow("Render scale", _renderScale));
         _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Change(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
         AddChild(UiKit.FormRow("Antialiasing", _msaa));
         // Plan 313: Off, Low, Medium, High through the shared table (hard or soft, cascades, map size).
@@ -270,5 +297,14 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(UiKit.Text("Applies at once. The Unity head keeps its own graphics options.", UiTheme.FontCaption, UiTheme.TextDim));
     }
 
-    private void Change(Func<GodotGraphicsSettings, GodotGraphicsSettings> change) => _settings.SetGraphics(change(_settings.Graphics));
+    private void Change(Func<GodotGraphicsSettings, GodotGraphicsSettings> change)
+    {
+        _settings.SetGraphics(change(_settings.Graphics));
+        // A preset rewrites the options under it: the rows show what is now stored.
+        var now = _settings.Graphics;
+        UiKit.SetSegment(_shadows, now.ShadowQuality);
+        UiKit.SetSegment(_msaa, Math.Max(0, Array.IndexOf(GodotGraphicsSettings.MsaaLevels.ToArray(), now.Msaa)));
+        UiKit.SetSegment(_renderScale, ClosestScale(now.RenderScale));
+        UiKit.SetSegment(_quality, Math.Max(0, now.Quality));
+    }
 }

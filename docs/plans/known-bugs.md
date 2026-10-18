@@ -113,6 +113,12 @@ The debug window's *Land here* (plan 332) puts the Kerbal X on the ground with i
 (-12.5, 100) it starts leaning at once: tilt 0.5, 2, 5, 10, 19, 31 deg at 1, 2, 3, 5, 8, 10 s, ground speed 0.4 rising to 1.2 m/s. Same craft, same legs, no terrain height map on the moon
 (a sphere of the body's radius). Not diagnosed: the ground-contact solve (hull points and legs) at 1.6 m/s2 gravity, or the moon's rotation carry, are the first suspects.
 
+### Godot hub: the space centre's buildings keep the CPU at about 16 ms a frame - [found 2026-10-18, plan 345]
+With the GPU out of the way (Low preset, 1920x1200, no other process) the hub still takes 16.7 ms: 442 draw calls, 300 of them the facilities' meshes, none batched or instanced, drawn again in the shadow pass; the tracking station (7 calls) takes 2.6 ms. Batching or merging the static facility meshes per material is the lever. [verified]
+
+### Godot hub: a fresh hub holds 3.4 GB of working set - [found 2026-10-18, plan 345]
+1.36 GB managed, the rest native (textures and meshes of the space centre, the install's detail textures, the driver's share of system memory on an integrated GPU). Not a leak (it is the same after a restart and does not grow with the session beyond 0.3 GB) and not examined further. [verified]
+
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

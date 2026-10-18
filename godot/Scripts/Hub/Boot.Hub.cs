@@ -120,6 +120,7 @@ public partial class Boot
         _quick!.Bindings = _bindings;
         _map!.Bindings = _bindings;
         _sun!.SetShadowQuality(settings.Graphics.ShadowQuality);
+        ApplyQuality(settings.Graphics);
         _sun.ShadowDistance = ShadowDistanceSetting(settings);
         settings.Changed += OnSettingsChanged;
 
@@ -143,6 +144,13 @@ public partial class Boot
             Settings.Changed -= OnSettingsChanged;
     }
 
+    /// <summary>Plan 345: the preset's terrain and water shader levels.</summary>
+    private void ApplyQuality(Periapsis.Data.Settings.GodotGraphicsSettings graphics)
+    {
+        var levels = Periapsis.Data.Settings.GraphicsQualityRules.ShaderLevels(graphics.Quality);
+        _bodies?.SetQuality((float)levels.LodBias, levels.DetailQuality);
+    }
+
     private void OnSettingsChanged()
     {
         if (Settings is null)
@@ -156,6 +164,7 @@ public partial class Boot
             _map.Bindings = _bindings;
         if (_sun is not null)
             _sun.SetShadowQuality(Settings.Graphics.ShadowQuality);
+        ApplyQuality(Settings.Graphics);
         if (_sun is not null)
             _sun.ShadowDistance = ShadowDistanceSetting(Settings);
     }
@@ -173,6 +182,12 @@ public partial class Boot
         _hubSkipTargetUt = null;
         _hubRefusedRate = null;
         _session!.Frozen = true;
+        // Plan 345: the flight is put away: the other vessels and flags of its last frame were posed for the flight's camera, so they are freed or hidden, and a primary vessel that was
+        // removed (terminated in the tracking station) gives its nodes back.
+        _others?.ReleaseAll();
+        _flags?.HideAll();
+        if (_session.VesselCount == 0)
+            _vessel?.Clear();
         _rcsPuffs?.Clear();
         _smoke?.Clear();
         if (_map is { Active: true })
@@ -656,8 +671,13 @@ public partial class Boot
         return body + session.CurrentPadInertialPosition;
     }
 
+    /// <summary>The farthest from the pad the craft kept in the session is still drawn in the hub, metres (plan 345).</summary>
+    public const double HubVesselRangeMetres = 50_000.0;
+
     private void PoseHub(RenderFrameSnapshot frame, double deltaSeconds)
     {
+        if (_bodies is not null && _camera is not null)
+            _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         UpdateSite();
         var up = Vector3.Up;
@@ -667,8 +687,21 @@ public partial class Boot
             var c = home.CameraLocalPosition;
             up = GodotFrames.Direction(new Float3(-c.X, -c.Y, -c.Z)).Normalized();
         }
-        if (frame.Vessels.Count > 0 && _vessel is not null)
-            _vessel.Update(frame.Vessels[0], deltaSeconds);
+        if (_vessel is not null)
+        {
+            // Plan 345: the craft kept in the session is drawn in the hub only when it is near the pad (a debug landing, an orbit or another body puts it millions of metres away).
+            var near = false;
+            if (frame.Vessels.Count > 0)
+            {
+                var p = frame.Vessels[0].CameraLocalPosition;
+                near = (double)p.X * p.X + (double)p.Y * p.Y + (double)p.Z * p.Z < HubVesselRangeMetres * HubVesselRangeMetres;
+            }
+            _vessel.Root.Visible = near;
+            if (near)
+                _vessel.Update(frame.Vessels[0], deltaSeconds);
+            else if (frame.Vessels.Count == 0 && _vessel.Root.GetChildCount() > 0)
+                _vessel.Clear();
+        }
         // The sun: the star's direction from the pad (the flight takes it from the vessel's snapshot).
         Float3? sunDirection = null;
         foreach (var body in frame.Bodies)

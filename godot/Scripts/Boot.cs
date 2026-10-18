@@ -826,6 +826,8 @@ public partial class Boot : Node3D
         var currentBodyId = CurrentBodyId;
         if (_absoluteScene && _boot is not null && FindBody(frame, currentBodyId) is { } homeBody)
             GodotFrames.SceneOrigin = -GodotFrames.Position(GodotFrames.LocalSim(homeBody));
+        if (_bodies is not null && _camera is not null)
+            _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
         _flags?.Update(frame);

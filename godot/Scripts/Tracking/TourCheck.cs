@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.GodotHead.Tracking;
+
+/// <summary>
+/// The <c>tour</c> scenario (plan 345): what a long session leaves behind. A new game opens the hub (the fresh baseline); the Kerbal X is launched and debug-landed on up to five bodies in turn
+/// (the debug window's placement); the flight returns to the hub with the craft kept; the tracking station terminates the craft; the hub is back. At every step the head records the frame time
+/// (wall and the renderer's CPU and GPU time over a window of frames, vsync off), the draw calls and objects, the node count of the whole tree, the terrain schedulers of every body (drawn, cached,
+/// pending chunks), the other-vessel entries, the flags, the primary vessel's nodes and the process's memory. Held: the hub after the tour has a median frame time and a scene (Node3D) node count within 10 % of the fresh
+/// hub. Writes <c>harness-tour.json</c>. Arguments as <c>hub</c> (<c>-install</c>, <c>-saves</c>, <c>-content-settings</c> required), <c>-out</c>; <c>-tour-bodies N</c> (default 5).
+/// </summary>
+public sealed partial class TourCheck : Node, IBootFlowCheck
+{
+    public const string Scenario = "tour";
+
+    private const string GameName = "Tour harness game";
+    private const string PadCraft = "Kerbal X";
+    private const double Timeout = 1500.0;
+    private const int WarmupFrames = 30;
+    private const int SampleFrames = 150;
+
+    private readonly List<Func<bool>> _steps = new();
+    private readonly Dictionary<string, object?> _report = new();
+    private readonly List<Dictionary<string, object?>> _table = new();
+    private readonly List<string> _failures = new();
+    private BootFlow _flow = null!;
+    private string _outDir = "";
+    private StartMenu? _menu;
+    private int _index;
+    private int _frames;
+    private double _stepSeconds;
+    private double _seconds;
+    private bool _done;
+    private bool _stepStarted;
+    private int _bodyCount = 5;
+    private bool _probes;
+    private bool _shots;
+    private bool _bodyProbes;
+    private bool _abProbes;
+    private (int Width, int Height)? _size;
+    private string? _loadSlug;
+
+    private bool _collecting;
+    private Action? _revert;
+    private const int ToggleCount = 17;
+    private readonly List<double> _wallMs = new();
+    private readonly List<double> _gpuMs = new();
+    private readonly List<double> _cpuMs = new();
+    private readonly List<double> _calls = new();
+    private readonly List<double> _objects = new();
+    private readonly List<double> _prims = new();
+
+    private Boot Flight => _flow.Flight!;
+    private DemoFreePlaySession S => Flight.Session!;
+
+    public static TourCheck? Create(BootFlow flow, string[] args)
+    {
+        var install = FlowCheckInput.Arg(args, "-install");
+        var settings = FlowCheckInput.Arg(args, "-content-settings");
+        var saves = FlowCheckInput.Arg(args, "-saves");
+        if (string.IsNullOrWhiteSpace(install) || string.IsNullOrWhiteSpace(settings) || string.IsNullOrWhiteSpace(saves))
+        {
+            GD.PushError("-harness tour needs -install <dir>, -saves <dir> and -content-settings <file>: it never runs against the player's own settings or games.");
+            return null;
+        }
+        if (!InstallValidator.Validate(install).IsValid)
+        {
+            GD.PushError($"-install '{install}' is not a valid install folder.");
+            return null;
+        }
+        var check = new TourCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
+        if (int.TryParse(FlowCheckInput.Arg(args, "-tour-bodies"), out var n) && n > 0)
+            check._bodyCount = n;
+        check._probes = FlowCheckInput.Arg(args, "-tour-probes") == "1";
+        check._shots = FlowCheckInput.Arg(args, "-tour-shots") == "1";
+        check._bodyProbes = FlowCheckInput.Arg(args, "-tour-body-probes") == "1";
+        check._abProbes = FlowCheckInput.Arg(args, "-tour-ab") == "1";
+        if (FlowCheckInput.Arg(args, "-tour-size") is { } size && size.Split('x') is { Length: 2 } parts && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
+            check._size = (w, h);
+        check._loadSlug = FlowCheckInput.Arg(args, "-tour-load");
+        Directory.CreateDirectory(check._outDir);
+        Directory.CreateDirectory(saves);
+        ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
+        check._report["savesRoot"] = Path.GetFullPath(saves);
+        check.BuildSteps();
+        return check;
+    }
+
+    public void OnScreen(Control screen)
+    {
+        if (screen is StartMenu menu)
+            _menu = menu;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_done)
+            return;
+        _frames++;
+        _seconds += delta;
+        _stepSeconds += delta;
+        try
+        {
+            if (_collecting && _flow.Flight is { } flight)
+            {
+                var rid = flight.GetViewport().GetViewportRid();
+                _wallMs.Add(delta * 1000.0);
+                _gpuMs.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid));
+                _cpuMs.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid));
+                _calls.Add(RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.DrawCallsInFrame));
+                _prims.Add(RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.PrimitivesInFrame));
+                _objects.Add(RenderingServer.ViewportGetRenderInfo(rid, RenderingServer.ViewportRenderInfoType.Visible, RenderingServer.ViewportRenderInfo.ObjectsInFrame));
+            }
+            if (_seconds > Timeout)
+            {
+                Fail($"the scenario timed out at step {_index}");
+                return;
+            }
+            if (_index >= _steps.Count)
+            {
+                Finish();
+                return;
+            }
+            if (_steps[_index]())
+            {
+                _index++;
+                _frames = 0;
+                _stepSeconds = 0;
+                _stepStarted = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[Periapsis.Godot] tour scenario step {_index} failed: {ex}");
+            Fail($"step {_index} threw {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // ---- step helpers ------------------------------------------------------------------------------------------------------------
+
+    private void Do(Action action) => _steps.Add(() =>
+    {
+        action();
+        return true;
+    });
+
+    private void DoThenWait(Action action, int frames = 3) => _steps.Add(() =>
+    {
+        if (!_stepStarted)
+        {
+            _stepStarted = true;
+            action();
+            return false;
+        }
+        return _frames >= frames;
+    });
+
+    private void WaitSeconds(double seconds) => _steps.Add(() => _stepSeconds >= seconds);
+
+    private void WaitUntil(Func<bool> ready, double timeoutSeconds, string what) => _steps.Add(() =>
+    {
+        if (ready())
+            return true;
+        if (_stepSeconds > timeoutSeconds)
+        {
+            Fail($"timed out waiting for {what}");
+            return true;
+        }
+        return false;
+    });
+
+    private static void Press(BaseButton? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
+
+    private static void PressKey(Key key)
+    {
+        FlowCheckInput.Key(key, true);
+        FlowCheckInput.Key(key, false);
+    }
+
+    private void Fail(string what)
+    {
+        _failures.Add(what);
+        Finish();
+    }
+
+    private static double Mean(List<double> values) => values.Count == 0 ? 0 : values.Average();
+
+    private static double Percentile(List<double> values, double p)
+    {
+        if (values.Count == 0)
+            return 0;
+        var sorted = values.OrderBy(v => v).ToList();
+        return sorted[Math.Min(sorted.Count - 1, (int)(p * sorted.Count))];
+    }
+
+    /// <summary>Takes the measurements of one step: a warm-up, then a window of frames.</summary>
+    private void Sample(string label, int? toggle = null, Func<Action>? custom = null, int warmup = WarmupFrames, int count = SampleFrames, bool nameAfterIndex = false, bool apply = true)
+    {
+        _steps.Add(() =>
+        {
+            if (!_stepStarted)
+            {
+                _stepStarted = true;
+                if (custom is not null)
+                    _revert = custom();
+                if (toggle is { } index)
+                {
+                    var toggles = Flight.TourToggles();
+                    label = nameAfterIndex ? label.Replace("|N|", "|" + toggles[index].Name + "|") : label + toggles[index].Name;
+                    if (apply)
+                        _revert = toggles[index].Off();
+                }
+                _collecting = false;
+                _wallMs.Clear();
+                _gpuMs.Clear();
+                _cpuMs.Clear();
+                _calls.Clear();
+                _objects.Clear();
+                _prims.Clear();
+            }
+            if (_frames == warmup)
+                _collecting = true;
+            if (_frames < warmup + count)
+                return false;
+            _collecting = false;
+            _revert?.Invoke();
+            _revert = null;
+            Record(label);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Every feature switched off against the same scene, alternating (plan 345): four times a short window with the feature on, then one with it off. The GPU is shared with other
+    /// processes whose load drifts from one minute to the next, so only measurements taken a few seconds apart can be compared; the table is the mean of the four ratios.
+    /// </summary>
+    private void AbProbes()
+    {
+        for (var t = 0; t < ToggleCount; t++)
+        {
+            for (var rep = 0; rep < 4; rep++)
+            {
+                Sample($"ab|N|{rep}|base", t, null, 15, 45, true, false);
+                Sample($"ab|N|{rep}|off", t, null, 15, 45, true);
+            }
+        }
+    }
+
+    /// <summary>One sample for each body hidden in turn (which sphere is the expensive one).</summary>
+    private void BodyProbes()
+    {
+        for (var slot = 0; slot < 17; slot++)
+        {
+            var id = slot + 1;
+            Sample("1b body " + id + " hidden", null, () =>
+            {
+                var node = Flight.TourBodyNode(id);
+                if (node is null)
+                    return () => { };
+                var was = node.Visible;
+                node.Visible = false;
+                return () => { node.Visible = was; };
+            });
+        }
+    }
+
+    /// <summary>One sample for each feature switched off in turn (the cost table).</summary>
+    private void Probes(string phase)
+    {
+        for (var i = 0; i < ToggleCount; i++)
+            Sample(phase + "without ", i);
+    }
+
+    private void Record(string label)
+    {
+        var flight = Flight;
+        var stats = flight.TourStats();
+        var process = Process.GetCurrentProcess();
+        var wall = Mean(_wallMs);
+        var row = new Dictionary<string, object?>
+        {
+            ["step"] = label,
+            ["frameMs"] = Math.Round(wall, 2),
+            ["frameMsMedian"] = Math.Round(Percentile(_wallMs, 0.5), 2),
+            ["frameMsP95"] = Math.Round(Percentile(_wallMs, 0.95), 2),
+            ["fps"] = Math.Round(wall > 0 ? 1000.0 / wall : 0, 1),
+            ["window"] = $"{(int)flight.GetViewport().GetVisibleRect().Size.X}x{(int)flight.GetViewport().GetVisibleRect().Size.Y} (window {DisplayServer.WindowGetSize().X}x{DisplayServer.WindowGetSize().Y})",
+            ["gpuMs"] = Math.Round(Mean(_gpuMs), 2),
+            ["gpuMsMedian"] = Math.Round(Percentile(_gpuMs, 0.5), 2),
+            ["cpuRenderMs"] = Math.Round(Mean(_cpuMs), 2),
+            ["drawCalls"] = Math.Round(Mean(_calls)),
+            ["objects"] = Math.Round(Mean(_objects)),
+            ["primitives"] = Math.Round(Mean(_prims)),
+            ["nodes"] = Boot.CountNodes(flight.GetTree().Root),
+            ["nodes3D"] = Boot.CountNodes3D(flight.GetTree().Root),
+            ["nodesByRoot"] = flight.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes(c)}").ToArray(),
+            ["vesselNodes"] = stats.PrimaryVesselNodes,
+            ["primaryVisible"] = stats.PrimaryVisible,
+            ["otherEntries"] = stats.OtherVesselEntries,
+            ["otherVisible"] = stats.OtherVesselsVisible,
+            ["flags"] = stats.Flags,
+            ["vessels"] = S.VesselCount,
+            ["schedulers"] = stats.Terrain.Count(t => t.HasTerrain),
+            ["visibleTerrains"] = stats.Terrain.Count(t => t.HasTerrain && t.TerrainVisible),
+            ["chunksDrawn"] = stats.Terrain.Sum(t => t.Drawn),
+            ["chunksCached"] = stats.Terrain.Sum(t => t.Cached),
+            ["chunksPending"] = stats.Terrain.Sum(t => t.Pending),
+            ["terrainByBody"] = stats.Terrain.Where(t => t.HasTerrain).Select(t => $"{t.Name}: {(t.TerrainVisible ? "on" : "off")} drawn {t.Drawn} cached {t.Cached} pending {t.Pending}").ToArray(),
+            ["workingSetMB"] = Math.Round(process.WorkingSet64 / 1048576.0),
+            ["managedMB"] = Math.Round(GC.GetTotalMemory(false) / 1048576.0),
+            ["engineStaticMB"] = Math.Round(OS.GetStaticMemoryUsage() / 1048576.0),
+        };
+        _table.Add(row);
+        GD.Print($"[Periapsis.Godot] tour {label}: {row["frameMs"]} ms ({row["fps"]} fps), gpu {row["gpuMs"]} ms, calls {row["drawCalls"]}, nodes {row["nodes"]}, "
+            + $"schedulers {row["schedulers"]} (visible {row["visibleTerrains"]}), chunks {row["chunksDrawn"]}/{row["chunksCached"]}, others {row["otherEntries"]}, memory {row["workingSetMB"]} MB");
+    }
+
+    /// <summary>The ground's sheen in the hub at a low sun, before (the old roughness) and after (matte): two pictures.</summary>
+    private void AddShots()
+    {
+        DoThenWait(() => Flight.TourWarpToMorning(), 2);
+        WaitUntil(() => Flight.HubSkipTargetUt is null, 60, "the morning");
+        WaitSeconds(2.0);
+        DoThenWait(() => Flight.TourSetMatte(false), 6);
+        Do(() => _flow.SaveShot(Path.Combine(_outDir, "hub-sheen-before.png")));
+        DoThenWait(() => Flight.TourSetMatte(true), 6);
+        Do(() => _flow.SaveShot(Path.Combine(_outDir, "hub-sheen-after.png")));
+    }
+
+    private List<int> TourBodies()
+    {
+        var home = S.PadBodyId;
+        return S.DebugBodies()
+            .Where(b => b.Id != home && b.Id != 1 && b.EquatorialRadius is > 0 && BodyElevationSampler.BodyMapNames.ContainsKey(b.Id))
+            .Select(b => b.Id)
+            .Take(_bodyCount)
+            .ToList();
+    }
+
+    // ---- the script --------------------------------------------------------------------------------------------------------------
+
+    private void BuildSteps()
+    {
+        _steps.Add(() =>
+        {
+            if (_menu is null || _frames < 6)
+                return false;
+            if (_loadSlug is not null)
+                _menu.Load(_loadSlug, "persistent");
+            else
+                _menu.CreateGame(GameName);
+            return true;
+        });
+        if (_loadSlug is not null)
+        {
+            // A saved game (a copy of the player's, in the -saves folder): the hub is measured as it opens; a save with a craft in it opens in flight, so the flight menu's Space Centre is used.
+            WaitUntil(() => _flow.Flight is { Site.Done: true } || _flow.Flight is { HubActive: true }, 600, "the saved game");
+            WaitSeconds(12.0);
+            DoThenWait(() => { if (Flight is { HubActive: false }) PressKey(Key.Escape); }, 3);
+            DoThenWait(() => { if (Flight is { HubActive: false }) Press(Flight.OpenPauseMenuWindow?.SpaceCentreButton); }, 6);
+        }
+        WaitUntil(() => _flow.Flight is { HubActive: true, Site.Done: true, TerrainSettled: true }, 420, "the hub");
+        Do(() =>
+        {
+            // Frame times are read without the display's vertical sync (a 16.7 ms cap hides everything under it) and the renderer times the frame.
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            if (_size is { } size)
+                DisplayApplier.ApplyWindowSize(size.Width, size.Height);
+            RenderingServer.ViewportSetMeasureRenderTime(Flight.GetViewport().GetViewportRid(), true);
+            _report["window"] = $"{(int)Flight.GetViewport().GetVisibleRect().Size.X}x{(int)Flight.GetViewport().GetVisibleRect().Size.Y}";
+        });
+        WaitSeconds(2.0);
+        Sample(_loadSlug is null ? "1 fresh hub" : "1 hub of the saved game");
+        if (_loadSlug is not null)
+        {
+            if (_probes)
+                Probes("1p saved hub ");
+            if (_bodyProbes)
+                BodyProbes();
+            if (_abProbes)
+                AbProbes();
+            return;
+        }
+        if (_shots)
+            AddShots();
+        if (_probes)
+            Probes("1p fresh hub ");
+
+        DoThenWait(() => Flight.LaunchCraft(new CraftListEntry(PadCraft, Path.Combine(_flow.InstallRoot, "Ships", "VAB", PadCraft + ".craft"), CraftSource.Install, CraftFacility.Vab, DateTime.UtcNow), SpawnSite.Pad), 2);
+        WaitUntil(() => Flight is { HubActive: false } && S.VesselCount == 1, 90, "the launch");
+        WaitSeconds(3.0);
+        Sample("2 flight on the pad");
+
+        for (var i = 0; i < _bodyCount; i++)
+        {
+            var slot = i;
+            DoThenWait(() =>
+            {
+                var bodies = TourBodies();
+                if (slot >= bodies.Count)
+                    return;
+                var id = bodies[slot];
+                var name = S.World.Bodies.First(b => b.Id == id).Name ?? id.ToString();
+                var ok = S.DebugLandOnSurface(id, 10 + 7 * slot, 20 + 30 * slot, out var message);
+                if (!ok)
+                    _failures.Add($"landing on {name} refused: {message}");
+                // As the debug window's placement does (Boot.AfterDebugPlacement).
+                Flight.AfterDebugPlacementForHarness();
+            }, 12);
+            WaitSeconds(7.0);
+            Sample("3." + (i + 1) + " landed, flight");
+        }
+
+        DoThenWait(() => PressKey(Key.Escape), 3);
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.SpaceCentreButton), 6);
+        WaitUntil(() => Flight is { HubActive: true }, 30, "the hub with the craft kept");
+        WaitSeconds(3.0);
+        Sample("4 hub, craft kept");
+
+        DoThenWait(() => Flight.EnterTrackingStation(), 5);
+        WaitUntil(() => _flow.Flight is { TrackingActive: true, Tracking.View.Visible: true }, 30, "the station");
+        WaitSeconds(2.0);
+        Sample("5 tracking station");
+        DoThenWait(() =>
+        {
+            var key = Flight.Tracking!.KeyOf(0);
+            if (key is null || !Flight.Tracking.View.RowButtons.TryGetValue(key, out var row))
+            {
+                _failures.Add("no row for the craft in the station");
+                return;
+            }
+            Press(row);
+        }, 5);
+        DoThenWait(() => Press(Flight.Tracking!.View.TerminateButton), 4);
+        DoThenWait(() => Press(Flight.Tracking!.OpenConfirm?.ConfirmButton), 5);
+        Do(() =>
+        {
+            if (S.VesselCount != 0)
+                _failures.Add($"the craft was not terminated ({S.VesselCount} vessels left)");
+        });
+        DoThenWait(() => Press(Flight.Tracking!.View.BackButton), 3);
+        WaitUntil(() => Flight is { HubActive: true, TrackingActive: false }, 30, "the hub after the station");
+        WaitSeconds(4.0);
+        Sample("6 hub after the tour");
+        if (_probes)
+            Probes("6p tour hub ");
+    }
+
+    private void Finish()
+    {
+        if (_done)
+            return;
+        _done = true;
+        if (_table.Count >= 2)
+        {
+            var fresh = _table[0];
+            var after = _table.LastOrDefault(r => r["step"]?.ToString()?.StartsWith("6 ", StringComparison.Ordinal) == true) ?? _table[^1];
+            double F(Dictionary<string, object?> r, string k) => Convert.ToDouble(r[k], CultureInfo.InvariantCulture);
+            var frameRatio = F(after, "frameMsMedian") / Math.Max(0.001, F(fresh, "frameMsMedian"));
+            var nodeRatio = F(after, "nodes3D") / Math.Max(1.0, F(fresh, "nodes3D"));
+            _report["afterOverFreshNodesAll"] = Math.Round(F(after, "nodes") / Math.Max(1.0, F(fresh, "nodes")), 3);
+            _report["afterOverFreshFrame"] = Math.Round(frameRatio, 3);
+            _report["afterOverFreshNodes"] = Math.Round(nodeRatio, 3);
+            if (after["step"]?.ToString()?.StartsWith("6 ", StringComparison.Ordinal) == true)
+            {
+                if (frameRatio > 1.10)
+                    _failures.Add($"the hub after the tour takes {frameRatio:P0} of the fresh hub's median frame time (held to 110 %)");
+                if (nodeRatio > 1.10)
+                    _failures.Add($"the hub after the tour holds {nodeRatio:P0} of the fresh hub's scene nodes (held to 110 %)");
+            }
+        }
+        var ab = _table.Where(r => r["step"]?.ToString()?.StartsWith("ab|", StringComparison.Ordinal) == true).Select(r => (Parts: r["step"]!.ToString()!.Split('|'), Row: r)).ToList();
+        if (ab.Count > 0)
+        {
+            var summary = new List<object?>();
+            foreach (var feature in ab.Select(x => x.Parts[1]).Distinct())
+            {
+                var rows = ab.Where(x => x.Parts[1] == feature).ToList();
+                var ratiosGpu = new List<double>();
+                var ratiosWall = new List<double>();
+                for (var rep = 0; rep < 4; rep++)
+                {
+                    var b = rows.FirstOrDefault(x => x.Parts[2] == rep.ToString(CultureInfo.InvariantCulture) && x.Parts[3] == "base").Row;
+                    var o = rows.FirstOrDefault(x => x.Parts[2] == rep.ToString(CultureInfo.InvariantCulture) && x.Parts[3] == "off").Row;
+                    if (b is null || o is null)
+                        continue;
+                    ratiosGpu.Add(Convert.ToDouble(o["gpuMs"], CultureInfo.InvariantCulture) / Math.Max(0.001, Convert.ToDouble(b["gpuMs"], CultureInfo.InvariantCulture)));
+                    ratiosWall.Add(Convert.ToDouble(o["frameMsMedian"], CultureInfo.InvariantCulture) / Math.Max(0.001, Convert.ToDouble(b["frameMsMedian"], CultureInfo.InvariantCulture)));
+                }
+                summary.Add(new Dictionary<string, object?>
+                {
+                    ["feature"] = feature, ["gpuRatioMean"] = Math.Round(ratiosGpu.DefaultIfEmpty(0).Average(), 3), ["gpuRatioMin"] = Math.Round(ratiosGpu.DefaultIfEmpty(0).Min(), 3),
+                    ["gpuRatioMax"] = Math.Round(ratiosGpu.DefaultIfEmpty(0).Max(), 3), ["frameRatioMean"] = Math.Round(ratiosWall.DefaultIfEmpty(0).Average(), 3),
+                });
+            }
+            _report["abSummary"] = summary;
+        }
+        _report["table"] = _table;
+        _report["failures"] = _failures.ToArray();
+        _report["passed"] = _failures.Count == 0;
+        File.WriteAllText(Path.Combine(_outDir, "harness-tour.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"[Periapsis.Godot] tour scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+}

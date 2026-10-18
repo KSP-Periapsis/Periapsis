@@ -33,6 +33,11 @@ public sealed class AtmosphereNodes
     private SphereMesh? _mesh;
     private bool _probe;
 
+    private bool _harnessHidden;
+
+    /// <summary>Plan 345 harness: hides every shell (to measure what the sky costs).</summary>
+    public void SetShellsHiddenForHarness(bool hidden) => _harnessHidden = hidden;
+
     /// <summary>
     /// Harness probe (plan 296): a flat magenta background and no shells, so the pixels where nothing is drawn can be told from any drawn pixel. Off restores the starfield.
     /// </summary>
@@ -122,7 +127,7 @@ public sealed class AtmosphereNodes
             }
 
             // Without a craft there is no sun direction (the hub): no sky rather than one lit from a stale direction.
-            shell.Node.Visible = towardsSunSim is not null && !_probe;
+            shell.Node.Visible = towardsSunSim is not null && !_probe && !_harnessHidden;
             // Shell space: the body's surface is radius 0.5, so metres from the centre are divided by twice the radius. The sun direction turns into the
             // body's own axes with the spin.
             var cameraLocal = root.ToLocal(camera.GlobalPosition) / (2.0 * shell.RadiusMetres);

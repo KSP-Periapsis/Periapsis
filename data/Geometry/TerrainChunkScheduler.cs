@@ -108,13 +108,13 @@ public sealed class TerrainChunkScheduler<TMesh> : IDisposable where TMesh : cla
     /// Update the quadtree for the current camera position (body-fixed metres), queue missing chunks, upload finished
     /// ones, and choose what is drawn.
     /// </summary>
-    public void Update(Vec3d cameraBodyFixedMetres)
+    public void Update(Vec3d cameraBodyFixedMetres, Vec3d? cameraForwardBodyFixed = null)
     {
         _quadtree.Update(cameraBodyFixedMetres);
         var leaves = _quadtree.Leaves;
 
         CancelUnwanted();
-        RequestMissing(leaves, cameraBodyFixedMetres);
+        RequestMissing(leaves, cameraBodyFixedMetres, cameraForwardBodyFixed);
         UploadFinished();
         ChooseDisplay(leaves);
         ApplyDisplay();
@@ -131,15 +131,35 @@ public sealed class TerrainChunkScheduler<TMesh> : IDisposable where TMesh : cla
             _queue.Cancel(key);
     }
 
-    /// <summary>Queue every leaf that has no mesh yet, nearest first.</summary>
-    private void RequestMissing(IReadOnlyCollection<TerrainQuadtreeKey> leaves, Vec3d cameraBody)
+    /// <summary>How many times its distance a chunk straight behind the camera counts when requests are ordered (1 straight ahead).</summary>
+    public const double BehindWeight = 4.0;
+
+    /// <summary>The request order key: the distance from the camera, times a weight from 1 (in the view direction) to <see cref="BehindWeight"/> (opposite it).</summary>
+    public static double RequestScore(Vec3d cameraBody, Vec3d chunkCentre, Vec3d? forward)
+    {
+        var offset = chunkCentre - cameraBody;
+        var distance = offset.Length;
+        if (forward is not { } look || distance < 1e-6)
+            return distance;
+        var length = look.Length;
+        if (length < 1e-9)
+            return distance;
+        var cosine = (offset.X * look.X + offset.Y * look.Y + offset.Z * look.Z) / (distance * length);
+        return distance * (1.0 + (BehindWeight - 1.0) * 0.5 * (1.0 - System.Math.Clamp(cosine, -1.0, 1.0)));
+    }
+
+    /// <summary>
+    /// Queue every leaf that has no mesh yet, the one the camera looks at first (plan 345): the order is the distance, weighted up to <see cref="BehindWeight"/> times for a chunk straight
+    /// behind the camera. Only the order of the requests changes, never which chunks are wanted, so the coverage rule (no holes, no overlap) is untouched.
+    /// </summary>
+    private void RequestMissing(IReadOnlyCollection<TerrainQuadtreeKey> leaves, Vec3d cameraBody, Vec3d? forward)
     {
         _requests.Clear();
         foreach (var key in leaves)
         {
             if (HasMesh(key) || _queue.IsPending(key))
                 continue;
-            _requests.Add(((cameraBody - _quadtree.NodeCentre(key)).Length, key));
+            _requests.Add((RequestScore(cameraBody, _quadtree.NodeCentre(key), forward), key));
         }
         if (_requests.Count == 0)
             return;
@@ -311,4 +331,28 @@ public sealed class TerrainChunkScheduler<TMesh> : IDisposable where TMesh : cla
 
     /// <summary>Stop the build workers. Meshes are left to the head's scene teardown.</summary>
     public void Dispose() => _queue.Dispose();
+
+    /// <summary>
+    /// Plan 345: gives every mesh back to the head (drawn ones are hidden first, then released) and stops the build workers: a body the camera has left for good frees its terrain. The
+    /// scheduler is not usable afterwards.
+    /// </summary>
+    public void ReleaseAll()
+    {
+        _queue.Dispose();
+        var released = new HashSet<TMesh>();
+        foreach (var pair in _active.ToList())
+        {
+            _hide(pair.Key, pair.Value);
+            if (released.Add(pair.Value))
+                _release(pair.Value);
+        }
+        _active.Clear();
+        foreach (var mesh in _meshCache.Values)
+        {
+            if (released.Add(mesh))
+                _release(mesh);
+        }
+        _meshCache.Clear();
+        _cacheOrder.Clear();
+    }
 }

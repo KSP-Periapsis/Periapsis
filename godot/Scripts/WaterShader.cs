@@ -18,6 +18,9 @@ public static class WaterShader
 
     private static Shader? _shader;
 
+    /// <summary>The preset's wave level on a water material (plan 345): the octave retirement bias.</summary>
+    public static void SetQuality(ShaderMaterial material, float lodBias) => material.SetShaderParameter("lod_bias", lodBias);
+
     public static ShaderMaterial CreateMaterial() => new() { Shader = _shader ??= new Shader { Code = Code, ResourceName = "TerrainWater" }, ResourceName = "Water" };
 
     private const string Code = @"
@@ -29,6 +32,8 @@ uniform vec3 shallow_colour = vec3(0.03, 0.30, 0.30);
 uniform vec3 deep_colour = vec3(0.005, 0.03, 0.10);
 uniform float clear_depth = 6.0;
 uniform float deep_depth = 60.0;
+// Plan 345: the quality preset: the footprint multiplier that retires a wave octave (1.5: its cell under one and a half pixels; larger drops the fine waves sooner).
+uniform float lod_bias = 1.5;
 
 varying vec3 tile_pos;
 varying vec3 mnormal;
@@ -39,7 +44,8 @@ void vertex() {
 }
 
 float hash3(ivec3 p, int cells) {
-    p = ((p % cells) + cells) % cells;
+    // Plan 345: `cells` is a power of two (128 and up): the wrap is a mask, not two integer modulos.
+    p = p & ivec3(cells - 1);
     uint h = uint(p.x) * 73856093u ^ uint(p.y) * 19349663u ^ uint(p.z) * 83492791u;
     h ^= h >> 15u; h *= 0x2c1b3c6du; h ^= h >> 12u; h *= 0x297a2d39u; h ^= h >> 15u;
     return float(h & 0xffffffu) / 16777215.0;
@@ -64,8 +70,8 @@ float waves(vec3 p, float footprint) {
     int cells = 128;
     for (int k = 0; k < 4; k++) {
         float cell_m = 4096.0 / float(cells);
-        float vis = clamp(1.0 - footprint * 1.5 / cell_m, 0.0, 1.0);
-        sum += amp * vis * vnoise(p + vec3(t * cell_m * 0.3, 0.0, t * cell_m * 0.2), cells);
+        float vis = clamp(1.0 - footprint * lod_bias / cell_m, 0.0, 1.0);
+        if (vis > 0.0) { sum += amp * vis * vnoise(p + vec3(t * cell_m * 0.3, 0.0, t * cell_m * 0.2), cells); }
         norm += amp;
         amp *= 0.55;
         cells *= 2;
@@ -84,8 +90,10 @@ void fragment() {
     float e = max(footprint, 0.25);
     vec3 up = normalize(mnormal);
     float h0 = waves(tile_pos, footprint);
-    vec3 grad = vec3(waves(tile_pos + vec3(e, 0.0, 0.0), footprint) - h0, waves(tile_pos + vec3(0.0, e, 0.0), footprint) - h0, waves(tile_pos + vec3(0.0, 0.0, e), footprint) - h0) / e;
-    grad -= up * dot(grad, up);
+    // Plan 345: the slope along the surface from two samples along its tangents (the field's slope along the normal is dropped anyway), not three along the axes.
+    vec3 t1 = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 t2 = cross(up, t1);
+    vec3 grad = (waves(tile_pos + t1 * e, footprint) - h0) / e * t1 + (waves(tile_pos + t2 * e, footprint) - h0) / e * t2;
     float calm = 1.0 - 0.65 * smoothstep(2000.0, 30000.0, view_dist);
     vec3 n_model = normalize(up - grad * 6.0 * calm);
     NORMAL = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(n_model, 0.0)).xyz);

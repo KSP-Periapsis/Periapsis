@@ -237,4 +237,69 @@ public class TerrainChunkSchedulerTests
     {
         Assert.Equal(wants, TerrainDisplayRule.WantsTerrain(distance, radius));
     }
+
+    // Plan 345: requests start where the camera looks.
+
+    [Fact]
+    public void RequestScore_IsTheDistanceAheadAndFourTimesItBehind()
+    {
+        var camera = new Vec3d(0, 0, 0);
+        var forward = new Vec3d(0, 0, 1);
+        var ahead = TerrainChunkScheduler<FakeMesh>.RequestScore(camera, new Vec3d(0, 0, 100), forward);
+        var behind = TerrainChunkScheduler<FakeMesh>.RequestScore(camera, new Vec3d(0, 0, -100), forward);
+        var beside = TerrainChunkScheduler<FakeMesh>.RequestScore(camera, new Vec3d(100, 0, 0), forward);
+        Assert.InRange(ahead, 99.999, 100.001);
+        Assert.InRange(behind, 399.99, 400.01);
+        Assert.InRange(beside, 249.9, 250.1);
+        Assert.True(ahead < beside && beside < behind);
+    }
+
+    [Fact]
+    public void RequestScore_WithoutAForwardIsTheDistance()
+    {
+        var score = TerrainChunkScheduler<FakeMesh>.RequestScore(new Vec3d(0, 0, 0), new Vec3d(3, 4, 0), null);
+        Assert.InRange(score, 4.999, 5.001);
+        Assert.InRange(TerrainChunkScheduler<FakeMesh>.RequestScore(new Vec3d(1, 1, 1), new Vec3d(1, 1, 1), new Vec3d(0, 0, 1)), -1e-9, 1e-9);
+    }
+
+    [Fact]
+    public void LookingAtTheGround_StillCoversTheSurfaceWithNoHolesAndNoOverlap()
+    {
+        using var rig = new Rig();
+        var camera = new Vec3d(0, 0, R + 20_000);
+        foreach (var forward in new[] { new Vec3d(0, 0, -1), new Vec3d(1, 0, 0), new Vec3d(0, 0, 1) })
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            var stable = 0;
+            while (stable < 3)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "terrain builds did not finish");
+                var before = rig.Scheduler.ActiveChunkCount;
+                rig.Scheduler.Update(camera, forward);
+                rig.AssertNoDrawnKeyUnderDrawnAncestor();
+                stable = rig.Scheduler.Queue.IsIdle && rig.Scheduler.ActiveChunkCount == before ? stable + 1 : 0;
+                Thread.Sleep(1);
+            }
+            Assert.InRange(rig.DrawnFaceArea(), 5.999, 6.001);
+        }
+    }
+
+    [Fact]
+    public void ReleaseAll_HidesWhatIsDrawnAndReleasesEveryMeshOnce()
+    {
+        using var rig = new Rig();
+        var camera = new Vec3d(0, 0, R + 5_000);
+        rig.Settle(camera);
+        var drawnBefore = rig.Scheduler.ActiveChunkCount;
+        var cachedBefore = rig.Scheduler.CachedChunkCount;
+        Assert.True(drawnBefore > 0);
+
+        rig.Scheduler.ReleaseAll();
+
+        Assert.Empty(rig.Shown);
+        Assert.Equal(0, rig.Scheduler.ActiveChunkCount);
+        Assert.Equal(0, rig.Scheduler.CachedChunkCount);
+        Assert.Equal(drawnBefore + cachedBefore, rig.Released.Count);
+        Assert.Equal(rig.Released.Count, rig.Released.Select(m => m.Key).Distinct().Count());
+    }
 }

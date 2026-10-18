@@ -34,9 +34,29 @@ public static class DisplayApplier
         if (window.Msaa3D != msaa)
             window.Msaa3D = msaa;
 
+        // Plan 345: the 3D render scale (the picture is drawn smaller and upscaled by FSR below 1); the UI is not touched.
+        var scale = (float)graphics.RenderScale;
+        if (!Mathf.IsEqualApprox(window.Scaling3DScale, scale))
+            window.Scaling3DScale = scale;
+        var scaling = scale < 0.999f ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
+        if (window.Scaling3DMode != scaling)
+            window.Scaling3DMode = scaling;
+
         var factor = (float)UiSettings.ClampUiScale(uiScale);
         if (!Mathf.IsEqualApprox(window.ContentScaleFactor, factor))
             window.ContentScaleFactor = factor;
+    }
+
+    /// <summary>The preset a machine starts on (plan 345): the adapter the renderer found, integrated or discrete, through the shared rule.</summary>
+    public static int DefaultQualityForThisMachine()
+    {
+        bool? integrated = RenderingServer.GetVideoAdapterType() switch
+        {
+            RenderingDevice.DeviceType.IntegratedGpu => true,
+            RenderingDevice.DeviceType.DiscreteGpu => false,
+            _ => null,
+        };
+        return GraphicsQualityRules.DefaultFor(integrated);
     }
 
     /// <summary>

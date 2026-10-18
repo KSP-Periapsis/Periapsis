@@ -24,6 +24,14 @@ public sealed class FlagNodes
     /// <summary>The drawn flag nodes (the first <see cref="Count"/> are in use).</summary>
     public IReadOnlyList<Node3D> Nodes => _pool;
 
+    /// <summary>Hides every flag (plan 345: the flight is put away behind the hub; a flight frame shows the ones in its frame again).</summary>
+    public void HideAll()
+    {
+        foreach (var node in _pool)
+            node.Visible = false;
+        Count = 0;
+    }
+
     /// <summary>Poses a node per flag in the frame (vessel 0, the primary, is never a flag).</summary>
     public void Update(RenderFrameSnapshot frame)
     {

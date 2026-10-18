@@ -264,6 +264,13 @@ public sealed class VesselNodes
     /// </summary>
     public void Invalidate() => _layout = null;
 
+    /// <summary>Frees every part node and effect of the vessel and forgets the layout (plan 345: the vessel was removed; the next <see cref="Update"/> builds whatever craft is then primary).</summary>
+    public void Clear()
+    {
+        ClearChildren();
+        _layout = null;
+    }
+
     /// <summary>Frees the root and the plume container (a vessel that is no longer drawn, plan 286).</summary>
     public void Release()
     {

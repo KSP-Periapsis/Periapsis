@@ -28,6 +28,9 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public sealed partial class SettingsCheck : Node, IBootFlowCheck
 {
+    /// <summary>The shadow distance the slider's middle means by the shared rule (plan 345: this was a literal 1290 from before plan 329 raised the range, so the check failed).</summary>
+    private static readonly double MiddleShadowDistance = Periapsis.Data.Settings.GraphicsSettings.SliderToShadowDistance(0.5);
+
     public const string Scenario = "settings";
 
     private const double HubTimeoutSeconds = 420.0;
@@ -436,13 +439,14 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             ["fileShadowDistanceMetres"] = file.Graphics?.ShadowDistanceMetres, ["sunShadowDistanceMetres"] = flight.SunShadowDistance,
         };
         // Hand value: 50 + 4950 * 0.5^2 = 1287.5, rounded to 10 m by the shared slider rule.
-        Check(file.Graphics is not null && System.Math.Abs(file.Graphics.ShadowDistanceMetres - 1290.0) < 1e-6, "the shared graphics category must hold the 1290 m shadow distance the slider middle means");
-        Check(System.Math.Abs(flight.SunShadowDistance - 1290.0) < 1e-3, "the sun must take the shadow distance at once");
+        Check(file.Graphics is not null && System.Math.Abs(file.Graphics.ShadowDistanceMetres - MiddleShadowDistance) < 1e-6, "the shared graphics category must hold the shadow distance the slider middle means");
+        Check(System.Math.Abs(flight.SunShadowDistance - MiddleShadowDistance) < 1e-3, "the sun must take the shadow distance at once");
         Check(godot.Msaa == 4 && godot.ShadowQuality == GraphicsSettings.ShadowQualityMedium, "the Godot section of the file must hold 4x antialiasing and the Medium shadow level");
         Check(GetWindow().Msaa3D == Viewport.Msaa.Msaa4X, "the window must apply 4x antialiasing at once");
         Check(flight.SunShadows, "the sun must cast shadows after the option is turned on");
         Shot("settings-graphics.png");
         CheckShadowLevels(flight, window);
+        CheckQualityPresets(flight, window);
         BeginResolution(window);
     }
 
@@ -468,9 +472,40 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             Check(sun.Cascades == profile.Cascades, $"level {level}: cascades must be {profile.Cascades}, are {sun.Cascades}");
             Check(sun.ShadowMapTexels == profile.MapSizeTexels, $"level {level}: the map must be {profile.MapSizeTexels} texels");
             Check(sun.SoftShadows == profile.Soft, $"level {level}: soft must be {profile.Soft}");
-            Check(System.Math.Abs(sun.ShadowDistance - 1290.0) < 1e-3, $"level {level}: the shadow distance must stay 1290 m, is {sun.ShadowDistance}");
+            Check(System.Math.Abs(sun.ShadowDistance - MiddleShadowDistance) < 1e-3, $"level {level}: the shadow distance must stay {MiddleShadowDistance} m, is {sun.ShadowDistance}");
         }
         _report["shadowLevels"] = levels;
+    }
+
+    /// <summary>
+    /// Each quality preset's button (plan 345) must write the preset and what it sets (shadow level, antialiasing, render scale), move the shadows and antialiasing rows to it, put the window's
+    /// 3D render scale on it (FSR below 1) and put the terrain material's shader levels on the shared table's values.
+    /// </summary>
+    private void CheckQualityPresets(Boot flight, SettingsWindow window)
+    {
+        var presets = new List<object?>();
+        foreach (var level in new[] { GraphicsQualityRules.Low, GraphicsQualityRules.Medium, GraphicsQualityRules.High })
+        {
+            ((Button)window.Graphics.QualityRow.GetChild(level)).EmitSignal(BaseButton.SignalName.Pressed);
+            var profile = GraphicsQualityRules.Profile(level);
+            var file = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
+            var scale = GetWindow().Scaling3DScale;
+            var mode = GetWindow().Scaling3DMode;
+            var lod = flight.TourTerrainShaderLevels();
+            presets.Add(new Dictionary<string, object?>
+            {
+                ["preset"] = GraphicsQualityRules.Names[level], ["fileQuality"] = file.Quality, ["fileShadowLevel"] = file.ShadowQuality, ["fileRenderScale"] = file.RenderScale,
+                ["windowScale"] = scale, ["scalingMode"] = mode.ToString(), ["sunShadows"] = flight.Sun!.Shadows, ["lodBias"] = lod?.LodBias, ["detailQuality"] = lod?.DetailQuality,
+            });
+            Check(file.Quality == level, $"preset {level}: the file must hold the preset, holds {file.Quality}");
+            Check(file.ShadowQuality == profile.ShadowQuality, $"preset {level}: the file's shadow level must be {profile.ShadowQuality}");
+            Check(System.Math.Abs(file.RenderScale - profile.RenderScale) < 1e-6, $"preset {level}: the file's render scale must be {profile.RenderScale}");
+            Check(System.Math.Abs(scale - profile.RenderScale) < 1e-4, $"preset {level}: the window's 3D scale must be {profile.RenderScale}, is {scale}");
+            Check((profile.RenderScale < 0.999) == (mode == Viewport.Scaling3DModeEnum.Fsr), $"preset {level}: upscaling by FSR exactly when the scale is under 1");
+            Check(flight.Sun!.Shadows == (profile.ShadowQuality != GraphicsSettings.ShadowQualityOff), $"preset {level}: the sun's shadows must follow the preset's level");
+            Check(lod is not null && System.Math.Abs(lod.Value.LodBias - profile.LodBias) < 1e-4 && lod.Value.DetailQuality == profile.DetailQuality, $"preset {level}: the terrain shader levels must be the preset's");
+        }
+        _report["qualityPresets"] = presets;
     }
 
     private (int Width, int Height) _resolutionBefore;
