@@ -23,7 +23,8 @@ public sealed record TrackingRowView(string Key, string Title, string Subtitle, 
 /// <param name="FlyRefusal">Null when Fly is offered, else why not.</param>
 /// <param name="RecoverRefusal">Null when Recover is offered, else why not.</param>
 /// <param name="TerminateRefusal">Null when Terminate is offered, else why not.</param>
-public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal);
+/// <param name="CurrentType">The craft's type name (Ship, Probe, ...) when the name and type can be edited (plan 344), else null: the type selector is hidden and the name is not editable.</param>
+public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal, string? CurrentType = null);
 
 /// <summary>
 /// What the tracking station draws over its map (plan 334), built only from <see cref="UiKit"/> and <see cref="UiTheme"/>: a top bar (the station's name, the universal time, Space Centre), a left
@@ -46,6 +47,13 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly VBoxContainer _infoBody;
     private readonly Label _infoTitle;
     private readonly Label _infoClass;
+    private readonly LineEdit _renameEdit;
+    private readonly Button _renameButton;
+    private readonly VBoxContainer _typeSection;
+    private readonly HFlowContainer _typeFlow;
+    private readonly Dictionary<string, Button> _typeButtons = new(StringComparer.Ordinal);
+    private bool _editing;
+    private bool _canEdit;
     private readonly VBoxContainer _infoLines;
     private readonly Label _infoReasons;
     private readonly Button _fly;
@@ -117,12 +125,71 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoTitle.Name = "InfoTitle";
         _infoTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _infoTitle.ClipText = true;
+        // Plan 344: a click on the name (or the Rename button) edits it in place: Enter or a click away saves, Escape cancels.
+        _infoTitle.MouseFilter = Control.MouseFilterEnum.Stop;
+        _infoTitle.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+        _infoTitle.TooltipText = "Click to rename";
+        _infoTitle.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+                BeginRename();
+        };
         titleRow.AddChild(_infoTitle);
+        _renameEdit = new LineEdit
+        {
+            Name = "RenameEdit",
+            Visible = false,
+            MaxLength = Periapsis.Sim.Presentation.VesselTypes.MaxNameLength,
+            SelectAllOnFocus = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.ActionButtonHeight)),
+        };
+        _renameEdit.TextSubmitted += _ => EndRename(true);
+        _renameEdit.FocusExited += () => EndRename(true);
+        _renameEdit.GuiInput += e =>
+        {
+            if (e is InputEventKey { Pressed: true, Keycode: Key.Escape })
+            {
+                EndRename(false);
+                _renameEdit.AcceptEvent();
+            }
+        };
+        titleRow.AddChild(_renameEdit);
+        _renameButton = UiKit.ActionButton("Rename", "Rename this vessel");
+        _renameButton.Name = "Rename";
+        _renameButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        _renameButton.ClipText = false;
+        _renameButton.CustomMinimumSize = new Vector2(UiTheme.Px(80f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        _renameButton.Pressed += BeginRename;
+        titleRow.AddChild(_renameButton);
         var classPill = UiKit.Pill("", UiTheme.FontChip, active: false);
         _infoClass = classPill.Label;
         _infoClass.Name = "InfoClass";
         titleRow.AddChild(classPill.Pill);
         _infoBody.AddChild(titleRow);
+        // Plan 344: the type selector, one toggle per type the player can give a craft; the chosen one is lit.
+        _typeSection = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _typeSection.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _typeSection.AddChild(UiKit.Section("Vessel type"));
+        _typeFlow = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _typeFlow.Name = "TypeSelector";
+        _typeFlow.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _typeFlow.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        foreach (var type in Periapsis.Sim.Presentation.VesselTypes.Choices)
+        {
+            var button = UiKit.ActionButton(type, "Make this vessel a " + type.ToLowerInvariant());
+            button.Name = "Type_" + type;
+            button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+            button.ClipText = false;
+            button.CustomMinimumSize = new Vector2(UiTheme.Px(66f), UiTheme.Px(UiTheme.ActionButtonHeight));
+            var chosen = type;
+            button.Pressed += () => TypeChosen?.Invoke(chosen);
+            UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+            _typeFlow.AddChild(button);
+            _typeButtons[type] = button;
+        }
+        _typeSection.AddChild(_typeFlow);
+        _infoBody.AddChild(_typeSection);
         _infoBody.AddChild(UiKit.HorizontalDivider());
         _infoLines = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _infoLines.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
@@ -174,6 +241,12 @@ public sealed partial class TrackingStationView : CanvasLayer
     /// <summary>Raised with the id of the body pressed.</summary>
     public event Action<int>? BodyPressed;
 
+    /// <summary>Raised with the text typed when a rename is saved (Enter or a click away); the controller decides whether it changes anything.</summary>
+    public event Action<string>? RenameSubmitted;
+
+    /// <summary>Raised with the type name (Ship, Probe, ...) a type button asks for.</summary>
+    public event Action<string>? TypeChosen;
+
     /// <summary>Raised by the three action buttons.</summary>
     public event Action? FlyPressed;
     public event Action? RecoverPressed;
@@ -183,6 +256,19 @@ public sealed partial class TrackingStationView : CanvasLayer
     public event Action<double>? WarpRequested;
 
     public Button BackButton => _back;
+    public LineEdit RenameEdit => _renameEdit;
+    public Button RenameButton => _renameButton;
+    public Label InfoTitleLabel => _infoTitle;
+    public IReadOnlyDictionary<string, Button> TypeButtons => _typeButtons;
+
+    /// <summary>True while the name is being edited.</summary>
+    public bool Editing => _editing;
+
+    /// <summary>True while the type selector is shown.</summary>
+    public bool TypeSelectorShown => _typeSection.Visible;
+
+    /// <summary>The type whose button is lit, or null.</summary>
+    public string? TypeLit { get; private set; }
     public Button FlyButton => _fly;
     public Button RecoverButton => _recover;
     public Button TerminateButton => _terminate;
@@ -269,6 +355,43 @@ public sealed partial class TrackingStationView : CanvasLayer
         foreach (var control in new Control[] { _top, _infoPanel, _bodiesPanel, _warpBar })
             control.Resized += Place;
         CallDeferred(nameof(Place));
+    }
+
+    /// <summary>Starts editing the name in place; nothing when the selected vessel cannot be renamed.</summary>
+    public void BeginRename()
+    {
+        if (!_canEdit || _editing || !_infoBody.Visible)
+            return;
+        _editing = true;
+        _renameEdit.Text = _infoTitle.Text;
+        _renameEdit.Visible = true;
+        _infoTitle.Visible = false;
+        _renameButton.Visible = false;
+        _renameEdit.GrabFocus();
+        _renameEdit.SelectAll();
+    }
+
+    /// <summary>Ends the edit: <paramref name="save"/> raises <see cref="RenameSubmitted"/> with the text, else the name is left as it was.</summary>
+    public void EndRename(bool save)
+    {
+        if (!_editing)
+            return;
+        _editing = false;
+        var text = _renameEdit.Text;
+        _renameEdit.Visible = false;
+        _infoTitle.Visible = true;
+        _renameButton.Visible = _canEdit;
+        if (_renameEdit.HasFocus())
+            _renameEdit.ReleaseFocus();
+        if (save)
+            RenameSubmitted?.Invoke(text);
+    }
+
+    /// <summary>A click outside the name field while it is edited saves the name (a press on a button does not take the focus, so the field would never lose it by itself).</summary>
+    public override void _Input(InputEvent @event)
+    {
+        if (_editing && @event is InputEventMouseButton { Pressed: true } press && !_renameEdit.GetGlobalRect().HasPoint(press.Position))
+            EndRename(true);
     }
 
     /// <summary>Shows the universal time (the date line).</summary>
@@ -420,6 +543,16 @@ public sealed partial class TrackingStationView : CanvasLayer
     {
         _infoBody.Visible = info is not null;
         _infoHint.Visible = info is null;
+        _canEdit = info?.CurrentType is not null;
+        if (!_canEdit && _editing)
+            EndRename(false);
+        _renameButton.Visible = _canEdit && !_editing;
+        _infoTitle.MouseDefaultCursorShape = _canEdit ? Control.CursorShape.PointingHand : Control.CursorShape.Arrow;
+        _infoTitle.TooltipText = _canEdit ? "Click to rename" : "";
+        _typeSection.Visible = _canEdit;
+        TypeLit = info?.CurrentType;
+        foreach (var pair in _typeButtons)
+            UiKit.SetButtonLook(pair.Value, pair.Key == info?.CurrentType ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         if (info is null)
         {
             CallDeferred(nameof(Place));

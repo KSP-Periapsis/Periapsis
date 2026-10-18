@@ -32,6 +32,7 @@ public partial class Boot
     /// <summary>Builds the station's controller; called with the hub, once the map and the modal layer exist.</summary>
     private void BuildTracking()
     {
+        _session!.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
         _tracking = new TrackingStationController(_session!, _map!, _modalLayer!, reason => _quick is not null && _quick.Autosave(reason));
         AddChild(_tracking);
         _tracking.BackRequested += LeaveTrackingStation;

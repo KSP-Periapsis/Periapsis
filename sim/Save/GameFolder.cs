@@ -238,6 +238,21 @@ public sealed class GameFolder
         }
     }
 
+    /// <summary>Plan 344: the game's mode (<see cref="GameInfo.Mode"/>), or <see cref="GameModeRules.Sandbox"/> when there is no slug or no readable game.</summary>
+    public string ReadMode(string? slug)
+    {
+        if (string.IsNullOrEmpty(slug))
+            return GameModeRules.Sandbox;
+        try
+        {
+            return TryGetGame(slug)?.Info.Mode ?? GameModeRules.Sandbox;
+        }
+        catch (Exception)
+        {
+            return GameModeRules.Sandbox;
+        }
+    }
+
     /// <summary>Delete an entire game folder.</summary>
     public void DeleteGame(string slug)
     {

@@ -43,6 +43,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
     private const string Flyer = "Low Flyer";
     private const string Buddy = "Buddy";
     private const string PadCraft = "Kerbal X";
+    private const string LanderRenamed = "Moon Base Beta";
 
     private readonly List<Func<bool>> _steps = new();
     private readonly Dictionary<string, object?> _report = new();
@@ -344,6 +345,42 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         DoThenWait(() => Press(T.OpenConfirm?.ConfirmButton), 5);
         Do(CheckRecovered);
 
+        // P. Plan 344: rename in place (Enter, a click away, Escape), retype, no edit for a flag, then crew loss by the game's mode.
+        Do(() =>
+        {
+            _report["gameModeAtStart"] = new Dictionary<string, object?> { ["mode"] = S.GameMode, ["returnsAtOnce"] = S.CrewReturnsAtOnce, ["folder"] = _folder!.ReadMode(_slug) };
+            Check(S.GameMode == "Sandbox" && S.CrewReturnsAtOnce && _folder.ReadMode(_slug) == "Sandbox", "a new game is sandbox and the session read it");
+        });
+        DoThenWait(() => Press(T.View.RowButtons[KeyOfName(Lander)]), 5);
+        Do(RenameStart);
+        DoThenWait(() => FlowCheckInput.Click(Flight.GetViewport(), T.View.InfoTitleLabel.GetGlobalRect().GetCenter()), 4);
+        Do(RenameTypeFirst);
+        DoThenWait(() => PressKey(Key.Enter), 4);
+        Do(CheckRenamedByEnter);
+        DoThenWait(() => Press(T.View.RenameButton), 3);
+        Do(RenameTypeSecond);
+        DoThenWait(() => FlowCheckInput.Click(Flight.GetViewport(), ((Button)T.View.FilterRow.GetChild(0)).GetGlobalRect().GetCenter()), 4);
+        Do(CheckRenamedByClickAway);
+        DoThenWait(() => Press(T.View.RenameButton), 3);
+        Do(() => T.View.RenameEdit.Text = "Never saved");
+        DoThenWait(() => PressKey(Key.Escape), 4);
+        Do(CheckRenameCancelled);
+        DoThenWait(() => Press(T.View.TypeButtons["Base"]), 4);
+        Do(CheckRetypedBase);
+        DoThenWait(() => Press(T.View.TypeButtons["Debris"]), 4);
+        Do(CheckRetypedDebris);
+        DoThenWait(() => Press(T.View.TypeButtons["Probe"]), 4);
+        Do(CheckRetypedProbe);
+        Do(() => Shot("tracking-retype"));
+        DoThenWait(() => Press(T.View.RowButtons[KeyOfName(FlagName)]), 5);
+        Do(CheckFlagNotEditable);
+        Do(CareerStart);
+        DoThenWait(() => Press(T.View.RowButtons[KeyOfName(LanderRenamed)]), 5);
+        DoThenWait(TerminateAskPerson, 3);
+        Do(CheckCareerConfirm);
+        DoThenWait(() => Press(T.OpenConfirm?.ConfirmButton), 5);
+        Do(CheckCareerTerminated);
+
         // K. Terminate a flag, then the controlled vessel.
         DoThenWait(() => Press(T.View.RowButtons[KeyOfName(FlagName)]), 5);
         DoThenWait(() => Press(T.View.TerminateButton), 3);
@@ -602,7 +639,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
                 mismatches++;
                 continue;
             }
-            var cls = TrackingStationModel.ClassText(TrackingStationModel.ClassOf(row)!.Value);
+            var cls = TrackingStationModel.TypeText(row);
             if (Text(button, "Title") != row.Name || Text(button, "Subtitle") != TrackingStationModel.SubtitleText(row) || ClassText(button) != cls
                 || (button.FindChild("ControlledPill", true, false) is not null) != row.IsControlled)
                 mismatches++;
@@ -1001,7 +1038,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         var dialog = T.OpenConfirm;
         _report["terminateConfirm"] = new Dictionary<string, object?> { ["open"] = dialog is not null, ["text"] = dialog?.Message };
         Check(dialog is not null, "Terminate must open a confirm");
-        Check(dialog?.Message.Contains("go missing") == true, "the confirm must say the crew go missing");
+        Check(dialog?.Message.Contains("back in the roster at once") == true, "in sandbox the confirm must say the crew are back at once");
         _countBefore = S.VesselCount;
         _persistentBefore = File.Exists(PersistentPath) ? File.ReadAllText(PersistentPath) : "";
         _persistentTime = File.Exists(PersistentPath) ? File.GetLastWriteTimeUtc(PersistentPath) : DateTime.MinValue;
@@ -1035,13 +1072,167 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         };
         Check(S.VesselCount == _countBefore - 1 && !names.Contains(Person), "Confirm must remove exactly the person");
         Check(names.Contains(Orbiter) && names.Contains(PadCraft) && names.Contains(Debris), "the other vessels stay");
-        Check(member is { Status: CrewStatus.Missing, RespawnAtUt: not null } && Math.Abs(member.RespawnAtUt!.Value - (S.UniversalTime + CrewRoster.RespawnDelaySeconds)) < 5.0, "the person's crew go missing with the respawn time");
+        Check(member is { Status: CrewStatus.Available, RespawnAtUt: null }, "in sandbox the person is back in the roster at once, with no return time");
         Check(T.Rows.Count == TrackingStationModel.Rows(S.VesselList()).Count && T.Rows.All(r => r.Name != Person) && !T.View.RowButtons.ContainsKey("Eva Tester#0"), "the list must update");
         Check(T.SelectedKey is not null && map.FocusVesselIndex == T.SelectedIndex && T.SelectedIndex >= 0, "the selection and the map's focus must be on a remaining vessel");
         Check(!lineLeft, "no orbit line may remain for a removed index");
         Check(written != _persistentTime && !text.Contains(Person) && _persistentBefore.Length >= 0 && text.Contains(PadCraft), "the autosave must hold no such vessel and still hold the others");
-        Check(text.Contains("inactiveTimeEnd"), "the save must carry the missing crew's return time");
+        Check(!text.Contains("inactiveTimeEnd"), "in sandbox the save carries no missing crew");
         Check(T.View.Notice.Current?.Contains("terminated") == true, "a message says what was terminated");
+    }
+
+    // ---- P: rename, retype, game mode (plan 344) ------------------------------------------------------------------------------------------
+
+    private Dictionary<string, object?> _renameBefore = new();
+
+    private static (int Craft, int Debris) CraftDebrisCounts(IReadOnlyList<VesselListEntry> rows)
+    {
+        var counts = TrackingStationModel.Counts(rows);
+        return (counts[(int)TrackingFilter.Craft], counts[(int)TrackingFilter.Debris]);
+    }
+
+    private void RenameStart()
+    {
+        var view = T.View;
+        var (craft, debris) = CraftDebrisCounts(T.Rows);
+        _renameBefore = new Dictionary<string, object?> { ["craft"] = craft, ["debris"] = debris, ["index"] = T.SelectedIndex, ["title"] = view.InfoTitleShown };
+        _report["renameStart"] = new Dictionary<string, object?>
+        {
+            ["title"] = view.InfoTitleShown, ["selectorShown"] = view.TypeSelectorShown, ["typeLit"] = view.TypeLit, ["renameButtonVisible"] = view.RenameButton.Visible,
+            ["typeButtons"] = view.TypeButtons.Keys.ToArray(),
+        };
+        Check(view.InfoTitleShown == Lander && view.TypeSelectorShown && view.TypeLit == "Ship" && view.RenameButton.Visible, "a craft shows its name editable and the type selector with Ship lit");
+        Check(view.TypeButtons.Keys.SequenceEqual(VesselTypes.Choices), "the selector has one button per type of the shared list");
+        Check(!view.Editing, "the name is not being edited yet");
+    }
+
+    private void RenameTypeFirst()
+    {
+        var view = T.View;
+        _report["renameEditing"] = new Dictionary<string, object?> { ["editing"] = view.Editing, ["editVisible"] = view.RenameEdit.Visible, ["hasFocus"] = view.RenameEdit.HasFocus(), ["text"] = view.RenameEdit.Text };
+        Check(view.Editing && view.RenameEdit.Visible && view.RenameEdit.HasFocus() && view.RenameEdit.Text == Lander, "a click on the name starts the edit with the field focused");
+        view.RenameEdit.Text = "Moon Base Alpha";
+    }
+
+    private void CheckRenamedByEnter()
+    {
+        var index = _renameBefore["index"] is int i ? i : -1;
+        var name = S.World.Vessels[index].Vessel.Name;
+        var text = File.Exists(PersistentPath) ? File.ReadAllText(PersistentPath) : "";
+        _report["renamedByEnter"] = new Dictionary<string, object?>
+        {
+            ["name"] = name, ["editing"] = T.View.Editing, ["title"] = T.View.InfoTitleShown, ["selectedIndex"] = T.SelectedIndex, ["rowDrawn"] = T.View.RowButtons.ContainsKey(KeyOfName("Moon Base Alpha")),
+            ["saved"] = text.Contains("Moon Base Alpha"), ["notice"] = T.View.Notice.Current,
+        };
+        Check(name == "Moon Base Alpha" && !T.View.Editing, "Enter saves the new name and ends the edit");
+        Check(T.View.InfoTitleShown == "Moon Base Alpha" && T.SelectedIndex == index && T.View.RowButtons.ContainsKey(KeyOfName("Moon Base Alpha")), "the info panel, the list and the selection follow the renamed vessel");
+        Check(text.Contains("Moon Base Alpha"), "the rename is in the autosave");
+        Check(Flight.StationMap!.FocusVesselIndex == index, "the map's focus stays on the vessel");
+    }
+
+    private void RenameTypeSecond()
+    {
+        Check(T.View.Editing, "the Rename button starts the edit");
+        T.View.RenameEdit.Text = LanderRenamed;
+    }
+
+    private void CheckRenamedByClickAway()
+    {
+        var index = _renameBefore["index"] is int i ? i : -1;
+        var name = S.World.Vessels[index].Vessel.Name;
+        _report["renamedByClickAway"] = new Dictionary<string, object?> { ["name"] = name, ["editing"] = T.View.Editing, ["title"] = T.View.InfoTitleShown };
+        Check(name == LanderRenamed && !T.View.Editing && T.View.InfoTitleShown == LanderRenamed, "a click away from the field saves the name");
+    }
+
+    private void CheckRenameCancelled()
+    {
+        var index = _renameBefore["index"] is int i ? i : -1;
+        _report["renameCancelled"] = new Dictionary<string, object?> { ["name"] = S.World.Vessels[index].Vessel.Name, ["editing"] = T.View.Editing, ["stationActive"] = Flight.TrackingActive, ["title"] = T.View.InfoTitleShown };
+        Check(S.World.Vessels[index].Vessel.Name == LanderRenamed && !T.View.Editing, "Escape cancels the edit and the name stays");
+        Check(Flight.TrackingActive && T.OpenConfirm is null, "that Escape did not leave the station");
+    }
+
+    private void CheckRetypedBase()
+    {
+        var index = _renameBefore["index"] is int i ? i : -1;
+        var row = RowOfName(LanderRenamed);
+        var key = KeyOfName(LanderRenamed);
+        _report["retypedBase"] = new Dictionary<string, object?>
+        {
+            ["typeName"] = S.VesselList().First(r => r.Index == index).TypeName, ["pill"] = T.View.RowButtons.TryGetValue(key, out var b) ? ClassText(b) : null, ["infoClass"] = (T.View.FindChild("InfoClass", true, false) as Label)?.Text,
+            ["lit"] = T.View.TypeLit, ["lines"] = T.View.InfoLinesShown.Select(l => l.Caption + "=" + l.Value).ToArray(),
+        };
+        Check(row.TypeName == "Base" && T.View.TypeLit == "Base", "Base is the vessel's type and the lit button");
+        Check(T.View.RowButtons.TryGetValue(key, out var button) && ClassText(button) == "base", "the row's pill reads base at once");
+        Check((T.View.FindChild("InfoClass", true, false) as Label)?.Text == "base" && T.View.InfoLinesShown.Any(l => l.Caption == "Type" && l.Value == "base"), "the info panel reads base");
+    }
+
+    private void CheckRetypedDebris()
+    {
+        var (craft, debris) = CraftDebrisCounts(T.Rows);
+        var before = (Craft: (int)_renameBefore["craft"]!, Debris: (int)_renameBefore["debris"]!);
+        _report["retypedDebris"] = new Dictionary<string, object?> { ["craft"] = craft, ["debris"] = debris, ["craftBefore"] = before.Craft, ["debrisBefore"] = before.Debris, ["filterTexts"] = T.View.FilterTexts.ToArray() };
+        Check(craft == before.Craft - 1 && debris == before.Debris + 1, "retyped to Debris, the vessel moves from the Craft count to the Debris count");
+        Check(T.View.FilterTexts.SequenceEqual(Enumerable.Range(0, 5).Select(n => TrackingStationModel.FilterLabel((TrackingFilter)n, TrackingStationModel.Counts(T.Rows)[n]))), "the filter buttons show the new counts at once");
+        T.SetFilter(TrackingFilter.Debris);
+        Check(T.View.RowButtons.ContainsKey(KeyOfName(LanderRenamed)) && T.View.RowButtons.Count == debris, "the Debris filter lists it");
+        T.SetFilter(TrackingFilter.All);
+    }
+
+    private void CheckRetypedProbe()
+    {
+        var text = File.Exists(PersistentPath) ? File.ReadAllText(PersistentPath) : "";
+        var (craft, debris) = CraftDebrisCounts(T.Rows);
+        _report["retypedProbe"] = new Dictionary<string, object?> { ["craft"] = craft, ["debris"] = debris, ["saved"] = text.Contains("type = Probe"), ["lit"] = T.View.TypeLit };
+        Check(craft == (int)_renameBefore["craft"]! && debris == (int)_renameBefore["debris"]! && T.View.TypeLit == "Probe", "back to a craft: the counts are as they were and Probe is lit");
+        Check(text.Contains("type = Probe"), "the type is in the autosave");
+        CompareRows(TrackingStationModel.Rows(S.VesselList()), "after the retype");
+    }
+
+    private void CheckFlagNotEditable()
+    {
+        _report["flagNotEditable"] = new Dictionary<string, object?> { ["selector"] = T.View.TypeSelectorShown, ["renameButton"] = T.View.RenameButton.Visible, ["title"] = T.View.InfoTitleShown };
+        Check(T.View.InfoTitleShown == FlagName && !T.View.TypeSelectorShown && !T.View.RenameButton.Visible, "a flag offers no rename and no type");
+        T.View.BeginRename();
+        Check(!T.View.Editing, "a flag's name cannot be edited");
+    }
+
+    private void CareerStart()
+    {
+        var info = _folder!.TryGetGame(_slug)!.Info;
+        info.Mode = "Career";
+        _folder.WriteGameInfo(_slug, info);
+        S.GameMode = _folder.ReadMode(_slug);
+        var roster = S.World.Roster;
+        var lander = IndexOf(LanderRenamed);
+        var member = roster.Members.First(m => m.IsPlayerCrew && m.Status == CrewStatus.Available).Name;
+        S.World.SetCrew(lander, new Dictionary<string, IReadOnlyList<string>> { ["fixture"] = new[] { member } });
+        roster.SetStatus(member, CrewStatus.Assigned);
+        _crewOfLanded = new List<string> { member };
+        _report["career"] = new Dictionary<string, object?> { ["mode"] = S.GameMode, ["returnsAtOnce"] = S.CrewReturnsAtOnce, ["member"] = member };
+        Check(S.GameMode == "Career" && !S.CrewReturnsAtOnce, "game.json's Career mode is read and crew no longer return at once");
+    }
+
+    private void CheckCareerConfirm()
+    {
+        _report["careerConfirm"] = new Dictionary<string, object?> { ["text"] = T.OpenConfirm?.Message };
+        Check(T.OpenConfirm?.Message.Contains("go missing") == true, "in career the confirm says the crew go missing");
+        _countBefore = S.VesselCount;
+    }
+
+    private void CheckCareerTerminated()
+    {
+        var member = S.World.Roster.Find(_crewOfLanded[0]);
+        var text = File.Exists(PersistentPath) ? File.ReadAllText(PersistentPath) : "";
+        _report["careerTerminated"] = new Dictionary<string, object?>
+        {
+            ["status"] = member?.Status.ToString(), ["respawnAt"] = member?.RespawnAtUt, ["ut"] = S.UniversalTime, ["saveHasMissing"] = text.Contains("inactiveTimeEnd"), ["notice"] = T.View.Notice.Current,
+            ["vessels"] = S.VesselCount, ["before"] = _countBefore,
+        };
+        Check(S.VesselCount == _countBefore - 1, "the vessel is removed");
+        Check(member is { Status: CrewStatus.Missing, RespawnAtUt: not null } && Math.Abs(member.RespawnAtUt!.Value - (S.UniversalTime + CrewRoster.RespawnDelaySeconds)) < 5.0, "in career the crew go missing with the respawn time");
+        Check(text.Contains("inactiveTimeEnd"), "the save carries the return time");
+        Check(T.View.Notice.Current?.Contains("crew missing") == true, "the message says the crew are missing");
     }
 
     // ---- J: recover ---------------------------------------------------------------------------------------------------------------------

@@ -107,6 +107,8 @@ public class WorldCrewTests
     public void LoseAllCrew_marks_occupants_as_lost()
     {
         var world = MakeWorld();
+        // Plan 344: outside sandbox the people who die go missing for the respawn delay (they are no longer lost for good).
+        world.CrewReturnsAtOnce = false;
         var roster = new CrewRoster();
         roster.Add(new CrewMember("Pilot_1", CrewRole.Pilot, CrewStatus.Available));
         roster.Add(new CrewMember("Engineer_1", CrewRole.Engineer, CrewStatus.Available));
@@ -140,8 +142,9 @@ public class WorldCrewTests
         Assert.Null(world.Vessels[0].Crew);
 
         // Roster should show Lost status
-        Assert.Equal(CrewStatus.Lost, world.Roster.Find("Pilot_1")?.Status);
-        Assert.Equal(CrewStatus.Lost, world.Roster.Find("Engineer_1")?.Status);
+        Assert.Equal(CrewStatus.Missing, world.Roster.Find("Pilot_1")?.Status);
+        Assert.Equal(CrewStatus.Missing, world.Roster.Find("Engineer_1")?.Status);
+        Assert.Equal(world.UniversalTime + CrewRoster.RespawnDelaySeconds, world.Roster.Find("Pilot_1")!.RespawnAtUt!.Value, 3);
 
         // Scientist should still be Available
         Assert.Equal(CrewStatus.Available, world.Roster.Find("Scientist_1")?.Status);

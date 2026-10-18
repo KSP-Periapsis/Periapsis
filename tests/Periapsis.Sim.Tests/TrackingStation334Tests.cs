@@ -233,7 +233,9 @@ public sealed class TrackingStation334Tests
         public IReadOnlyDictionary<string, double> Densities = null!;
     }
 
-    private static Rig Create()
+    internal const string RotatingBodyText = RotatingBody;
+
+    private static Rig Create(string mode = "Career")
     {
         var catalogue = PartCatalogue.FromText(GimbalEndToEndTests.GimballedPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
@@ -245,6 +247,7 @@ public sealed class TrackingStation334Tests
             bodyId: Home, altitudeAboveSurface: 0, bodiesConfigText: RotatingBody, spawnOnPad: true, elevationSampler: null,
             externalCraftPath: craftPath, externalPartCatalogue: catalogue, externalResourceDensities: densities,
             physicsConfig: DragCubeSamplerTests.Fixture());
+        session.GameMode = mode;
         return new Rig { Session = session, CraftPath = craftPath, Catalogue = catalogue, Densities = densities };
     }
 

@@ -107,7 +107,7 @@ public sealed partial class MapView
     {
         VesselKind.Eva => UiTheme.StationCrew,
         VesselKind.Flag => UiTheme.StationFlag,
-        _ => DemoFreePlaySession.IsDebrisName(entry.Vessel.Name) ? UiTheme.StationDebris : UiTheme.StationCraft,
+        _ => VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris ? UiTheme.StationDebris : UiTheme.StationCraft,
     };
 
     private void UpdateStationOverlay(Periapsis.Sim.World.World world)

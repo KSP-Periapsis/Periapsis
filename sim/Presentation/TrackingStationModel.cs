@@ -62,8 +62,18 @@ public static class TrackingStationModel
         VesselKind.GroundFixture => null,
         VesselKind.Flag => TrackingClass.Flag,
         VesselKind.Eva => TrackingClass.Crew,
-        _ => IsDebris(row.Name) ? TrackingClass.Debris : TrackingClass.Craft,
+        _ => (row.TypeName is not null ? row.TypeName == VesselTypes.Debris : IsDebris(row.Name)) ? TrackingClass.Debris : TrackingClass.Craft,
     };
+
+    /// <summary>The type word of a row (plan 344): "probe", "rover", "debris", "crew" for a person, "flag"; a craft the save gave no type reads "ship" (or "debris" by its name).</summary>
+    public static string TypeText(VesselListEntry row)
+    {
+        if (ClassOf(row) is not { } cls)
+            return "clamp";
+        if (cls != TrackingClass.Craft && cls != TrackingClass.Debris)
+            return ClassText(cls);
+        return (row.TypeName ?? (cls == TrackingClass.Debris ? VesselTypes.Debris : VesselTypes.Ship)).ToLowerInvariant();
+    }
 
     /// <summary>The class in a row's words.</summary>
     public static string ClassText(TrackingClass cls) => cls switch
@@ -183,7 +193,7 @@ public static class TrackingStationModel
         var sb = new StringBuilder();
         foreach (var row in rows)
         {
-            sb.Append(keys[row.Index]).Append('|').Append((int)row.Kind).Append('|').Append(row.BodyId).Append('|')
+            sb.Append(keys[row.Index]).Append('|').Append((int)row.Kind).Append('|').Append(row.TypeName).Append('|').Append(row.BodyId).Append('|')
                 .Append((int)row.Situation).Append('|').Append(row.IsControlled ? 'c' : '-').Append(';');
         }
         return sb.ToString();
@@ -193,6 +203,11 @@ public static class TrackingStationModel
 
     /// <summary>How many home days a terminated vessel's crew are missing (the roster's respawn delay in days).</summary>
     public static double RespawnDays => Periapsis.Sim.Crew.CrewRoster.RespawnDelaySeconds / DaySeconds;
+
+    /// <summary>The terminate confirm's text under the game's mode (plan 344): in sandbox crew are back in the roster at once, otherwise they are missing for the respawn delay.</summary>
+    public static string TerminateText(int crewCount, bool crewReturnAtOnce) => crewReturnAtOnce && crewCount > 0
+        ? string.Format(Inv, "The vessel is removed from the game. {0} crew aboard are back in the roster at once.", crewCount)
+        : TerminateText(crewCount);
 
     /// <summary>The terminate confirm's question.</summary>
     public static string TerminateTitle(string name) => "Terminate " + name + "?";
@@ -213,7 +228,7 @@ public static class TrackingStationModel
     /// <summary>The line shown once a vessel has been removed.</summary>
     public static string RemovalMessage(VesselRemovalRecord record) => record.How == VesselRemoval.Recover
         ? record.Name + " recovered" + (record.Crew.Count > 0 ? ", " + record.Crew.Count.ToString(Inv) + " crew back in the roster" : "")
-        : record.Name + " terminated" + (record.Crew.Count > 0 ? ", " + record.Crew.Count.ToString(Inv) + " crew missing" : "");
+        : record.Name + " terminated" + (record.Crew.Count > 0 ? ", " + record.Crew.Count.ToString(Inv) + (record.CrewReturnedAtOnce ? " crew back in the roster" : " crew missing") : "");
 
     /// <summary>The universal time as a date: "Year 1, Day 3, 04:12:07" (day and year of the home body).</summary>
     public static string FormatUniversalTime(double universalTime)
@@ -231,7 +246,7 @@ public static class TrackingStationModel
     {
         var lines = new List<(string, string)>();
         var cls = ClassOf(row);
-        lines.Add(("Type", cls is { } c ? ClassText(c) : "clamp"));
+        lines.Add(("Type", TypeText(row)));
         lines.Add(("Body", row.BodyName));
         lines.Add(("Situation", VesselsToolModel.SituationText(row.Situation)));
         if (!string.IsNullOrEmpty(row.Biome))

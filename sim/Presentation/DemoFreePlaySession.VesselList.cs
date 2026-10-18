@@ -52,7 +52,8 @@ public sealed record VesselListEntry(
     bool CanSwitch,
     string? SwitchRefusal,
     bool CanTarget,
-    string? Biome = null);
+    string? Biome = null,
+    string? TypeName = null);
 
 public sealed partial class DemoFreePlaySession
 {
@@ -127,7 +128,8 @@ public sealed partial class DemoFreePlaySession
                 refusal is null,
                 refusal,
                 !controlled && entry.Kind != VesselKind.GroundFixture,
-                BiomeOfVessel(i)?.DisplayName));
+                BiomeOfVessel(i)?.DisplayName,
+                VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName)));
         }
 
         rows.Sort((a, b) =>

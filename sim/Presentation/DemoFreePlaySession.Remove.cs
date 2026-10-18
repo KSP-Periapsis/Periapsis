@@ -24,7 +24,7 @@ public enum VesselRemoval
 /// <param name="Name">The vessel's name.</param>
 /// <param name="How">Terminate or recover.</param>
 /// <param name="Crew">The people who were aboard.</param>
-public sealed record VesselRemovalRecord(double UniversalTime, string Name, VesselRemoval How, IReadOnlyList<string> Crew);
+public sealed record VesselRemovalRecord(double UniversalTime, string Name, VesselRemoval How, IReadOnlyList<string> Crew, bool CrewReturnedAtOnce = false);
 
 /// <summary>Plan 334: removing a vessel on the player's say-so (terminate, recover), the one remover the debris rule shares, and where a vessel is for the map.</summary>
 public sealed partial class DemoFreePlaySession
@@ -97,16 +97,16 @@ public sealed partial class DemoFreePlaySession
         var returnUt = World.UniversalTime + CrewRoster.RespawnDelaySeconds;
         foreach (var person in crew)
         {
-            if (how == VesselRemoval.Recover)
+            if (how == VesselRemoval.Recover || World.CrewReturnsAtOnce)
                 World.Roster.SetStatus(person, CrewStatus.Available);
             else
                 World.Roster.SetMissing(person, returnUt);
         }
-        LastRemoval = new VesselRemovalRecord(World.UniversalTime, name, how, crew);
+        LastRemoval = new VesselRemovalRecord(World.UniversalTime, name, how, crew, World.CrewReturnsAtOnce);
         RemovalCount++;
         LastCrewEvent = (UniversalTime, how == VesselRemoval.Recover
             ? $"{name} recovered" + (crew.Count > 0 ? $", {crew.Count} crew back at the space centre" : "")
-            : $"{name} terminated" + (crew.Count > 0 ? $", {crew.Count} crew missing" : ""));
+            : $"{name} terminated" + (crew.Count > 0 ? (World.CrewReturnsAtOnce ? $", {crew.Count} crew back in the roster" : $", {crew.Count} crew missing") : ""));
     }
 
     /// <summary>

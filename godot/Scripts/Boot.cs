@@ -356,6 +356,8 @@ public partial class Boot : Node3D
                 Warn = msg => GD.PushWarning(msg),
             });
             _session = _boot.Session;
+            // Plan 344: the game's mode decides whether lost crew are back at once (sandbox) or go missing (career, science).
+            _session.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
             if (resumeContent is not null)
             {
                 try

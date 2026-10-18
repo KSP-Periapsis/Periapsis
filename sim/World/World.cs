@@ -336,6 +336,25 @@ public sealed class World
         Roster = roster;
     }
 
+    /// <summary>
+    /// Plan 344: what happens to a person whose vessel is gone or destroyed. True (sandbox, the default): they are in the roster again at once. False (career, science): they go
+    /// missing and return after <see cref="CrewRoster.RespawnDelaySeconds"/>. Set from the game's mode (<see cref="Save.GameModeRules"/>).
+    /// </summary>
+    public bool CrewReturnsAtOnce { get; set; } = true;
+
+    /// <summary>Applies <see cref="CrewReturnsAtOnce"/> to one person; false when no such member.</summary>
+    private bool LoseCrewMember(string name) => CrewReturnsAtOnce
+        ? Roster.SetStatus(name, CrewStatus.Available)
+        : Roster.SetMissing(name, UniversalTime + CrewRoster.RespawnDelaySeconds);
+
+    /// <summary>Plan 344: gives the craft at <paramref name="index"/> another type name (Ship, Probe, ...); everything else is retained.</summary>
+    public void SetVesselType(int index, string? typeName)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { TypeName = typeName };
+    }
+
     /// <summary>Set crew occupants on a vessel (plan 071a).</summary>
     public void SetCrew(int vesselIndex, IReadOnlyDictionary<string, IReadOnlyList<string>>? crew)
     {
@@ -367,7 +386,7 @@ public sealed class World
         {
             foreach (var name in crewList)
             {
-                if (Roster.SetStatus(name, CrewStatus.Lost))
+                if (LoseCrewMember(name))
                     lost.Add(name);
             }
         }
@@ -658,6 +677,7 @@ public sealed class World
                 WheelSteerEnabled: snap.WheelSteerEnabled,
                 WheelSteerInvert: snap.WheelSteerInvert,
                 WheelSteerAutoAdjust: snap.WheelSteerAutoAdjust,
+                TypeName: snap.TypeName,
                 EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames));
@@ -1836,7 +1856,7 @@ public sealed class World
                 {
                     foreach (var name in crewList)
                     {
-                        if (Roster.SetStatus(name, CrewStatus.Lost))
+                        if (LoseCrewMember(name))
                             lostAll.Add(name);
                     }
                 }
@@ -2251,7 +2271,7 @@ public sealed class World
                 {
                     foreach (var name in crewNames)
                     {
-                        if (Roster.SetStatus(name, CrewStatus.Lost))
+                        if (LoseCrewMember(name))
                             lostCrew.Add(name);
                     }
                     continue;
@@ -2377,6 +2397,9 @@ public sealed class World
             kids.Add(new ConfigPair("type", "EVA"));
         else if (entry.Kind == VesselKind.Flag)
             kids.Add(new ConfigPair("type", "Flag"));
+        // Plan 344: the type a craft was given (Ship, Probe, Rover, ...); a craft never retyped writes none.
+        else if (!string.IsNullOrEmpty(entry.TypeName))
+            kids.Add(new ConfigPair("type", entry.TypeName!));
         // Plan 071b: who planted a flag (ours; no stock key is read for it).
         if (!string.IsNullOrEmpty(entry.FlagPlanter))
             kids.Add(new ConfigPair("PERIAPSIS_FLAG_PLANTER", entry.FlagPlanter!));
@@ -2924,7 +2947,8 @@ public readonly record struct WorldVessel(
     Physics.EvaLadderHold? EvaHold = null,
     IReadOnlyDictionary<string, bool>? WheelSteerEnabled = null,
     IReadOnlyDictionary<string, bool>? WheelSteerInvert = null,
-    IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust = null);
+    IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust = null,
+    string? TypeName = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

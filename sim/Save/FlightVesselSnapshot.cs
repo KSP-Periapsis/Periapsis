@@ -53,7 +53,8 @@ public sealed class FlightVesselSnapshot
         Periapsis.Sim.Physics.EvaLadderHold? evaHold = null,
         IReadOnlyDictionary<string, bool>? wheelSteerEnabled = null,
         IReadOnlyDictionary<string, bool>? wheelSteerInvert = null,
-        IReadOnlyDictionary<string, bool>? wheelSteerAutoAdjust = null)
+        IReadOnlyDictionary<string, bool>? wheelSteerAutoAdjust = null,
+        string? typeName = null)
     {
         Name = name;
         Sit = sit;
@@ -90,7 +91,11 @@ public sealed class FlightVesselSnapshot
         WheelSteerEnabled = wheelSteerEnabled;
         WheelSteerInvert = wheelSteerInvert;
         WheelSteerAutoAdjust = wheelSteerAutoAdjust;
+        TypeName = typeName;
     }
+
+    /// <summary>Plan 344: the vessel type a craft was given (<c>type</c> key: Ship, Probe, Rover, ...), or null when the save names none.</summary>
+    public string? TypeName { get; }
 
     /// <summary>Which launch site the vessel left from (<c>"Pad"</c> / <c>"Runway"</c>), or null.</summary>
     public string? LaunchSite { get; }

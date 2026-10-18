@@ -99,6 +99,8 @@ public sealed partial class TrackingStationController : Node
         _view.RecoverPressed += () => AskToRemove(VesselRemoval.Recover);
         _view.TerminatePressed += () => AskToRemove(VesselRemoval.Terminate);
         _view.WarpRequested += rate => WarpRequested?.Invoke(rate);
+        _view.RenameSubmitted += Rename;
+        _view.TypeChosen += Retype;
         _map.Selected += OnMapSelected;
     }
 
@@ -129,6 +131,7 @@ public sealed partial class TrackingStationController : Node
     public void Leave()
     {
         CloseConfirm();
+        _view.EndRename(false);
         _active = false;
         _view.Visible = false;
         _map.LeaveStation();
@@ -197,7 +200,7 @@ public sealed partial class TrackingStationController : Node
         {
             _signature = signature;
             var views = _visible.Select(row => new TrackingRowView(_keys[row.Index], row.Name, TrackingStationModel.SubtitleText(row),
-                TrackingStationModel.ClassText(TrackingStationModel.ClassOf(row) ?? TrackingClass.Craft), row.IsControlled)).ToList();
+                TrackingStationModel.TypeText(row), row.IsControlled)).ToList();
             _view.SetFilter(_filter, TrackingStationModel.Counts(_rows));
             _view.SetRows(views, _selectedKey, _rows.Count == 0 ? TrackingStationModel.EmptyText : TrackingStationModel.EmptyFilterText);
         }
@@ -228,11 +231,12 @@ public sealed partial class TrackingStationController : Node
         }
         _view.SetInfo(new TrackingInfoView(
             row.Name,
-            TrackingStationModel.ClassText(TrackingStationModel.ClassOf(row) ?? TrackingClass.Craft),
+            TrackingStationModel.TypeText(row),
             TrackingStationModel.InfoRows(row, info),
             TrackingStationRules.Fly(row),
             TrackingStationRules.Recover(row, _session.PadBodyId),
-            TrackingStationRules.Terminate(row)));
+            TrackingStationRules.Terminate(row),
+            TrackingStationRules.Rename(row) is null ? row.TypeName ?? VesselTypes.Ship : null));
     }
 
     // ---- selection ----------------------------------------------------------------------------------------------------------------
@@ -307,6 +311,53 @@ public sealed partial class TrackingStationController : Node
             Select(slot.Key!);
     }
 
+    // ---- rename and retype (plan 344) -------------------------------------------------------------------------------------------------
+
+    /// <summary>Gives the selected vessel the name <paramref name="text"/> (the view's save of an edit); an unchanged or blank name changes nothing. The selection follows the vessel to its new key.</summary>
+    public void Rename(string text)
+    {
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row))
+            return;
+        var cleaned = VesselTypes.CleanName(text);
+        if (cleaned is null)
+        {
+            _view.ShowNotice("A vessel needs a name");
+            return;
+        }
+        if (cleaned == row.Name)
+            return;
+        if (_session.RenameVesselTo(row.Index, cleaned) is { } refusal)
+        {
+            _view.ShowNotice(refusal);
+            return;
+        }
+        SaveEdit(row.Index, "Renamed to " + cleaned);
+    }
+
+    /// <summary>Gives the selected craft the type <paramref name="typeName"/>: the list, its filters and the map colours update at once.</summary>
+    public void Retype(string typeName)
+    {
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || (row.TypeName ?? "") == typeName)
+            return;
+        if (_session.SetVesselTypeTo(row.Index, typeName) is { } refusal)
+        {
+            _view.ShowNotice(refusal);
+            return;
+        }
+        SaveEdit(row.Index, row.Name + " is now a " + typeName.ToLowerInvariant());
+    }
+
+    /// <summary>After a rename or retype of the vessel at <paramref name="index"/>: the keys are read again, the selection moves to the vessel's new key, the list is rebuilt and the game autosaved.</summary>
+    private void SaveEdit(int index, string what)
+    {
+        var keys = TrackingStationModel.Keys(_session.VesselList());
+        _selectedKey = keys.TryGetValue(index, out var key) ? key : null;
+        if (!_autosave("tracking station"))
+            GD.Print("[Periapsis.Godot] tracking station: nothing saved (the flight belongs to no game)");
+        Refresh(force: true);
+        _view.ShowNotice(what);
+    }
+
     // ---- actions ------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Fly: control moves to the selected vessel (it stays with the controlled one), and the host leaves for the flight.</summary>
@@ -340,7 +391,7 @@ public sealed partial class TrackingStationController : Node
         }
         var crew = _session.TrackingInfoFor(row.Index)?.Crew.Count ?? 0;
         var title = how == VesselRemoval.Recover ? TrackingStationModel.RecoverTitle(row.Name) : TrackingStationModel.TerminateTitle(row.Name);
-        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew) : TrackingStationModel.TerminateText(crew);
+        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew) : TrackingStationModel.TerminateText(crew, _session.CrewReturnsAtOnce);
         _confirming = how;
         _confirm = new ConfirmDialog(title, text, how == VesselRemoval.Recover ? "Recover" : "Terminate");
         _confirm.Confirmed += ConfirmRemoval;

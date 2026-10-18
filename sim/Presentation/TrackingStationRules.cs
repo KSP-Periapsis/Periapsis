@@ -38,6 +38,14 @@ public static class TrackingStationRules
         return null;
     }
 
+    /// <summary>Rename (plan 344): a craft, debris included; not a person, a flag or a clamp.</summary>
+    public static string? Rename(VesselListEntry row) =>
+        row.Kind == VesselKind.Craft ? null : "only a craft can be renamed";
+
+    /// <summary>Retype (plan 344): the same rule as <see cref="Rename"/>.</summary>
+    public static string? Retype(VesselListEntry row) =>
+        row.Kind == VesselKind.Craft ? null : "only a craft has a type to change";
+
     /// <summary>Terminate: a craft, debris, a person or a flag; not a released clamp.</summary>
     public static string? Terminate(VesselListEntry row) =>
         row.Kind == VesselKind.GroundFixture ? "a released clamp cannot be terminated" : null;

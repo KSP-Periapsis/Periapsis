@@ -143,7 +143,8 @@ public static class FlightSave
             EvaLadderHoldCodec.Parse(FirstPair(vessel, "PERIAPSIS_EVA_HOLD")),
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_ENABLED"),
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_INVERT"),
-            ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_AUTO"));
+            ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_AUTO"),
+            kind == VesselKind.Craft ? FirstPair(vessel, "type") : null);
         return true;
     }
 
