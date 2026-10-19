@@ -75,8 +75,12 @@ public static class EvaMotion
     /// <summary>The install's <c>maxJumpForce</c> of the person part, plan 358. [C] The value; how the original turns it into a speed is [H] (<see cref="JumpSpeedMetresPerSecond"/>).</summary>
     public const double MaxJumpForce = 10.0;
 
-    /// <summary>Seconds of the body's gravity a full jump adds to the speed along up: the jump's strength is <see cref="MaxJumpForce"/> times this times g. [H]</summary>
-    public const double JumpSecondsPerForceUnit = 0.05;
+    /// <summary>
+    /// The impulse of a jump, N s (plan 388): <see cref="MaxJumpForce"/> times a fixed time, scaled so a person with a full tank leaves the ground at 4.9 m/s, which is what plan 358 gave
+    /// on the home body (a 1.2 m hop there). It does not depend on the body: gravity only decides how long and how high the same push carries. [H] (the cfg gives the force number, not how
+    /// the original turns it into a push).
+    /// </summary>
+    public const double JumpImpulseNewtonSeconds = MaxJumpForce * 0.05 * 9.80665 * (DryMassKg + PropellantCapacityUnits * PropellantKgPerUnit);
 
     /// <summary>Sideways speed on the ground at full input, m/s. [P] The install's strafe speed (0.5) over its walk speed (0.8) times this walk speed.</summary>
     public const double StrafeSpeedMetresPerSecond = WalkSpeedMetresPerSecond * 0.5 / 0.8;
@@ -96,11 +100,8 @@ public static class EvaMotion
     /// <summary>Longest internal integration step, s. [H]</summary>
     public const double MaxSubstepSeconds = 0.02;
 
-    /// <summary>
-    /// The speed a jump adds along up on a body whose surface gravity is <paramref name="surfaceGravity"/> (m/s^2): proportional to the gravity, so the same key press is a hop of
-    /// about 1.2 m on the home body and a short one under weak gravity. [H]
-    /// </summary>
-    public static double JumpSpeedMetresPerSecond(double surfaceGravity) => MaxJumpForce * JumpSecondsPerForceUnit * System.Math.Max(surfaceGravity, 0.0);
+    /// <summary>The speed a jump adds along up for a person of <paramref name="massKg"/>: the fixed impulse over their mass, the same on every body (plan 388). [H]</summary>
+    public static double JumpSpeedMetresPerSecond(double massKg) => JumpImpulseNewtonSeconds / System.Math.Max(massKg, 1.0);
 
     /// <summary>Total mass with <paramref name="propellantUnits"/> aboard, kg.</summary>
     public static double MassKg(double propellantUnits) => DryMassKg + System.Math.Max(propellantUnits, 0) * PropellantKgPerUnit;

@@ -301,7 +301,7 @@ public sealed partial class EvaCheck
             return;
         var node = _flags.Nodes[0];
         var url = _session.AgencyFlag;
-        var expected = FlagLibrary.PreviewTexture(url);
+        var expected = FlagLibrary.ClothTexture(url);
         var cloth = node.GetNodeOrNull<MeshInstance3D>("ClothFront");
         var material = cloth?.MaterialOverride as StandardMaterial3D;
         var sign = node.GetNodeOrNull<Label3D>("Plaque");
@@ -314,8 +314,9 @@ public sealed partial class EvaCheck
             ["clothTextureIsTheAgencyFlag"] = material is not null && expected is not null && material.AlbedoTexture == expected,
             ["plaqueText"] = sign?.Text,
             ["plaqueVisible"] = sign?.Visible,
+            ["clothOpaque"] = material is not null && material.Transparency == BaseMaterial3D.TransparencyEnum.Disabled,
             ["vesselName"] = planted.Vessel.Name,
-        }, partFlag == url && material is not null && expected is not null && material.AlbedoTexture == expected && sign is { Visible: true } && sign.Text == planted.Vessel.Name);
+        }, partFlag == url && material is not null && expected is not null && material.AlbedoTexture == expected && material.Transparency == BaseMaterial3D.TransparencyEnum.Disabled && sign is { Visible: false, Text.Length: 0 });
         var centre = node.GlobalTransform * new Vector3(0.45f, 0f, -2.0f);
         var normal = node.GlobalBasis * new Vector3(0, 1, 0);
         var up = DrawnUp();

@@ -52,6 +52,7 @@ public static class FlagLibrary
         _catalogue = FlagCatalogue.Scan(_gameData, _userFolder);
         Decals.Clear();
         Previews.Clear();
+        Cloths.Clear();
         Resolved.Clear();
     }
 
@@ -87,7 +88,7 @@ public static class FlagLibrary
         {
             try
             {
-                texture = TextureCacheFor().Load(path);
+                texture = OverWhite(TextureCacheFor().Load(path));
             }
             catch (Exception ex)
             {
@@ -120,6 +121,45 @@ public static class FlagLibrary
         }
         Previews[key] = texture;
         return texture;
+    }
+
+    private static readonly Dictionary<string, ImageTexture?> Cloths = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The flag picture on a white cloth (plan 388): the image's transparent parts show the white cloth under it, as the original's flags do, instead of being cut out. Top row first,
+    /// for the planted flag's quads; null when the flag cannot be read.
+    /// </summary>
+    public static ImageTexture? ClothTexture(string? url)
+    {
+        var key = UrlOrDefault(url);
+        if (!Cloths.TryGetValue(key, out var cloth))
+        {
+            cloth = OverWhite(PreviewTexture(key));
+            Cloths[key] = cloth;
+        }
+        return cloth;
+    }
+
+    /// <summary>A copy of <paramref name="texture"/> with every pixel blended over opaque white (an image with no transparency comes back the same picture). Null stays null.</summary>
+    public static ImageTexture? OverWhite(ImageTexture? texture)
+    {
+        if (texture is null)
+            return null;
+        var image = texture.GetImage();
+        if (image is null || image.IsCompressed())
+            return texture;
+        image.Convert(Image.Format.Rgba8);
+        var data = image.GetData();
+        for (var i = 0; i + 3 < data.Length; i += 4)
+        {
+            var a = data[i + 3];
+            if (a == 255)
+                continue;
+            for (var c = 0; c < 3; c++)
+                data[i + c] = (byte)((data[i + c] * a + 255 * (255 - a) + 127) / 255);
+            data[i + 3] = 255;
+        }
+        return ImageTexture.CreateFromImage(Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, data));
     }
 
     private static TextureCache? _textures;

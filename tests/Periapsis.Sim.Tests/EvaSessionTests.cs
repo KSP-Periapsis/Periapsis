@@ -63,7 +63,7 @@ public class EvaSessionTests
         }
         """;
 
-    internal static DemoFreePlaySession CreatePodOnTheGround()
+    internal static DemoFreePlaySession CreatePodOnTheGround(double mu = 3.5316e12, double radius = Radius)
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
@@ -74,14 +74,14 @@ public class EvaSessionTests
         var session = DemoFreePlaySession.Create(
             bodyId: 2,
             altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres,
-            bodiesConfigText: BodyText,
+            bodiesConfigText: BodyText.Replace("3.5316e12", mu.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Replace("radius = 600000", "radius = " + radius.ToString("R", System.Globalization.CultureInfo.InvariantCulture)),
             spawnOnPad: false,
             elevationSampler: null,
             externalCraftPath: craftPath,
             externalPartCatalogue: catalogue,
             externalResourceDensities: densities,
             physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
-        var position = new Vec3(Radius + 1.5, 0, 0);
+        var position = new Vec3(radius + 1.5, 0, 0);
         session.SetPrimaryPhysics(new PhysicsState(2, position, BodyFixedFrame.SurfaceVelocity(position, 21600),
             session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
         session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));

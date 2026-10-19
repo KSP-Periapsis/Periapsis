@@ -68,7 +68,7 @@ public static class CrewFigureNodes
     /// <summary>
     /// The figure of a planted flag (plan 350): the shared pole, and a cloth panel per side that draws the flag image (read from the install at run time, never copied), so it
     /// reads the right way round from either side. <paramref name="url"/> null draws the default flag; <paramref name="label"/> is the plaque text or the flag's name, shown by a
-    /// small sign that <see cref="FlagNodes"/> turns on near the camera.
+    /// small plaque at the pole's foot that <see cref="FlagNodes"/> turns on near the camera when the flag has plaque text (plan 388: the cloth carries no text).
     /// </summary>
     public static Node3D BuildFlag(string? url = null, string? label = null)
     {
@@ -93,7 +93,7 @@ public static class CrewFigureNodes
             FontSize = 48,
             OutlineSize = 10,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            Position = toLocal * new Vector3(0.45f, 1.55f, 0f),
+            Position = toLocal * new Vector3(0.0f, 0.45f, 0.1f),
             Visible = false,
         };
         root.AddChild(sign);
@@ -108,7 +108,7 @@ public static class CrewFigureNodes
         if (figure.HasMeta(FlagUrlMeta) && figure.GetMeta(FlagUrlMeta).AsString() == key)
             return;
         figure.SetMeta(FlagUrlMeta, key);
-        var texture = FlagLibrary.PreviewTexture(key);
+        var texture = FlagLibrary.ClothTexture(key);
         foreach (var name in new[] { "ClothFront", "ClothBack" })
         {
             if (figure.GetNodeOrNull<MeshInstance3D>(name) is not { } cloth)
@@ -119,8 +119,6 @@ public static class CrewFigureNodes
                 AlbedoColor = texture is null ? new Color(0.15f, 0.35f, 0.75f) : Colors.White,
                 Roughness = 1f,
                 CullMode = BaseMaterial3D.CullModeEnum.Back,
-                Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor,
-                AlphaScissorThreshold = 0.5f,
             };
             if (texture is not null)
             {

@@ -63,7 +63,8 @@ public sealed class FlagNodes
             if (flag.GetNodeOrNull<Label3D>("Plaque") is { } sign)
             {
                 var plaque = PlaqueOf?.Invoke(vessel.Index);
-                var text = string.IsNullOrWhiteSpace(plaque) ? vessel.Name ?? "" : plaque!;
+                // Plan 388: only a plaque the flag really carries is drawn (the original's are empty); the flag's name stays in the tracking station and the hover.
+                var text = string.IsNullOrWhiteSpace(plaque) ? "" : plaque!;
                 if (sign.Text != text)
                     sign.Text = text;
                 var camera = _parent.GetViewport()?.GetCamera3D();

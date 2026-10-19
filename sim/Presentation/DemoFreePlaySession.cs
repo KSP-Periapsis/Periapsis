@@ -5521,17 +5521,17 @@ public sealed partial class DemoFreePlaySession
             positionChangeA = velocityChangeA = positionChangeB = velocityChangeB = Vec3.Zero;
             return false;
         }
-        if (PersonRadius(partsA) is { } personA && VesselCollisionShape.PartBoxes(partsB, _partExtentsByPartName, attitudeB, CompoundPartIds(partsB)) is { Count: > 0 } boxesOfB)
+        if (PersonRadius(partsA) is { } personA && CollisionBoxesOf(partsB, attitudeB) is { Count: > 0 } boxesOfB)
             return VesselPartCollision.TrySphereAgainstBoxes(a, personA, b, boxesOfB, null,
                 out positionChangeA, out velocityChangeA, out positionChangeB, out velocityChangeB);
-        if (PersonRadius(partsB) is { } personB && VesselCollisionShape.PartBoxes(partsA, _partExtentsByPartName, attitudeA, CompoundPartIds(partsA)) is { Count: > 0 } boxesOfA)
+        if (PersonRadius(partsB) is { } personB && CollisionBoxesOf(partsA, attitudeA) is { Count: > 0 } boxesOfA)
             return VesselPartCollision.TrySphereAgainstBoxes(b, personB, a, boxesOfA, null,
                 out positionChangeB, out velocityChangeB, out positionChangeA, out velocityChangeA);
 
-        var boxesA = VesselCollisionShape.PartBoxes(partsA, _partExtentsByPartName, attitudeA, CompoundPartIds(partsA));
+        var boxesA = CollisionBoxesOf(partsA, attitudeA);
         var boxesB = boxesA.Count == 0
             ? boxesA
-            : VesselCollisionShape.PartBoxes(partsB, _partExtentsByPartName, attitudeB, CompoundPartIds(partsB));
+            : CollisionBoxesOf(partsB, attitudeB);
         if (boxesA.Count == 0 || boxesB.Count == 0)
             return VesselActivationRanges.TryComputeSphereCollision(
                 a, b, radiusA, radiusB,
@@ -5571,8 +5571,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private double CollisionReach(IReadOnlyList<CraftAssemblyPart>? parts) =>
         System.Math.Max(VesselActivationRanges.CollisionRadius(parts),
-            VesselPartCollision.Reach(VesselCollisionShape.PartBoxes(
-                parts, _partExtentsByPartName, Quat.Identity, CompoundPartIds(parts))));
+            VesselPartCollision.Reach(CollisionBoxesOf(parts, Quat.Identity)));
 
     private HashSet<string>? CompoundPartIds(IReadOnlyList<CraftAssemblyPart>? parts)
     {

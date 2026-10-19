@@ -61,6 +61,12 @@ public sealed partial class DemoFreePlaySession
     // the person's jetpack (kept here while control is on the person, so a craft's own RCS state comes back when they board).
     private bool _evaJumpHeld;
     private bool _evaJumping;
+
+    /// <summary>Plan 388 (tests): the ground the person stands on, in place of the terrain.</summary>
+    private IGroundProbe? _evaGroundProbeOverride;
+
+    /// <summary>Plan 388 (tests): stand the controlled person on <paramref name="probe"/> (body-fixed) instead of the terrain; null restores the terrain.</summary>
+    public void SetEvaGroundProbeOverride(IGroundProbe? probe) => _evaGroundProbeOverride = probe;
     private bool _craftRcsEnabled = true;
     private double[]? _evaPackDuty;
 
@@ -580,7 +586,7 @@ public sealed partial class DemoFreePlaySession
         var attBf = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * EffectiveAttitude).Normalized;
 
         var probeReach = 2.0 + EvaMotion.RadiusMetres + 0.3;
-        var grounded = ContactProbe(body).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
+        var grounded = (_evaGroundProbeOverride ?? ContactProbe(body)).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
         var height = grounded ? Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) : double.MaxValue;
         // Plan 156: the jetpack lifts off the ground only when its upward push beats gravity. Treating any up input as
         // flight dropped a standing person into the free-flight step, which has no ground: on the home body the pack
@@ -592,7 +598,7 @@ public sealed partial class DemoFreePlaySession
             ? EvaMotion.JetpackThrustNewtons * System.Math.Min(input.Up, 1.0) / EvaMotion.MassKg(propellant)
             : 0.0;
         var onGround = grounded && height <= EvaMotion.RadiusMetres + 0.05 && jetpackLift <= surfaceGravity
-                       && Vec3.Dot(velBf, up) <= (_evaJumping ? 0.0 : 0.5);
+                       && Vec3.Dot(velBf, hit.Normal.Normalized) <= (_evaJumping ? 0.0 : 0.5);
         LastEvaClearanceMetres = grounded ? height : null;
 
         // Plan 358: a jump is a fresh press of the jump key while standing: the speed along up is added and the step runs as a free one (the ground step holds the person at their
@@ -602,7 +608,7 @@ public sealed partial class DemoFreePlaySession
         var jumpSpeed = 0.0;
         if (onGround && jumpPressed)
         {
-            jumpSpeed = EvaMotion.JumpSpeedMetresPerSecond(surfaceGravity);
+            jumpSpeed = EvaMotion.JumpSpeedMetresPerSecond(EvaMotion.MassKg(propellant));
             onGround = false;
             _evaJumping = true;
         }
@@ -752,6 +758,33 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? "not outside" : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
 
+    /// <summary>Plan 388: the pole of a planted flag, half-extents (x, y, z) and centre height above its foot, m. The cloth does not collide.</summary>
+    public const double FlagPoleHalfWidthMetres = 0.05, FlagPoleHeightMetres = 2.4;
+
+    /// <summary>Plan 388: the base plate of a planted flag, half width and height, m.</summary>
+    public const double FlagBaseHalfWidthMetres = 0.15, FlagBaseHalfHeightMetres = 0.03;
+
+    /// <summary>
+    /// Plan 388: the collision boxes of <paramref name="parts"/> at <paramref name="attitude"/> (body frame, relative to the centre of mass): the parts' drag-cube boxes, and for a planted flag
+    /// (a single <see cref="FlagPartName"/> part, which has no model extents) a thin pole box and a small base plate on its foot, along the vessel's up (+Y of its attitude). It was a 1 m sphere.
+    /// </summary>
+    private IReadOnlyList<PartBox> CollisionBoxesOf(IReadOnlyList<CraftAssemblyPart>? parts, Quat attitude)
+    {
+        if (parts is { Count: 1 } && string.Equals(parts[0].PartName, FlagPartName, StringComparison.Ordinal))
+        {
+            Vec3 Up(double h) => attitude.Rotate(new Vec3(0, h, 0));
+            var id = parts[0].PartInstanceId;
+            return new[]
+            {
+                new PartBox(id, new OrientedBox(Up(FlagPoleHeightMetres * 0.5), attitude.Rotate(Vec3.UnitX), attitude.Rotate(Vec3.UnitY), attitude.Rotate(Vec3.UnitZ),
+                    new Vec3(FlagPoleHalfWidthMetres, FlagPoleHeightMetres * 0.5, FlagPoleHalfWidthMetres))),
+                new PartBox(id, new OrientedBox(Up(FlagBaseHalfHeightMetres), attitude.Rotate(Vec3.UnitX), attitude.Rotate(Vec3.UnitY), attitude.Rotate(Vec3.UnitZ),
+                    new Vec3(FlagBaseHalfWidthMetres, FlagBaseHalfHeightMetres, FlagBaseHalfWidthMetres))),
+            };
+        }
+        return VesselCollisionShape.PartBoxes(parts, _partExtentsByPartName, attitude, CompoundPartIds(parts));
+    }
+
     /// <summary>Plan 323: null when the controlled person could board this part now, else why not (the part window's Board button).</summary>
     public string? WhyCannotBoardPart(int vesselIndex, string partId) =>
         PrimaryKind != VesselKind.Eva ? "not outside" : FindBoardTarget(vesselIndex, partId, out _, out var refused) ? null : refused;
@@ -765,7 +798,7 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return Array.Empty<PartBox>();
         var entry = World.Vessels[vesselIndex];
-        return VesselCollisionShape.PartBoxes(entry.AssemblyParts, _partExtentsByPartName, entry.Attitude ?? Quat.Identity, CompoundPartIds(entry.AssemblyParts));
+        return CollisionBoxesOf(entry.AssemblyParts, entry.Attitude ?? Quat.Identity);
     }
 
     /// <summary>

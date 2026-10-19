@@ -58,12 +58,12 @@ public class EvaControls358Tests
     private static string PersonPart(DemoFreePlaySession session) => session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts![0].PartInstanceId;
 
     [Fact]
-    public void Jump_speed_is_the_cfg_force_times_the_seconds_constant_times_gravity()
+    public void Jump_speed_is_the_fixed_impulse_over_the_mass_and_not_the_gravity()
     {
-        Assert.Equal(10.0 * 0.05 * 9.81, EvaMotion.JumpSpeedMetresPerSecond(9.81), 1e-12);
-        Assert.Equal(0.0, EvaMotion.JumpSpeedMetresPerSecond(0.0), 1e-12);
-        // Twice the gravity, twice the speed.
-        Assert.Equal(2 * EvaMotion.JumpSpeedMetresPerSecond(3.0), EvaMotion.JumpSpeedMetresPerSecond(6.0), 1e-12);
+        // Plan 388: 4.9 m/s for a full-tank person (the plan 358 value on the home body), the same on every body.
+        var full = EvaMotion.MassKg(EvaMotion.PropellantCapacityUnits);
+        Assert.Equal(10.0 * 0.05 * 9.80665, EvaMotion.JumpSpeedMetresPerSecond(full), 1e-9);
+        Assert.Equal(EvaMotion.JumpImpulseNewtonSeconds / 90.0, EvaMotion.JumpSpeedMetresPerSecond(90.0), 1e-9);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class EvaControls358Tests
             session.Step(0.02);
             peak = System.Math.Max(peak, Altitude(session));
         }
-        var v = EvaMotion.JumpSpeedMetresPerSecond(Gravity);
+        var v = EvaMotion.JumpSpeedMetresPerSecond(EvaMotion.MassKg(session.EvaPropellantUnits));
         var expected = v * v / (2 * Gravity);
         Assert.True(sawJumping);
         Assert.False(sawGround);

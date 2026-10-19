@@ -111,7 +111,7 @@ public sealed partial class EvaCheck
                 {
                     _session.TryPrimaryPhys(out _, out var body);
                     var g = body.Mu / (Altitude() * Altitude());
-                    var v = EvaMotion.JumpSpeedMetresPerSecond(g);
+                    var v = EvaMotion.JumpSpeedMetresPerSecond(EvaMotion.MassKg(_session.EvaPropellantUnits));
                     var expected = v * v / (2 * g);
                     var height = _kPeak - _kStartAltitude;
                     Step("jump", new Dictionary<string, object?>
