@@ -560,11 +560,11 @@ public class FuelLinesStruts336Tests
         PART { name = synthTank
           mass = 0.5
           RESOURCE { name = LiquidFuel
-            amount = 100
-            maxAmount = 100 }
+            amount = 90
+            maxAmount = 90 }
           RESOURCE { name = Oxidizer
-            amount = 120
-            maxAmount = 120 } }
+            amount = 110
+            maxAmount = 110 } }
         PART { name = synthDecoupler
           mass = 0.05
           MODULE { name = ModuleAnchoredDecoupler
@@ -629,13 +629,16 @@ public class FuelLinesStruts336Tests
         Assert.True(System.Math.Abs(withoutEditor - withoutFlight) < 1e-3);
         Assert.True(withEditor > withoutEditor + 100, "the line lets the engine burn the side tank's fuel");
 
-        // By hand: the pod 800, two tanks 500 each, engine 500, decoupler 50, line 50 = 2400 kg dry; each tank holds 100 LF + 120 Ox at 5 kg = 1100 kg.
-        // Mix 0.9:1.1 by volume ratio burns the 120 Ox with 98.18 LF; the tanks hold LF 100, so Ox limits: 218.18 units of burn per tank pair -> (120 + 98.18) * 5 per tank.
-        var perTank = (120 + 120 * 0.9 / 1.1) * 5.0;
-        var m0Without = 2400.0 + 1100 + 1100;
+        // By hand: the pod 800, two tanks 500 each, engine 500, decoupler 50, line 50 = 2400 kg dry; each tank holds 90 LF + 110 Ox at 5 kg = 1000 kg (the engine's own 0.9 : 1.1 ratio,
+        // so a tank runs dry of both at once; plan 365 matched it: an unmatched fill strands some fuel and moves the staging cue).
+        const double perTank = 1000.0;
+        var m0Without = 2400.0 + 1000 + 1000;
         var dvWithout = 345 * 9.80665 * System.Math.Log(m0Without / (m0Without - perTank));
         Assert.True(System.Math.Abs(withoutEditor - dvWithout) < 1.0, $"without the line {withoutEditor:F2} against the rocket equation {dvWithout:F2}");
-        var dvWith = 345 * 9.80665 * System.Math.Log(m0Without / (m0Without - 2 * perTank));
+        // Plan 365: the side tank (the one the decoupler takes away) drains first, the decoupler stage then drops its 500 kg tank, 50 kg decoupler and 50 kg line, and the
+        // engine goes on with the core tank. Two segments, each the rocket equation: m0 -> m0 - perTank, then (m0 - perTank - 600) -> (m0 - 2 perTank - 600).
+        var dvWith = 345 * 9.80665 * (System.Math.Log(m0Without / (m0Without - perTank))
+            + System.Math.Log((m0Without - perTank - 600) / (m0Without - 2 * perTank - 600)));
         Assert.True(System.Math.Abs(withEditor - dvWith) < 1.0, $"with the line {withEditor:F2} against the rocket equation {dvWith:F2}");
     }
 

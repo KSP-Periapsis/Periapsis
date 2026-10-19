@@ -1230,6 +1230,8 @@ public sealed class EditorAssemblyDraft
             // Carry the parent link: feed-section code (ActiveEngines.BuildFeedSections) walks
             // it, and without it every part became its own section, so engines saw no tanks.
             parts.Add(new CraftAssemblyPart(e.EntryId, e.PartName, e.AssemblyPose, MassUnits.TonnesToKgOrNull(e.MassTonnes),
+                // Plan 365: the stage number, so a decoupler's separation stage orders the fuel drain the way flight's does.
+                Stage: e.Stage,
                 ParentInstanceId: e.ParentEntryId,
                 FuelLineTargetInstanceId: e.FuelLineTargetEntryId,
                 StrutTargetInstanceId: e.StrutTargetEntryId,

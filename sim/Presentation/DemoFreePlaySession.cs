@@ -5700,10 +5700,38 @@ public sealed partial class DemoFreePlaySession
                 .Append(" mdot=").Append(g.Thruster.PropellantMassFlowKgPerSec.ToString("F2"))
                 .Append(" mix=").Append(mix)
                 .Append(" feedTanks=").Append(g.FeedTankIndices.Count).Append(" (").Append(feed).Append(")")
-                .Append(" feedStages=").Append(string.Join(",", g.FeedTankIndices.Select(i => inv.Tanks[i].Stage).Distinct().OrderByDescending(x => x)))
+                .Append(" feedStages=").Append(string.Join(",", g.FeedTankIndices.Select(i => (g.FeedTankIndices as FeedTankSet)?.DropStageOf(i) ?? inv.Tanks[i].Stage).Distinct().OrderByDescending(x => x)))
                 .AppendLine();
         }
         return sb.ToString();
+    }
+
+    /// <summary>One tank of the primary vessel as the fuel-flow harness reads it (plan 365).</summary>
+    public readonly record struct TankLevel(string OwnerPartInstanceId, string PartName, string Resource, double Amount, double MaxAmount, int DropStage);
+
+    /// <summary>
+    /// Diagnostic (harness, plan 365): every tank of the primary vessel with its content and the stage at which its part is separated (the flow priority: a higher
+    /// stage drains first; -1 is never separated). Empty without a vessel.
+    /// </summary>
+    public IReadOnlyList<TankLevel> DescribeTankLevels()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return System.Array.Empty<TankLevel>();
+        var primary = World.Vessels[PrimaryVesselIndex];
+        if (primary.AssemblyParts is not { Count: > 0 } asm || primary.Inventory is not { } inv)
+            return System.Array.Empty<TankLevel>();
+        var drop = ActiveEngines.ComputeDropStages(asm, _decouplerPartNames);
+        var indexOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < asm.Count; i++)
+            indexOf[asm[i].PartInstanceId] = i;
+        var result = new List<TankLevel>(inv.Tanks.Count);
+        foreach (var t in inv.Tanks)
+        {
+            if (t.OwnerPartInstanceId is not { } owner || !indexOf.TryGetValue(owner, out var idx))
+                continue;
+            result.Add(new TankLevel(owner, asm[idx].PartName ?? "", t.Definition.Name, t.Amount, t.MaxAmount, drop[idx]));
+        }
+        return result;
     }
 
     /// <summary>

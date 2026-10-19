@@ -186,7 +186,7 @@ public sealed class ResourceInventory
 
     /// <summary>
     /// Drain resource units restricted to a set of tank indices (plan 046 Phase B).
-    /// Among the allowed set, tanks with the higher <see cref="ResourceTank.Stage"/> drain first (plan 084): a
+    /// Among the allowed set, tanks with the higher separation stage (a <see cref="FeedTankSet"/>'s drop stage, plan 365) and then the higher <see cref="ResourceTank.Stage"/> drain first (plan 084): a
     /// stage number is the stage at which the tank is dropped, so the tanks that go soonest run dry before
     /// the ones that stay. Tanks of one stage drain together (plan 086), each losing a share proportional to
     /// what it holds, so they run dry on the same step. Per-tank NoFlow is still honoured.
@@ -209,20 +209,26 @@ public sealed class ResourceInventory
             if (idx >= 0 && idx < list.Length)
                 order.Add(idx);
         }
+        (int Drop, int Stage) Key(int i) => FeedTankSet.PriorityOf(allowedTankIndices, i, list[i].Stage);
         order.Sort((a, b) =>
         {
-            var byStage = list[b].Stage.CompareTo(list[a].Stage);
+            var ka = Key(a);
+            var kb = Key(b);
+            var byDrop = kb.Drop.CompareTo(ka.Drop);
+            if (byDrop != 0)
+                return byDrop;
+            var byStage = kb.Stage.CompareTo(ka.Stage);
             return byStage != 0 ? byStage : a.CompareTo(b);
         });
 
         var start = 0;
         while (start < order.Count && remaining > 0)
         {
-            // [start, end) is one stage group (the order is sorted by stage, highest first).
-            var stage = list[order[start]].Stage;
+            // [start, end) is one priority group (the order is sorted by priority, highest first).
+            var groupKey = Key(order[start]);
             var end = start;
             double groupTotal = 0;
-            while (end < order.Count && list[order[end]].Stage == stage)
+            while (end < order.Count && Key(order[end]) == groupKey)
             {
                 var t = list[order[end]];
                 if (string.Equals(t.Definition.Name, resourceName, StringComparison.Ordinal)

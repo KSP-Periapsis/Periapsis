@@ -100,14 +100,16 @@ public static class FlightStagingOverview
             return false;
         }
 
-        var topStage = int.MinValue;
+        var topStage = (Drop: int.MinValue, Stage: int.MinValue);
         var any = false;
         foreach (var i in feedTankIndices)
         {
             if (!IsCandidate(i))
                 continue;
             any = true;
-            topStage = System.Math.Max(topStage, inventory.Tanks[i].Stage);
+            var key = FeedTankSet.PriorityOf(feedTankIndices, i, inventory.Tanks[i].Stage);
+            if (key.CompareTo(topStage) > 0)
+                topStage = key;
         }
         if (!any)
             return 0;
@@ -115,7 +117,7 @@ public static class FlightStagingOverview
         double amount = 0, max = 0;
         foreach (var i in feedTankIndices)
         {
-            if (!IsCandidate(i) || inventory.Tanks[i].Stage != topStage)
+            if (!IsCandidate(i) || FeedTankSet.PriorityOf(feedTankIndices, i, inventory.Tanks[i].Stage) != topStage)
                 continue;
             amount += inventory.Tanks[i].Amount;
             max += inventory.Tanks[i].MaxAmount;

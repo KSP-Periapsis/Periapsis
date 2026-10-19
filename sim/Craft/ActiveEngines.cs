@@ -446,6 +446,7 @@ public static class ActiveEngines
 
         // Fuel lines (plan 084): the sections whose tanks each section's engines can reach.
         var reach = BuildFeedReach(parts, sections, partToSection);
+        var dropStages = ComputeDropStages(parts, decouplerPartNames);
 
         // Group activated engines by feed set: engines that reach the same sections share a group.
         var enginesByFeed = new Dictionary<string, (int[] Sections, List<int> Engines)>(StringComparer.Ordinal);
@@ -496,14 +497,19 @@ public static class ActiveEngines
             if (thruster is null)
                 continue;
 
-            // Collect feed tank indices: all tanks whose owner is in a section this group reaches
-            var feedTanks = new HashSet<int>();
+            // Collect feed tank indices: all tanks whose owner is in a section this group reaches. The set also carries the
+            // stage each tank is separated at, which orders the drain (plan 365).
+            var feedTanks = new FeedTankSet();
             foreach (var sectionIdx in feedSections)
             {
                 foreach (var partIdx in sections[sectionIdx])
                 {
                     if (tanksByOwner.TryGetValue(parts[partIdx].PartInstanceId, out var owned))
+                    {
                         feedTanks.UnionWith(owned);
+                        foreach (var tankIdx in owned)
+                            feedTanks.SetDropStage(tankIdx, dropStages[partIdx]);
+                    }
                 }
             }
 
@@ -720,6 +726,78 @@ public static class ActiveEngines
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The stage at which each part is separated from the vessel (plan 365): the highest stage number among the part's own decoupler and the decouplers
+    /// above it in the tree (a higher stage fires earlier, so that is the first one that takes the part away), or -1 for a part no decoupler takes away.
+    /// Decouplers with no stage assignment do not count. Indexed like <paramref name="parts"/>.
+    /// </summary>
+    public static int[] ComputeDropStages(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string>? decouplerPartNames)
+    {
+        var result = new int[parts.Count];
+        Array.Fill(result, -1);
+        if (decouplerPartNames is null || decouplerPartNames.Count == 0)
+            return result;
+
+        var idToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            idToIndex[parts[i].PartInstanceId] = i;
+
+        var state = new byte[parts.Count]; // 0 = not computed, 1 = in progress, 2 = done
+        int Resolve(int i)
+        {
+            if (state[i] == 2)
+                return result[i];
+            if (state[i] == 1)
+                return -1; // a cycle in the parent links: stop
+            state[i] = 1;
+            var own = -1;
+            if (parts[i].Stage is int st && st >= 0 && parts[i].PartName is { } name && decouplerPartNames.Contains(name))
+                own = st;
+            var above = -1;
+            if (!string.IsNullOrEmpty(parts[i].ParentInstanceId) && idToIndex.TryGetValue(parts[i].ParentInstanceId!, out var pi))
+                above = Resolve(pi);
+            result[i] = System.Math.Max(own, above);
+            state[i] = 2;
+            return result[i];
+        }
+
+        for (var i = 0; i < parts.Count; i++)
+            Resolve(i);
+        return result;
+    }
+
+    /// <summary>
+    /// The feed topology of a craft (plan 365): which section each part is in (the part tree cut at decouplers, a decoupler belonging to the side it takes
+    /// away), and for every section the sections whose tanks its engines can draw from (itself plus every section a fuel line carries fuel in from,
+    /// transitively). The editor's staging reads it to tell which engines share fuel and which decoupler stages must fire first.
+    /// </summary>
+    public readonly record struct FeedTopology(
+        IReadOnlyDictionary<string, int> SectionOfPart,
+        IReadOnlyList<IReadOnlyList<int>> Reach)
+    {
+        /// <summary>True when the engines of section <paramref name="to"/> can draw fuel from section <paramref name="from"/> (and they are different sections).</summary>
+        public bool Feeds(int from, int to) => from != to && Reach[to].Contains(from);
+    }
+
+    /// <summary>Builds the <see cref="FeedTopology"/> of <paramref name="parts"/> cut at <paramref name="decouplerPartNames"/>.</summary>
+    public static FeedTopology BuildFeedTopology(
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string>? decouplerPartNames)
+    {
+        var sections = BuildFeedSections(parts, decouplerPartNames);
+        var partToSection = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var s = 0; s < sections.Count; s++)
+            foreach (var partIdx in sections[s])
+                partToSection[parts[partIdx].PartInstanceId] = s;
+        var reach = BuildFeedReach(parts, sections, partToSection);
+        var list = new IReadOnlyList<int>[reach.Length];
+        for (var i = 0; i < reach.Length; i++)
+            list[i] = reach[i];
+        return new FeedTopology(partToSection, list);
     }
 
     /// <summary>

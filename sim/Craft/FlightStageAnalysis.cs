@@ -190,27 +190,18 @@ public static class FlightStageAnalysis
         double total = 0;
         foreach (var wr in walkResults.OrderByDescending(r => r.Stage))
         {
-            if (!engineIdsByStage.ContainsKey(wr.Stage))
-                continue; // a separation-only stage: it shaped the masses, it has no burn to report
+            // A stage that only separates parts has a row when the burn it continues has Δv to give (plan 365: an asparagus craft's
+            // first engine stage ends when the outer boosters are empty, and the separation stage after it flies the next part of the burn).
+            var ownsEngines = engineIdsByStage.ContainsKey(wr.Stage);
+            if (!ownsEngines && wr.DeltaVMetresPerSecond <= 0)
+                continue;
             var burnTime = 0.0;
             if (wr.DeltaVMetresPerSecond > 0)
             {
-                // Estimate burn time from the walk's mass change
+                // Burn time from the walk's mass change and the flow it burned at
                 var massBurned = wr.MassAtIgnitionKg - wr.MassAfterBurnKg;
-                if (massBurned > 0 && wr.ThrustNewtons > 0)
-                {
-                    // Find the mass flow from the engines
-                    var totalMdot = 0.0;
-                    if (cumulativeEnginesByStage.TryGetValue(wr.Stage, out var engIds))
-                    {
-                        var thruster = ActiveEngines.BuildThruster(
-                            parts, engIds, partCatalogue, resourceDensities);
-                        if (thruster is not null)
-                            totalMdot = thruster.IspPropellantMassFlowKgPerSec; // fuel flow only for a jet (plan 091)
-                    }
-                    if (totalMdot > 0)
-                        burnTime = massBurned / totalMdot;
-                }
+                if (massBurned > 0 && wr.MassFlowKgPerSec > 0)
+                    burnTime = massBurned / wr.MassFlowKgPerSec;
             }
 
             rows.Add(new FlightStageRow(wr.Stage, wr.DeltaVMetresPerSecond, burnTime,

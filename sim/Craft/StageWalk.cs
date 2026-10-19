@@ -104,13 +104,19 @@ public static class StageWalk
 
         var survivingPartIds = new HashSet<string>(initialPartIds, StringComparer.Ordinal);
         var drained = new Dictionary<string, double>(StringComparer.Ordinal);
+        // Engines that have been lit and are still aboard keep burning through the later stages (plan 365): a stage that only separates parts
+        // continues the burn of the engines already lit, so its dV is the burn between that separation and the next.
+        var active = new HashSet<string>(StringComparer.Ordinal);
 
         // Sort stages highest-first
         var sorted = stages.OrderByDescending(s => s.Stage).ToList();
         var results = new List<StageResult>(sorted.Count);
 
-        foreach (var stage in sorted)
+        for (var stageIndex = 0; stageIndex < sorted.Count; stageIndex++)
         {
+            var stage = sorted[stageIndex];
+            var nextStage = stageIndex + 1 < sorted.Count ? sorted[stageIndex + 1] : null;
+
             // 1. Drop decoupled parts (decoupler + descendants)
             foreach (var dropId in stage.PartIdsToDrop)
             {
@@ -120,153 +126,62 @@ public static class StageWalk
                     survivingPartIds.Remove(d);
             }
 
-            // 2. Build inventory for this stage step
+            // 2. The stage lights its engines (an engine a decoupler took away never burns again, plan 061 review finding 2).
+            active.RemoveWhere(id => !survivingPartIds.Contains(id));
+            foreach (var id in stage.EngineIds)
+            {
+                if (survivingPartIds.Contains(id))
+                    active.Add(id);
+            }
+
+            // 3. Build inventory for this stage step
             var (inventory, totalWetMass) = buildInventory(survivingPartIds, drained);
             double m0 = totalWetMass;
 
-            // 3. Compute Δv
-            double dv = 0;
-            double thrustN = 0;
-            double seaThrustN = 0;
-            double burnedMass = 0;
-            double stageMassFlow = 0;
-            double stageVe = 0;
-
-            if (stage.EngineIds.Count > 0 && inventory is not null)
+            if (active.Count == 0 || inventory is null)
             {
-                // Filter engine ids to only include engines that are still attached
-                // (plan 061 review finding 2). Decoupled engines must not contribute
-                // thrust or mass flow to later stages.
-                var survivingEngineIds = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var id in stage.EngineIds)
-                {
-                    if (survivingPartIds.Contains(id))
-                        survivingEngineIds.Add(id);
-                }
-
-                if (survivingEngineIds.Count == 0)
-                {
-                    results.Add(new StageResult(stage.Stage, 0, 0, m0, m0));
-                    continue;
-                }
-
-                var groups = ActiveEngines.BuildThrusterGroups(
-                    allParts, survivingEngineIds,
-                    partCatalogue,
-                    decouplerPartNames, inventory, resourceDensities, thrustLimits);
-
-                if (groups.Count > 0)
-                {
-                    // Collect feed tanks per group and build a combined propellant mix
-                    // weighted by each group's mass flow (plan 061 review finding 3).
-                    // Using only the first group's mix is wrong for radial boosters with
-                    // separate feed sections and different propellant ratios.
-                    var feedTanks = new HashSet<int>();
-                    var combinedMix = new Dictionary<string, double>(StringComparer.Ordinal);
-                    double totalMassFlow = 0;
-                    foreach (var g in groups)
-                    {
-                        feedTanks.UnionWith(g.FeedTankIndices);
-                        // Isp-carrying flow and mix only (plan 091): intake air is gathered, not carried, so it neither
-                        // limits the burn nor counts as burned mass. Identical to the full flow and mix for a rocket.
-                        var mdot = g.Thruster.IspPropellantMassFlowKgPerSec;
-                        totalMassFlow += mdot;
-                        foreach (var entry in g.Thruster.IspPropellantMix)
-                        {
-                            var contribution = mdot * entry.MassFraction;
-                            if (combinedMix.TryGetValue(entry.Name, out var existing))
-                                combinedMix[entry.Name] = existing + contribution;
-                            else
-                                combinedMix[entry.Name] = contribution;
-                        }
-                    }
-
-                    // Normalize the combined mix to mass fractions summing to 1
-                    var normalizedMix = new List<PropellantMixEntry>();
-                    if (totalMassFlow > 0)
-                    {
-                        foreach (var kvp in combinedMix)
-                            normalizedMix.Add(new PropellantMixEntry(kvp.Key, kvp.Value / totalMassFlow));
-                    }
-
-                    // Ratio-limited fuel mass: MixBurnTimeAvailable × ṁ gives the usable
-                    // propellant mass respecting mix ratios (plan 061 §A).
-                    var burnTime = inventory.MixBurnTimeAvailable(normalizedMix, totalMassFlow, feedTanks);
-                    double fuelMass = burnTime * totalMassFlow;
-
-                    // Record burned tanks proportionally using the combined mix
-                    var burnedTanks = new List<(string OwnerId, string Resource, double Units, double KgPerUnit)>();
-                    if (fuelMass > 0 && totalMassFlow > 0)
-                    {
-                        foreach (var mixEntry in normalizedMix)
-                        {
-                            var unitsToBurn = burnTime * totalMassFlow * mixEntry.MassFraction
-                                              / (resourceDensities != null
-                                                 && resourceDensities.TryGetValue(mixEntry.Name, out var d)
-                                                    ? d
-                                                    : 1.0);
-                            // Spread across feed tanks for this resource proportionally
-                            var totalAvail = 0.0;
-                            foreach (var i in feedTanks)
-                            {
-                                var t = inventory.Tanks[i];
-                                if (!string.Equals(t.Definition.Name, mixEntry.Name, StringComparison.Ordinal))
-                                    continue;
-                                totalAvail += t.Amount;
-                            }
-                            if (totalAvail <= 0) continue;
-                            foreach (var i in feedTanks)
-                            {
-                                var t = inventory.Tanks[i];
-                                if (!string.Equals(t.Definition.Name, mixEntry.Name, StringComparison.Ordinal))
-                                    continue;
-                                var share = t.Amount / totalAvail;
-                                var actualBurn = System.Math.Min(t.Amount, unitsToBurn * share);
-                                if (actualBurn > 0 && t.OwnerPartInstanceId is { } owner)
-                                {
-                                    var kgPerUnit = resourceDensities != null
-                                        && resourceDensities.TryGetValue(mixEntry.Name, out var dens)
-                                            ? dens
-                                            : t.Definition.DensityKgPerUnit;
-                                    burnedTanks.Add((owner, mixEntry.Name, actualBurn, kgPerUnit));
-                                }
-                            }
-                        }
-                    }
-
-                    // Compute thrust and effective Isp
-                    double totalIspFlow = 0;
-                    foreach (var g in groups)
-                    {
-                        thrustN += g.Thruster.ThrustForceNewtons;
-                        seaThrustN += g.Thruster.ThrustForceNewtonsAtPressure(1.0);
-                        totalIspFlow += g.Thruster.VacuumIspSeconds * g.Thruster.IspPropellantMassFlowKgPerSec;
-                    }
-
-                    double m1 = m0 - fuelMass;
-                    if (m1 > 0 && m0 > 0 && totalMassFlow > 0 && totalIspFlow > 0)
-                    {
-                        var effectiveIsp = totalIspFlow / totalMassFlow;
-                        stageMassFlow = totalMassFlow;
-                        stageVe = effectiveIsp * SimpleThruster.StandardGravity;
-                        dv = effectiveIsp * SimpleThruster.StandardGravity * System.Math.Log(m0 / m1);
-                    }
-
-                    // 4. Drain burned tanks
-                    foreach (var (ownerId, resName, units, kgPerUnit) in burnedTanks)
-                    {
-                        var key = ownerId + "/" + resName;
-                        drained[key] = (drained.TryGetValue(key, out var d) ? d : 0) + units;
-                        burnedMass += units * kgPerUnit;
-                    }
-
-                    // Notify caller of burned tanks
-                    afterBurn?.Invoke(stage.Stage, burnedTanks);
-                }
+                results.Add(new StageResult(stage.Stage, 0, 0, m0, m0));
+                continue;
             }
 
-            results.Add(new StageResult(stage.Stage, dv, thrustN, m0, m0 - burnedMass,
-                stageMassFlow, stageVe, seaThrustN));
+            var groups = ActiveEngines.BuildThrusterGroups(
+                allParts, active,
+                partCatalogue,
+                decouplerPartNames, inventory, resourceDensities, thrustLimits);
+            if (groups.Count == 0)
+            {
+                results.Add(new StageResult(stage.Stage, 0, 0, m0, m0));
+                continue;
+            }
+
+            // 4. Burn until the engines are dry or the tanks the next stage takes away are empty (the cue to stage).
+            var burn = StageBurn.Run(inventory, groups, m0, resourceDensities, nextStage?.PartIdsToDrop);
+
+            var burnedTanks = new List<(string OwnerId, string Resource, double Units, double KgPerUnit)>();
+            foreach (var (tankIndex, units) in burn.DrawnUnitsByTank)
+            {
+                var t = inventory.Tanks[tankIndex];
+                if (t.OwnerPartInstanceId is not { } owner)
+                    continue;
+                var kgPerUnit = resourceDensities != null && resourceDensities.TryGetValue(t.Definition.Name, out var dens)
+                    ? dens
+                    : t.Definition.DensityKgPerUnit;
+                burnedTanks.Add((owner, t.Definition.Name, units, kgPerUnit));
+            }
+
+            double burnedMass = 0;
+            foreach (var (ownerId, resName, units, kgPerUnit) in burnedTanks)
+            {
+                var key = ownerId + "/" + resName;
+                drained[key] = (drained.TryGetValue(key, out var d) ? d : 0) + units;
+                burnedMass += units * kgPerUnit;
+            }
+
+            // Notify caller of burned tanks
+            afterBurn?.Invoke(stage.Stage, burnedTanks);
+
+            results.Add(new StageResult(stage.Stage, burn.DeltaVMetresPerSecond, burn.ThrustNewtons, m0, m0 - burnedMass,
+                burn.MassFlowKgPerSec, burn.ExhaustVelocityMetresPerSecond, burn.SeaLevelThrustNewtons));
         }
 
         return results;

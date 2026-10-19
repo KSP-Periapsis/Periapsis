@@ -22,7 +22,7 @@ public sealed record EditorStageReadout(
 /// (<see cref="DisplayNumber"/>): the raw-highest stage is "Stage 0", the one that fires first, and sits at the bottom of the column.
 /// </para>
 /// </summary>
-public sealed class EditorStaging
+public sealed partial class EditorStaging
 {
     /// <summary>The gravitational parameter and radius of the home body, for the sea-level thrust-to-weight the cards show.</summary>
     public const double HomeBodyMu = 3.5316e12;
@@ -88,10 +88,17 @@ public sealed class EditorStaging
             _autoStagedIds.Clear();
             foreach (var e in draft.Entries)
                 _autoStagedIds.Add(e.EntryId);
+            _lastLinkSignature = LinkSignature(draft); // a loaded craft keeps the staging its file has
         }
-        if (!force && !swapped && Signature(draft) == _lastSignature)
+        var linkSignature = LinkSignature(draft);
+        var linksChanged = linkSignature != _lastLinkSignature;
+        if (!force && !swapped && !linksChanged && Signature(draft) == _lastSignature)
             return false;
         AutoStagePrimaryParts(draft);
+        // Plan 365: a fuel line added or removed changes which engines share fuel, so the asparagus order is applied again (not on a plain stage drag: that stays the player's).
+        if (linksChanged)
+            ApplyFuelLineStaging(draft);
+        _lastLinkSignature = linkSignature;
         _lastSignature = Signature(draft);
         return true;
     }
@@ -109,6 +116,7 @@ public sealed class EditorStaging
             _autoStagedIds.Clear();
             return;
         }
+        var stagedAny = false;
         while (true)
         {
             EditorAssemblyDraftEntry? next = null;
@@ -138,13 +146,20 @@ public sealed class EditorStaging
             else
             {
                 partner = FindDecouplerEnginePartner(draft, entry, nextDef);
+                // Plan 365: engines that draw fuel through fuel lines light together in one stage, and a decoupler never joins such an engine's stage (each decoupler
+                // pair keeps a stage of its own so the boosters can be dropped one pair at a time). Both leave the pairing rule out.
+                var crossFedEngine = PartStagingEligibility.IsEngine(nextDef) ? FindCrossFedEngine(draft, entry, onlyStaged: true) : null;
+                if (crossFedEngine is not null
+                    || (partner is { } pairedEntry && IsEngineEntry(pairedEntry) && FindCrossFedEngine(draft, pairedEntry, onlyStaged: false) is not null))
+                    partner = null;
                 // Join the partner's stage when it was staged in an earlier pass; else start a fresh one, shared with the partner if it is unstaged too.
-                stage = partner is { Stage: { } existing } ? existing : draft.AddStage();
+                stage = crossFedEngine?.Stage ?? (partner is { Stage: { } existing } ? existing : draft.AddStage());
             }
 
             draft.AssignStage(entry.EntryId, stage);
             foreach (var member in draft.GetGroupMembers(entry.EntryId))
                 _autoStagedIds.Add(member.EntryId);
+            stagedAny = true;
 
             if (partner is { Stage: null } unstagedPartner)
             {
@@ -153,6 +168,8 @@ public sealed class EditorStaging
                     _autoStagedIds.Add(member.EntryId);
             }
         }
+        if (stagedAny)
+            ApplyFuelLineStaging(draft);
     }
 
     /// <summary>
