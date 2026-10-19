@@ -48,7 +48,7 @@ public partial class Boot
         var session = _session;
         _debugWindow = new DebugWindow(new DebugActions(
             () => session.DebugBodies().Select(b => (b.Id, DemoFreePlaySession.DebugBodyName(b))).ToList(),
-            (body, altitude) => AfterDebugPlacement(session.DebugSetCircularOrbit(body, altitude, out var message), message),
+            (body, altitude, allowUnsafe) => AfterDebugPlacement(session.DebugSetCircularOrbit(body, altitude, out var message, allowUnsafe), message),
             (body, latitude, longitude) => AfterDebugPlacement(session.DebugLandOnSurface(body, latitude, longitude, out var message), message),
             DescribeActiveCraft,
             () => session.TryPrimaryPhys(out _, out var current) ? current.Id : -1,

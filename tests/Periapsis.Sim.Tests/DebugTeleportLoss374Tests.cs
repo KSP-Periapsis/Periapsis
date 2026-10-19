@@ -94,6 +94,19 @@ public class DebugTeleportLoss374Tests
         AssertClean(s, before, "moon -> orbit");
     }
 
+    [Fact]
+    public void Allow_unsafe_places_an_orbit_inside_the_atmosphere_and_refusal_mentions_the_checkbox()
+    {
+        var s = PadSession("Kerbal X.craft");
+        if (s == null)
+            return;
+        var home = s.DebugBodies().First(b => b.Name is "Earth" or "Kerbin").Id;
+        Assert.False(s.DebugSetCircularOrbit(home, 20_000, out var refused));
+        Assert.Contains("Allow dangerous", refused);
+        Assert.True(s.DebugSetCircularOrbit(home, 20_000, out var m, allowUnsafe: true), m);
+        Assert.Equal(1, s.Messages.NewestFirst().Count(x => x.Title == "Debug: moved"));
+    }
+
     [Theory]
     [InlineData(2_000)]
     [InlineData(20_000)]

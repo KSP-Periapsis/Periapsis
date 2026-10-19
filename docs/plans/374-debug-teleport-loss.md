@@ -18,3 +18,6 @@ Every debug action was run with a crewed craft (a one-seat pod; Kerbal X and Ker
 
 ## Tests
 `DebugTeleportLoss374Tests` (9): each placement with crew aboard keeps roster, crew and vessel count, posts no crew/lost/crashed message, posts exactly one "Debug: moved"; low orbits are refused and change nothing; a craft flying under thrust moved to orbit loses nobody.
+
+## Follow-up: Allow dangerous
+The debug window has an "Allow dangerous" checkbox (unchecked by default) beside Set orbit. `DebugSetCircularOrbit(..., allowUnsafe)` skips the atmosphere-top check when set, so the owner can place an orbit inside the atmosphere on purpose (the craft may burn up). The refusal message names the checkbox. Test: `Allow_unsafe_places_an_orbit_inside_the_atmosphere_and_refusal_mentions_the_checkbox`.

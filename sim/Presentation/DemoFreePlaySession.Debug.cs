@@ -32,9 +32,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// Puts the active craft into a circular, equatorial, prograde orbit round <paramref name="bodyId"/> at <paramref name="altitudeMetres"/> above its surface radius,
     /// nose along the velocity. False (with the reason in <paramref name="message"/>) when there is no craft in flight, the body is unknown, or the orbit would be
-    /// below the surface or outside the body's sphere of influence.
+    /// below the surface or outside the body's sphere of influence, or (unless <paramref name="allowUnsafe"/>) inside the atmosphere.
     /// </summary>
-    public bool DebugSetCircularOrbit(int bodyId, double altitudeMetres, out string message)
+    public bool DebugSetCircularOrbit(int bodyId, double altitudeMetres, out string message, bool allowUnsafe = false)
     {
         if (!DebugCanPlace(out message))
             return false;
@@ -54,9 +54,9 @@ public sealed partial class DemoFreePlaySession
         }
 
         // Plan 374: inside the atmosphere the orbital speed burns the craft up within seconds and the crew with it, so that is not a placement.
-        if (body.AtmosphereTopAltitude is > 0 && altitudeMetres < body.AtmosphereTopAltitude)
+        if (!allowUnsafe && body.AtmosphereTopAltitude is > 0 && altitudeMetres < body.AtmosphereTopAltitude)
         {
-            message = $"That altitude is inside the atmosphere (it reaches {body.AtmosphereTopAltitude / 1000.0:F0} km); a craft at orbital speed there burns up.";
+            message = $"That altitude is inside the atmosphere (it reaches {body.AtmosphereTopAltitude / 1000.0:F0} km); a craft at orbital speed there burns up. Tick 'Allow dangerous' to place it anyway.";
             return false;
         }
 

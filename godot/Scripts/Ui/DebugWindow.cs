@@ -9,7 +9,7 @@ namespace Periapsis.GodotHead.Ui;
 
 /// <summary>What the debug window asks of the flight: the bodies it lists, the two placements, and a line on the active craft (plan 332).</summary>
 /// <param name="Bodies">The bodies a placement can go to (id and name), in the world's order.</param>
-/// <param name="SetOrbit">Puts the active craft in a circular orbit: body id, altitude in metres. Returns whether it worked and the line to show.</param>
+/// <param name="SetOrbit">Puts the active craft in a circular orbit: body id, altitude in metres, allow dangerous (skip the atmosphere check). Returns whether it worked and the line to show.</param>
 /// <param name="Land">Lands the active craft: body id, latitude and longitude in degrees. Returns whether it worked and the line to show.</param>
 /// <param name="Craft">One line on the active craft (its name and where it is), or "no craft in flight".</param>
 /// <param name="CurrentBody">The id of the body the active craft is at (the pickers start on it), or -1.</param>
@@ -19,7 +19,7 @@ namespace Periapsis.GodotHead.Ui;
 /// </param>
 public sealed record DebugActions(
     Func<IReadOnlyList<(int Id, string Name)>> Bodies,
-    Func<int, double, (bool Ok, string Message)> SetOrbit,
+    Func<int, double, bool, (bool Ok, string Message)> SetOrbit,
     Func<int, double, double, (bool Ok, string Message)> Land,
     Func<string> Craft,
     Func<int> CurrentBody,
@@ -59,6 +59,9 @@ public sealed partial class DebugWindow : DraggablePanel
 
     /// <summary>The altitude field (kilometres).</summary>
     public LineEdit AltitudeField => _altitude;
+    private CheckBox _allowDangerous = null!;
+    /// <summary>Plan 374: the checkbox that lets Set orbit place a craft inside the atmosphere.</summary>
+    public CheckBox AllowDangerous => _allowDangerous;
 
     /// <summary>The latitude field (degrees).</summary>
     public LineEdit LatitudeField => _latitude;
@@ -119,6 +122,8 @@ public sealed partial class DebugWindow : DraggablePanel
         var orbit = UiKit.ActionButton("Set circular orbit");
         orbit.Name = "SetOrbit";
         orbit.Pressed += SetOrbit;
+        _allowDangerous = new CheckBox { Text = "Allow dangerous", ButtonPressed = false, Name = "AllowDangerous" };
+        column.AddChild(UiKit.FormRow("", _allowDangerous));
         column.AddChild(UiKit.FormRow("", orbit));
 
         column.AddChild(UiKit.HorizontalDivider());
@@ -191,7 +196,7 @@ public sealed partial class DebugWindow : DraggablePanel
     {
         if (!TryNumber(_altitude, "altitude", out var kilometres))
             return;
-        var (_, message) = _actions.SetOrbit(BodyId(_orbitBody), kilometres * 1000.0);
+        var (_, message) = _actions.SetOrbit(BodyId(_orbitBody), kilometres * 1000.0, _allowDangerous.ButtonPressed);
         _status.Text = message;
         _craft.Text = _actions.Craft();
     }
