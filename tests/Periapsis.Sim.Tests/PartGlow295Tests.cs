@@ -241,9 +241,10 @@ public class PartGlow295Tests
         _out.WriteLine($"parts with a glow module {parts}; throttle {throttleModules}, engine-state {stateModules}, heat {heatModules}; parts with an emissive channel {withGlow}, channels {channels}, targets {targets}; " +
             $"clips the model lacks {noClip}, clips with no emissive curve {noEmissive}; _EmissiveColor on those parts' models: {materials} materials, {nonBlack} non-black (ion glow, Shrimp, Mite, Pollux); worst colour at rest {worstRest:F4}");
         Assert.True(withGlow >= 30, $"expected at least 30 parts with an emissive channel, found {withGlow}");
-        // Four authored colours are not black: the ion engine's glow plane (its clip drives _Color, not read here) and the white of Shrimp, Mite and Pollux,
-        // whose clips drive that same colour from black at position 0. A head must therefore write the driven colour at rest too, not only when it glows.
-        Assert.Equal(4, nonBlack);
+        // Three authored colours are not black: the white of Shrimp, Mite and Pollux, whose clips drive that same colour from black at position 0. A head
+        // must therefore write the driven colour at rest too, not only when it glows. (The ion engine's glow plane is an old-format index 13 material whose
+        // colour is its _Color since plan 400, which is what its clip drives; it was the fourth _EmissiveColor here.)
+        Assert.Equal(3, nonBlack);
         Assert.True(worstRest < 1e-6, $"a clip is not dark at position 0: {worstRest}");
     }
 }

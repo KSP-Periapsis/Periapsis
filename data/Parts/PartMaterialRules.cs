@@ -33,7 +33,23 @@ public enum PartSurfaceMode
 /// <param name="BaseColor">RGBA of <c>_Color</c> (default white); used by <see cref="PartSurfaceMode.AlphaBlend"/>.</param>
 /// <param name="Tint">RGBA that multiplies an additive or unlit surface (<c>_TintColor</c>, or <c>_EmissiveColor</c> for unlit).</param>
 /// <param name="EmissiveColor">RGBA of <c>_EmissiveColor</c> when the material has an <c>_Emissive</c> texture to mask it by, else null.</param>
-public sealed record PartSurface(PartSurfaceMode Mode, float Cutoff, float[] BaseColor, float[] Tint, float[]? EmissiveColor);
+/// <param name="SpecularColor">RGBA of <c>_SpecColor</c> for a lit surface that names one (plan 400), else null.</param>
+/// <param name="Shininess">The <c>_Shininess</c> of a lit surface that names one (the shader's 0.03 to 1 range), else null.</param>
+public sealed record PartSurface(PartSurfaceMode Mode, float Cutoff, float[] BaseColor, float[] Tint, float[]? EmissiveColor,
+    float[]? SpecularColor = null, float? Shininess = null)
+{
+    /// <summary>The specular exponent of the legacy lit shaders for a <c>_Shininess</c> value (the shader multiplies it by 128).</summary>
+    public const float ShininessExponentScale = 128f;
+
+    /// <summary>
+    /// Plan 400: the roughness a physically based head draws the highlight with: the Blinn-Phong exponent <c>128 s</c> as the equivalent GGX alpha
+    /// <c>sqrt(2 / (n + 2))</c>, or null when the surface names no shininess.
+    /// </summary>
+    public float? Roughness => Shininess is { } s ? MathF.Sqrt(2f / (MathF.Max(s, 0.01f) * ShininessExponentScale + 2f)) : null;
+
+    /// <summary>Plan 400: the strength of the highlight in 0..1, the brightness of <see cref="SpecularColor"/> (null when the surface names none).</summary>
+    public float? SpecularStrength => SpecularColor is { Length: >= 3 } c ? Math.Clamp((c[0] + c[1] + c[2]) / 3f, 0f, 1f) : null;
+}
 
 /// <summary>
 /// The rule that turns a part model material record into a drawing mode and its colours (plan 280, the Unity head reading in engine-free form). The family
@@ -116,7 +132,10 @@ public static class PartMaterialRules
         var baseColor = White;
         float[]? tint = null;
         float[]? emissiveColor = null;
+        float[]? specColor = null;
+        float? shininess = null;
         var hasEmissiveTexture = false;
+        var hasBaseColor = false;
         foreach (var p in material.Properties)
         {
             var f = p.Floats;
@@ -125,11 +144,15 @@ public static class PartMaterialRules
                 case MaterialPropertyKind.Scalar when p.Name == "_Cutoff" && f is { Length: >= 1 }:
                     cutoff = f[0];
                     break;
+                case MaterialPropertyKind.Scalar when p.Name == "_Shininess" && f is { Length: >= 1 }:
+                    shininess = f[0];
+                    break;
                 case MaterialPropertyKind.Color when f is { Length: >= 4 }:
                     var rgba = new[] { f[0], f[1], f[2], f[3] };
-                    if (p.Name == "_Color") baseColor = rgba;
+                    if (p.Name == "_Color") { baseColor = rgba; hasBaseColor = true; }
                     else if (p.Name == "_TintColor") tint = rgba;
                     else if (p.Name == "_EmissiveColor") emissiveColor = rgba;
+                    else if (p.Name == "_SpecColor") specColor = rgba;
                     break;
                 case MaterialPropertyKind.Texture when p.Name == EmissiveTextureProperty && p.TextureIndex is >= 0:
                     hasEmissiveTexture = true;
@@ -137,13 +160,15 @@ public static class PartMaterialRules
             }
         }
 
-        // An unlit surface takes either colour name (the old indices 12 and 13 carry _TintColor, some named shaders _EmissiveColor).
+        // An unlit surface takes any of the colour names (_TintColor, _Color, or _EmissiveColor for some named shaders).
         var surfaceTint = mode switch
         {
             PartSurfaceMode.Additive => tint ?? AdditiveDefaultTint,
-            PartSurfaceMode.Unlit => tint ?? emissiveColor ?? White,
+            PartSurfaceMode.Unlit => tint ?? (hasBaseColor ? baseColor : null) ?? emissiveColor ?? White,
             _ => tint ?? White,
         };
-        return new PartSurface(mode, cutoff, baseColor, surfaceTint, hasEmissiveTexture ? emissiveColor : null);
+        var lit = mode is PartSurfaceMode.Opaque or PartSurfaceMode.AlphaScissor or PartSurfaceMode.AlphaBlend;
+        return new PartSurface(mode, cutoff, baseColor, surfaceTint, hasEmissiveTexture ? emissiveColor : null,
+            lit ? specColor : null, lit && specColor is not null ? shininess : null);
     }
 }

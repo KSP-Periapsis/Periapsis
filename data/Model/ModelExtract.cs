@@ -367,6 +367,10 @@ public sealed class MaterialData
     /// <summary>Old-format shader index (v0–3) when name string absent.</summary>
     public int? ShaderIndex { get; }
     public IReadOnlyList<MaterialProperty> Properties { get; }
+
+    /// <summary>The shader this material is drawn with: the name it carries (v4-5), or the one its old shader index stands for (<see cref="OldFormatShaders"/>, plan 400).</summary>
+    public string? ResolvedShaderName => ShaderName ?? (ShaderIndex is int i ? OldFormatShaders.NameOf(i) : null);
+
     /// <summary>Rendering family (opaque, cutout, transparent, additive, unlit).</summary>
     public MaterialFamily Family { get; }
 

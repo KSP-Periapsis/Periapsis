@@ -1087,46 +1087,40 @@ public static class MuMeshExtractor
         {
             new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
         }),
-        // Index 11: slot C s s → translucent specular
+        // Index 11: slot s C s → KSP/Alpha/Translucent Specular (plan 400: the scalar comes first; before, the colour was read one word early and
+        // the specular colour's alpha was taken for the shininess)
         [11] = new OldFormatLayout(44, new[]
         {
             new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
-            new OldLayoutEntry(OldBlock.Color, "_Color"),
-            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
             new OldLayoutEntry(OldBlock.Scalar, "_Opacity"),
+            new OldLayoutEntry(OldBlock.Color, "_SpecColor"),
+            new OldLayoutEntry(OldBlock.Scalar, "_Shininess"),
         }),
-        // Index 12: slot C → unlit tinted
+        // Index 12: slot C → KSP/Alpha/Unlit Transparent (plan 400: the colour is its _Color, the same values in the same surfaces' named records)
         [12] = new OldFormatLayout(36, new[]
         {
             new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
-            new OldLayoutEntry(OldBlock.Color, "_TintColor"),
+            new OldLayoutEntry(OldBlock.Color, "_Color"),
         }),
-        // Index 13: slot C → unlit / emissive colour
+        // Index 13: slot C → KSP/Unlit [H] (plan 400: the install declares no _EmissiveColor on a shader without an _Emissive texture; the unlit shaders with one colour name it _Color)
         [13] = new OldFormatLayout(36, new[]
         {
             new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
-            new OldLayoutEntry(OldBlock.Color, "_EmissiveColor"),
+            new OldLayoutEntry(OldBlock.Color, "_Color"),
         }),
         // Index 15: slot C s → KSP/Particles/Additive [P, strong]
         [15] = new OldFormatLayout(40, new[]
         {
             new OldLayoutEntry(OldBlock.TextureSlot, "_MainTex"),
             new OldLayoutEntry(OldBlock.Color, "_TintColor"),
-            new OldLayoutEntry(OldBlock.Scalar, "_Opacity"),
+            new OldLayoutEntry(OldBlock.Scalar, "_InvFade"), // plan 400: the shader declares no _Opacity; its one scalar is the soft-particle fade distance
         }),
     };
 
     /// <summary>
     /// Map old-format shader index to a <see cref="MaterialFamily"/>.
     /// </summary>
-    private static MaterialFamily OldIndexToFamily(int index) => index switch
-    {
-        8 or 9 => MaterialFamily.Cutout,
-        10 or 11 => MaterialFamily.Transparent,
-        15 => MaterialFamily.Additive,
-        12 or 13 => MaterialFamily.Unlit,
-        _ => MaterialFamily.Opaque,
-    };
+    private static MaterialFamily OldIndexToFamily(int index) => FamilyFromShaderName(OldFormatShaders.NameOf(index));
 
     /// <summary>
     /// Derive <see cref="MaterialFamily"/> from a shader name string (a new-format model's, or a scene material's resolved shader, plan 320).

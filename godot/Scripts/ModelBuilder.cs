@@ -127,6 +127,9 @@ public sealed class ModelBuilder
         }
     }
 
+    private static readonly bool SpecularEnabled =
+        !string.Equals(System.Environment.GetEnvironmentVariable("PERIAPSIS_PART_SPECULAR"), "off", StringComparison.OrdinalIgnoreCase);
+
     private StandardMaterial3D MaterialFor(int index, ModelExtract model, string dir, Dictionary<int, StandardMaterial3D> cache)
     {
         if (cache.TryGetValue(index, out var existing))
@@ -189,6 +192,13 @@ public sealed class ModelBuilder
     /// </summary>
     private static void ApplySurface(StandardMaterial3D material, PartSurface surface, bool textured)
     {
+        // Plan 400: a lit surface that names a specular colour and a shininess (old index 2, 4, 6, 7, 11 and the same named shaders) draws its highlight by them.
+        // PERIAPSIS_PART_SPECULAR=off draws the flat 0.8 roughness of before (the before pictures).
+        if (SpecularEnabled)
+        {
+            if (surface.Roughness is { } roughness) material.Roughness = roughness;
+            if (surface.SpecularStrength is { } strength) material.MetallicSpecular = strength;
+        }
         switch (surface.Mode)
         {
             case PartSurfaceMode.AlphaScissor:

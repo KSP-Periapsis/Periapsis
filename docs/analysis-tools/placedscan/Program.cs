@@ -125,6 +125,112 @@ if (mode == "shaderstates")
     return;
 }
 
+if (mode == "shaderprops")
+{
+    // shaderprops <name-regex>  one line per matching player-file shader: its property sheet in declared order, name:type (plan 400; type 0 colour, 1 vector, 2 float, 3 range, 4 texture).
+    var rxp = new Regex(args[2]);
+    foreach (var (name, file, pathId, parsed) in Periapsis.Data.Shaders.ShaderBundleBuilder.ReadParsedShaders(install).Where(s => rxp.IsMatch(s.Name)).OrderBy(s => s.Name))
+    {
+        var props = new List<string>();
+        if (parsed["m_PropInfo"] is Periapsis.Data.Shaders.TypeTreeStruct pi && pi["m_Props"] is System.Collections.IList list)
+            foreach (var e in list.OfType<Periapsis.Data.Shaders.TypeTreeStruct>())
+                props.Add($"{e["m_Name"]}:{e["m_Type"]}");
+        Console.WriteLine($"{name}	{string.Join(" ", props)}");
+    }
+    return;
+}
+
+if (mode == "oldpairs")
+{
+    // oldpairs  main textures that an old-format material and a named-format material both use (plan 400): the same surface in both forms, with each one's values.
+    var olds = new Dictionary<string, List<string>>();
+    var named = new Dictionary<string, List<string>>();
+    foreach (var f in Directory.EnumerateFiles(Path.Combine(install, "GameData"), "*.mu", SearchOption.AllDirectories))
+    {
+        ModelExtract m;
+        try { m = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+        foreach (var mat in m.Materials)
+        {
+            if (mat.MainTexIndex is not int ti || ti < 0 || ti >= m.TextureRefs.Count) continue;
+            var key = Path.GetFileNameWithoutExtension(m.TextureRefs[ti]);
+            var line = $"{Path.GetFileName(f)} {mat.Name} [{mat.ShaderName ?? ("idx" + mat.ShaderIndex)}] " + string.Join(" ", mat.Properties.Where(p => p.Kind != MaterialPropertyKind.Texture).Select(p => $"{p.Name}=({string.Join(",", p.Floats!.Select(v => v.ToString("0.###")))})"));
+            var d = mat.ShaderIndex is not null ? olds : named;
+            if (!d.TryGetValue(key, out var l)) d[key] = l = new();
+            l.Add(line);
+        }
+    }
+    foreach (var key in olds.Keys.Where(named.ContainsKey).OrderBy(k => k))
+    {
+        Console.WriteLine($"== {key}");
+        foreach (var l in olds[key].Take(3)) Console.WriteLine("  OLD " + l);
+        foreach (var l in named[key].Take(3)) Console.WriteLine("  NEW " + l);
+    }
+    return;
+}
+
+if (mode == "oldmat")
+{
+    // oldmat  over every GameData .mu: per old-format shader index the property value statistics and sample material names; per named shader the declared property order (plan 400).
+    var byIndex = new SortedDictionary<int, List<Periapsis.Data.Model.MaterialData>>();
+    var byName = new SortedDictionary<string, (int Count, HashSet<string> Orders)>();
+    var files = 0;
+    foreach (var f in Directory.EnumerateFiles(Path.Combine(install, "GameData"), "*.mu", SearchOption.AllDirectories))
+    {
+        ModelExtract m;
+        try { m = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+        files++;
+        foreach (var mat in m.Materials)
+        {
+            if (mat.ShaderIndex is int ix) { if (!byIndex.TryGetValue(ix, out var l)) byIndex[ix] = l = new(); l.Add(mat); }
+            else if (mat.ShaderName is { } n)
+            {
+                var order = string.Join(" ", mat.Properties.Select(p => p.Name));
+                byName.TryGetValue(n, out var e);
+                e.Orders ??= new();
+                e.Orders.Add(order);
+                byName[n] = (e.Count + 1, e.Orders);
+            }
+        }
+    }
+    Console.WriteLine($"models {files}");
+    if (args.Length > 2)
+    {
+        // oldmat <index|shader-substring>  every material of that old index, or named with that shader, one line each with its values
+        foreach (var f in Directory.EnumerateFiles(Path.Combine(install, "GameData"), "*.mu", SearchOption.AllDirectories))
+        {
+            ModelExtract m;
+            try { m = MuMeshExtractor.ExtractFile(f); } catch { continue; }
+            foreach (var mat in m.Materials.Where(x => (x.ShaderIndex?.ToString() == args[2]) || (x.ShaderName?.Contains(args[2]) ?? false)))
+                Console.WriteLine($"{Path.GetFileName(f)} v{m.Version} {mat.Name} [{mat.ShaderName ?? ("idx" + mat.ShaderIndex)}] " + string.Join(" ", mat.Properties.Select(p => p.Kind == MaterialPropertyKind.Texture ? $"{p.Name}=tex{p.TextureIndex}" : $"{p.Name}=({string.Join(",", p.Floats!.Select(v => v.ToString("0.###")))})")));
+        }
+        return;
+    }
+    foreach (var (ix, list) in byIndex)
+    {
+        Console.WriteLine($"index {ix}: {list.Count} materials; names {string.Join(", ", list.Select(x => x.Name).Distinct().Take(8))}");
+        var props = list[0].Properties;
+        for (var k = 0; k < props.Count; k++)
+        {
+            var kind = props[k].Kind;
+            if (kind == MaterialPropertyKind.Texture)
+            {
+                var none = list.Count(x => x.Properties[k].TextureIndex is null);
+                Console.WriteLine($"   {props[k].Name} texture: none in {none} of {list.Count}");
+                continue;
+            }
+            var width = kind == MaterialPropertyKind.Color ? 4 : 1;
+            for (var c = 0; c < width; c++)
+            {
+                var v = list.Select(x => x.Properties[k].Floats![c]).OrderBy(x => x).ToArray();
+                Console.WriteLine($"   {props[k].Name}[{c}] min {v[0]:F3} median {v[v.Length / 2]:F3} max {v[^1]:F3} distinct {v.Distinct().Count()}");
+            }
+        }
+    }
+    foreach (var (n, e) in byName)
+        Console.WriteLine($"named {n}: {e.Count}; orders {string.Join(" | ", e.Orders.Take(4))}");
+    return;
+}
+
 if (mode == "shaderdump")
 {
     // shaderdump <name-substring> [depth]  the m_ParsedForm of the player-file shaders whose name contains the text, as a tree down to `depth` (plan 354).

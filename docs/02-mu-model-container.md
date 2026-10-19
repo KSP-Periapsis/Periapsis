@@ -377,12 +377,38 @@ where X is stored.
 | 6 | slot C s slot C | `_MainTex`, `_SpecColor` [P], `_Shininess` [P], `_Emissive` [P], `_EmissiveColor` [P] | 19 | `KSP/Emissive/Specular` [P] |
 | 7 | slot slot C s slot C | `_MainTex`, `_BumpMap` [P], `_SpecColor` [P], `_Shininess` [P], `_Emissive` [P], `_EmissiveColor` [P] | 8 | `KSP/Emissive/Bumped Specular` [P] |
 | 8 | slot s | `_MainTex`, `_Cutoff` [P] | 5 | `KSP/Alpha/Cutoff` [P] |
-| 9 | slot slot s | `_MainTex`, `_BumpMap` [P], `_Cutoff` [P] | 1 | alpha-tested bumped [P] |
-| 10 | slot | `_MainTex` | 6 | transparent texture-only [P] |
-| 11 | slot C s s | `_MainTex`, `_Color` [P], `_Shininess` [P], `_Opacity` [P] | 6 | `KSP/Alpha/Translucent` [P] |
-| 12 | slot C | `_MainTex`, `_TintColor` [P] | 18 | unlit tinted [P] |
-| 13 | slot C | `_MainTex`, `_EmissiveColor` [P] | 4 | unlit / emissive colour [P] |
-| 15 | slot C s | `_MainTex`, `_TintColor` [P], `_Opacity` [P] | 10 | `KSP/Particles/Additive` [P, strong] |
+| 9 | slot slot s | `_MainTex`, `_BumpMap` [P], `_Cutoff` [P] | 1 | `KSP/Alpha/Cutoff Bumped` (plan 400) |
+| 10 | slot | `_MainTex` | 6 | `KSP/Alpha/Translucent` (plan 400) |
+| 11 | slot s C s | `_MainTex`, `_Opacity` [P], `_SpecColor`, `_Shininess` | 6 | `KSP/Alpha/Translucent Specular` (plan 400; layout corrected, see §7.2.2) |
+| 12 | slot C | `_MainTex`, `_Color` | 18 | `KSP/Alpha/Unlit Transparent` (plan 400; was `_TintColor` [P]) |
+| 13 | slot C | `_MainTex`, `_Color` [H] | 4 | `KSP/Unlit` [H] (plan 400) |
+| 15 | slot C s | `_MainTex`, `_TintColor` [P], `_InvFade` [P] | 10 | `KSP/Particles/Additive` [P, strong] (plan 400; the scalar was `_Opacity`, which that shader does not declare) |
+
+#### 7.2.2 Index to shader name **[P]** (plan 400)
+
+The "closest named shader" column above is now a resolution: the index stands for the install's own shader of that name (`data/Model/OldFormatShaders`), so
+an old record and a named record of the same shader are drawn alike. Two tests, both over the whole corpus (`OldFormatShaders400Tests`):
+
+1. **Declared properties: 371 of 371 old-format materials (902 of 902 properties, 260 of 702 models)** name only properties that the resolved shader's own
+   property sheet declares, with a compatible type (texture 4, colour 0 or 1, scalar 2 or 3). The sheets are read from the install's compiled shaders
+   through their type tree (`placedscan shaderprops <regex>`). The test **refuted two of the first draft's readings**: `KSP/Particles/Additive` declares no
+   `_Opacity` (index 15's scalar is its `_InvFade`), and `KSP/Unlit` declares no `_EmissiveColor` (index 13's colour is its `_Color`). It is a necessary
+   test only: it does not say which of several shaders with the same properties is meant.
+2. **The same surface in both forms** (`placedscan oldpairs`: 31 main textures used by an old and a named material). Where the values are the shader's own they
+   are equal to the third decimal and the named record's shader is the index's name: index 2 `navSphere2` (`_SpecColor` (0.963, 0.975, 0.985), `_Shininess` 0.113),
+   index 6 `Nacelles` (`KSP/Emissive/Specular`), index 7 `CamSat` (`KSP/Emissive/Bumped Specular`), index 12 `ProgradeVector`, `RetrogradeVector`, `NormalVector` and their
+   siblings (`KSP/Alpha/Unlit Transparent`, the old `_TintColor` is its `_Color`). Index 10 `flagDecal` is `KSP/Alpha/Translucent` in its named form.
+
+Indices 1, 3, 4, 5, 8, 9, 10 rest on test 1 and on the unique shader that fits their property sheet; 13 is the weakest ([H]: `KSP/Unlit` and
+`KSP/Particles/Additive (Self-Illuminated)` both declare `_MainTex` and `_Color`, and the four materials are interior props, `light`, `glow`, `PlaceholderIVA`; one of them is the ion engine's glow plane, whose animation clip drives `_Color`, which is the colour's name here).
+
+**Correction (plan 400): index 11 is `slot s C s`, not `slot C s s`.** The six materials read as a colour whose red differed from green and blue in three of six
+(`(0.84, 0.851, 0.851, 0.851)`) and a "shininess" that was 0 or 1, the colour's alpha. Read one word later the colour is grey in **six of six** and the named `window`
+(`KSP/Alpha/Translucent Specular`: `_SpecColor` (0.851, 0.851, 0.851, 1), `_Shininess` 0.595) shares the five words `0.851 0.851 0.851 1 0.595` with the old `window`. The first scalar is
+named `_Opacity` [P] (0.5 to 1 across the six); that is a guess among the shader's `_Color`/`_Opacity`/`_Fresnel`.
+
+Drawing family: derived from the resolved name, the one rule for both forms (`MuMeshExtractor.FamilyFromShaderName`). The only change from the table before plan 400 is index 12
+(`Unlit` to `Transparent`; 18 materials, all on interior props).
 
 **Exact consumption: 370 of 370** old-format payloads decode with zero unconsumed bytes. **481 of 481**
 texture slots are either `0xFFFFFFFF` (none) or below the file's texture count, with all scale/offset
