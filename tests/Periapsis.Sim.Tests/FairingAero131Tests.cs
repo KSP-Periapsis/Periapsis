@@ -455,7 +455,7 @@ public class FairingAero131Tests
         var action = session.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, fairing.PartInstanceId)
             .Single(a => a.ActionId == DemoFreePlaySession.ActionActivatePart);
         Assert.True(action.Enabled);
-        Assert.Equal("Deploy fairing", action.Label);
+        Assert.Equal("Deploy", action.Label);
         Assert.Null(session.ActivateThisPart(DemoFreePlaySession.PrimaryVesselIndex, fairing.PartInstanceId));
         session.Step(0.02);
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Periapsis.Data.Craft;
 
 namespace Periapsis.Sim.Craft;
 
@@ -59,6 +60,12 @@ public readonly record struct PartLaunchSettings
     /// <summary>The part's action-group assignments as overrides over the defaults (plan 375). Null (or empty) keeps every default.</summary>
     public ActionAssignments? Actions { get; init; }
 
+    /// <summary>
+    /// A payload fairing's shell (plan 378): the craft's <c>XSECTION</c> profile with its <c>nArcs</c> and <c>ejectionForce</c>. Null is the part config's own default
+    /// shell (<see cref="FairingShell.DefaultFor"/>). Saved and loaded with the craft, so the editor draws the height and shape the file says.
+    /// </summary>
+    public FairingShell? Fairing { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
                            && (Actions is null || Actions.IsEmpty)
@@ -72,7 +79,8 @@ public readonly record struct PartLaunchSettings
                            && SteeringInvert is null
                            && AutoSteeringAdjust is null
                            && FlagShown is null
-                           && FlagMirrored is null;
+                           && FlagMirrored is null
+                           && Fairing is null;
 
     /// <summary>Deploy choice for launch settings.</summary>
     public enum DeployChoice
@@ -120,13 +128,30 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the action assignments replaced (plan 375).</summary>
     public PartLaunchSettings WithActions(ActionAssignments? actions) => this with { Actions = actions is { IsEmpty: true } ? null : actions };
 
+    /// <summary>Return settings with the fairing shell changed (plan 378; null = the config's default shell).</summary>
+    public PartLaunchSettings WithFairing(FairingShell? shell) => this with { Fairing = shell };
+
+    private static bool SameShell(FairingShell? a, FairingShell? b)
+    {
+        if (ReferenceEquals(a, b))
+            return true;
+        if (a is null || b is null || a.ArcCount != b.ArcCount || a.Profile.Count != b.Profile.Count || a.EjectionForce != b.EjectionForce)
+            return false;
+        for (var i = 0; i < a.Profile.Count; i++)
+        {
+            if (a.Profile[i] != b.Profile[i])
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
         if (Deploy != other.Deploy || SteeringEnabled != other.SteeringEnabled || SteeringInvert != other.SteeringInvert
             || AutoSteeringAdjust != other.AutoSteeringAdjust || FlagShown != other.FlagShown || FlagMirrored != other.FlagMirrored || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
-            || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal)
+            || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal) || !SameShell(Fairing, other.Fairing)
             || !Equals(Actions ?? ActionAssignments.Empty, other.Actions ?? ActionAssignments.Empty))
             return false;
         var a = ResourceFills;
@@ -145,7 +170,7 @@ public readonly record struct PartLaunchSettings
     public override int GetHashCode()
     {
         var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
-        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored, Actions?.GetHashCode() ?? 0);
+        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored, Actions?.GetHashCode() ?? 0, Fairing?.Profile.Count);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

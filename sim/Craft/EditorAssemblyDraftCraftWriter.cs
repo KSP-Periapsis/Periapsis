@@ -459,6 +459,29 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Payload fairing (plan 378): the shell's cross-sections, so the next load draws the same height and shape ---
+            if (HasModule(def, Periapsis.Data.Craft.FairingShell.ModuleName)
+                && (settings?.Fairing ?? Periapsis.Data.Craft.FairingShell.DefaultFor(def)) is { } shell)
+            {
+                var elementsOfModule = new List<ConfigElement>
+                {
+                    new ConfigPair("name", Periapsis.Data.Craft.FairingShell.ModuleName),
+                    new ConfigPair("nArcs", shell.ArcCount.ToString(CultureInfo.InvariantCulture)),
+                    new ConfigPair("ejectionForce", PartLaunchSettings.FormatDouble(shell.EjectionForce)),
+                };
+                foreach (var section in shell.Profile)
+                {
+                    elementsOfModule.Add(new ConfigNode(Periapsis.Data.Craft.FairingShell.SectionNodeName, new ConfigElement[]
+                    {
+                        new ConfigPair("h", PartLaunchSettings.FormatDouble(section.Height)),
+                        new ConfigPair("r", PartLaunchSettings.FormatDouble(section.Radius)),
+                    }));
+                }
+                var module = new ConfigNode("MODULE", elementsOfModule.ToArray());
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Part variant (plan 209): only a part that has variants, and only a saved choice ---
             if (settings?.SelectedVariant is { } variantName && PartVariantsData.ReadPart(def) is not null)
             {

@@ -173,7 +173,7 @@ public sealed partial class DemoFreePlaySession
             else
             actions.Add(new PartAction(
                 ActionActivatePart,
-                isEngine ? "Activate engine" : isParachute ? "Arm parachute" : isFairing ? "Deploy fairing" : "Stage decoupler",
+                isEngine ? "Activate engine" : isParachute ? "Arm parachute" : isFairing ? "Deploy" : "Stage decoupler",
                 isControlled && !alreadyActivated,
                 !isControlled ? "not controlled" : alreadyActivated ? "already active" : null));
         }
@@ -676,6 +676,9 @@ public sealed partial class DemoFreePlaySession
             var activated = new HashSet<string>(
                 entry.ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal),
                 StringComparer.Ordinal);
+            // Plan 378: a closed fairing takes its panels' mass with it when it deploys.
+            if (isFairing && !activated.Contains(partInstanceId))
+                DropFairingMass(vesselIndex, partInstanceId);
             activated.Add(partInstanceId);
             World.SetActivatedPartIds(vesselIndex, activated);
 

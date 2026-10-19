@@ -7866,7 +7866,16 @@ public sealed partial class DemoFreePlaySession
         var fresh = LiveMassRefresh.Refresh(old, inv, _dryMassByPartId, _liveMassScratch, force);
         if (fresh is null)
             return false;
+        CommitFreshPrimaryParts(old, fresh);
+        return true;
+    }
 
+    /// <summary>
+    /// Replaces the primary vessel's part list with <paramref name="fresh"/> (the same parts with new masses), keeps the reference-keyed caches on it and moves
+    /// the vessel by the centre-of-mass shift so the craft itself does not move (plan 232; plan 378 uses it for a fairing that drops its panels).
+    /// </summary>
+    private void CommitFreshPrimaryParts(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
+    {
         var deltaAssembly = CraftAssembly.ComputeCom(fresh) - CraftAssembly.ComputeCom(old);
         World.ReplaceAssemblyParts(PrimaryVesselIndex, fresh);
 
@@ -7878,7 +7887,7 @@ public sealed partial class DemoFreePlaySession
         if (ReferenceEquals(_controlFrameParts, old)) _controlFrameParts = fresh;
 
         if (deltaAssembly.SqrMagnitude < 1e-18)
-            return true;
+            return;
         var attitude = EffectiveAttitude;
         var shift = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(deltaAssembly));
         if (_flight is { Mode: FlightMode.Physics } && _flight.ActivePhysics is { } phys)
@@ -7887,7 +7896,6 @@ public sealed partial class DemoFreePlaySession
         var body = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
         World.ReplaceVessel(PrimaryVesselIndex,
             SimWorld.ShiftRailsToCombinedCom(World.Vessels[PrimaryVesselIndex].Vessel, old, fresh, attitude, body.Mu));
-        return true;
     }
 
     /// <summary>
@@ -9958,10 +9966,16 @@ public sealed partial class DemoFreePlaySession
         if (parts is null || parts.Count == 0) return null;
 
         var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        var activated = World.Vessels[vesselIndex].ActivatedPartIds;
         foreach (var part in parts)
         {
             if (_dryMassByPartId.TryGetValue(part.PartName, out var massKg))
+            {
+                // Plan 378: a closed fairing still carries its panels' mass; a deployed one has dropped it already.
+                if (part.Fairing is not null && !(activated?.Contains(part.PartInstanceId) ?? false))
+                    massKg += FairingShellMassKg(part);
                 result[part.PartInstanceId] = massKg;
+            }
         }
         return result;
     }

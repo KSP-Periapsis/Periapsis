@@ -69,6 +69,8 @@ public static class CraftMassEstimate
             {
                 // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.
                 total += m + (PartVariantsData.ReadPart(def) is { } variants ? PartVariantsData.MassDeltaTonnes(variants, part) : 0.0);
+                // Plan 378: a closed payload fairing carries its panels' mass (shell area times the config's unit area mass); deploying drops it.
+                total += FairingShell.FromCraftPart(part) is { } shell ? shell.ShellMassTonnes(FairingShell.UnitAreaMassOf(def)) : 0.0;
                 withMass++;
             }
         }

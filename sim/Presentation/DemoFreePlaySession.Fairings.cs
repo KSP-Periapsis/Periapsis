@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Aero;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Resources;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -57,6 +58,51 @@ public sealed partial class DemoFreePlaySession
                 fairing.ShellCube.Faces[2].Area, fairing.ShellCube.Faces[2].Coefficient));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Plan 378: the mass of a closed fairing's panels, kg: its shell's side area times the part config's unit area mass. Zero for a part with no shell or an unknown part.
+    /// </summary>
+    private double FairingShellMassKg(CraftAssemblyPart part)
+    {
+        if (part.Fairing is not { } shell)
+            return 0.0;
+        var unit = _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(part.PartName, out var def)
+            ? Periapsis.Data.Craft.FairingShell.UnitAreaMassOf(def)
+            : Periapsis.Data.Craft.FairingShell.DefaultUnitAreaMassTonnes;
+        return Units.MassUnits.TonnesToKg(shell.ShellMassTonnes(unit));
+    }
+
+    /// <summary>
+    /// Plan 378: a fairing deploys and its panels leave, so their mass leaves the part and the vessel's dry mass, and the centre of mass moves with it.
+    /// Called once, before the part joins the activated set.
+    /// </summary>
+    private void DropFairingMass(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].AssemblyParts is not { Count: > 0 } old)
+            return;
+        var fresh = new List<CraftAssemblyPart>(old.Count);
+        var dropped = 0.0;
+        foreach (var p in old)
+        {
+            if (string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal) && p.MassKg is { } mass)
+            {
+                dropped = System.Math.Min(mass, FairingShellMassKg(p));
+                fresh.Add(p with { MassKg = mass - dropped });
+            }
+            else
+            {
+                fresh.Add(p);
+            }
+        }
+        if (dropped <= 0)
+            return;
+        if (World.Vessels[vesselIndex].Inventory is ResourceInventory inv && inv.DryMassKg > dropped)
+            World.ReplaceInventory(vesselIndex, inv.WithDryMassKg(inv.DryMassKg - dropped));
+        if (vesselIndex == PrimaryVesselIndex)
+            CommitFreshPrimaryParts(old, fresh);
+        else
+            World.ReplaceAssemblyParts(vesselIndex, fresh);
     }
 
     /// <summary>Harness line: one per fairing, "closed" or "deployed", the parts inside, the shell's frontal area. Empty text with none.</summary>

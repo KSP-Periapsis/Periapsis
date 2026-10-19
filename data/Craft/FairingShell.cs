@@ -27,9 +27,20 @@ public sealed class FairingShell
     /// <summary>The profile node's name inside the module.</summary>
     public const string SectionNodeName = "XSECTION";
 
-    public FairingShell(IReadOnlyList<FairingSection> profile)
+    /// <summary>Panels a shell splits into when the craft says nothing (the stock config's <c>nArcs</c>).</summary>
+    public const int DefaultArcCount = 2;
+
+    /// <summary>Ejection force when the craft says nothing (the stock value for the 2.5 m shell).</summary>
+    public const double DefaultEjectionForce = 100.0;
+
+    /// <summary>Mass of the shell per square metre of its side area, tonnes, when the part config says nothing (the stock config's <c>UnitAreaMass</c>).</summary>
+    public const double DefaultUnitAreaMassTonnes = 0.012;
+
+    public FairingShell(IReadOnlyList<FairingSection> profile, int arcCount = DefaultArcCount, double ejectionForce = DefaultEjectionForce)
     {
         Guard.ThrowIfNull(profile);
+        ArcCount = System.Math.Max(1, arcCount);
+        EjectionForce = ejectionForce;
         if (profile.Count < 2)
             throw new ArgumentException("A fairing profile needs at least two sections.", nameof(profile));
         Profile = profile;
@@ -42,6 +53,18 @@ public sealed class FairingShell
         }
         MaxRadius = max;
     }
+
+    /// <summary>How many panels the shell splits into (the module's <c>nArcs</c>); each covers an equal sweep and leaves outward on deploy.</summary>
+    public int ArcCount { get; }
+
+    /// <summary>The module's <c>ejectionForce</c>: how hard the panels are pushed away on deploy (the presentation turns it into a speed [H]).</summary>
+    public double EjectionForce { get; }
+
+    /// <summary>
+    /// The mass of the panels, tonnes: the shell's side area times the part config's unit area mass (plan 378). It rides on the part while the shell is closed and leaves
+    /// with the panels on deploy. Stock check: the Ariane 5's shell is 47.2 m2, so 0.567 t against the craft file's saved 0.575 t.
+    /// </summary>
+    public double ShellMassTonnes(double unitAreaMassTonnes = DefaultUnitAreaMassTonnes) => SurfaceArea() * unitAreaMassTonnes;
 
     /// <summary>The sections in module order (height non-decreasing).</summary>
     public IReadOnlyList<FairingSection> Profile { get; }
@@ -157,6 +180,63 @@ public sealed class FairingShell
             if (sections[i].Height < sections[i - 1].Height)
                 return null;
         }
-        return new FairingShell(sections);
+        var arcs = DefaultArcCount;
+        var arcValues = module.GetValues("nArcs");
+        if (arcValues.Count > 0 && int.TryParse(arcValues[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedArcs) && parsedArcs >= 1 && parsedArcs <= 16)
+            arcs = parsedArcs;
+        var force = DefaultEjectionForce;
+        var forceValues = module.GetValues("ejectionForce");
+        if (forceValues.Count > 0 && double.TryParse(forceValues[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedForce) && parsedForce >= 0)
+            force = parsedForce;
+        return new FairingShell(sections, arcs, force);
+    }
+
+    /// <summary>The unit area mass (tonnes per m2 of shell) a part config's <c>ModuleProceduralFairing</c> declares, else the stock default.</summary>
+    public static double UnitAreaMassOf(Periapsis.Data.Parts.PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        foreach (var module in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = module.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), ModuleName, StringComparison.Ordinal))
+                continue;
+            var values = module.GetValues("UnitAreaMass");
+            if (values.Count > 0 && double.TryParse(values[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v > 0)
+                return v;
+        }
+        return DefaultUnitAreaMassTonnes;
+    }
+
+    /// <summary>
+    /// The shell of a part config's own default (the editor's freshly placed fairing, plan 378): a cylinder at the base radius for two thirds of the stock 3 m run,
+    /// then a taper to the config's <c>capRadius</c>. Null when the part has no fairing module.
+    /// </summary>
+    public static FairingShell? DefaultFor(Periapsis.Data.Parts.PartDefinition definition)
+    {
+        Guard.ThrowIfNull(definition);
+        foreach (var module in definition.SourceNode.Nodes)
+        {
+            if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            var names = module.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0].Trim(), ModuleName, StringComparison.Ordinal))
+                continue;
+            double Read(string key, double fallback) =>
+                module.GetValues(key) is { Count: > 0 } v && double.TryParse(v[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : fallback;
+            var baseRadius = Read("baseRadius", 1.25);
+            var cap = System.Math.Min(Read("capRadius", baseRadius * 0.3), baseRadius);
+            var arcs = (int)Read("nArcs", DefaultArcCount);
+            return new FairingShell(new[]
+            {
+                new FairingSection(0, baseRadius),
+                new FairingSection(2.0, baseRadius),
+                new FairingSection(2.6, baseRadius * 0.8),
+                new FairingSection(3.2, (baseRadius * 0.8 + cap) * 0.5),
+                new FairingSection(3.8, cap),
+            }, System.Math.Clamp(arcs, 1, 16));
+        }
+        return null;
     }
 }

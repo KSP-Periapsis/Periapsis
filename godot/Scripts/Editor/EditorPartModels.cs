@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Godot;
+using Periapsis.Data.Craft;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
@@ -63,10 +64,10 @@ public sealed class EditorPartModels
 
     /// <summary>
     /// A holder node with a fresh copy of the part's model under it, on the editor layer. The shroud rule is applied: a shroud shows only when something stands
-    /// under the part (<paramref name="bottomOccupied"/>), as in flight.
+    /// under the part (<paramref name="bottomOccupied"/>), as in flight. <paramref name="fairing"/> is the craft's fairing shell (plan 378; null takes the part config's default).
     /// </summary>
     /// <param name="variantName">The part's saved variant (plan 380), or null for its default: the objects shown, the texture drawn.</param>
-    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null)
+    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null, FairingShell? fairing = null)
     {
         // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
@@ -79,7 +80,11 @@ public sealed class EditorPartModels
         }
         if (Definition(partName) is { } flagged && FlagLibrary.DecalsOf(flagged) is { } decal)
             FlagLibrary.PaintDecals(clone, decal.QuadNames, FlagProvider?.Invoke(), flagShown, flagMirrored);
+        // Plan 378: a fairing's model carries only its base and a catalogue picture; the shell is built from the craft's cross-sections.
+        FairingShellNodes.HideIcon(clone);
         holder.AddChild(clone);
+        if (Definition(partName) is { } fairingPart && (fairing ?? FairingShell.DefaultFor(fairingPart)) is { } shell)
+            FairingShellNodes.Build(holder, fairingPart, shell, deployed: false, _gameData);
         SetLayer(holder);
         return holder;
     }

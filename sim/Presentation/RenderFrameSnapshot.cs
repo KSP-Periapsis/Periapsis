@@ -83,8 +83,12 @@ public readonly struct RenderPartSnapshot
         string? flagUrl = null,
         bool flagShown = true,
         bool flagMirrored = false,
-        bool engineSecondaryMode = false)
+        bool engineSecondaryMode = false,
+        Periapsis.Data.Craft.FairingShell? fairing = null,
+        bool fairingDeployed = false)
     {
+        Fairing = fairing;
+        FairingDeployed = fairingDeployed;
         EngineSecondaryMode = engineSecondaryMode;
         FlagUrl = flagUrl;
         FlagShown = flagShown;
@@ -113,6 +117,12 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>A payload fairing part's shell profile (plan 378: the craft's cross-sections, panel count and ejection force), or null for any other part. The head draws the panels from it.</summary>
+    public Periapsis.Data.Craft.FairingShell? Fairing { get; }
+
+    /// <summary>True once the fairing has deployed (staged or its part action): the panels have left and the shell is gone. False for a closed shell and for any other part.</summary>
+    public bool FairingDeployed { get; }
 
     /// <summary>The flag url this part draws on its flag decal (plan 350: the part's own, else the craft's <c>missionFlag</c>), or null for the agency flag.</summary>
     public string? FlagUrl { get; }

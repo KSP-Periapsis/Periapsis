@@ -1719,6 +1719,14 @@ stock parts) and at least 5 cm. Symmetry copies of the start get the end carried
 there; a copy that cannot stand is dropped. The frame and the facing of `rot` are `[P]` (no craft authored in the original
 was available to compare against); the rest is our design.
 
+#### 12.6.6 Payload fairing shell — `ModuleProceduralFairing` **[C fields; P meaning]**
+
+The craft's module holds the shell, as read from the stock Ariane 5, ComSat Lx and Z-MAP craft: `nArcs` (panel count, 2 in all three), `ejectionForce` (245 on the Ariane), `useClamshell`, `stagingEnabled`,
+and one `XSECTION` node per cross-section with `h` (height above the part origin along its +Y, metres) and `r` (radius), plus `ATTACHEDFLAG` children that name flag parts on a panel. The file's `modMass`
+(0.575 t on the Ariane) is the panels' mass: the shell's side area (47.2 m2 from the profile) times the part config's `UnitAreaMass` (0.012 t/m2) gives 0.567 t, within 1.4 % **[P]**.
+The part model carries only the base ring and a catalogue picture (the node `icon`); the shell is drawn from the `XSECTION` list (plan 378). Panel ejection speed, the tumble and the texture half are
+Periapsis's own choices **[H]**.
+
 ### 12.7 Round-trip acceptance tests
 
 | ID | Test | Pass criterion |

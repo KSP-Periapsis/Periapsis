@@ -34,6 +34,7 @@ public sealed partial class EditorScene : Node3D
     private readonly List<Node3D> _holders = new();
     private readonly List<Node3D> _ghosts = new();
     private readonly List<LinkedMeshNodes?> _linked = new();
+    private readonly List<LaunchClampNodes?> _clamps = new();
     private readonly Node3D _placed = new() { Name = "Placed" };
     private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
     private readonly Node3D _nodeRoot = new() { Name = "NodeMarkers" };
@@ -323,7 +324,27 @@ void fragment() {
             _holders[i].Transform = Frames.PartTransform(entries[i].AssemblyPose);
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
+        UnfoldClamps();
     }
+
+    /// <summary>The height of the ground the launch clamps stand on in the Godot world: the building's floor (0 once the interior is up), else the plain floor.</summary>
+    public double GroundHeight => Interior is not null ? 0.0 : _floor.Position.Y + FloorClearance;
+
+    /// <summary>
+    /// Plan 378: every launch clamp's tower is unfolded from its head down to the floor under it, by the flight head's own <see cref="LaunchClampNodes.Unfold"/> (the shared
+    /// <c>LaunchClampRule</c>), with radial up the editor's up and the ground the floor plane. Safe to repeat: the unfold starts from the nodes' current global pose.
+    /// </summary>
+    public void UnfoldClamps()
+    {
+        if (!IsInsideTree())
+            return;
+        var ground = GroundHeight;
+        foreach (var clamp in _clamps)
+            clamp?.Unfold(Vector3.Up, (origin, direction) => direction.Y < -1e-6f ? new Vector3(origin.X, (float)ground, origin.Z) : null);
+    }
+
+    /// <summary>The clamp nodes of the placed part at an index (null for a part that is not a clamp).</summary>
+    public LaunchClampNodes? ClampAt(int index) => index >= 0 && index < _clamps.Count ? _clamps[index] : null;
 
     /// <summary>
     /// Redraws every part of the draft at its stored pose. A part not connected to the root is drawn see-through (it is parked, and a launch leaves it out).
@@ -338,6 +359,7 @@ void fragment() {
         }
         _holders.Clear();
         _linked.Clear();
+        _clamps.Clear();
         _highlighted.Clear();
         _selected.Clear();
         Version++;
@@ -346,12 +368,14 @@ void fragment() {
         {
             var entry = entries[i];
             var launch = entry.LaunchSettings ?? default;
-            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false, launch.SelectedVariant);
+            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false, launch.SelectedVariant, launch.Fairing);
             holder.Transform = Frames.PartTransform(entry.AssemblyPose);
             // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
             var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));
             linked?.Apply(entry.LinkedMesh);
             _linked.Add(linked);
+            // Plan 378: a launch clamp's tower is stretched from its head to the floor, as in flight.
+            _clamps.Add(_models.Definition(entry.PartName) is { } clampDefinition ? LaunchClampNodes.Capture(holder, clampDefinition) : null);
             if (linked is not null && !EditorLinkedMesh.TargetPresent(draft, entry))
                 holder.Visible = false;
             if (!draft.IsConnectedToRoot(entry.EntryId))
@@ -363,6 +387,7 @@ void fragment() {
         _deploy.Rebuild(draft, _holders);
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
+        UnfoldClamps();
     }
 
     /// <summary>Paints a flag on every flag decal of the placed parts (plan 350: the craft's flag changed).</summary>
@@ -586,10 +611,28 @@ void fragment() {
         var lowest = double.PositiveInfinity;
         foreach (var mesh in PlacedMeshes())
         {
+            // A clamp's tower and anchor reach down to the floor (plan 378): the floor is not set by them.
+            if (IsClampPiece(mesh))
+                continue;
             var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
             lowest = Math.Min(lowest, box.Position.Y);
         }
         return double.IsPositiveInfinity(lowest) ? Frames.Origin.Y - OriginHeightMetres : lowest;
+    }
+
+    private bool IsClampPiece(Node mesh)
+    {
+        foreach (var clamp in _clamps)
+        {
+            if (clamp is null)
+                continue;
+            for (var n = mesh; n is not null; n = n.GetParent())
+            {
+                if (ReferenceEquals(n, clamp.Truss) || ReferenceEquals(n, clamp.Anchor))
+                    return true;
+            }
+        }
+        return false;
     }
 
     private void PlaceFloor(double lowest) => _floor.Position = new Vector3(0, lowest - FloorClearance, 0);

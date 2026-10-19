@@ -902,6 +902,14 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Payload fairing (plan 378): the shell's XSECTION profile, nArcs and ejectionForce, kept so the editor draws the file's shape and a save writes it back.
+                if (string.Equals(moduleName, Periapsis.Data.Craft.FairingShell.ModuleName, StringComparison.Ordinal)
+                    && Periapsis.Data.Craft.FairingShell.FromModule(node) is { } shell)
+                {
+                    settings = settings with { Fairing = shell };
+                    hasAny = true;
+                }
+
                 // Part variant (plan 209): ModulePartVariants selectedVariant
                 if (string.Equals(moduleName, PartVariantsData.ModuleName, StringComparison.Ordinal))
                 {

@@ -201,7 +201,9 @@ public sealed class CraftAssembly
                     // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.
                     var variantDelta = PartVariantsData.ReadPart(foundDef) is { } variants
                         ? PartVariantsData.MassDeltaTonnes(variants, cp) : 0.0;
-                    dryMassKg = Units.MassUnits.TonnesToKg(System.Math.Max(0.0, m + variantDelta));
+                    // Plan 378: a closed payload fairing carries its panels' mass until it deploys.
+                    var shellTonnes = FairingShell.FromCraftPart(cp) is { } closedShell ? closedShell.ShellMassTonnes(FairingShell.UnitAreaMassOf(foundDef)) : 0.0;
+                    dryMassKg = Units.MassUnits.TonnesToKg(System.Math.Max(0.0, m + variantDelta + shellTonnes));
                 }
             }
 

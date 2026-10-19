@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Periapsis.Data.Config;
+using Periapsis.Data.Craft;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
@@ -69,6 +70,7 @@ public sealed class VesselNodes
     private readonly Dictionary<string, (double Level, double ColourLevel)> _lightCarry = new(StringComparer.Ordinal);
     private readonly List<PartHeatNodes?> _heat = new();
     private readonly List<PartGlowNodes?> _glows = new();
+    private readonly List<FairingShellNodes?> _fairings = new();
     private readonly List<PlumeNodes?> _plumes = new();
     private readonly List<FlagPaint?> _flagPaints = new();
     private readonly HashSet<int> _figureParts = new();
@@ -108,6 +110,7 @@ public sealed class VesselNodes
         public List<PartLightNodes?> Lights = null!;
         public List<PartHeatNodes?> Heat = null!;
         public List<PartGlowNodes?> Glows = null!;
+        public List<FairingShellNodes?> Fairings = null!;
         public List<PlumeNodes?> Plumes_ = null!;
         public List<FlagPaint?> FlagPaints = null!;
         public HashSet<int> FigureParts = null!;
@@ -139,6 +142,7 @@ public sealed class VesselNodes
             Lights = new List<PartLightNodes?>(_lights),
             Heat = new List<PartHeatNodes?>(_heat),
             Glows = new List<PartGlowNodes?>(_glows),
+            Fairings = new List<FairingShellNodes?>(_fairings),
             Plumes_ = new List<PlumeNodes?>(_plumes),
             FlagPaints = new List<FlagPaint?>(_flagPaints),
             FigureParts = new HashSet<int>(_figureParts),
@@ -186,6 +190,7 @@ public sealed class VesselNodes
         _lights.AddRange(stash.Lights);
         _heat.AddRange(stash.Heat);
         _glows.AddRange(stash.Glows);
+        _fairings.AddRange(stash.Fairings);
         _plumes.AddRange(stash.Plumes_);
         _flagPaints.AddRange(stash.FlagPaints);
         foreach (var i in stash.FigureParts)
@@ -242,6 +247,7 @@ public sealed class VesselNodes
         _lights.Clear();
         _heat.Clear();
         _glows.Clear();
+        _fairings.Clear();
         _plumes.Clear();
         _flagPaints.Clear();
         _figureParts.Clear();
@@ -321,6 +327,9 @@ public sealed class VesselNodes
 
     /// <summary>The throttle and heat emissive glow of each part, in the snapshot's part order (null for a part with no glow animation; plan 295).</summary>
     public IReadOnlyList<PartGlowNodes?> Glows => _glows;
+
+    /// <summary>The fairing shell of each part (plan 378), by part index; null for a part that is not a fairing.</summary>
+    public IReadOnlyList<FairingShellNodes?> Fairings => _fairings;
 
     /// <summary>The plumes of each part, in the snapshot's part order (null for a part that is not an engine).</summary>
     public IReadOnlyList<PlumeNodes?> Plumes => _plumes;
@@ -705,6 +714,9 @@ public sealed class VesselNodes
             glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio));
         }
 
+        if (index < _fairings.Count && _fairings[index] is { } fairingShell)
+            fairingShell.Apply(part.FairingDeployed, deltaSeconds, part.Fairing?.EjectionForce ?? FairingShell.DefaultEjectionForce);
+
         if (index < _chutes.Count && _chutes[index] is { } chute)
         {
             Vector3? flow = AirflowOverride;
@@ -740,6 +752,7 @@ public sealed class VesselNodes
         _lights.Clear();
         _heat.Clear();
         _glows.Clear();
+        _fairings.Clear();
         _plumes.Clear();
         _flagPaints.Clear();
         _figureParts.Clear();
@@ -801,6 +814,9 @@ public sealed class VesselNodes
                 if (glowNodes is not null && part.PartInstanceId is { } glowCarryId && glowCarry.TryGetValue(glowCarryId, out var carried))
                     glowNodes.Glow.Restore(carried);
                 _glows.Add(glowNodes);
+                // Plan 378: the fairing's shell from the craft's cross-sections (the model's own catalogue picture is hidden); the panels fly off when it deploys.
+                FairingShellNodes.HideIcon(clone);
+                _fairings.Add(FairingShellNodes.Build(holder, def, part.Fairing, part.FairingDeployed, _gameDataDirectory));
                 _plumes.Add(PlumeNodes.Capture(holder, clone, def, _plumeContainer));
                 // Plan 350: a part with a flag decal draws the craft's flag (painted in the pose loop, and again when the flag changes).
                 _flagPaints.Add(FlagLibrary.DecalsOf(def) is { } decal ? new FlagPaint(clone, decal.QuadNames) : null);
@@ -818,6 +834,7 @@ public sealed class VesselNodes
                 _lights.Add(null);
                 _heat.Add(null);
                 _glows.Add(null);
+                _fairings.Add(null);
             }
         }
         var rebuildMs = (Time.GetTicksUsec() - rebuildStarted) / 1000.0;
