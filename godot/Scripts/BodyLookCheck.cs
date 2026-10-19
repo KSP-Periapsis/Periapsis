@@ -26,6 +26,13 @@ public sealed class BodyLookCheck
     /// <summary>Plan 351: <c>-look-pitches a,b,c</c> replaces the camera's downward pitch per picture (degrees; a small one looks toward the horizon, a negative one above it).</summary>
     public double[]? CustomPitches { get; set; }
 
+    /// <summary>Plan 359: <c>-look-heading &lt;deg&gt;</c> (with <c>-look-lat/-look-lon</c>, where the sun is due east): the camera's compass heading, 0 north, 90 toward the sun, 270 away from it. Unset: perpendicular to the sun.</summary>
+    public double? HeadingDegrees { get; set; }
+
+    /// <summary>Plan 359: <c>-look-real-sun 1</c>: with <c>-look-lat/-look-lon</c> keep the real star as the sun (the light points at the star sphere, as in a flight) instead of the made-up sun. Heading is then compass, with 0 north.</summary>
+    public bool RealSun { get; set; }
+
+
     private double[] PitchDegrees => CustomPitches ?? DefaultPitchDegrees;
     private const int StarBodyId = 1;
     private const int MinSettleFrames = 12;
@@ -105,6 +112,12 @@ public sealed class BodyLookCheck
         var side = up.Cross(_sunLocal).Normalized();
         if (side.LengthSquared() < 1e-6f)
             side = Vector3.Up.Cross(up).Normalized();
+        if (HeadingDegrees is { } heading && _at is not null)
+        {
+            var east = up.Cross(Vector3.Up).Normalized();
+            var north = east.Cross(up).Normalized();
+            side = north * (float)Math.Cos(heading * Math.PI / 180.0) + east * (float)Math.Sin(heading * Math.PI / 180.0);
+        }
         var pitch = PitchDegrees[Math.Min(_height, PitchDegrees.Length - 1)] * Math.PI / 180.0;
         var camLocal = _ground + up * (float)HeightAbove();
         var direction = side * (float)Math.Cos(pitch) - up * (float)Math.Sin(pitch);
@@ -136,7 +149,7 @@ public sealed class BodyLookCheck
             return;
         }
         _alignment ??= GlobeAlignment(root);
-        _sunLocal = _at is null ? root.ToLocal(star.GlobalPosition).Normalized() : CustomSun();
+        _sunLocal = _at is null || RealSun ? root.ToLocal(star.GlobalPosition).Normalized() : CustomSun();
 
         if (!_haveGround)
         {
@@ -154,7 +167,7 @@ public sealed class BodyLookCheck
             _log($"[Periapsis.Godot] bodylook: body {_bodyId} point lat {lat * 180 / Math.PI:F2} lon {lon * 180 / Math.PI:F2} elevation {elevation:F0} m");
         }
         Place(root);
-        _setSun(_at is null ? star.GlobalPosition - root.ToGlobal(_ground) : root.GlobalBasis * _sunLocal);
+        _setSun(_at is null || RealSun ? star.GlobalPosition - root.ToGlobal(_ground) : root.GlobalBasis * _sunLocal);
         var terrain = _bodies.TerrainFor(_bodyId);
         var globe = FarGlobe();
         if (globe ? _phaseFrames < MinSettleFrames : (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames))

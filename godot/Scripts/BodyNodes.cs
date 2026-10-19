@@ -273,7 +273,7 @@ public sealed class BodyNodes
         }
 
         var root = new Node3D { Name = body.Name ?? ("body" + body.Id) };
-        var node = new MeshInstance3D { Name = "Sphere", Mesh = sphere, MaterialOverride = material };
+        var node = new MeshInstance3D { Name = "Sphere", Mesh = sphere, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         root.AddChild(node);
         _parent.AddChild(root);
         return new BodyEntry { Root = root, Sphere = node, Material = material };

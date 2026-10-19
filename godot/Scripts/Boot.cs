@@ -100,6 +100,7 @@ public partial class Boot : Node3D
     private bool _harnessFailed;
     private TerrainCheck? _terrainCheck;
     private BodyLookCheck? _bodyLookCheck;
+    private double? _lookHeading;
     private SurfaceObjectsCheck? _surfaceObjectsCheck;
     private int _lookBodyId = 6;
     private (double Lat, double Lon)? _lookAt;
@@ -285,6 +286,8 @@ public partial class Boot : Node3D
             _lookAt = (lookLatDegrees * Math.PI / 180.0, lookLonDegrees * Math.PI / 180.0);
         if (ReadArg(args, "-look-sun") is { } lookSun && double.TryParse(lookSun, NumberStyles.Float, CultureInfo.InvariantCulture, out var lookSunDegrees))
             _lookSun = lookSunDegrees;
+        if (ReadArg(args, "-look-heading") is { } lookHeading && double.TryParse(lookHeading, NumberStyles.Float, CultureInfo.InvariantCulture, out var lookHeadingDegrees))
+            _lookHeading = lookHeadingDegrees;
         _lookBiomes = ReadArg(args, "-look-biomes") != "0";
         _lookTag = ReadArg(args, "-look-tag") ?? "";
         // Plan 347: -look-heights a,b,c (metres above the ground) replaces the bodylook picture heights; one past the terrain distance shows the far globe.
@@ -558,6 +561,9 @@ public partial class Boot : Node3D
         // Plan 356: -shadow-level 0..3 applies a graphics shadow profile (the player's default is Low: 2 cascades, 1024 texels) to a harness run.
         if (ReadArg(args, "-shadow-level") is { } shadowLevel && int.TryParse(shadowLevel, out var shadowLevelValue))
             _sun.SetShadowQuality(shadowLevelValue);
+        // Plan 359: -shadow-distance <m> sets the shadow distance of a harness run.
+        if (ReadArg(args, "-shadow-distance") is { } shadowDistance && double.TryParse(shadowDistance, NumberStyles.Float, CultureInfo.InvariantCulture, out var shadowDistanceValue))
+            _sun.ShadowDistance = shadowDistanceValue;
         if (!string.IsNullOrEmpty(harnessScenario))
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
         if (quickScenario)
@@ -1464,7 +1470,7 @@ public partial class Boot : Node3D
         if (sampler is null || FindBody(_lastHarnessFrame!, _lookBodyId) is not { } body || _camera is null || _bodies is null)
             throw new InvalidOperationException("bodylook scenario needs the elevation sampler, the body, and the camera");
         _bodyLookCheck = new BodyLookCheck(
-            _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), _lookAt, _lookSun) { Tag = _lookTag, CustomHeights = _lookHeights, CustomPitches = _lookPitches };
+            _bodies, _camera, sampler, _lookBodyId, body.RadiusMetres, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), _lookAt, _lookSun) { Tag = _lookTag, CustomHeights = _lookHeights, CustomPitches = _lookPitches, HeadingDegrees = _lookHeading, RealSun = ReadArg(OS.GetCmdlineUserArgs(), "-look-real-sun") == "1" };
     }
 
     private static double ParseDouble(string? text, double fallback) =>
