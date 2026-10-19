@@ -100,6 +100,29 @@ public static class ModelFrames
         return true;
     }
 
+    /// <summary>
+    /// Plan 397: <see cref="TryPartToNode"/> for every object of the name, in the model tree's depth-first order (a twin or quad engine has several nodes of one
+    /// gimbal name, each turned its own way). False when there is none.
+    /// </summary>
+    public static bool TryPartToNodes(ModelExtract model, string nodeName, out System.Collections.Generic.List<Quat> partToNodes)
+    {
+        partToNodes = new System.Collections.Generic.List<Quat>();
+        if (model.RootObject is null)
+            return false;
+        var rootRotation = model.RootRotation is { Length: >= 4 } rr ? Q(rr) : Quat.Identity;
+        Collect(model.RootObject, nodeName, rootRotation, partToNodes);
+        return partToNodes.Count > 0;
+    }
+
+    private static void Collect(ObjectNode node, string name, Quat parentRotation, System.Collections.Generic.List<Quat> into)
+    {
+        var rotation = parentRotation * Q(node.Rotation);
+        if (string.Equals(node.Name, name, System.StringComparison.Ordinal))
+            into.Add(rotation.Inverse);
+        foreach (var child in node.Children)
+            Collect(child, name, rotation, into);
+    }
+
     private static Quat Q(float[] q) => q.Length >= 4 ? new Quat(q[0], q[1], q[2], q[3]).Normalized : Quat.Identity;
 
     private static bool FindPath(ObjectNode node, string name, System.Collections.Generic.List<ObjectNode> path)

@@ -913,8 +913,28 @@ public sealed partial class VesselEditor : Node
 
     // ---- state ---------------------------------------------------------------------------------------------------------------
 
+    /// <summary>Plan 397: the draft is written to the building's autosave this often (seconds) while it has changed, so a crash or a kill mid-edit loses at most this much.</summary>
+    public const double AutosaveIntervalSeconds = 30.0;
+
+    private double _autosaveClock;
+    private bool _autosaveDirty;
+
+    /// <summary>Plan 397: the periodic autosave's clock, run from <see cref="_Process"/>. True when it wrote the file this call.</summary>
+    public bool TickAutosave(double delta)
+    {
+        _autosaveClock += delta;
+        if (_autosaveClock < AutosaveIntervalSeconds)
+            return false;
+        _autosaveClock = 0;
+        if (!_autosaveDirty)
+            return false;
+        _autosaveDirty = false;
+        return WriteAutosave() is not null;
+    }
+
     private void OnDraftChanged()
     {
+        _autosaveDirty = true;
         UpdateStatus();
         RefreshCentres();
     }
@@ -1074,6 +1094,7 @@ public sealed partial class VesselEditor : Node
     {
         if (!Active)
             return;
+        TickAutosave(delta);
         RefreshSelectionOutline();
         if (ActionGroupsMode)
             HoverActionGroupsPart();

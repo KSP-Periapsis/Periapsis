@@ -122,7 +122,7 @@ public sealed class PartStateCheck
                 // composed here with Godot quaternions from the snapshot's axes; with no axes or node frame it is the older turn about the node's own X then Y.
                 var axes = parts[i].ControlAxes;
                 var expected = new Quaternion(Vector3.Up, yaw) * new Quaternion(Vector3.Right, pitch);
-                if (axes.Pitch.SqrMagnitude > 0.5 && poses.GimbalPartToNode.TryGetValue(posed.ModelName, out var toNode))
+                if (axes.Pitch.SqrMagnitude > 0.5 && (posed.PartToNode ?? (poses.GimbalPartToNode.TryGetValue(posed.ModelName, out var firstNode) ? firstNode : (Periapsis.Sim.Math.Quat?)null)) is { } toNode)
                 {
                     var pitchAxis = toNode.Rotate(axes.Pitch).Normalized;
                     var yawAxis = toNode.Rotate(axes.Yaw).Normalized;

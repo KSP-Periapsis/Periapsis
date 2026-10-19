@@ -187,10 +187,13 @@ public readonly record struct GroundContactState(
     Vec3 AngularVelocity);
 
 /// <summary>Driver commands. Throttle and steer are in [-1, 1].</summary>
-public readonly record struct DriveCommand(double Throttle, double Steer, bool Brake)
+public readonly record struct DriveCommand(double Throttle, double Steer, bool Brake, ISet<string>? BrakeParts = null)
 {
     /// <summary>No input.</summary>
     public static DriveCommand None => new(0, 0, false);
+
+    /// <summary>Whether the wheel of <paramref name="partId"/> brakes: the listed parts alone when <see cref="BrakeParts"/> is set (plan 397, per-wheel action groups), else every wheel on <see cref="Brake"/>.</summary>
+    public bool BrakesWheel(string partId) => BrakeParts is null ? Brake : BrakeParts.Contains(partId);
 }
 
 /// <summary>
@@ -416,7 +419,7 @@ public static class GroundContactDynamics
 
                 var vTangent = vPoint - n * Vec3.Dot(vPoint, n);
                 var (friction, hasAnchor, anchorPoint) = Friction(
-                    e, previous, n, p, vTangent, normalForce, massShare, dt, driveThrottle, steer, command.Brake, state.Attitude);
+                    e, previous, n, p, vTangent, normalForce, massShare, dt, driveThrottle, steer, command.BrakesWheel(e.PartId), state.Attitude);
 
                 var total = n * normalForce + friction;
                 force += total;

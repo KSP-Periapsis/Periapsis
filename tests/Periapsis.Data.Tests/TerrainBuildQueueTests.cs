@@ -111,7 +111,7 @@ public class TerrainBuildQueueTests
             var cache = new TerrainChunkCache(dir);
             using var q = NewQueue(workers: 2, cache: cache);
             Assert.Equal(30, q.EnqueuePrebake(1));
-            var deadline = DateTime.UtcNow.AddSeconds(20);
+            var deadline = DateTime.UtcNow.AddSeconds(120);
             while (!q.IsIdle && DateTime.UtcNow < deadline)
                 Thread.Sleep(5);
             Assert.True(q.IsIdle);

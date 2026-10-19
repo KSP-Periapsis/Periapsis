@@ -19,8 +19,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Harness `manoeuvre`: the burn never starts, the node marker does not centre in the hold - [found 2026-10-19, plan 384]
-`-harness manoeuvre -site orbit` places and retimes the nodes correctly, then in the burn phase the navball's manoeuvre marker never gets within the align tolerance with the Manoeuvre hold on (the scenario waits its 400 s and fails: "the burn did not finish within 400 s", no arc samples). Identical on a clean `origin/main` at c104d250 (405.6 s there), so it was introduced by an earlier plan; the plan 331 run of the same scenario passed. Not diagnosed. [verified]
+### Harness `manoeuvre`: the burn never starts, the node marker does not centre in the hold - [found 2026-10-19, plan 384; narrowed plan 397]
+`-harness manoeuvre -site orbit` places and retimes the nodes correctly, then in the burn phase the navball's manoeuvre marker never gets within the align tolerance with the Manoeuvre hold on (the scenario waits its 400 s and fails: "the burn did not finish within 400 s", no arc samples). Identical on a clean `origin/main` at c104d250 (405.6 s there), so it was introduced by an earlier plan; the plan 331 run of the same scenario passed.
+Plan 397 narrowed it: the **sim is not at fault**. Headless, the Kerbal X in a 100 km orbit with a 300 m/s node, assist on and the Manoeuvre hold set (`ManoeuvreHold397Tests`), turns its nose onto the node's burn direction within 1 degree in 35 s and stays on it. What is left is on the Godot side: the navball marker's projection against the hold, or the scenario's own pointer steps. A run in plan 397's environment (Low preset, 1600x900) did not reach the burn: the node-placing step already failed ("placed node at 12665.2, expected 12191.2", the dot 277 px from the pointed point), so the run needs a quiet machine; next step is a run that reaches the Align phase with `MarkerOffset()` logged each second. [verified]
 
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
@@ -28,9 +29,6 @@ Every body now turns with the rotation period stored in its `CelestialBody` obje
 
 ### Most engine sounds are silent: embedded Vorbis clips cannot be decoded - [found 2026-10-16, plan 315]
 The Vorbis banks in the player files have no setup headers (`docs/08` section 2.2.7), so engage, disengage, flameout, jet, ion and vent clips (130 of 193 engine voices in the census) play nothing; only PCM16 and loose WAVE clips sound, with two stand-ins for the heavy engines' loop. The Unity head's sound player has not been run in the Editor. Backlog `sound-part-b`. [verified]
-
-### Godot editor has no 30 s periodic autosave - [found 2026-10-16, plan 309]
-Unity's editor also autosaves the draft every 30 s; the Godot editor writes `autosave-<facility>.craft` on Launch and Return only, so a crash or kill mid-edit loses the draft. [verified]
 
 ### Godot editor thrust-centre marker sits at engine part origins, not nozzle transforms - [found 2026-10-16, plan 309]
 Unity's flight CoT marker sits at each engine's thrust-vector transform; the shared `CraftAssembly.ThrustCentre` (and so the Godot editor marker) uses part origins, the sim's own thrust anchor, so the marker can sit a little off the nozzle. Flight physics apply thrust from the same part origins. [verified]
@@ -59,20 +57,10 @@ sun 79 -> +10 neutral at 15 m and at 40 km (11,12,13 against 1,1,3); sun 88 -> +
 faces with sparse stars, the shell is unlit, ambient never touches it). The light now takes the snapshot direction (`SunLightRules.DirectionToSun`, `BodyRenderer.TrySnapshotSunDirection`), falling back to the inertial rebuild
 only with no craft snapshot. Still to do with the MCP up: log the light's elevation and capture `CaptureSky` at 15 m and 40 km; if a 70 degree light still leaves a gap, the display angle (`_displayThetaRadians`) is next.
 
-### `TerrainBuildQueueTests.Prebake_RunsOnTheBackgroundThread_AndFillsTheCache` can time out under load — [seen 2026-10-16, plan 280]
-
-A 20 s wall-clock limit; failed once in a full `dotnet test` run while other heavy work ran, passed alone and on the rerun.
-A timing-sensitive test; consider waiting on the queue's completion signal instead of wall time.
-
 ### (Unity, frozen) Unity map: patch start and Sun-focus camera distance not measured in the Editor — [plan 298]
 
 The Unity patch-centre and focus-clamp changes are compiled but were not run in Unity (MCP was down): patch start versus vessel line end, and the camera distance after focusing the Sun, are unmeasured. The Unity ghost (manoeuvre) patch still draws about the captured body positions.
 
-
-### Body lift per shape: refit in plan 239
-
-Plan 239 replaced the single 2.47 scale with a slenderness-dependent model fitted to five parts at AoA 3-15 deg (RMS 2-8 % of the
-15 deg lift; points from 7 deg up within -15 to +16 %, 3 deg up to +37 % on small forces). The `Aeris 4A` recheck ran in plan 297: stable pitch slope at 300 and 1,050 m/s with `CoMOffset` applied.
 
 ### (Unity, frozen) Vessel editor (Unity): rotating a loaded plane hides the nose gear — [reported, owner 2026-10-14; not reproduced]
 
@@ -110,21 +98,11 @@ structural correlation, not closed"*, so the editor's attach gate is a guess and
 `docs/plans/017-editor-catalogue-and-attach.md:344` concedes it *"lets you build a craft the real
 game would reject (or vice versa)."*
 
-### Godot flight camera zoom minimum is 3 m, Unity's is 5 m - [found in plan 308]
-
-The craft zoom limits are not in the shared rules: the Godot orbit camera keeps its own 3 m minimum (`Boot.Focus.cs`) where Unity's `SolarSystemCamera` stops at 5 m. Minor; decide which value is right and set it once in `MapCameraRules`.
-
-### A tall craft landed on the second body topples - [found in plan 332
-
-The debug window's *Land here* (plan 332) puts the Kerbal X on the ground with its legs down. On the home body it stands still for 12 s (tilt 0 deg, speed 0). On the moon
-(-12.5, 100) it starts leaning at once: tilt 0.5, 2, 5, 10, 19, 31 deg at 1, 2, 3, 5, 8, 10 s, ground speed 0.4 rising to 1.2 m/s. Same craft, same legs, no terrain height map on the moon
-(a sphere of the body's radius). Not diagnosed: the ground-contact solve (hull points and legs) at 1.6 m/s2 gravity, or the moon's rotation carry, are the first suspects.
-
 ### Godot hub: the space centre's buildings keep the CPU at about 16 ms a frame - [found 2026-10-18, plan 345]
 With the GPU out of the way (Low preset, 1920x1200, no other process) the hub still takes 16.7 ms: 442 draw calls, 300 of them the facilities' meshes, none batched or instanced, drawn again in the shadow pass; the tracking station (7 calls) takes 2.6 ms. Batching or merging the static facility meshes per material is the lever. [verified]
 
-### Godot editor: the protective rocket nose cones have no catalogue picture - [found 2026-10-19, plan 353]
-`editor-catalogue` reports `rocketNoseCone_v2`, `rocketNoseCone_v3` and `rocketNoseConeSize3` (two `MODEL` blocks each, the cover and the cone) as never rendered: the preview renderer finds no visible mesh in them. The same on `main` before plan 353. [verified]
+### Godot editor: the protective rocket nose cones have no catalogue picture and draw nothing - [found 2026-10-19, plan 353; diagnosed plan 397]
+`rocketNoseCone_v2`, `rocketNoseCone_v3` and `rocketNoseConeSize3` carry two `MODEL` blocks (the orange foam cone and the white cover) and a `ModulePartVariants` whose base variant shows only the cover's `nose`/`collider` objects and hides the foam cone's. `PartModelPathResolver.ModelReference` returns the **first** `MODEL` only (`Squad/Parts/Aero/cones/Assets/orangeNoseCone`), so under the base variant every object that model has is hidden and the part has no visible mesh: the preview finds none and the placed part is invisible (the same in the editor and in flight). The fix is to load every `MODEL` of a part and compose them under one root (model paths, per-model `position`/`scale`/`rotation`, the variant's object lists across all of them); the three cones and the three fairings (`fairingSize1..3`, whose second `MODEL` is the catalogue icon, already hidden by `FairingShellNodes.HideIcon`) are the only stock parts with two. Not done in plan 397: it touches the resolver, the texture map, the extractors, the drag cube and the flight builder. [verified]
 
 ### Large craft: what is left after plan 391 (a 600-part craft, laptop, Low: pad 24-31 ms, 15-stage launch 23-30 ms) - [found 2026-10-20, plan 391]
 A stage press on the 600-part benchmark craft still costs a 100 to 200 ms frame (the world split `DecouplerSplit` about 7 ms a stage and worse the first time, the first JIT of the staging code, 20 to 40 MB of garbage, 40 to 70 nodes changing parent). Debris: every piece in the bubble is stepped with its own aero sample (`pw.nearby` 3 ms a frame with 35 to 50 pieces) and its nodes posed every frame (1.5 ms); only craft of 128 parts or more are sampled in parallel. Per-part nodes: 9,400 tree nodes for 600 parts (15 a part), notified through every frame the vessel root moves (1.2 ms), plus about 8 ms a frame in the renderer on the iGPU; merging each part's static meshes or a `MultiMesh` per repeated part would cut both. Allocation 2.4 MB a frame idle and 4 MB in flight (frame snapshot 0.9, thermal 0.5, the analysis, `ToBodyFrameAboutCom`). The first build of a 600-part craft takes 3.5 s (part templates 1.4 s, plumes 0.7 s). The owner's desktop (5800X3D, 9070 XT, High) has not been measured after the fix: the laptop numbers predict 35 to 40 fps on the pad and 20 to 25 in flight, short of the 37 fps floor in flight. [verified on the laptop]
@@ -138,11 +116,3 @@ This list holds open defects only; missing features and design gaps are plan stu
 plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**` line; the plan's Problem and Outcome
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
-
-## Action groups: no per-wheel braking (plan 375)
-
-A wheel's `BrakeAction` can be taken out of the Brakes group in the editor, but the brake input is vessel-wide (`FlightControls.Brake`), so that wheel still brakes with B and the Brakes button; a brake action put in another group latches the whole brake with that group. The original brakes only the assigned wheels. Owner decision 5 (plan 375) left it at the existing behaviour. Symptom: assigning one wheel pair to Custom 01 and removing them from Brakes still brakes them with B.
-
-## Twin and quad engines: only the first nozzle swings (plan 385)
-
-`PartPoseNodes.Find` looks a gimbal transform up by name with `FindChild`, so for an engine whose model has several nodes of that name (the RAPIER's four chambers, the Twin-boar's and the Mammoth's) only the first nozzle is posed; the others stay at rest and so do their plumes (plan 385's census: 36 of 44 nozzles of the gimbal engines swing, the 8 that do not are the second to fourth nozzles of those three engines). The fix is to pose every node of the name, each with the part-to-node rotation of its own frame (`ModelFrames.TryPartToNode` answers for the first node of a name only).

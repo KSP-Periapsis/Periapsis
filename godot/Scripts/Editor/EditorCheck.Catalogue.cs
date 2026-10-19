@@ -60,6 +60,7 @@ public sealed partial class EditorCheck
                 var other = Editor.Catalogue.Categories[(i + 1) % Editor.Catalogue.Categories.Count];
                 if (Editor.Catalogue.Category == name && other != name)
                     Editor.Catalogue.SelectCategory(other);
+                Editor.Catalogue.ScrollCategoryIntoView(name);
                 FlowCheckInput.Click(View, Editor.Catalogue.CategoryButton(name)!.GetGlobalRect().GetCenter());
             });
             Add(() =>

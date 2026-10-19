@@ -7519,8 +7519,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 333: the throttle is an accelerator for powered wheels too, added to W/S.
         var driveThrottle = IsOutOfPower ? 0.0 : System.Math.Clamp(_controls.PitchRate + _controls.Throttle, -1.0, 1.0);
         var command = _isDrivable
-            ? new DriveCommand(driveThrottle, System.Math.Clamp(_controls.YawRate + _controls.WheelSteer, -1.0, 1.0), _controls.Brake > 0.5)
-            : new DriveCommand(0, 0, _controls.Brake > 0.5);
+            ? new DriveCommand(driveThrottle, System.Math.Clamp(_controls.YawRate + _controls.WheelSteer, -1.0, 1.0), _controls.Brake > 0.5, WheelBrakeParts())
+            : new DriveCommand(0, 0, _controls.Brake > 0.5, WheelBrakeParts());
 
         var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var baseProbe = ContactProbe(body);

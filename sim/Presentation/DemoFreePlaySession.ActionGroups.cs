@@ -113,8 +113,8 @@ public sealed partial class DemoFreePlaySession
     /// The rules the shipped files do not show ([P], plan 375), all here: (1) a toggle action flips its part, each by its own state, except
     /// Gear and Light, which switch together to one target (any leg up: lower all, else raise all; any light on: all off, else all on), the rule
     /// plan 340 settled for G and U; (2) the group latch never gates a toggle; (3) engine, parachute, panel and similar actions run only where
-    /// the part can do it now and are skipped quietly otherwise; (4) a wheel or air brake follows the vessel-wide brake input, so a wheel
-    /// brake action in a group other than Brakes latches that brake with the group (no per-wheel braking, owner decision 5).
+    /// the part can do it now and are skipped quietly otherwise; (4) a wheel brake brakes its own wheel only (plan 397, see <see cref="WheelBrakeParts"/>); an air brake
+    /// still follows the vessel-wide brake input, so one in a group other than Brakes latches that brake with the group.
     /// </remarks>
     public ActionGroupResult TriggerActionGroup(ActionGroupFlags group)
     {
@@ -187,6 +187,10 @@ public sealed partial class DemoFreePlaySession
                 case PartActionKind.Light:
                     continue;
                 case PartActionKind.WheelBrake:
+                    // Plan 397: a wheel brake in another group brakes that wheel alone while the group is on (WheelBrakeParts); no vessel-wide latch.
+                    if (group != ActionGroupFlags.Brakes)
+                        ran++;
+                    continue;
                 case PartActionKind.AirBrake:
                     if (group != ActionGroupFlags.Brakes)
                     {
@@ -210,6 +214,55 @@ public sealed partial class DemoFreePlaySession
             ? (group == ActionGroupFlags.Gear ? "Gear" : group == ActionGroupFlags.Light ? "Lights" : ActionGroups.Label(group)) + ": " + string.Join("; ", refusals.Distinct())
             : null;
         return new ActionGroupResult(group, newState, ran, message);
+    }
+
+    private IReadOnlyDictionary<string, ActionAssignments>? _brakeWheelsFor;
+    private List<(string PartId, ActionGroupFlags Groups)> _brakeWheels = new();
+
+    /// <summary>
+    /// Plan 397: the wheels that brake now, per wheel, once any part carries an assignment; null (every wheel follows the brake input) when none does.
+    /// A wheel brakes with the Brakes group (key B, latch, button) when its brake action is in it, and with any other group it was put in while that group is on.
+    /// </summary>
+    private ISet<string>? WheelBrakeParts()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        var map = entry.ActionAssignmentsByPart;
+        if (map is null || entry.AssemblyParts is not { } parts)
+            return null;
+        if (!ReferenceEquals(map, _brakeWheelsFor))
+        {
+            _brakeWheelsFor = map;
+            _brakeWheels = new List<(string, ActionGroupFlags)>();
+            foreach (var part in parts)
+            {
+                if (part.PartName is null || DefinitionOf(part.PartName) is not { } def)
+                    continue;
+                map.TryGetValue(part.PartInstanceId, out var assignments);
+                foreach (var a in ActionCatalogue.For(def))
+                    if (a.Kind == PartActionKind.WheelBrake)
+                        _brakeWheels.Add((part.PartInstanceId, ActionCatalogue.Effective(a, assignments)));
+            }
+        }
+        var braked = new HashSet<string>(StringComparer.Ordinal);
+        var applied = BrakesApplied;
+        var stored = entry.ActionGroups;
+        foreach (var (id, groups) in _brakeWheels)
+        {
+            if (applied && (groups & ActionGroupFlags.Brakes) != 0)
+            {
+                braked.Add(id);
+                continue;
+            }
+            foreach (var g in ActionGroups.All)
+                if (g != ActionGroupFlags.Brakes && (groups & g) != 0 && stored is not null && stored.IsOn(g))
+                {
+                    braked.Add(id);
+                    break;
+                }
+        }
+        return braked;
     }
 
     /// <summary>Store a group's state and the time on the controlled vessel's record (SAS, RCS, Gear, Light and Brakes are read live; the record keeps what a save writes).</summary>

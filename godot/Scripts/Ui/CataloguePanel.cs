@@ -67,6 +67,15 @@ public sealed partial class CataloguePanel : Control
     /// <summary>The search field (the editor stops its keys while it has the keyboard).</summary>
     public LineEdit? SearchField => _searchField;
 
+    private ScrollContainer? _iconScroll;
+
+    /// <summary>Plan 397: scrolls the icon bar until the category's button is inside it, so a click at the button's place lands on it (the bar scrolls when the screen is too short for every category).</summary>
+    public void ScrollCategoryIntoView(string category)
+    {
+        if (_iconScroll is { } scroll && CategoryButton(category) is { } button)
+            scroll.EnsureControlVisible(button);
+    }
+
     /// <summary>The icon-bar button of a category (the harness clicks it), or null.</summary>
     public Button? CategoryButton(string category) => _iconButtons.TryGetValue(category, out var entry) ? entry.Button : null;
 
@@ -116,6 +125,7 @@ public sealed partial class CataloguePanel : Control
         foreach (var category in _categories)
             iconBar.AddChild(BuildIconButton(category));
         var iconScroll = UiKit.Scroll(iconBar);
+        _iconScroll = iconScroll;
         iconScroll.SizeFlagsVertical = SizeFlags.ExpandFill;
         iconScroll.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorIconButton) + UiTheme.Px(8), 0);
         var row = new HBoxContainer();

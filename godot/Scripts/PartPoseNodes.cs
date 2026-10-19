@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
@@ -18,7 +19,7 @@ namespace Periapsis.GodotHead;
 public sealed class PartPoseNodes
 {
     /// <summary>One posed transform: the node and the transform it had when the part was built.</summary>
-    public readonly record struct Posed(string ModelName, Node3D Node, Transform3D Rest);
+    public readonly record struct Posed(string ModelName, Node3D Node, Transform3D Rest, Periapsis.Sim.Math.Quat? PartToNode = null);
 
     private readonly IReadOnlyList<GimbalSpec>? _gimbals;
     private readonly WheelSpec? _wheel;
@@ -83,11 +84,21 @@ public sealed class PartPoseNodes
         {
             foreach (var spec in gimbals)
             {
-                if (poses.Find(holder, spec.GimbalTransformName) is { } posed)
+                if (string.IsNullOrEmpty(spec.GimbalTransformName))
+                    continue;
+                // Plan 397: every node of the name (a twin or quad engine has one per nozzle), each with the frame of its own place in the model tree.
+                var found = new List<Node3D>();
+                CollectByName(holder, spec.GimbalTransformName, found);
+                if (found.Count == 0 && poses.Find(holder, spec.GimbalTransformName) is { } byName)
+                    found.Add(byName.Node);
+                var frames = new List<Periapsis.Sim.Math.Quat>();
+                var haveFrames = model is not null && ModelFrames.TryPartToNodes(model, spec.GimbalTransformName, out frames) && frames.Count == found.Count;
+                for (var k = 0; k < found.Count; k++)
                 {
-                    poses._gimbalNodes.Add(posed);
-                    if (model is not null && ModelFrames.TryPartToNode(model, spec.GimbalTransformName, out var toNode))
-                        poses._gimbalPartToNode[spec.GimbalTransformName] = toNode;
+                    Periapsis.Sim.Math.Quat? toNode = haveFrames ? frames[k] : null;
+                    poses._gimbalNodes.Add(new Posed(spec.GimbalTransformName, found[k], found[k].Transform, toNode));
+                    if (k == 0 && toNode is { } first)
+                        poses._gimbalPartToNode[spec.GimbalTransformName] = first;
                 }
             }
         }
@@ -106,6 +117,17 @@ public sealed class PartPoseNodes
         return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null || poses._surface is not null
             ? poses
             : null;
+    }
+
+    private static void CollectByName(Node3D node, string name, List<Node3D> into)
+    {
+        if (node.HasMeta(ModelBuilder.ModelNodeNameMeta) && node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString() == name)
+            into.Add(node);
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D n && n.HasMeta(ModelBuilder.ModelNodeNameMeta))
+                CollectByName(n, name, into);
+        }
     }
 
     private Posed? Find(Node3D holder, string? name)
@@ -134,8 +156,16 @@ public sealed class PartPoseNodes
         {
             foreach (var posed in _gimbalNodes)
             {
-                if (posed.ModelName == delta.TransformName)
-                    posed.Node.Transform = Rotated(posed.Rest, delta.Rotation);
+                if (posed.ModelName != delta.TransformName)
+                    continue;
+                var rotation = delta.Rotation;
+                // Plan 397: a further nozzle of the same name turns about the axes as they lie in its own frame.
+                if (posed.PartToNode is { } own && _gimbalPartToNode.TryGetValue(posed.ModelName, out var firstFrame) && Math.Abs(own.X * firstFrame.X + own.Y * firstFrame.Y + own.Z * firstFrame.Z + own.W * firstFrame.W) < 1.0 - 1e-9)
+                {
+                    var spec = _gimbals.First(g => g.GimbalTransformName == posed.ModelName);
+                    rotation = PartPoseRules.Gimbal(new[] { spec }, pitchRadians, yawRadians, axes, new Dictionary<string, Periapsis.Sim.Math.Quat> { [posed.ModelName] = own })[0].Rotation;
+                }
+                posed.Node.Transform = Rotated(posed.Rest, rotation);
             }
         }
     }
