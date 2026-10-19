@@ -334,6 +334,7 @@ public partial class Boot
             {
                 TextureCatalog = _bodies?.SharedCatalog,
                 PhysicsConfig = () => _boot?.PhysicsConfig,
+                ShadowQuality = () => Settings.Graphics.ShadowQuality,
             };
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);

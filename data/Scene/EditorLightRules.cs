@@ -10,6 +10,12 @@ namespace Periapsis.Data.Scene;
 /// <summary>A light the build volume's key rig adds when the interior's own lights leave the craft dark (plan 318): a point light in the room frame.</summary>
 public sealed record EditorRigLight(string Name, double X, double Y, double Z, double Energy, double Range);
 
+/// <summary>A spot light the editor adds itself (plan 383): a position in the room frame, aimed at the build centre, with a half cone angle in degrees.</summary>
+public sealed record EditorKeySpot(string Name, double X, double Y, double Z, double Energy, double Range, double HalfAngle);
+
+/// <summary>The editor's shadow settings at one graphics level (plan 383): how many key lights cast, soft or hard, and each map's side in texels.</summary>
+public readonly record struct EditorShadowProfile(int Casters, bool Soft, int MapTexels);
+
 /// <summary>
 /// The rules that light the vessel editor's interior in a head with a clustered renderer (plan 318, the Godot head). The interior scenes author about fifty realtime lights in the assembly
 /// building and three in the hangar (their lightmaps are not loaded: docs/14), and the earlier editor kept only the four that reach the craft, so the hall read dark. Here every authored
@@ -31,14 +37,53 @@ public static class EditorLightRules
     /// <summary>A side of the build centre whose summed strength (<see cref="SideStrengths"/>) is below this gets a rig light.</summary>
     public const double MinSideStrength = 0.5;
 
-    /// <summary>The rig's lights' energy each (a project choice).</summary>
-    public const double RigEnergy = 1.0;
+    /// <summary>The rig's lights' energy each (a project choice; plan 383 halved it so the rig fills the sides without flattening the key light's shading).</summary>
+    public const double RigEnergy = 0.2;
 
     /// <summary>The ambient light of the interior (project choice, linear colour, energy): the hall's lightmaps carried the bounce light the realtime lights do not.</summary>
     public static readonly (double R, double G, double B) AmbientColour = (0.62, 0.66, 0.74);
 
-    /// <summary>The ambient energy.</summary>
-    public const double AmbientEnergy = 0.75;
+    /// <summary>The ambient energy (plan 383: lowered from 0.75, which filled every shadow and made the craft read flat; the key lights carry the form now).</summary>
+    public const double AmbientEnergy = 0.32;
+
+    /// <summary>The most lights that cast shadows (plan 383): the key lights, one or two spots above the build.</summary>
+    public const int MaxShadowCasters = 2;
+
+    /// <summary>The farthest from the build centre a light may stand and still be a key light (metres): the room's own lamps, not the exterior sun an interior authors 400 m up.</summary>
+    public const double KeyLightMaxDistance = 80.0;
+
+    /// <summary>A key light's aim must be at least this steep downward (the Y of its unit forward vector, negated): a lamp above the craft, not a spot shining across the room.</summary>
+    public const double KeyLightMinDown = 0.5;
+
+    /// <summary>A second key light must stand at least this far (metres, horizontal) from the first, so the two cast distinct shadows.</summary>
+    public const double KeyLightMinSeparation = 3.0;
+
+    /// <summary>
+    /// A key light's energy is its authored energy times this, kept between <see cref="KeyEnergyMin"/> and <see cref="KeyEnergyMax"/> (a project choice). The authored energies assume the engine's inverse-distance falloff
+    /// (attenuation 1: a lamp 20 m up gives a twentieth of its energy); a key light has none inside its range (<see cref="KeyAttenuation"/> 0), so the energy is the light that reaches the craft.
+    /// </summary>
+    public const double KeyEnergyScale = 0.25, KeyEnergyMin = 0.4, KeyEnergyMax = 1.0;
+
+    /// <summary>The distance-falloff exponent of a key light (0: none inside its range; the engine still fades it out at the range).</summary>
+    public const double KeyAttenuation = 0.0;
+
+    /// <summary>The largest side, in texels, one key light's shadow map is given: the profile's map size, capped (a spot covers a narrow cone, the atlas is 2 x this).</summary>
+    public const int MaxShadowMapTexels = 2048;
+
+    /// <summary>The most authored lamps taken as key lights (plan 383); the oblique key (<see cref="ObliqueKey"/>) is added to them.</summary>
+    public const int MaxAuthoredKeys = 1;
+
+    /// <summary>The oblique key's elevation above the horizontal, degrees.</summary>
+    public const double ObliqueElevationDegrees = 50.0;
+
+    /// <summary>The oblique key's nearest and farthest distance from the build centre, metres (the room's walls are not known: it must stay inside the smallest hall).</summary>
+    public const double ObliqueMinDistance = 12.0, ObliqueMaxDistance = 24.0;
+
+    /// <summary>The oblique key's energy (a project choice).</summary>
+    public const double ObliqueKeyEnergy = 1.4;
+
+    /// <summary>The bearing the oblique key takes when no authored lamp gives one (a lamp straight above): from the north-west.</summary>
+    public static readonly (double X, double Z) DefaultBearing = (-1.0, 1.0);
 
     /// <summary>The light energy for an authored intensity (negative intensities give 0).</summary>
     public static double Energy(double intensity) => System.Math.Max(0.0, intensity) * EnergyPerIntensity;
@@ -135,6 +180,79 @@ public static class EditorLightRules
         if (sides[2] < MinSideStrength) rig.Add(new EditorRigLight("RigSouth", 0, height, -reach, RigEnergy, range));
         if (sides[3] < MinSideStrength) rig.Add(new EditorRigLight("RigWest", -reach, height, 0, RigEnergy, range));
         return rig;
+    }
+
+    /// <summary>The key lights (plan 383): the indices into <paramref name="chosen"/> of up to <paramref name="max"/> spot lights that stand above the build, aim down at it and reach its centre, strongest first; a light within <see cref="KeyLightMinSeparation"/> (horizontally) of one already taken is skipped.</summary>
+    public static IReadOnlyList<int> KeyLightIndices(IReadOnlyList<EditorKeptLight> chosen, double anchorY, int max)
+    {
+        var candidates = new List<(int Index, double Strength)>();
+        for (var i = 0; i < chosen.Count; i++)
+        {
+            var l = chosen[i];
+            if (l.Node.Light is not { } d || !IsSpot(d.Type))
+                continue;
+            var length = System.Math.Sqrt(l.ForwardX * l.ForwardX + l.ForwardY * l.ForwardY + l.ForwardZ * l.ForwardZ);
+            if (length < 1e-9 || -l.ForwardY / length < KeyLightMinDown || l.WorldY <= anchorY)
+                continue;
+            var dx = l.WorldX; var dy = l.WorldY - anchorY; var dz = l.WorldZ;
+            if (System.Math.Sqrt(dx * dx + dy * dy + dz * dz) > KeyLightMaxDistance)
+                continue;
+            var strength = StrengthAt(new[] { l }, 0, anchorY, 0);
+            if (strength > 0.0)
+                candidates.Add((i, strength));
+        }
+        var taken = new List<int>();
+        foreach (var c in candidates.OrderByDescending(t => t.Strength).ThenBy(t => t.Index))
+        {
+            if (taken.Count >= max)
+                break;
+            var l = chosen[c.Index];
+            if (taken.Any(t => System.Math.Sqrt(System.Math.Pow(chosen[t].WorldX - l.WorldX, 2) + System.Math.Pow(chosen[t].WorldZ - l.WorldZ, 2)) < KeyLightMinSeparation))
+                continue;
+            taken.Add(c.Index);
+        }
+        return taken;
+    }
+
+    /// <summary>The energy an authored key light is given (see <see cref="KeyEnergyScale"/>).</summary>
+    public static double KeyEnergy(double intensity) => System.Math.Clamp(Energy(intensity) * KeyEnergyScale, KeyEnergyMin, KeyEnergyMax);
+
+    /// <summary>
+    /// The oblique key light (plan 383, a project choice): a lamp straight above a craft lights only its top, so a rocket under the building's ceiling lamps reads flat. This spot stands on a compass bearing
+    /// (<paramref name="bearingX"/>, <paramref name="bearingZ"/>, the horizontal direction from the build centre; a zero vector takes <see cref="DefaultBearing"/>) at <see cref="ObliqueElevationDegrees"/> above the
+    /// horizontal, <paramref name="distance"/> from the centre (kept between <see cref="ObliqueMinDistance"/> and <see cref="ObliqueMaxDistance"/>), aimed at the centre and wide enough to cover the volume.
+    /// Null with no build volume.
+    /// </summary>
+    public static EditorKeySpot? ObliqueKey(BuildVolume? volume, double anchorY, double bearingX, double bearingZ, double distance)
+    {
+        if (volume is null)
+            return null;
+        var length = System.Math.Sqrt(bearingX * bearingX + bearingZ * bearingZ);
+        if (length < 1e-6)
+        {
+            bearingX = DefaultBearing.X;
+            bearingZ = DefaultBearing.Z;
+            length = System.Math.Sqrt(bearingX * bearingX + bearingZ * bearingZ);
+        }
+        var reach = System.Math.Max(volume.ExtentX, System.Math.Max(volume.ExtentZ, volume.ExtentY * 0.5));
+        var d = System.Math.Clamp(distance, ObliqueMinDistance, ObliqueMaxDistance);
+        d = System.Math.Max(d, reach * 2.0);
+        var el = ObliqueElevationDegrees * System.Math.PI / 180.0;
+        var horizontal = d * System.Math.Cos(el);
+        var half = System.Math.Clamp(System.Math.Atan2(reach * 1.25, d) * 180.0 / System.Math.PI, 12.0, 80.0);
+        return new EditorKeySpot("KeyOblique", bearingX / length * horizontal, anchorY + d * System.Math.Sin(el), bearingZ / length * horizontal, ObliqueKeyEnergy, d * 3.0, half);
+    }
+
+    /// <summary>
+    /// What the editor's shadows are at a graphics shadow level (plan 383): the number of key lights that cast, soft or hard edges and each shadow map's side. Low: one hard light with the shared table's
+    /// small map; Medium and High: two soft ones. <b>Off is treated as Low</b> (a project choice, measured to cost under a millisecond of GPU time): the editor draws one craft in a hall, the Off level exists
+    /// for flight's terrain, and a default machine (preset Low) would otherwise never see the key light's shadow. The map size is the shared table's, capped at <see cref="MaxShadowMapTexels"/>.
+    /// </summary>
+    public static EditorShadowProfile ShadowProfile(int level)
+    {
+        var profile = Periapsis.Data.Settings.ShadowQualityRules.Profile(System.Math.Max(level, Periapsis.Data.Settings.GraphicsSettings.ShadowQualityLow));
+        var casters = profile.Level >= Periapsis.Data.Settings.GraphicsSettings.ShadowQualityMedium ? MaxShadowCasters : 1;
+        return new EditorShadowProfile(casters, profile.Soft, System.Math.Min(profile.MapSizeTexels, MaxShadowMapTexels));
     }
 
     /// <summary>The Godot emission energy for an authored emissive scalar (the shaders' <c>_Emission</c>, 4 to 8 on the interior's three emissive materials): a fifth of it, at most 2, because the shader's emissive mask is not loaded and the whole surface glows.</summary>

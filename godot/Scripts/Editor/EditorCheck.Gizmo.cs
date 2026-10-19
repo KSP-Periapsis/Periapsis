@@ -547,7 +547,7 @@ public sealed partial class EditorCheck
         Check(plan.KeptLights.Count == uLights, $"{building}: the kept lights must be the Unity editor's {uLights}, got {plan.KeptLights.Count}");
         Check(Math.Abs(size.X - uX) < 0.05 && Math.Abs(size.Y - uY) < 0.05 && Math.Abs(size.Z - uZ) < 0.05, $"{building}: the room must be {uX} x {uY} x {uZ}, got {size.X:F2} x {size.Y:F2} x {size.Z:F2}");
         Check(Math.Abs(frame.Distance - uDistance) < 0.06 && Math.Abs(frame.OrbitCentreY - uCentre) < 0.01 && Math.Abs(frame.MaxOrbitY - uMaxY) < 0.6, $"{building}: the camera frame must be the Unity editor's");
-        Check(interior.Lights.Count == Periapsis.Data.Scene.EditorLightRules.Select(plan.AllLights).Count + interior.Rig.Count, $"{building}: every chosen light and the rig must be drawn");
+        Check(interior.Lights.Count == Periapsis.Data.Scene.EditorLightRules.Select(plan.AllLights).Count + interior.Rig.Count + interior.KeyLights.Count(l => l.Name == "KeyOblique"), $"{building}: every chosen light and the rig and the oblique key must be drawn");
         Check(Math.Abs(editor.Scene.Frames.Origin.Y - plan.AnchorY) < 1e-6, $"{building}: the assembly origin must stand at the build volume's centre height {plan.AnchorY}");
 
         // The floor, drawn: a ray down from half a metre above the floor at the layout's sample point (the interior frame's origin, mirrored into this world)

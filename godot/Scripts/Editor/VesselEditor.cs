@@ -358,9 +358,15 @@ public sealed partial class VesselEditor : Node
     /// <summary>
     /// The room is built: its floor and lights replace the plain ones, the assembly origin moves to the build volume's centre height and the camera is framed on the room (the shared layout's limits).
     /// </summary>
+    /// <summary>The graphics shadow level in force (plan 383, a <c>GraphicsSettings.ShadowQuality…</c> code): read when the room is ready and each time the editor is entered. The host sets it; null means Off.</summary>
+    public Func<int>? ShadowQuality { get; set; }
+
+    private void ApplyShadows() => _interior.ApplyShadows(ShadowQuality?.Invoke() ?? 0);
+
     private void OnInteriorReady(EditorInteriorPlan plan)
     {
         _scene.UseInterior(_interior, plan, _draft);
+        ApplyShadows();
         RefreshCentres();
         if (plan.Camera is { } frame)
             _scene.Camera.FrameRoom(frame);
@@ -428,6 +434,7 @@ public sealed partial class VesselEditor : Node
         _ui.Visible = true;
         _modal.Visible = true;
         _scene.Camera.MakeCurrent();
+        ApplyShadows();
         FrameDraft();
         UpdateStatus();
     }
@@ -444,6 +451,7 @@ public sealed partial class VesselEditor : Node
         SetActionGroupsMode(false);
         _scene.SetHighlight(Array.Empty<int>());
         Active = false;
+        _interior.ReleaseShadows();
         _scene.Visible = false;
         _ui.Visible = false;
         _modal.Visible = false;

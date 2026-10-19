@@ -33,6 +33,7 @@ public sealed partial class EditorInterior : Node3D
     private FacilityTextures? _textures;
     private Node3D? _holder;
     private readonly List<Light3D> _lights = new();
+    private readonly List<Light3D> _keyLights = new();
     private ulong _startedMs;
 
     public EditorInterior(string dataDirectory, EditorFacility facility, Action<string> log)
@@ -69,6 +70,12 @@ public sealed partial class EditorInterior : Node3D
 
     /// <summary>Every light drawn: the chosen authored ones, then the rig's.</summary>
     public IReadOnlyList<Light3D> Lights => _lights;
+
+    /// <summary>The key lights (plan 383): the lamps above the build that cast shadows at a graphics level above Off, in the order of <see cref="EditorLightRules.KeyLightIndices"/>, or the one synthetic light.</summary>
+    public IReadOnlyList<Light3D> KeyLights => _keyLights;
+
+    /// <summary>The shadow profile in force (<see cref="ApplyShadows"/>).</summary>
+    public EditorShadowProfile Shadows { get; private set; } = new(0, false, 0);
 
     /// <summary>The seconds from the start of the extraction to the room being ready (0 before).</summary>
     public double ReadySeconds { get; private set; }
@@ -148,13 +155,36 @@ public sealed partial class EditorInterior : Node3D
         // Plan 318: every authored positional light (up to the rule's cap) with its own type, colour, range and angle, and the build volume's key rig when they leave the craft dark.
         // The earlier four kept lights with a brightening (plan 276, the Unity editor's rule) left the hall dark; the clustered renderer takes them all.
         Chosen = EditorLightRules.Select(Plan.AllLights);
-        foreach (var kept in Chosen)
+        // Plan 383: the key lights. The oblique one (first, so it is the one that casts at the Low level) stands on the bearing of the strongest ceiling lamp over the build, and that lamp is the second.
+        var keyIndices = EditorLightRules.KeyLightIndices(Chosen, Plan.AnchorY, EditorLightRules.MaxAuthoredKeys);
+        var lampBearing = keyIndices.Count > 0 ? Chosen[keyIndices[0]] : null;
+        var oblique = EditorLightRules.ObliqueKey(
+            Plan.Volume, Plan.AnchorY, lampBearing?.WorldX ?? 0.0, lampBearing?.WorldZ ?? 0.0,
+            lampBearing is null ? EditorLightRules.ObliqueMaxDistance : Math.Sqrt(lampBearing.WorldX * lampBearing.WorldX + Math.Pow(lampBearing.WorldY - Plan.AnchorY, 2) + lampBearing.WorldZ * lampBearing.WorldZ));
+        if (oblique is not null)
         {
-            var light = BuildLight(kept);
+            var spot = new SpotLight3D
+            {
+                Name = oblique.Name, SpotRange = (float)oblique.Range, SpotAngle = (float)oblique.HalfAngle, SpotAttenuation = (float)EditorLightRules.KeyAttenuation, LightEnergy = (float)oblique.Energy,
+                Layers = EditorPartModels.EditorLayer, LightCullMask = EditorPartModels.EditorLayer,
+            };
+            var position = new Vector3(-(float)oblique.X, (float)oblique.Y, (float)oblique.Z);
+            var target = new Vector3(0f, (float)Plan.AnchorY, 0f);
+            spot.Transform = new Transform3D(Basis.LookingAt(target - position, Vector3.Up), position);
+            AddChild(spot);
+            _lights.Add(spot);
+            _keyLights.Add(spot);
+        }
+        for (var i = 0; i < Chosen.Count; i++)
+        {
+            var isKey = keyIndices.Contains(i);
+            var light = BuildLight(Chosen[i], isKey);
             if (light is null)
                 continue;
             AddChild(light);
             _lights.Add(light);
+            if (isKey)
+                _keyLights.Add(light);
         }
         Rig = EditorLightRules.KeyRig(Chosen, Plan.Volume, Plan.AnchorY);
         foreach (var rig in Rig)
@@ -163,6 +193,7 @@ public sealed partial class EditorInterior : Node3D
             AddChild(light);
             _lights.Add(light);
         }
+        ApplyShadows(_shadowLevel);
         IsReady = true;
         ReadySeconds = (Time.GetTicksMsec() - _startedMs) / 1000.0;
         _log($"[Periapsis.Godot] editor interior ready: {_facility} tier {Tier}, {Objects} objects, {_lights.Count} lights, floor {Plan.FloorHeight.ToString("F2", CultureInfo.InvariantCulture)} m (shifted to 0), "
@@ -170,14 +201,63 @@ public sealed partial class EditorInterior : Node3D
         RoomReady?.Invoke(Plan);
     }
 
+    private int _shadowLevel;
+    private (int Size, Viewport.PositionalShadowAtlasQuadrantSubdiv[] Quads)? _savedAtlas;
+
+    /// <summary>Gives the viewport's positional shadow atlas back as it was before <see cref="ApplyShadows"/> changed it (the editor is left; the hub and flight draw no positional shadows of their own to size it for).</summary>
+    public void ReleaseShadows()
+    {
+        if (_savedAtlas is not { } saved || GetViewport() is not { } viewport)
+            return;
+        viewport.PositionalShadowAtlasSize = saved.Size;
+        for (var q = 0; q < 4; q++)
+            viewport.SetPositionalShadowAtlasQuadrantSubdiv(q, saved.Quads[q]);
+        _savedAtlas = null;
+    }
+
+    /// <summary>
+    /// Sets the editor's shadows from a graphics shadow level (plan 383, <see cref="EditorLightRules.ShadowProfile"/>): the first <c>Casters</c> key lights cast (hard or soft, with the profile's map size), the rest and
+    /// every other light do not. The positional shadow atlas of the viewport is sized for it (two quadrants of one map each). May be called before the room is ready: the level is kept and applied when it is.
+    /// </summary>
+    public void ApplyShadows(int level)
+    {
+        _shadowLevel = level;
+        var profile = EditorLightRules.ShadowProfile(level);
+        Shadows = profile;
+        for (var i = 0; i < _keyLights.Count; i++)
+        {
+            var light = _keyLights[i];
+            light.ShadowEnabled = i < profile.Casters;
+            light.ShadowBias = 0.04f;
+            light.ShadowNormalBias = 1.0f;
+            light.ShadowBlur = profile.Soft ? 2.0f : 1.0f;
+        }
+        var viewport = GetViewport();
+        if (viewport is null)
+            return;
+        if (_savedAtlas is null)
+        {
+            var quads = new Viewport.PositionalShadowAtlasQuadrantSubdiv[4];
+            for (var q = 0; q < 4; q++)
+                quads[q] = viewport.GetPositionalShadowAtlasQuadrantSubdiv(q);
+            _savedAtlas = (viewport.PositionalShadowAtlasSize, quads);
+        }
+        viewport.PositionalShadowAtlasSize = profile.MapTexels * 2;
+        viewport.SetPositionalShadowAtlasQuadrantSubdiv(0, Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv1);
+        viewport.SetPositionalShadowAtlasQuadrantSubdiv(1, Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv1);
+        viewport.SetPositionalShadowAtlasQuadrantSubdiv(2, Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled);
+        viewport.SetPositionalShadowAtlasQuadrantSubdiv(3, Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled);
+        RenderingServer.PositionalSoftShadowFilterSetQuality(profile.Soft ? RenderingServer.ShadowQuality.SoftMedium : RenderingServer.ShadowQuality.Hard);
+    }
+
     /// <summary>A light from an authored light: the same type, colour, range and cone, the shared rule's energy, at its place in the mirrored world, on the editor's layer.</summary>
-    private static Light3D? BuildLight(EditorKeptLight kept)
+    private static Light3D? BuildLight(EditorKeptLight kept, bool key)
     {
         var data = kept.Node.Light;
         if (data is null)
             return null;
         var range = (float)EditorLightRules.RangeOf(data.Range);
-        var energy = (float)EditorLightRules.Energy(data.Intensity);
+        var energy = (float)(key ? EditorLightRules.KeyEnergy(data.Intensity) : EditorLightRules.Energy(data.Intensity));
         var colour = new Color(data.ColorR, data.ColorG, data.ColorB);
         var position = new Vector3(-(float)kept.WorldX, (float)kept.WorldY, (float)kept.WorldZ);
         Light3D light;
@@ -187,7 +267,7 @@ public sealed partial class EditorInterior : Node3D
         }
         else
         {
-            var spot = new SpotLight3D { SpotRange = range, SpotAngle = (float)EditorLightRules.SpotHalfAngle(data.SpotAngle), SpotAttenuation = 1f };
+            var spot = new SpotLight3D { SpotRange = range, SpotAngle = (float)EditorLightRules.SpotHalfAngle(data.SpotAngle), SpotAttenuation = key ? (float)EditorLightRules.KeyAttenuation : 1f };
             light = spot;
         }
         light.Name = $"Light_{kept.Node.Name}";

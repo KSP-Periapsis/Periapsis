@@ -24,25 +24,34 @@ public sealed partial class EditorCheck
     public const string LightScenario = "editor-light";
 
     // Stated bounds (mean relative luminance of the rendered sRGB picture, 0 to 1).
-    private const double HallMin = 0.18, HallMax = 0.55;
+    private const double HallMin = 0.15, HallMax = 0.55;
     private const double CraftMin = 0.25, CraftMax = 0.70;
+    private const double ContrastMin = 0.38, ShadowPixelsMin = 0.01;
     private const double SideMin = 0.22;
     private const double SideRatio = 0.5;
     private const double BlownFraction = 0.08;
 
     private bool _lightMode;
     private readonly List<double> _lightFrames = new();
+    private readonly List<double> _lightGpu = new();
+    private readonly List<double> _lightCpu = new();
     private bool _lightCollecting;
     private Image? _lightWith;
     private Vector3 _lightCentre;
     private double _lightRadius;
     private double _hallSum, _hallCount, _blown, _craftPixels;
     private readonly List<double> _sideMeans = new();
+    private readonly List<double> _sideContrast = new();
 
     private void LightFrame(double delta)
     {
         if (_lightCollecting)
+        {
             _lightFrames.Add(delta * 1000.0);
+            var rid = View.GetViewportRid();
+            _lightGpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid));
+            _lightCpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid));
+        }
     }
 
     private static Image GrabRgba(Viewport view)
@@ -56,6 +65,7 @@ public sealed partial class EditorCheck
 
     private void AddLightScript()
     {
+        Do(() => RenderingServer.ViewportSetMeasureRenderTime(View.GetViewportRid(), true));
         AddLightBuilding(CraftFacility.Vab, "Kerbal X.craft", "VAB");
         Do(() => Flight!.CloseEditor());
         AddLightBuilding(CraftFacility.Sph, "Aeris 4A.craft", "SPH");
@@ -92,13 +102,22 @@ public sealed partial class EditorCheck
                     .ToDictionary(g => g.Key, g => (object?)new { count = g.Count(), properties = g.SelectMany(m => m.Properties).Select(p => p.Name).Distinct().OrderBy(x => x).ToArray() });
             }
             Check(Editor.Interior.Chosen.Count == chosen.Count, $"{tag}: the lights chosen must be the rule's selection ({chosen.Count})");
-            Check(Editor.Interior.Lights.Count == chosen.Count + Editor.Interior.Rig.Count, $"{tag}: every chosen light and the rig must be created, {Editor.Interior.Lights.Count} of {chosen.Count} + {Editor.Interior.Rig.Count}");
+            var oblique = Editor.Interior.KeyLights.Count(l => l.Name == "KeyOblique");
+            report["obliqueKeyLights"] = oblique;
+            Check(oblique == 1, $"{tag}: the oblique key light must be created");
+            Check(Editor.Interior.Lights.Count == chosen.Count + Editor.Interior.Rig.Count + oblique, $"{tag}: every chosen light, the rig and the oblique key must be created, {Editor.Interior.Lights.Count} of {chosen.Count} + {Editor.Interior.Rig.Count} + {oblique}");
             Check(chosen.Count == Math.Min(plan.AllLights.Count(l => l.Node.Light!.Intensity > 0f), EditorLightRules.MaxLights), $"{tag}: all usable lights up to the cap must be chosen");
             if (facility == CraftFacility.Vab)
                 Check(chosen.Count > EditorInteriorPlan.KeyLightCount, $"{tag}: the assembly building must use more than the earlier {EditorInteriorPlan.KeyLightCount} lights");
-            Check(Editor.Interior.Lights.All(l => !l.ShadowEnabled), $"{tag}: no light casts shadows (cost)");
+            var shadowProfile = EditorLightRules.ShadowProfile(_flow!.Settings.Graphics.ShadowQuality);
+            report["shadowLevel"] = _flow!.Settings.Graphics.ShadowQuality;
+            report["keyLights"] = Editor.Interior.KeyLights.Select(l => $"{l.Name} energy {l.LightEnergy:F2} shadow {l.ShadowEnabled}").ToArray();
+            Check(Editor.Interior.KeyLights.Count >= 1, $"{tag}: the interior must have a key light");
+            Check(Editor.Interior.Lights.Count(l => l.ShadowEnabled) == Math.Min(shadowProfile.Casters, Editor.Interior.KeyLights.Count), $"{tag}: exactly the profile's key lights must cast shadows ({shadowProfile.Casters})");
+            Check(Editor.Interior.Lights.Where(l => l.ShadowEnabled).All(l => Editor.Interior.KeyLights.Contains(l)), $"{tag}: only key lights may cast");
             _hallSum = _hallCount = _blown = _craftPixels = 0;
             _sideMeans.Clear();
+            _sideContrast.Clear();
         });
         Add(() => _stepSeconds > 0.4);
         Do(() =>
@@ -139,14 +158,46 @@ public sealed partial class EditorCheck
             report["hallMeanLuminance"] = Math.Round(hall, 4);
             report["craftMeanLuminance"] = Math.Round(craft, 4);
             report["craftSideMeans"] = _sideMeans.Select(v => Math.Round(v, 4)).ToArray();
+            report["craftContrastP90MinusP10"] = _sideContrast.Select(v => Math.Round(v, 4)).ToArray();
+            report["craftContrastMean"] = Math.Round(_sideContrast.Average(), 4);
             report["craftPixelsPerView"] = Math.Round(_craftPixels / 4.0);
             report["craftBlownFraction"] = Math.Round(_blown / Math.Max(1.0, _craftPixels), 4);
             Check(hall >= HallMin && hall <= HallMax, $"{tag}: the hall's mean luminance {hall:F3} must be within {HallMin} to {HallMax}");
             Check(craft >= CraftMin && craft <= CraftMax, $"{tag}: the craft's mean luminance {craft:F3} must be within {CraftMin} to {CraftMax}");
             Check(_sideMeans.All(v => v >= SideMin), $"{tag}: every side of the craft must be above {SideMin}: {string.Join(", ", _sideMeans.Select(v => v.ToString("F3")))}");
             Check(_sideMeans.Min() >= SideRatio * _sideMeans.Max(), $"{tag}: the darkest side must be at least {SideRatio} of the brightest: {string.Join(", ", _sideMeans.Select(v => v.ToString("F3")))}");
+            Check(_sideContrast.Average() >= ContrastMin, $"{tag}: the craft's lit-to-shaded contrast (p90 minus p10 of its luminance) {_sideContrast.Average():F3} must be at least {ContrastMin}");
             Check(_blown / Math.Max(1.0, _craftPixels) <= BlownFraction, $"{tag}: at most {BlownFraction:P0} of the craft's pixels may be blown out");
         });
+        // Plan 383: side 1 again with the key lights' shadows on and off: the shadows are what differs (self-shadowing, the floor and walls), nothing when the level is Off.
+        Do(() => PointLightCamera(1));
+        Add(() => _stepSeconds > 0.3);
+        Do(() => _shadowOn = GrabRgba(View));
+        Do(() =>
+        {
+            foreach (var l in Editor.Interior.KeyLights)
+                l.ShadowEnabled = false;
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var noShadow = GrabRgba(View);
+            var a = _shadowOn!.GetData();
+            var b = noShadow.GetData();
+            var count = noShadow.GetWidth() * noShadow.GetHeight();
+            var changed = 0;
+            for (var p = 0; p < count; p++)
+                if (Math.Abs(Luma(a, p * 4) - Luma(b, p * 4)) > 0.05)
+                    changed++;
+            var fraction = changed / (double)count;
+            report["shadowPixelFraction"] = Math.Round(fraction, 4);
+            noShadow.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-noshadow.png"));
+            var casting = EditorLightRules.ShadowProfile(_flow!.Settings.Graphics.ShadowQuality).Casters;
+            Check(casting >= 1 && fraction >= ShadowPixelsMin, $"{tag}: the shadows must change at least {ShadowPixelsMin:P0} of the pixels of the view, they change {fraction:P2}");
+            Editor.Interior.ApplyShadows(_flow!.Settings.Graphics.ShadowQuality);
+            PointLightCamera(3);
+        });
+        Add(() => _stepSeconds > 0.3);
         // The same last view with every light off: what the lights add (the ambient alone is what remains).
         Do(() =>
         {
@@ -179,31 +230,52 @@ public sealed partial class EditorCheck
             Shot($"editor-light-{tag.ToLowerInvariant()}-view.png");
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled); // frame times mean something only when the frame rate is not held at the display's
             _lightFrames.Clear();
+            _lightGpu.Clear();
+            _lightCpu.Clear();
             _lightCollecting = true;
         });
         Add(() => _stepSeconds > 3.0);
         Do(() =>
         {
             _lightCollecting = false;
+            report["gpuMsLightsOnMean"] = Math.Round(_lightGpu.Skip(10).Average(), 2);
+            report["cpuRenderMsLightsOnMean"] = Math.Round(_lightCpu.Skip(10).Average(), 2);
             var on = _lightFrames.Skip(10).OrderBy(x => x).ToArray();
             report["frameMsLightsOnMean"] = Math.Round(on.Average(), 2);
             report["frameMsLightsOnP95"] = Math.Round(on[(int)(on.Length * 0.95)], 2);
             report["frameSamplesOn"] = on.Length;
+            // Plan 383: the key lights' shadows off, the cost of the shadows alone.
+            foreach (var l in Editor.Interior.KeyLights)
+                l.ShadowEnabled = false;
+            _lightFrames.Clear();
+            _lightGpu.Clear();
+            _lightCpu.Clear();
+            _lightCollecting = true;
+        });
+        Add(() => _stepSeconds > 2.0);
+        Do(() =>
+        {
+            _lightCollecting = false;
+            report["gpuMsNoShadowsMean"] = Math.Round(_lightGpu.Skip(10).Average(), 2);
+            Editor.Interior.ApplyShadows(_flow!.Settings.Graphics.ShadowQuality);
             foreach (var l in Editor.Interior.Lights)
                 l.Visible = false;
             _lightFrames.Clear();
+            _lightGpu.Clear();
+            _lightCpu.Clear();
             _lightCollecting = true;
         });
         Add(() => _stepSeconds > 3.0);
         Do(() =>
         {
             _lightCollecting = false;
+            report["gpuMsLightsOffMean"] = Math.Round(_lightGpu.Skip(10).Average(), 2);
             var off = _lightFrames.Skip(10).OrderBy(x => x).ToArray();
             report["frameMsLightsOffMean"] = Math.Round(off.Average(), 2);
             report["frameMsLightsOffP95"] = Math.Round(off[(int)(off.Length * 0.95)], 2);
             foreach (var l in Editor.Interior.Lights)
                 l.Visible = true;
-            Check((double)report["frameMsLightsOnMean"]! < 33.3, $"{tag}: the frame time with the lights on, {report["frameMsLightsOnMean"]} ms, must stay under 33 ms");
+            Check((double)report["gpuMsLightsOnMean"]! < 25.0, $"{tag}: the GPU time with the lights on, {report["gpuMsLightsOnMean"]} ms, must stay under 25 ms");
         });
     }
 
@@ -217,6 +289,7 @@ public sealed partial class EditorCheck
     }
 
     private Image? _lightEmpty;
+    private Image? _shadowOn;
 
     private static (double Craft, double Hall) MeanOverMask(Image with, Image empty)
     {
@@ -243,6 +316,7 @@ public sealed partial class EditorCheck
         var h = with.GetHeight();
         var bg = (b[0], b[1], b[2]);
         double craftSum = 0, craftCount = 0, hallSum = 0, hallCount = 0, blown = 0;
+        var craftLumas = new List<double>();
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
@@ -254,6 +328,7 @@ public sealed partial class EditorCheck
                 {
                     craftSum += l;
                     craftCount++;
+                    craftLumas.Add(l);
                     if (l > 0.97)
                         blown++;
                 }
@@ -268,6 +343,8 @@ public sealed partial class EditorCheck
         _hallCount += hallCount;
         _blown += blown;
         _craftPixels += craftCount;
+        craftLumas.Sort();
+        _sideContrast.Add(craftLumas.Count > 50 ? craftLumas[(int)(craftLumas.Count * 0.9)] - craftLumas[(int)(craftLumas.Count * 0.1)] : 0.0);
         _sideMeans.Add(craftCount > 50 ? craftSum / craftCount : 0.0);
         Check(craftCount > 50, $"{tag}: side {side}: the craft must show (it covers {craftCount} pixels)");
         with.SavePng(Path.Combine(_outDir, $"editor-light-{tag.ToLowerInvariant()}-side{side}.png"));

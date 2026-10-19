@@ -33,6 +33,6 @@ See the task doc.
 
 ## Open
 
-- The authored shadows are not drawn (51 lights: cost), so the sun and the window panes shine through the walls as far as their range; the hall is lit but not shadowed.
+- (Plan 383 added two shadow-casting key lights and lowered the ambient.) The authored shadows are not drawn (51 lights: cost), so the sun and the window panes shine through the walls as far as their range; the hall is lit but not shadowed.
 - The emissive scale (a fifth) is a guess: the original shader's emissive mask (a separate texture) is not loaded, so a whole surface glows.
 - The ambient, the rig and the emissive scale are project choices with no reference reading; the owner may want them brighter or dimmer (constants in `EditorLightRules`).
