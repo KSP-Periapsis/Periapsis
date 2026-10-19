@@ -165,10 +165,13 @@ public static class ExhaustRules
     public static double DistanceToGroundAlongAxis(double heightAboveGroundMetres, double cosineToDown) =>
         cosineToDown < 0.05 ? double.PositiveInfinity : SysMath.Max(0.0, heightAboveGroundMetres) / cosineToDown;
 
+    /// <summary>Plan 377: a solid booster's flame is much brighter than a liquid engine's (0.22): an intense, near-white core.</summary>
+    public const double SolidIntensity = 1.8;
+
     /// <summary>Base brightness per style (plans 241 and 250).</summary>
     public static double BaseIntensity(PlumeStyle style) => style switch
     {
-        PlumeStyle.Solid => 0.5,
+        PlumeStyle.Solid => SolidIntensity,
         PlumeStyle.Ion => 0.5,
         PlumeStyle.Monopropellant => 0.35,
         PlumeStyle.AirBreathing => 0.25,
@@ -186,7 +189,7 @@ public static class ExhaustRules
     /// <summary>Core and edge colours (RGB, 0..1) per style.</summary>
     public static ((double R, double G, double B) Core, (double R, double G, double B) Edge) Colours(PlumeStyle style) => style switch
     {
-        PlumeStyle.Solid => ((1.0, 0.95, 0.8), (1.0, 0.6, 0.2)),
+        PlumeStyle.Solid => ((1.0, 0.99, 0.93), (1.0, 0.72, 0.38)),
         PlumeStyle.LiquidFuelOnly => ((0.85, 0.92, 1.0), (0.4, 0.6, 1.0)),
         PlumeStyle.Ion => ((0.6, 0.8, 1.0), (0.15, 0.35, 1.0)),
         PlumeStyle.Monopropellant => ((0.95, 0.95, 1.0), (0.6, 0.65, 0.7)),

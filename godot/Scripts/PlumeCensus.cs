@@ -26,13 +26,14 @@ internal sealed partial class PlumeCensus
     private int _phase;
     private bool _built;
 
+    private readonly SortedDictionary<string, int> _nozzleCounts = new();
     private int _engines, _nozzles, _measured, _fallback, _noFlame;
     private double _worstBellError, _worstThrottleSpread;
     private int _lengthSamples, _lengthOrderViolations;
     private double _thrustLengthMinRatio = double.MaxValue, _thrustLengthMaxRatio;
 
     /// <summary>True once the measurements and the close-up shots are done.</summary>
-    public bool Finished => _phase == 6 || _phase >= 8;
+    public bool Finished => _phase == 6 || _phase == 8 || _phase >= 10;
 
     public PlumeCensus(VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
     {
@@ -52,6 +53,11 @@ internal sealed partial class PlumeCensus
         if (_phase == 7)
         {
             StepJetLook();
+            return;
+        }
+        if (_phase == 9)
+        {
+            StepAerospike();
             return;
         }
         if (_phase >= 6)
@@ -101,10 +107,10 @@ internal sealed partial class PlumeCensus
                     var length = nozzle.Node.GlobalTransform.Basis.Y.Length();
                     radii.Add(radius);
                     lengths.Add(length);
-                    points.Add((nozzle.MaxThrustNewtons * throttle, length / EngineEffects.LengthScale(nozzle.FlameStyle ?? nozzle.Style)));
+                    points.Add((nozzle.MaxThrustNewtons * throttle, length / (nozzle.IsRing ? AerospikeRules.LengthScale : EngineEffects.LengthScale(nozzle.FlameStyle ?? nozzle.Style))));
                     if (nozzle.BellMeasured)
                     {
-                        var expected = nozzle.NozzleRadiusMetres * EngineEffects.WidthScale(nozzle.FlameStyle ?? nozzle.Style);
+                        var expected = nozzle.NozzleRadiusMetres * (nozzle.IsRing ? 1.0 : EngineEffects.WidthScale(nozzle.FlameStyle ?? nozzle.Style));
                         var error = Math.Abs(radius - expected) / expected;
                         _worstBellError = Math.Max(_worstBellError, error);
                         if (error > 0.03)
@@ -148,9 +154,24 @@ internal sealed partial class PlumeCensus
         foreach (var (_, plumes) in census)
             plumes?.HideAll();
 
+        // Plan 377: the nozzles drawn per engine, base variant and every variant of the engines that have them.
+        foreach (var (part, plumes) in census)
+            _nozzleCounts[part] = plumes?.Nozzles.Count ?? 0;
+        foreach (var (part, variant, plumes) in _vessel.BuildEngineVariantCensus(_parent))
+        {
+            _nozzleCounts[$"{part}/{variant}"] = plumes?.Nozzles.Count ?? 0;
+            plumes?.HideAll();
+        }
+        // Plan 377: the variants of the two-bell engine show their own bells only (one plume per bell, none from a hidden variant's).
+        foreach (var (key, want) in new[] { ("liquidEngine2-2_v2/SingleBell", 1), ("liquidEngine2-2_v2/DoubleBell", 2) })
+        {
+            if (_nozzleCounts.TryGetValue(key, out var have) && have != want)
+                _fails.Add($"{key}: {have} plumes, expected {want}");
+        }
+
         _parent.QueueFree();
         // Plan 361: PERIAPSIS_JET_LOOK=1 runs the jet shimmer and trail gallery (phase 7) after the other galleries.
-        _phase = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") == "1" ? 5 : JetLookRequested ? 7 : 6;
+        _phase = AerospikeRequested ? 9 : System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") == "1" ? 5 : JetLookRequested ? 7 : 6;
     }
 
     // ---- plan 357 gallery: one engine of each kind, full throttle at sea level, side-on ----------------------------
@@ -237,6 +258,8 @@ internal sealed partial class PlumeCensus
         nozzlesWithoutFlame = _noFlame,
         gallery = _galleryRows,
         jetLook = _jetLookReport,
+        aerospike = _aerospikeRows,
+        nozzleCounts = _nozzleCounts,
         worstBellRadiusError = Math.Round(_worstBellError, 5),
         worstThrottleWidthChange = Math.Round(_worstThrottleSpread, 7),
         lengthSamples = _lengthSamples,

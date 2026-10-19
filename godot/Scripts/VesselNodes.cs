@@ -851,6 +851,31 @@ public sealed class VesselNodes
         return PlumeNodes.Capture(holder, clone, def, container);
     }
 
+    /// <summary>Plan 377 harness: every engine part that has variants, built once per variant, with its plume nodes (the nozzles that show are the variant's own).</summary>
+    public List<(string Part, string Variant, PlumeNodes? Plumes)> BuildEngineVariantCensus(Node3D parent)
+    {
+        var result = new List<(string, string, PlumeNodes?)>();
+        if (_catalogue is null)
+            return result;
+        foreach (var def in _catalogue.Parts)
+        {
+            if (!ExhaustRules.HasEngineModule(def) || PartVariantsData.ReadPart(def) is not { } variants)
+                continue;
+            foreach (var variant in variants.Variants)
+            {
+                var holder = new Node3D { Name = def.Name };
+                parent.AddChild(holder);
+                var clone = InstancePart(def.Name);
+                holder.AddChild(clone);
+                PartVisibility.Apply(clone, def, variant.Name, false);
+                var container = new Node3D { Name = "plumes" };
+                parent.AddChild(container);
+                result.Add((def.Name, variant.Name, PlumeNodes.Capture(holder, clone, def, container)));
+            }
+        }
+        return result;
+    }
+
     public List<(string Part, PlumeNodes? Plumes)> BuildEngineCensus(Node3D parent)
     {
         var result = new List<(string, PlumeNodes?)>();

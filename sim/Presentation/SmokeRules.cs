@@ -24,9 +24,10 @@ public readonly record struct SmokeRange(double Min, double Max)
 /// <param name="Alpha">Opacity at full strength.</param>
 /// <param name="StartOffsetFraction">Where along the plume the puffs start, as a fraction of its length from the bell exit.</param>
 /// <param name="SpawnRadiusMetres">Radius of the sphere around the start point the puff appears in.</param>
+/// <param name="Growth">Plan 377: the size a puff reaches at the end of its life, over its start size (2.5 for most smoke; a booster's cloud billows to more).</param>
 public readonly record struct SmokePuffSpec(
     SmokeRange StartSize, SmokeRange Lifetime, SmokeRange Speed, double Scatter,
-    double Red, double Green, double Blue, double Alpha, double StartOffsetFraction, double SpawnRadiusMetres);
+    double Red, double Green, double Blue, double Alpha, double StartOffsetFraction, double SpawnRadiusMetres, double Growth = 2.5);
 
 /// <summary>
 /// Smoke from engines and the launch cloud (plans 242, 253): puffs per second from style, throttle and air, the time smoke runs on under
@@ -43,10 +44,13 @@ public static class SmokeRules
     /// <summary>Ambient pressure, atm, from which the air shows smoke in full; none in vacuum.</summary>
     public const double FullAirPressureAtm = 0.3;
 
+    /// <summary>Plan 377: a booster's puffs per second at full throttle in sea-level air (a liquid engine's is 25): a thick trail.</summary>
+    public const double SolidPuffRate = 80.0;
+
     /// <summary>Puffs per second at full throttle in sea-level air, per style. Project choices (plan 242).</summary>
     public static double RatePerSecond(PlumeStyle style) => style switch
     {
-        PlumeStyle.Solid => 40.0,
+        PlumeStyle.Solid => SolidPuffRate,
         PlumeStyle.LiquidFuelOxidizer => 25.0,
         PlumeStyle.LiquidFuelOnly => 12.0,
         PlumeStyle.AirBreathing => 2.0,
@@ -88,13 +92,14 @@ public static class SmokeRules
         var r = SysMath.Max(0.3, nozzleRadiusMetres);
         var solid = style == PlumeStyle.Solid;
         return new SmokePuffSpec(
-            StartSize: new SmokeRange(r * (solid ? 16.0 : 12.0) * 0.8, r * (solid ? 16.0 : 12.0) * 1.3),
-            Lifetime: solid ? new SmokeRange(10.0, 16.0) : new SmokeRange(6.0, 10.0),
+            StartSize: new SmokeRange(r * (solid ? 18.0 : 12.0) * 0.8, r * (solid ? 18.0 : 12.0) * 1.3),
+            Lifetime: solid ? new SmokeRange(14.0, 22.0) : new SmokeRange(6.0, 10.0),
             Speed: new SmokeRange(15.0, 30.0),
-            Scatter: 3.0,
-            Red: solid ? 0.92 : 0.85, Green: solid ? 0.91 : 0.85, Blue: solid ? 0.90 : 0.88, Alpha: solid ? 0.85 : 0.6,
+            Scatter: solid ? 6.0 : 3.0,
+            Red: solid ? 0.89 : 0.85, Green: solid ? 0.89 : 0.85, Blue: solid ? 0.88 : 0.88, Alpha: solid ? 0.92 : 0.6,
             StartOffsetFraction: 0.3,
-            SpawnRadiusMetres: r);
+            SpawnRadiusMetres: r,
+            Growth: solid ? 4.5 : 2.5);
     }
 
     /// <summary>
@@ -112,7 +117,7 @@ public static class SmokeRules
 
     /// <summary>One plume's share of the launch cloud's strength.</summary>
     public static double LaunchCloudStrength(PlumeStyle style, double throttle, double nozzleRadiusMetres) =>
-        throttle * SysMath.Max(0.5, RatePerSecond(style) / 10.0) * nozzleRadiusMetres;
+        throttle * SysMath.Max(0.5, (style == PlumeStyle.Solid ? 40.0 : RatePerSecond(style)) / 10.0) * nozzleRadiusMetres; // plan 377 thickened a booster's trail, not its launch cloud
 
     /// <summary>The distance from the ground at which a plume of a given length starts to raise the launch cloud.</summary>
     public static double LaunchCloudReach(double plumeLengthMetres) => plumeLengthMetres * 1.5;

@@ -22,6 +22,12 @@ uniform float diamonds = 0.0;
 uniform float diamond_count = 5.0;
 uniform float noise_speed = 3.0;
 uniform float spread = 1.5;
+// Plan 377: a plug nozzle's silhouette (AerospikeRules.RadiusFactor): eased in to a waist, then a column.
+uniform float ring_shape = 0.0;
+uniform float waist_t = 0.15;
+uniform float k_waist = 0.3;
+uniform float k_col = 0.3;
+uniform float k_tail = 0.3;
 
 varying float v_facing;
 varying vec2 v_uv;
@@ -45,6 +51,13 @@ void vertex() {
     float cell = sin(fract(along * diamond_count) * 3.14159265);
     float cell_fade = clamp(1.0 - along * 1.4, 0.0, 1.0);
     flare *= 1.0 + 0.08 * clamp(diamonds / 1.5, 0.0, 1.0) * cell * cell * cell_fade;
+    if (ring_shape > 0.5) {
+        float u = clamp(along / max(waist_t, 0.001), 0.0, 1.0);
+        float e = u * u * (3.0 - 2.0 * u);
+        float g = clamp((along - waist_t) / max(1.0 - waist_t, 0.001), 0.0, 1.0);
+        float after = k_waist + (k_col - k_waist) * (1.0 - exp(-6.0 * g)) + (k_tail - k_col) * g;
+        flare = along <= waist_t ? 1.0 + (k_waist - 1.0) * e : after;
+    }
     VERTEX.xz *= flare;
     v_uv = UV;
     vec3 n = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
@@ -55,7 +68,7 @@ void vertex() {
 void fragment() {
     float along = clamp(v_uv.y, 0.0, 1.0);
     // Seen face-on the tube shows its middle (the core); seen edge-on its rim, thin and faint.
-    float core = pow(clamp(v_facing, 0.0, 1.0), 0.6);
+    float core = pow(clamp(v_facing, 0.0, 1.0), ring_shape > 0.5 ? 2.4 : 0.6);
     float fade = pow(clamp(1.0 - along, 0.0, 1.0), 1.6);
     float hot = exp(-along * 10.0);
     vec2 p = vec2(v_uv.x * 6.0, along * 4.0 - TIME * noise_speed);

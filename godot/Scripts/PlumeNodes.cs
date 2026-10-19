@@ -46,7 +46,13 @@ public sealed class PlumeNodes
         /// <summary>True when the width is the bell exit measured from the model; false for the thrust-based fallback radius (plan 322).</summary>
         public bool BellMeasured { get; internal set; }
 
-        /// <summary>Metres from the thrust transform to the bell exit along the exhaust (0 when the model shows no bell).</summary>
+        /// <summary>Plan 377: this nozzle is a plug nozzle's (aerospike): drawn as a ring plume that hugs the spike, necks in and runs on as a column (<see cref="AerospikeRules"/>).</summary>
+        public bool IsRing { get; internal set; }
+
+        /// <summary>Plan 377: the silhouette of the last <see cref="Apply"/> of a ring plume.</summary>
+        public AerospikeShape RingShape { get; internal set; }
+
+        /// <summary>Metres from the thrust transform to the bell exit along the exhaust (0 when the model shows no bell; negative for a ring plume, whose lip is above it).</summary>
         public double ExitOffsetMetres { get; internal set; }
 
         /// <summary>The parameters of the last <see cref="Apply"/>.</summary>
@@ -92,6 +98,9 @@ public sealed class PlumeNodes
     /// <summary>The plume style of the engine.</summary>
     public PlumeStyle Style { get; }
 
+    /// <summary>Plan 377: true when the engine's nozzle is a plug nozzle (a ring plume).</summary>
+    public bool RingPlume => _plumes.Count > 0 && _plumes[0].IsRing;
+
     /// <summary>Plan 361: true when the engine, in the mode of the last <see cref="Apply"/>, is a jet (it draws the shimmer and the vapour trail).</summary>
     public bool IsJet { get; private set; }
 
@@ -119,6 +128,9 @@ public sealed class PlumeNodes
             nozzles = FindNozzles(clone, definition, thrustName);
         if (nozzles.Count == 0)
             return null;
+        // Plan 377: only the transforms the part's current variant shows emit (the Poodle's single bell and its two bells are both in the model; a variant hides the
+        // other's objects), and transforms inside one bell draw one plume.
+        nozzles = ActiveNozzles(holder, clone, nozzles);
 
         var style = ExhaustRules.StyleOf(definition);
         // maxThrust is kilonewtons; a twin-nozzle engine's nozzles each take their share for the sizing (plan 254).
@@ -136,14 +148,27 @@ public sealed class PlumeNodes
             var radius = ExhaustRules.NozzleRadiusMetres(perNozzleNewtons);
             var exitOffset = 0.0;
             var measured = false;
-            if (TryMeasure(vertices, origins, index, down, radius, out var offset, out var exitRadius))
+            var ring = false;
+            var points = NozzlePoints(vertices, origins, index, down);
+            if (flames[0].Style is null || flames[0].Style == style)
+            {
+                // Plan 377: a plug nozzle (the toroidal engine) is a ring around a spike; the ring is its width and the plume starts at the ring's lip.
+                if (AerospikeRules.TryMeasure(points, out var ringRadius, out var lipAbove, out _))
+                {
+                    ring = true;
+                    measured = true;
+                    radius = ringRadius;
+                    exitOffset = -lipAbove;
+                }
+            }
+            if (!ring && ExhaustRules.TryMeasureBellExit(points, radius, out var offset, out var exitRadius))
             {
                 measured = true;
                 exitOffset = offset;
                 radius = exitRadius;
             }
             // Plan 357: neighbouring nozzles of one engine (the RAPIER's four chambers) do not overlap: a plume is at most half the distance to the nearest other axis.
-            if (origins.Count > 1)
+            if (!ring && origins.Count > 1)
             {
                 var nearestAxis = double.MaxValue;
                 for (var j = 0; j < origins.Count; j++)
@@ -158,6 +183,8 @@ public sealed class PlumeNodes
             }
             var material = new ShaderMaterial { Shader = SharedShader };
             SetColours(material, flames[0].Style ?? style);
+            if (ring)
+                SetRingColours(material);
             var tube = new MeshInstance3D
             {
                 Name = "EnginePlume",
@@ -168,7 +195,7 @@ public sealed class PlumeNodes
                 ExtraCullMargin = 4096f,
             };
             container.AddChild(tube);
-            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, BellMeasured = measured });
+            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, BellMeasured = measured, IsRing = ring });
         }
         return plumes;
     }
@@ -193,11 +220,17 @@ public sealed class PlumeNodes
             {
                 plume.FlameStyle = flame.Style;
                 if (flame.Style is { } changed)
+                {
                     SetColours(plume.Material, changed);
+                    if (plume.IsRing)
+                        SetRingColours(plume.Material);
+                }
             }
             var p = flame.Style is null
                 ? default
-                : drawn is PlumeStyle.AfterburnerFlame or PlumeStyle.ShockBlue or PlumeStyle.ShockRed
+                : plume.IsRing
+                    ? RingParameters(plume, throttle, firing, ambientPressureAtm)
+                    : drawn is PlumeStyle.AfterburnerFlame or PlumeStyle.ShockBlue or PlumeStyle.ShockRed
                     ? ExhaustRules.EvaluateFlame(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm, flame.EmissionAt(throttle))
                     : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
             plume.Parameters = p;
@@ -228,19 +261,30 @@ public sealed class PlumeNodes
             var length = ExhaustRules.ClipToGround(p.LengthMetres, plume.NozzleRadiusMetres, distance);
             plume.LengthMetres = length;
             plume.GroundDistanceMetres = distance;
+            if (plume.IsRing)
+                plume.RingShape = AerospikeRules.ShapeAt(ambientPressureAtm, plume.NozzleRadiusMetres);
 
             // Local +Y runs against the exhaust, so the tube (authored along -Y) leaves along it; right-handed.
             var ey = -down;
             var reference = Math.Abs(ey.Dot(Vector3.Up)) > 0.99 ? Vector3.Right : Vector3.Up;
             var ex = reference.Cross(ey).Normalized();
             var ez = ex.Cross(ey);
-            var r = (float)(plume.NozzleRadiusMetres * EngineEffects.WidthScale(drawn));
+            var r = (float)(plume.NozzleRadiusMetres * (plume.IsRing ? 1.0 : EngineEffects.WidthScale(drawn)));
             plume.Tube.GlobalTransform = new Transform3D(new Basis(ex * r, ey * (float)length, ez * r), exit);
 
             var flicker = ExhaustRules.Flicker(timeSeconds);
             plume.Material.SetShaderParameter("spread", (float)p.Spread);
             plume.Material.SetShaderParameter("intensity", (float)(p.Intensity * flicker));
             plume.Material.SetShaderParameter("diamonds", (float)p.DiamondStrength);
+            if (plume.IsRing)
+            {
+                var shape = plume.RingShape;
+                plume.Material.SetShaderParameter("ring_shape", 1.0f);
+                plume.Material.SetShaderParameter("waist_t", (float)Math.Min(0.8, shape.WaistMetres / Math.Max(length, 1e-3)));
+                plume.Material.SetShaderParameter("k_waist", (float)shape.WaistRatio);
+                plume.Material.SetShaderParameter("k_col", (float)shape.ColumnRatio);
+                plume.Material.SetShaderParameter("k_tail", (float)shape.TailRatio);
+            }
         }
     }
 
@@ -249,6 +293,20 @@ public sealed class PlumeNodes
         var (core, edge) = ExhaustRules.Colours(style);
         material.SetShaderParameter("core_color", new Vector3((float)core.R, (float)core.G, (float)core.B));
         material.SetShaderParameter("edge_color", new Vector3((float)edge.R, (float)edge.G, (float)edge.B));
+    }
+
+    private static void SetRingColours(ShaderMaterial material)
+    {
+        var (core, edge) = AerospikeRules.Colours();
+        material.SetShaderParameter("core_color", new Vector3((float)core.R, (float)core.G, (float)core.B));
+        material.SetShaderParameter("edge_color", new Vector3((float)edge.R, (float)edge.G, (float)edge.B));
+    }
+
+    /// <summary>The ring plume's parameters (plan 377): the thrust-based length times the ring plume's scale, no diamonds, the regime as for any plume.</summary>
+    private static PlumeParameters RingParameters(Plume plume, double throttle, bool firing, double ambientPressureAtm)
+    {
+        var p = ExhaustRules.EvaluateFromThrust(plume.Style, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
+        return p with { LengthMetres = AerospikeRules.LengthMetres(plume.MaxThrustNewtons * Math.Clamp(throttle, 0.0, 1.0), ambientPressureAtm), DiamondStrength = 0.0, Spread = 1.0, Intensity = p.Intensity * 0.6 };
     }
 
     /// <summary>Hides every plume (the part is gone or the effects are off).</summary>
@@ -297,6 +355,44 @@ public sealed class PlumeNodes
         return found;
     }
 
+    /// <summary>Plan 377: the nozzles with no hidden object (a variant's, a shroud's) on the way up to the part, minus any that sits inside the bell of one already kept (lateral distance under <see cref="SameBellMetres"/>).</summary>
+    internal static List<Node3D> ActiveNozzles(Node3D holder, Node3D clone, List<Node3D> nozzles)
+    {
+        var down = DownInHolder(holder, clone);
+        var kept = new List<Node3D>();
+        var keptOrigins = new List<Vector3>();
+        foreach (var n in nozzles)
+        {
+            var hidden = false;
+            for (Node? a = n; a is Node3D a3 && !ReferenceEquals(a, holder); a = a.GetParent())
+            {
+                if (!a3.Visible)
+                {
+                    hidden = true;
+                    break;
+                }
+            }
+            if (hidden)
+                continue;
+            var origin = RelativeTo(holder, n).Origin;
+            var duplicate = false;
+            foreach (var other in keptOrigins)
+            {
+                var d = origin - other;
+                if ((d - down * d.Dot(down)).Length() < SameBellMetres)
+                    duplicate = true;
+            }
+            if (duplicate)
+                continue;
+            kept.Add(n);
+            keptOrigins.Add(origin);
+        }
+        return kept.Count > 0 ? kept : nozzles;
+    }
+
+    /// <summary>Two thrust transforms closer than this (across the exhaust axis) are in the same bell.</summary>
+    private const double SameBellMetres = 0.05;
+
     private static void CollectByName(Node3D node, string name, List<Node3D> into)
     {
         if (node.HasMeta(ModelBuilder.ModelNodeNameMeta) && node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString() == name)
@@ -325,9 +421,9 @@ public sealed class PlumeNodes
 
     /// <summary>
     /// The bell of one nozzle (plan 322): the vertices of the part's visible meshes that lie nearer this nozzle's axis than any other nozzle's
-    /// (a twin or a four-nozzle engine keeps each bell to itself), measured by <see cref="ExhaustRules.TryMeasureBellExit"/>.
+    /// (a twin or a four-nozzle engine keeps each bell to itself), as (metres below the thrust transform, metres from its axis), measured by <see cref="ExhaustRules.TryMeasureBellExit"/> or, for a plug nozzle, <see cref="AerospikeRules.TryMeasure"/>.
     /// </summary>
-    private static bool TryMeasure(List<Vector3> vertices, IReadOnlyList<Vector3> origins, int index, Vector3 down, double thrustRadius, out double offset, out double radius)
+    private static List<(double Below, double Lateral)> NozzlePoints(List<Vector3> vertices, IReadOnlyList<Vector3> origins, int index, Vector3 down)
     {
         var origin = origins[index];
         var points = new List<(double Below, double Lateral)>();
@@ -348,7 +444,7 @@ public sealed class PlumeNodes
             if (nearest)
                 points.Add((below, lateral));
         }
-        return ExhaustRules.TryMeasureBellExit(points, thrustRadius, out offset, out radius);
+        return points;
     }
 
     /// <summary>Every vertex of the part's drawn meshes in the holder's frame; a hidden object (a variant not shown, a collider) and the engine shroud (it encloses the bell; the plume leaves the bell) are skipped.</summary>

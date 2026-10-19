@@ -32,6 +32,7 @@ public sealed class SmokeNodes
         public float Age;
         public float Rotation;
         public float Buoyancy;
+        public float Growth;
         public Color Colour;
     }
 
@@ -253,6 +254,7 @@ public sealed class SmokeNodes
             Lifetime = (float)spec.Lifetime.At(_rng.Randf()),
             Rotation = (float)_rng.RandfRange(0f, TwoPi),
             Buoyancy = buoyancy,
+            Growth = (float)spec.Growth,
             Colour = new Color((float)spec.Red, (float)spec.Green, (float)spec.Blue, (float)spec.Alpha),
         };
         Emitted++;
@@ -318,7 +320,7 @@ public sealed class SmokeNodes
             ref readonly var p = ref _puffs[_order[k]];
             var t = p.Age / p.Lifetime;
             // Grow 0.3 -> 1 -> 2.5 of the start size; fade in fast, out slow.
-            var grow = t < 0.3f ? Mathf.Lerp(0.3f, 1f, t / 0.3f) : Mathf.Lerp(1f, 2.5f, (t - 0.3f) / 0.7f);
+            var grow = t < 0.3f ? Mathf.Lerp(0.3f, 1f, t / 0.3f) : Mathf.Lerp(1f, p.Growth, (t - 0.3f) / 0.7f);
             var alpha = t < 0.08f ? t / 0.08f : (t < 0.5f ? Mathf.Lerp(1f, 0.6f, (t - 0.08f) / 0.42f) : Mathf.Lerp(0.6f, 0f, (t - 0.5f) / 0.5f));
             var size = p.StartSize * grow;
             var o = k * FloatsPerInstance;
