@@ -213,4 +213,112 @@ public sealed class SoundRulesTests
         // Back and idle: read as new, no event.
         Assert.Empty(director.Step(new[] { Engine("p1", src, false, 0.0) }, 1.0, 0.0, 0, 0).Shots);
     }
+
+    // ---- plan 399: other vessels, RCS, parachutes, a crash, music ----
+
+    private const string RcsPart = @"PART
+{
+    name = rcsTest
+    EFFECTS
+    {
+        running
+        {
+            AUDIO
+            {
+                clip = sound_vent_soft
+                volume = 0.0 0.0
+                volume = 1.0 0.5
+                pitch = 1.0 1.0
+                loop = true
+            }
+        }
+    }
+    MODULE
+    {
+        name = ModuleRCSFX
+        runningEffectName = running
+    }
+}";
+
+    private const string ChutePart = @"PART
+{
+    name = chuteTest
+    sound_parachute_single = deploy
+    sound_parachute_open = activate
+    MODULE
+    {
+        name = ModuleParachute
+    }
+}";
+
+    [Fact]
+    public void DistanceGainIsFullInsideTheUnitThenInverseThenSilent()
+    {
+        Assert.Equal(1.0, SoundRules.DistanceGain(0.0), Eps);
+        Assert.Equal(1.0, SoundRules.DistanceGain(40.0), Eps);
+        Assert.Equal(0.4, SoundRules.DistanceGain(100.0), Eps);
+        Assert.Equal(0.01, SoundRules.DistanceGain(4000.0), Eps);
+        Assert.Equal(0.0, SoundRules.DistanceGain(5000.1), Eps);
+        Assert.Equal(1.0, SoundRules.DistanceGain(double.NaN), Eps);
+    }
+
+    [Fact]
+    public void AnotherVesselsEngineIsHeardByDistanceAndNotBeyondRange()
+    {
+        var source = EngineSoundSource.From(PartDefinition.Parse(LegacyEngine))!;
+        var d = new FlightSoundDirector();
+        // 100 m away at full throttle in one atmosphere: 1 (loop level) * 1 (air) * 1 (effects) * 0.4 (distance) * 0.8 (master).
+        var frame = d.Step(new[] { new EngineSoundInput("v1:e", source, true, 1.0, 100.0, Remote: true) }, 1.0, 0.0, 0, 0);
+        var loop = Assert.Single(frame.Loops, l => l.Key.StartsWith("v1:e", StringComparison.Ordinal));
+        Assert.Equal(0.4 * 0.8, loop.Volume, Eps);
+        Assert.True(loop.Remote);
+        // 6 km away: not listed at all.
+        frame = d.Step(new[] { new EngineSoundInput("v1:e", source, true, 1.0, 6000.0, Remote: true) }, 1.0, 0.0, 0, 0);
+        Assert.DoesNotContain(frame.Loops, l => l.Key.StartsWith("v1:e", StringComparison.Ordinal));
+        // The controlled vessel's own part is not scaled by the rule (the head's player attenuates it).
+        frame = d.Step(new[] { new EngineSoundInput("e", source, true, 1.0, 100.0) }, 1.0, 0.0, 0, 0);
+        Assert.Equal(0.8, Assert.Single(frame.Loops, l => l.Key.StartsWith("e/", StringComparison.Ordinal)).Volume, Eps);
+    }
+
+    [Fact]
+    public void RcsLoopFollowsTheThrusterDuty()
+    {
+        var source = RcsSoundSource.From(PartDefinition.Parse(RcsPart));
+        Assert.NotNull(source);
+        Assert.Null(RcsSoundSource.From(PartDefinition.Parse(LegacyEngine)));
+        var d = new FlightSoundDirector();
+        // Duty 0.5: the EFFECTS volume curve 0..1 -> 0..0.5 gives 0.25; air 1; effects 1; master 0.8.
+        var frame = d.Step(new[] { new EngineSoundInput("p/rcs", source!, true, 0.5) }, 1.0, 0.0, 0, 0);
+        Assert.Equal(0.25 * 0.8, Assert.Single(frame.Loops, l => l.Key.StartsWith("p/rcs", StringComparison.Ordinal)).Volume, Eps);
+        // Not firing: no loop.
+        frame = d.Step(new[] { new EngineSoundInput("p/rcs", source!, false, 0.0) }, 1.0, 0.0, 0, 0);
+        Assert.DoesNotContain(frame.Loops, l => l.Key.StartsWith("p/rcs", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ParachuteOpeningsAndACrashPlayOnceAndTheFirstFrameOnlyRecords()
+    {
+        var spec = PartSoundData.TryParse(PartDefinition.Parse(ChutePart))!;
+        Assert.Contains(spec.Voices, v => v.Role == SoundRole.Deploy && v.Clip == "sound_parachute_single");
+        Assert.Contains(spec.Voices, v => v.Role == SoundRole.Activate && v.Clip == "sound_parachute_open");
+        var d = new FlightSoundDirector();
+        var none = Array.Empty<EngineSoundInput>();
+        ChuteSoundInput[] At(Periapsis.Sim.Craft.ParachutePhase p) => new[] { new ChuteSoundInput("c", spec, p) };
+        Assert.Empty(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.Stowed), crashed: false).Shots);
+        Assert.Empty(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.Armed), crashed: false).Shots);
+        var opening = d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.SemiDeploying), crashed: false);
+        Assert.Equal("sound_parachute_single", Assert.Single(opening.Shots).Clip);
+        Assert.Empty(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.SemiDeployed), crashed: false).Shots);
+        Assert.Equal("sound_parachute_open", Assert.Single(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.Deploying), crashed: false).Shots).Clip);
+        Assert.Equal(SoundRules.CrashClip, Assert.Single(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.Deployed), crashed: true).Shots).Clip);
+        Assert.Empty(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.Deployed), crashed: true).Shots);
+    }
+
+    [Fact]
+    public void MusicGainIsMasterTimesTheMusicSlider()
+    {
+        var mix = new SoundSettings { Master = 0.5, Music = 0.4 };
+        Assert.Equal(0.2, SoundRules.Gain(mix, SoundCategory.Music), Eps);
+        Assert.Equal(SoundSettings.DefaultMusic, SoundSettings.CreateDefault().Music, Eps);
+    }
 }

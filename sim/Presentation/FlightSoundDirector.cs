@@ -20,17 +20,44 @@ public sealed record EngineSoundSource(PartSoundSpec Spec, bool IsSolid)
     }
 }
 
+/// <summary>The sounds of an RCS part (plan 399: <c>ModuleRCS</c> and <c>ModuleRCSFX</c> name a running group like an engine does), driven by the thrusters' duty.</summary>
+public static class RcsSoundSource
+{
+    /// <summary>The sounds of an RCS part, or null when the part has no RCS module or no running sound.</summary>
+    public static EngineSoundSource? From(PartDefinition? definition)
+    {
+        if (definition is null)
+            return null;
+        var hasRcs = false;
+        foreach (var module in definition.SourceNode.Nodes)
+        {
+            var name = module.GetValues("name");
+            if (module.Name == "MODULE" && name.Count > 0 && name[0].Trim().StartsWith("ModuleRCS", StringComparison.Ordinal))
+                hasRcs = true;
+        }
+        if (!hasRcs)
+            return null;
+        var spec = PartSoundData.TryParse(definition);
+        return spec is not null && spec.HasEngineLoop ? new EngineSoundSource(spec, false) : null;
+    }
+}
+
 /// <summary>One engine's inputs for a frame. <paramref name="Key"/> is stable for the part (its instance id).</summary>
-public readonly record struct EngineSoundInput(string Key, EngineSoundSource Source, bool Running, double Throttle);
+/// <param name="DistanceMetres">How far the engine is from the listener's own vessel; 0 for the controlled vessel's parts, whose distance the head's player applies itself (plan 399).</param>
+/// <param name="Remote">True for a part of another vessel: the director applies <see cref="SoundRules.DistanceGain"/> and the head's player does not attenuate.</param>
+public readonly record struct EngineSoundInput(string Key, EngineSoundSource Source, bool Running, double Throttle, double DistanceMetres = 0.0, bool Remote = false);
+
+/// <summary>One parachute's state for a frame (plan 399); its sounds come from the part's legacy <c>deploy</c> and <c>activate</c> keys.</summary>
+public readonly record struct ChuteSoundInput(string Key, PartSoundSpec Spec, Periapsis.Sim.Craft.ParachutePhase Phase, double DistanceMetres = 0.0, bool Remote = false);
 
 /// <summary>
 /// A sound that plays continuously while it is in the frame: its player keeps playing it at this level and stops when the key is no longer listed. The volume is
 /// final (after the air and the player's volume settings); <see cref="PartKey"/> is the part it comes from (null for the air).
 /// </summary>
-public sealed record SoundLoop(string Key, string Clip, SoundCategory Category, double Volume, double Pitch, string? PartKey, double? MaxVolumeDistance);
+public sealed record SoundLoop(string Key, string Clip, SoundCategory Category, double Volume, double Pitch, string? PartKey, double? MaxVolumeDistance, bool Remote = false);
 
 /// <summary>A sound that plays once, started this frame. The volume is final.</summary>
-public sealed record SoundShot(string Clip, SoundCategory Category, double Volume, double Pitch, string? PartKey);
+public sealed record SoundShot(string Clip, SoundCategory Category, double Volume, double Pitch, string? PartKey, bool Remote = false);
 
 /// <summary>Everything to play this frame: the loops that should be running and the one-shots that start now.</summary>
 public sealed class SoundFrame
@@ -53,6 +80,8 @@ public sealed class FlightSoundDirector
 {
     private readonly Dictionary<string, bool> _running = new(StringComparer.Ordinal);
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Periapsis.Sim.Craft.ParachutePhase> _chutes = new(StringComparer.Ordinal);
+    private bool _wasCrashed;
     private int _lastStagingSerial;
     private bool _primed;
 
@@ -64,7 +93,8 @@ public sealed class FlightSoundDirector
     /// ever rises), <paramref name="decouplersFired"/> how many decouplers the latest staging cut.
     /// </summary>
     public SoundFrame Step(
-        IReadOnlyList<EngineSoundInput> engines, double ambientPressureAtm, double airspeedMetresPerSecond, int stagingSerial, int decouplersFired)
+        IReadOnlyList<EngineSoundInput> engines, double ambientPressureAtm, double airspeedMetresPerSecond, int stagingSerial, int decouplersFired,
+        IReadOnlyList<ChuteSoundInput>? chutes = null, bool crashed = false)
     {
         var frame = new SoundFrame();
         var effects = SoundRules.Gain(Mix, SoundCategory.Effects);
@@ -74,6 +104,12 @@ public sealed class FlightSoundDirector
         foreach (var engine in engines)
         {
             _seen.Add(engine.Key);
+            var reach = engine.Remote ? SoundRules.DistanceGain(engine.DistanceMetres) : 1.0;
+            if (reach <= 0.0)
+            {
+                _running[engine.Key] = engine.Running;
+                continue;
+            }
             var power = SoundRules.EnginePower(engine.Running, engine.Source.IsSolid, engine.Throttle);
             var voices = engine.Source.Spec.Voices;
             for (var i = 0; i < voices.Count; i++)
@@ -82,10 +118,10 @@ public sealed class FlightSoundDirector
                 if (!voice.Loop || !PartSoundSpec.IsLoopRole(voice.Role) || !engine.Running)
                     continue;
                 var level = SoundRules.EngineLoop(voice, power);
-                var volume = level.Volume * air * effects;
+                var volume = level.Volume * air * effects * reach;
                 if (volume <= 0.0)
                     continue;
-                frame.Loops.Add(new SoundLoop(engine.Key + "/" + i, voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, voice.MaxVolumeDistance));
+                frame.Loops.Add(new SoundLoop(engine.Key + "/" + i, voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, voice.MaxVolumeDistance, engine.Remote));
             }
 
             if (_primed && _running.TryGetValue(engine.Key, out var before) && before != engine.Running)
@@ -94,9 +130,9 @@ public sealed class FlightSoundDirector
                 foreach (var voice in engine.Source.Spec.OfRole(role))
                 {
                     var level = SoundRules.EngineLoop(voice, 1.0);
-                    var volume = level.Volume * air * effects;
+                    var volume = level.Volume * air * effects * reach;
                     if (volume > 0.0)
-                        frame.Shots.Add(new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key));
+                        frame.Shots.Add(new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, engine.Remote));
                 }
             }
             _running[engine.Key] = engine.Running;
@@ -112,15 +148,53 @@ public sealed class FlightSoundDirector
                 _running.Remove(key);
         }
 
+        StepChutes(frame, chutes, air, effects);
+
         var wind = SoundRules.Wind(airspeedMetresPerSecond, ambientPressureAtm);
         if (wind.Volume * effects > 0.0)
             frame.Loops.Add(new SoundLoop("air", SoundRules.WindClip, SoundCategory.Effects, wind.Volume * effects, wind.Pitch, null, null));
 
         if (_primed && stagingSerial > _lastStagingSerial && decouplersFired > 0 && effects > 0.0)
             frame.Shots.Add(new SoundShot(SoundRules.StagingClip, SoundCategory.Effects, effects, 1.0, null));
+        if (_primed && crashed && !_wasCrashed && effects > 0.0)
+            frame.Shots.Add(new SoundShot(SoundRules.CrashClip, SoundCategory.Effects, effects, 1.0, null));
+        _wasCrashed = crashed;
         _lastStagingSerial = stagingSerial;
         _primed = true;
         return frame;
+    }
+
+    /// <summary>A chute that goes to its first opening plays its <c>deploy</c> voices, one that opens fully its <c>activate</c> voices (plan 399; the first frame only records).</summary>
+    private void StepChutes(SoundFrame frame, IReadOnlyList<ChuteSoundInput>? chutes, double air, double effects)
+    {
+        if (chutes is null)
+        {
+            _chutes.Clear();
+            return;
+        }
+        foreach (var chute in chutes)
+        {
+            if (_primed && _chutes.TryGetValue(chute.Key, out var before) && before != chute.Phase)
+            {
+                var role = chute.Phase switch
+                {
+                    Periapsis.Sim.Craft.ParachutePhase.SemiDeploying => (SoundRole?)SoundRole.Deploy,
+                    Periapsis.Sim.Craft.ParachutePhase.Deploying => SoundRole.Activate,
+                    _ => null,
+                };
+                var reach = chute.Remote ? SoundRules.DistanceGain(chute.DistanceMetres) : 1.0;
+                if (role is { } r)
+                {
+                    foreach (var voice in chute.Spec.OfRole(r))
+                    {
+                        var volume = air * effects * reach;
+                        if (volume > 0.0)
+                            frame.Shots.Add(new SoundShot(voice.Clip, SoundCategory.Effects, volume, 1.0, chute.Key, chute.Remote));
+                    }
+                }
+            }
+            _chutes[chute.Key] = chute.Phase;
+        }
     }
 
     /// <summary>A button click, final volume (the interface slider times the master).</summary>
@@ -130,6 +204,8 @@ public sealed class FlightSoundDirector
     public void Reset()
     {
         _running.Clear();
+        _chutes.Clear();
+        _wasCrashed = false;
         _lastStagingSerial = 0;
         _primed = false;
     }

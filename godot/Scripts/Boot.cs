@@ -50,6 +50,9 @@ public partial class Boot : Node3D
     /// <summary>The flight's sound (plan 315), or null before the flight is built.</summary>
     public FlightSound? Sound => _sound;
 
+    /// <summary>The hub's and the editor's music (plan 399), or null before the scene is built.</summary>
+    public MusicPlayer? Music => _music;
+
     /// <summary>The session's state right after a resume, before any step; null for a launch.</summary>
     public QuickSaveExpectation? Restored { get; private set; }
 
@@ -135,6 +138,7 @@ public partial class Boot : Node3D
     private GlowCheck? _glowCheck;
     private SoundCheck? _soundCheck;
     private FlightSound? _sound;
+    private MusicPlayer? _music;
     private PrecisionCheck? _precisionCheck;
     private bool _absoluteScene;
     private int _groundBodyId = int.MinValue;
@@ -470,11 +474,15 @@ public partial class Boot : Node3D
         _sound = new FlightSound(roots.InstallRoot, Settings, Log);
         AddChild(_sound);
         UiKit.Clicked = _sound.PlayUiClick;
+        // Plan 399: the hub's and the editor's music, under its own volume.
+        _music = new MusicPlayer(roots.InstallRoot, Settings, Log);
+        AddChild(_music);
         _vessel.CrewRole = PrimaryCrewRole;
         _vessel.CrewFemale = () => CrewFemaleOf(DemoFreePlaySession.PrimaryVesselIndex);
         _vessel.CrewMotion = () => _session?.CrewMotionOf(DemoFreePlaySession.PrimaryVesselIndex) ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
         // Plan 286: the other vessels of the flight, and the force-vector overlay on the controlled one.
         _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing };
+        _sound.Others = _others;
         _forces = new ForceOverlayNodes(_vessel.Root);
         _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
         _evaChute = new EvaChuteNodes(this);
@@ -680,7 +688,7 @@ public partial class Boot : Node3D
         if (GlowCheck.IsScenario(harnessScenario))
             _glowCheck = new GlowCheck(_session, _vessel, _camera, SaveShot, outDir);
         if (SoundCheck.IsScenario(harnessScenario))
-            _soundCheck = new SoundCheck(_session, _sound!, _vessel, outDir);
+            _soundCheck = new SoundCheck(_session, _sound!, _vessel, outDir, _music);
         if (PrecisionCheck.IsScenario(harnessScenario))
             _precisionCheck = new PrecisionCheck(_vessel, _camera!, _bodies!.NodeFor, _boot!.BodyId, _precisionMode, site, ReadArg(args, "-precision-readback") != "0",
                 () => GetViewport().GetTexture().GetImage(), SaveShot, outDir);

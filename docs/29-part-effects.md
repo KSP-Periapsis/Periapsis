@@ -397,7 +397,7 @@ dotnet run --project analysis-tools/muprobe -c Release -- <GameData>/Squad/FX wa
    > **Partly answered 2026-10-16 (plan 315, `AudioTests.InstallClipsDecodeToTheirDeclaredShape`).** The lengths are measured and the two copies are *not* the same clip for the two
    > engine loops: `sound_rocket_mini` is 2.557 s at 48 kHz loose and 7.500 s at 44.1 kHz embedded (PCM16); `sound_rocket_spurts` is 4.564 s (32-bit float) loose and
    > 9.250 s embedded (Vorbis). The other two names are moot: `sound_decoupler_fire` is the same clip loose and embedded (84,860 frames each, **max sample difference 0**, which also checks the PCM16 bank decode against an independent copy), and `sound_click_tick` has the same length (0.031 s). Which copy the original plays for the two engine loops is still observation. Periapsis reads a path-form `clip` as the loose file and a bare name as the
-   > embedded clip, which is the only reading the data allows; for an embedded Vorbis clip it cannot decode it substitutes a loose clip (`InstallAudioLoader.Standins`, a project choice).
+   > embedded clip, which is the only reading the data allows; plan 399 decodes the embedded Vorbis clips (`docs/08` section 2.2.9), so the plan 315 stand-ins (`InstallAudioLoader.Standins`) are gone and the embedded `sound_rocket_hard` and `sound_rocket_spurts` play as themselves.
 6. **Contents of the three `Transform`-only prefabs' children** (§5.2). *Settles by:* data — extend `fxprefabs` to walk
    child transforms (layout already validated, `14` §7.5/§7.16).
 7. **Names and behaviour of the four `unity_builtin_extra` particle shaders** (§5.3). Not in the corpus. *Settles by:* a

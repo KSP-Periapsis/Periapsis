@@ -37,6 +37,9 @@ public sealed class Fsb5Bank
     /// <summary>The codec when it is one of the two the install uses; otherwise null.</summary>
     public Fsb5Codec? Codec => Mode == (int)Fsb5Codec.Pcm16 ? Fsb5Codec.Pcm16 : Mode == (int)Fsb5Codec.Vorbis ? Fsb5Codec.Vorbis : null;
 
+    /// <summary>The Vorbis setup identifier (extra chunk type 11's first four bytes), when the bank has one (docs/08 section 2.2.9).</summary>
+    public uint? VorbisSetupCrc { get; private set; }
+
     public int Channels { get; private set; }
     public int SampleRate { get; private set; }
 
@@ -82,6 +85,8 @@ public sealed class Fsb5Bank
             var type = (int)(chunk >> 25);
             if (type == 2 && size >= 4 && pos + 4 <= end)
                 rate = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(pos, 4));
+            else if (type == 11 && size >= 4 && pos + 4 <= end)
+                bank.VorbisSetupCrc = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(pos, 4));
             pos += size;
         }
         if (rate < 1)
@@ -110,5 +115,30 @@ public sealed class Fsb5Bank
             s[i] = (short)(_bytes[p] | (_bytes[p + 1] << 8)) / 32768f;
         audio = new PcmAudio(Channels, SampleRate, s);
         return true;
+    }
+
+    /// <summary>
+    /// The Vorbis audio packets of the first sample: each is a 16-bit little-endian size and then that many bytes; a zero size or the payload's end stops it.
+    /// Empty for a bank that is not Vorbis.
+    /// </summary>
+    public IReadOnlyList<byte[]> ReadVorbisPackets()
+    {
+        var list = new List<byte[]>();
+        if (Mode != (int)Fsb5Codec.Vorbis)
+            return list;
+        var p = _payloadStart + (int)_firstOffset;
+        var end = _payloadStart + _payloadSize;
+        while (p + 2 <= end)
+        {
+            var len = _bytes[p] | (_bytes[p + 1] << 8);
+            p += 2;
+            if (len == 0 || p + len > end)
+                break;
+            var pk = new byte[len];
+            Array.Copy(_bytes, p, pk, 0, len);
+            list.Add(pk);
+            p += len;
+        }
+        return list;
     }
 }

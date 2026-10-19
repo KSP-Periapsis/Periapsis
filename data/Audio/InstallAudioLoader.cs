@@ -24,15 +24,16 @@ public sealed record AudioLoadResult(AudioLoadStatus Status, PcmAudio? Audio, st
 /// <summary>
 /// Loads the install's audio at runtime (plan 315; AGENTS.md: game content is never redistributed, so nothing here writes a clip to disk). Two homes
 /// (docs/29 section 3.2): a <c>GameData</c>-relative path (<c>Squad/Sounds/sound_rocket_mini</c>, with or without <c>.wav</c>) is a loose WAVE; a bare name
-/// (<c>sound_rocket_hard</c>) is an embedded clip in an FSB5 bank. A bare name whose bank is PCM16 decodes; one whose bank is Vorbis cannot (docs/08 section
-/// 2.2.7), so it resolves through <see cref="Standins"/>, a short project-chosen table, and otherwise reports <see cref="AudioLoadStatus.UndecodableCodec"/>
-/// once and plays nothing. Results are cached per reference; the loader is not thread-safe.
+/// (<c>sound_rocket_hard</c>) is an embedded clip in an FSB5 bank. A bare name whose bank is PCM16 decodes directly; one whose bank is Vorbis decodes through <see cref="FsbVorbis"/> (plan 399, docs/08
+/// section 2.2.9); a loose <c>.ogg</c> decodes through the same Ogg reader. A clip that cannot be decoded reports <see cref="AudioLoadStatus.UndecodableCodec"/>. Results are cached per reference; the loader is not thread-safe.
 /// </summary>
 public sealed class InstallAudioLoader
 {
     private readonly string _gameData;
     private readonly string _dataDirectory;
+    private readonly string _installRoot;
     private readonly Lazy<AudioClipIndex> _index;
+    private readonly Lazy<SetupHeaderTable> _setups;
     private readonly Dictionary<string, AudioLoadResult> _cache = new(StringComparer.Ordinal);
 
     /// <param name="installRoot">The install folder (the one holding <c>GameData</c> and <c>KSP_x64_Data</c>).</param>
@@ -40,21 +41,15 @@ public sealed class InstallAudioLoader
     {
         Guard.ThrowIfNullOrEmpty(installRoot);
         _gameData = Path.Combine(installRoot, "GameData");
+        _installRoot = installRoot;
         _dataDirectory = Path.Combine(installRoot, "KSP_x64_Data");
+        _setups = new Lazy<SetupHeaderTable>(() =>
+        {
+            var player = Path.Combine(_installRoot, "UnityPlayer.dll");
+            return File.Exists(player) ? SetupHeaderTable.Scan(File.ReadAllBytes(player)) : SetupHeaderTable.Scan(Array.Empty<byte>());
+        });
         _index = new Lazy<AudioClipIndex>(() => AudioClipIndex.Build(_dataDirectory));
     }
-
-    /// <summary>
-    /// Project-chosen stand-ins for embedded Vorbis clips this build cannot decode: the key is the bare clip name, the value a loose <c>GameData</c> path.
-    /// Only the running rocket loop has one: the engine's loop is what a player hears most, and the install ships a loose rocket clip that the stock
-    /// Mainsail's own <c>EFFECTS</c> node uses for the same job. Vents, the flameout bang, jets and the ion engine have none and stay silent. A project choice, not
-    /// a claim about what the original plays (docs/29 section 8 question 5).
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> Standins = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["sound_rocket_hard"] = "Squad/Sounds/sound_rocket_mini",
-        ["sound_rocket_spurts"] = "Squad/Sounds/sound_rocket_spurts",
-    };
 
     /// <summary>The embedded-clip index (built on first use).</summary>
     public AudioClipIndex Index => _index.Value;
@@ -79,15 +74,6 @@ public sealed class InstallAudioLoader
         // A bare name: the embedded clip first.
         if (Index.TryGet(reference, out var entry) && entry is not null)
         {
-            if (!entry.IsPcm16)
-            {
-                if (Standins.TryGetValue(reference, out var standin))
-                {
-                    var loose = LoadLoose(standin);
-                    return loose.IsLoaded ? loose with { Detail = $"stand-in for Vorbis clip {reference}" } : loose;
-                }
-                return new AudioLoadResult(AudioLoadStatus.UndecodableCodec, null, reference, "embedded Vorbis clip (docs/08 section 2.2.7)");
-            }
             return LoadEmbedded(entry);
         }
 
@@ -110,13 +96,13 @@ public sealed class InstallAudioLoader
             if (!File.Exists(path))
                 continue;
             var source = "GameData/" + c;
-            if (c.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
-                return new AudioLoadResult(AudioLoadStatus.UndecodableCodec, null, source, "loose Ogg is not decoded in this build");
             try
             {
+                if (c.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+                    return new AudioLoadResult(AudioLoadStatus.Loaded, FsbVorbis.DecodeOgg(File.ReadAllBytes(path)), source, "loose Ogg Vorbis");
                 return new AudioLoadResult(AudioLoadStatus.Loaded, WavDecoder.Decode(File.ReadAllBytes(path)), source, "loose WAVE");
             }
-            catch (Exception e) when (e is InvalidDataException or IOException)
+            catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or EndOfStreamException)
             {
                 return new AudioLoadResult(AudioLoadStatus.Failed, null, source, e.Message);
             }
@@ -144,11 +130,18 @@ public sealed class InstallAudioLoader
                 }
             }
             var parsed = Fsb5Bank.Parse(bank);
-            if (!parsed.TryDecodePcm16(out var audio) || audio is null)
-                return new AudioLoadResult(AudioLoadStatus.UndecodableCodec, null, source, $"FSB5 mode {parsed.Mode}");
-            return new AudioLoadResult(AudioLoadStatus.Loaded, audio, source, "embedded FSB5 PCM16");
+            if (parsed.TryDecodePcm16(out var audio) && audio is not null)
+                return new AudioLoadResult(AudioLoadStatus.Loaded, audio, source, "embedded FSB5 PCM16");
+            if (parsed.Mode == (int)Fsb5Codec.Vorbis)
+            {
+                var vorbis = FsbVorbis.Decode(parsed, _setups.Value);
+                return vorbis is null
+                    ? new AudioLoadResult(AudioLoadStatus.UndecodableCodec, null, source, "FSB5 Vorbis: setup header not found in the player library or no blocksize fits")
+                    : new AudioLoadResult(AudioLoadStatus.Loaded, vorbis, source, "embedded FSB5 Vorbis");
+            }
+            return new AudioLoadResult(AudioLoadStatus.UndecodableCodec, null, source, $"FSB5 mode {parsed.Mode}");
         }
-        catch (Exception e) when (e is InvalidDataException or IOException)
+        catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException or EndOfStreamException)
         {
             return new AudioLoadResult(AudioLoadStatus.Failed, null, source, e.Message);
         }

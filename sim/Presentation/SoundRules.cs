@@ -18,6 +18,8 @@ public enum SoundCategory
     Effects,
     /// <summary>Button clicks: the UI slider.</summary>
     Ui,
+    /// <summary>The hub and editor tracks: the music slider (plan 399).</summary>
+    Music,
 }
 
 /// <summary>
@@ -48,6 +50,31 @@ public static class SoundRules
 
     /// <summary>The clip of a button click (a loose clip in <c>Squad/Sounds</c>). Project choice.</summary>
     public const string UiClickClip = "Squad/Sounds/sound_click_tick";
+
+    /// <summary>The clip played once when a vessel is destroyed. Project choice (plan 399).</summary>
+    public const string CrashClip = "sound_explosion_high";
+
+    /// <summary>Distance, metres, within which another vessel's engine is at full level; farther it falls as 1/distance. Project choice (plan 399).</summary>
+    public const double RemoteUnitMetres = 40.0;
+
+    /// <summary>Distance, metres, beyond which another vessel's engine is not played at all. Project choice (plan 399): about the edge of where a rocket is still a speck.</summary>
+    public const double RemoteRangeMetres = 5000.0;
+
+    /// <summary>The hub's track and the editor's loop (embedded clips; plan 399, project choices: the original's space-centre ambience is not what these play).</summary>
+    public const string HubMusicClip = "KSP_MissionControlMusic", EditorMusicClip = "editorLoop01";
+
+    /// <summary>
+    /// How much of an engine's sound at the source reaches the listener <paramref name="distanceMetres"/> away: 1 within <see cref="RemoteUnitMetres"/>, then the
+    /// inverse-distance law, and 0 beyond <see cref="RemoteRangeMetres"/> (a vessel that far is not played). Project choice (plan 399).
+    /// </summary>
+    public static double DistanceGain(double distanceMetres)
+    {
+        if (double.IsNaN(distanceMetres) || distanceMetres < 0.0)
+            return 1.0;
+        if (distanceMetres > RemoteRangeMetres)
+            return 0.0;
+        return distanceMetres <= RemoteUnitMetres ? 1.0 : RemoteUnitMetres / distanceMetres;
+    }
 
     /// <summary>Throttle at or below which an engine counts as shut down by the player rather than flamed out. Same threshold as the plumes.</summary>
     public const double ThrottleUpThreshold = ExhaustRules.MinThrottle;
@@ -116,5 +143,5 @@ public static class SoundRules
 
     /// <summary>The volume a category plays at after the player's settings: master times the category slider.</summary>
     public static double Gain(SoundSettings settings, SoundCategory category) =>
-        settings.Master * (category == SoundCategory.Ui ? settings.Ui : settings.Effects);
+        settings.Master * (category switch { SoundCategory.Ui => settings.Ui, SoundCategory.Music => settings.Music, _ => settings.Effects });
 }

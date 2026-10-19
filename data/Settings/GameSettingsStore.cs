@@ -276,6 +276,7 @@ public static class GameSettingsStore
             Master = dto.Master ?? SoundSettings.DefaultMaster,
             Effects = dto.Effects ?? SoundSettings.DefaultEffects,
             Ui = dto.Ui ?? SoundSettings.DefaultUi,
+            Music = dto.Music ?? SoundSettings.DefaultMusic,
         };
     }
 
@@ -290,6 +291,7 @@ public static class GameSettingsStore
             Master = Math.Abs(model.Master - SoundSettings.DefaultMaster) < 1e-9 ? null : model.Master,
             Effects = Math.Abs(model.Effects - SoundSettings.DefaultEffects) < 1e-9 ? null : model.Effects,
             Ui = Math.Abs(model.Ui - SoundSettings.DefaultUi) < 1e-9 ? null : model.Ui,
+            Music = Math.Abs(model.Music - SoundSettings.DefaultMusic) < 1e-9 ? null : model.Music,
         };
     }
 
@@ -414,5 +416,6 @@ public static class GameSettingsStore
         public double? Master { get; set; }
         public double? Effects { get; set; }
         public double? Ui { get; set; }
+        public double? Music { get; set; }
     }
 }

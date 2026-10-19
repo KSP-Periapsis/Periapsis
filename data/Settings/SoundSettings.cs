@@ -17,7 +17,11 @@ public sealed class SoundSettings
     /// <summary>The interface volume of a player who never chose one.</summary>
     public const double DefaultUi = 0.8;
 
+    /// <summary>The music volume of a player who never chose one (plan 399). Project choice: half, so it sits under the effects.</summary>
+    public const double DefaultMusic = 0.5;
+
     private double _master = DefaultMaster;
+    private double _music = DefaultMusic;
     private double _effects = DefaultEffects;
     private double _ui = DefaultUi;
 
@@ -40,6 +44,13 @@ public sealed class SoundSettings
     {
         get => _ui;
         set => _ui = Clamp(value, DefaultUi);
+    }
+
+    /// <summary>Music volume (the menu, hub and editor tracks), 0 to 1.</summary>
+    public double Music
+    {
+        get => _music;
+        set => _music = Clamp(value, DefaultMusic);
     }
 
     /// <summary>The defaults, as a fresh instance.</summary>

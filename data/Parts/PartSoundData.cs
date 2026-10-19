@@ -22,7 +22,11 @@ public enum SoundRole
     Flameout,
     /// <summary>One-shot when a decoupler fires (legacy <c>decouple</c>).</summary>
     Decouple,
-    /// <summary>Any other group (deploy, activate, welding, ...): parsed, not driven by this plan.</summary>
+    /// <summary>One-shot when a chute opens to its first stage (legacy <c>deploy</c>, plan 399).</summary>
+    Deploy,
+    /// <summary>One-shot when a chute opens fully (legacy <c>activate</c>, plan 399).</summary>
+    Activate,
+    /// <summary>Any other group (welding, placement, ...): parsed, not driven.</summary>
     Other,
 }
 
@@ -85,6 +89,8 @@ public static class PartSoundData
         "disengage" => SoundRole.Disengage,
         "flameout" => SoundRole.Flameout,
         "decouple" => SoundRole.Decouple,
+        "deploy" => SoundRole.Deploy,
+        "activate" => SoundRole.Activate,
         _ => SoundRole.Other,
     };
 

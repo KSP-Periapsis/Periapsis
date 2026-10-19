@@ -20,8 +20,8 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     private LineEdit _install = null!;
     private HSlider _scale = null!;
     private Label _scaleText = null!;
-    private HSlider _master = null!, _effects = null!, _ui = null!;
-    private Label _masterText = null!, _effectsText = null!, _uiText = null!;
+    private HSlider _master = null!, _effects = null!, _ui = null!, _music = null!;
+    private Label _masterText = null!, _effectsText = null!, _uiText = null!, _musicText = null!;
 
     /// <param name="settings">The shared settings file.</param>
     /// <param name="installRoot">The install folder in use.</param>
@@ -92,10 +92,12 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         _master = VolumeSlider("MasterVolume", audio.Master, out _masterText);
         _effects = VolumeSlider("EffectsVolume", audio.Effects, out _effectsText);
         _ui = VolumeSlider("UiVolume", audio.Ui, out _uiText);
+        _music = VolumeSlider("MusicVolume", audio.Music, out _musicText);
         AddChild(UiKit.FormRow("Master volume", VolumeRow(_master, _masterText)));
         AddChild(UiKit.FormRow("Effects volume", VolumeRow(_effects, _effectsText)));
         AddChild(UiKit.FormRow("Interface volume", VolumeRow(_ui, _uiText)));
-        var soundNote = UiKit.Text("Engines, wind and staging follow the effects volume, button clicks the interface volume; the master scales both. The other heads read the same settings.", UiTheme.FontCaption, UiTheme.TextDim);
+        AddChild(UiKit.FormRow("Music volume", VolumeRow(_music, _musicText)));
+        var soundNote = UiKit.Text("Engines, wind, parachutes and staging follow the effects volume, button clicks the interface volume, the hub and editor tracks the music volume; the master scales both. The other heads read the same settings.", UiTheme.FontCaption, UiTheme.TextDim);
         soundNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         soundNote.CustomMinimumSize = new Vector2(0, 0);
         soundNote.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -162,8 +164,11 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     /// <summary>The interface slider.</summary>
     public HSlider UiSlider => _ui;
 
+    /// <summary>The music slider.</summary>
+    public HSlider MusicSlider => _music;
+
     /// <summary>Stores the volumes the sliders show (what letting a handle go does).</summary>
-    public void ApplyVolumes() => _settings.SetSound(_master.Value, _effects.Value, _ui.Value);
+    public void ApplyVolumes() => _settings.SetSound(_master.Value, _effects.Value, _ui.Value, _music.Value);
 
     /// <summary>Stores and applies the scale the slider shows (what letting the handle go does).</summary>
     public void ApplyScale() => _settings.SetUiScale(_scale.Value);

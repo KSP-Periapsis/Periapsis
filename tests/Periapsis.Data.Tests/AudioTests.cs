@@ -233,12 +233,13 @@ public sealed class AudioTests
         try
         {
             var path = Path.Combine(dir, "settings.json");
-            var file = GameSettingsFile.Default.WithUi(new UiSettings { UiScale = 1.25 }).WithSound(new SoundSettings { Master = 0.5, Effects = 0.25 });
+            var file = GameSettingsFile.Default.WithUi(new UiSettings { UiScale = 1.25 }).WithSound(new SoundSettings { Master = 0.5, Effects = 0.25, Music = 0.3 });
             GameSettingsStore.Save(file, path);
             var back = GameSettingsStore.Load(path);
             Assert.Equal(0.5, back.Sound!.Master, 1e-9);
             Assert.Equal(0.25, back.Sound.Effects, 1e-9);
             Assert.Equal(SoundSettings.DefaultUi, back.Sound.Ui, 1e-9);
+            Assert.Equal(0.3, back.Sound.Music, 1e-9);
             Assert.Equal(1.25, back.Ui!.UiScale, 1e-9);
             // Another category's write carries the audio across.
             GameSettingsStore.Save(back.WithUi(new UiSettings { UiScale = 1.5 }), path);
@@ -337,15 +338,63 @@ public sealed class AudioTests
         Assert.True(wind.IsLoaded, wind.Detail);
         Assert.Equal(8.086, wind.Audio!.DurationSeconds, 0.01);
 
-        // An embedded Vorbis clip with no stand-in is reported; one with a stand-in loads the loose clip.
-        Assert.Equal(AudioLoadStatus.UndecodableCodec, loader.Load("sound_vent_soft").Status);
-        var hard = loader.Load("sound_rocket_hard");
-        Assert.True(hard.IsLoaded);
-        Assert.Contains("stand-in", hard.Detail);
+        // Embedded Vorbis clips decode (plan 399).
+        var vent = loader.Load("sound_vent_soft");
+        Assert.True(vent.IsLoaded, vent.Detail);
+        Assert.True(vent.Audio!.DurationSeconds > 0.2);
+
+        // The one loose Ogg file decodes through the same reader; the embedded clip of the same name is the same length.
+        var oggLoose = loader.Load("Squad/Sounds/editorLoop01.ogg");
+        Assert.True(oggLoose.IsLoaded, oggLoose.Detail);
+        Assert.Equal(2, oggLoose.Audio!.Channels);
+        Assert.Equal(loader.Index.Clips["editorLoop01"].LengthSeconds, oggLoose.Audio.DurationSeconds, 0.1);
+        // Stripped setup records are rebuilt from the player file: every distinct setup the banks name is found (docs/08 section 2.2.9).
+        var table = SetupHeaderTable.Scan(File.ReadAllBytes(Path.Combine(root, "UnityPlayer.dll")));
+        _out.WriteLine($"setup headers found {table.Count}");
+        Assert.True(table.Count >= 22, "setup headers found " + table.Count);
         Assert.Equal(AudioLoadStatus.NotFound, loader.Load("no_such_clip_315").Status);
 
         // The index agrees with docs/08 section 2.2: 187 clips, 114 PCM16 / 73 Vorbis (two names occur in two files, so the by-name count is smaller).
         _out.WriteLine($"by-name clips {loader.Index.Clips.Count}; PCM16 {loader.Index.Clips.Values.Count(c => c.IsPcm16)}");
         Assert.InRange(loader.Index.Clips.Count, 180, 187);
+    }
+
+    [Fact]
+    public void EveryEmbeddedVorbisClipDecodesToItsDeclaredLength()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root is null)
+            return;
+        var loader = new InstallAudioLoader(root);
+        int ok = 0, total = 0, loud = 0;
+        var pairs = new Dictionary<(int, int), int>();
+        var failures = new List<string>();
+        foreach (var (name, entry) in loader.Index.Clips)
+        {
+            if (entry.IsPcm16)
+                continue;
+            total++;
+            var r = loader.Load(name);
+            if (!r.IsLoaded)
+            {
+                failures.Add(name + ": " + r.Detail);
+                continue;
+            }
+            ok++;
+            _out.WriteLine("  ok " + name + " " + r.Audio!.Channels + "ch " + r.Audio.SampleRate + " " + r.Audio.DurationSeconds.ToString("F2") + "s");
+            pairs[FsbVorbis.LastBlockSizes] = pairs.GetValueOrDefault(FsbVorbis.LastBlockSizes) + 1;
+            var peak = r.Audio!.Samples.Max(Math.Abs);
+            Assert.True(peak <= 1.5f, name + " peak " + peak);
+            if (peak > 0.01f)
+                loud++;
+            Assert.Equal(entry.LengthSeconds, r.Audio.DurationSeconds, 0.05);
+        }
+        _out.WriteLine($"Vorbis clips decoded {ok} of {total} ({loud} audible); blocksize exponents (short, long) used: " + string.Join(", ", pairs.Select(kv => $"{kv.Key} x{kv.Value}")));
+        // Every embedded clip is 256 / 2048 (the first candidate): the decoded length matches the bank's frame count with it.
+        Assert.Single(pairs);
+        Assert.Equal((8, 11), pairs.Keys.Single());
+        foreach (var f in failures)
+            _out.WriteLine("  FAILED " + f);
+        Assert.Empty(failures);
     }
 }

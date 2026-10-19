@@ -2,8 +2,10 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Audio;
+using Periapsis.Data.Parts;
 using Periapsis.Data.Settings;
 using Periapsis.Sim.Presentation;
 
@@ -23,8 +25,8 @@ public readonly record struct SoundPlayerReading(string Key, string Clip, bool P
 /// </summary>
 /// <remarks>
 /// Players live under this node, not under the part: a staging rebuilds the part nodes and a loop parented there would restart. The 3D ones follow their part's
-/// position each frame. Godot's current <see cref="Camera3D"/> is the listener. A clip this build cannot decode (an embedded Vorbis clip, docs/08 section 2.2.7) is
-/// logged once and plays nothing; the rules still list its voice, so the harness reads the same numbers either way.
+/// position each frame. Godot's current <see cref="Camera3D"/> is the listener. A clip this build cannot decode (none in the install since plan 399, which decodes the embedded
+/// Vorbis clips, docs/08 section 2.2.9) is logged once and plays nothing; the rules still list its voice, so the harness reads the same numbers either way.
 /// </remarks>
 public sealed partial class FlightSound : Node
 {
@@ -47,6 +49,9 @@ public sealed partial class FlightSound : Node
     private readonly Dictionary<(string Clip, bool Loop), AudioStreamWav?> _streams = new();
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LoopPlayer> _loops = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EngineSoundSource?> _rcsSources = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PartSoundSpec?> _chuteSpecs = new(StringComparer.Ordinal);
+    private readonly List<ChuteSoundInput> _chutes = new();
     private readonly List<EngineSoundInput> _engines = new();
     private readonly List<SoundVoiceState> _voices = new();
     private readonly Dictionary<string, Node3D> _partNodes = new(StringComparer.Ordinal);
@@ -59,6 +64,12 @@ public sealed partial class FlightSound : Node
         _log = log;
         Name = "FlightSound";
     }
+
+    /// <summary>The other vessels of the flight (plan 399): their engines and chutes are heard by distance. Set by <see cref="Boot"/>; null hears only the controlled vessel.</summary>
+    public OtherVesselNodes? Others { get; set; }
+
+    /// <summary>The clip loader (shared with the music player's decisions about what is playable).</summary>
+    public InstallAudioLoader Loader => _loader;
 
     /// <summary>The director (its <see cref="FlightSoundDirector.Mix"/> follows the settings each update).</summary>
     public FlightSoundDirector Director => _director;
@@ -98,6 +109,22 @@ public sealed partial class FlightSound : Node
         return list;
     }
 
+    /// <summary>Harness only (plan 399): treat every other vessel's engines as burning at full throttle, so a run can check what one sounds like at a distance. The frame does not say whether another vessel burns.</summary>
+    public bool ForceRemoteBurn { get; set; }
+
+    /// <summary>Harness: every voice of another vessel's engines the last frame listed, by loop key, with the part's distance from the controlled vessel and whether it burned.</summary>
+    public Dictionary<string, (SoundVoice Voice, double Distance, bool Running)> RemoteVoices { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The most engine inputs of other vessels, and the most loops of theirs held at once, over the run (harness; plan 399).</summary>
+    public int MaxRemoteEngines { get; private set; }
+
+    public int MaxRemoteLoops { get; private set; }
+
+    /// <summary>The most RCS loops held at once and the most parachute inputs seen (harness; plan 399).</summary>
+    public int MaxRcsLoops { get; private set; }
+
+    public int MaxChuteInputs { get; private set; }
+
     /// <summary>One-shots started so far (harness).</summary>
     public int ShotsStarted => _shotCount;
 
@@ -124,7 +151,10 @@ public sealed partial class FlightSound : Node
         }
 
         _engines.Clear();
+        _chutes.Clear();
         _partNodes.Clear();
+        var rcsDuty = RcsDuty(session);
+        var rcsAdded = false;
         for (var i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
@@ -135,17 +165,111 @@ public sealed partial class FlightSound : Node
                 source = EngineSoundSource.From(vessel.PartDefinitionAt(i));
                 _sources[part.PartName] = source;
             }
-            if (source is null)
-                continue;
-            _engines.Add(new EngineSoundInput(id, source, part.EngineRunning, session.CurrentControls.Throttle));
-            if (i < vessel.PartNodes.Count)
-                _partNodes[id] = vessel.PartNodes[i];
+            if (source is not null)
+            {
+                _engines.Add(new EngineSoundInput(id, source, part.EngineRunning, session.CurrentControls.Throttle));
+                if (i < vessel.PartNodes.Count)
+                    _partNodes[id] = vessel.PartNodes[i];
+            }
+            // RCS: the first RCS part with a sound is heard, at the level of the busiest thruster (project choice; the thrusters are not tied to parts in the session).
+            if (!rcsAdded && RcsSourceOf(part.PartName, vessel.PartDefinitionAt(i)) is { } rcs)
+            {
+                _engines.Add(new EngineSoundInput(id + "/rcs", rcs, rcsDuty > 0.0, rcsDuty));
+                if (i < vessel.PartNodes.Count)
+                    _partNodes[id + "/rcs"] = vessel.PartNodes[i];
+                rcsAdded = true;
+            }
+            if (part.Parachute is { } chute && ChuteSpecOf(part.PartName, vessel.PartDefinitionAt(i)) is { } chuteSpec)
+                _chutes.Add(new ChuteSoundInput(id, chuteSpec, chute.Phase));
         }
+        AddOtherVessels(frame, vessel);
 
-        var sound = _director.Step(_engines, session.PrimaryAmbientPressureAtm, frame.Vessels[0].AirspeedMetresPerSecond, session.StagingSerial, session.LastStagingDecouplers);
+        var sound = _director.Step(_engines, session.PrimaryAmbientPressureAtm, frame.Vessels[0].AirspeedMetresPerSecond, session.StagingSerial, session.LastStagingDecouplers,
+            _chutes, session.IsCrashed);
+        MaxRemoteEngines = Math.Max(MaxRemoteEngines, _engines.Count(e => e.Remote));
+        MaxChuteInputs = Math.Max(MaxChuteInputs, _chutes.Count);
+        MaxRemoteLoops = Math.Max(MaxRemoteLoops, sound.Loops.Count(l => l.Remote));
+        MaxRcsLoops = Math.Max(MaxRcsLoops, sound.Loops.Count(l => l.Key.Contains("/rcs/", StringComparison.Ordinal)));
         ApplyLoops(sound);
         foreach (var shot in sound.Shots)
             PlayShot(shot);
+    }
+
+    private static double RcsDuty(DemoFreePlaySession session)
+    {
+        if (session.LastRcsThrusters is not { Count: > 0 } thrusters)
+            return 0.0;
+        var duty = RcsPuffRules.CombineDuty(session.LastRcsTranslationFiringThrusters, session.LastRcsTorqueFiringThrusters, thrusters.Count);
+        var max = 0.0;
+        foreach (var d in duty)
+            max = Math.Max(max, d);
+        return Math.Clamp(max, 0.0, 1.0);
+    }
+
+    private EngineSoundSource? RcsSourceOf(string partName, Periapsis.Data.Parts.PartDefinition? definition)
+    {
+        if (!_rcsSources.TryGetValue(partName, out var source))
+        {
+            source = RcsSoundSource.From(definition);
+            _rcsSources[partName] = source;
+        }
+        return source;
+    }
+
+    private PartSoundSpec? ChuteSpecOf(string partName, Periapsis.Data.Parts.PartDefinition? definition)
+    {
+        if (!_chuteSpecs.TryGetValue(partName, out var spec))
+        {
+            spec = definition is null ? null : Periapsis.Data.Parts.PartSoundData.TryParse(definition);
+            _chuteSpecs[partName] = spec;
+        }
+        return spec;
+    }
+
+    /// <summary>
+    /// The engines and chutes of the vessels that are drawn besides the controlled one (plan 399): keyed by vessel and part, placed at the part, played through the director's
+    /// distance rule (the player does not attenuate again). Burning is taken as full throttle (what another vessel's throttle is is not in the frame; project choice).
+    /// </summary>
+    private void AddOtherVessels(RenderFrameSnapshot frame, VesselNodes controlled)
+    {
+        RemoteVoices.Clear();
+        if (Others is null || !GodotObject.IsInstanceValid(controlled.Root) || !controlled.Root.IsInsideTree())
+            return;
+        var origin = controlled.Root.GlobalPosition;
+        foreach (var (index, nodes) in Others.Drawn)
+        {
+            if (index < 1 || index >= frame.Vessels.Count || frame.Vessels[index].Parts is not { } otherParts)
+                continue;
+            for (var i = 0; i < otherParts.Count && i < nodes.PartNodes.Count; i++)
+            {
+                var part = otherParts[i];
+                if (part.PartInstanceId is not { } id)
+                    continue;
+                var key = "v" + index + ":" + id;
+                if (!_sources.TryGetValue(part.PartName, out var source))
+                {
+                    source = EngineSoundSource.From(nodes.PartDefinitionAt(i));
+                    _sources[part.PartName] = source;
+                }
+                var node = nodes.PartNodes[i];
+                if (!node.IsInsideTree())
+                    continue;
+                var distance = (node.GlobalPosition - origin).Length();
+                if (source is not null)
+                {
+                    var burning = part.EngineRunning || ForceRemoteBurn;
+                    _engines.Add(new EngineSoundInput(key, source, burning, 1.0, distance, Remote: true));
+                    _partNodes[key] = node;
+                    for (var v = 0; v < source.Spec.Voices.Count; v++)
+                        RemoteVoices[key + "/" + v] = (source.Spec.Voices[v], distance, burning);
+                }
+                if (part.Parachute is { } chute && ChuteSpecOf(part.PartName, nodes.PartDefinitionAt(i)) is { } spec)
+                {
+                    _chutes.Add(new ChuteSoundInput(key, spec, chute.Phase, distance, Remote: true));
+                    _partNodes[key] = node;
+                }
+            }
+        }
     }
 
     /// <summary>Plays the button click (the interface volume).</summary>
@@ -209,8 +333,9 @@ public sealed partial class FlightSound : Node
                 Stream = stream,
                 UnitSize = (float)EngineUnitSize,
                 MaxDistance = 0f,
-                AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
-                Name = "Loop_" + loop.Key.Replace('/', '_'),
+                // Another vessel's level already carries its distance (SoundRules.DistanceGain); the player only pans it.
+                AttenuationModel = loop.Remote ? AudioStreamPlayer3D.AttenuationModelEnum.Disabled : AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
+                Name = "Loop_" + loop.Key.Replace('/', '_').Replace(':', '_'),
             };
         }
         else
@@ -241,7 +366,11 @@ public sealed partial class FlightSound : Node
         var pitch = (float)Math.Max(0.01, shot.Pitch);
         if (positional && shot.PartKey is not null && _partNodes[shot.PartKey].IsInsideTree())
         {
-            var p = new AudioStreamPlayer3D { Stream = stream, VolumeDb = volumeDb, PitchScale = pitch, UnitSize = (float)EngineUnitSize, MaxDistance = 0f };
+            var p = new AudioStreamPlayer3D
+            {
+                Stream = stream, VolumeDb = volumeDb, PitchScale = pitch, UnitSize = (float)EngineUnitSize, MaxDistance = 0f,
+                AttenuationModel = shot.Remote ? AudioStreamPlayer3D.AttenuationModelEnum.Disabled : AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
+            };
             AddChild(p);
             p.GlobalPosition = _partNodes[shot.PartKey].GlobalPosition;
             p.Finished += p.QueueFree;

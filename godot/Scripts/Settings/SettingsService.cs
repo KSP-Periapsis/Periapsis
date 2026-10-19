@@ -99,8 +99,8 @@ public sealed class SettingsService
     public SoundSettings Sound => Current.Sound ?? SoundSettings.CreateDefault();
 
     /// <summary>Stores the shared volumes.</summary>
-    public void SetSound(double master, double effects, double ui) =>
-        Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui }));
+    public void SetSound(double master, double effects, double ui, double music) =>
+        Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui, Music = music }));
 
     /// <summary>Stores one rebinding through the shared rule; returns its result (the caller shows a conflict or a refusal).</summary>
     public RebindResult Rebind(string actionId, string keyName)

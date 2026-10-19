@@ -217,6 +217,7 @@ public partial class Boot
         _camera!.ClearFixedHeading();
         _camera.ClearFreeView();
         _hub!.Enter(GameDisplayName());
+        _music?.Play(SoundRules.HubMusicClip);
         _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
@@ -226,6 +227,7 @@ public partial class Boot
         _hubActive = false;
         PerfLog.Scene = "flight";
         _hub!.Leave();
+        _music?.Play(null);
         _map?.SetProcessUnhandledInput(true);
         if (_picker is not null)
             _picker.Enabled = true;
@@ -351,6 +353,7 @@ public partial class Boot
         _hub.SetInputEnabled(false);
         _camera!.InputEnabled = false;
         editor.Enter();
+        _music?.Play(SoundRules.EditorMusicClip);
         GD.Print($"[Periapsis.Godot] vessel editor opened: {facility}, {editor.Draft.Entries.Count} part(s) in the draft");
         return editor;
     }
@@ -379,6 +382,7 @@ public partial class Boot
         _camera.MakeCurrent();
         _hub!.View.Visible = true;
         _hub.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
+        _music?.Play(SoundRules.HubMusicClip);
         GD.Print("[Periapsis.Godot] vessel editor closed: back at the hub");
     }
 

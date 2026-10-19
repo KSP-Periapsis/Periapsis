@@ -7,8 +7,7 @@ actually live: FMOD **FSB5** banks inside six `.resource` blobs, one single-samp
 the `AudioClip` pointer `14` §7.20 decodes. Corpus-validated at zero anomalies — **187 of 187** pointers
 landing exactly on an `FSB5` magic, **187 of 187** banks tiling their own declared extent, and **0 unclaimed
 and 0 overlapping bytes across all six blobs (190,382,560 bytes)**, cross-confirmed by an independent
-magic scan that finds the same 187 banks and the same **114 PCM16 / 73 Vorbis** split. Audio *decode* is out
-of scope and §2.2.7 says why. §1 is unchanged from draft 1: both container formats identified and
+magic scan that finds the same 187 banks and the same **114 PCM16 / 73 Vorbis** split. Audio *decode*: PCM16 is plain; Vorbis decodes through the setup-header table in the install's player library (§2.2.9, plan 399; §2.2.7 records what was out of scope in draft 2). §1 is unchanged from draft 1: both container formats identified and
 characterised, neither requiring an original specification.
 **Derived from:** the shipped binaries only — `GameData/**/*.ksp`, `GameData/**/*.wav`, `*.ogg` for §1 and
 §2.1; for §2.2, all 187 `AudioClip` objects across the 39 `KSP_x64_Data/` `SerializedFile`s (the corpus `14`
@@ -344,10 +343,35 @@ those headers is a distinct and much larger task than anything in this document.
 where each clip's bytes are, how many there are, at what rate and in how many channels, and which of the two
 codecs applies. That is the container work; the codec work is separate and unstarted.
 
+> **Superseded by §2.2.9 (plan 399): the Vorbis banks decode.** What follows is what plan 315 did before that.
+>
 > **What the implementation does about it (plan 315, 2026-10-16).** `data/Audio` decodes loose `.wav` files (16/24/32-bit integer, 32/64-bit float) and the embedded PCM16 banks (114 clips; checked against the loose copy of `sound_decoupler_fire`: same frames, max sample difference 0). The 73 Vorbis banks are reported and not played, except that two engine-loop names resolve to loose clips as a project-chosen stand-in. The cost is audible: every engine ignition, shutdown and flameout voice, both jet loops and the ion engine are Vorbis. Decoding them is open question 4 below and the largest gap in the sound of the engine.
 
 No audio has been extracted, written to disk, or reproduced in this document, per `CONTRIBUTING.md` §1's
 "no game data redistributed, ever". The analysis tool prints counts and clip names only (`14` §7.20.8).
+
+### 2.2.9 Vorbis banks: setup headers and decoding (plan 399) **[C]**
+
+Plan 399 settles what §2.2.7 left open. **All 73 Vorbis banks (71 clips by name, two names occur in two files) decode**, each to its bank's declared frame count (`AudioTests.EveryEmbeddedVorbisClipDecodesToItsDeclaredLength`: 71 of 71, all audible, every one with blocksizes 256 and 2048). Derived from the bytes of the shipped files and from the public Ogg and Vorbis format specifications; no code was read.
+
+**The bank.** The Vorbis payload is a run of audio packets, each a little-endian `uint16` size and then that many bytes (a zero size or the end of the payload ends it). These are ordinary Vorbis audio packets. What a standard decoder also needs, the identification, comment and setup headers, is not in the bank. The identification header is rebuilt from what the bank states: channel count and rate from the sample header, and blocksize exponents 8 and 11 (256 and 2048 samples), the one pair that makes the decoded length equal the bank's frame count on 71 of 71 clips (seven other pairs are tried after it and none was needed). The comment header is empty.
+
+**The setup header.** Extra chunk type 11 (§2.2.2) starts with a `uint32` that is the **CRC-32** (the reflected polynomial 0xEDB88320, the zlib one) of the setup header packet the bank needs; 22 distinct values over the 73 banks. The install's player library (`UnityPlayer.dll`, a PE32+ image) carries a table of 32-byte little-endian records, 191 of them, found at 8-byte alignment by their shape:
+
+| Offset | Field |
+|---|---|
+| 0 | `uint64` image address A |
+| 8 | `uint32` size S of the setup header, bytes |
+| 12 | `uint32` CRC-32 of that header |
+| 16 | `uint64` image address B, 0 for a whole header |
+| 24 | `uint32` size of the part at B |
+| 28 | `uint32` k |
+
+An address is the image base plus a relative address; the bytes are in the section that holds it. **31 records are whole**: the header is the S bytes at A (they begin `05 "vorbis"`), and their CRC-32 equals field 12. **160 are stripped**: the header is the S bytes starting at B, with the k bytes at offset (size of the part at B) replaced by the k bytes at A. The bytes at B are a standard header's codebook section (the codebook count and `BCV` codebooks, with a placeholder floor, residue, mapping and mode block after it), and the bytes that follow the part at B in the image are the real floor, residue, mapping and mode data; k is 1 to 33. All 160 rebuilt headers hash to their stored CRC-32, so the rebuild is confirmed, not guessed: **191 of 191 records verify, and all 22 setup ids the banks name are in the table.** (How it was found: no contiguous slice of the image hashes to a stripped record's CRC-32, but the S bytes from B do once the byte at offset 2148 of the first record is changed to the byte at A, which a single-byte patch search showed; the other 159 records then verified without exception.)
+
+**Decoding.** The rebuilt header, the identification header and the packets are written into an in-memory Ogg stream (one page per audio packet, the last page's granule position the bank's frame count) and read by NVorbis (MIT licence, a public Ogg and Vorbis decoder, compatible with Apache-2.0). Nothing is written to disk and no header byte is kept in this repository: the table is read from the player's own file at run time (`data/Audio/FsbVorbis.cs`, `SetupHeaderTable`). A loose `.ogg` (`editorLoop01.ogg`) goes through the same reader.
+
+**Negative results.** A stripped record's A is not a header (several records' A pointers are consecutive bytes of one small array, which is why it is the patch); the 33 `05 "vorbis"` runs in the image are the whole headers and the codebook parts, not all the setups.
 
 ### 2.2.8 Open questions
 
@@ -359,8 +383,7 @@ No audio has been extracted, written to disk, or reproduced in this document, pe
 3. **Whether a bank can hold more than one sample.** `numSamples == 1` on 187 of 187, so the multi-sample
    branch of §2.2.2's header chain is untested here. A reader should implement it — it is a loop either way —
    but cannot validate it against this corpus.
-4. **Vorbis setup-header reconstruction** (§2.2.7). Out of scope, named so it is not mistaken for an
-   oversight.
+4. ~~**Vorbis setup-header reconstruction** (§2.2.7).~~ **Closed by plan 399, §2.2.9:** 191 of 191 setup records rebuilt and verified, 71 of 71 clips decode.
 
 ---
 

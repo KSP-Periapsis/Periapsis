@@ -30,6 +30,13 @@ public sealed class SoundCheck
     public const double SecondStageAt = 31.0;
     public const double ScenarioSeconds = 41.0;
 
+    /// <summary>From 33 s to 39 s every other vessel's engine counts as burning (the frame does not say), to hear the fallen stage from a distance (plan 399).</summary>
+    public const double RemoteBurnFrom = 33.0, RemoteBurnUntil = 39.0;
+
+    private int _remoteFramesChecked, _remoteLoopsChecked;
+    private double _maxRemoteError, _maxRemoteDistance;
+    private double _minRemoteDistance = double.MaxValue;
+
     private const double VolumeTolerance = 2e-3; // a 1e-4 linear floor and float decibels
     private const double PitchTolerance = 1e-4;
 
@@ -57,8 +64,15 @@ public sealed class SoundCheck
     /// <summary>True when a measurement failed (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
 
-    public SoundCheck(DemoFreePlaySession session, FlightSound sound, VesselNodes vessel, string outDir)
+    private readonly MusicPlayer? _music;
+    private bool _hubAsked, _editorAsked;
+    private string? _musicAtHub, _musicAtEditor;
+    private double _musicHubDb = double.NaN, _musicEditorDb = double.NaN, _musicHubFade, _musicEditorFade;
+    private bool _musicHubPlaying, _musicEditorPlaying;
+
+    public SoundCheck(DemoFreePlaySession session, FlightSound sound, VesselNodes vessel, string outDir, MusicPlayer? music = null)
     {
+        _music = music;
         _session = session;
         _sound = sound;
         _vessel = vessel;
@@ -73,7 +87,8 @@ public sealed class SoundCheck
         var stage2Now = !_stage2 && t >= SecondStageAt;
         if (stage2Now)
             _stage2 = true;
-        var throttle = t < StageAtSeconds ? 0.0 : t < FullUntil ? 1.0 : t < HalfUntil ? 0.5 : 0.0;
+        // After the second stage press the throttle goes up again, so the stage that fell away (another vessel) is a burning engine to hear at a distance (plan 399).
+        var throttle = t < StageAtSeconds ? 0.0 : t < FullUntil ? 1.0 : t < HalfUntil ? 0.5 : t < SecondStageAt ? 0.0 : 1.0;
         var held = _session.CurrentControls;
         _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow || stage2Now));
     }
@@ -100,6 +115,9 @@ public sealed class SoundCheck
         if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
             return;
         _frames++;
+        DriveMusic(t);
+        _sound.ForceRemoteBurn = t >= RemoteBurnFrom && t < RemoteBurnUntil;
+        CheckRemote(t);
         var mix = _sound.Director.Mix;
         var gain = mix.Master * mix.Effects;
         var pressure = Math.Clamp(_session.PrimaryAmbientPressureAtm, 0.0, 1.0);
@@ -173,6 +191,8 @@ public sealed class SoundCheck
         }
         foreach (var key in players.Keys)
         {
+            if (_sound.RemoteVoices.ContainsKey(key))
+                continue; // another vessel's engine: CheckRemote holds it to its own rule
             if (!expected.ContainsKey(key))
             {
                 _setMismatches++;
@@ -272,6 +292,81 @@ public sealed class SoundCheck
         }
     }
 
+    /// <summary>
+    /// Other vessels' engines (plan 399): while they are forced to burn, every remote loop's node volume must equal the level worked out here, the voice at full power times
+    /// the air gain, the settings and the distance rule (1 inside 40 m, 40 / d beyond, none past 5 km), and a remote engine beyond 5 km must hold no loop.
+    /// </summary>
+    private void CheckRemote(double t)
+    {
+        if (t < RemoteBurnFrom + 1.0 || t >= RemoteBurnUntil)
+            return;
+        var mix = _sound.Director.Mix;
+        var pressure = Math.Clamp(_session.PrimaryAmbientPressureAtm, 0.0, 1.0);
+        var air = 0.1 + 0.9 * Math.Sqrt(pressure);
+        var players = _sound.ReadPlayers().ToDictionary(p => p.Key);
+        _remoteFramesChecked++;
+        foreach (var (key, info) in _sound.RemoteVoices)
+        {
+            if (!info.Voice.Loop || !(info.Voice.Role is SoundRole.Running or SoundRole.Power or SoundRole.Spool))
+                continue;
+            _maxRemoteDistance = Math.Max(_maxRemoteDistance, info.Distance);
+            _minRemoteDistance = Math.Min(_minRemoteDistance, info.Distance);
+            var reach = info.Distance > 5000.0 ? 0.0 : info.Distance <= 40.0 ? 1.0 : 40.0 / info.Distance;
+            double level;
+            if (!info.Voice.FromEffects && info.Voice.Volume.Count == 0)
+                level = 1.0;
+            else
+                level = Math.Max(0.0, Interp(info.Voice.Volume, 1.0, 1.0));
+            var want = level * air * mix.Master * mix.Effects * reach;
+            if (!players.TryGetValue(key, out var p))
+            {
+                if (want > 0.0)
+                    _problems.Add($"t={t:F2}: remote loop {key} ({info.Distance:F0} m) is not held, it should play at {want:F4}");
+                continue;
+            }
+            if (want <= 0.0)
+            {
+                _problems.Add($"t={t:F2}: remote loop {key} ({info.Distance:F0} m) is held but should be silent");
+                continue;
+            }
+            _remoteLoopsChecked++;
+            _maxRemoteError = Math.Max(_maxRemoteError, Math.Abs(Math.Pow(10.0, p.VolumeDb / 20.0) - want));
+            if (p.Positional == false)
+                _problems.Add($"t={t:F2}: remote loop {key} is not placed at its part");
+        }
+    }
+
+    /// <summary>
+    /// The music (plan 399): the hub's track is asked for at 1 s, the editor's at 25 s. At 24 s and 40 s of the run the player must hold the asked-for track, playing, and once it
+    /// has faded in (its fade is 1) its volume must be the rule's (master times music) in decibels.
+    /// </summary>
+    private void DriveMusic(double t)
+    {
+        if (_music is null)
+            return;
+        if (!_hubAsked && t >= 1.0)
+        {
+            _hubAsked = true;
+            _music.Play(SoundRules.HubMusicClip);
+        }
+        if (!_editorAsked && t >= 25.0)
+        {
+            _musicAtHub = _music.PlayingClip;
+            _musicHubDb = _music.VolumeDb;
+            _musicHubFade = _music.Fade;
+            _musicHubPlaying = _music.IsPlaying;
+            _editorAsked = true;
+            _music.Play(SoundRules.EditorMusicClip);
+        }
+        if (_editorAsked && t >= ScenarioSeconds - 0.5)
+        {
+            _musicAtEditor = _music.PlayingClip;
+            _musicEditorDb = _music.VolumeDb;
+            _musicEditorFade = _music.Fade;
+            _musicEditorPlaying = _music.IsPlaying;
+        }
+    }
+
     /// <summary>The scenario's JSON object.</summary>
     public object Report()
     {
@@ -284,9 +379,31 @@ public sealed class SoundCheck
         if (_maxPitchError > PitchTolerance) _problems.Add($"loop pitch differs from the rule by {_maxPitchError}");
         if (_engageShots == 0) _problems.Add("no engage voice was started at ignition");
         if (_disengageShots == 0) _problems.Add("no disengage voice was started at the throttle cut");
+        var musicWant = Math.Clamp(_sound.Director.Mix.Master * _sound.Director.Mix.Music, 0.0, 1.0);
+        if (_music is not null)
+        {
+            if (_musicAtHub != SoundRules.HubMusicClip || !_musicHubPlaying) _problems.Add($"the hub track is not playing at 25 s ({_musicAtHub ?? "none"})");
+            if (_musicAtEditor != SoundRules.EditorMusicClip || !_musicEditorPlaying) _problems.Add($"the editor track is not playing at the end ({_musicAtEditor ?? "none"})");
+            if (_musicHubFade >= 1.0 && Math.Abs(_musicHubDb - FlightSound.LinearToDb(musicWant)) > 0.05) _problems.Add($"hub track volume {_musicHubDb} dB, the rule says {FlightSound.LinearToDb(musicWant)}");
+            if (_musicEditorFade >= 1.0 && Math.Abs(_musicEditorDb - FlightSound.LinearToDb(musicWant)) > 0.05) _problems.Add($"editor track volume {_musicEditorDb} dB, the rule says {FlightSound.LinearToDb(musicWant)}");
+        }
+        if (_remoteLoopsChecked == 0) _problems.Add("no remote engine loop was held while the other vessels were forced to burn");
+        if (_maxRemoteError > VolumeTolerance) _problems.Add($"a remote loop's volume differs from the rule by {_maxRemoteError}");
+        if (_unplayable.Count > 0) _problems.Add("clips not playable: " + string.Join(", ", _unplayable));
         Failed = _problems.Count > 0;
         return new
         {
+            music = _music is null ? null : new
+            {
+                hubTrack = _musicAtHub, hubPlaying = _musicHubPlaying, hubFade = _musicHubFade, hubVolumeDb = _musicHubDb,
+                editorTrack = _musicAtEditor, editorPlaying = _musicEditorPlaying, editorFade = _musicEditorFade, editorVolumeDb = _musicEditorDb,
+                expectedDb = FlightSound.LinearToDb(musicWant),
+            },
+            remote = new { forcedBurnFrames = _remoteFramesChecked, loopsChecked = _remoteLoopsChecked, maxVolumeError = _maxRemoteError, nearestM = _minRemoteDistance, farthestM = _maxRemoteDistance },
+            remoteEnginesMax = _sound.MaxRemoteEngines,
+            remoteLoopsMax = _sound.MaxRemoteLoops,
+            rcsLoopsMax = _sound.MaxRcsLoops,
+            chuteInputsMax = _sound.MaxChuteInputs,
             framesChecked = _frames,
             framesWithLoops = _framesWithLoops,
             firstLoopAt = _firstLoopTime,
