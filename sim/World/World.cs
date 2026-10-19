@@ -434,13 +434,16 @@ public sealed class World
 
     /// <summary>
     /// Set shared mission clock (e.g. after multi-burn rails execute that advances vessel UT).
-    /// Does not re-propagate vessels.
+    /// Does not re-propagate vessels. Plan 366: the bodies do move to where they are at that time (a world made at UT 0 and set to a saved UT would otherwise keep
+    /// the sun where it stood at UT 0, so a game saved by day loaded at night).
     /// </summary>
     public void SetUniversalTime(double universalTime)
     {
         if (universalTime < 0)
             throw new ArgumentOutOfRangeException(nameof(universalTime), "UT must be ≥ 0.");
         UniversalTime = universalTime;
+        if (_hasBodyEphemerides)
+            UpdateBodyPositions(universalTime);
     }
 
     /// <summary>
@@ -620,7 +623,7 @@ public sealed class World
     /// <summary>
     /// Load vessels from save-shaped text via <see cref="FlightSave.FindVessels"/>.
     /// Skips vessels whose ORBIT REF is not in the body catalogue (names listed on <see cref="SkippedUnknownRef"/>).
-    /// World UT = max EPH among loaded vessels, or 0 if none.
+    /// World UT = the saved FLIGHTSTATE UT (plan 366), at least the max EPH among loaded vessels; 0 if neither.
     /// Reads the roster from a top-level ROSTER node or under GAME; if none, uses default roster.
     /// </summary>
     public static World FromFlightSave(
@@ -695,6 +698,7 @@ public sealed class World
 
         // Read roster from ROSTER node (plan 071a).
         string? agencyFlag = null;
+        double? savedUt = null;
         var roster = CrewRoster.Default();
         Save.RevertRecord? revert = null;
         var parseResult = ConfigParser.Parse(configText);
@@ -705,9 +709,13 @@ public sealed class World
             if (rosterNode is not null)
                 roster = CrewRosterConfig.Read(rosterNode);
             agencyFlag = ReadAgencyFlag(parseResult.File);
+            savedUt = ReadSavedUniversalTime(parseResult.File);
         }
 
-        var world = new World(bodies, positions, any ? maxEph : 0, bodyVelocitiesInertial)
+        // Plan 366: the clock is the one the save wrote, not the newest vessel epoch: a save with no vessel (taken in the space centre) or one whose craft sits on rails
+        // from an earlier time would otherwise load at UT 0 or at that old time, with the sun in another place. A vessel epoch past the saved clock still wins.
+        var loadedUt = System.Math.Max(savedUt ?? 0.0, any ? maxEph : 0.0);
+        var world = new World(bodies, positions, loadedUt, bodyVelocitiesInertial)
         {
             SkippedUnknownRef = skipped,
             Roster = roster,
@@ -751,6 +759,23 @@ public sealed class World
             {
                 if (!string.IsNullOrWhiteSpace(value))
                     return value.Trim();
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The <c>UT</c> pair of the FLIGHTSTATE node (the clock <see cref="ToFlightStateTree"/> writes), or null when the save has none.</summary>
+    private static double? ReadSavedUniversalTime(ConfigFile file)
+    {
+        foreach (var node in file.Nodes)
+        {
+            if (!string.Equals(node.Name, "FLIGHTSTATE", StringComparison.Ordinal))
+                continue;
+            foreach (var value in node.GetValues("UT"))
+            {
+                if (double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ut)
+                    && ut >= 0 && !double.IsInfinity(ut) && !double.IsNaN(ut))
+                    return ut;
             }
         }
         return null;
