@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
+using Periapsis.Sim.Messages;
 
 namespace Periapsis.Sim.Save;
 
@@ -398,6 +399,35 @@ public sealed class GameFolder
 
     /// <summary>The file a game keeps its window layout in.</summary>
     public const string WindowLayoutFileName = "windows.cfg";
+
+    /// <summary>Plan 364: the game's message log (<c>messages.cfg</c>, per game and not per save point, like the window layout); empty when the game or the file is missing.</summary>
+    public MessageLog ReadMessages(string? slug)
+    {
+        if (string.IsNullOrEmpty(slug))
+            return new MessageLog();
+        var path = Path.Combine(GameDirectoryPath(slug!), MessagesFileName);
+        try
+        {
+            return MessageLog.Parse(File.Exists(path) ? File.ReadAllText(path) : null);
+        }
+        catch (IOException)
+        {
+            return new MessageLog();
+        }
+    }
+
+    /// <summary>Plan 364: writes a game's message log. False when the game's folder does not exist.</summary>
+    public bool WriteMessages(string slug, MessageLog log)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        WriteAtomic(Path.Combine(dir, MessagesFileName), log.ToCfg());
+        return true;
+    }
+
+    /// <summary>The file a game keeps its messages in.</summary>
+    public const string MessagesFileName = "messages.cfg";
 
     /// <summary>Delete a single save point (the .sfs, sidecar, and camera files).</summary>
     public void DeleteSavePoint(string slug, string name)

@@ -133,6 +133,7 @@ public partial class Boot
         _hub.View.SettingsRequested += OpenSettings;
         _hub.View.FlagRequested += OpenFlagPicker;
         _hub.View.SetFlag(_session!.AgencyFlag);
+        _hub.View.BindMessages(_session.Messages);
         _hub.View.WarpRequested += RequestHubWarp;
         _hub.View.WarpToDayRequested += WarpHubToMorning;
         _hud!.SpaceCentreRequested += ReturnToHub;

@@ -346,6 +346,35 @@ public static class UiKit
         return (button, glyph);
     }
 
+    /// <summary>
+    /// Plan 364: a small count badge on the top right corner of <paramref name="host"/> (the message icons' unread count): a round red pill with the number, hidden at 0 and
+    /// shown as "9+" above nine. Returns the pill and its label; <see cref="SetBadge"/> sets the count.
+    /// </summary>
+    public static (PanelContainer Badge, Label Label) AttachBadge(Control host)
+    {
+        var label = Text("", UiTheme.FontTile, UiTheme.Text);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        var box = new StyleBoxFlat { BgColor = UiTheme.Danger };
+        SetRadius(box, UiTheme.PillRadius);
+        SetMargins(box, 4f, 0f);
+        var badge = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false, Name = "Badge" };
+        badge.AddThemeStyleboxOverride("panel", box);
+        badge.AddChild(label);
+        badge.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+        badge.GrowHorizontal = Control.GrowDirection.Begin;
+        badge.OffsetTop = UiTheme.Px(2f);
+        badge.OffsetRight = -UiTheme.Px(2f);
+        host.AddChild(badge);
+        return (badge, label);
+    }
+
+    /// <summary>Plan 364: shows <paramref name="count"/> on a badge made by <see cref="AttachBadge"/> (hidden at 0 or less, "9+" above nine).</summary>
+    public static void SetBadge((PanelContainer Badge, Label Label) badge, int count)
+    {
+        badge.Badge.Visible = count > 0;
+        badge.Label.Text = count > 9 ? "9+" : count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     /// <summary>The material a hovered part is highlighted with (plan 268): unshaded, additive, in <see cref="UiTheme.PartHighlight"/>.</summary>
     public static StandardMaterial3D PartHighlightMaterial() => new()
     {

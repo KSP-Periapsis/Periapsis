@@ -61,6 +61,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The transfer tool's panel (plan 286); null until the node is in the tree.</summary>
     public TransferPanel? Transfer { get; private set; }
 
+    /// <summary>The message window the rail's Messages button opens (plan 364); null until the node is in the tree. (<see cref="Messages"/> is the toast line.)</summary>
+    public MessagesWindow? Inbox { get; private set; }
+
     /// <summary>The note shown while the force-vector overlay is on (the arrows are log-scaled); null until the node is in the tree.</summary>
     public Label? ForceNote { get; private set; }
 
@@ -181,6 +184,9 @@ public partial class Hud : CanvasLayer
         root.AddChild(Vessels);
         Transfer = new TransferPanel(_session);
         root.AddChild(Transfer);
+        Inbox = new MessagesWindow(_session.Messages);
+        Inbox.CloseRequested += () => TogglePanel(Inbox, ToolRail.MessagesId);
+        root.AddChild(Inbox);
         Rail = new ToolRail(id =>
         {
             if (id == ToolRail.DockingId)
@@ -189,6 +195,8 @@ public partial class Hud : CanvasLayer
                 TogglePanel(Vessels, id);
             else if (id == ToolRail.TransferId)
                 TogglePanel(Transfer, id);
+            else if (id == ToolRail.MessagesId)
+                TogglePanel(Inbox, id);
             else if (id == ToolRail.CrewId)
                 ToggleCrew();
             else if (id == ToolRail.ResourcesId)
@@ -231,6 +239,7 @@ public partial class Hud : CanvasLayer
         Docking.Resized += Place;
         Vessels.Resized += Place;
         Transfer.Resized += Place;
+        Inbox.Resized += Place;
         Heat.Resized += Place;
         Manoeuvre.Resized += Place;
         Burn.Resized += Place;
@@ -295,6 +304,9 @@ public partial class Hud : CanvasLayer
             case TransferPanel transfer:
                 transfer.Refresh(deltaSeconds);
                 break;
+            case MessagesWindow inbox:
+                inbox.Refresh();
+                break;
         }
     }
 
@@ -319,7 +331,7 @@ public partial class Hud : CanvasLayer
 
     private void Place()
     {
-        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
+        if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Inbox is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
             return;
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
@@ -363,7 +375,7 @@ public partial class Hud : CanvasLayer
         SetPlace(Resources, new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
         // Plans 285 and 286: the crew, docking, vessels and transfer panels in the same place, each left of the ones that are open before it.
         var panelRight = stackLeft - gap - (Resources.Visible && !Resources.Moved ? Resources.Size.X + gap : 0f);
-        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
+        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer, Inbox })
         {
             SetPlace(panel, new Vector2(panelRight - panel.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
             if (panel.Visible && !((DraggablePanel)panel).Moved)
@@ -374,7 +386,7 @@ public partial class Hud : CanvasLayer
         if (Readouts is not null)
             panelTop = Mathf.Max(panelTop, Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
         SetPlace(Resources, new Vector2(Resources.Position.X, panelTop));
-        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
+        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer, Inbox })
             SetPlace(panel, new Vector2(panel.Position.X, panelTop));
         // Plan 327: the flight menu (Space Centre, Settings) is gone from the HUD; both are in the Escape pause menu. The heat line sits under the altitude box (clear of the status panel).
         var altitude = Readouts?.AltitudePanel;
@@ -470,5 +482,7 @@ public partial class Hud : CanvasLayer
             Docking.Refresh();
         if (Vessels is { Visible: true })
             Vessels.Refresh();
+        // Plan 364: the unread count on the rail's Messages button.
+        Rail?.SetMessageBadge(_session.Messages.UnreadCount);
     }
 }

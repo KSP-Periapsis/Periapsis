@@ -115,10 +115,15 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The last time people died with their part or vessel, and who (plan 071a; shown once on the HUD).</summary>
     public (double Time, IReadOnlyList<string> Names)? LastCrewLoss { get; private set; }
 
-    private void RecordCrewLoss(IReadOnlyList<string>? lost)
+    /// <param name="lost">Who was lost, or null/empty for nobody.</param>
+    /// <param name="vesselName">The vessel they were lost with; null for the controlled one (plan 364: the message names it).</param>
+    private void RecordCrewLoss(IReadOnlyList<string>? lost, string? vesselName = null)
     {
-        if (lost is { Count: > 0 })
-            LastCrewLoss = (UniversalTime, lost);
+        if (lost is not { Count: > 0 })
+            return;
+        LastCrewLoss = (UniversalTime, lost);
+        var vessel = vesselName ?? (World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].Vessel.Name : null) ?? "";
+        PostCrewLost(lost, vessel);
     }
 
     /// <summary>

@@ -386,6 +386,9 @@ public partial class Boot : Node3D
             _session = _boot.Session;
             // Plan 344: the game's mode decides whether lost crew are back at once (sandbox) or go missing (career, science).
             _session.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
+            // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
+            MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
+            _session.UseMessageLog(MessageStore.Log);
             if (resumeContent is not null)
             {
                 try

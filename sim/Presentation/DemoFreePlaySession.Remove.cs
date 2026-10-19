@@ -3,6 +3,7 @@
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.World;
@@ -119,6 +120,12 @@ public sealed partial class DemoFreePlaySession
         }
         LastRemoval = new VesselRemovalRecord(World.UniversalTime, name, how, crew, World.CrewReturnsAtOnce);
         RemovalCount++;
+        // Plan 364: the log says what became of the vessel and its people.
+        if (how == VesselRemoval.Recover)
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Good, MessageTexts.RecoveredTitle(name), MessageTexts.RecoveredBody(name, crew));
+        else
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, MessageTexts.TerminatedTitle(name),
+                MessageTexts.TerminatedBody(name, crew, World.CrewReturnsAtOnce, DateText(returnUt)));
         LastCrewEvent = (UniversalTime, how == VesselRemoval.Recover
             ? $"{name} recovered" + (crew.Count > 0 ? $", {crew.Count} crew back at the space centre" : "")
             : $"{name} terminated" + (crew.Count > 0 ? (World.CrewReturnsAtOnce ? $", {crew.Count} crew back in the roster" : $", {crew.Count} crew missing") : ""));

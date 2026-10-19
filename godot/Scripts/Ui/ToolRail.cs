@@ -30,6 +30,9 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the vessels tool (plan 286).</summary>
     public const string VesselsId = "vessels";
 
+    /// <summary>The id of the messages tool (plan 364).</summary>
+    public const string MessagesId = "messages";
+
     private readonly record struct Tool(string Id, string Label, string Icon, string Tooltip, bool Enabled);
 
     private static readonly Tool[] Tools =
@@ -40,9 +43,11 @@ public sealed partial class ToolRail : VBoxContainer
         new(DockingId, "Docking", ToolIcons.Docking, "Docking: the target, its distance and closing speed, and dock (Enter); Y cycles the target", true),
         new(CrewId, "Crew", ToolIcons.Crew, "Crew: who is aboard, go outside (O) and board again (;)", true),
         new(VesselsId, "Vessels", ToolIcons.Vessels, "Vessels: every vessel of the flight; switch control to one or target it ([ and ] focus the camera)", true),
+        new(MessagesId, "Messages", ToolIcons.Message, "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones", true),
     };
 
     private readonly Dictionary<string, (Button Button, TextureRect Icon)> _buttons = new();
+    private (PanelContainer Badge, Label Label)? _messageBadge;
 
     /// <summary>Builds the rail; <paramref name="onPressed"/> gets the id of a tool when its button is clicked (a disabled one never fires).</summary>
     public ToolRail(Action<string> onPressed)
@@ -60,6 +65,8 @@ public sealed partial class ToolRail : VBoxContainer
             icon.Modulate = tool.Enabled ? UiTheme.IconTint : UiTheme.TextDisabled;
             _buttons[tool.Id] = (button, icon);
             column.AddChild(button);
+            if (tool.Id == MessagesId)
+                _messageBadge = UiKit.AttachBadge(button);
         }
         // Plan 327: the rail is a column of square buttons; the full pill radius made a fat capsule, so it takes the same corner radius as the other panels.
         AddChild(UiKit.PillPanel(column, UiTheme.CornerRadius));
@@ -85,6 +92,16 @@ public sealed partial class ToolRail : VBoxContainer
 
     /// <summary>The button of a tool (the harness reads its state and presses it).</summary>
     public Button ButtonFor(string id) => _buttons[id].Button;
+
+    /// <summary>Plan 364: the unread count on the messages button (the badge is hidden at 0).</summary>
+    public void SetMessageBadge(int unread)
+    {
+        if (_messageBadge is { } badge)
+            UiKit.SetBadge(badge, unread);
+    }
+
+    /// <summary>Plan 364: the messages button's badge text, or null while it is hidden (the harness reads it).</summary>
+    public string? MessageBadgeText => _messageBadge is { } badge && badge.Badge.Visible ? badge.Label.Text : null;
 
     /// <summary>Lights the tool's button while its panel is open.</summary>
     public void SetOpen(string id, bool open) =>

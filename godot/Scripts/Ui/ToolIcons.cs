@@ -13,7 +13,8 @@ public static class ToolIcons
 {
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
-        Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels";
+        Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels",
+        Message = "message", Info = "info", Contract = "contract", Science = "science";
 
     private const string Head = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'>";
 
@@ -30,6 +31,11 @@ public static class ToolIcons
         [Transfer] = Head + "<path d='M8 22h44M42 12l10 10-10 10M56 42H12M22 32 12 42l10 10'/></svg>",
         [Docking] = Head + "<rect x='8' y='24' width='20' height='16' rx='3'/><rect x='36' y='24' width='20' height='16' rx='3'/><path d='M28 32h8'/></svg>",
         [Crew] = Head + "<circle cx='32' cy='20' r='10'/><path d='M12 54c0-12 9-18 20-18s20 6 20 18'/></svg>",
+        // Plan 364: the message tool and the category icons of the message window.
+        [Message] = Head + "<rect x='8' y='14' width='48' height='36' rx='5'/><path d='M8 20l24 18 24-18'/></svg>",
+        [Info] = Head + "<circle cx='32' cy='32' r='24'/><path d='M32 28v16'/><circle cx='32' cy='19' r='2.5' fill='white'/></svg>",
+        [Contract] = Head + "<path d='M16 8h24l10 10v38H16z'/><path d='M40 8v10h10M24 32h18M24 42h18'/></svg>",
+        [Science] = Head + "<path d='M26 8h12M28 8v18L12 52a4 4 0 0 0 4 6h32a4 4 0 0 0 4-6L36 26V8'/><path d='M20 42h24'/></svg>",
         [Vessels] = Head + "<path d='M32 6c8 10 10 22 8 36H24C22 28 24 16 32 6z'/><path d='M24 42 14 54h12M40 42l10 12H38'/></svg>",
     };
 

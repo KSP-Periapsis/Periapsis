@@ -8,6 +8,7 @@ using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
@@ -1143,7 +1144,15 @@ public sealed partial class DemoFreePlaySession
         {
             // Plan 071a: a total loss loses everyone aboard, whichever path destroyed the craft.
             if (value && !_isCrashed && World.Vessels.Count > PrimaryVesselIndex)
+            {
                 RecordCrewLoss(World.LoseAllCrew(PrimaryVesselIndex));
+                // Plan 364: the loss of the controlled vessel is in the log (a person outside who is killed is told by the crew message).
+                if (World.Vessels[PrimaryVesselIndex].Kind == VesselKind.Craft)
+                {
+                    var crashed = World.Vessels[PrimaryVesselIndex].Vessel.Name ?? "";
+                    PostMessage(MessageCategory.Vessel, MessageSeverity.Critical, MessageTexts.CrashedTitle(crashed), MessageTexts.CrashedBody(crashed));
+                }
+            }
             if (value && !_isCrashed)
             {
                 // Plan 221: which code path declared the crash, for the harness (method names of the two callers).
@@ -3110,8 +3119,8 @@ public sealed partial class DemoFreePlaySession
     {
         StepCore(deltaTime, warpRate);
         // Plan 334: a missing crew member whose time has come is back in the roster.
-        if (deltaTime > 0)
-            World.Roster.ReleaseRespawned(World.UniversalTime);
+        if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
+            PostMessage(MessageCategory.Crew, MessageSeverity.Good, MessageTexts.CrewBackTitle(back), MessageTexts.CrewBackBody(back));
         // Plan 234: the flight record and its end event, once per step after everything has moved.
         if (deltaTime > 0)
             UpdateFlightRecord(deltaTime, warpRate);

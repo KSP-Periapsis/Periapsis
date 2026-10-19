@@ -3,6 +3,7 @@
 using System;
 using Godot;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Messages;
 
 namespace Periapsis.GodotHead;
 
@@ -27,9 +28,24 @@ public sealed partial class HubView : CanvasLayer
     private readonly Label _hoverHint;
     private readonly FlightMessages _notice = new();
     private Control _root = null!;
+    private readonly PanelContainer _messageRail;
+    private readonly Button _messageButton;
+    private readonly (PanelContainer Badge, Label Label) _messageBadge;
+    private MessageLog? _messages;
+    private MessagesWindow? _inbox;
 
     public HubView()
     {
+        // Plan 364: the message icon at the top right, with the unread count; it opens the message window.
+        var (messageButton, messageIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Message), "Messages", "Messages: what the game reports (vessels recovered or lost, crew); the badge counts the unread ones");
+        messageButton.Name = "Messages";
+        messageIcon.Modulate = UiTheme.IconTint;
+        UiKit.SetButtonLook(messageButton, UiKit.ButtonLook.Idle);
+        _messageButton = messageButton;
+        _messageBadge = UiKit.AttachBadge(messageButton);
+        _messageRail = UiKit.PillPanel(messageButton, UiTheme.CornerRadius);
+        _messageRail.Name = "MessageRail";
+
         Layer = 2;
         var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
@@ -148,6 +164,7 @@ public sealed partial class HubView : CanvasLayer
         _root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(_root);
         _root.AddChild(_title);
+        _root.AddChild(_messageRail);
         _root.AddChild(_hover);
         _root.AddChild(_notice);
         _root.AddChild(_warpBar);
@@ -160,9 +177,68 @@ public sealed partial class HubView : CanvasLayer
             UiKit.Clicked?.Invoke();
             FlagRequested?.Invoke();
         };
+        _messageButton.Pressed += () => ToggleInbox();
         _root.Resized += Place;
         _title.Resized += Place;
+        _messageRail.Resized += Place;
+        if (_messages is not null)
+            BuildInbox();
         CallDeferred(nameof(Place));
+    }
+
+    /// <summary>The message window (plan 364), or null before <see cref="BindMessages"/> and the node's entry into the tree.</summary>
+    public MessagesWindow? Inbox => _inbox;
+
+    /// <summary>The message icon's button.</summary>
+    public Button MessageButton => _messageButton;
+
+    /// <summary>The unread count on the message icon, or null while the badge is hidden.</summary>
+    public string? MessageBadgeText => _messageBadge.Badge.Visible ? _messageBadge.Label.Text : null;
+
+    /// <summary>Plan 364: the game's message log the icon counts and the window lists.</summary>
+    public void BindMessages(MessageLog log)
+    {
+        if (ReferenceEquals(_messages, log))
+            return;
+        if (_messages is not null)
+            _messages.Changed -= UpdateBadge;
+        _messages = log;
+        _messages.Changed += UpdateBadge;
+        UpdateBadge();
+        if (_root is not null && _inbox is null)
+            BuildInbox();
+    }
+
+    public override void _ExitTree()
+    {
+        if (_messages is not null)
+            _messages.Changed -= UpdateBadge;
+    }
+
+    private void BuildInbox()
+    {
+        _inbox = new MessagesWindow(_messages!);
+        _inbox.CloseRequested += () => ToggleInbox(false);
+        _root.AddChild(_inbox);
+        CallDeferred(nameof(Place));
+    }
+
+    private void UpdateBadge()
+    {
+        if (_messages is not null)
+            UiKit.SetBadge(_messageBadge, _messages.UnreadCount);
+    }
+
+    /// <summary>Opens or closes the message window (the icon's button).</summary>
+    public void ToggleInbox(bool? open = null)
+    {
+        if (_inbox is null)
+            return;
+        _inbox.Visible = open ?? !_inbox.Visible;
+        UiKit.SetButtonLook(_messageButton, _inbox.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        if (_inbox.Visible)
+            _inbox.Refresh();
+        Place();
     }
 
     /// <summary>Names the game (the line under the title).</summary>
@@ -211,6 +287,9 @@ public sealed partial class HubView : CanvasLayer
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         _title.Position = new Vector2(margin, margin);
+        _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, margin);
+        if (_inbox is not null && !_inbox.Moved)
+            _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
         _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin);

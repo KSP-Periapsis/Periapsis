@@ -4,6 +4,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.World;
@@ -169,7 +170,7 @@ public sealed partial class DemoFreePlaySession
                 break;
             }
             default:
-                RemoveDebrisVessel(index, $"Stage debris destroyed ({result.MaxClosingSpeed:F1} m/s)");
+                RemoveDebrisVessel(index, $"Stage debris destroyed ({result.MaxClosingSpeed:F1} m/s)", result.MaxClosingSpeed);
                 break;
         }
     }
@@ -327,13 +328,23 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// Remove debris vessel <paramref name="index"/> and shift every per-index reference after it.
     /// </summary>
-    private void RemoveDebrisVessel(int index, string message)
+    /// <param name="index">The vessel's index.</param>
+    /// <param name="message">The toast line ("Stage debris destroyed").</param>
+    /// <param name="impactSpeedMetresPerSecond">The closing speed of the impact inside the loaded area, or null for a rails vessel whose path met the ground (plan 364: the message's reason).</param>
+    private void RemoveDebrisVessel(int index, string message, double? impactSpeedMetresPerSecond = null)
     {
         if (index <= PrimaryVesselIndex || index >= World.Vessels.Count)
             return;
+        var name = World.Vessels[index].Vessel.Name ?? "";
+        var routine = IsDebrisVessel(index);
+        var hasAtmosphere = FindBody(World, World.Vessels[index].Vessel.DominantBodyId).AtmosphereTopAltitude is > 0;
         // Plan 071a: anyone aboard a piece the ground destroys is lost with it.
-        RecordCrewLoss(World.LoseAllCrew(index));
+        RecordCrewLoss(World.LoseAllCrew(index), name);
         RemoveVesselCore(index);
+        // Plan 364: a dropped stage is routine and says nothing; any other vessel that is lost while nobody controls it says why.
+        if (!routine)
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, MessageTexts.LostTitle(name),
+                impactSpeedMetresPerSecond is double speed ? MessageTexts.HitGroundBody(name, speed) : MessageTexts.CameDownBody(name, hasAtmosphere));
 
         DebrisDestroyedCount++;
         LastDebrisLoss = (UniversalTime, message);
