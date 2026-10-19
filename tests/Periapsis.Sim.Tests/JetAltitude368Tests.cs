@@ -5,6 +5,7 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Resources;
 using Xunit.Abstractions;
 
 namespace Periapsis.Sim.Tests;
@@ -104,8 +105,9 @@ public class JetAltitude368Tests
         var thrustEqualsDrag = Crossing(r => r.Thrust - r.Drag);
         var thrustEqualsWeight = Crossing(r => r.Thrust - r.Mass * r.G);
         _out.WriteLine(string.Format(Ci, "at 700 m/s: thrust = drag at {0:F0} m, thrust = weight at {1:F0} m, first altitude with the part window flamed out (thrust factor under {2:P0}): {3:F0} m",
-            thrustEqualsDrag, thrustEqualsWeight, DemoFreePlaySession.JetFlameoutScale, table.Where((r, i) => i % 3 == 1 && r.FlamedOut).Min(r => r.Alt)));
-        Assert.InRange(thrustEqualsDrag, 33000, 40000);
+            thrustEqualsDrag, thrustEqualsWeight, JetFlameout.FlameoutFraction, table.Where((r, i) => i % 3 == 1 && r.FlamedOut).Min(r => r.Alt)));
+        // Plan 369: the engines flame out at 5 % of rated (about 27 km), so thrust drops below the drag there, not at 37 km.
+        Assert.InRange(thrustEqualsDrag, 25000, 40000);
         Assert.InRange(thrustEqualsWeight, 15000, 25000);
     }
 

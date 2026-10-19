@@ -157,7 +157,7 @@ public sealed partial class DemoFreePlaySession
             maxThrustN = stockSpec.MaxThrustNewtons;
             isJet = (stockSpec.UseVelCurve && stockSpec.VelCurve is not null) || (stockSpec.UseAtmCurve && stockSpec.AtmCurve is not null);
             if (isJet && isControlledVessel)
-                jetScale = JetThrust.EngineScale(new JetEngineTerm(1.0,
+                jetScale = JetThrust.AirScale(new JetEngineTerm(1.0,
                     stockSpec.UseVelCurve ? stockSpec.VelCurve : null, stockSpec.UseAtmCurve ? stockSpec.AtmCurve : null,
                     stockSpec.FlowMultCap), new JetConditions(_lastAir.Mach, _lastAir.DensityRatio));
             isActive = activatedPartIds is not null && activatedPartIds.Contains(part.PartInstanceId);
@@ -211,19 +211,16 @@ public sealed partial class DemoFreePlaySession
         // Plan 368: a jet's actual thrust is its rated thrust times what the air gives it, not the rated figure. The share
         // branch above splits the thruster's own (already scaled) thrust; only the spool branch needs the factor.
         if (isActive && isControlledVessel && isJet && EngineOutputFraction(part.PartInstanceId) is not null)
-            currentThrustN *= jetScale;
+            currentThrustN *= _jetFlamedOut.Contains(part.PartInstanceId) ? 0.0 : jetScale;
 
-        // Plan 368 [H]: an air-breather the air cannot feed (under 1 % of its rated thrust at a commanded throttle) is flamed out.
-        var airless = isActive && isControlledVessel && isJet && _controls.Throttle > 0.01 && jetScale < JetFlameoutScale;
+        // Plan 369: flamed out in thin air is the session's per-engine state (JetFlameout), shown at a commanded throttle.
+        var airless = isActive && isControlledVessel && isJet && _controls.Throttle > 0.01 && _jetFlamedOut.Contains(part.PartInstanceId);
         var isFlamedOut = isActive && isControlledVessel && (IsStarved() || airless);
 
         var ecRate = DemoEngineModule.ElectricChargeRateAtFullThrust(def, _resourceDensities);
         var modeId = stockSpec is not null && EngineModes.IsMultiMode(def) ? stockSpec.EngineId : null;
-        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate, modeId, jetScale, isJet);
+        return new PartEngineInfo(maxThrustN, currentThrustN, isActive, isFlamedOut, ecRate, modeId, jetScale, isJet, airless);
     }
-
-    /// <summary>Plan 368 <c>[H]</c>: below this thrust multiplier an air-breathing engine reads as flamed out (the air is too thin to burn).</summary>
-    public const double JetFlameoutScale = 0.01;
 
     private bool IsStarved()
     {

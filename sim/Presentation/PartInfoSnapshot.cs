@@ -32,7 +32,9 @@ public readonly record struct PartEngineInfo(
     /// <summary>Plan 368: the thrust multiplier the air gives this air-breathing engine now (<c>velCurve · atmCurve</c>, capped); 1 for a rocket. <see cref="CurrentThrustNewtons"/> already includes it.</summary>
     double JetScale = 1.0,
     /// <summary>Plan 368: true for an engine whose thrust follows a jet curve.</summary>
-    bool IsJet = false);
+    bool IsJet = false,
+    /// <summary>Plan 369: the engine is flamed out because the air is too thin (<see cref="Periapsis.Sim.Resources.JetFlameout"/>), not because its propellant is gone.</summary>
+    bool ThinAirFlameout = false);
 
 /// <summary>
 /// Read-only snapshot of one part's state, built on demand for an open window (plan 072).

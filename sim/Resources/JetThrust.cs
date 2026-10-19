@@ -19,8 +19,9 @@ public readonly record struct JetConditions(double Mach, double DensityRatio);
 /// </summary>
 /// <param name="ThrustN">The engine's limited full-throttle thrust in newtons.</param>
 /// <param name="FlowMultCap">The engine's <c>flowMultCap</c> (plan 191); null = no cap.</param>
+/// <param name="FlamedOut">Plan 369: the engine is flamed out (<see cref="JetFlameout"/>); its scale is 0 whatever the air.</param>
 public sealed record JetEngineTerm(
-    double ThrustN, HermiteCurve? VelCurve, HermiteCurve? AtmCurve, double? FlowMultCap = null);
+    double ThrustN, HermiteCurve? VelCurve, HermiteCurve? AtmCurve, double? FlowMultCap = null, bool FlamedOut = false);
 
 /// <summary>
 /// Jet thrust scaling (plan 091). The curve keys are <c>[C]</c> (read from the part files); that the
@@ -81,6 +82,13 @@ public static class JetThrust
     /// <c>a = </c><see cref="CapLogScale"/><c>·C</c>, <c>b = </c><see cref="CapKneeScale"/><c>·C</c>. No cap = no change.
     /// </summary>
     public static double EngineScale(JetEngineTerm term, JetConditions conditions)
+        => term.FlamedOut ? 0.0 : AirScale(term, conditions);
+
+    /// <summary>
+    /// What the air alone gives one engine (plan 369): the capped scale ignoring <see cref="JetEngineTerm.FlamedOut"/>. The flame-out
+    /// rule (<see cref="JetFlameout.Next"/>) reads this, so a flamed-out engine can relight.
+    /// </summary>
+    public static double AirScale(JetEngineTerm term, JetConditions conditions)
         => SoftCap(UncappedScale(term, conditions), term.FlowMultCap);
 
     /// <summary>The cap formula on its own (plan 191). A null or non-positive cap returns <paramref name="x"/>.</summary>

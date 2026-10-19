@@ -129,14 +129,16 @@ public sealed partial class PartWindowModel
     public static string EngineText(PartEngineInfo engine) =>
         string.Format(CultureInfo.InvariantCulture, "Engine: {0:F0} / {1:F0} kN{2}{3}{4}",
             engine.CurrentThrustNewtons / 1000.0, engine.MaxThrustNewtons / 1000.0,
-            engine.IsActive ? " [active]" : "", engine.IsFlamedOut ? " [flamed out]" : "",
+            engine.IsActive ? " [active]" : "", engine.ThinAirFlameout ? " [Flamed out (thin air)]" : engine.IsFlamedOut ? " [flamed out]" : "",
             engine.ElectricChargePerSecondAtFullThrust > 0
                 ? string.Format(CultureInfo.InvariantCulture, ", {0:0.00} EC/s", engine.ElectricChargePerSecondAtFullThrust)
                 : "");
 
     /// <summary>Plan 368: "Air thrust: 2% of rated" for an air-breathing engine at the current air.</summary>
     public static string JetText(PartEngineInfo engine) =>
-        string.Format(CultureInfo.InvariantCulture, "Air thrust: {0:0.#}% of rated", engine.JetScale * 100.0);
+        engine.ThinAirFlameout
+            ? "Air thrust: flamed out (thin air)"
+            : string.Format(CultureInfo.InvariantCulture, "Air thrust: {0:0.#}% of rated", engine.JetScale * 100.0);
 
     /// <summary>Plan 368: "Intake: gathering 0.28 units/s, engines draw 0.00" (the draw is the whole vessel's).</summary>
     public static string IntakeText(double gatheredPerSecond, double vesselDemandPerSecond) =>

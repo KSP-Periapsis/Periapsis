@@ -1894,8 +1894,43 @@ public sealed partial class DemoFreePlaySession
     /// Plan 077: the primary vessel's resource summary (whole vessel and this stage, EC rate and
     /// times), built on demand from the current inventory and the last step's EC rates.
     /// </summary>
-    public ResourceSummary BuildResourceSummary() =>
-        ResourceSummary.Build(PrimaryInventory, EcState, LastEcGenerationRate, LastEcDrawRate);
+    public ResourceSummary BuildResourceSummary()
+    {
+        var summary = ResourceSummary.Build(PrimaryInventory, EcState, LastEcGenerationRate, LastEcDrawRate);
+        return BuildJetAir() is { } jet ? summary.WithJetAir(jet) : summary;
+    }
+
+    /// <summary>
+    /// Plan 369: the lowest air thrust fraction across the lit jets of the primary (each at the last step's air, ignoring the flame-out,
+    /// so a flamed-out engine still reads how thin the air is) and how many are flamed out; null without a lit jet.
+    /// </summary>
+    public JetAirInfo? BuildJetAir()
+    {
+        if (_partCatalogueByName is null || World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { } parts || entry.ActivatedPartIds is not { Count: > 0 } activated)
+            return null;
+        var conditions = new JetConditions(_lastAir.Mach, _lastAir.DensityRatio);
+        var lit = 0;
+        var flamed = 0;
+        var lowest = double.PositiveInfinity;
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !activated.Contains(part.PartInstanceId)
+                || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
+                || !DemoEngineModule.TryParseStockEngine(def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec)
+                || spec is null
+                || !((spec.UseVelCurve && spec.VelCurve is not null) || (spec.UseAtmCurve && spec.AtmCurve is not null)))
+                continue;
+            lit++;
+            if (_jetFlamedOut.Contains(part.PartInstanceId))
+                flamed++;
+            var term = new JetEngineTerm(1.0, spec.UseVelCurve ? spec.VelCurve : null, spec.UseAtmCurve ? spec.AtmCurve : null, spec.FlowMultCap);
+            lowest = System.Math.Min(lowest, JetThrust.AirScale(term, conditions));
+        }
+        return lit == 0 ? null : new JetAirInfo(lowest, lit, flamed);
+    }
 
     /// <summary>
     /// Plan 077: estimated burn duration for a Δv magnitude with the current staging, from the
@@ -2150,7 +2185,8 @@ public sealed partial class DemoFreePlaySession
             // Plan 085: the tank group the running engines drop next, same rule as the stage-stack rows.
             var mixNames = new List<string>(_thruster.PropellantMix.Count);
             foreach (var entry in _thruster.PropellantMix)
-                mixNames.Add(entry.Name);
+                if (entry.Name != IntakeAir.ResourceName)   // plan 369: the intake buffer is not a fuel bar
+                    mixNames.Add(entry.Name);
             fuelFraction = FlightStagingOverview.NextDropGroupFuelFraction(
                 PrimaryInventory, snapshotFeedTanks, mixNames);
         }
@@ -2160,6 +2196,8 @@ public sealed partial class DemoFreePlaySession
             double totalAmount = 0, totalMax = 0;
             foreach (var entry in _thruster.PropellantMix)
             {
+                if (entry.Name == IntakeAir.ResourceName)
+                    continue;
                 foreach (var t in PrimaryInventory.Tanks)
                 {
                     if (!string.Equals(t.Definition.Name, entry.Name, StringComparison.Ordinal))
@@ -4898,6 +4936,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 091: the intakes gather air first, so the engines of this step draw what was gathered. Only physics
         // steps get here (landed or flying); rails, warp and frozen steps return earlier and gather nothing.
         inventory = StepIntakes(assemblyParts, inventory, phys, body, atmosphere);
+        StepJetFlameout(assemblyParts, entry);
         inventoryBefore = inventory;
         var stepStartMassKg = inventory.TotalMassKg;
 
@@ -4916,7 +4955,7 @@ public sealed partial class DemoFreePlaySession
                 // review: without it the readout and TWR were limited but the burn was not).
                 thrusterGroups = ActiveEngines.BuildThrusterGroups(
                     assemblyParts, activated, _partCatalogueByName, _decouplerPartNames, inventory, _resourceDensities,
-                    entry.ThrustLimits, entry.EngineModes);
+                    entry.ThrustLimits, entry.EngineModes, _jetFlamedOut);
                 // Plan 092: spooled engines burn at their own output fraction; the rest at the vessel throttle.
                 thrusterGroups = StampEngineSpool(thrusterGroups, assemblyParts, entry, inventory, deltaTime);
                 thrusterGroups = WithStepEcCost(thrusterGroups, deltaTime);
@@ -5155,6 +5194,9 @@ public sealed partial class DemoFreePlaySession
                 burning.UnionWith(act);
             }
         }
+        // Plan 369: a flamed-out jet burns nothing, so its flame, shimmer, trail and sound stop with it.
+        if (_jetFlamedOut.Count > 0)
+            burning.ExceptWith(_jetFlamedOut);
         _burningEnginePartIds = burning;
 
         var skipRails = MaintainNearbyPhysics(deltaTime);
@@ -5635,7 +5677,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         _thruster = ActiveEngines.BuildThruster(asmParts, activated, _partCatalogueByName, _resourceDensities,
-            primary.ThrustLimits, primary.EngineModes);
+            primary.ThrustLimits, primary.EngineModes, _jetFlamedOut);
     }
 
     /// <summary>
@@ -8088,13 +8130,72 @@ public sealed partial class DemoFreePlaySession
             var isJet = (spec.UseVelCurve && spec.VelCurve is not null) || (spec.UseAtmCurve && spec.AtmCurve is not null);
             var jetTerm = new JetEngineTerm(1.0,
                 spec.UseVelCurve ? spec.VelCurve : null, spec.UseAtmCurve ? spec.AtmCurve : null, spec.FlowMultCap);
-            var scale = isJet ? JetThrust.EngineScale(jetTerm, conditions) : 1.0;
+            var scale = isJet && !_jetFlamedOut.Contains(part.PartInstanceId) ? JetThrust.EngineScale(jetTerm, conditions) : (isJet ? 0.0 : 1.0);
             var uncapped = isJet ? JetThrust.UncappedScale(jetTerm, conditions) : 1.0;
             rows.Add(new EngineReadout(
                 part.PartInstanceId, part.PartName, multi ? spec.EngineId : null, auto, activated,
                 target, output, spooled.HasValue, spec.MaxThrustNewtons * output * scale, scale, uncapped));
         }
         return rows;
+    }
+
+    /// <summary>Plan 369: the jet engines of the primary that are flamed out in thin air (<see cref="JetFlameout"/>), by part instance id.</summary>
+    private readonly HashSet<string> _jetFlamedOut = new(StringComparer.Ordinal);
+
+    /// <summary>Plan 369: the engines flamed out now (read-only; harness and tests).</summary>
+    public IReadOnlyCollection<string> JetFlamedOutPartIds => _jetFlamedOut;
+
+    /// <summary>Plan 369: each lit jet's actual thrust multiplier this step (the air's, 0 when flamed out), by part id; drives the alternators.</summary>
+    private readonly Dictionary<string, double> _jetThrustScale = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Plan 369: apply <see cref="JetFlameout.Next"/> to every activated jet of the primary at the air of this step, post one message
+    /// when one flames out or relights while the throttle is up, and rebuild the thruster when the set changes. An engine that left
+    /// the active set forgets its state.
+    /// </summary>
+    private void StepJetFlameout(IReadOnlyList<CraftAssemblyPart> assemblyParts, WorldVessel entry)
+    {
+        _jetThrustScale.Clear();
+        if (_partCatalogueByName is null || entry.ActivatedPartIds is not { Count: > 0 } activated)
+        {
+            if (_jetFlamedOut.Count > 0)
+                _jetFlamedOut.Clear();
+            return;
+        }
+        var conditions = new JetConditions(_lastAir.Mach, _lastAir.DensityRatio);
+        var changed = false;
+        List<string>? lit = null;
+        foreach (var part in assemblyParts)
+        {
+            if (part.PartName is null || !activated.Contains(part.PartInstanceId)
+                || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
+                || !DemoEngineModule.TryParseStockEngine(def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec)
+                || spec is null)
+                continue;
+            if (!((spec.UseVelCurve && spec.VelCurve is not null) || (spec.UseAtmCurve && spec.AtmCurve is not null)))
+                continue;
+            (lit ??= new List<string>()).Add(part.PartInstanceId);
+            var term = new JetEngineTerm(1.0, spec.UseVelCurve ? spec.VelCurve : null, spec.UseAtmCurve ? spec.AtmCurve : null, spec.FlowMultCap);
+            var was = _jetFlamedOut.Contains(part.PartInstanceId);
+            var now = JetFlameout.Next(was, JetThrust.AirScale(term, conditions));
+            _jetThrustScale[part.PartInstanceId] = now ? 0.0 : JetThrust.EngineScale(term, conditions);
+            if (now == was)
+                continue;
+            var anyBefore = _jetFlamedOut.Count > 0;
+            if (now) _jetFlamedOut.Add(part.PartInstanceId); else _jetFlamedOut.Remove(part.PartInstanceId);
+            changed = true;
+            // One message per event of the craft: the first jet to flame out, and the last to relight (not one per engine).
+            if (_controls.Throttle > 0.01 && (now ? !anyBefore : _jetFlamedOut.Count == 0))
+            {
+                var vessel = entry.Vessel.Name ?? "";
+                PostMessage(MessageCategory.Vessel, now ? MessageSeverity.Warning : MessageSeverity.Good,
+                    MessageTexts.JetFlameoutTitle(vessel, now), MessageTexts.JetFlameoutBody(vessel, now));
+            }
+        }
+        if (_jetFlamedOut.Count > 0)
+            _jetFlamedOut.RemoveWhere(id => lit is null || !lit.Contains(id));
+        if (changed)
+            RecomputeThrusterFromActivated();
     }
 
     private void ResetJetReadouts()
@@ -8474,9 +8575,13 @@ public sealed partial class DemoFreePlaySession
         {
             var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(id, out var l) ? l : 1.0;
             // A spooled engine reports what it is actually delivering (plan 092); the rest follow the throttle.
-            _engineThrustFractions[id] = _engineSpool.TryGetValue(id, out var output)
+            var fraction = _engineSpool.TryGetValue(id, out var output)
                 ? output
                 : throttle * System.Math.Clamp(limit, 0.0, 1.0);
+            // Plan 369: a jet's alternator follows the thrust it really gives (the air's share; 0 flamed out or in vacuum), not the command.
+            if (_jetThrustScale.TryGetValue(id, out var jetScale))
+                fraction *= jetScale;
+            _engineThrustFractions[id] = fraction;
         }
         return _engineThrustFractions;
     }

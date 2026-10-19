@@ -31,13 +31,15 @@ public static class ActiveEngines
     /// <param name="resourceDensities">Resource densities (kg per unit) for propellant mix conversion.</param>
     /// <param name="thrustLimits">Per-engine thrust limits (0..1) by part instance id (plan 072b). Default 1.0 when absent.</param>
     /// <param name="engineModes">Per-part running-secondary flags by part instance id (plan 092); absent = primary mode.</param>
+    /// <param name="flamedOutPartIds">Jet engines flamed out in thin air (plan 369); their terms carry <see cref="JetEngineTerm.FlamedOut"/>.</param>
     public static SimpleThruster? BuildThruster(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string> activatedPartIds,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
-        IReadOnlyDictionary<string, bool>? engineModes = null)
+        IReadOnlyDictionary<string, bool>? engineModes = null,
+        IReadOnlySet<string>? flamedOutPartIds = null)
     {
         if (parts is null || parts.Count == 0)
             return null;
@@ -107,7 +109,8 @@ public static class ActiveEngines
                     thrustN,
                     stockSpec.UseVelCurve ? stockSpec.VelCurve : null,
                     stockSpec.UseAtmCurve ? stockSpec.AtmCurve : null,
-                    stockSpec.FlowMultCap));
+                    stockSpec.FlowMultCap,
+                    flamedOutPartIds is not null && flamedOutPartIds.Contains(part.PartInstanceId)));
 
                 if (thrustN > bestMixThrust)
                 {
@@ -421,7 +424,8 @@ public static class ActiveEngines
         ResourceInventory? inventory,
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
-        IReadOnlyDictionary<string, bool>? engineModes = null)
+        IReadOnlyDictionary<string, bool>? engineModes = null,
+        IReadOnlySet<string>? flamedOutPartIds = null)
     {
         if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
             return Array.Empty<ThrusterGroup>();
@@ -493,7 +497,7 @@ public static class ActiveEngines
             foreach (var idx in engineIndices)
                 sectionActivated.Add(parts[idx].PartInstanceId);
 
-            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits, engineModes);
+            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits, engineModes, flamedOutPartIds);
             if (thruster is null)
                 continue;
 

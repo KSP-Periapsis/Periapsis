@@ -30,6 +30,9 @@ public sealed class ResourceSummary
     /// <summary>The tank stage (istg) "this stage" covers: the highest still aboard (decision 6). [H]</summary>
     public int ThisStage { get; }
 
+    /// <summary>Plan 369: the craft's air-breathing engines as one readout in place of the intake-air rows (null without a lit jet).</summary>
+    public JetAirInfo? JetAir { get; init; }
+
     /// <summary>Whole-vessel EC row, or null when the vessel holds no EC.</summary>
     public ResourceRow? ElectricCharge
     {
@@ -74,6 +77,10 @@ public sealed class ResourceSummary
         EcTimeToFull = ecTimeToFull;
         EcSteady = ecSteady;
     }
+
+    /// <summary>This summary with the jet-air readout set (plan 369).</summary>
+    public ResourceSummary WithJetAir(JetAirInfo jetAir) =>
+        new(Rows, EcNetRate, EcTimeToEmpty, EcTimeToFull, EcSteady, ThisStage) { JetAir = jetAir };
 
     /// <summary>
     /// Build a summary from the session's current state.
@@ -134,6 +141,9 @@ public sealed class ResourceSummary
             // Resources the vessel cannot hold at all are not shown.
             if (wholeCapacity <= 0)
                 continue;
+            // Plan 369: a full intake buffer says nothing about the engines (the readout is JetAir); the buffer stays in the sim.
+            if (string.Equals(name, IntakeAir.ResourceName, StringComparison.Ordinal))
+                continue;
 
             var wholeMassKg = wholeAmount * density;
             var stageMassKg = stageAmount * density;
@@ -193,6 +203,16 @@ public sealed class ResourceSummary
     /// <summary>The low level of a fill fraction at the public thresholds.</summary>
     public static LowLevel LevelOf(double fraction) =>
         fraction < RedThreshold ? LowLevel.Red : fraction < AmberThreshold ? LowLevel.Amber : LowLevel.Ok;
+}
+
+/// <summary>
+/// The "Jet air" readout of a craft (plan 369): the lowest air thrust, as a fraction of rated, across the lit air-breathing engines, and
+/// how many of them are flamed out in thin air (<see cref="Resources.JetFlameout"/>).
+/// </summary>
+public readonly record struct JetAirInfo(double LowestFraction, int LitCount, int FlamedOutCount)
+{
+    /// <summary>True when every lit jet is flamed out.</summary>
+    public bool AllFlamedOut => LitCount > 0 && FlamedOutCount >= LitCount;
 }
 
 /// <summary>How low a resource is, ordered so a larger value is worse.</summary>

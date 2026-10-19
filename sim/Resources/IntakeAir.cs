@@ -21,6 +21,11 @@ public sealed record IntakeEntry(int TankIndex, double Area, double IntakeSpeed,
 /// swept through the opening and still gathers some at rest (the <c>intakeSpeed</c> term). Orientation and angle of
 /// attack are ignored. Every atmosphere is treated as breathable: the part files carry <c>checkForOxygen = true</c> on 12
 /// of 12 intakes, but no body data this repository reads carries an oxygen flag, so there is nothing to test it against.
+/// <para><b>The two rules to change together (plan 369, open question).</b> Supply is <see cref="K"/> and <see cref="UnitsPerSecond"/>; draw is the engine's
+/// propellant flow times its jet scale (<c>PoweredPhysics</c>, the <c>IntakeAir</c> entry of the propellant mix), so draw falls with the same
+/// <c>atmCurve</c> as supply and the buffer stays full. Whether the original's intake air drains toward 0 before the flame-out is not known (the owner
+/// is to observe it). The buffer is not shown to the player (plan 369: the resources window shows a "Jet air" row instead); a later observation
+/// changes <see cref="K"/> and the draw rule here, nothing else.</para>
 /// </remarks>
 public static class IntakeAir
 {

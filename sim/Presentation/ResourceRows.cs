@@ -55,6 +55,15 @@ public static class ResourceRows
         return "";
     }
 
+    /// <summary>Plan 369: the caption of the jet-air row.</summary>
+    public const string JetAirCaption = "JET AIR";
+
+    /// <summary>Plan 369: "12% of rated", "12% of rated, 1 flamed out", or "flamed out" when every lit jet is.</summary>
+    public static string JetAirText(JetAirInfo info) =>
+        info.AllFlamedOut ? "flamed out"
+        : System.Math.Round(info.LowestFraction * 100.0, System.MidpointRounding.ToEven).ToString("0", Inv) + "% of rated"
+          + (info.FlamedOutCount > 0 ? ", " + info.FlamedOutCount.ToString(Inv) + " flamed out" : "");
+
     /// <summary>Keeps the last amount of one row so its drain can be worked out from the change since the last refresh.</summary>
     public sealed class RateTracker
     {

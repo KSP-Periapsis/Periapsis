@@ -50,6 +50,15 @@ public static class MessageTexts
         ? vessel + " came down through the atmosphere while unattended and was destroyed at the ground."
         : vessel + " came down while unattended and was destroyed at the ground.";
 
+    /// <summary>Plan 369: the title when an air-breathing engine flames out in thin air, or relights.</summary>
+    public static string JetFlameoutTitle(string vessel, bool flamedOut) =>
+        (flamedOut ? "Flame-out: " : "Relit: ") + vessel;
+
+    /// <summary>Plan 369: the body of a flame-out (the air is too thin) or a relight (it is thick enough again).</summary>
+    public static string JetFlameoutBody(string vessel, bool flamedOut) => flamedOut
+        ? "A jet engine of " + vessel + " flamed out: the air is too thin. It relights by itself when the air thickens."
+        : "A jet engine of " + vessel + " relit: the air is thick enough again.";
+
     /// <summary>The title of a crash of the controlled vessel.</summary>
     public static string CrashedTitle(string vessel) => "Destroyed: " + vessel;
 

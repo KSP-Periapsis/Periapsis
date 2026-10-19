@@ -30,6 +30,10 @@ public sealed partial class ResourcesPanel : DraggablePanel
     }
 
     private readonly VBoxContainer _rows;
+    private readonly Label _jetCaption;
+    private readonly Label _jetValue;
+    private readonly ProgressBar _jetBar;
+    private readonly Control _jetRoot;
     private readonly Button _scope;
     private readonly List<Row> _list = new();
     private string _shownNames = "";
@@ -57,8 +61,28 @@ public sealed partial class ResourcesPanel : DraggablePanel
         _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(header);
         column.AddChild(_rows);
+        // Plan 369: the craft's jets as one row in place of the intake-air buffer.
+        var jetLine = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        jetLine.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _jetCaption = UiKit.Text(ResourceRows.JetAirCaption, UiTheme.FontCaption, UiTheme.TextDim);
+        _jetCaption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _jetValue = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
+        _jetValue.HorizontalAlignment = HorizontalAlignment.Right;
+        jetLine.AddChild(_jetCaption);
+        jetLine.AddChild(_jetValue);
+        _jetBar = UiKit.Bar(0, UiTheme.ResourceTint("IntakeAir"));
+        var jetBox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        jetBox.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
+        jetBox.AddChild(jetLine);
+        jetBox.AddChild(_jetBar);
+        _jetRoot = jetBox;
+        column.AddChild(_jetRoot);
         AddChild(column);
     }
+
+    /// <summary>What the jet-air row shows now (the harness reads it); null while hidden.</summary>
+    public (string Caption, string Text, double Fraction)? JetRow =>
+        _jetRoot.Visible ? (_jetCaption.Text, _jetValue.Text, _jetBar.Value) : null;
 
     /// <summary>The rows as drawn now.</summary>
     public IReadOnlyList<RowState> Rows
@@ -79,6 +103,14 @@ public sealed partial class ResourcesPanel : DraggablePanel
     public void Refresh(ResourceSummary summary, double universalTime)
     {
         _scope.Text = _thisStage ? "This stage (" + summary.ThisStage + ")" : "Whole vessel";
+
+        _jetRoot.Visible = summary.JetAir is not null;
+        if (summary.JetAir is { } jet)
+        {
+            _jetValue.Text = ResourceRows.JetAirText(jet);
+            _jetValue.AddThemeColorOverride("font_color", jet.AllFlamedOut ? UiTheme.Danger : jet.FlamedOutCount > 0 ? UiTheme.Warning : UiTheme.Text);
+            _jetBar.Value = System.Math.Clamp(jet.LowestFraction, 0.0, 1.0);
+        }
 
         // Rebuild only when the set of resources changes (staging drops one); values update in place otherwise.
         var names = new StringBuilder();
