@@ -514,6 +514,7 @@ public partial class Boot : Node3D
         AddChild(_hud);
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene
         _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
+        _input.SwapRollYaw = () => PlaneLayoutActive();
         _input.ForceOverlayToggle = ToggleForceOverlay;
         _input.CameraKeysBlocked = () => _map is { Active: true };
         // Plan 286: the vessels and docking tools say a refusal in the flight messages; "orbit pair" spawns the docking fixture.

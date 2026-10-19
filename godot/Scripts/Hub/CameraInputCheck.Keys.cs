@@ -348,6 +348,16 @@ public sealed partial class CameraInputCheck
         }, 3);
         var brakeKey = Bind(flight, "flight.brake");
         AddTap(Bind(flight, "camera.focus_primary_craft"), () => { });
+        // Plan 360: a rocket keeps A as yaw left (the plane layout swaps it for planes only).
+        var yawLeftKey = Bind(flight, "flight.yaw_negative");
+        Add(() => Press(yawLeftKey), 4);
+        Add(() =>
+        {
+            var controls = session.CurrentControls;
+            Release(yawLeftKey);
+            nordic.Add(new Dictionary<string, object?> { ["rocketYawLeftKey"] = new[] { controls.YawRate, controls.RollRate } });
+            Check(controls.YawRate < -0.01 && Math.Abs(controls.RollRate) < 1e-9, $"A in a rocket must yaw left, yaw {controls.YawRate} roll {controls.RollRate}");
+        }, 3);
         Add(() => Press(brakeKey), 4);
         Add(() =>
         {

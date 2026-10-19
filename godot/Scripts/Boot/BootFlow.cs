@@ -42,6 +42,7 @@ public partial class BootFlow : Node
     private SettingsService _settings = null!;
     private GodotCachePath _cachePath = null!;
     private FpsCounter? _fps;
+    private bool _frameCap;
 
     /// <summary>The frame-rate counter (plan 332), over every screen; hidden unless the player turned it on.</summary>
     public FpsCounter? Fps => _fps;
@@ -74,6 +75,8 @@ public partial class BootFlow : Node
         // Plan 345: a game that never chose a graphics quality starts on the preset the machine suits (Medium on an integrated GPU, High on a discrete one). A scripted run keeps the options it was given.
         if (harness is null && _settings.Graphics.Quality < 0)
             _settings.SetGraphics(_settings.Graphics.WithQuality(DisplayApplier.DefaultQualityForThisMachine()));
+        // Plan 360: the frame cap is the player's; a scripted run keeps its own options (its timings) unless it asks for the cap with -frame-cap.
+        _frameCap = harness is null || Array.Exists(_args, a => string.Equals(a, "-frame-cap", StringComparison.OrdinalIgnoreCase));
         _cachePath = new GodotCachePath(ReadArg("-cache"));
         _fps = new FpsCounter();
         AddChild(_fps);
@@ -176,6 +179,16 @@ public partial class BootFlow : Node
             _boot = null;
         }
         ShowPicker(_installRoot);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_frameCap)
+            return;
+        // Static screens: the picker, the menu, a boot that has not built a flight yet, and a paused flight (the simulation is not stepping).
+        var staticScreen = _boot is null || _boot.Paused;
+        FrameCap.Apply(_settings.Graphics, staticScreen);
+        FrameCap.Throttle();
     }
 
     private void ApplyDisplay()

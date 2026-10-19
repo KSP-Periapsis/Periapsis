@@ -186,6 +186,9 @@ public sealed class FlightInput
         return direction;
     }
 
+    /// <summary>Plan 360: true while the controlled craft uses the plane layout (A/D roll, Q/E yaw); null reads as false. The boot node sets it.</summary>
+    public Func<bool>? SwapRollYaw { get; set; }
+
     /// <summary>Called when the force-overlay key is pressed (the boot node shows or hides the overlay); null ignores it.</summary>
     public Action? ForceOverlayToggle { get; set; }
 
@@ -199,6 +202,7 @@ public sealed class FlightInput
     /// <summary>The keys as they are this frame. Reads every edge key once, so call it once per frame.</summary>
     private FlightKeyState ReadKeyboard()
     {
+        var swap = SwapRollYaw?.Invoke() ?? false;
         var keys = new FlightKeyState
         {
         ThrottleUp = Held("flight.throttle_up"),
@@ -207,10 +211,11 @@ public sealed class FlightInput
         ThrottleCut = Edge("flight.throttle_cut"),
         PitchNoseDown = Held("flight.pitch_nose_down"),
         PitchNoseUp = Held("flight.pitch_nose_up"),
-        YawPositive = Held("flight.yaw_positive"),
-        YawNegative = Held("flight.yaw_negative"),
-        RollPositive = Held("flight.roll_positive"),
-        RollNegative = Held("flight.roll_negative"),
+        // Plan 360: in a plane the yaw actions' keys roll and the roll actions' keys yaw (the actions swap, so a rebound key follows).
+        YawPositive = Held(swap ? "flight.roll_positive" : "flight.yaw_positive"),
+        YawNegative = Held(swap ? "flight.roll_negative" : "flight.yaw_negative"),
+        RollPositive = Held(swap ? "flight.yaw_positive" : "flight.roll_positive"),
+        RollNegative = Held(swap ? "flight.yaw_negative" : "flight.roll_negative"),
         TranslateRightPositive = Held("flight.translate_right_positive"),
         TranslateRightNegative = Held("flight.translate_right_negative"),
         TranslateUpPositive = Held("flight.translate_up_positive"),

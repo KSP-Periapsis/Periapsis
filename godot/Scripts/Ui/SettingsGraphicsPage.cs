@@ -26,6 +26,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private readonly SettingsService _settings;
     private HBoxContainer _windowMode = null!;
     private HBoxContainer _vsync = null!;
+    private HBoxContainer _maxFps = null!;
     private HBoxContainer _msaa = null!;
     private HBoxContainer _quality = null!;
     private HBoxContainer _renderScale = null!;
@@ -70,6 +71,9 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
     /// <summary>The vertical-sync choice.</summary>
     public HBoxContainer VSyncRow => _vsync;
+
+    /// <summary>The "Max frame rate" row (plan 360).</summary>
+    public HBoxContainer MaxFpsRow => _maxFps;
 
     /// <summary>The antialiasing choice.</summary>
     public HBoxContainer AntialiasingRow => _msaa;
@@ -255,6 +259,9 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
         _vsync = UiKit.Segmented(OnOff, current.VSync ? 1 : 0, i => Change(g => g.WithVSync(i == 1)));
         AddChild(UiKit.FormRow("Vertical sync", _vsync));
+        // Plan 360: the gameplay frame cap, used when vertical sync is off (menus are held at 240 then).
+        _maxFps = UiKit.Segmented(FrameCapRules.Names, Math.Max(0, new List<int>(FrameCapRules.MaxFpsOptions).IndexOf(current.MaxFps)), i => Change(g => g.WithMaxFps(FrameCapRules.MaxFpsOptions[i])));
+        AddChild(UiKit.FormRow("Max frame rate", _maxFps));
 
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Quality"));

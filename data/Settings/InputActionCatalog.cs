@@ -203,10 +203,10 @@ public static class InputActionCatalog
         // migration, or flight keys start firing in hub and map view.
         list.Add(Action("flight.pitch_nose_down", "Pitch nose down", "W", ControlState.Craft));
         list.Add(Action("flight.pitch_nose_up", "Pitch nose up", "S", ControlState.Craft));
-        list.Add(Action("flight.yaw_positive", "Yaw right", "D", ControlState.Craft));
-        list.Add(Action("flight.yaw_negative", "Yaw left", "A", ControlState.Craft));
-        list.Add(Action("flight.roll_positive", "Roll right", "E", ControlState.Craft));
-        list.Add(Action("flight.roll_negative", "Roll left", "Q", ControlState.Craft));
+        list.Add(Action("flight.yaw_positive", "Yaw right (planes: roll right)", "D", ControlState.Craft));
+        list.Add(Action("flight.yaw_negative", "Yaw left (planes: roll left)", "A", ControlState.Craft));
+        list.Add(Action("flight.roll_positive", "Roll right (planes: yaw right)", "E", ControlState.Craft));
+        list.Add(Action("flight.roll_negative", "Roll left (planes: yaw left)", "Q", ControlState.Craft));
         // Plan 358: with a person outside the I/K pair pitches and the J/L pair rolls them in free flight; the original has no such keys (ours).
         list.Add(Action("flight.translate_right_positive", "Translate right (outside: roll right)", "L"));
         list.Add(Action("flight.translate_right_negative", "Translate left (outside: roll left)", "J"));

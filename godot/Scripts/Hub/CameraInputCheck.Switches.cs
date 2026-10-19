@@ -95,6 +95,21 @@ public sealed partial class CameraInputCheck
             Look("aeris.brakeAtStart", R().BrakeButton, false);
             Check(S().GearDown == true, "the gear starts down");
             Shot("switches-aeris-start.png");
+            // Plan 360: in a plane the key bound to "yaw left" (A) rolls left and the key bound to "roll left" (Q) yaws left.
+            Press(Bind(flight, "flight.yaw_negative"));
+        }, 0.4);
+        Add(() =>
+        {
+            var c = S().CurrentControls;
+            Release(Bind(flight, "flight.yaw_negative"));
+            Check(c.RollRate < -0.01 && Math.Abs(c.YawRate) < 1e-9, $"A in a plane must roll left, roll {c.RollRate} yaw {c.YawRate}");
+            Press(Bind(flight, "flight.roll_negative"));
+        }, 0.4);
+        Add(() =>
+        {
+            var c = S().CurrentControls;
+            Release(Bind(flight, "flight.roll_negative"));
+            Check(c.YawRate < -0.01 && Math.Abs(c.RollRate) < 1e-9, $"Q in a plane must yaw left, yaw {c.YawRate} roll {c.RollRate}");
             Press(gKey);
         }, 0.3);
         Add(() => Release(gKey), 0.4);

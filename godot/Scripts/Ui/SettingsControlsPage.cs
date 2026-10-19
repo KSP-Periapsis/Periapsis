@@ -29,6 +29,10 @@ public sealed partial class SettingsControlsPage : VBoxContainer
     private readonly Dictionary<string, Row> _rows = new(StringComparer.Ordinal);
     private readonly Label _note = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
     private Button _reset = null!;
+    private HBoxContainer _planeLayout = null!;
+
+    /// <summary>The plane layout row (plan 360).</summary>
+    public HBoxContainer PlaneLayoutRow => _planeLayout;
     private bool _confirmReset;
     private string? _listening;
     private string? _pendingModifier;
@@ -53,6 +57,12 @@ public sealed partial class SettingsControlsPage : VBoxContainer
     public override void _Ready()
     {
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        // Plan 360: which craft swap roll and yaw; the list below names both meanings.
+        AddChild(UiKit.Section("Plane control layout"));
+        _planeLayout = UiKit.Segmented(PlaneControlLayoutRules.Names, _settings.Graphics.PlaneControlLayout,
+            i => _settings.SetGraphics(_settings.Graphics.WithPlaneControlLayout(i)));
+        AddChild(UiKit.FormRow("Swap roll and yaw", _planeLayout));
+        AddChild(UiKit.Text("Planes: A/D roll and Q/E yaw. Rockets keep A/D yaw and Q/E roll. Planes are SPH craft, or craft whose controlling part faces forward.", UiTheme.FontCaption, UiTheme.TextDim));
         foreach (var context in Contexts)
         {
             AddChild(UiKit.Section(ContextTitle(context)));

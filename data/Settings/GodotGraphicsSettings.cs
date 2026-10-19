@@ -38,6 +38,8 @@ public sealed class GodotGraphicsSettings
     private const string FpsCornerKey = "fpsCorner";
     private const string QualityKey = "quality";
     private const string RenderScaleKey = "renderScale";
+    private const string MaxFpsKey = "maxFps";
+    private const string PlaneLayoutKey = "planeControlLayout";
 
     /// <summary>Corner for the frame-rate counter (plan 332): top left.</summary>
     public const int FpsCornerTopLeft = 0;
@@ -112,6 +114,24 @@ public sealed class GodotGraphicsSettings
         init => _renderScale = double.IsNaN(value) ? 1.0 : Math.Min(1.0, Math.Max(MinRenderScale, value));
     }
 
+    private int _planeLayout = PlaneControlLayoutRules.PlanesOnly;
+
+    /// <summary>When yaw and roll swap their keys (plan 360), one of the <see cref="PlaneControlLayoutRules"/> modes; planes only by default.</summary>
+    public int PlaneControlLayout
+    {
+        get => _planeLayout;
+        init => _planeLayout = PlaneControlLayoutRules.Clamp(value);
+    }
+
+    private int _maxFps;
+
+    /// <summary>The "Max frame rate" (plan 360), one of <see cref="FrameCapRules.MaxFpsOptions"/> (clamped); 0 is off. Used in gameplay scenes when vertical sync is off.</summary>
+    public int MaxFps
+    {
+        get => _maxFps;
+        init => _maxFps = FrameCapRules.Clamp(value);
+    }
+
     private int _fpsCorner = FpsCornerTopLeft;
 
     /// <summary>The corner the counter sits in, one of the <c>FpsCorner…</c> codes (clamped; anything else is top left).</summary>
@@ -122,7 +142,7 @@ public sealed class GodotGraphicsSettings
     }
 
     private GodotGraphicsSettings Copy(
-        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null) => new()
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null) => new()
     {
         WindowMode = windowMode ?? WindowMode,
         VSync = vsync ?? VSync,
@@ -135,6 +155,8 @@ public sealed class GodotGraphicsSettings
         ShowCoordinates = showCoordinates ?? ShowCoordinates,
         Quality = quality ?? Quality,
         RenderScale = renderScale ?? RenderScale,
+        MaxFps = maxFps ?? MaxFps,
+        PlaneControlLayout = planeLayout ?? PlaneControlLayout,
     };
 
     /// <summary>A copy with the resolution replaced; every other option kept.</summary>
@@ -170,6 +192,12 @@ public sealed class GodotGraphicsSettings
 
     /// <summary>A copy with the 3D render scale replaced; every other option kept.</summary>
     public GodotGraphicsSettings WithRenderScale(double scale) => Copy(renderScale: scale);
+
+    /// <summary>A copy with the plane control layout replaced (plan 360); every other option kept.</summary>
+    public GodotGraphicsSettings WithPlaneControlLayout(int mode) => Copy(planeLayout: mode);
+
+    /// <summary>A copy with the max frame rate replaced (plan 360); every other option kept.</summary>
+    public GodotGraphicsSettings WithMaxFps(int fps) => Copy(maxFps: fps);
 
     /// <summary>A copy with the counter's corner replaced (plan 332); every other option kept.</summary>
     public GodotGraphicsSettings WithFpsCorner(int corner) => Copy(fpsCorner: corner);
@@ -210,6 +238,8 @@ public sealed class GodotGraphicsSettings
             FpsCorner = int.TryParse(head.Get(FpsCornerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var corner) ? corner : FpsCornerTopLeft,
             Quality = int.TryParse(head.Get(QualityKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var quality) && quality is >= GraphicsQualityRules.Low and <= GraphicsQualityRules.High ? quality : -1,
             RenderScale = double.TryParse(head.Get(RenderScaleKey), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale : 1.0,
+            MaxFps = int.TryParse(head.Get(MaxFpsKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var maxFps) ? maxFps : 0,
+            PlaneControlLayout = int.TryParse(head.Get(PlaneLayoutKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var layout) ? layout : PlaneControlLayoutRules.PlanesOnly,
         };
     }
 
@@ -231,7 +261,9 @@ public sealed class GodotGraphicsSettings
             .With(ShowCoordinatesKey, ShowCoordinates ? "true" : "false")
             .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture))
             .With(QualityKey, Quality.ToString(CultureInfo.InvariantCulture))
-            .With(RenderScaleKey, RenderScale.ToString("R", CultureInfo.InvariantCulture));
+            .With(RenderScaleKey, RenderScale.ToString("R", CultureInfo.InvariantCulture))
+            .With(MaxFpsKey, MaxFps.ToString(CultureInfo.InvariantCulture))
+            .With(PlaneLayoutKey, PlaneControlLayout.ToString(CultureInfo.InvariantCulture));
     }
 
     private static int ParseWindowMode(string? text) =>

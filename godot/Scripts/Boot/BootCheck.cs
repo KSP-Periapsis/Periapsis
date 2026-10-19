@@ -43,6 +43,10 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
     private double _flightSeconds;
     private readonly Dictionary<string, object?> _report = new();
     private bool _failed;
+    private bool _capCheck;
+    private ulong _capStartUsec;
+    private int _capStartFrames;
+    private const double CapMeasureSeconds = 2.0;
 
     /// <summary>Builds the check from the command line; null (with the reason printed) when an argument it needs is missing.</summary>
     public static BootCheck? Create(BootFlow flow, string[] args)
@@ -76,6 +80,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             _outDir = Arg("-out") ?? OS.GetUserDataDir(),
             _pickInstall = pick,
             _bootLoad = Arg("-boot-load"),
+            _capCheck = Array.Exists(args, a => string.Equals(a, "-frame-cap", StringComparison.OrdinalIgnoreCase)),
         };
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
@@ -102,6 +107,13 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             _picker = null;
             _step = Step.MenuShot;
             _frames = 0;
+            if (_capCheck)
+            {
+                // Plan 360 (-frame-cap): vertical sync off, then the menu's frame rate is read over a couple of seconds.
+                _flow.Settings.SetGraphics(_flow.Settings.Graphics.WithVSync(false));
+                _capStartUsec = Time.GetTicksUsec();
+                _capStartFrames = -1;
+            }
         }
     }
 
@@ -139,7 +151,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
                 _report["rememberedMatchesPick"] = remembered is not null
                     && string.Equals(Path.GetFullPath(remembered), Path.GetFullPath(_pickInstall), StringComparison.OrdinalIgnoreCase);
                 break;
-            case Step.MenuShot when _frames >= SettleFrames:
+            case Step.MenuShot when _frames >= SettleFrames && (!_capCheck || _menuMeasured()):
                 _report["continueText"] = _menu!.ContinueText;
                 _report["canContinue"] = _menu.CanContinue;
                 _flow.SaveShot(Path.Combine(_outDir, "boot-menu.png"));
@@ -311,8 +323,36 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             _report["gamesAfterOverwrite"] = SlugsOnDisk();
         }
         _flow.SaveShot(Path.Combine(_outDir, "boot-flight.png"));
+        if (_capCheck)
+        {
+            _report["hubMaxFps"] = FrameCap.TargetFps;
+            _report["hubUncapped"] = FrameCap.TargetFps == 0;
+        }
         Finish(_bootLoad is null ? !(flight.HubActive && now.VesselCount == 0) : now.VesselCount < 1 && !flight.HubActive);
     }
+
+    private bool _menuMeasured()
+    {
+        var seconds = (Time.GetTicksUsec() - _capStartUsec) / 1e6;
+        if (_capStartFrames < 0)
+        {
+            // Start-up frames (the menu building, the settings write) are not the menu's rate: count from one second in.
+            if (seconds < 1.0)
+                return false;
+            _capStartUsec = Time.GetTicksUsec();
+            _capStartFrames = (int)Engine.GetProcessFrames();
+            return false;
+        }
+        if (seconds < CapMeasureSeconds)
+            return false;
+        var fps = ((int)Engine.GetProcessFrames() - _capStartFrames) / seconds;
+        _report["menuFps"] = Math.Round(fps, 1);
+        _report["menuMaxFps"] = FrameCap.TargetFps;
+        _report["menuFpsNearCap"] = FrameCap.TargetFps == FrameCapRulesCap && fps > FrameCapRulesCap * 0.9 && fps < FrameCapRulesCap * 1.05;
+        return true;
+    }
+
+    private const int FrameCapRulesCap = Periapsis.Data.Settings.FrameCapRules.StaticScreenFps;
 
     private void Finish(bool failed)
     {
@@ -330,6 +370,8 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         if (!B("pickerShownFirst") || B("installRememberedAtStart") || B("pickerCanAcceptEmpty") || B("pickerCanAcceptInvalid") || !B("pickerCanAcceptValid") || !B("rememberedMatchesPick"))
             return false;
         if (!Equals(_report.GetValueOrDefault("invalidCode"), InstallValidationCode.MissingGameData.ToString()))
+            return false;
+        if (_capCheck && (!B("menuFpsNearCap") || (_report.ContainsKey("hubUncapped") && !B("hubUncapped"))))
             return false;
         if (_bootLoad is not null)
             return true;

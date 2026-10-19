@@ -18,6 +18,17 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public partial class Boot
 {
+    /// <summary>
+    /// Plan 360: whether the controlled craft flies with the plane layout (A/D roll, Q/E yaw) under the player's setting. A plane is a craft of vessel type Plane, or one with an air-breathing jet engine and no explicit type (<see cref="DemoFreePlaySession.PrimaryIsPlane"/>), read every frame.
+    /// </summary>
+    public bool PlaneLayoutActive()
+    {
+        if (_session is null)
+            return false;
+        var mode = SettingsOrOpen().Graphics.PlaneControlLayout;
+        return Periapsis.Data.Settings.PlaneControlLayoutRules.ShouldSwap(mode, _session.PrimaryIsPlane);
+    }
+
     /// <summary>The flight report, or null while none is open. The session is not stepped while it is.</summary>
     public FlightReportView? OpenFlightReportWindow => _report;
 
