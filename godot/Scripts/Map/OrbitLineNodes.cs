@@ -75,6 +75,7 @@ public sealed class OrbitLineNodes
         };
         if (line.Dimmed)
             color.A *= UiTheme.MapDimmedAlpha;
+        color.A *= line.Alpha; // plan 382: a moon orbit too small on screen fades instead of vanishing
         if (IsOtherVessel(line))
             color.A *= UiTheme.StationOtherOrbitAlpha;
         return color;

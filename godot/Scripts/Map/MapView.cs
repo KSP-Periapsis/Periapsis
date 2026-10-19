@@ -261,6 +261,22 @@ public sealed partial class MapView : Node3D
         FocusBodyId = -1;
     }
 
+    /// <summary>Plan 382: of the bodies whose markers overlap <paramref name="bodyId"/>'s and are within reach of the click, the one with the largest radius (a parent rather than its moon).</summary>
+    private int LargestOverlapping(int bodyId, Vector2 screen, float limit)
+    {
+        if (!_bodyScreen.TryGetValue(bodyId, out var at))
+            return bodyId;
+        var world = _session.World;
+        var best = bodyId;
+        // Only an ancestor stands for its descendant (a moon's planet; the star never takes a planet's click), and only when it is under the click as well.
+        for (var ancestor = ParentOf(world, bodyId); ancestor >= 0 && ancestor != OrbitLines.StarBodyId; ancestor = ParentOf(world, ancestor))
+        {
+            if (_bodyScreen.TryGetValue(ancestor, out var position) && position.DistanceTo(at) <= limit && position.DistanceTo(screen) <= limit)
+                best = ancestor;
+        }
+        return best;
+    }
+
     /// <summary>Focuses whichever body or vessel is nearest to a screen position, within <see cref="UiTheme.MapFocusClickPixels"/>. True when one was.</summary>
     public bool FocusAt(Vector2 screen)
     {
@@ -302,6 +318,8 @@ public sealed partial class MapView : Node3D
         var limit = UiTheme.Px(UiTheme.MapFocusClickPixels);
         if (best > limit * limit)
             return false;
+        if (bestVessel < 0)
+            bestBody = LargestOverlapping(bestBody, screen, limit);
         if (bestVessel >= 0)
             FocusVessel(bestVessel);
         else
@@ -429,6 +447,30 @@ public sealed partial class MapView : Node3D
         return FocusBodyId >= 0 ? FocusBodyId : _lastBodyId;
     }
 
+    private double PixelsPerRadian() =>
+        GetViewport().GetVisibleRect().Size.Y / (2.0 * System.Math.Tan(_camera.Fov * System.Math.PI / 360.0));
+
+    private static int ParentOf(Periapsis.Sim.World.World world, int bodyId)
+    {
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id == bodyId)
+                return body.ParentId ?? -1;
+        }
+        return -1;
+    }
+
+    /// <summary>Plan 382: false for a moon that would sit on its parent on screen (same size rule as its orbit line); true for everything else.</summary>
+    private bool IsBodyPickable(Periapsis.Sim.World.World world, Periapsis.Sim.Bodies.BodyRecord body, int family)
+    {
+        if (body.ParentId is not int parentId || parentId == OrbitLines.StarBodyId || body.Ephemeris is not Periapsis.Sim.Bodies.BodyEphemeris eph)
+            return true;
+        if (!world.BodyPositions.TryGetValue(parentId, out var centre))
+            return true;
+        var pixels = OrbitLines.ApparentOrbitPixels(System.Math.Abs(eph.Elements.SemiMajorAxis), (centre - _origin).Magnitude, _camera.OrbitMetres, PixelsPerRadian());
+        return OrbitLines.IsMoonPickable(parentId, family, pixels);
+    }
+
     private double NearbyBodyRadius(Periapsis.Sim.World.World world) => RadiusOf(world, LodBodyId(world));
 
     private Vec3 FocusInertial(Periapsis.Sim.World.World world)
@@ -466,6 +508,8 @@ public sealed partial class MapView : Node3D
         query.HasCraftFocus = FocusVesselIndex >= 0;
         query.MapView = true;
         query.OrbitMetres = _camera.OrbitMetres;
+        query.PixelsPerRadian = PixelsPerRadian();
+        query.FocusParentId = ParentOf(world, lodBody);
         query.VesselIndex = DemoFreePlaySession.PrimaryVesselIndex;
         query.VesselLandedOrCrashed = _session.IsLanded || _session.IsCrashed;
         query.Burning = _session.IsThrusting;
@@ -491,6 +535,7 @@ public sealed partial class MapView : Node3D
     {
         var ut = world.UniversalTime;
         var camPos = _camera.GlobalPosition;
+        var family = OrbitLines.FamilyBodyId(LodBodyId(world), ParentOf(world, LodBodyId(world)));
         _bodyScreen.Clear();
         Vec3? star = null;
         foreach (var body in world.Bodies)
@@ -517,7 +562,8 @@ public sealed partial class MapView : Node3D
             entry.Root.Position = mapPosition;
             var radius = System.Math.Max((body.EquatorialRadius ?? 1000.0) * MapScale, (mapPosition - camPos).Length() * UiTheme.MapMinBodyFraction);
             entry.Root.Basis = new Basis(Vector3.Up, body.RotationAngleAt(ut)).Scaled(Vector3.One * radius);
-            if (!_camera.IsPositionBehind(mapPosition))
+            // Plan 382: a moon whose orbit is too small on screen sits on its parent: the parent stands for both, so it is no pick target of its own.
+            if (!_camera.IsPositionBehind(mapPosition) && IsBodyPickable(world, body, family))
                 _bodyScreen[body.Id] = _camera.UnprojectPosition(mapPosition);
         }
 
@@ -566,7 +612,7 @@ public sealed partial class MapView : Node3D
         var named = new HashSet<int> { LodBodyId(world), FocusBodyId };
         foreach (var line in _set.Lines)
         {
-            if (line.Kind == OrbitLineKind.Body)
+            if (line.Kind == OrbitLineKind.Body && line.Alpha >= 0.99f)
                 named.Add(line.OwnerId);
         }
         foreach (var body in world.Bodies)

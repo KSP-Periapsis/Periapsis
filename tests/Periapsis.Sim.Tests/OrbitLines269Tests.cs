@@ -214,8 +214,10 @@ public class OrbitLines269Tests
         system.FocusBodyId = StarId;
         system.HasCraftFocus = false;
         var set = lines.Sample(world, system);
-        var planet = Assert.Single(set.Lines, l => l.Kind == OrbitLineKind.Body);
-        Assert.Equal(HomeId, planet.OwnerId);
+        var planet = Assert.Single(set.Lines, l => l.Kind == OrbitLineKind.Body && l.OwnerId == HomeId);
+        Assert.Equal(1f, planet.Alpha);
+        // Plan 382: the moon's orbit is no longer dropped, it is a faint line when it is a speck on screen.
+        Assert.True(set.Lines.SingleOrDefault(l => l.OwnerId == MoonId)?.Alpha is null or < 0.2f);
         // The star is at the origin: every point is 1.35e10 from it.
         Assert.True(System.Math.Abs((planet.Points[0] - (Vec3.Zero - set.Origin)).Magnitude - 1.35e10) < 1.0);
 
@@ -223,7 +225,7 @@ public class OrbitLines269Tests
         var soi = Query(Vec3.Zero);
         soi.OrbitMetres = 10 * HomeRadius;
         set = lines.Sample(world, soi);
-        var moon = Assert.Single(set.Lines, l => l.Kind == OrbitLineKind.Body);
+        var moon = Assert.Single(set.Lines, l => l.Kind == OrbitLineKind.Body && l.OwnerId == MoonId);
         Assert.Equal(MoonId, moon.OwnerId);
         Assert.True(System.Math.Abs((moon.Points[100] - HomeCentre).Magnitude - 1.2e7) < 1.0);
     }
@@ -250,6 +252,38 @@ public class OrbitLines269Tests
         Assert.False(OrbitLines.HideVesselOrbitForCloseCamera(true, true, 399, 400));
         Assert.False(OrbitLines.IsVesselOrbitVisible(false, false, OrbitLodTier.System));
         Assert.True(OrbitLines.IsVesselOrbitVisible(false, true, OrbitLodTier.System));
+    }
+
+    [Fact]
+    public void Moon_orbit_strength_follows_apparent_size_and_focus_family()
+    {
+        const int Planet = 2, Moon = 3, Other = 5;
+        // Focused parent: full strength whatever the size; the focused moon's own: full as well (a sibling of it too).
+        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, Moon, Planet, Planet, Planet, false, 0, out _));
+        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, 4, Planet, Moon, OrbitLines.FamilyBodyId(Moon, Planet), false, 0, out _));
+        // A planet's orbit always in the map.
+        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.Close, true, Planet, 1, Planet, Planet, false, 0, out _));
+        // Another system's moon: by size, smooth, never zero.
+        float Alpha(double px) => OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, Other + 1, Other, Planet, Planet, false, px, out _);
+        Assert.Equal(0f, Alpha(2));
+        Assert.Equal(OrbitLines.MoonOrbitFaintAlpha, Alpha(4));
+        Assert.Equal(1f, Alpha(OrbitLines.MoonOrbitFullPixels), 3);
+        Assert.Equal(1f, Alpha(400), 3);
+        var previous = 0f;
+        for (var px = 3.0; px <= 30.0; px += 1.0)
+        {
+            var a = Alpha(px);
+            Assert.True(a >= previous - 1e-6f && a > 0f);
+            previous = a;
+        }
+        Assert.True(Alpha(16) > 0.3f && Alpha(16) < 0.9f);
+        // Picking: only a moon wide enough on screen or in the focus family is its own target.
+        Assert.False(OrbitLines.IsMoonPickable(Other, Planet, 5));
+        Assert.True(OrbitLines.IsMoonPickable(Other, Planet, 21));
+        Assert.True(OrbitLines.IsMoonPickable(Planet, Planet, 0));
+        Assert.True(OrbitLines.IsMoonPickable(1, Planet, 0));
+        // 12e6 m orbit seen from 1e9 m with 1000 px per radian: 12 px.
+        Assert.Equal(12.0, OrbitLines.ApparentOrbitPixels(1.2e7, 0, 1e9, 1000), 6);
     }
 
     [Fact]

@@ -210,6 +210,9 @@ public sealed partial class MapCheck
                 Key(Godot.Key.M);
                 _step = 12;
                 break;
+            case >= 60 and < 70:
+                OrbitsDrive(t);
+                break;
         }
     }
 
@@ -272,8 +275,11 @@ public sealed partial class MapCheck
             case >= 30 and < 40:
                 LightSample(t);
                 break;
-            case >= 40:
+            case >= 40 and < 60:
                 PerfSample(t);
+                break;
+            case >= 60 and < 70:
+                OrbitsSample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();
@@ -282,8 +288,9 @@ public sealed partial class MapCheck
                     PerfStart();
                     break;
                 }
-                _done = true;
-                _finish();
+                Key(Godot.Key.M);
+                _nextAt = t + 0.3;
+                _step = 60;
                 break;
         }
     }

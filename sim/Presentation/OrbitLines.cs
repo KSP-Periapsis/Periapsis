@@ -83,6 +83,9 @@ public sealed class OrbitLine
 
     /// <summary>True for a moon orbit drawn dimmed because it belongs to the focused body itself.</summary>
     public bool Dimmed { get; internal set; }
+
+    /// <summary>Plan 382: strength 0..1 of a body orbit (a moon orbit too small on screen is faint rather than hidden).</summary>
+    public float Alpha { get; internal set; } = 1f;
 }
 
 /// <summary>A periapsis or apoapsis marker: its position (inertial metres from the set's origin), its height above the attractor's equatorial radius and its label.</summary>
@@ -152,6 +155,12 @@ public struct OrbitLineQuery
 
     /// <summary>Camera distance from its focus in sim metres.</summary>
     public double OrbitMetres;
+
+    /// <summary>Plan 382: viewport height in pixels over twice the tangent of half the vertical field of view (0 when unknown: every moon orbit then counts as tiny on screen).</summary>
+    public double PixelsPerRadian;
+
+    /// <summary>Plan 382: the parent of <see cref="FocusBodyId"/> (0 or less when none or unknown).</summary>
+    public int FocusParentId;
 
     /// <summary>The vessel whose path is drawn (the primary one); -1 for none.</summary>
     public int VesselIndex;
@@ -264,9 +273,6 @@ public sealed class OrbitLines
         currentCentre + current[current.Count - 1].Relative - next[0].Relative;
     public const double DefaultCraftOrbitHideMetres = 400.0;
 
-    /// <summary>Moon orbits are not drawn farther out than this (sim metres; the Unity head's 120 display units at its 1e-6 map factor).</summary>
-    public const double MoonOrbitFarthestMetres = 1.2e8;
-
     /// <summary>Minimum seconds between vessel path rebuilds (~20 Hz).</summary>
     public const double VesselPathRebuildIntervalSeconds = 0.05;
 
@@ -321,11 +327,10 @@ public sealed class OrbitLines
         return OrbitLodTier.System;
     }
 
-    /// <summary>
-    /// Whether a body's orbit is drawn. Planet orbits (parent is the star) only at <see cref="OrbitLodTier.System"/>; moon orbits never there, with a craft focus
-    /// when their parent is the focus body, otherwise only within <see cref="MoonOrbitFarthestMetres"/> and at the SOI tier for the focused body's own moons
-    /// (<paramref name="dimmed"/> for the focused body's own orbit).
-    /// </summary>
+    /// <summary>Moon orbits are not drawn farther out than this (sim metres; the Unity head's 120 display units at its 1e-6 map factor). Legacy: the Unity head (frozen) still uses <see cref="IsBodyOrbitVisible"/>; plan 382 replaced it for the Godot map by <see cref="BodyOrbitAlpha"/>.</summary>
+    public const double MoonOrbitFarthestMetres = 1.2e8;
+
+    /// <summary>Legacy rule of plans 269 (see <see cref="MoonOrbitFarthestMetres"/>); not used by <see cref="Sample"/>.</summary>
     public static bool IsBodyOrbitVisible(
         OrbitLodTier tier, int bodyId, int parentId, int focusBodyId, bool hasCraftFocus, double orbitMetres, out bool dimmed)
     {
@@ -345,6 +350,69 @@ public sealed class OrbitLines
         }
         return false;
     }
+
+    /// <summary>Plan 382: a moon orbit this many pixels across (radius on screen) or more is drawn at full strength, and its moon can be picked.</summary>
+    public const double MoonOrbitFullPixels = 25.0;
+
+    /// <summary>Plan 382: at or below this many pixels a moon orbit is only a faint line (<see cref="MoonOrbitFaintAlpha"/>).</summary>
+    public const double MoonOrbitFaintPixels = 8.0;
+
+    /// <summary>Plan 382: under this many pixels a moon orbit (outside the focus's family) is not drawn at all; the faint line fades in from here.</summary>
+    public const double MoonOrbitInvisiblePixels = 3.0;
+
+    /// <summary>Plan 382: the strength of a moon orbit too small to read on screen.</summary>
+    public const float MoonOrbitFaintAlpha = 0.12f;
+
+    /// <summary>Plan 382: the pixel radius from which a moon is a separate pick target and marker (below it the parent stands for it).</summary>
+    public const double MoonPickPixels = 20.0;
+
+    /// <summary>How big an orbit of <paramref name="orbitRadiusMetres"/> about a centre <paramref name="centreDistanceMetres"/> from the focus looks, in pixels of radius (the camera is <paramref name="cameraMetres"/> from the focus).</summary>
+    public static double ApparentOrbitPixels(double orbitRadiusMetres, double centreDistanceMetres, double cameraMetres, double pixelsPerRadian)
+    {
+        if (pixelsPerRadian <= 0.0)
+            return 0.0;
+        var distance = System.Math.Sqrt((cameraMetres * cameraMetres) + (centreDistanceMetres * centreDistanceMetres));
+        return distance <= 0.0 ? 0.0 : orbitRadiusMetres / distance * pixelsPerRadian;
+    }
+
+    /// <summary>Plan 382: the body whose moons are the focus's family: the focus body itself, or (focus is a moon) its parent. -1 for none.</summary>
+    public static int FamilyBodyId(int focusBodyId, int focusParentId) =>
+        focusBodyId < 0 ? -1 : focusParentId > 0 && focusParentId != StarBodyId ? focusParentId : focusBodyId;
+
+    /// <summary>
+    /// Plan 382: how strongly a body's orbit is drawn, 0 (not at all) to 1. A planet's orbit (parent is the star) always, in the map; in a flight view only
+    /// at the system tier. A moon's orbit in full when its parent is the focus's family (the focused body, or a moon of the focused body's parent), else by its
+    /// apparent size: full from <see cref="MoonOrbitFullPixels"/>, fading smoothly to <see cref="MoonOrbitFaintAlpha"/> at <see cref="MoonOrbitFaintPixels"/> and below it, and not drawn under <see cref="MoonOrbitInvisiblePixels"/>.
+    /// With a craft focus in a flight view only the focus body's moons. <paramref name="dimmed"/> for the focused body's own orbit.
+    /// </summary>
+    public static float BodyOrbitAlpha(
+        OrbitLodTier tier, bool mapView, int bodyId, int parentId, int focusBodyId, int familyBodyId, bool hasCraftFocus, double apparentPixels, out bool dimmed)
+    {
+        dimmed = false;
+        if (parentId == StarBodyId)
+            return mapView || tier == OrbitLodTier.System ? 1f : 0f;
+        if (!mapView)
+        {
+            if (tier == OrbitLodTier.System)
+                return 0f;
+            if (hasCraftFocus)
+                return parentId == focusBodyId ? 1f : 0f;
+        }
+        if (familyBodyId >= 0 && parentId == familyBodyId)
+        {
+            dimmed = bodyId == focusBodyId && tier == OrbitLodTier.Soi;
+            return 1f;
+        }
+        if (apparentPixels < MoonOrbitInvisiblePixels)
+            return 0f; // a speck on its parent: nothing to read, and not worth a mesh
+        var t = System.Math.Clamp((apparentPixels - MoonOrbitFaintPixels) / (MoonOrbitFullPixels - MoonOrbitFaintPixels), 0.0, 1.0);
+        t = t * t * (3.0 - (2.0 * t));
+        return (float)(MoonOrbitFaintAlpha + ((1.0 - MoonOrbitFaintAlpha) * t));
+    }
+
+    /// <summary>Plan 382: true when a moon is its own pick target and marker: its orbit is in the focus's family or wide enough on screen not to sit on its parent.</summary>
+    public static bool IsMoonPickable(int parentId, int familyBodyId, double apparentPixels) =>
+        parentId == StarBodyId || (familyBodyId >= 0 && parentId == familyBodyId) || apparentPixels >= MoonPickPixels;
 
     /// <summary>True when the craft's own path is hidden because the camera is on the craft (the path is then a huge arc through the camera).</summary>
     public static bool HideVesselOrbitForCloseCamera(bool hasCraftFocus, bool mapView, double orbitMetres, double hideMetres) =>
@@ -853,7 +921,7 @@ public sealed class OrbitLines
     }
 
     /// <summary>
-    /// The lines and markers to draw for this world (plan 269). Body orbits by <see cref="IsBodyOrbitVisible"/>, then the query's vessel: its path (and the one
+    /// The lines and markers to draw for this world (plan 269). Body orbits by <see cref="BodyOrbitAlpha"/>, then the query's vessel: its path (and the one
     /// patch it leads to, anchored at the crossing) unless hidden, with periapsis and apoapsis markers. Positions are inertial doubles relative to <see cref="OrbitLineQuery.Origin"/>;
     /// the result and its lines are reused by the next call.
     /// </summary>
@@ -878,17 +946,21 @@ public sealed class OrbitLines
             if (body.Ephemeris is not BodyEphemeris eph || body.ParentId is not int parentId)
                 continue;
             seen.Add(body.Id);
-            if (!IsBodyOrbitVisible(tier, body.Id, parentId, query.FocusBodyId, query.HasCraftFocus, query.OrbitMetres, out var dimmed))
-                continue;
             if (Find(world.Bodies, parentId) is not BodyRecord parent)
+                continue;
+            world.BodyPositions.TryGetValue(parentId, out var centre);
+            var pixels = parentId == StarBodyId ? 0.0
+                : ApparentOrbitPixels(System.Math.Abs(eph.Elements.SemiMajorAxis), (centre - query.Origin).Magnitude, query.OrbitMetres, query.PixelsPerRadian);
+            var alpha = BodyOrbitAlpha(tier, query.MapView, body.Id, parentId, query.FocusBodyId, FamilyBodyId(query.FocusBodyId, query.FocusParentId), query.HasCraftFocus, pixels, out var dimmed);
+            if (alpha <= 0f)
                 continue;
             var cache = GetBodyOrbit(body.Id, parent.Mu, eph.Elements, parentId, bodySamples);
             if (cache is null)
                 continue;
-            world.BodyPositions.TryGetValue(parentId, out var centre);
             var line = Line(OrbitLineKind.Body, body.Id);
             Fill(line, cache.ParentRelative, cache.Count, centre, query.Origin, cache.Loop, parentId);
             line.Dimmed = dimmed;
+            line.Alpha = alpha;
             set.Lines.Add(line);
         }
         RemoveBodyOrbitsExcept(seen);

@@ -170,7 +170,8 @@ public sealed class AtmosphereNodes
         ZenithBrightness = zenith;
         Sunlight = sunlight;
         StarExposure = AtmosphereRules.StarExposure(zenith);
-        _environment.BackgroundEnergyMultiplier = _probe ? 1.0f : (float)StarExposure;
+        // Plan 382: the map looks at the system from outside any sky, so its stars are always at full strength.
+        _environment.BackgroundEnergyMultiplier = _probe || MapViewActive ? 1.0f : (float)StarExposure;
 
         SunLevel = craftFromBodyCentre is { } from && towardsSunSim is { } sun && from.Magnitude > 1.0 && FocusRadius(frame, focusBodyId) is { } radius
             ? AtmosphereRules.SunVisibility(from.Normalized, sun.Normalized, radius, from.Magnitude)

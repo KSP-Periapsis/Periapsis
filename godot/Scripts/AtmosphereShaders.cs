@@ -212,7 +212,7 @@ void fragment() {
 shader_type sky;
 
 uniform float cells = 256.0;
-uniform float density = 0.001;
+uniform float density = 0.0022;
 
 float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -222,6 +222,22 @@ float hash21(vec2 p) {
 
 vec3 display_to_linear(vec3 c) {
     return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045)));
+}
+
+float hash31(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float vnoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(mix(hash31(i), hash31(i + vec3(1, 0, 0)), f.x), mix(hash31(i + vec3(0, 1, 0)), hash31(i + vec3(1, 1, 0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0, 0, 1)), hash31(i + vec3(1, 0, 1)), f.x), mix(hash31(i + vec3(0, 1, 1)), hash31(i + vec3(1, 1, 1)), f.x), f.y),
+        f.z);
 }
 
 void sky() {
@@ -246,9 +262,18 @@ void sky() {
     vec2 local = fract(scaled) - 0.5;
     float h = hash21(cell + vec2(face * 311.7, face * 127.1));
     float star = h < density ? 1.0 : 0.0;
-    float brightness = 0.2 + 0.3 * hash21(cell * 1.7 + vec2(face * 57.3, 91.1));
+    // Plan 382: brightness falls off steeply (many dim stars, a few bright ones), and the stars crowd towards a faint galactic band (a great circle).
+    float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.82, 0.45))) * 6.0, 2.0));
+    float rare = hash21(cell * 1.7 + vec2(face * 57.3, 91.1));
+    float brightness = 0.12 + 0.55 * pow(rare, 5.0);
+    float crowd = h < density * (1.0 + 2.5 * band) ? 1.0 : 0.0;
     float disc = clamp(1.0 - length(local) * 1.6, 0.0, 1.0);
-    COLOR = display_to_linear(vec3(brightness * star * disc * disc));
+    vec3 tint = mix(vec3(1.0, 0.92, 0.85), vec3(0.82, 0.9, 1.0), hash21(cell + 7.7));
+    vec3 col = tint * brightness * crowd * disc * disc;
+    // The band's glow: patchy, bluish white, at most a few percent of full white so orbit lines stay readable.
+    float cloud = 0.55 * vnoise(d * 5.0) + 0.45 * vnoise(d * 13.0);
+    col += vec3(0.60, 0.68, 0.85) * band * (0.012 + 0.03 * cloud);
+    COLOR = display_to_linear(col);
 }
 ";
 }

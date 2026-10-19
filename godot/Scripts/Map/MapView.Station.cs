@@ -136,7 +136,7 @@ public sealed partial class MapView
         var named = new HashSet<int> { LodBodyId(world), FocusBodyId };
         foreach (var line in _set.Lines)
         {
-            if (line.Kind == OrbitLineKind.Body)
+            if (line.Kind == OrbitLineKind.Body && line.Alpha >= 0.99f)
                 named.Add(line.OwnerId);
         }
         foreach (var body in world.Bodies)
