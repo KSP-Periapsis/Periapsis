@@ -14,7 +14,7 @@ namespace Periapsis.GodotHead.Ui;
 /// person's details (role, status, mood, g-load) and their EVA button; outside, who and how they move, with a Board button. A press goes to the session (<c>GoEva</c>, <c>Board</c>), the same
 /// calls the keys make through <see cref="CrewInputRules"/>; a refusal is said through <see cref="Message"/>. Hidden, the panel's portraits do no work.
 /// </summary>
-public sealed partial class CrewPanel : PanelContainer
+public sealed partial class CrewPanel : DraggablePanel
 {
     /// <summary>Portraits per page (three columns, two rows).</summary>
     public const int PageSize = 6;
@@ -58,6 +58,7 @@ public sealed partial class CrewPanel : PanelContainer
         _log = log;
         _mood = mood;
         MouseFilter = MouseFilterEnum.Stop; // a click on the panel must not reach the 3D view
+        WindowKey = "crew"; // plan 363: movable, the place kept per game
         Visible = false;
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth), 0);

@@ -144,6 +144,18 @@ public static class UiKit
         return panel;
     }
 
+    /// <summary>
+    /// Plan 363: <see cref="Panel"/> as a movable window: the player drags it by its top strip, and its place is kept per game under <paramref name="windowKey"/>
+    /// (see <see cref="DraggablePanel"/>).
+    /// </summary>
+    public static DraggablePanel MovablePanel(Control content, string windowKey, bool active = false)
+    {
+        var panel = new DraggablePanel { MouseFilter = Control.MouseFilterEnum.Stop, WindowKey = windowKey };
+        panel.AddThemeStyleboxOverride("panel", PanelStyle(active));
+        panel.AddChild(content);
+        return panel;
+    }
+
     /// <summary>A pill-shaped tab holding one text (the heading tab, the mode chip). Returns the pill and its label.</summary>
     public static (PanelContainer Pill, Label Label) Pill(string text, int fontSize = UiTheme.FontBody, bool active = true)
     {

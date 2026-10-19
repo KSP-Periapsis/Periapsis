@@ -55,7 +55,10 @@ public partial class Boot
             DebugSites));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
-        _debugWindow.Position = new Vector2(UiTheme.Px(UiTheme.Margin), UiTheme.Px(UiTheme.Margin * 3));
+        if (_debugWindow.Moved)
+            _debugWindow.ApplyAnchor();
+        else
+            _debugWindow.Position = new Vector2(UiTheme.Px(UiTheme.Margin), UiTheme.Px(UiTheme.Margin * 3));
         GD.Print("[Periapsis.Godot] debug window opened");
     }
 

@@ -507,6 +507,8 @@ public partial class Boot : Node3D
             _camera.PitchDegrees = savedCamera.Pitch;
             _camera.YawDegrees = savedCamera.Yaw;
         }
+        // Plan 363: the movable windows of this game keep their places in its folder.
+        WindowLayoutStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
         _hud = new Hud(roots.InstallRoot, mode =>
         {
             if (_session is not null)

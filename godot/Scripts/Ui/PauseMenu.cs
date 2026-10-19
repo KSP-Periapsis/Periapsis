@@ -18,10 +18,12 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="RevertToEditor">The craft as launched, in the building it came from.</param>
 /// <param name="Save">Plan 332: writes the game's save now (the hub's menu has this entry; null hides it).</param>
 /// <param name="Debug">Plan 332: opens the debug window; null hides the entry.</param>
+/// <param name="RecoverRefusal">Plan 363: why the active vessel cannot be recovered now, or null when it can; null as a function hides the entry.</param>
+/// <param name="Recover">Plan 363: asks to recover the active vessel (the owner shows the confirm).</param>
 /// <param name="InHub">Plan 332: the menu of the space-centre hub: no reverts and no Space Centre entry (the player is there).</param>
 public sealed record PauseMenuActions(
     Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor,
-    Action? Save = null, Action? Debug = null, bool InHub = false);
+    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null);
 
 /// <summary>
 /// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
@@ -50,6 +52,12 @@ public sealed partial class PauseMenu : Control
 
     /// <summary>The Revert to VAB / Revert to SPH button, or null when the flight cannot be reverted.</summary>
     public Button? RevertToEditorButton { get; private set; }
+
+    /// <summary>The Recover vessel button (plan 363), or null when the menu has none. Disabled, with the reason as its tooltip, when the vessel cannot be recovered.</summary>
+    public Button? RecoverButton { get; private set; }
+
+    /// <summary>The Reset window positions button (plan 363).</summary>
+    public Button? ResetWindowsButton { get; private set; }
 
     /// <summary>The Space Centre button.</summary>
     public Button? SpaceCentreButton { get; private set; }
@@ -113,6 +121,21 @@ public sealed partial class PauseMenu : Control
             RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, "Put the craft back on its site as it was launched; the flight is lost", _actions.RevertToLaunch);
             RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), "Open the craft as it was launched in the building it came from; the flight is lost", _actions.RevertToEditor);
         }
+        if (!_actions.InHub && _actions.Recover is { } recover)
+        {
+            RecoverButton = Entry(_entries, "Recover", "Recover vessel", "Take the vessel back to the space centre", recover);
+            var refusal = _actions.RecoverRefusal?.Invoke();
+            if (refusal is not null)
+            {
+                RecoverButton.Disabled = true;
+                RecoverButton.TooltipText = "Cannot recover: " + refusal;
+            }
+        }
+        ResetWindowsButton = Entry(_entries, "ResetWindows", "Reset window positions", "Put every window you have moved back where it starts", () =>
+        {
+            WindowLayoutStore.ResetAll();
+            ResetWindowsButton!.Text = "Window positions reset";
+        });
         if (!_actions.InHub)
             SpaceCentreButton = Entry(_entries, "SpaceCentre", "Space Centre", "Save the game and return to the space centre (the flight is kept)", _actions.SpaceCentre);
         if (_actions.MainMenu is { } mainMenu)

@@ -38,6 +38,22 @@ public static class TrackingStationRules
         return null;
     }
 
+    /// <summary>Plan 363: the fastest a vessel may move over the ground, in metres per second, and still be recovered from the flight's pause menu.</summary>
+    public const double RecoverMaxSurfaceSpeedMetresPerSecond = 0.5;
+
+    /// <summary>
+    /// Plan 363: Recover from the pause menu of the flight: <see cref="Recover"/>'s rule plus a surface speed under <see cref="RecoverMaxSurfaceSpeedMetresPerSecond"/>
+    /// (a craft sliding down a slope is landed but not at rest). Null when offered, else the sentence for the button's tooltip.
+    /// </summary>
+    public static string? RecoverInFlight(VesselListEntry row, int homeBodyId, double surfaceSpeedMetresPerSecond)
+    {
+        if (Recover(row, homeBodyId) is { } refusal)
+            return refusal;
+        return surfaceSpeedMetresPerSecond > RecoverMaxSurfaceSpeedMetresPerSecond
+            ? "the vessel is still moving (" + surfaceSpeedMetresPerSecond.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " m/s); wait until it is at rest"
+            : null;
+    }
+
     /// <summary>Rename (plan 344): a craft, debris included; not a person, a flag or a clamp.</summary>
     public static string? Rename(VesselListEntry row) =>
         row.Kind == VesselKind.Craft ? null : "only a craft can be renamed";

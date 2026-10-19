@@ -13,7 +13,7 @@ namespace Periapsis.GodotHead.Ui;
 /// between the whole vessel and "this stage" (the summary's own rule). The numbers and the rate rule are the shared ones the Unity tool uses
 /// (<see cref="ResourceRows"/>); a resource at a low level shows its value in the warning or danger colour.
 /// </summary>
-public sealed partial class ResourcesPanel : PanelContainer
+public sealed partial class ResourcesPanel : DraggablePanel
 {
     /// <summary>What one row shows (the harness reads it).</summary>
     public readonly record struct RowState(string Name, string Caption, string AmountText, double Fraction, string RateText, bool Shown);
@@ -38,6 +38,7 @@ public sealed partial class ResourcesPanel : PanelContainer
     public ResourcesPanel()
     {
         MouseFilter = MouseFilterEnum.Stop; // a click on the panel must not reach the 3D view
+        WindowKey = "resources"; // plan 363: movable, the place kept per game
         Visible = false;
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth), 0);

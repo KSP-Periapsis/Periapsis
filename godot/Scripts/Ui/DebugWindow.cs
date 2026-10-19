@@ -31,7 +31,7 @@ public sealed record DebugActions(
 /// longitude (degrees). It acts on the active craft only, through <see cref="DebugActions"/>. It is not modal: the flight stays visible and keeps running behind it,
 /// except that the flight keys are not read while a number is being typed (<see cref="TypingInField"/>).
 /// </summary>
-public sealed partial class DebugWindow : PanelContainer
+public sealed partial class DebugWindow : DraggablePanel
 {
     private readonly DebugActions _actions;
     private readonly List<int> _bodyIds = new();
@@ -51,6 +51,7 @@ public sealed partial class DebugWindow : PanelContainer
         _actions = actions;
         Name = "DebugWindow";
         MouseFilter = MouseFilterEnum.Stop;
+        WindowKey = "debug"; // plan 363: movable, the place kept per game
     }
 
     /// <summary>Raised when the window asks to be closed.</summary>

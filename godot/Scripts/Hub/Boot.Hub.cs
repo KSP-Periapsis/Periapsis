@@ -561,7 +561,8 @@ public partial class Boot
         // Plan 332: the hub has the same menu (Esc there used to open only the settings, with no way to quit): no reverts and no Space Centre entry, a Save entry, and the debug window.
         _pauseMenu = new PauseMenu(new PauseMenuActions(
             ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _hubActive ? null : _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause,
-            _hubActive ? () => SaveBeforeLeaving(true, "save") : null, OpenDebugFromPause, _hubActive));
+            _hubActive ? () => SaveBeforeLeaving(true, "save") : null, OpenDebugFromPause, _hubActive,
+            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause));
         _hub?.SetInputEnabled(false);
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
@@ -585,6 +586,53 @@ public partial class Boot
     {
         ClosePauseMenu();
         OpenDebug();
+    }
+
+    private ConfirmDialog? _recoverConfirm;
+
+    /// <summary>The recover confirm of the pause menu (plan 363), or null.</summary>
+    public ConfirmDialog? RecoverConfirm => _recoverConfirm;
+
+    /// <summary>Plan 363: the pause menu's Recover vessel: a confirm first; nothing is removed before it is answered.</summary>
+    public void AskRecoverFromPause()
+    {
+        if (_recoverConfirm is not null || _session is null || _modalLayer is null || _session.ActiveRecoverRefusal() is not null)
+            return;
+        var name = "the vessel";
+        foreach (var row in _session.VesselList())
+        {
+            if (row.Index == DemoFreePlaySession.PrimaryVesselIndex)
+                name = row.Name;
+        }
+        var crew = _session.TrackingInfoFor(DemoFreePlaySession.PrimaryVesselIndex)?.Crew.Count ?? 0;
+        _recoverConfirm = new ConfirmDialog(TrackingStationModel.RecoverTitle(name), TrackingStationModel.RecoverText(crew), "Recover");
+        _recoverConfirm.Confirmed += RecoverFromPause;
+        _recoverConfirm.Cancelled += CloseRecoverConfirm;
+        _modalLayer.AddChild(_recoverConfirm);
+    }
+
+    private void CloseRecoverConfirm()
+    {
+        if (_recoverConfirm is null)
+            return;
+        _modalLayer!.RemoveChild(_recoverConfirm);
+        _recoverConfirm.QueueFree();
+        _recoverConfirm = null;
+    }
+
+    private void RecoverFromPause()
+    {
+        CloseRecoverConfirm();
+        if (_session is null)
+            return;
+        if (_session.RemoveVessel(DemoFreePlaySession.PrimaryVesselIndex, VesselRemoval.Recover) is { } refusal)
+        {
+            GD.Print("[Periapsis.Godot] recover refused: " + refusal);
+            return;
+        }
+        GD.Print("[Periapsis.Godot] recovered: " + _session.LastRemoval?.Name);
+        ClosePauseMenu();
+        ReturnToHub();
     }
 
     private void PauseToHub()

@@ -219,6 +219,10 @@ public partial class Hud : CanvasLayer
         root.AddChild(Windows);
 
         root.Resized += Place;
+        // Plan 363: "Reset window positions" (or another game's layout) puts the moved panels back to the default places.
+        Action onLayout = () => CallDeferred(nameof(Place));
+        WindowLayoutStore.Changed += onLayout;
+        TreeExiting += () => WindowLayoutStore.Changed -= onLayout;
         Stack.Resized += Place;
         WarpBar.Resized += Place;
         Rail.Resized += Place;
@@ -304,6 +308,15 @@ public partial class Hud : CanvasLayer
         Place();
     }
 
+    /// <summary>Plan 363: puts a movable panel at its default place, unless the player has moved it: it then keeps the place stored for the current screen.</summary>
+    private static void SetPlace(Control panel, Vector2 position)
+    {
+        if (panel is DraggablePanel { Moved: true } moved)
+            moved.ApplyAnchor();
+        else
+            panel.Position = position;
+    }
+
     private void Place()
     {
         if (Navball is null || Stack is null || WarpBar is null || Rail is null || Resources is null || Crew is null || Docking is null || Vessels is null || Transfer is null || Heat is null || Messages is null || Manoeuvre is null || Burn is null)
@@ -347,22 +360,22 @@ public partial class Hud : CanvasLayer
             }
         }
         Stack.Position = new Vector2(stackLeft, stackTop);
-        Resources.Position = new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
+        SetPlace(Resources, new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
         // Plans 285 and 286: the crew, docking, vessels and transfer panels in the same place, each left of the ones that are open before it.
-        var panelRight = stackLeft - gap - (Resources.Visible ? Resources.Size.X + gap : 0f);
+        var panelRight = stackLeft - gap - (Resources.Visible && !Resources.Moved ? Resources.Size.X + gap : 0f);
         foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
         {
-            panel.Position = new Vector2(panelRight - panel.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop));
-            if (panel.Visible)
+            SetPlace(panel, new Vector2(panelRight - panel.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
+            if (panel.Visible && !((DraggablePanel)panel).Moved)
                 panelRight -= panel.Size.X + gap;
         }
         // Plan 321: the tool panels (resources, crew, docking...) start under the data panel, which is on their side of the screen.
         double panelTop = UiTheme.Px(UiTheme.ResourcesPanelTop);
         if (Readouts is not null)
             panelTop = Mathf.Max(panelTop, Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
-        Resources.Position = new Vector2(Resources.Position.X, panelTop);
+        SetPlace(Resources, new Vector2(Resources.Position.X, panelTop));
         foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer })
-            panel.Position = new Vector2(panel.Position.X, panelTop);
+            SetPlace(panel, new Vector2(panel.Position.X, panelTop));
         // Plan 327: the flight menu (Space Centre, Settings) is gone from the HUD; both are in the Escape pause menu. The heat line sits under the altitude box (clear of the status panel).
         var altitude = Readouts?.AltitudePanel;
         double menuTop = altitude is null ? margin : altitude.Position.Y + altitude.Size.Y + gap;
@@ -388,7 +401,7 @@ public partial class Hud : CanvasLayer
         double manoeuvreTop = UiTheme.Px(UiTheme.ManoeuvrePanelTop);
         if (Readouts is not null)
             manoeuvreTop = Mathf.Max(manoeuvreTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
-        Manoeuvre.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop);
+        SetPlace(Manoeuvre, new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop));
         // Plan 321: the burn lines sit right of the navball under the vertical-velocity readout, next to the burn-timer arc.
         Burn.Position = new Vector2(
             Navball.Position.X + Navball.BallCentre.X + Navball.OuterRadiusPixels + UiTheme.Px(UiTheme.ReadoutOffset),

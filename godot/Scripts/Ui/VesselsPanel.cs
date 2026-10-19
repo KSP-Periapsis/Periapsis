@@ -13,7 +13,7 @@ namespace Periapsis.GodotHead.Ui;
 /// <see cref="VesselsToolModel"/>; a press goes to the session (<c>SwitchControlTo</c>, <c>SetTarget</c>, <c>ClearTarget</c>), the calls the take-control and
 /// cycle-target keys make. Rows are rebuilt only when the model's signature changes; the distances are redrawn on every refresh.
 /// </summary>
-public sealed partial class VesselsPanel : PanelContainer
+public sealed partial class VesselsPanel : DraggablePanel
 {
     private readonly DemoFreePlaySession _session;
     private readonly Label _header;
@@ -34,6 +34,7 @@ public sealed partial class VesselsPanel : PanelContainer
         _session = session;
         _takeControlKeyName = takeControlKeyName;
         MouseFilter = MouseFilterEnum.Stop;
+        WindowKey = "vessels"; // plan 363: movable, the place kept per game
         Visible = false;
         Name = "VesselsPanel";
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());

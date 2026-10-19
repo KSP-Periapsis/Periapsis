@@ -11,7 +11,7 @@ namespace Periapsis.GodotHead.Ui;
 /// 100 km orbit, the second targeted), "place target" (a hover target beside the craft) and "dock" (the session's <c>TryDockWithTarget</c>, the Enter key's call), the
 /// target with its distance and closing speed, and the last refusal. The words are the shared <see cref="DockingToolModel"/>.
 /// </summary>
-public sealed partial class DockingPanel : PanelContainer
+public sealed partial class DockingPanel : DraggablePanel
 {
     private readonly DemoFreePlaySession _session;
     private readonly Label _target;
@@ -33,6 +33,7 @@ public sealed partial class DockingPanel : PanelContainer
     {
         _session = session;
         MouseFilter = MouseFilterEnum.Stop;
+        WindowKey = "docking"; // plan 363: movable, the place kept per game
         Visible = false;
         Name = "DockingPanel";
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());

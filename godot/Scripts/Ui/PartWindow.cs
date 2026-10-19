@@ -14,7 +14,7 @@ namespace Periapsis.GodotHead.Ui;
 /// row's action id, and the next <see cref="SetModel"/> shows what the session did. When a new model has the same structure as the last
 /// (<see cref="PartWindowModel.StructureKey"/>) only the values are rewritten in place, so a button is never rebuilt between a press and its release.
 /// </summary>
-public sealed partial class PartWindow : PanelContainer
+public sealed partial class PartWindow : DraggablePanel
 {
     private readonly Label _title;
     private readonly Button _pin;
@@ -31,8 +31,6 @@ public sealed partial class PartWindow : PanelContainer
     private Label? _thrustText;
     private bool _thrustDragging;
     private string _structure = string.Empty;
-    private bool _dragging;
-    private Vector2 _grab;
 
     /// <summary>The vessel the part is on.</summary>
     public int VesselIndex { get; }
@@ -113,6 +111,7 @@ public sealed partial class PartWindow : PanelContainer
     {
         VesselIndex = vesselIndex;
         PartId = partId;
+        WindowKey = "part:" + partId; // plan 363: the place kept per game
         MouseFilter = MouseFilterEnum.Stop; // a click on the window must not reach the 3D view
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WindowWidth), 0);
@@ -133,7 +132,7 @@ public sealed partial class PartWindow : PanelContainer
         _titleBar.AddChild(_title);
         _titleBar.AddChild(_pin);
         _titleBar.AddChild(_close);
-        _titleBar.GuiInput += OnTitleInput;
+        Handle = _titleBar;
 
         _body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
@@ -352,29 +351,5 @@ public sealed partial class PartWindow : PanelContainer
         };
         button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton));
         return button;
-    }
-
-    private void OnTitleInput(InputEvent @event)
-    {
-        switch (@event)
-        {
-            // The cursor in viewport coordinates from the event itself (the control's own transform maps it), so a pushed event drags the same as a real one.
-            case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
-                _dragging = button.Pressed;
-                if (button.Pressed)
-                    _grab = _titleBar.GetGlobalTransform() * button.Position - GlobalPosition;
-                break;
-            case InputEventMouseMotion motion when _dragging:
-                MoveTo(_titleBar.GetGlobalTransform() * motion.Position - _grab);
-                break;
-        }
-    }
-
-    /// <summary>Moves the window so its corner is at <paramref name="position"/>, kept inside the viewport.</summary>
-    public void MoveTo(Vector2 position)
-    {
-        var view = GetViewport().GetVisibleRect().Size;
-        var max = new Vector2(Mathf.Max(0, view.X - Size.X), Mathf.Max(0, view.Y - Size.Y));
-        GlobalPosition = new Vector2(Mathf.Clamp(position.X, 0, max.X), Mathf.Clamp(position.Y, 0, max.Y));
     }
 }

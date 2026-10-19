@@ -83,7 +83,7 @@ public sealed partial class EditorCrewWindow : Control
         };
         column.AddChild(_reset);
 
-        _panel = UiKit.Panel(column, active: true);
+        _panel = UiKit.MovablePanel(column, "editor-crew", active: true); // plan 363: movable
         _panel.Name = "CrewPanel";
         _panel.MouseFilter = MouseFilterEnum.Stop;
         _panel.SetAnchorsPreset(LayoutPreset.TopRight);

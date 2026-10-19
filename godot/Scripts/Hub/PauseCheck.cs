@@ -9,6 +9,7 @@ using Godot;
 using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Scene;
+using Periapsis.Sim.Crew;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
@@ -280,6 +281,21 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
 
         // G. A save written before plan 324 (the record cut out) hides both reverts.
         Do(WriteOldSave);
+
+        // I (plan 363). Recover vessel: the Aeris 4A sits at rest on the runway of the home body, so the pause menu offers it; the confirm is cancelled once, then answered; the crew
+        // return to the roster, the game is autosaved and the space centre is shown with no vessel.
+        DoThenWait(PressEscape, 3);
+        Do(CheckRecoverOffered);
+        Do(() => Shot("pause-recover.png"));
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RecoverButton), 3);
+        Do(CheckRecoverConfirm);
+        DoThenWait(() => Press(Flight.RecoverConfirm?.CancelButton), 3);
+        Do(() => Check(Flight.RecoverConfirm is null && Flight.Session!.VesselCount == 1 && Flight.Paused, "cancelling the recover confirm must leave the vessel and the pause menu"));
+        DoThenWait(() => Press(Flight.OpenPauseMenuWindow?.RecoverButton), 3);
+        Do(StampPersistent);
+        DoThenWait(() => Press(Flight.RecoverConfirm?.ConfirmButton), 4);
+        WaitUntil(() => Flight is { HubActive: true }, 30, "the space centre after the recover");
+        Do(CheckRecovered);
         Do(() => _oldFlight = Flight);
         Do(() => _flow.StartFlight(new BootRequest(_flow.InstallRoot, _flow.SavesRoot, _slug, "pre324", null)));
         WaitUntil(NewFlightReady, 120, "the pre-324 save");
@@ -480,6 +496,43 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Check(menu?.RevertToEditorButton is { Text: "Revert to SPH" }, $"the pause menu must offer Revert to SPH, got '{menu?.RevertToEditorButton?.Text}'");
         Flight.Session.World.SetUniversalTime(Flight.Session.UniversalTime + 500.0);
         _report["sphUtAdvancedBy"] = 500.0;
+    }
+
+    private void CheckRecoverOffered()
+    {
+        var menu = Flight.OpenPauseMenuWindow;
+        var session = Flight.Session!;
+        var refusal = session.ActiveRecoverRefusal();
+        _report["recoverRefusalAtRest"] = refusal;
+        _report["recoverCrew"] = session.TrackingInfoFor(0)?.Crew.Count;
+        Check(menu?.RecoverButton is not null, "the flight's pause menu must have Recover vessel");
+        Check(refusal is null, $"a vessel at rest on the runway must be recoverable, got '{refusal}'");
+        Check(menu?.RecoverButton is { Disabled: false }, "Recover vessel must be enabled for a vessel at rest on the home body");
+        Check(menu?.ResetWindowsButton is not null, "the pause menu must have Reset window positions");
+    }
+
+    private void CheckRecoverConfirm()
+    {
+        var confirm = Flight.RecoverConfirm;
+        _report["recoverConfirmText"] = confirm?.Message;
+        Check(confirm is not null, "Recover vessel must open a confirm");
+        Check(Flight.Session!.VesselCount == 1, "nothing may be recovered before the confirm is answered");
+    }
+
+    private void CheckRecovered()
+    {
+        var session = Flight.Session!;
+        var persistent = new FileInfo(PersistentPath);
+        _report["recoveredVessels"] = session.VesselCount;
+        _report["recoveredLast"] = session.LastRemoval?.Name;
+        _report["recoveredCrew"] = session.LastRemoval?.Crew.Count;
+        _report["persistentAfterRecover"] = persistent.Exists ? persistent.Length : -1;
+        Check(session.VesselCount == 0, $"the recovered vessel must be gone, {session.VesselCount} left");
+        Check(session.LastRemoval is { How: VesselRemoval.Recover }, "the removal must be a recover");
+        foreach (var person in session.LastRemoval?.Crew ?? new List<string>())
+            Check(session.World.Roster.Find(person)?.Status == CrewStatus.Available, $"{person} must be back in the roster after a recover");
+        Check(!Flight.Paused, "the pause menu must be closed once the space centre shows");
+        Check(File.Exists(PersistentPath) && File.ReadAllBytes(PersistentPath).Length > 0 && File.GetLastWriteTimeUtc(PersistentPath) != _stampTime, "recovering must autosave the game");
     }
 
     private void CheckRevertedRunway()

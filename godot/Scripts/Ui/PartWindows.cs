@@ -85,7 +85,11 @@ public sealed partial class PartWindows : Control
         window.SetModel(PartWindowModel.Build(_session, info));
         AddChild(window);
         _windows.Add(window);
-        window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
+        // Plan 363: a window the player has moved before opens where they left it.
+        if (window.Moved)
+            window.ApplyAnchor();
+        else
+            window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
         // The size is known after layout: keep the window on screen then.
         window.Resized += () => window.MoveTo(window.GlobalPosition);
         return "opened";

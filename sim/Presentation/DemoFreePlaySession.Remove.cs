@@ -92,6 +92,21 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    /// <summary>
+    /// Plan 363: why the active vessel cannot be recovered from the pause menu now (<see cref="TrackingStationRules.RecoverInFlight"/>), or null when it can.
+    /// </summary>
+    public string? ActiveRecoverRefusal()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return "no vessel to recover";
+        foreach (var row in VesselList())
+        {
+            if (row.Index == PrimaryVesselIndex)
+                return TrackingStationRules.RecoverInFlight(row, PadBodyId, BuildFlightHudSnapshot()?.SurfaceSpeedMetresPerSecond ?? 0.0);
+        }
+        return "no vessel to recover";
+    }
+
     private void FinishRemoval(string name, VesselRemoval how, List<string> crew)
     {
         var returnUt = World.UniversalTime + CrewRoster.RespawnDelaySeconds;

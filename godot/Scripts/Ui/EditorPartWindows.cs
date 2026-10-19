@@ -116,7 +116,11 @@ public sealed partial class EditorPartWindows : Control
         window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part)));
         AddChild(window);
         _windows.Add(window);
-        window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
+        // Plan 363: a window the player has moved before opens where they left it.
+        if (window.Moved)
+            window.ApplyAnchor();
+        else
+            window.Position = screenPosition + new Vector2(UiTheme.Px(UiTheme.WindowOpenOffset), UiTheme.Px(UiTheme.WindowOpenOffset));
         window.Resized += () => window.MoveTo(window.GlobalPosition);
         return "opened";
     }

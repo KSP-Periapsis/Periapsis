@@ -377,6 +377,28 @@ public sealed class GameFolder
         return File.ReadAllText(path);
     }
 
+    /// <summary>Plan 363: where the player left the movable windows of a game (<c>windows.cfg</c>); empty when the game or the file is missing.</summary>
+    public WindowLayout ReadWindowLayout(string? slug)
+    {
+        if (string.IsNullOrEmpty(slug))
+            return new WindowLayout();
+        var path = Path.Combine(GameDirectoryPath(slug!), WindowLayoutFileName);
+        return WindowLayout.Parse(File.Exists(path) ? File.ReadAllText(path) : null);
+    }
+
+    /// <summary>Plan 363: writes a game's window layout. False when the game's folder does not exist.</summary>
+    public bool WriteWindowLayout(string slug, WindowLayout layout)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        WriteAtomic(Path.Combine(dir, WindowLayoutFileName), layout.ToCfg());
+        return true;
+    }
+
+    /// <summary>The file a game keeps its window layout in.</summary>
+    public const string WindowLayoutFileName = "windows.cfg";
+
     /// <summary>Delete a single save point (the .sfs, sidecar, and camera files).</summary>
     public void DeleteSavePoint(string slug, string name)
     {

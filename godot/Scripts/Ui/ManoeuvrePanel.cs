@@ -16,7 +16,7 @@ namespace Periapsis.GodotHead.Ui;
 /// (<see cref="ManoeuvreEditing.ClickDelta"/>, Shift coarse, Ctrl fine). The axes are signed and not clamped: pulling a handle back past zero is a retrograde burn.
 /// Escape or a right press abandons a drag and restores the Δv it started from. Rules, texts and constants are the shared ones; the Unity panel calls the same code.
 /// </summary>
-public sealed partial class ManoeuvrePanel : PanelContainer
+public sealed partial class ManoeuvrePanel : DraggablePanel
 {
     private sealed class NodeRow
     {
@@ -45,6 +45,7 @@ public sealed partial class ManoeuvrePanel : PanelContainer
         _session = session;
         Name = "ManoeuvrePanel";
         MouseFilter = MouseFilterEnum.Stop; // a click on the panel must not reach the 3D view or the map
+        WindowKey = "manoeuvre"; // plan 363: movable, the place kept per game
         Visible = false;
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvrePanelWidth), 0);

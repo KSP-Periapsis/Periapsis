@@ -11,7 +11,7 @@ namespace Periapsis.GodotHead.Ui;
 /// (the session's <c>GetEligibleHohmannTargets</c>), one chosen, and "plan transfer" (<c>TryPlanHohmannTo</c>, which adds the departure node to the manoeuvre plan). The result and
 /// the note are the shared <see cref="TransferToolModel"/>; a refusal shows for two seconds.
 /// </summary>
-public sealed partial class TransferPanel : PanelContainer
+public sealed partial class TransferPanel : DraggablePanel
 {
     /// <summary>How long a refusal stays, seconds.</summary>
     public const double StatusSeconds = 2.0;
@@ -33,6 +33,7 @@ public sealed partial class TransferPanel : PanelContainer
     {
         _session = session;
         MouseFilter = MouseFilterEnum.Stop;
+        WindowKey = "transfer"; // plan 363: movable, the place kept per game
         Visible = false;
         Name = "TransferPanel";
         AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
