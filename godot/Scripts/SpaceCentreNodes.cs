@@ -282,6 +282,10 @@ public sealed class SpaceCentreNodes
         }
     }
 
+    /// <summary>The animators of the built facilities (plan 398: the flag poles' cloth and rope), under the named facility or the whole site when <paramref name="facility"/> is null.</summary>
+    public List<FacilityAnimator> Animators(string? facility = null) =>
+        facility is null ? FacilityAnimator.Under(SiteRoot) : _holders.TryGetValue(facility, out var holder) ? FacilityAnimator.Under(holder) : new List<FacilityAnimator>();
+
     /// <summary>Every drawn mesh under the named facility (or under the whole site when <paramref name="facility"/> is null).</summary>
     public IEnumerable<MeshInstance3D> Meshes(string? facility = null)
     {

@@ -49,7 +49,7 @@ public sealed class SurfaceObjectsCheck
     private const int MinSettleFrames = 14;
     private const double TimeoutMs = 240_000;
 
-    private enum Phase { Wait, Settle, GoTo, Done }
+    private enum Phase { Wait, Settle, Beacon, GoTo, Done }
 
     private readonly BodyNodes _bodies;
     private readonly OrbitCamera _camera;
@@ -129,6 +129,16 @@ public sealed class SurfaceObjectsCheck
             TickGoTo();
             return;
         }
+        if (_phase == Phase.Beacon)
+        {
+            TickBeacon();
+            return;
+        }
+        if (Visited.Count == 0)
+        {
+            _phase = BeaconWanted ? Phase.Beacon : Phase.Done;
+            return;
+        }
         var view = Visited[_view];
         // Keep the camera near the object: the surface objects of its body build while the camera is near.
         if (_bodies.NodeFor(view.BodyId) is not { } bodyRoot)
@@ -167,10 +177,148 @@ public sealed class SurfaceObjectsCheck
         _frames = 0;
         if (_view >= Visited.Count)
         {
-            _bodies.TerrainCameraOverrideBodyLocal = null;
-            _camera.ClearFreeView();
-            _phase = System.Environment.GetEnvironmentVariable("PERIAPSIS_SURFACE_VIEWS") is { Length: > 0 } ? Phase.Done : Phase.GoTo;
+            // Plan 398: the island airfield's blinking beacon, then the go-to tour (a run limited to some views does only the beacon when it names it).
+            _phase = BeaconWanted ? Phase.Beacon : (System.Environment.GetEnvironmentVariable("PERIAPSIS_SURFACE_VIEWS") is { Length: > 0 } ? Phase.Done : Phase.GoTo);
+            if (_phase != Phase.Beacon)
+            {
+                _bodies.TerrainCameraOverrideBodyLocal = null;
+                _camera.ClearFreeView();
+            }
         }
+    }
+
+    // ---- plan 398: the island airfield's blinking beacon ----------------------------------------------------------------------------------
+
+    /// <summary>The beacon phase runs when no view list is given, or when it names <c>beacon</c> (the beacon needs the island's objects, so it is run with the view <c>island-top</c>).</summary>
+    private static bool BeaconWanted =>
+        System.Environment.GetEnvironmentVariable("PERIAPSIS_SURFACE_VIEWS") is not { Length: > 0 } names || names.Split(',').Contains("beacon");
+
+    private readonly Dictionary<string, object?> _beaconReport = new();
+    private FacilityAnimator? _beacon;
+    private int _beaconStep;
+    private int _beaconWait;
+    private string _beaconWhere = "";
+    private readonly List<double> _beaconLuminance = new();
+    private readonly List<double> _beaconAlpha = new();
+
+    /// <summary>
+    /// The beacon's clip is a float curve on the alpha of its colour: 1 at the start, 0 at 2.5 s, 1 at 4.98 s and held to 7 s. Frozen at three of those moments the animator's alpha must equal the stored
+    /// key values (read from the clip, not from the player), and the picture of the beacon at the dark moment must differ from the lit one: the luminance of the pixels around the beacon.
+    /// </summary>
+    private void TickBeacon()
+    {
+        if (_beaconWait > 0)
+        {
+            _beaconWait--;
+            return;
+        }
+        var nodes = _nodes(5);
+        if (nodes is null || !nodes.Done)
+        {
+            _ensureBuilt(5);
+            return;
+        }
+        if (_beacon is null)
+        {
+            _beacon = nodes.Animators("IslandAirfield").FirstOrDefault(a => a.AlphaMaterials > 0);
+            if (_beacon is null)
+            {
+                _error = "the island airfield has no animator with an alpha curve";
+                _phase = Phase.Done;
+                return;
+            }
+            _beacon.Speed = 0f;
+        }
+        var curve = _beacon.Clip.FloatCurves[0].Curve;
+        var moments = new[] { 0, 1, 2 };
+        // Keys: 0 (lit), 1 (dark), 2 (lit again).
+        if (_beaconStep < 3)
+        {
+            var key = moments[_beaconStep];
+            _beacon.Seek(curve.Times[key]);
+            var stored = curve.Values[key];
+            var read = _beacon.Alpha ?? float.NaN;
+            _beaconAlpha.Add(read);
+            if (Math.Abs(read - stored) > 1e-4)
+            {
+                _anyFailure = true;
+                _log($"[Periapsis.Godot] surface-objects beacon: alpha {read} at {curve.Times[key]} s, the clip stores {stored}");
+            }
+            PlaceBeaconCamera(nodes);
+            _beaconStep++;
+            _beaconWait = 10;
+            return;
+        }
+        if (_beaconStep < 6)
+        {
+            var key = _beaconStep - 3;
+            var path = Path.Combine(_outDir, $"surface-beacon-{key}.png");
+            _saveShot(path);
+            _beaconLuminance.Add(BeaconLuminance(path));
+            if (key < 2)
+                _beacon.Seek(curve.Times[key + 1]);
+            _beaconStep++;
+            _beaconWait = 10;
+            return;
+        }
+        var lit = _beaconLuminance[0];
+        var dark = _beaconLuminance[1];
+        var again = _beaconLuminance[2];
+        var visible = lit - dark > 0.01 && again - dark > 0.01;
+        if (!visible)
+            _anyFailure = true;
+        _beaconReport["where"] = _beaconWhere;
+        _beaconReport["clip"] = _beacon.ClipName;
+        _beaconReport["lengthSeconds"] = Math.Round(_beacon.ClipLength, 3);
+        _beaconReport["keyTimes"] = curve.Times;
+        _beaconReport["keyValues"] = curve.Values;
+        _beaconReport["alphaRead"] = _beaconAlpha;
+        _beaconReport["luminanceLitDarkLit"] = _beaconLuminance.Select(v => Math.Round(v, 4)).ToList();
+        _beaconReport["differs"] = visible;
+        _log($"[Periapsis.Godot] surface-objects beacon: luminance lit {lit:F4}, dark {dark:F4}, lit again {again:F4}; alpha read {string.Join(", ", _beaconAlpha)}");
+        _bodies.TerrainCameraOverrideBodyLocal = null;
+        _camera.ClearFreeView();
+        _beacon.Speed = 1f;
+        _phase = System.Environment.GetEnvironmentVariable("PERIAPSIS_SURFACE_VIEWS") is { Length: > 0 } ? Phase.Done : Phase.GoTo;
+    }
+
+    private void PlaceBeaconCamera(SurfaceObjectNodes nodes)
+    {
+        if (_bodies.NodeFor(5) is not { } root || nodes.FrameOf("IslandAirfield") is not { } frame)
+            return;
+        var up = (root.GlobalBasis * ToGodot(new Vec3(frame.Up.X, frame.Up.Y, frame.Up.Z))).Normalized();
+        var target = _beacon!.OwnerNode.GlobalPosition;
+        var side = up.Cross(Vector3.Right).Normalized();
+        var position = target + side * 10f + up * 1.5f;
+        _beaconWhere = $"{target.X:F1},{target.Y:F1},{target.Z:F1}";
+        _bodies.TerrainCameraOverrideBodyLocal = root.ToLocal(position);
+        _camera.SetFreeView(position, target, up);
+        _setSun((up * 0.55f + (position - target).Normalized() * 0.8f).Normalized());
+    }
+
+    /// <summary>The mean luminance of the 41 x 41 pixels around the beacon in the saved picture.</summary>
+    private double BeaconLuminance(string path)
+    {
+        var image = Image.LoadFromFile(path);
+        var p = _camera.UnprojectPosition(_beacon!.OwnerNode.GlobalPosition);
+        var cx = (int)Math.Round(p.X);
+        var cy = (int)Math.Round(p.Y);
+        double sum = 0;
+        var n = 0;
+        for (var dy = -20; dy <= 20; dy++)
+        {
+            for (var dx = -20; dx <= 20; dx++)
+            {
+                var x = cx + dx;
+                var y = cy + dy;
+                if (x < 0 || y < 0 || x >= image.GetWidth() || y >= image.GetHeight())
+                    continue;
+                var c = image.GetPixel(x, y);
+                sum += 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B;
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / n;
     }
 
     /// <summary>The debug window's Go to site, for each entry of <see cref="GoTos"/>: the craft is landed beside the object and a picture taken from the normal flight camera.</summary>
@@ -246,5 +394,5 @@ public sealed class SurfaceObjectsCheck
         _log($"[Periapsis.Godot] surface-objects {view.Name}: collision {(collisionHeight is { } a ? a.ToString("F3") : "none")} m ({collisionShape}), drawn {(meshHeight is { } b ? b.ToString("F3") : "none")} m ({meshName}), gap {(gap is { } d ? d.ToString("F3") : "-")}");
     }
 
-    public object Report() => new { surfaceObjects = new { error = _error, views = _results } };
+    public object Report() => new { surfaceObjects = new { error = _error, views = _results, beacon = _beaconReport } };
 }

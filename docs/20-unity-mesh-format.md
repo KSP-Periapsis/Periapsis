@@ -681,6 +681,8 @@ interpreted** — this document specifies how to *read* a skinned mesh's arrays,
    composing a bind pose against the `Transform` chain of the same mesh's bone hierarchy (`14` §7.9) and
    requiring the result to land on the mesh's own `m_LocalAABB` — the same oracle §7 uses, applied one level
    up. That is a well-defined next measurement, not a design decision.
+   **Closed 2026-10-18 for the crew figure (`30` §3, plan 348) and checked again on the facility flags (`17` §8.5, plan 398): row-major, the translation in the last column.** The facility prefabs'
+   rest hierarchy is not their bind pose, so that oracle cannot be run on them; the matrices are rigid and their translation reaches the bone on 128 of 128 bones.
 
 8. **Which file each cross-file `m_MeshFilter.m_Mesh` reference resolves to.** §9.4 narrows 92 of 406 to
    builtin primitives by `pathId` coincidence, at `[P]`. *What would settle it:* the `SerializedFile`

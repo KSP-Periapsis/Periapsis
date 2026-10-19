@@ -216,6 +216,10 @@ public sealed class SurfaceObjectNodes
         }
     }
 
+    /// <summary>The animators of the built objects (plan 398), under the named object or all of them when <paramref name="name"/> is null.</summary>
+    public List<FacilityAnimator> Animators(string? name = null) =>
+        name is null ? FacilityAnimator.Under(Root) : _holders.TryGetValue(name, out var holder) ? FacilityAnimator.Under(holder) : new List<FacilityAnimator>();
+
     /// <summary>Every drawn mesh under the named object (or under all of them when <paramref name="name"/> is null).</summary>
     public IEnumerable<MeshInstance3D> Meshes(string? name = null)
     {

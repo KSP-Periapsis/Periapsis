@@ -249,7 +249,7 @@ public partial class Boot : Node3D
         if (!string.IsNullOrEmpty(harness) && !quickScenario && !LandingCheck.IsScenario(harnessScenario) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario && harnessScenario != Harness.BodyLookScenario && harnessScenario != Harness.SurfaceObjectsScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
-            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GrassColourScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
+            && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GrassColourScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.FacilityAnimationScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
@@ -258,7 +258,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
-            GD.PushError($"-harness must be selftest, grasscolour, quicksave, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights or atmosphere, got '{harness}'.");
+            GD.PushError($"-harness must be selftest, grasscolour, quicksave, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
             return;
         }
@@ -1385,7 +1385,7 @@ public partial class Boot : Node3D
                         _bodies!, _camera!, id => _surfaceNodes.GetValueOrDefault(id), ForceSurfaceObjects, Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), toSun => _sun?.SetWorldDirectionToSun(toSun), GoToSiteForHarness);
                 else if (_harness.Scenario == Harness.SiteScenario)
                     BeginSiteCheck();
-                else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GrassColourScenario or Harness.GearLightsScenario or Harness.DecalFightScenario)
+                else if (_harness.Scenario is Harness.ShadowsScenario or Harness.GrassScenario or Harness.GrassColourScenario or Harness.GearLightsScenario or Harness.DecalFightScenario or Harness.FacilityAnimationScenario)
                     BeginLookCheck();
                 else if (_harness.Scenario == Harness.AtmosphereScenario)
                     BeginAtmosphereCheck();

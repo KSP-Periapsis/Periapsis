@@ -35,7 +35,7 @@ public sealed class FacilitySiteSource
             _tierPrefabNameByGoPathId[pathId] = name;
         foreach (var data in FacilitySpawnMarkers.FindAll(SceneHierarchy.Build(file), _tierPrefabs))
             _spawnDataByPrefabName[data.PrefabName] = data;
-        _extractor = new FacilityModelExtractor(dataDirectory, sharedAssetsPath, file, new AssetWorkspace(dataDirectory));
+        _extractor = new FacilityModelExtractor(dataDirectory, sharedAssetsPath, file, new AssetWorkspace(dataDirectory)) { IncludeSkin = true, IncludeAnimation = true };
     }
 
     /// <summary>

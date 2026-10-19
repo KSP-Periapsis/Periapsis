@@ -129,6 +129,9 @@ public sealed class FacilityModelExtractor
     /// </summary>
     public bool IncludeSkin { get; init; }
 
+    /// <summary>Plan 398: read each node's legacy <c>Animation</c> component (clips, default clip, wrap) into <see cref="ObjectNode.Animation"/>. Off by default; the space centre and the placed scenery turn it on.</summary>
+    public bool IncludeAnimation { get; init; }
+
     // Distinct mesh names across this extraction.
     private readonly HashSet<string> _distinctMeshNames = new();
 
@@ -474,6 +477,11 @@ public sealed class FacilityModelExtractor
             }
         }
 
+        // Plan 398: the Animation component (classId 111) on this node, with its clips.
+        FacilityNodeAnimation? animation = null;
+        if (IncludeAnimation && go != null)
+            animation = ReadAnimation(go);
+
         // Capture the static-batch window if present.
         StaticBatchWindow? batchWindow = null;
         if (meshRendererComponent != null && meshRendererComponent.StaticBatchSubMeshCount != 0)
@@ -512,7 +520,48 @@ public sealed class FacilityModelExtractor
             hasMeshCollider,
             boxCollider,
             sphereCollider,
-            capsuleCollider);
+            capsuleCollider)
+        {
+            Animation = animation,
+        };
+    }
+
+    /// <summary>
+    /// The <c>Animation</c> component of <paramref name="go"/> (docs/30 section 4): its slot clips and default clip, resolved through the workspace (a clip in another file is read from there). Null when
+    /// the object has no such component. A slot that is null, dangling or does not parse is left out.
+    /// </summary>
+    private FacilityNodeAnimation? ReadAnimation(SceneGameObject go)
+    {
+        foreach (var (fileId, componentPathId) in go.Components)
+        {
+            if (fileId != 0 || componentPathId == 0 || !TryGetClassId(componentPathId, out var classId) || classId != FigureClipParser.AnimationComponentClassId)
+                continue;
+            var bytes = _sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!);
+            if (bytes.Length < 44)
+                return null;
+            var clips = new List<FigureClip>();
+            foreach (var (slotFile, slotPath) in FigureClipParser.ParseAnimationClipSlots(bytes))
+            {
+                if (ReadClip(slotFile, slotPath) is { } slotClip)
+                    clips.Add(slotClip);
+            }
+            // m_Animation sits after the game object pointer and the enabled flag (12 + 4), and the tail is wrap (int32), play-automatically and animate-physics (bytes), culling (int32).
+            var defaultClip = ReadClip(BitConverter.ToInt32(bytes, 16), BitConverter.ToInt64(bytes, 20));
+            var wrap = BitConverter.ToInt32(bytes, bytes.Length - 12);
+            var auto = bytes[bytes.Length - 8] != 0;
+            return new FacilityNodeAnimation(clips, defaultClip, auto, wrap);
+        }
+        return null;
+    }
+
+    private FigureClip? ReadClip(int fileId, long pathId)
+    {
+        if (pathId == 0)
+            return null;
+        var resolved = _workspace.Resolve(_sourceFile, fileId, pathId);
+        if (!resolved.IsSuccess || resolved.Reference is not { ClassId: FigureClipParser.AnimationClipClassId } reference)
+            return null;
+        return FigureClipParser.ParseClip(reference.TargetFile.ReadObjectBytes(reference.TargetObject));
     }
 
     /// <summary>

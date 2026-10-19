@@ -28,7 +28,7 @@ public sealed class SurfaceObjectSource
     {
         DataDirectory = dataDirectory;
         Records = records;
-        _extractor = new FacilityModelExtractor(dataDirectory, path, file, new AssetWorkspace(dataDirectory));
+        _extractor = new FacilityModelExtractor(dataDirectory, path, file, new AssetWorkspace(dataDirectory)) { IncludeSkin = true, IncludeAnimation = true };
     }
 
     /// <summary>Opens the install's surface objects; null when <c>sharedassets9.assets</c> is missing or holds none.</summary>

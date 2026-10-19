@@ -785,6 +785,8 @@ tagging a node with it means. Recorded because a loader will meet 217 of them an
 > `PadFXReceiver` on layer 30. **Consequence for a loader:** iterate `MeshRenderer`s, not `MeshFilter`s —
 > a filter without a renderer is geometry the original does not draw.
 >
+> **What the 12 skinned meshes, the 31 `Animator`s and the 8 `Animation`s do is §8.5.**
+>
 > **The 12 `SkinnedMeshRenderer`s are reachable, per `14` §7.19.9.** A `SkinnedMeshRenderer` carries its mesh
 > reference itself (`m_Mesh`), not through a sibling `MeshFilter`, so it sits outside both rows above. All 12
 > resolve to a real `Mesh` — 8 `Flag` nodes (15 bones each), 4 `Rope` nodes (2 bones each) — with every
@@ -842,6 +844,52 @@ table turns an absence-of-evidence statement into a structural one.
 others) and additionally on `IslandAirfield` and on each of the 4 `*_Launch_Site` nodes (2 each). A component
 type shared between "a building prefab root" and "a launch site root" is plausibly the generic
 scenery-registration component; `[H]`, not decoded.
+
+### 8.5 What animates: eight flag poles and one beacon, and no `Animator` drives anything (plan 398) **[C for the counts; [P] for the meaning of the wrap flags]**
+
+The 12 skinned renderers of §8.3 and the 31 `Animator` and 8 `Animation` components of the tier prefabs are the buildings' whole animation. What each of them does, measured over the 33 tier
+prefabs and the connector pieces (`FacilitySiteSource`, `tests/Periapsis.Data.Tests/FacilityAnimation398Tests.cs`):
+
+- **No `Animator` component drives anything.** Every one of the **56** `Animator` components of `sharedassets9.assets` (the tier prefabs' 31 and the rest of the file's: wrecks, the ground planes, the
+  occlusion proxies) has a null controller pointer, `(0, 0)` (**56 of 56**, `analysis-tools/assetprobe animatorscan sharedassets9.assets`). Each carries only an avatar (an import residue). A
+  loader that plays no controller loses nothing.
+- **The animation is the legacy `Animation` component (`classId 111`, `30` §4).** Every one of the **8** skinned `Flag` meshes and **4** skinned `Rope` meshes hangs under an `Animation` component
+  (**12 of 12**), on the flag pole's own node: `Building` (pole tiers 3 and the launch pad's tier 4 flag) or `flagPole_lev1`/`flagPole_lev2` (the rest), eight owners in all, each with **one clip**, and
+  every one has `m_PlayAutomatically = 1` and the component's wrap mode `0`. The clips (all legacy, 24 frames a second, the clip's own wrap mode `2`, which is the loop: `30` §5.2):
+
+  | Owner (prefab) | Clip | Length | Curves | Skinned meshes below |
+  |---|---|---|---|---|
+  | `flagPole_lev1` (`FlagPole_lvl1`, `LaunchPadLevel1`), `flagPole_lev1 (1)` (`AdminLevel1`) | `Take 001` | 18.75 s, 389 keys at most | 60 (20 rotation, 20 position, 20 scale) on 20 paths | Flag (15 bones), Rope (2) on the first two; Flag only on the third |
+  | `flagPole_lev2` (`AdminLevel2`) | `Take 001` | 18.75 s | 60 on 20 paths | Flag (15) |
+  | `flagPole_lev2` (`FlagPole_lvl2`, `LaunchPadLevel2`) | `Take 001` | **0.9583 s**, 21 keys at most | 60 on 20 paths | Flag (15) |
+  | `Building` (`FlagPole_lvl3`, `LaunchPadLevel4`) | `animation_2` | 18.7917 s, 390 keys at most | 60 on 20 paths | Flag (15), Rope (2) |
+
+  The file holds 4 animation clips in all: `KSC_Blink_Cycle` (pathId 2391, below), `Take 001` (2392, 0.9583 s), `animation_2` (2393, 18.7917 s) and `Take 001` (2394, 18.75 s); the eight poles
+  use the last three.
+- **Every curve path resolves under its owner: 480 of 480** (8 owners, 60 curves each), and every bone of every skinned mesh is a node under that owner (**128 of 128**). The twenty paths are the
+  pole's `joints01/bn_flag_pole01` and its `bn_rope01`, then three chains of six nodes (`bn_flag_a01` to `_e01` and an end node `be_flag_f01`; the same under `bn_lower_flag_*` and
+  `bn_upper_flag_*`). The Flag mesh is skinned to the three chains' fifteen `a` to `e` bones, the Rope to `bn_flag_pole01` and `bn_rope01` (17 distinct skin bones under one pole, the three end
+  nodes carry no weight). Each path is driven by a position, a rotation and a scale curve (20 of each over 20 paths), so a bone's whole local transform comes from the clip.
+- **The stored hierarchy is not the bind pose [C].** The bind poses are 4 x 4 row-major matrices (`30` §3): the 3 x 3 block is a rotation on **128 of 128** bones (worst orthonormality error
+  4 x 10^-7; the bone's and the renderer's scales, both 30, cancel) and the translation, in the last column, reaches the bone (the column-major reading has none), at 1.0 to 2.4 times the rest
+  hierarchy's distance. But the oracle that closed the crew figure's bind order (`30` §3: the bone's world matrix times its bind pose is the renderer's) **fails here**: the worst element is
+  **62.7** over the 128 bones. The prefab's rest hierarchy is a snapshot taken in some other pose than the one the bind poses were taken in (`[P]`: a frame of the animation, not the flat flag), so it is
+  neither what a skinless drawing shows (the mesh at its carrier's transform: the flat bind pose, which is how the Godot head drew the flag before plan 398) nor what the original shows. **The clip
+  poses the cloth**: it drives every skin bone, so the rest hierarchy is shown for no frame after the component starts.
+- **The skin weights are plain [C].** **2,200 vertex visits** over the 12 meshes: every weight set sums to 1 (**0 of 2,200** off by more than 10^-3) and every bone index with weight is inside the mesh's
+  bone list (0 bad). Four weights a vertex, as the figure's.
+- **The clips loop seamlessly [C].** The first and last pose of `animation_2` agree (the skinned cloth's largest vertex difference between the clip's start and its end is 0.0000 m, plan 398 harness
+  `facility-animation`); a looped playback has no jump.
+- **One float curve in the placed scenery [C].** The island airfield's `model_runway_new_fx_flare_wide_02` beacon (`§13`; the `MobileLaunchpad` flares and the runway's lights have no `Animation`)
+  carries a clip `KSC_Blink_Cycle`: 7 s, 60 samples a second, wrap `2` (loop), **no transform curve**, one float curve on the empty path (the owner itself) with the attribute string `_Color.a` and class
+  id `0` (the material of the owner's renderer; a byte-match literal): keys at 0 s (1), 2.5 s (0), 4.9833 s (1) and 7 s (1), slopes 0 at the first and last keys and 0.00134 at the middle one. The alpha of the
+  flare's colour falls to 0 and returns, once a seven-second cycle. `[P]`: the curve's attribute `_Color.a` is the alpha of the shader's `_Color` property (the way `21` §1.1 reads a material property
+  curve). Of the **28** `Animation` components in the placed objects' trees (`SurfaceObjectSource`), **1** has a clip; the other 27 (the monoliths, the arches and the like) have none.
+- **Open [H].** The component's `m_WrapMode` is `0` on all 36 components of the file and every clip says `2`; a clip's non-default wrap mode wins over the component's is the engine's rule as public
+  knowledge, not something the bytes show (`30` §4). Whether the original starts the clips at time 0 or at a random phase is not in the data; all eight poles of a build start together at 0.
+
+Tooling: `analysis-tools/assetprobe animatorscan <file>` (the 56 Animators), `animcomp sharedassets9.assets` (the 36 `Animation` components with their owners), `animclip sharedassets9.assets`
+(the 4 clips), `animbind sharedassets9.assets <poleRootPathId> v` (one pole's meshes, bones and clip paths against its hierarchy; `FlagPole_lvl3` is 4806).
 
 ---
 

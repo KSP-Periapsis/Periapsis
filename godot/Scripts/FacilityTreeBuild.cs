@@ -38,6 +38,16 @@ public sealed class FacilityTreeBuild
     private readonly bool _batchedInRootSpace;
     private readonly Transform3D _rootToSite;
     private readonly Dictionary<SceneMaterialEntry, Material> _materials = new();
+    private readonly List<SkinNodes.Pending> _skinned = new();
+    private readonly Dictionary<ObjectNode, Node3D> _built = new();
+    private readonly List<FacilityAnimator> _animators = new();
+    private bool _finished;
+
+    /// <summary>The skinned meshes of this tree (plan 398: a flag's cloth and rope), or null when it has none. Available once <see cref="Done"/>.</summary>
+    public SkinNodes? Skin { get; private set; }
+
+    /// <summary>The animators of the scene objects that play a clip on their own (plan 398). Available once <see cref="Done"/>.</summary>
+    public IReadOnlyList<FacilityAnimator> Animators => _animators;
 
     /// <summary>Plan 287: when set (env <c>PERIAPSIS_FACILITY_CENSUS</c>), one tab-separated line per object: facility, path, state, visual meshes, vertices, submeshes, materials, surfaces drawn.</summary>
     public static Action<string>? Census { get; set; }
@@ -76,8 +86,38 @@ public sealed class FacilityTreeBuild
                 return;
             var (parent, node, isRoot, parentToSite) = _queue.Dequeue();
             BuildObject(parent, node, isRoot, parentToSite);
+            if (_queue.Count == 0)
+                Finish();
         }
         while (Time.GetTicksUsec() < deadlineUsec);
+    }
+
+    /// <summary>
+    /// Plan 398: once every object exists, the skinned meshes find their bones (by object name) and start drawing from them, and each object whose <c>Animation</c> component plays on its
+    /// own gets its animator. The animator re-skins in the frame it poses, so the skin's own per-frame refresh is turned off when there is one.
+    /// </summary>
+    private void Finish()
+    {
+        if (_finished)
+            return;
+        _finished = true;
+        if (_skinned.Count > 0)
+            Skin = SkinNodes.Attach(_holder, _skinned);
+        if (_result.RootNode is not { } root)
+            return;
+        void Visit(ObjectNode node)
+        {
+            if (_built.ContainsKey(node) && FacilityAnimator.Create(node, _built, () => Skin) is { } animator)
+            {
+                _holder.AddChild(animator);
+                _animators.Add(animator);
+            }
+            foreach (var child in node.Children)
+                Visit(child);
+        }
+        Visit(root);
+        if (_animators.Count > 0)
+            Skin?.SetProcess(false);
     }
 
     private void BuildObject(Node3D parent, ObjectNode node, bool isRoot, Transform3D parentToSite)
@@ -112,6 +152,9 @@ public sealed class FacilityTreeBuild
             }
             parent.AddChild(holder);
         }
+        // Plan 398: the object's name in the data, for a skinned mesh to find its bones and a clip its targets by (the flag library finds the cloth by it too).
+        holder.SetMeta(ModelBuilder.ModelNodeNameMeta, node.Name ?? "");
+        _built[node] = holder;
         Objects++;
 
         _result.MaterialsByGoName.TryGetValue(node.Name, out var entries);
@@ -122,8 +165,22 @@ public sealed class FacilityTreeBuild
             if (md.IsCollision || md.VertexCount == 0 || md.Submeshes.Count == 0)
                 continue;
             var first = cursor;
-            ModelBuilder.AppendSurfaces(mesh, md, k => MaterialFor(entries, first + k), toSite);
             cursor += md.Submeshes.Count;
+            if (md.Skin is not null)
+            {
+                // Plan 398: a skinned mesh is drawn by its bones, not by the transform of the object that carries it (a flag's cloth and its rope), so it is a mesh of its own that the skin
+                // re-derives when a bone moves.
+                var skinMesh = new ArrayMesh();
+                ModelBuilder.AppendSurfaces(skinMesh, md, k => MaterialFor(entries, first + k), toSite);
+                if (skinMesh.GetSurfaceCount() > 0)
+                {
+                    var instance = new MeshInstance3D { Name = "skin_" + (md.Name ?? "mesh"), Mesh = skinMesh };
+                    holder.AddChild(instance);
+                    _skinned.Add(new SkinNodes.Pending { Instance = instance, Data = md, Carrier = holder });
+                }
+                continue;
+            }
+            ModelBuilder.AppendSurfaces(mesh, md, k => MaterialFor(entries, first + k), toSite);
         }
         if (mesh.GetSurfaceCount() > 0)
             holder.AddChild(new MeshInstance3D { Name = "mesh", Mesh = mesh });

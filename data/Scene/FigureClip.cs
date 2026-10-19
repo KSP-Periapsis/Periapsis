@@ -146,6 +146,9 @@ public sealed class FigureClip
     /// <summary>For a clip read from a non-legacy clip: its own loop flag (<c>m_LoopTime</c>); false for a legacy clip.</summary>
     public bool LoopFlag { get; init; }
 
+    /// <summary>The clip's float curves (plan 398: a property of a component or material, by name; none on a crew figure clip). Not played by <see cref="FigureAnimator"/>.</summary>
+    public IReadOnlyList<FigureFloatCurve> FloatCurves { get; init; } = Array.Empty<FigureFloatCurve>();
+
     private static float Length0(IReadOnlyList<FigureCurve> curves)
     {
         var length = 0f;
@@ -171,6 +174,16 @@ public sealed class FigureClip
     public float Length { get; }
 }
 
+/// <summary>
+/// One float curve of a legacy clip (docs/30 section 5.1, docs/17 section 8.5): the value of a named property over time on the node at <see cref="Path"/>
+/// (relative to the animation's owner), on the component of class <see cref="ClassId"/> (a public engine class id).
+/// </summary>
+/// <param name="Path">The node, as the <c>/</c>-joined names relative to the node that owns the animation (empty: that node).</param>
+/// <param name="Attribute">The property name as the clip stores it.</param>
+/// <param name="ClassId">The engine class id of the component the property is on.</param>
+/// <param name="Curve">The keyframed values (dimension 1).</param>
+public sealed record FigureFloatCurve(string Path, string Attribute, int ClassId, FigureCurve Curve);
+
 /// <summary>Parses the legacy <c>AnimationClip</c> (classId 74) layout of docs/30 section 5.1 and the <c>Animation</c> component (classId 111) of section 4.</summary>
 public static partial class FigureClipParser
 {
@@ -182,7 +195,7 @@ public static partial class FigureClipParser
 
     /// <summary>
     /// Parses a clip's name, sample rate, wrap mode and keyframed transform curves. Returns null when the bytes do not fit the layout (a count out of range or a read past the end).
-    /// Compressed rotation, Euler, float and object-reference curves are walked past; none occurs in a figure clip (docs/30 section 5.1).
+    /// Compressed rotation, Euler and object-reference curves are walked past; none occurs in a figure clip (docs/30 section 5.1). Float curves are kept in <see cref="FigureClip.FloatCurves"/> (plan 398).
     /// </summary>
     public static FigureClip? ParseClip(byte[] data)
     {
@@ -230,13 +243,15 @@ public static partial class FigureClipParser
             for (var i = 0; i < n; i++)
                 curves.Add(ReadCurve(ref r, 3, FigureCurveKind.Scale));
             n = r.Count(); // float curves: curve, attribute, path, script pointer, class id
+            var floats = new List<FigureFloatCurve>();
             for (var i = 0; i < n; i++)
             {
-                ReadCurve(ref r, 1, FigureCurveKind.Position, keep: false);
-                r.String();
-                r.String();
+                var floatCurve = ReadCurve(ref r, 1, FigureCurveKind.Position, keep: false);
+                var attribute = r.String();
+                var floatPath = r.String();
                 r.Skip(12);
-                r.I32();
+                var classId = r.I32();
+                floats.Add(new FigureFloatCurve(floatPath, attribute, classId, floatCurve));
             }
             n = r.Count(); // object-reference curves
             for (var i = 0; i < n; i++)
@@ -250,7 +265,7 @@ public static partial class FigureClipParser
             }
             var rate = r.F();
             var wrap = r.I32();
-            return new FigureClip(name, rate, wrap, curves);
+            return new FigureClip(name, rate, wrap, curves) { FloatCurves = floats };
         }
     }
 

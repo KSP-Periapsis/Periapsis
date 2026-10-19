@@ -252,6 +252,9 @@ public sealed class ObjectNode
     /// <summary>Mesh chunks belonging to this object.</summary>
     public IReadOnlyList<MeshData> Meshes { get; }
 
+    /// <summary>The <c>Animation</c> component this object carries, with its clips resolved (plan 398); null when it has none or the reader was not asked to look. A scene object only; a part model's clips are <see cref="ModelAnimation"/>.</summary>
+    public Periapsis.Data.Scene.FacilityNodeAnimation? Animation { get; init; }
+
     /// <summary>Child objects in the hierarchy.</summary>
     public IReadOnlyList<ObjectNode> Children { get; }
 

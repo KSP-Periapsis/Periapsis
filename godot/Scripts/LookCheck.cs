@@ -131,6 +131,8 @@ public sealed partial class LookCheck
                 TickGearLights();
             else if (_scenario == Harness.DecalFightScenario)
                 TickDecalFight();
+            else if (AnimScript)
+                TickFacilityAnimation();
         }
         catch (Exception ex)
         {
