@@ -62,4 +62,66 @@ public sealed record CrewMember(
 
     /// <summary>Can be put in a seat now.</summary>
     public bool IsAssignable => IsPlayerCrew && Status == CrewStatus.Available;
+
+    // ── Plan 395: what the save's pairs say about the person, read from the pairs preserved verbatim (so a round trip is byte-identical) ──
+
+    /// <summary>The save's <c>brave</c> (courage), 0 to 1; null when the entry has none.</summary>
+    public double? Courage => ReadNumber("brave");
+
+    /// <summary>The save's <c>dumb</c> (stupidity), 0 to 1; null when the entry has none.</summary>
+    public double? Stupidity => ReadNumber("dumb");
+
+    /// <summary>The save's <c>badS</c>: true when set.</summary>
+    public bool IsBadass => ReadFlag("badS") == true;
+
+    /// <summary>The save's <c>veteran</c>: true when set.</summary>
+    public bool IsVeteran => ReadFlag("veteran") == true;
+
+    /// <summary>The save's <c>hasHelmetOn</c>; true when the entry has none (a person made by this game wears it).</summary>
+    public bool HelmetOn => ReadFlag("hasHelmetOn") ?? true;
+
+    /// <summary>The colour of the person's headlamp, red, green and blue in 0 to 1: the save's <c>lightR</c>, <c>lightG</c>, <c>lightB</c>; white when the entry has none.</summary>
+    public (double R, double G, double B) LampColour =>
+        (ReadNumber("lightR") ?? 1.0, ReadNumber("lightG") ?? 1.0, ReadNumber("lightB") ?? 1.0);
+
+    /// <summary>A copy with the pair <paramref name="key"/> set to <paramref name="value"/>: the preserved pair is replaced in place, else added after the last pair and before the first child node.</summary>
+    public CrewMember WithPair(string key, string value)
+    {
+        var list = Preserved is null ? new List<ConfigElement>() : new List<ConfigElement>(Preserved);
+        var at = list.FindIndex(e => e is ConfigPair p && string.Equals(p.Key, key, StringComparison.Ordinal));
+        if (at >= 0)
+        {
+            list[at] = new ConfigPair(key, value);
+            return this with { Preserved = list };
+        }
+        var firstNode = list.FindIndex(e => e is ConfigNode);
+        list.Insert(firstNode >= 0 ? firstNode : list.Count, new ConfigPair(key, value));
+        return this with { Preserved = list };
+    }
+
+    /// <summary>A copy with the helmet on or off (the save's <c>hasHelmetOn</c>, written the way the saves write a boolean).</summary>
+    public CrewMember WithHelmet(bool on) => WithPair("hasHelmetOn", on ? "True" : "False");
+
+    private string? PairValue(string key)
+    {
+        if (Preserved is null)
+            return null;
+        foreach (var e in Preserved)
+        {
+            if (e is ConfigPair p && string.Equals(p.Key, key, StringComparison.Ordinal))
+                return p.Value;
+        }
+        return null;
+    }
+
+    private double? ReadNumber(string key) =>
+        double.TryParse(PairValue(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    private bool? ReadFlag(string key) => PairValue(key) switch
+    {
+        null => null,
+        var v when string.Equals(v, "True", StringComparison.OrdinalIgnoreCase) => true,
+        var v when string.Equals(v, "False", StringComparison.OrdinalIgnoreCase) => false,
+        _ => null,
+    };
 }

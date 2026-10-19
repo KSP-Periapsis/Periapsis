@@ -116,9 +116,9 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
         {
             var planting = _flagPlantedUt is { } at && UniversalTime - at >= 0 && UniversalTime - at < CrewClipTable.FlagPlantSeconds;
-            return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _inWater };
+            return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _inWater, HelmetOn = HelmetOnOf(vesselIndex), Lamp = LampOf(vesselIndex) };
         }
-        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null);
+        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null, HelmetOn: HelmetOnOf(vesselIndex), Lamp: LampOf(vesselIndex));
     }
 
     /// <summary>The kind of the controlled vessel.</summary>
@@ -428,6 +428,8 @@ public sealed partial class DemoFreePlaySession
             return switched;
         // Plan 358: out of a craft standing on the ground the jetpack is off; out in the air or in space it is on.
         RcsEnabled = !leftFromGround;
+        // Plan 395: a helmet the roster has off goes back on at once where the air is not breathable.
+        EnforceHelmet(body, phys.Position.Magnitude);
         SetPrimaryAttitudeKeepHold(evaAttitude);
         LastCrewEvent = (UniversalTime, $"{crewName} went outside");
         return null;
@@ -594,6 +596,9 @@ public sealed partial class DemoFreePlaySession
         var surfaceGravity = body.Mu / posBf.SqrMagnitude;
         // Plan 358: the jetpack is the RCS switch (R); with it off the pack gives no lift, thrust or turning.
         var jetpackOn = RcsEnabled && propellant > 0;
+        // Plan 395: the up key (Shift) is the run key on the ground while the pack is off, as the original binds both to one key.
+        if (!jetpackOn && input.Up > 0)
+            input = input with { Run = EvaRunRatio };
         var jetpackLift = input.Up > 0 && jetpackOn
             ? EvaMotion.JetpackThrustNewtons * System.Math.Min(input.Up, 1.0) / EvaMotion.MassKg(propellant)
             : 0.0;
@@ -615,6 +620,7 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 196: the chute's phase moves on (armed -> semi -> full, cut on the ground) before the step flies it.
         var chuteState = StepEvaChute(entry, phys, body, velBf.Magnitude, deltaTime);
+        EnforceHelmet(body, phys.Position.Magnitude);
 
         Vec3 position, velocity;
         Quat attitude;
@@ -731,6 +737,9 @@ public sealed partial class DemoFreePlaySession
         actions.Add(new PartAction(ActionBoard, "Board", boardWhy is null, boardWhy));
         var packWhy = !RcsEnabled && EvaPropellantUnits <= 0 ? "no propellant" : null;
         actions.Add(new PartAction(ActionEvaToggleJetpack, RcsEnabled ? "Jetpack off" : "Jetpack on", packWhy is null, packWhy));
+        var helmetWhy = EvaHelmetOn ? WhyCannotRemoveHelmet() : null;
+        actions.Add(new PartAction(ActionEvaHelmet, EvaHelmetOn ? "Helmet off" : "Helmet on", helmetWhy is null, helmetWhy));
+        actions.Add(new PartAction(ActionEvaLamp, EvaLampOn ? "Lamp off" : "Lamp on", true, null));
         actions.Add(new PartAction(ActionEvaLadder, EvaHeld ? "Let go of ladder" : "Grab ladder", true, null));
         var chuteOpen = EvaChuteState is { } s && (s.IsOpen || s.Phase == ParachutePhase.Armed);
         actions.Add(new PartAction(ActionEvaChute, chuteOpen ? "Cut parachute" : "Open parachute", true, null));

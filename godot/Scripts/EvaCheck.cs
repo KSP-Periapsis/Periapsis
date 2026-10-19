@@ -228,7 +228,7 @@ public sealed partial class EvaCheck
                     case "up": keys.EvaUp = true; break;
                 }
                 break;
-            case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal):
+            case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal) || stage.StartsWith("su_", StringComparison.Ordinal):
                 ControlsKeys(ref keys);
                 break;
         }
@@ -574,7 +574,7 @@ public sealed partial class EvaCheck
             case "jet":
                 AfterJet();
                 break;
-            case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal):
+            case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal) || stage.StartsWith("su_", StringComparison.Ordinal):
                 ControlsSample();
                 break;
             case "end":

@@ -447,6 +447,8 @@ public sealed partial class DemoFreePlaySession
                 case ActionEvaToggleJetpack: return ToggleEvaJetpack();
                 case ActionEvaLadder: return EvaHeld ? ReleaseLadder() : GrabLadder();
                 case ActionEvaChute: return ToggleEvaChute();
+                case ActionEvaLamp: return ToggleEvaLamp();
+                case ActionEvaHelmet: return ToggleEvaHelmet();
             }
         }
         if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))

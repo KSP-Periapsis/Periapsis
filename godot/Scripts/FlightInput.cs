@@ -42,6 +42,9 @@ public struct FlightKeyState
     /// <summary>Plan 358: the jetpack key (R), pressed this frame.</summary>
     public bool ToggleJetpack;
 
+    /// <summary>Plan 395: the person's headlamp key (U), pressed this frame.</summary>
+    public bool ToggleLamp;
+
     /// <summary>
     /// Plan 286: the docking and focus keys, pressed this frame: cycle the target (Y) or clear it (Shift+Y), dock with the target (Enter), and focus the camera on the next or
     /// previous vessel ([ and ]) or on the controlled one (0).
@@ -63,7 +66,7 @@ public struct FlightKeyState
         || TranslateRightPositive || TranslateRightNegative || TranslateUpPositive || TranslateUpNegative
         || TranslateForwardPositive || TranslateForwardNegative || Brake || SteerPositive || SteerNegative
         || CustomGroups != 0 || Abort || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || Lights || WarpFaster || WarpSlower || WarpReset
-        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder || ToggleJetpack
+        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder || ToggleJetpack || ToggleLamp
         || EvaForward || EvaBack || EvaLeft || EvaRight || EvaYawLeft || EvaYawRight || EvaUp || EvaDown || EvaJump
         || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
         || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut;
@@ -269,6 +272,7 @@ public sealed class FlightInput
         EvaChute = Edge("crew.eva_chute"),
         GrabLadder = Edge("crew.grab_ladder"),
         ToggleJetpack = Edge("crew.toggle_jetpack"),
+        ToggleLamp = Edge("crew.eva_lamp"),
         EvaForward = Held("crew.eva_forward"),
         EvaBack = Held("crew.eva_back"),
         EvaLeft = Held("crew.eva_left"),
@@ -359,6 +363,7 @@ public sealed class FlightInput
             EvaChutePressed = keys.EvaChute,
             GrabLadderPressed = keys.GrabLadder,
             ToggleJetpackPressed = keys.ToggleJetpack,
+            ToggleLampPressed = keys.ToggleLamp,
             EvaForwardHeld = keys.EvaForward,
             EvaBackHeld = keys.EvaBack,
             EvaLeftHeld = keys.EvaLeft,

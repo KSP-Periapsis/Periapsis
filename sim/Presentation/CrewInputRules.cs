@@ -24,6 +24,9 @@ public readonly record struct CrewKeyFrame
     /// <summary>Plan 358: switch the person's jetpack on or off (R, the original's <c>EVA_TogglePack</c>), pressed this frame.</summary>
     public bool ToggleJetpackPressed { get; init; }
 
+    /// <summary>Plan 395: switch the person's headlamp (U, the original's <c>EVA_Lights</c>), pressed this frame.</summary>
+    public bool ToggleLampPressed { get; init; }
+
     // Plan 358: the person's own keys, the original's (Qwerty.cfg EVA_*): W/S walk (or fly) forward and back, A/D turn, Q/E strafe (plan 362 swapped the original's pairs), Shift/Ctrl the jetpack up and down, Space jump.
     // With a person controlled these replace the flight-axis keys below, which a craft uses.
     public bool EvaForwardHeld { get; init; }
@@ -105,6 +108,9 @@ public static class CrewInputRules
 
         if (keys.ToggleJetpackPressed && session.ToggleEvaJetpack() is { } packFailed)
             messages.Add("Jetpack: " + packFailed);
+
+        if (keys.ToggleLampPressed && session.ToggleEvaLamp() is { } lampFailed)
+            messages.Add("Lamp: " + lampFailed);
 
         if (keys.PlantFlagPressed && session.PlantFlag(NextFlagName(session)) is { } plantFailed)
             messages.Add("Cannot plant a flag: " + plantFailed);

@@ -33,6 +33,26 @@ public sealed partial class CrewFigureActor : Node3D
     private bool _female;
     private Dictionary<string, Node3D> _byName = new(StringComparer.Ordinal);
 
+    // Plan 395: the helmet and visor meshes (hidden while the helmet is off) and the headlamp's light (made when the lamp first comes on).
+    private readonly List<Node3D> _helmetPieces = new();
+    private bool _helmetShown = true;
+    private SpotLight3D? _lamp;
+
+    /// <summary>True while the helmet and visor are drawn (harness).</summary>
+    public bool HelmetShown => _helmetShown;
+
+    /// <summary>How many nodes the helmet and visor are drawn by (harness).</summary>
+    public int HelmetPieceCount => _helmetPieces.Count;
+
+    /// <summary>The headlamp's light while it is on; null when it is off (harness).</summary>
+    public SpotLight3D? LampLight => _lamp is { Visible: true } ? _lamp : null;
+
+    /// <summary>The headlamp beam's range, m. [H]</summary>
+    public const float LampRangeMetres = 40f;
+
+    /// <summary>The headlamp beam's full cone angle's half, degrees. [H]</summary>
+    public const float LampAngleDegrees = 32f;
+
     // Plan 352: the in-cockpit figure of a crew portrait: the body animator above is layer 0; the head and face clips play over it.
     private bool _portrait;
     private FigureAnimator _headLayer = null!;
@@ -187,6 +207,9 @@ public sealed partial class CrewFigureActor : Node3D
                 parent.AddChild(holder);
             }
             holder.SetMeta(ModelBuilder.ModelNodeNameMeta, node.Name ?? "");
+            var isHelmetPiece = path.EndsWith("helmet01/helmet", StringComparison.Ordinal) || path.EndsWith("helmet01/visor", StringComparison.Ordinal);
+            if (isHelmetPiece)
+                _helmetPieces.Add(holder);
             nodes.Add(holder);
             byName.TryAdd(node.Name ?? "", holder);
             var shown = isRoot || (visible && node.IsActive && (showAll || !CrewFigureVisibility.IsHidden(path)));
@@ -209,6 +232,8 @@ public sealed partial class CrewFigureActor : Node3D
                     {
                         // One bone, weight 1: a rigid part. It hangs from its bone with the bind pose as its own transform.
                         rigid.Add((instance, skin.BoneNames[0], SkinNodes.BindPose(skin.BindPoses, 0), shown));
+                        if (isHelmetPiece)
+                            _helmetPieces.Add(instance);
                     }
                     else
                     {
@@ -300,19 +325,61 @@ public sealed partial class CrewFigureActor : Node3D
     public void Tick(float deltaSeconds)
     {
         var started = Time.GetTicksUsec();
+        var motion = Motion?.Invoke() ?? CrewMotion.Standing;
         if (!TableOff)
         {
-            var request = _controller.Update(Motion?.Invoke() ?? CrewMotion.Standing, deltaSeconds);
+            var request = _controller.Update(motion, deltaSeconds);
             _animator.Play(request.Clip, request.Loop, (float)request.Speed, (float)request.FadeSeconds, request.Restart);
         }
+        SetHelmet(motion.HelmetOn);
         _animator.Advance(deltaSeconds);
         var posed = Time.GetTicksUsec();
         ApplyPose();
         var applied = Time.GetTicksUsec();
         _skin?.Refresh();
+        UpdateLamp(motion.Lamp);
         LastTickMicroseconds = Time.GetTicksUsec() - started;
         LastSkinMicroseconds = Time.GetTicksUsec() - applied;
         LastPoseMicroseconds = applied - posed;
+    }
+
+    /// <summary>Plan 395: shows or hides the helmet and visor (the head shows when the helmet is off).</summary>
+    private void SetHelmet(bool on)
+    {
+        if (on == _helmetShown)
+            return;
+        _helmetShown = on;
+        foreach (var piece in _helmetPieces)
+        {
+            if (GodotObject.IsInstanceValid(piece))
+                piece.Visible = on;
+        }
+    }
+
+    /// <summary>
+    /// Plan 395: the headlamp. A spot light made on first use, in the actor's own frame, at the helmet's node (the actor's root when the prefab has none), shining along the
+    /// person's facing (model +Z, a little down) in the colour the roster gives; switched off with <see cref="Node3D.Visible"/> when the lamp is off.
+    /// </summary>
+    private void UpdateLamp(in (double R, double G, double B)? lamp)
+    {
+        if (lamp is not { } colour)
+        {
+            if (_lamp is not null)
+                _lamp.Visible = false;
+            return;
+        }
+        if (_lamp is null)
+        {
+            _lamp = new SpotLight3D { Name = "Headlamp", SpotRange = LampRangeMetres, SpotAngle = LampAngleDegrees, LightEnergy = 4f, ShadowEnabled = false };
+            AddChild(_lamp);
+        }
+        _lamp.Visible = true;
+        _lamp.LightColor = new Color((float)colour.R, (float)colour.G, (float)colour.B);
+        var head = NodeAt("model01/helmet01") ?? this;
+        var origin = head == this ? Vector3.Zero : ToLocal(head.GlobalPosition);
+        var forward = GodotFrames.ModelBasis * new Vector3(0f, -0.08f, 1f).Normalized();
+        var up = GodotFrames.ModelBasis * Vector3.Up;
+        _lamp.Transform = new Transform3D(Basis.LookingAt(forward, up), origin + forward * 0.2f);
     }
 
     /// <summary>Wall time of the last <see cref="Tick"/> (clip choice, pose, bone transforms and the CPU skin), microseconds (harness cost reading).</summary>

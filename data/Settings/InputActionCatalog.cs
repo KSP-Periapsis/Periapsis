@@ -280,7 +280,9 @@ public static class InputActionCatalog
         list.Add(Action("crew.go_outside", "Go outside (first occupant)", "O", ControlState.Craft));
         // Plan 323: B again (the original's EVA board key). Braking reads B only with a craft controlled, boarding only with a person outside controlled.
         list.Add(Action("crew.board", "Board nearest free seat", "B", ControlState.Eva));
-        list.Add(Action("crew.plant_flag", "Plant flag", "U", ControlState.Eva));
+        // Plan 395: the flag moves to G (the original has no key for it, only the person's menu) so U can be the person's headlamp, as in the original (EVA_Lights).
+        list.Add(Action("crew.plant_flag", "Plant flag", "G", ControlState.Eva));
+        list.Add(Action("crew.eva_lamp", "Headlamp on/off (outside)", "U", ControlState.Eva));
         // Plan 358: the original's person controls (Qwerty.cfg EVA_*), by key position. While a person is outside these replace the craft's flight axes on the same keys.
         list.Add(Action("crew.eva_forward", "Walk forward / thrust forward", "W", ControlState.Eva));
         list.Add(Action("crew.eva_back", "Walk back / thrust back", "S", ControlState.Eva));

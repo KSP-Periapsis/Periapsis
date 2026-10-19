@@ -199,6 +199,7 @@ public sealed partial class CrewPanel : DraggablePanel
                 DropTiles();
                 _selected = null;
                 _rows.AddChild(UiKit.Text(model.Hint, UiTheme.FontBody, UiTheme.Text));
+                _rows.AddChild(UiKit.Text(model.Details, UiTheme.FontBody, UiTheme.Text));
                 _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat (;)");
                 _board.Name = "Board";
                 _board.Pressed += () =>
@@ -293,7 +294,7 @@ public sealed partial class CrewPanel : DraggablePanel
         if (_selected is not { } name)
             return;
         var member = _session.Roster.Find(name);
-        var text = "Trait: " + (member?.Role.ToString() ?? "Crew")
+        var text = string.Join("\n", CrewPanelModel.TraitLines(member))
             + "\nStatus: aboard"
             + "\nSex: " + (member?.Female == true ? "female" : "male")
             + "\nMood: " + CrewPortraitRules.Label(_mood())

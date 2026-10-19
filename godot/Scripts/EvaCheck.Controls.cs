@@ -61,6 +61,14 @@ public sealed partial class EvaCheck
             case "pk_coastHold" or "pk_burn":
                 keys.EvaForward = true;
                 break;
+            // Plan 395: Shift runs with the pack off; U lights the lamp.
+            case "su_run":
+                keys.EvaForward = true;
+                keys.EvaUp = true;
+                break;
+            case "su_lampKey" when InStage < 0.01:
+                keys.ToggleLamp = true;
+                break;
         }
     }
 
@@ -221,6 +229,77 @@ public sealed partial class EvaCheck
                         ["rcsButtonFaded"] = RcsButtonFaded(),
                         ["clip"] = FigureClip(),
                     }, !_session.RcsEnabled && RcsButtonFaded() && FigureClip() == CrewClipTable.Idle);
+                    Go("su_run");
+                }
+                break;
+
+            // ---- plan 395: run, headlamp, helmet ----
+            case "su_run":
+                if (InStage >= 1.2)
+                {
+                    var speed = _session.CrewMotionOf(0).GroundSpeed;
+                    var expected = EvaMotion.WalkSpeedMetresPerSecond * _session.EvaRunRatio;
+                    Step("runWithShift", new Dictionary<string, object?>
+                    {
+                        ["groundSpeed"] = Math.Round(speed, 3),
+                        ["expected"] = Math.Round(expected, 3),
+                        ["clip"] = FigureClip(),
+                    }, Math.Abs(speed - expected) < 0.2 && FigureClip() == CrewClipTable.Run);
+                    Go("su_lampSet");
+                }
+                break;
+            case "su_lampSet":
+                if (InStage >= 0.8)
+                {
+                    // The roster entry's own colour (orange, as the saves store it) is what the lamp must shine in.
+                    _session.World.Roster.Update(_session.EvaPerson!, m => m.WithPair("lightR", "1").WithPair("lightG", "0.5176").WithPair("lightB", "0"));
+                    Go("su_lampKey");
+                }
+                break;
+            case "su_lampKey":
+                if (InStage >= 0.5)
+                {
+                    var light = Figure()?.LampLight;
+                    Step("lampWithU", new Dictionary<string, object?>
+                    {
+                        ["lampOn"] = _session.EvaLampOn,
+                        ["lightNode"] = light is not null,
+                        ["colour"] = light is null ? "" : light.LightColor.ToHtml(false),
+                    }, _session.EvaLampOn && light is not null && Math.Abs(light.LightColor.G - 0.5176f) < 0.01f && light.LightColor.R > 0.99f && light.LightColor.B < 0.01f);
+                    FigureShot("eva-lamp.png");
+                    Go("su_helmet");
+                }
+                break;
+            case "su_helmet":
+                if (InStage >= 0.3)
+                {
+                    var wasOn = Figure()?.HelmetShown == true;
+                    var refusal = _session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, PersonPartId(), DemoFreePlaySession.ActionEvaHelmet);
+                    Step("helmetOffInAir", new Dictionary<string, object?> { ["wasShown"] = wasOn, ["refusal"] = refusal, ["rosterHelmetOn"] = _session.EvaHelmetOn }, wasOn && refusal is null && !_session.EvaHelmetOn);
+                    Go("su_helmetShot");
+                }
+                break;
+            case "su_helmetShot":
+                if (InStage >= 0.5)
+                {
+                    Step("helmetHidden", new Dictionary<string, object?> { ["shown"] = Figure()?.HelmetShown, ["pieces"] = Figure() is { } f ? f.HelmetPieceCount : 0 }, Figure() is { HelmetShown: false, HelmetPieceCount: > 0 });
+                    FigureShot("eva-helmet-off.png");
+                    Go("su_helmetOn");
+                }
+                break;
+            case "su_helmetOn":
+                if (InStage >= 0.3)
+                {
+                    // Where the air gives out the helmet goes back on by itself: carried to no air, the next step puts it on.
+                    _session.SetEvaAirOverride(0.0, null);
+                    Go("su_helmetAuto");
+                }
+                break;
+            case "su_helmetAuto":
+                if (InStage >= 0.5)
+                {
+                    _session.ClearEvaAirOverride();
+                    Step("helmetOnByItself", new Dictionary<string, object?> { ["rosterHelmetOn"] = _session.EvaHelmetOn, ["shown"] = Figure()?.HelmetShown }, _session.EvaHelmetOn && Figure()?.HelmetShown == true);
                     Go("end");
                 }
                 break;

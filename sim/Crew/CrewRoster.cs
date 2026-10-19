@@ -35,6 +35,16 @@ public sealed class CrewRoster
         _members.Add(member);
     }
 
+    /// <summary>Plan 395: replaces the member called <paramref name="name"/> with <paramref name="change"/> of it; false when no such member.</summary>
+    public bool Update(string name, Func<CrewMember, CrewMember> change)
+    {
+        var i = _members.FindIndex(m => string.Equals(m.Name, name, StringComparison.Ordinal));
+        if (i < 0)
+            return false;
+        _members[i] = change(_members[i]);
+        return true;
+    }
+
     /// <summary>Set a member's status; false when no such member.</summary>
     public bool SetStatus(string name, CrewStatus status)
     {

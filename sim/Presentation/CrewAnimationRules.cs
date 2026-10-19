@@ -34,7 +34,9 @@ public readonly record struct CrewMotion(
     bool JetpackThrust = false,
     bool PlantingFlag = false,
     bool Jumping = false,
-    bool JetpackOn = false)
+    bool JetpackOn = false,
+    bool HelmetOn = true,
+    (double R, double G, double B)? Lamp = null)
 {
     /// <summary>A person standing still.</summary>
     public static CrewMotion Standing => new(OnGround: true);

@@ -9,7 +9,7 @@ Defects stay in `../known-bugs.md`. When an open entry there turns out to be a m
 | Stub | Feature |
 |---|---|
 | [`electric-charge-part-two`](electric-charge-part-two.md) | Electric charge, part two |
-| [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two |
+| [`crew-and-eva-part-two`](crew-and-eva-part-two.md) | Crew and EVA, part two (plan 395 built run, lamp, helmet, traits shown; experience and g blackout remain, no data) |
 | [`deployed-drag-cubes`](deployed-drag-cubes.md) | Drag follows deployment state (remaining sets blocked on `questions.md`) |
 | [`animated-facilities`](animated-facilities.md) | Space-centre buildings animate |
 | [`old-format-original-shaders`](old-format-original-shaders.md) | Old-format part materials on the install's shaders |

@@ -237,6 +237,15 @@ public sealed partial class PartWindowModel
         if (info.ParachutePhase.HasValue)
             m.Info.Add(new PartWindowInfoRow("Parachute", "Parachute: " + info.ParachutePhase.Value));
         m.Crew.AddRange(info.CrewNames);
+        // Plan 395: who each person aboard is (trait, courage, stupidity), from the roster.
+        if (session is not null)
+        {
+            foreach (var crewName in info.CrewNames)
+            {
+                if (session.Roster.Find(crewName) is { } member)
+                    m.Info.Add(new PartWindowInfoRow(crewName, string.Join(", ", CrewPanelModel.TraitLines(member))));
+            }
+        }
 
         if (info.Engine is { IsJet: true } jet)
             m.Info.Add(new PartWindowInfoRow("Air thrust", JetText(jet)));

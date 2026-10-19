@@ -228,12 +228,12 @@ public class EvaControls358Tests
     }
 
     [Fact]
-    public void The_person_menu_offers_flag_board_jetpack_ladder_and_parachute()
+    public void The_person_menu_offers_flag_board_jetpack_helmet_lamp_ladder_and_parachute()
     {
         var session = Outside();
         var actions = session.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, PersonPart(session));
         Assert.Equal(
-            new[] { DemoFreePlaySession.ActionEvaPlantFlag, DemoFreePlaySession.ActionBoard, DemoFreePlaySession.ActionEvaToggleJetpack, DemoFreePlaySession.ActionEvaLadder, DemoFreePlaySession.ActionEvaChute },
+            new[] { DemoFreePlaySession.ActionEvaPlantFlag, DemoFreePlaySession.ActionBoard, DemoFreePlaySession.ActionEvaToggleJetpack, DemoFreePlaySession.ActionEvaHelmet, DemoFreePlaySession.ActionEvaLamp, DemoFreePlaySession.ActionEvaLadder, DemoFreePlaySession.ActionEvaChute },
             actions.Select(a => a.ActionId).ToArray());
         Assert.True(actions.Single(a => a.ActionId == DemoFreePlaySession.ActionEvaPlantFlag).Enabled);
         Assert.Equal("Jetpack on", actions.Single(a => a.ActionId == DemoFreePlaySession.ActionEvaToggleJetpack).Label);

@@ -9,7 +9,7 @@ namespace Periapsis.Sim.Physics;
 /// along the facing direction, <see cref="Turn"/> turns about local up. Free flight: the three
 /// translation axes fire the jetpack in the person's own frame (+X right, +Y up, +Z facing), and
 /// <see cref="Pitch"/>/<see cref="Turn"/>/<see cref="Roll"/> rotate them (positive: right, right turn, right-hand side down; plan 358 made the right and the turn match the ground's). On the ground <see cref="Right"/> strafes and <see cref="Jump"/> (held; plan 358) is the jump key, and
-/// <see cref="Up"/> is the jetpack's lift. All inputs in [-1, 1].
+/// <see cref="Up"/> is the jetpack's lift. All inputs in [-1, 1]. <see cref="Run"/> (plan 395) is 0 for a walk, else the multiplier on the forward speed (the session sets it while the run key is held with the pack off).
 /// </summary>
 public readonly record struct EvaInput(
     double Forward = 0,
@@ -18,7 +18,8 @@ public readonly record struct EvaInput(
     double Up = 0,
     double Pitch = 0,
     double Roll = 0,
-    double Jump = 0)
+    double Jump = 0,
+    double Run = 0)
 {
     /// <summary>Nothing pressed.</summary>
     public static EvaInput None => default;
@@ -50,6 +51,9 @@ public static class EvaMotion
 
     /// <summary>Walking speed on flat ground, m/s. [H] (plan 007's surface character used 5; a suited person is slower.)</summary>
     public const double WalkSpeedMetresPerSecond = 2.0;
+
+    /// <summary>Run speed over walk speed when the install's person part is unread: its <c>runSpeed 2.2</c> over <c>walkSpeed 0.8</c> (plan 395). [P]</summary>
+    public const double DefaultRunRatio = 2.2 / 0.8;
 
     /// <summary>Turn rate on the ground, rad/s. [H]</summary>
     public const double TurnRateRadiansPerSecond = 2.0;
@@ -147,10 +151,13 @@ public static class EvaMotion
             // Plan 358: A/D strafe. The person's right hand is facing x up (their body +X is their left: the body frame is right-handed with +Z ahead and +Y up).
             // Both keys at once never exceed the walk speed.
             var right = Vec3.Cross(facing, n).Normalized;
-            tangentVelocity = facing * (System.Math.Clamp(input.Forward, -1, 1) * WalkSpeedMetresPerSecond)
+            // Plan 395: running multiplies the forward speed only (walking back and strafing keep their speeds).
+            var run = input.Forward > 0 && input.Run > 1.0 ? input.Run : 1.0;
+            var limit = WalkSpeedMetresPerSecond * run;
+            tangentVelocity = facing * (System.Math.Clamp(input.Forward, -1, 1) * WalkSpeedMetresPerSecond * run)
                 + right * (System.Math.Clamp(input.Right, -1, 1) * StrafeSpeedMetresPerSecond);
-            if (tangentVelocity.Magnitude > WalkSpeedMetresPerSecond)
-                tangentVelocity = tangentVelocity.Normalized * WalkSpeedMetresPerSecond;
+            if (tangentVelocity.Magnitude > limit)
+                tangentVelocity = tangentVelocity.Normalized * limit;
         }
 
         var moved = position + tangentVelocity * deltaTime;

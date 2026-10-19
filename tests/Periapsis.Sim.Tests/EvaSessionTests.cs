@@ -63,9 +63,9 @@ public class EvaSessionTests
         }
         """;
 
-    internal static DemoFreePlaySession CreatePodOnTheGround(double mu = 3.5316e12, double radius = Radius)
+    internal static DemoFreePlaySession CreatePodOnTheGround(double mu = 3.5316e12, double radius = Radius, string extraParts = "")
     {
-        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
+        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart + extraParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
         var dir = Path.Combine(Path.GetTempPath(), "periapsis-eva-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

@@ -33,8 +33,30 @@ public readonly record struct CrewPanelRow(string Name, string Role);
 /// <param name="Rows">Aboard: one row per person, in seat order.</param>
 /// <param name="Badge">The rail button's small text: the first name of the person outside, or "N crew" aboard.</param>
 /// <param name="Signature">Equal for two states that draw the same.</param>
-public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hint, IReadOnlyList<CrewPanelRow> Rows, string Badge, string Signature)
+/// <param name="Details">Outside (plan 395): who the person is and what they wear, one line each; empty otherwise.</param>
+public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hint, IReadOnlyList<CrewPanelRow> Rows, string Badge, string Signature, string Details = "")
 {
+    /// <summary>
+    /// Plan 395: the lines that say who a person is, from what the roster stores: the trait, courage and stupidity as percentages, whether they are a veteran or
+    /// badass. A save that stores none of them gives the trait alone.
+    /// </summary>
+    public static IReadOnlyList<string> TraitLines(Crew.CrewMember? member)
+    {
+        var lines = new List<string> { "Trait: " + (member?.Role.ToString() ?? "Crew") };
+        if (member?.Courage is { } courage)
+            lines.Add("Courage: " + Percent(courage));
+        if (member?.Stupidity is { } stupidity)
+            lines.Add("Stupidity: " + Percent(stupidity));
+        if (member is { IsVeteran: true })
+            lines.Add("Veteran");
+        if (member is { IsBadass: true })
+            lines.Add("Badass");
+        return lines;
+    }
+
+    private static string Percent(double fraction) =>
+        System.Math.Round(fraction * 100.0, System.MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture) + " %";
+
     /// <summary>Builds the model from the session.</summary>
     /// <param name="session">The session.</param>
     /// <param name="goOutsideKeyName">The display name of the go-outside key, for the header (the head knows its bindings).</param>
@@ -51,7 +73,8 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
                 session.EvaOnGround ? "On the ground" : "Jetpack",
                 new List<CrewPanelRow>(),
                 first,
-                "eva|" + name + "|" + session.EvaOnGround.ToString());
+                "eva|" + name + "|" + session.EvaOnGround.ToString() + "|" + session.EvaHelmetOn + "|" + session.EvaLampOn,
+                string.Join("\n", TraitLines(session.EvaPersonMember)) + "\nHelmet: " + (session.EvaHelmetOn ? "on" : "off") + "\nLamp: " + (session.EvaLampOn ? "on" : "off"));
         }
 
         var rows = new List<CrewPanelRow>();

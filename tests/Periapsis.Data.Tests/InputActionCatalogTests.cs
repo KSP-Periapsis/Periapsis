@@ -28,7 +28,8 @@ public class InputActionCatalogTests
         // 73 -> 74: plan 340 added flight.lights.
         // 74 -> 84: plan 358 added the person's own keys (crew.eva_forward/back/left/right/yaw_left/yaw_right/up/down/jump) and crew.toggle_jetpack.
         // 84 -> 95: plan 375 added flight.action_group_01..10 and flight.abort.
-        Assert.Equal(95, InputActionCatalog.All.Count);
+        // 95 -> 96: plan 395 added crew.eva_lamp (U) and moved crew.plant_flag to G.
+        Assert.Equal(96, InputActionCatalog.All.Count);
     }
 
     [Fact]
@@ -176,7 +177,7 @@ public class InputActionCatalogTests
     /// it is the guard on the decision, not a restatement of the data.
     /// </summary>
     [Theory]
-    [InlineData("G", "debug.toggle_shrouds", "flight.gear", null)]
+    [InlineData("G", "debug.toggle_shrouds", "flight.gear", "crew.plant_flag")]
     [InlineData("N", "flight.translate_forward_negative", "debug.load_random_part", null)]
     [InlineData("R", "flight.toggle_rcs", "editor.symmetry_toggle_method", "crew.toggle_jetpack")]
     [InlineData("X", "flight.throttle_cut", "editor.symmetry_cycle_count", null)]
