@@ -166,7 +166,7 @@ public class GroundContactSessionTests
         }
         """;
 
-    internal static DemoFreePlaySession CreateLander(double heightAboveSurface = 0.5, double verticalSpeed = 0)
+    internal static DemoFreePlaySession CreateLander(double heightAboveSurface = 0.5, double verticalSpeed = 0, double mu = 3.5316e12)
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + LegPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
@@ -178,7 +178,7 @@ public class GroundContactSessionTests
         var session = DemoFreePlaySession.Create(
             bodyId: 2,
             altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres,
-            bodiesConfigText: BodyText,
+            bodiesConfigText: mu == 3.5316e12 ? BodyText : BodyText.Replace("3.5316e12", mu.ToString("R", System.Globalization.CultureInfo.InvariantCulture)),
             spawnOnPad: false,
             elevationSampler: null,
             externalCraftPath: craftPath,

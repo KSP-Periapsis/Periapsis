@@ -65,6 +65,11 @@ public static class NavReference
         ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds)
             .Magnitude >= minimumSpeedMetresPerSecond;
 
+    /// <summary>The speed (m/s) prograde is derived from in this view mode: surface-relative in the surface views, inertial in the orbit views (plan 386).</summary>
+    public static double ProgradeSpeed(
+        Vec3 positionRelative, Vec3 velocityRelative, FlightViewMode viewMode, double? bodyRotationPeriodSeconds) =>
+        ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds).Magnitude;
+
     /// <summary>
     /// The velocity that prograde is derived from for this view mode: surface-relative in the surface
     /// frame when a rotation period is known, inertial otherwise. Single source of truth for both

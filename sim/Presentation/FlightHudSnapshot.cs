@@ -29,6 +29,12 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Longitude of the point under the vessel in degrees, east positive, -180 to 180 (plan 337).</summary>
     public double LongitudeDegrees { get; init; }
 
+    /// <summary>Plan 386: when a full-thrust burn must start to stop over the predicted landing on this airless body; null without a landing, an atmosphere, or thrust.</summary>
+    public Periapsis.Sim.Orbit.SuicideBurnTiming? SuicideBurn { get; init; }
+
+    /// <summary>Plan 386: seconds to the predicted landing of the present path on this body (the suicide burn's reference); null when there is none.</summary>
+    public double? LandingSeconds { get; init; }
+
     /// <summary>Height over the drawn terrain in metres (|r| minus the terrain radius, which may lie under the sea; plan 337).</summary>
     public double AboveTerrainMetres { get; init; }
 

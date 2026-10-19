@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.IO;
+using Periapsis.Sim.Orbit;
+using BodyElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog;
+using BodyCatalogue = Periapsis.Data.Scene.BodyCatalogue;
+using StockBodyConfigGenerator = Periapsis.Data.Scene.StockBodyConfigGenerator;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Vessel;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 386, item 2a to 2c: where a path lands (with the body turning under it and the terrain height of the spot), and when a suicide burn has to start. Every expectation is
+/// worked from the Kepler state at the reported time, not from the finder's own numbers.
+/// </summary>
+public sealed class LandingPrediction386Tests
+{
+    private readonly ITestOutputHelper _out;
+
+    public LandingPrediction386Tests(ITestOutputHelper output) => _out = output;
+
+    private const double Radius = 600_000.0;
+    private const double Mu = 3.5316e12;
+
+    private static BodyRecord Planet(double? rotationPeriod) =>
+        new(2, Mu, 8.4e7, ParentId: null, EquatorialRadius: Radius, RotationPeriod: rotationPeriod);
+
+    private static RailsVessel Vessel(double perigeeAboveGround, double apogeeAltitude = 300_000.0)
+    {
+        var rp = Radius + perigeeAboveGround;
+        var ra = Radius + apogeeAltitude;
+        var a = 0.5 * (rp + ra);
+        var e = (ra - rp) / (ra + rp);
+        // Start at apoapsis (mean anomaly pi) so the whole descent is ahead.
+        var el = new OrbitalElements(a, e, 0.1, 0.4, 0.2, System.Math.PI, 0.0, 2);
+        return new RailsVessel(2, el, 0.0);
+    }
+
+    private static readonly Dictionary<int, Vec3> Zero = new() { [2] = Vec3.Zero };
+
+    [Fact]
+    public void A_path_under_the_ground_lands_where_it_meets_the_radius()
+    {
+        var body = Planet(null);
+        var vessel = Vessel(perigeeAboveGround: -150_000.0);
+        var spot = LandingPrediction.Predict(vessel, new[] { body }, Zero, null, null, 0.0);
+        Assert.NotNull(spot);
+        var s = spot!.Value;
+        var state = TwoBody.StateFromElements(Mu, vessel.Elements, s.UniversalTime);
+        _out.WriteLine($"lands at t={s.UniversalTime:F1} s, radius there {state.Position.Magnitude:F4}, speed {s.ImpactSpeed:F2} m/s");
+        Assert.Equal(Radius, state.Position.Magnitude, 2);
+        Assert.Equal(Radius, s.ContactRadius, 6);
+        Assert.Equal(Radius, s.BodyFixed.Magnitude, 6);
+        Assert.Equal(state.Velocity.Magnitude, s.ImpactSpeed, 3);
+        Assert.False(s.InPatch);
+        // The point is where the path is (a body that does not turn): same direction.
+        Assert.True(Vec3.Dot(s.BodyFixed.Normalized, state.Position.Normalized) > 1 - 1e-9);
+        // Earlier than the landing it is still above the ground.
+        Assert.True(TwoBody.StateFromElements(Mu, vessel.Elements, s.UniversalTime - 1.0).Position.Magnitude > Radius);
+    }
+
+    [Fact]
+    public void The_body_turning_during_the_fall_moves_the_spot_by_the_rotation()
+    {
+        var turning = Planet(21600.0);
+        var vessel = Vessel(perigeeAboveGround: -150_000.0);
+        var spot = LandingPrediction.Predict(vessel, new[] { turning }, Zero, null, null, 0.0)!.Value;
+        var state = TwoBody.StateFromElements(Mu, vessel.Elements, spot.UniversalTime);
+        var inertialLongitude = System.Math.Atan2(state.Position.Y, state.Position.X);
+        var rotation = 2.0 * System.Math.PI * spot.UniversalTime / 21600.0;
+        var expected = inertialLongitude - rotation;
+        var actual = System.Math.Atan2(spot.BodyFixed.Y, spot.BodyFixed.X);
+        var difference = System.Math.IEEERemainder(actual - expected, 2.0 * System.Math.PI);
+        _out.WriteLine($"fall {spot.UniversalTime:F0} s, the body turned {rotation * 180 / System.Math.PI:F1} degrees; body-fixed longitude {actual * 180 / System.Math.PI:F3}, expected {expected * 180 / System.Math.PI:F3}");
+        Assert.True(System.Math.Abs(rotation) > 0.1, "the fall is long enough for the rotation to matter");
+        Assert.Equal(0.0, difference, 6);
+        // The impact speed is against the turning ground: less than the inertial speed for a path moving with the spin, and not equal to it.
+        Assert.NotEqual(state.Velocity.Magnitude, spot.ImpactSpeed, 3);
+    }
+
+    [Fact]
+    public void A_path_that_stays_above_the_ground_has_no_landing()
+    {
+        var vessel = Vessel(perigeeAboveGround: 100_000.0);
+        Assert.Null(LandingPrediction.Predict(vessel, new[] { Planet(21600.0) }, Zero, null, null, 0.0));
+    }
+
+    [Fact]
+    public void The_search_stops_at_the_given_time()
+    {
+        var vessel = Vessel(perigeeAboveGround: -150_000.0);
+        var body = Planet(null);
+        var spot = LandingPrediction.Predict(vessel, new[] { body }, Zero, null, null, 0.0)!.Value;
+        Assert.Null(LandingPrediction.Predict(vessel, new[] { body }, Zero, null, null, 0.0, endUt: spot.UniversalTime - 5.0));
+        Assert.NotNull(LandingPrediction.Predict(vessel, new[] { body }, Zero, null, null, 0.0, endUt: spot.UniversalTime + 5.0));
+    }
+
+    private const int ParentId = 1;
+    private const int ChildId = 2;
+
+    /// <summary>A transfer that falls into the child's sphere of influence lands on the child: the spot is on the patch, about the child, and the radius there is the child's.</summary>
+    [Fact]
+    public void A_path_into_a_moons_sphere_of_influence_lands_on_the_moon()
+    {
+        var parent = new BodyRecord(ParentId, 1e14, 5e9, ParentId: null);
+        var child = new BodyRecord(ChildId, 1e12, 5e6, ParentId: ParentId, EquatorialRadius: 2e6); // the path's periapsis about it is 1.8e6 m
+        var bodies = new[] { parent, child };
+        var positions = new Dictionary<int, Vec3> { [ParentId] = Vec3.Zero, [ChildId] = new Vec3(1e8, 0, 0) };
+        const double rp = 2e7;
+        const double ra = 1.03e8;
+        var el = new OrbitalElements(0.5 * (rp + ra), (ra - rp) / (ra + rp), 0, System.Math.PI, 0, 0, 0, ParentId);
+        var vessel = new RailsVessel(ParentId, el, 0);
+
+        var path = ForwardOrbitPath.Sample(vessel, bodies, positions, null, 0, 256); // the walk the finder makes
+        Assert.Equal(ChildId, path.NextBodyId);
+        _out.WriteLine($"patch periapsis radius {TwoBody.PeriapsisRadius(path.Patches[0].Elements.SemiMajorAxis, path.Patches[0].Elements.Eccentricity):F0} m, e {path.Patches[0].Elements.Eccentricity:F4}, {path.Next.Count} points, from {path.Next[0].Ut:F0} to {path.Next[^1].Ut:F0}");
+        var spot = LandingPrediction.Predict(vessel, bodies, positions, null, null, 0.0);
+        Assert.NotNull(spot);
+        var s = spot!.Value;
+        _out.WriteLine($"lands on body {s.BodyId} at t={s.UniversalTime:F0}, in patch {s.InPatch}, speed {s.ImpactSpeed:F2}");
+        Assert.Equal(ChildId, s.BodyId);
+        Assert.True(s.InPatch);
+        Assert.Equal(2e6, s.ContactRadius, 6);
+        var rel = TwoBody.StateFromElements(1e12, path.Patches[0].Elements, s.UniversalTime);
+        Assert.Equal(2e6, rel.Position.Magnitude, 2);
+        // The same path stopped before the SOI is entered finds nothing.
+        Assert.Null(LandingPrediction.Predict(vessel, bodies, positions, null, null, 0.0, endUt: path.Next[0].Ut - 100.0));
+    }
+
+    // ---- suicide burn ----
+
+    private static (BodyRecord Body, RailsVessel Vessel, LandingSpot Spot) FallFixture()
+    {
+        var body = Planet(null);
+        // A nearly straight drop from 30 km (the periapsis is 1 km from the centre), so the burn is the classic suicide burn.
+        var vessel = Vessel(perigeeAboveGround: -599_000.0, apogeeAltitude: 30_000.0);
+        var spot = LandingPrediction.Predict(vessel, new[] { body }, Zero, null, null, 0.0)!.Value;
+        return (body, vessel, spot);
+    }
+
+    [Fact]
+    public void Burning_at_the_given_time_stops_the_craft_just_above_the_ground()
+    {
+        var (body, vessel, spot) = FallFixture();
+        const double mass = 5000.0;
+        const double thrust = 60_000.0; // 12 m/s squared against 9.8 at the surface
+        var timing = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, thrust, mass);
+        _out.WriteLine($"landing at {spot.UniversalTime:F2} s, speed {spot.ImpactSpeed:F1} m/s");
+        Assert.NotNull(timing);
+        var t = timing!.Value;
+        _out.WriteLine($"start in {t.SecondsUntilStart:F2} s of {spot.UniversalTime:F1} s; late {t.Late}, insufficient {t.Insufficient}");
+        Assert.False(t.Insufficient);
+        Assert.False(t.Late);
+        Assert.InRange(t.SecondsUntilStart, 1.0, spot.UniversalTime - 1.0);
+
+        // Fly the burn by hand: from the state at the start time, brake along the velocity relative to the ground with the full thrust, gravity as it is, and see where it stops.
+        var start = TwoBody.StateFromElements(Mu, vessel.Elements, t.SecondsUntilStart);
+        var pos = start.Position;
+        var vel = start.Velocity;
+        var dt = 0.01;
+        var minHeight = double.MaxValue;
+        for (var i = 0; i < 60_000; i++)
+        {
+            var r = pos.Magnitude;
+            var gravity = pos * (-Mu / (r * r * r));
+            var speed = vel.Magnitude;
+            if (speed < 0.5)
+                break;
+            var brake = vel * (-thrust / mass / speed);
+            vel += (gravity + brake) * dt;
+            pos += vel * dt;
+            minHeight = System.Math.Min(minHeight, pos.Magnitude - spot.ContactRadius);
+        }
+        _out.WriteLine($"flown by hand: lowest height over the spot {minHeight:F2} m, speed at the end {vel.Magnitude:F2} m/s");
+        // The estimate is made for a constant mass and a steady retrograde burn; it stops the craft near the margin (not through the ground, not far above it).
+        Assert.True(minHeight > -1.0, $"the craft must not reach the ground; lowest {minHeight:F2} m");
+        Assert.True(minHeight < 25.0, $"the craft should stop near the ground, not far above it; lowest {minHeight:F2} m");
+        // A second later and it would not have made it (it meets the ground before it has stopped).
+        var late = TwoBody.StateFromElements(Mu, vessel.Elements, t.SecondsUntilStart + 1.0);
+        pos = late.Position;
+        vel = late.Velocity;
+        var lateLowest = double.MaxValue;
+        for (var i = 0; i < 60_000 && vel.Magnitude > 0.5; i++)
+        {
+            var r = pos.Magnitude;
+            vel += (pos * (-Mu / (r * r * r)) + vel * (-thrust / mass / vel.Magnitude)) * dt;
+            pos += vel * dt;
+            lateLowest = System.Math.Min(lateLowest, pos.Magnitude - spot.ContactRadius);
+            if (pos.Magnitude < spot.ContactRadius)
+                break;
+        }
+        Assert.True(lateLowest < 0.5, $"a burn one second later reaches the ground ({lateLowest:F1} m; the one on time stopped at {minHeight:F1} m)");
+    }
+
+    [Fact]
+    public void A_craft_already_past_the_burn_point_is_told_to_burn_now()
+    {
+        var (body, vessel, spot) = FallFixture();
+        // Start the clock 20 s before the landing: far too late for a 12 m/s squared brake.
+        var timing = LandingPrediction.SuicideBurn(body, vessel.Elements, spot.UniversalTime - 20.0, spot, 60_000.0, 5000.0)!.Value;
+        Assert.True(timing.Late);
+        Assert.Equal(0.0, timing.SecondsUntilStart);
+    }
+
+    [Fact]
+    public void Thrust_that_cannot_beat_gravity_is_reported_and_no_thrust_gives_nothing()
+    {
+        var (body, vessel, spot) = FallFixture();
+        var weak = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 30_000.0, 5000.0)!.Value; // 6 m/s squared against 9.8
+        Assert.True(weak.Insufficient);
+        Assert.Null(LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 0.0, 5000.0));
+    }
+
+    [Fact]
+    public void A_stronger_stage_starts_later()
+    {
+        var (body, vessel, spot) = FallFixture();
+        var weak = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 60_000.0, 5000.0)!.Value;
+        var strong = LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 150_000.0, 5000.0)!.Value;
+        Assert.True(strong.SecondsUntilStart > weak.SecondsUntilStart + 1.0, $"{strong.SecondsUntilStart:F1} against {weak.SecondsUntilStart:F1}");
+    }
+
+    // ---- terrain (needs the install) ----
+
+    [Fact]
+    public void The_landing_height_is_the_terrain_under_the_spot_not_the_sphere()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root is null) { _out.WriteLine("no install"); return; }
+        var dataDir = Path.Combine(root, "KSP_x64_Data");
+        var bodiesText = StockBodyConfigGenerator.Generate(BodyCatalogue.BuildFromInstall(dataDir), dataDir);
+        var catalogue = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(bodiesText);
+        var moonId = StockBodyConfigGenerator.GetBodyId("Mun");
+        var moon = catalogue[moonId];
+        var elevation = BodyElevationCatalog.Load(root);
+        if (elevation?.Sampler is not { } sampler) { _out.WriteLine("no elevation"); return; }
+
+        var mu = moon.Mu;
+        var r0 = moon.EquatorialRadius!.Value + 30_000.0;
+        var state = new StateVector(new Vec3(r0, 0, 0), new Vec3(0, 330.0, 90.0));
+        var el = TwoBody.ElementsFromState(mu, state, 0.0, moonId);
+        var vessel = new RailsVessel(moonId, el, 0.0);
+        var bodies = catalogue.ToList();
+        var positions = BodyPropagator.ComputeAll(bodies, 0.0).Positions;
+        var lowest = double.MaxValue;
+        var highest = double.MinValue;
+        var count = 0;
+        foreach (var vy in new[] { 250.0, 300.0, 330.0, 360.0 })
+        {
+            var s2 = new StateVector(new Vec3(r0, 0, 0), new Vec3(0, vy, 40.0));
+            var v2 = new RailsVessel(moonId, TwoBody.ElementsFromState(mu, s2, 0.0, moonId), 0.0);
+            var spot = LandingPrediction.Predict(v2, bodies, positions, null, sampler, 0.0);
+            if (spot is not { } found)
+                continue;
+            count++;
+            var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(found.BodyFixed);
+            var ground = SurfaceQuery.ContactRadius(moon, sampler, lat, lon);
+            var path = TwoBody.StateFromElements(mu, v2.Elements, found.UniversalTime).Position.Magnitude;
+            var before = TwoBody.StateFromElements(mu, v2.Elements, found.UniversalTime - 0.2);
+            var beforeBf = BodyFixedFrame.FromInertial(before.Position, moon.RotationAngleAt(found.UniversalTime - 0.2));
+            var (blat, blon, _) = BodyFixedFrame.ToElevationSpherical(beforeBf);
+            var groundBefore = SurfaceQuery.ContactRadius(moon, sampler, blat, blon);
+            _out.WriteLine($"vy {vy}: lands at t={found.UniversalTime:F1}, terrain {ground - moon.EquatorialRadius!.Value:F1} m over the datum, path radius {path:F3} against ground {found.ContactRadius:F3}");
+            Assert.Equal(ground, found.ContactRadius, 3);
+            Assert.Equal(found.ContactRadius, path, 1);
+            Assert.True(before.Position.Magnitude > groundBefore, "above the ground 0.2 s earlier");
+            lowest = System.Math.Min(lowest, found.ContactRadius - moon.EquatorialRadius!.Value);
+            highest = System.Math.Max(highest, found.ContactRadius - moon.EquatorialRadius!.Value);
+        }
+        Assert.True(count >= 2, "at least two of the four paths land");
+        // The terrain is not the bare sphere: at least one spot is off the datum.
+        Assert.True(highest - lowest > 1.0 || System.Math.Abs(highest) > 1.0, $"terrain heights {lowest:F1}..{highest:F1} m");
+    }
+}

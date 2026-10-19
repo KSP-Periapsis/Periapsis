@@ -25,6 +25,7 @@ public sealed partial class FlightReadouts : Control
         (StabilityHoldMode.AntiNormal, NavballSymbols.Symbol.AntiNormal, "", NavballSymbols.NameOf(NavballSymbols.Symbol.AntiNormal)),
         (StabilityHoldMode.RadialOut, NavballSymbols.Symbol.RadialOut, "", NavballSymbols.NameOf(NavballSymbols.Symbol.RadialOut)),
         (StabilityHoldMode.RadialIn, NavballSymbols.Symbol.RadialIn, "", NavballSymbols.NameOf(NavballSymbols.Symbol.RadialIn)),
+        (StabilityHoldMode.Up, null, "UP", "hold the local vertical, away from the body's centre (landing aid)"),
         (StabilityHoldMode.Target, NavballSymbols.Symbol.Target, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Target)),
         (StabilityHoldMode.AntiTarget, NavballSymbols.Symbol.AntiTarget, "", NavballSymbols.NameOf(NavballSymbols.Symbol.AntiTarget)),
         (StabilityHoldMode.Manoeuvre, NavballSymbols.Symbol.Manoeuvre, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Manoeuvre)),

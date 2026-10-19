@@ -2083,6 +2083,9 @@ public sealed partial class DemoFreePlaySession
                 : cRadius - coordRadius;
         }
 
+        // Plan 386: the landing aids (airless bodies only), cached.
+        var landingAids = LandingAids;
+
         var effective = EffectiveViewMode;
 
         // EffectiveAttitude, not _controls.Attitude: the commanded quaternion can lag the real
@@ -2286,7 +2289,9 @@ public sealed partial class DemoFreePlaySession
                                    StabilityHold.TryResolve(
                                        _holdMode, navRef, orbitalBasisDef, progradeDef, attitude,
                                        navRef.TargetDirection,
-                                       manoeuvreBurnDirection: manoeuvreDirection) is not null;
+                                       manoeuvreBurnDirection: manoeuvreDirection,
+                                       surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effective, body.RotationPeriod),
+                                       landingBlend: effective == FlightViewMode.Surface || effective == FlightViewMode.Rover) is not null;
 
         TryTargetRelativeKinematics(out var targetDistance, out var targetRelSpeed, out var targetBodyDir);
 
@@ -2366,6 +2371,8 @@ public sealed partial class DemoFreePlaySession
             LatitudeDegrees = coordLat,
             LongitudeDegrees = coordLon,
             AboveTerrainMetres = aboveTerrain,
+            SuicideBurn = landingAids.Burn,
+            LandingSeconds = landingAids.Burn is not null && landingAids.Current is { } landingSpot ? landingSpot.UniversalTime - UniversalTime : null,
             SeaLevelAltitudeMetres = aslM,
             SurfaceSpeedMetresPerSecond = surfaceSpeed,
             VerticalSpeedMetresPerSecond = verticalSpeed,
@@ -3540,6 +3547,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void MaintainHoldAttitude(Quat currentOrientation)
     {
+        NoteTouchdownForHold(currentOrientation);
         if (!AssistActive)
         {
             _holdAttitude = null;
@@ -3559,10 +3567,13 @@ public sealed partial class DemoFreePlaySession
             var orbitalBasisDefined = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
             var progradeDefined = NavReference.ProgradeDefined(
                 relState.Position, relState.Velocity, EffectiveViewMode, resolverBody.RotationPeriod);
+            var effectiveView = EffectiveViewMode;
             var controlTarget = StabilityHold.TryResolve(
                 _holdMode, frame, orbitalBasisDefined, progradeDefined, controlOrientation,
                 TryTargetWorldDirection(),
-                manoeuvreBurnDirection: GetManoeuvreBurnDirection(relState));
+                manoeuvreBurnDirection: GetManoeuvreBurnDirection(relState),
+                surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effectiveView, resolverBody.RotationPeriod),
+                landingBlend: effectiveView == FlightViewMode.Surface || effectiveView == FlightViewMode.Rover);
             resolvedHold = controlTarget is { } target ? (target * k.Inverse).Normalized : null;
         }
 
@@ -3587,6 +3598,54 @@ public sealed partial class DemoFreePlaySession
         }
 
         DirectionalHoldResolved = resolvedHold is not null;
+    }
+
+    /// <summary>Seconds of flight needed before ground contact counts as a touchdown for the hold switch (<see cref="NoteTouchdownForHold"/>), so a craft that spawns on the pad keeps its mode.</summary>
+    public const double TouchdownAirborneSeconds = 1.0;
+
+    /// <summary>Within this angle of the local vertical a touchdown holds the craft upright instead of at the attitude it touched down in (plan 386).</summary>
+    public const double TouchdownUprightDegrees = 10.0;
+
+    private bool _holdWasTouching;
+    private double _holdAirborneSeconds;
+    private double _holdLastUt = double.NaN;
+
+    /// <summary>The craft touches the ground: landed, or a wheel, leg or hull point loaded (plan 386).</summary>
+    private bool TouchingGround => IsLanded || _contactLoadedSeconds > 0;
+
+    /// <summary>
+    /// Plan 386: on touchdown any direction hold (retrograde, prograde, Up, ...) gives way to ordinary stability assist, so the hold does not chase a surface
+    /// velocity that is noise on the ground and tip the craft over. The craft keeps the attitude it had at contact, or stands upright when it was within
+    /// <see cref="TouchdownUprightDegrees"/> of the vertical. Runs once per step; a switch needs a real flight first (<see cref="TouchdownAirborneSeconds"/>).
+    /// </summary>
+    private void NoteTouchdownForHold(Quat currentOrientation)
+    {
+        var ut = UniversalTime;
+        var dt = double.IsNaN(_holdLastUt) ? 0.0 : System.Math.Clamp(ut - _holdLastUt, 0.0, 1.0);
+        _holdLastUt = ut;
+        var touching = TouchingGround;
+        if (!touching)
+        {
+            _holdAirborneSeconds += dt;
+            _holdWasTouching = false;
+            return;
+        }
+        var landedNow = !_holdWasTouching && _holdAirborneSeconds >= TouchdownAirborneSeconds;
+        _holdWasTouching = true;
+        _holdAirborneSeconds = 0;
+        if (!landedNow || _holdMode == StabilityHoldMode.Current)
+            return;
+
+        StabilityHoldMode = StabilityHoldMode.Current;
+        if (TryGetPrimaryRelativeState(out var state, out _) && state.Position.SqrMagnitude > 0)
+        {
+            var k = ControlFrame;
+            var controlOrientation = (currentOrientation * k).Normalized;
+            var up = state.Position.Normalized;
+            var nose = controlOrientation.Rotate(Vec3.UnitZ).Normalized;
+            if (Vec3.Dot(nose, up) >= System.Math.Cos(TouchdownUprightDegrees * System.Math.PI / 180.0))
+                _holdAttitude = (StabilityHold.PointNoseAt(up, controlOrientation) * k.Inverse).Normalized;
+        }
     }
 
     /// <summary>The local vertical (unit, inertial frame) at the last <see cref="FollowHorizonWithHold"/> call; null before the first.</summary>

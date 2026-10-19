@@ -275,6 +275,11 @@ public static class UiTheme
     public static Color MapGhostPatch { get; } = new(0.0f, 0.7f, 0.7f, 0.60f);
     public static Color MapGhostTransfer { get; } = new(0.5f, 1.0f, 1.0f, 0.70f);
     /// <summary>A node's dot: unselected blue, the selected one green; the burn arrow orange; the preview dot where a click would put a node.</summary>
+    /// <summary>Plan 386: the landing cross of the vessel's own path (red) and of a planned node's path (lighter); the cross's half size and stroke width.</summary>
+    public static Color MapLanding { get; } = new(1.0f, 0.15f, 0.15f);
+    public static Color MapLandingNode { get; } = new(1.0f, 0.62f, 0.62f);
+    public const float MapLandingCrossHalf = 7f;
+    public const float MapLandingCrossWidth = 2.5f;
     public static Color MapNode { get; } = new(0.2f, 0.5f, 1.0f);
     public static Color MapNodeSelected { get; } = new(0.0f, 1.0f, 0.0f);
     public static Color MapBurnArrow { get; } = new(1.0f, 0.7f, 0.0f);

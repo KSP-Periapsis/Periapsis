@@ -42,6 +42,11 @@ public sealed partial class NavballView : Control
     private readonly float _outerRadiusPx;
     private readonly Vector2 _centre;
     private readonly PanelContainer _headingPill;
+    private readonly Control _radarIcon;
+    private readonly Control _wavesIcon;
+    private HudText.HeadingBoxMode _headingMode = HudText.HeadingBoxMode.RadarAltitude;
+    private string _headingBoxText = string.Empty;
+    private string _headingDegreesText = "000\u00B0";
     private readonly PanelContainer _modePill;
     private readonly Control _speedBox;
     private readonly Control _verticalBox;
@@ -49,6 +54,7 @@ public sealed partial class NavballView : Control
     private NavballPose.NavballOrientation _orientation = new(new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1));
     private double _throttle;
     private double? _burnArc;
+    private double? _landingTick;
     private readonly Dictionary<NavballSymbols.Symbol, Vec3> _display = new();
 
     /// <summary>Builds the instrument. <paramref name="assets"/> is the install's ball.</summary>
@@ -105,7 +111,22 @@ public sealed partial class NavballView : Control
         _headingPill = headingPill;
         _headingLabel = headingLabel;
         _headingPill.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.HeadingPillWidth), 0);
+        // Plan 386: the box shows the radar altitude by default; a click goes round radar altitude, sea level, heading. The two altitudes carry a small drawn icon, the heading none (its degree sign says it).
+        _radarIcon = UiKit.RadarIcon(UiTheme.FontHeading * 0.8f);
+        _wavesIcon = UiKit.WavesIcon(UiTheme.FontHeading * 0.8f);
+        _headingPill.RemoveChild(headingLabel);
+        var headingRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        headingRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.6f));
+        headingRow.AddChild(_radarIcon);
+        headingRow.AddChild(_wavesIcon);
+        headingRow.AddChild(headingLabel);
+        _headingPill.AddChild(headingRow);
+        _headingPill.MouseFilter = MouseFilterEnum.Stop;
+        _headingPill.MouseDefaultCursorShape = CursorShape.PointingHand;
+        _headingPill.TooltipText = "click: radar altitude, sea level, heading";
+        _headingPill.GuiInput += OnHeadingPillInput;
         AddChild(_headingPill);
+        ApplyHeadingMode();
 
         var (modePill, modeLabel) = UiKit.Pill("SURFACE", UiTheme.FontChip, active: false);
         _modePill = modePill;
@@ -135,10 +156,51 @@ public sealed partial class NavballView : Control
         CallDeferred(nameof(PlaceChildren));
     }
 
-    private void PlaceChildren()
+    private void PlaceHeadingPill()
     {
         _headingPill.ResetSize();
         _headingPill.Position = new Vector2(_centre.X - _headingPill.Size.X * 0.5f, _centre.Y - _outerRadiusPx - _headingPill.Size.Y * 0.5f);
+    }
+
+    private void ApplyHeadingMode()
+    {
+        _radarIcon.Visible = _headingMode == HudText.HeadingBoxMode.RadarAltitude;
+        _wavesIcon.Visible = _headingMode == HudText.HeadingBoxMode.SeaLevelAltitude;
+        _headingBoxText = string.Empty; // the next Refresh rewrites the text and re-centres the pill
+    }
+
+    private void OnHeadingPillInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+        {
+            SetHeadingMode(HudText.NextHeadingBoxMode(_headingMode), notify: true);
+            AcceptEvent();
+        }
+    }
+
+    /// <summary>Plan 386: what the box above the ball shows. Set by the owner of the settings at start and on a change; a click on the box moves it on and raises <see cref="HeadingModeChanged"/>.</summary>
+    public HudText.HeadingBoxMode HeadingMode
+    {
+        get => _headingMode;
+        set => SetHeadingMode(value, notify: false);
+    }
+
+    /// <summary>Raised when a click changed <see cref="HeadingMode"/>, so the choice can be stored.</summary>
+    public event Action<HudText.HeadingBoxMode>? HeadingModeChanged;
+
+    private void SetHeadingMode(HudText.HeadingBoxMode mode, bool notify)
+    {
+        if (mode == _headingMode)
+            return;
+        _headingMode = mode;
+        ApplyHeadingMode();
+        if (notify)
+            HeadingModeChanged?.Invoke(mode);
+    }
+
+    private void PlaceChildren()
+    {
+        PlaceHeadingPill();
         _modePill.ResetSize();
         _modePill.Position = new Vector2(_centre.X + _outerRadiusPx + UiTheme.Px(UiTheme.ModeChipOffset), _centre.Y - _modePill.Size.Y * 0.5f - _outerRadiusPx * UiTheme.ChipHeightFraction);
         _speedBox.ResetSize();
@@ -196,8 +258,14 @@ public sealed partial class NavballView : Control
         else
             Hide(NavballSymbols.Symbol.Manoeuvre);
 
-        var heading = ((int)Math.Round(snapshot.HeadingDegrees, MidpointRounding.AwayFromZero)) % 360;
-        _headingLabel.Text = heading.ToString("000", CultureInfo.InvariantCulture) + "°";
+        _headingDegreesText = HudText.HeadingBoxValue(HudText.HeadingBoxMode.Heading, snapshot);
+        var boxText = HudText.HeadingBoxValue(_headingMode, snapshot);
+        if (boxText != _headingBoxText)
+        {
+            _headingBoxText = boxText;
+            _headingLabel.Text = boxText;
+            PlaceHeadingPill();
+        }
         _modeLabel.Text = HudText.ModeNameForDisplay(snapshot.EffectiveViewMode).ToUpperInvariant();
         _speedCaption.Text = HudText.SpeedCaption(snapshot.EffectiveViewMode);
         _speedValue.Text = HudText.FormatSpeed(HudText.SpeedForMode(snapshot));
@@ -240,6 +308,22 @@ public sealed partial class NavballView : Control
 
     /// <summary>The burn-timer arc's fill as drawn, or null while it is hidden (the harness reads it).</summary>
     public double? BurnArcFraction => _burnArc;
+
+    /// <summary>
+    /// Plan 386: the suicide burn's tick on the right bezel's arc (the burn-timer arc's scale: 0 a minute out, 1 at the start), or null for none. With no node the arc's track is
+    /// drawn for it.
+    /// </summary>
+    public void SetLandingTick(double? fraction)
+    {
+        var value = fraction.HasValue ? Math.Clamp(fraction.Value, 0.0, 1.0) : (double?)null;
+        if (value.HasValue == _landingTick.HasValue && (!value.HasValue || Math.Abs(value.Value - _landingTick!.Value) < 1e-6))
+            return;
+        _landingTick = value;
+        QueueRedraw();
+    }
+
+    /// <summary>Where the suicide burn's tick is on the arc, 0 to 1, or null (the harness reads it).</summary>
+    public double? LandingTickFraction => _landingTick;
 
     /// <summary>The bezel disc's outer radius in pixels.</summary>
     public float OuterRadiusPixels => _outerRadiusPx;
@@ -311,6 +395,18 @@ public sealed partial class NavballView : Control
                 DrawArc(_centre, gaugeRadius, burnStart - span * (float)burn, burnStart, 48, UiTheme.BurnArc, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
         }
 
+        // Plan 386: the suicide burn's tick on the same arc (its track is drawn when no node draws it).
+        if (_landingTick is { } tick)
+        {
+            var tickStart = Mathf.Pi * 0.5f - UiTheme.ThrottleArcMarginRadians;
+            if (_burnArc is null)
+                DrawArc(_centre, gaugeRadius, tickStart - span, tickStart, 48, UiTheme.GaugeTrack, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+            var angle = tickStart - span * (float)tick;
+            var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            var reach = UiTheme.Px(UiTheme.ThrottleArcWidth) * 1.4f;
+            DrawLine(_centre + direction * (gaugeRadius - reach), _centre + direction * (gaugeRadius + reach), UiTheme.MapLanding, UiTheme.Px(UiTheme.ThrottleArcWidth) * 0.7f, true);
+        }
+
         // The mode chip is joined to the bezel by a line.
         var chipY = _modePill.Position.Y + _modePill.Size.Y * 0.5f;
         var dy = chipY - _centre.Y;
@@ -335,8 +431,17 @@ public sealed partial class NavballView : Control
 
     // ---- harness readings ----
 
-    /// <summary>The heading tab's text, for example <c>090°</c>.</summary>
-    public string HeadingText => _headingLabel.Text;
+    /// <summary>The compass heading as text, for example <c>090°</c>, whatever the box above the ball shows.</summary>
+    public string HeadingText => _headingDegreesText;
+
+    /// <summary>The text of the box above the ball in its current mode (plan 386), for example <c>1,234 m</c>.</summary>
+    public string HeadingBoxText => _headingLabel.Text;
+
+    /// <summary>Plan 386: the box above the ball, for the harness (position, size, icon visibility, click).</summary>
+    public Control HeadingBox => _headingPill;
+
+    /// <summary>The visible icon of the box: "radar", "waves" or "" for the heading.</summary>
+    public string HeadingBoxIcon => _radarIcon.Visible ? "radar" : _wavesIcon.Visible ? "waves" : "";
 
     /// <summary>The caption over the big speed value, "SURFACE VELOCITY", "ORBITAL VELOCITY" or "TARGET VELOCITY" (plan 308: the harness reads it after a view-mode key).</summary>
     public string SpeedCaptionText => _speedCaption.Text;

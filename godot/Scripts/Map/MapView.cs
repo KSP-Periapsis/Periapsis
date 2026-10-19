@@ -154,6 +154,8 @@ public sealed partial class MapView : Node3D
         _overlay.AddChild(_arrows);
         _markers = new MapMarkers();
         _overlay.AddChild(_markers);
+        _landing = new MapLandingMarkers(); // plan 386
+        _overlay.AddChild(_landing);
         _caption = UiKit.Pill("", UiTheme.FontBody, active: true);
         _overlay.AddChild(_caption.Pill);
         _menu = new NodeContextMenu();
@@ -675,6 +677,7 @@ public sealed partial class MapView : Node3D
         }
         UpdateManoeuvres();
         _markers.End();
+        UpdateLandingCrosses();
 
         var caption = "MAP   " + FocusName(world);
         if (caption != _captionText || viewportSize != _captionViewport)

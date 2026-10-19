@@ -159,6 +159,7 @@ public partial class Boot : Node3D
     private JetTrailNodes? _jetTrails;
     private RcsPuffNodes? _rcsPuffs;
     private Map.MapCheck? _mapCheck;
+    private LandingCheck? _landingCheck; // plan 386
     private Map.ManoeuvreCheck? _manoeuvreCheck;
     private Vector3 _radialUp = Vector3.Up;
     private FacilitySiteSource? _facilitySource;
@@ -245,7 +246,7 @@ public partial class Boot : Node3D
         var quickScenario = harnessScenario == QuickSaveCheck.Scenario;
         if (quickScenario)
             harnessScenario = null;
-        if (!string.IsNullOrEmpty(harness) && !quickScenario && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
+        if (!string.IsNullOrEmpty(harness) && !quickScenario && !LandingCheck.IsScenario(harnessScenario) && harnessScenario != Harness.PadIdleScenario && harnessScenario != Harness.LaunchScenario
             && harnessScenario != Harness.AsymmetricScenario && harnessScenario != Harness.TerrainScenario && harnessScenario != Harness.BodyLookScenario && harnessScenario != Harness.SurfaceObjectsScenario
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GrassColourScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
@@ -525,6 +526,12 @@ public partial class Boot : Node3D
                 _session.StabilityHoldMode = mode;
         }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate), _session);
         AddChild(_hud);
+        // Plan 386: the box above the navball (radar altitude, sea level or heading) is remembered in the settings.
+        if (_hud.Navball is { } headingNavball)
+        {
+            headingNavball.HeadingMode = Periapsis.Sim.Presentation.HudText.HeadingBoxModeFromNumber(SettingsOrOpen().Graphics.HeadingBoxMode);
+            headingNavball.HeadingModeChanged += mode => SettingsOrOpen().SetGraphics(SettingsOrOpen().Graphics.WithHeadingBoxMode((int)mode));
+        }
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene
         _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
         _input.SwapRollYaw = () => PlaneLayoutActive();
@@ -623,6 +630,8 @@ public partial class Boot : Node3D
             _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.MapScenario)
             _mapCheck = new Map.MapCheck(_session, _map, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (LandingCheck.IsScenario(harnessScenario))
+            _landingCheck = new LandingCheck(_session, _map!, _hud, () => SettingsOrOpen().Graphics.HeadingBoxMode, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.ManoeuvreScenario)
             _manoeuvreCheck = new Map.ManoeuvreCheck(_session, _map, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.NavballScenario)
@@ -1333,6 +1342,8 @@ public partial class Boot : Node3D
             _warpCheck?.Sample(_harness.SimSeconds);
             _resourcesCheck?.Sample(_harness.SimSeconds);
             _mapCheck?.Sample(_harness.SimSeconds);
+            _landingCheck?.Sample(_harness.SimSeconds);
+            if (_landingCheck is { Failed: true }) _harnessFailed = true;
             _manoeuvreCheck?.Sample(_harness.SimSeconds);
             _effectsCheck?.Sample(frame, _harness.SimSeconds);
             _mirrorCheck?.Sample(frame, _harness.SimSeconds);

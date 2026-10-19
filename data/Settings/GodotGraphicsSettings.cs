@@ -35,6 +35,7 @@ public sealed class GodotGraphicsSettings
     private const string ResolutionHeightKey = "resolutionHeight";
     private const string ShowFpsKey = "showFps";
     private const string ShowCoordinatesKey = "showCoordinates";
+    private const string HeadingBoxKey = "headingBoxMode";
     private const string FpsCornerKey = "fpsCorner";
     private const string QualityKey = "quality";
     private const string RenderScaleKey = "renderScale";
@@ -103,6 +104,15 @@ public sealed class GodotGraphicsSettings
     /// <summary>Whether the flight readouts show latitude, longitude and height over the terrain (plan 337). On by default.</summary>
     public bool ShowCoordinates { get; init; } = true;
 
+    private int _headingBox;
+
+    /// <summary>What the box above the navball shows (plan 386): 0 radar altitude (the default), 1 altitude over sea level, 2 heading. Anything else reads as 0.</summary>
+    public int HeadingBoxMode
+    {
+        get => _headingBox;
+        init => _headingBox = value is >= 0 and <= 2 ? value : 0;
+    }
+
     /// <summary>The lowest 3D render scale.</summary>
     public const double MinRenderScale = 0.5;
 
@@ -158,7 +168,7 @@ public sealed class GodotGraphicsSettings
     }
 
     private GodotGraphicsSettings Copy(
-        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null, int? maxLights = null) => new()
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null, int? maxLights = null, int? headingBox = null) => new()
     {
         WindowMode = windowMode ?? WindowMode,
         VSync = vsync ?? VSync,
@@ -174,6 +184,7 @@ public sealed class GodotGraphicsSettings
         MaxFps = maxFps ?? MaxFps,
         PlaneControlLayout = planeLayout ?? PlaneControlLayout,
         MaxActiveLights = maxLights ?? MaxActiveLights,
+        HeadingBoxMode = headingBox ?? HeadingBoxMode,
     };
 
     /// <summary>A copy with the resolution replaced; every other option kept.</summary>
@@ -193,6 +204,9 @@ public sealed class GodotGraphicsSettings
 
     /// <summary>A copy with the frame-rate counter shown or hidden (plan 332); every other option kept.</summary>
     public GodotGraphicsSettings WithShowFps(bool show) => Copy(showFps: show);
+
+    /// <summary>A copy with the navball box's content replaced (plan 386, 0 radar altitude, 1 sea level, 2 heading); every other option kept.</summary>
+    public GodotGraphicsSettings WithHeadingBoxMode(int mode) => Copy(headingBox: mode);
 
     /// <summary>A copy with the flight coordinates shown or hidden (plan 337); every other option kept.</summary>
     public GodotGraphicsSettings WithShowCoordinates(bool show) => Copy(showCoordinates: show);
@@ -267,6 +281,7 @@ public sealed class GodotGraphicsSettings
             ResolutionHeight = ParsePositive(head.Get(ResolutionHeightKey)),
             ShowFps = ParseBool(head.Get(ShowFpsKey), false),
             ShowCoordinates = ParseBool(head.Get(ShowCoordinatesKey), true),
+            HeadingBoxMode = int.TryParse(head.Get(HeadingBoxKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var headingBox) ? headingBox : 0,
             FpsCorner = int.TryParse(head.Get(FpsCornerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var corner) ? corner : FpsCornerTopLeft,
             Quality = int.TryParse(head.Get(QualityKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var quality) && quality is >= GraphicsQualityRules.Low and <= GraphicsQualityRules.High ? quality : -1,
             RenderScale = double.TryParse(head.Get(RenderScaleKey), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale : 1.0,
@@ -295,6 +310,7 @@ public sealed class GodotGraphicsSettings
             .With(ResolutionHeightKey, ResolutionHeight.ToString(CultureInfo.InvariantCulture))
             .With(ShowFpsKey, ShowFps ? "true" : "false")
             .With(ShowCoordinatesKey, ShowCoordinates ? "true" : "false")
+            .With(HeadingBoxKey, HeadingBoxMode.ToString(CultureInfo.InvariantCulture))
             .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture))
             .With(QualityKey, Quality.ToString(CultureInfo.InvariantCulture))
             .With(RenderScaleKey, RenderScale.ToString("R", CultureInfo.InvariantCulture))

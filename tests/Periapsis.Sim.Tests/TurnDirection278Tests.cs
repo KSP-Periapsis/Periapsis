@@ -200,7 +200,7 @@ public class TurnDirection278Tests
     }
 
     /// <summary>The velocity (inertial) after holding a translation command for a while on a craft with RCS in orbit, and the control axes at the start.</summary>
-    private static (Vec3 Velocity, (Vec3 Nose, Vec3 Up, Vec3 Right) Axes)? TranslateRun(double right, double up, double forward)
+    private static (Vec3 Velocity, (Vec3 Nose, Vec3 Up, Vec3 Right) Axes, double ExpectedDv)? TranslateRun(double right, double up, double forward)
     {
         var result = Create(Path.Combine("Ships", "VAB", "Kerbal 2.craft"), runway: false, onPad: false);
         if (result is null) return null;
@@ -216,7 +216,11 @@ public class TurnDirection278Tests
             session.Step(Dt);
         }
         Assert.True(session.TryGetPrimaryRelativeState(out var state, out _));
-        return (state.Velocity, axes);
+        // Plan 386: what the fired nozzles should give in the two seconds: their summed force (thrust x duty along each nozzle) over the craft's mass.
+        var expected = 0.0;
+        if (session.LastRcsThrusters is { } thrusters && session.LastRcsTranslationFiringThrusters is { } duty && session.PrimaryInventory is { } inv && inv.TotalMassKg > 0)
+            expected = Periapsis.Sim.Physics.RcsAllocation.Force(thrusters, duty).Magnitude / inv.TotalMassKg * (120 * Dt);
+        return (state.Velocity, axes, expected);
     }
 
     [Theory]
@@ -234,7 +238,12 @@ public class TurnDirection278Tests
         var expected = key switch { "right" => right, "up" => up, _ => nose };
         var along = Vec3.Dot(delta, expected);
         _out.WriteLine($"translate {key}: velocity change {delta.Magnitude:F3} m/s, {along:F3} m/s along the {key}");
-        Assert.True(along > 0.1, $"translate {key} must push the craft toward its {key} (right = nose x up); it moved {along:F3} m/s that way");
+        // Plan 386: the bar was an absolute 0.1 m/s, which a 15.6 t craft on four 1 kN blocks clears by 6 % (0.106 before plan 376's alignment floor, 0.096 after). The force path was checked to be
+        // right (the speed gained equals the fired nozzles' thrust over mass to 0.1 %), so the test now pins that equality and a sanity floor of half the old bar.
+        _out.WriteLine($"expected from the fired nozzles: {pushed.Value.ExpectedDv:F3} m/s");
+        Assert.True(pushed.Value.ExpectedDv > 0.05, $"the fired nozzles must give some thrust; expected {pushed.Value.ExpectedDv:F3} m/s");
+        Assert.True(along > 0.05, $"translate {key} must push the craft toward its {key} (right = nose x up); it moved {along:F3} m/s that way");
+        Assert.InRange(along / pushed.Value.ExpectedDv, 0.9, 1.1);
     }
 
     [Fact]

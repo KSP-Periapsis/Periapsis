@@ -301,6 +301,48 @@ public static class UiKit
         };
     }
 
+    /// <summary>Plan 386: the radar-altitude icon, drawn: an arrow pointing down onto a ground line. <paramref name="size"/> is unscaled pixels.</summary>
+    public static Control RadarIcon(float size, Color? color = null)
+    {
+        var icon = new Control { CustomMinimumSize = new Vector2(UiTheme.Px(size), UiTheme.Px(size)), MouseFilter = Control.MouseFilterEnum.Ignore, Name = "RadarIcon" };
+        var tint = color ?? UiTheme.Text;
+        icon.Draw += () =>
+        {
+            var s = icon.Size.X;
+            var line = Mathf.Max(1.5f, s * 0.1f);
+            var x = s * 0.5f;
+            var ground = s * 0.88f;
+            var tip = ground - s * 0.12f;
+            icon.DrawLine(new Vector2(x, s * 0.06f), new Vector2(x, tip - s * 0.2f), tint, line, true);
+            icon.DrawColoredPolygon(new[] { new Vector2(x - s * 0.24f, tip - s * 0.3f), new Vector2(x + s * 0.24f, tip - s * 0.3f), new Vector2(x, tip) }, tint);
+            icon.DrawLine(new Vector2(s * 0.06f, ground), new Vector2(s * 0.94f, ground), tint, line, true);
+        };
+        return icon;
+    }
+
+    /// <summary>Plan 386: the sea-level icon, drawn: two waves. <paramref name="size"/> is unscaled pixels.</summary>
+    public static Control WavesIcon(float size, Color? color = null)
+    {
+        var icon = new Control { CustomMinimumSize = new Vector2(UiTheme.Px(size), UiTheme.Px(size)), MouseFilter = Control.MouseFilterEnum.Ignore, Name = "WavesIcon" };
+        var tint = color ?? UiTheme.Text;
+        icon.Draw += () =>
+        {
+            var s = icon.Size.X;
+            var line = Mathf.Max(1.5f, s * 0.1f);
+            foreach (var y in new[] { s * 0.38f, s * 0.68f })
+            {
+                var points = new Vector2[17];
+                for (var i = 0; i < points.Length; i++)
+                {
+                    var t = i / 16f;
+                    points[i] = new Vector2(s * 0.04f + t * s * 0.92f, y + Mathf.Sin(t * Mathf.Tau * 1.5f) * s * 0.11f);
+                }
+                icon.DrawPolyline(points, tint, line, true);
+            }
+        };
+        return icon;
+    }
+
     /// <summary>A thin vertical divider line (inside a horizontal pill).</summary>
     public static ColorRect Divider() => new()
     {

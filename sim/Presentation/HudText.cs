@@ -188,6 +188,60 @@ public static class HudText
     public static string AboveTerrainValue(in FlightHudSnapshot snapshot) =>
         System.Math.Abs(snapshot.AboveTerrainMetres) < 1000 ? snapshot.AboveTerrainMetres.ToString("F1", Inv) + " m" : FormatDistance(snapshot.AboveTerrainMetres);
 
+    /// <summary>What the box above the navball shows (plan 386): the height over the terrain, the height over sea level, or the compass heading. A click moves to the next one.</summary>
+    public enum HeadingBoxMode
+    {
+        /// <summary>Radar altitude: the height over the ground (the default).</summary>
+        RadarAltitude = 0,
+        /// <summary>Altitude over sea level.</summary>
+        SeaLevelAltitude = 1,
+        /// <summary>The compass heading, "090" and a degree sign.</summary>
+        Heading = 2,
+    }
+
+    /// <summary>The mode after <paramref name="mode"/> in the click order: radar altitude, sea level, heading, and round.</summary>
+    public static HeadingBoxMode NextHeadingBoxMode(HeadingBoxMode mode) =>
+        mode == HeadingBoxMode.RadarAltitude ? HeadingBoxMode.SeaLevelAltitude : mode == HeadingBoxMode.SeaLevelAltitude ? HeadingBoxMode.Heading : HeadingBoxMode.RadarAltitude;
+
+    /// <summary>A stored mode number as a mode (anything unknown is the radar altitude).</summary>
+    public static HeadingBoxMode HeadingBoxModeFromNumber(int number) =>
+        number is >= 0 and <= 2 ? (HeadingBoxMode)number : HeadingBoxMode.RadarAltitude;
+
+    /// <summary>The text of the box above the navball: "1,234 m" or "123.4 km" for the altitudes (under 1 km with one decimal), "090°" for the heading.</summary>
+    public static string HeadingBoxValue(HeadingBoxMode mode, in FlightHudSnapshot snapshot)
+    {
+        if (mode == HeadingBoxMode.Heading)
+            return (((int)System.Math.Round(snapshot.HeadingDegrees, MidpointRounding.AwayFromZero)) % 360).ToString("000", Inv) + "°";
+        var metres = mode == HeadingBoxMode.SeaLevelAltitude ? snapshot.SeaLevelAltitudeMetres : snapshot.RadarAltitudeMetres;
+        return System.Math.Abs(metres) < 1000 ? metres.ToString("F1", Inv) + " m" : FormatDistance(metres);
+    }
+
+    /// <summary>
+    /// Plan 386: the suicide-burn readout under the navball: the first line is "SUICIDE BURN T-12.3s", "BURN NOW" when it is time or late, or "THRUST UNDER GRAVITY" when the stage cannot
+    /// out-push the pull; the second is "LANDING T-45.0s  12.3 m/s". Null without a landing on this airless body.
+    /// </summary>
+    public static (string Main, string Detail)? SuicideBurnLines(in FlightHudSnapshot snapshot)
+    {
+        if (snapshot.SuicideBurn is not { } burn)
+            return null;
+        var main = burn.Insufficient ? "THRUST UNDER GRAVITY" : burn.Late || burn.SecondsUntilStart <= 0.0 ? "BURN NOW" : "SUICIDE BURN T-" + FormatDuration(burn.SecondsUntilStart);
+        var detail = (snapshot.LandingSeconds is { } seconds ? "LANDING T-" + FormatDuration(seconds) + "  " : "LANDING ") + FormatSpeed(burn.ImpactSpeed);
+        return (main, detail);
+    }
+
+    /// <summary>
+    /// Plan 386: where the suicide burn's tick sits on the navball's burn arc (the arc fills as a burn nears: <see cref="BurnInfo.TimerArcFraction"/>, 0 a minute out, 1 at the start),
+    /// or null when there is no burn or it is more than a minute off.
+    /// </summary>
+    public static double? SuicideBurnTickFraction(in FlightHudSnapshot snapshot)
+    {
+        if (snapshot.SuicideBurn is not { Insufficient: false } burn)
+            return null;
+        if (burn.SecondsUntilStart > BurnInfo.ArcApproachSeconds)
+            return null;
+        return BurnInfo.TimerArcFraction(false, burn.SecondsUntilStart, null, null);
+    }
+
     /// <summary>Plan 343: the biome row under the coordinates, the localized biome name (or the facility the craft touches), "-" over a body with no biome map.</summary>
     public static string BiomeValue(in FlightHudSnapshot snapshot) =>
         string.IsNullOrEmpty(snapshot.BiomeDisplayName) ? "\u2014" : snapshot.BiomeDisplayName!;
@@ -225,7 +279,7 @@ public static class HudText
     {
         var active = mode == snapshot.ActiveHoldMode;
         var isTarget = mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget;
-        var isDirectional = mode != StabilityHoldMode.Current && mode < StabilityHoldMode.Target;
+        var isDirectional = mode != StabilityHoldMode.Current && (mode < StabilityHoldMode.Target || mode == StabilityHoldMode.Up);
         var reserved = (mode == StabilityHoldMode.Manoeuvre && snapshot.ManoeuvreNodeCount <= 0)
                        || (isTarget && !snapshot.TargetDistanceMetres.HasValue);
         if (reserved)

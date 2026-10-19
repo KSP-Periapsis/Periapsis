@@ -46,4 +46,10 @@ public enum StabilityHoldMode
     /// Behaves as <c>Current</c> until then.
     /// </summary>
     Manoeuvre = 9,
+
+    /// <summary>
+    /// Hold the local vertical, away from the body's centre (plan 386). Unlike <see cref="RadialOut"/> it needs no orbital basis, so it works at rest, on a
+    /// radial trajectory and on the ground: the landing aid. Selectable as a button of its own.
+    /// </summary>
+    Up = 10,
 }

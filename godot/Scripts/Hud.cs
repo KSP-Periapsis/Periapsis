@@ -94,6 +94,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The burn bar (plan 270); null until the node is in the tree.</summary>
     public BurnBar? Burn { get; private set; }
 
+    /// <summary>Plan 386: the suicide-burn readout (airless bodies with a predicted landing).</summary>
+    public LandingReadout? Landing { get; private set; }
+
     /// <summary>The flight menu (plan 273): Space Centre and Settings; null until the node is in the tree.</summary>
 
     /// <summary>Raised when the flight menu's Space Centre button is pressed (the boot node saves and enters the hub).</summary>
@@ -231,6 +234,10 @@ public partial class Hud : CanvasLayer
         root.AddChild(Manoeuvre);
         Burn = new BurnBar();
         root.AddChild(Burn);
+        // Plan 386: the suicide-burn readout where the burn lines sit (above them while a node is selected too).
+        Landing = new LandingReadout();
+        root.AddChild(Landing);
+        Landing.VisibilityChanged += () => CallDeferred(nameof(Place));
         // Last, so the windows are drawn over everything else.
         Windows = new PartWindows(_session, _log);
         root.AddChild(Windows);
@@ -429,6 +436,13 @@ public partial class Hud : CanvasLayer
         Burn.Position = new Vector2(
             Navball.Position.X + Navball.BallCentre.X + Navball.OuterRadiusPixels + UiTheme.Px(UiTheme.ReadoutOffset),
             Navball.Position.Y + Navball.BallCentre.Y + Navball.OuterRadiusPixels * UiTheme.ReadoutHeightFraction + gap);
+        // Plan 386: the suicide-burn readout takes that place and the burn lines move down under it while both show.
+        if (Landing is not null)
+        {
+            Landing.Position = Burn.Position;
+            if (Landing.Visible)
+                Burn.Position += new Vector2(0f, Landing.Size.Y + gap);
+        }
     }
 
     /// <summary>Counts time for the parts that age on their own (the messages' hold and fade, the part windows' refresh).</summary>
@@ -485,6 +499,9 @@ public partial class Hud : CanvasLayer
         Burn?.Refresh(snapshot);
         // Plan 321: the navball's burn-timer arc follows the same model as the burn lines.
         Navball?.SetBurnArc(Burn?.Model.TimerArcFraction);
+        // Plan 386: the suicide burn, as a readout and as a tick on the same arc.
+        Landing?.Refresh(snapshot);
+        Navball?.SetLandingTick(HudText.SuicideBurnTickFraction(snapshot));
         if (resources is not null && Resources is { Visible: true })
             Resources.Refresh(resources, universalTime);
         if (Crew is { Visible: true })

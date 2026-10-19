@@ -351,10 +351,12 @@ public sealed class StabilityHoldTests
         // A craft 90° off prograde, assist on, Prograde mode, zero stick, stepped forward.
         // The angle between vessel forward and frame.Prograde should decrease monotonically.
         var frame = BuildTestFrame();
-        var hold = StabilityHold.TryResolve(StabilityHoldMode.Prograde, frame, true, progradeDefined: true, Quat.Identity);
+        // Plan 386: a direction hold moves the nose only, so the craft really has to point 90 degrees away (it used to read the roll of a look-rotation as an error).
+        var vessel = Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2);
+        var hold = StabilityHold.TryResolve(StabilityHoldMode.Prograde, frame, true, progradeDefined: true, vessel);
         Assert.NotNull(hold);
 
-        var startError = (Quat.Identity.Inverse * hold.Value).Normalized;
+        var startError = (vessel.Inverse * hold.Value).Normalized;
         var startAngle = 2.0 * System.Math.Acos(System.Math.Min(1.0, System.Math.Abs(startError.W)));
 
         // A second step: after one integration, the angle should be smaller.
