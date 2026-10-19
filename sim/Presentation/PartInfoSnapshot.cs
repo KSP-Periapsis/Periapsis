@@ -28,7 +28,11 @@ public readonly record struct PartEngineInfo(
     /// <summary>EC per second at full thrust for an engine that burns electric charge (plan 082); 0 otherwise.</summary>
     double ElectricChargePerSecondAtFullThrust = 0,
     /// <summary>The <c>engineID</c> of the running mode on a two-mode engine (plan 092); null on a single-mode engine.</summary>
-    string? ModeEngineId = null);
+    string? ModeEngineId = null,
+    /// <summary>Plan 368: the thrust multiplier the air gives this air-breathing engine now (<c>velCurve · atmCurve</c>, capped); 1 for a rocket. <see cref="CurrentThrustNewtons"/> already includes it.</summary>
+    double JetScale = 1.0,
+    /// <summary>Plan 368: true for an engine whose thrust follows a jet curve.</summary>
+    bool IsJet = false);
 
 /// <summary>
 /// Read-only snapshot of one part's state, built on demand for an open window (plan 072).

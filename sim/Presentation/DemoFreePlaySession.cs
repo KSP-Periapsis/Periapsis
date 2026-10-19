@@ -2083,6 +2083,9 @@ public sealed partial class DemoFreePlaySession
             {
                 var g = body.Mu / (rm * rm);
                 var thrust = ThrustAtRadiusNewtons(body.Id, rm) * throttle;
+                // Plan 368: a jet's thrust is what the air and its spool give it (the last step's applied thrust), not its rated figure.
+                if (_thruster?.JetTerms is not null)
+                    thrust = AppliedThrustNewtons;
                 twr = thrust / (inv.TotalMassKg * g);
             }
         }

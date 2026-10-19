@@ -134,6 +134,14 @@ public sealed partial class PartWindowModel
                 ? string.Format(CultureInfo.InvariantCulture, ", {0:0.00} EC/s", engine.ElectricChargePerSecondAtFullThrust)
                 : "");
 
+    /// <summary>Plan 368: "Air thrust: 2% of rated" for an air-breathing engine at the current air.</summary>
+    public static string JetText(PartEngineInfo engine) =>
+        string.Format(CultureInfo.InvariantCulture, "Air thrust: {0:0.#}% of rated", engine.JetScale * 100.0);
+
+    /// <summary>Plan 368: "Intake: gathering 0.28 units/s, engines draw 0.00" (the draw is the whole vessel's).</summary>
+    public static string IntakeText(double gatheredPerSecond, double vesselDemandPerSecond) =>
+        string.Format(CultureInfo.InvariantCulture, "Intake: gathering {0:0.00} units/s, engines draw {1:0.00}", gatheredPerSecond, vesselDemandPerSecond);
+
     /// <summary>The sun line of a panel: "Sun: 85%, 1.20 EC/s", or why it gives nothing.</summary>
     public static string SunText(SolarPanelExposure e)
     {
@@ -213,9 +221,17 @@ public sealed partial class PartWindowModel
             m.Info.Add(new PartWindowInfoRow("Parachute", "Parachute: " + info.ParachutePhase.Value));
         m.Crew.AddRange(info.CrewNames);
 
+        if (info.Engine is { IsJet: true } jet)
+            m.Info.Add(new PartWindowInfoRow("Air thrust", JetText(jet)));
+
         if (session is null) return m;
         var vi = info.VesselIndex;
         var pid = info.PartInstanceId;
+
+        if (vi == DemoFreePlaySession.PrimaryVesselIndex)
+            foreach (var intake in session.IntakeReadouts())
+                if (string.Equals(intake.PartInstanceId, pid, StringComparison.Ordinal))
+                    m.Info.Add(new PartWindowInfoRow("Intake", IntakeText(intake.UnitsPerSecond, session.LastJetAirDemandUnitsPerSecond)));
 
         var exposure = session.GetSolarPanelExposure(vi, pid);
         if (exposure.HasValue)
