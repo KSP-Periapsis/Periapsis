@@ -109,6 +109,19 @@ public sealed class PlumeNodes
     private readonly List<Plume> _plumes = new();
     private EngineFlame[] _flames = Array.Empty<EngineFlame>();
 
+    /// <summary>Plan 391: moves the plume tubes to another container (the part's nodes were taken over by another vessel's entry).</summary>
+    public void MoveTubesTo(Node3D container)
+    {
+        foreach (var plume in _plumes)
+        {
+            var old = plume.Tube.GetParent();
+            if (ReferenceEquals(old, container))
+                continue;
+            old?.RemoveChild(plume.Tube);
+            container.AddChild(plume.Tube);
+        }
+    }
+
     /// <summary>The nozzles of the part, in the order the model lists them (the thrust transform's first).</summary>
     public IReadOnlyList<Plume> Nozzles => _plumes;
 

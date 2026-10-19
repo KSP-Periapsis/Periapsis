@@ -196,7 +196,9 @@ public static class StageStack
             if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0)
                 continue;
 
-            var (dropFraction, feedFraction) = ComputeFuelFractions(counts.EnginePartIds, parts, inventory, partCatalogue, decouplerPartNames);
+            var lapS = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+            var (dropFraction, feedFraction) = ComputeFuelFractions(stage, counts.EnginePartIds, parts, inventory, partCatalogue, decouplerPartNames);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ss.fuel-fractions", ref lapS);
 
             // Build icon groups (plan 052 §A). Dry means the whole feed set is empty (plan 085).
             var iconGroups = BuildIconGroups(counts, activatedPartIds, burningPartIds, feedFraction, parachuteStates);
@@ -335,7 +337,16 @@ public static class StageStack
     /// Fuel fractions for one stage's engines: <c>Drop</c> covers only the tank group that drops next
     /// (<see cref="FlightStagingOverview.NextDropGroupFuelFraction"/>), <c>Feed</c> the whole feed set.
     /// </summary>
+    private sealed record FeedInfo(int TankCount, long TankOwners, object? Decouplers, object Catalogue, HashSet<int>? FeedTanks, HashSet<string>? MixNames);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, Dictionary<int, FeedInfo>> FeedCache = new();
+
+    /// <summary>
+    /// Plan 391: which tanks a stage's engines draw from and which propellants they burn depends on the part list and the tanks' structure, not on how full they are, and finding it
+    /// builds the thruster groups (the feed graph walk, a thruster per group) for every stage on every frame. It is kept per part list and stage; only the amounts are read live.
+    /// </summary>
     private static (double Drop, double Feed) ComputeFuelFractions(
+        int stage,
         HashSet<string> enginePartIds,
         IReadOnlyList<CraftAssemblyPart> parts,
         ResourceInventory? inventory,
@@ -344,11 +355,45 @@ public static class StageStack
     {
         if (enginePartIds.Count == 0 || inventory is null)
             return (0, 0);
+        var perStage = FeedCache.GetValue(parts, static _ => new Dictionary<int, FeedInfo>());
+        var owners = TankOwners(inventory);
+        if (!perStage.TryGetValue(stage, out var info) || info.TankCount != inventory.Tanks.Count || info.TankOwners != owners
+            || !ReferenceEquals(info.Decouplers, decouplerPartNames) || !ReferenceEquals(info.Catalogue, partCatalogue))
+        {
+            info = FindFeed(enginePartIds, parts, inventory, partCatalogue, decouplerPartNames, owners);
+            perStage[stage] = info;
+        }
+        if (info.FeedTanks is null || info.MixNames is null)
+            return (0, 0);
 
+        // Sum fuel in those tanks for the propellants in the mix
+        double amount = 0, max = 0;
+        foreach (var i in info.FeedTanks)
+        {
+            var t = inventory.Tanks[i];
+            if (!info.MixNames.Contains(t.Definition.Name))
+                continue;
+            amount += t.Amount;
+            max += t.MaxAmount;
+        }
+
+        var feed = max > 0 ? amount / max : 0;
+        var drop = FlightStagingOverview.NextDropGroupFuelFraction(inventory, info.FeedTanks, info.MixNames);
+        return (drop, feed);
+    }
+
+    private static FeedInfo FindFeed(
+        HashSet<string> enginePartIds,
+        IReadOnlyList<CraftAssemblyPart> parts,
+        ResourceInventory? inventory,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        HashSet<string>? decouplerPartNames,
+        long owners)
+    {
         // Build thruster groups for this stage's engines (they share a feed section)
         var groups = ActiveEngines.BuildThrusterGroups(parts, enginePartIds, partCatalogue, decouplerPartNames, inventory);
         if (groups.Count == 0)
-            return (0, 0);
+            return new FeedInfo(inventory!.Tanks.Count, owners, decouplerPartNames, partCatalogue, null, null);
 
         // Collect all tank indices from all groups
         var feedTanks = new HashSet<int>();
@@ -360,20 +405,19 @@ public static class StageStack
                 mixNames.Add(entry.Name);
         }
 
-        // Sum fuel in those tanks for the propellants in the mix
-        double amount = 0, max = 0;
-        foreach (var i in feedTanks)
-        {
-            var t = inventory.Tanks[i];
-            if (!mixNames.Contains(t.Definition.Name))
-                continue;
-            amount += t.Amount;
-            max += t.MaxAmount;
-        }
+        return new FeedInfo(inventory!.Tanks.Count, owners, decouplerPartNames, partCatalogue, feedTanks, mixNames);
+    }
 
-        var feed = max > 0 ? amount / max : 0;
-        var drop = FlightStagingOverview.NextDropGroupFuelFraction(inventory, feedTanks, mixNames);
-        return (drop, feed);
+    /// <summary>A hash of which part owns each tank, in order: what the feed sets are built from besides the part list.</summary>
+    private static long TankOwners(ResourceInventory inventory)
+    {
+        unchecked
+        {
+            long h = 17;
+            for (var i = 0; i < inventory.Tanks.Count; i++)
+                h = h * 31 + (inventory.Tanks[i].OwnerPartInstanceId?.GetHashCode() ?? 0);
+            return h;
+        }
     }
 
     private sealed class StagePartCounts

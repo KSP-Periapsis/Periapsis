@@ -402,6 +402,109 @@ public static class VesselAeroSampler
         VesselAeroBreakdown? breakdown = null,
         Vec3 angularVelocityBody = default)
     {
+        using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("aero.sample");
+        // Plan 391: a big craft's parts are sampled in fixed chunks, in parallel, and the chunk sums are added in chunk order. The chunk edges depend only on the part
+        // count (never on the threads or the machine), so the result is the same everywhere; it differs from one sequential sum only in the last bits of the additions, and a
+        // craft under ParallelPartThreshold parts (every stock craft but the very largest) takes the sequential path and is bit for bit what it was. The breakdown sink is
+        // filled in part order as a side effect, so a call with one stays sequential.
+        if (comRelativeParts.Count >= ParallelPartThreshold && breakdown is null && dragOcclusion?.BreakdownSink is null)
+            return SampleParallel(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, angularVelocityBody);
+        return SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
+            liftingSurfacesByPartName, dragOcclusion, bodyLift, breakdown, angularVelocityBody);
+    }
+
+    /// <summary>Crafts of at least this many parts are sampled in parallel chunks.</summary>
+    public const int ParallelPartThreshold = 128;
+
+    /// <summary>Parts per chunk of the parallel sample.</summary>
+    public const int ParallelChunkParts = 48;
+
+    private static VesselAeroResult SampleParallel(
+        Quat orientation, Vec3 velocityRelativeToAtmosphere, double mach, double density,
+        IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName, PhysicsConfig physics, string dragCubeLabel,
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName, VesselDragOcclusion? dragOcclusion, bool? bodyLift, Vec3 angularVelocityBody)
+    {
+        // The same checks and early exits as the sequential path, so an invalid call fails the same way.
+        Guard.ThrowIfNull(dragCubesByPartName);
+        Guard.ThrowIfNull(physics);
+        Guard.ThrowIfNullOrWhiteSpace(dragCubeLabel);
+        if (mach < 0)
+            throw new ArgumentOutOfRangeException(nameof(mach));
+        if (density < 0)
+            throw new ArgumentOutOfRangeException(nameof(density));
+        if (velocityRelativeToAtmosphere.Magnitude == 0 || density == 0)
+            return VesselAeroResult.Zero;
+
+        var chunks = (parts.Count + ParallelChunkParts - 1) / ParallelChunkParts;
+        var results = new VesselAeroResult[chunks];
+        System.Threading.Tasks.Parallel.For(0, chunks, chunk =>
+        {
+            var start = chunk * ParallelChunkParts;
+            var slice = new PartSlice(parts, start, System.Math.Min(ParallelChunkParts, parts.Count - start));
+            results[chunk] = SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, slice, dragCubesByPartName, physics, dragCubeLabel,
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, null, angularVelocityBody);
+        });
+
+        var net = Vec3.Zero;
+        var netTorque = Vec3.Zero;
+        var drag = Vec3.Zero;
+        var dragTorque = Vec3.Zero;
+        var lift = Vec3.Zero;
+        var liftTorque = Vec3.Zero;
+        foreach (var r in results)
+        {
+            net += r.NetForce;
+            netTorque += r.NetTorque;
+            drag += r.DragForce;
+            dragTorque += r.DragTorque;
+            lift += r.LiftForce;
+            liftTorque += r.LiftTorque;
+        }
+        return new VesselAeroResult(net, netTorque, drag, dragTorque, lift, liftTorque);
+    }
+
+    /// <summary>A window onto a part list (no copy).</summary>
+    private sealed class PartSlice : IReadOnlyList<CraftAssemblyPart>
+    {
+        private readonly IReadOnlyList<CraftAssemblyPart> _parts;
+        private readonly int _start;
+
+        public PartSlice(IReadOnlyList<CraftAssemblyPart> parts, int start, int count)
+        {
+            _parts = parts;
+            _start = start;
+            Count = count;
+        }
+
+        public int Count { get; }
+
+        public CraftAssemblyPart this[int index] => _parts[_start + index];
+
+        public IEnumerator<CraftAssemblyPart> GetEnumerator()
+        {
+            for (var i = 0; i < Count; i++)
+                yield return _parts[_start + i];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private static VesselAeroResult SampleCore(
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        double mach,
+        double density,
+        IReadOnlyList<CraftAssemblyPart> comRelativeParts,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        PhysicsConfig physics,
+        string dragCubeLabel = DefaultDragCubeLabel,
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
+        VesselDragOcclusion? dragOcclusion = null,
+        bool? bodyLift = null,
+        VesselAeroBreakdown? breakdown = null,
+        Vec3 angularVelocityBody = default)
+    {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
         Guard.ThrowIfNull(physics);

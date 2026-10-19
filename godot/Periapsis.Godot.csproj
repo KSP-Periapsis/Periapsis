@@ -10,6 +10,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- Plan 391: the head is compiled optimised in Debug too (as the sim and data layers are): the editor binary runs the Debug build and the per-frame scene work of a large craft ran slower unoptimised. Symbols are kept. -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
 
   <!-- Engine-free sim and data layers, consumed directly (no plugin copy step). -->

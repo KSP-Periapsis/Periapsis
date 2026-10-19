@@ -224,9 +224,23 @@ public static class UiKit
         return button;
     }
 
+    private sealed class LookBox
+    {
+        public (ButtonLook, float, Color) Key;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Button, LookBox> LooksSet = new();
+
     /// <summary>Sets a button's look: the armed one glows, a dim one is clickable but faded, a disabled one is not clickable.</summary>
     public static void SetButtonLook(Button button, ButtonLook look)
     {
+        // Plan 391: the flight HUD sets the looks of a dozen buttons every frame, and each call built three style boxes and three theme overrides; nothing changes unless
+        // the look, the UI scale or the accent did.
+        var key = (look, UiTheme.Scale, UiTheme.Accent);
+        if (LooksSet.TryGetValue(button, out var shown) && shown.Key.Equals(key))
+            return;
+        LooksSet.Remove(button);
+        LooksSet.Add(button, new LookBox { Key = key });
         button.Disabled = look == ButtonLook.Disabled;
         button.Modulate = look == ButtonLook.Dim ? UiTheme.DimModulate : UiTheme.NoModulate;
         button.AddThemeStyleboxOverride("normal", ButtonStyle(look));

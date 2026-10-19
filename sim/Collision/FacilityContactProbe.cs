@@ -143,7 +143,9 @@ public sealed class FacilityContactProbe
     /// <summary>Measures the primary vessel against the world. Does not report; it only advances the probe's own last-clear pose.</summary>
     public FacilityProbeResult Measure(DemoFreePlaySession session, double frameDeltaSeconds)
     {
+        var lapM = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var spheres = session.GetFacilityCollisionSpheres(); // plan 068: wheels and legs use the contact probe
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.get-spheres", ref lapM);
         if (spheres is null || spheres.Count == 0)
             return Skip("no spheres");
         if (!session.TryPrimaryPhys(out var phys, out var body))
@@ -172,10 +174,13 @@ public sealed class FacilityContactProbe
 
         // Plan 115: the wheel rays go first, so the roofs they stand on are known before the sweep and the support cast treat them as ground.
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var lapF = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var (siteHits, roofPlane) = QueryContactSurfaces(session, phys, body, frameDeltaSeconds);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.contact-rays", ref lapF);
         // Plan 149: then the hull points' own rays, which add the roofs they stand on to the same set.
         var hullHits = QueryHullSurfaces(session, phys, body);
         var rayMs = stopwatch.Elapsed.TotalMilliseconds;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.hull-rays", ref lapF);
 
         string? sweepHit = null;
         var contacts = new List<ObstacleContact>();
@@ -216,6 +221,7 @@ public sealed class FacilityContactProbe
                 PartInstanceId: sphere.PartInstanceId));
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.sweep", ref lapF);
         if (allClear)
         {
             _lastClearBodyFixed = current;
@@ -226,6 +232,7 @@ public sealed class FacilityContactProbe
         LastSkipReason = null;
         var support = QuerySupportSurface(session, spheres, attitude, out var supportText);
         LastSupport = supportText;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.support", ref lapF);
 
         return new FacilityProbeResult
         {

@@ -386,6 +386,8 @@ public partial class Boot : Node3D
                 Warn = msg => GD.PushWarning(msg),
             });
             _session = _boot.Session;
+            // Plan 391: the Δv rows refresh on a worker thread in the player's game (a scripted run reads exact values, unless PERIAPSIS_ASYNC_ANALYSIS=1 asks for the player's behaviour).
+            _session.AsyncFlightAnalysis = harnessScenario is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_ASYNC_ANALYSIS") == "1";
             // Plan 344: the game's mode decides whether lost crew are back at once (sandbox) or go missing (career, science).
             _session.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
@@ -1200,6 +1202,9 @@ public partial class Boot : Node3D
     }
 
     /// <summary>One step of the harness (fixed sim step, no player input), then the report and the stop condition.</summary>
+    private ulong _lastHarnessFrameStartUsec;
+    private int _gc0Seen;
+
     private void RunHarnessFrame(double delta)
     {
         if (_harnessReported)
@@ -1215,6 +1220,7 @@ public partial class Boot : Node3D
         }
 
         var start = Time.GetTicksUsec();
+        var allocatedAtStart = PerfLog.Profiling ? GC.GetAllocatedBytesForCurrentThread() : 0L;
         try
         {
             if (_siteCheck is not null)
@@ -1317,21 +1323,31 @@ public partial class Boot : Node3D
             // Plan 277: the smoke scenario holds the session still for its pause and warp phases; the scenario clock and the frame still run.
             // Plan 286: an open flight report stops the sim as it does in the player's loop.
             if ((_effectsCheck?.StepSession ?? true) && _report is null)
+            {
+                using var stepScope = PerfLog.Begin("session-step");
                 _session!.Step(Harness.FixedStepSeconds * stepWarp, stepWarp);
+            }
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
 
-            var frame = _session!.CaptureFrame();
+            RenderFrameSnapshot frame;
+            using (PerfLog.Begin("capture-frame"))
+                frame = _session!.CaptureFrame();
             var poseStart = Time.GetTicksUsec();
-            PoseNodes(frame);
+            using (PerfLog.Begin("pose-nodes"))
+                PoseNodes(frame);
             _precisionCheck?.RecordPose(_harness.SimSeconds, (Time.GetTicksUsec() - poseStart) / 1000.0);
-            var smokeMs = UpdateEffects(Harness.FixedStepSeconds, _effectsCheck?.SmokeWarp ?? stepWarp, _effectsCheck?.SmokePaused ?? false);
+            double smokeMs;
+            using (PerfLog.Begin("effects"))
+                smokeMs = UpdateEffects(Harness.FixedStepSeconds, _effectsCheck?.SmokeWarp ?? stepWarp, _effectsCheck?.SmokePaused ?? false);
+            using (PerfLog.Begin("sound"))
             _sound?.Update(frame, _vessel!, _session, silent: stepWarp > 1.0 + 1e-9 || (_effectsCheck?.SmokePaused ?? false));
             _partCheck?.Sample(frame, _harness.SimSeconds, _harness.RollStartSeconds);
             if (_camera is not null)
                 _animCheck?.Sample(frame, _harness.SimSeconds, _camera);
             _input?.AgeRefusal(Harness.FixedStepSeconds);
-            UpdateHud(stepWarp, Harness.FixedStepSeconds);
+            using (PerfLog.Begin("hud-update"))
+                UpdateHud(stepWarp, Harness.FixedStepSeconds);
             _partWindowCheck?.Sample(frame, _harness.SimSeconds);
             _messagesCheck?.Sample(_harness.SimSeconds);
             _hudLayoutCheck?.Sample(_harness.SimSeconds);
@@ -1358,8 +1374,31 @@ public partial class Boot : Node3D
             _precisionCheck?.Sample(_harness.SimSeconds, frame);
             _asymPhysicsCheck?.Sample(_harness.SimSeconds, frame);
             _harness.RecordFrame((Time.GetTicksUsec() - start) / 1000.0);
+            // Plan 391: the wall time between this frame's start and the last one's (script, render and any wait for the GPU), which is what the player's frame rate is.
+            if (_lastHarnessFrameStartUsec != 0)
+                _harness.RecordWall((start - _lastHarnessFrameStartUsec) / 1000.0);
+            _lastHarnessFrameStartUsec = start;
+            if (PerfLog.Profiling)
+            {
+                // Plan 391: not milliseconds: the managed KiB this frame allocated on the main thread, and the collections so far (gen 0, 1, 2).
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("alloc.KiB-per-frame", (GC.GetAllocatedBytesForCurrentThread() - allocatedAtStart) / 1024.0);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen0-collections-total", GC.CollectionCount(0) - _gc0Seen);
+                _gc0Seen = GC.CollectionCount(0);
+            }
+            PerfLog.ProfileFrame();
             var viewportRid = GetViewport().GetViewportRid();
             _harness.RecordRender(RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewportRid), RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewportRid));
+            _harness.RecordScene(
+                (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame),
+                (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalObjectsInFrame),
+                (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
+            if (PerfLog.Profiling)
+            {
+                // Plan 391: the engine's own accounting of the last frame (what the main thread spent in _Process calls, in physics, and setting the frame up for the renderer).
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("engine.process-time", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("engine.physics-time", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("engine.render-frame-setup-cpu", RenderingServer.GetFrameSetupTimeCpu());
+            }
             _harness.RecordEffects(_vessel!.LastPlumeMilliseconds, smokeMs);
 
             if (_harness.Finished)
@@ -1555,13 +1594,16 @@ public partial class Boot : Node3D
     private void UpdateHud(double warp, double deltaSeconds)
     {
         if (_session is null || _hud is null) return;
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var snapshot = _session.BuildFlightHudSnapshot();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.build-snapshot", ref lap);
         if (snapshot is not { } hud) return;
         _hud.Readouts?.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
 
         // The resource summary is built only while the panel is open: it is only needed to draw it.
         _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
             _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.refresh", ref lap);
 
         // Plan 268: the one-shot events of the session as messages, the heat line for the hottest part, and the time the messages and windows count.
         _messageScratch.Clear();
@@ -1570,9 +1612,12 @@ public partial class Boot : Node3D
             _hud.Messages?.Show(message);
         var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
         var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.messages-heat-readouts", ref lap);
         _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
         _hud.Tick(deltaSeconds);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.tick", ref lap);
         PollFlightEnd();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.poll-end", ref lap);
     }
 
     /// <summary>

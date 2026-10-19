@@ -36,11 +36,8 @@ internal sealed class DragCurves
     /// <summary>Curves for <paramref name="physics"/>, built once per config instance.</summary>
     public static DragCurves For(PhysicsConfig physics)
     {
-        if (Cache.TryGetValue(physics, out var existing))
-            return existing;
-        var created = new DragCurves(physics);
-        Cache.Add(physics, created);
-        return created;
+        // Plan 391: GetValue, not TryGetValue then Add: parts are sampled on several threads, and two first calls must not both Add.
+        return Cache.GetValue(physics, static p => new DragCurves(p));
     }
 }
 
@@ -68,10 +65,6 @@ internal sealed class LiftCurves
     /// <summary>Curves for <paramref name="set"/>, built once per curve-set instance.</summary>
     public static LiftCurves For(LiftingSurfaceCurveSet set)
     {
-        if (Cache.TryGetValue(set, out var existing))
-            return existing;
-        var created = new LiftCurves(set);
-        Cache.Add(set, created);
-        return created;
+        return Cache.GetValue(set, static s => new LiftCurves(s));
     }
 }

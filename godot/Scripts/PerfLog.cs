@@ -96,7 +96,25 @@ public static class PerfLog
     }
 
     /// <summary>Times a piece of work: <c>using (PerfLog.Begin("figure-build")) { ... }</c>. On the main thread it is added to the frame it ran in; on another thread it is logged as a <c>bg</c> line.</summary>
-    public static Scope Begin(string phase) => On ? new Scope(phase) : default;
+    public static Scope Begin(string phase) => On || Profiling ? new Scope(phase) : default;
+
+    /// <summary>Plan 391: true while per-scope totals are being accumulated (<c>PERIAPSIS_FRAME_PROF=1</c>); the harness writes them as milliseconds per frame.</summary>
+    public static bool Profiling => Periapsis.Sim.Diagnostics.FrameProfiler.Enabled;
+
+    /// <summary>Plan 391: starts accumulating (the main thread calls it).</summary>
+    public static void StartProfiling(bool allocations = false)
+    {
+        _mainThread = System.Environment.CurrentManagedThreadId;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Enable(allocations);
+    }
+
+    /// <summary>Plan 391: one harness frame is over (the first frames are dropped as warm-up).</summary>
+    public static void ProfileFrame() => Periapsis.Sim.Diagnostics.FrameProfiler.EndFrame();
+
+    /// <summary>Plan 391: milliseconds per frame and calls per frame of each scope since the warm-up.</summary>
+    public static Dictionary<string, double[]> ProfileReportCumulative() => Periapsis.Sim.Diagnostics.FrameProfiler.ReportCumulative();
+
+    public static Dictionary<string, double[]> ProfileReport() => Periapsis.Sim.Diagnostics.FrameProfiler.Report();
 
     /// <summary>One timed piece of work.</summary>
     public readonly struct Scope : IDisposable
@@ -104,12 +122,14 @@ public static class PerfLog
         private readonly string? _phase;
         private readonly long _started;
         private readonly double _at;
+        private readonly long _profileMark;
 
         internal Scope(string phase)
         {
             _phase = phase;
             _started = Stopwatch.GetTimestamp();
             _at = Now();
+            _profileMark = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         }
 
         public void Dispose()
@@ -119,8 +139,13 @@ public static class PerfLog
             var ms = (Stopwatch.GetTimestamp() - _started) * 1000.0 / Stopwatch.Frequency;
             if (System.Environment.CurrentManagedThreadId == _mainThread)
             {
-                Current.TryGetValue(_phase, out var entry);
-                Current[_phase] = (entry.Ms + ms, entry.Calls + 1);
+                if (On)
+                {
+                    Current.TryGetValue(_phase, out var entry);
+                    Current[_phase] = (entry.Ms + ms, entry.Calls + 1);
+                }
+                if (Profiling && _profileMark != 0)
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add(_phase, Periapsis.Sim.Diagnostics.FrameProfiler.ElapsedSince(_profileMark));
             }
             else if (ms >= 5.0)
             {

@@ -43,6 +43,25 @@ public static class ActiveEngines
     {
         if (parts is null || parts.Count == 0)
             return null;
+        return BuildThrusterOver(parts, parts, activatedPartIds, partCatalogue, resourceDensities, thrustLimits, engineModes, flamedOutPartIds);
+    }
+
+    /// <summary>
+    /// The thruster of the activated parts among <paramref name="candidates"/> (in the order given). <see cref="BuildThrusterGroups"/> passes only the
+    /// engines of one group instead of scanning the whole part list for each group (plan 391); the sum runs over the same parts in the same order.
+    /// </summary>
+    private static SimpleThruster? BuildThrusterOver(
+        IEnumerable<CraftAssemblyPart> candidates,
+        IReadOnlyList<CraftAssemblyPart> parts,
+        HashSet<string> activatedPartIds,
+        IReadOnlyDictionary<string, PartDefinition> partCatalogue,
+        IReadOnlyDictionary<string, double>? resourceDensities,
+        IReadOnlyDictionary<string, double>? thrustLimits,
+        IReadOnlyDictionary<string, bool>? engineModes,
+        ISet<string>? flamedOutPartIds)
+    {
+        if (parts is null || parts.Count == 0)
+            return null;
         if (activatedPartIds is null || activatedPartIds.Count == 0)
             return null;
         if (partCatalogue is null || partCatalogue.Count == 0)
@@ -64,7 +83,7 @@ public static class ActiveEngines
         // Σ(ṁ · EC per kg): the group's EC per kg is this over Σṁ (plan 082).
         var ecFlowSum = 0.0;
 
-        foreach (var part in parts)
+        foreach (var part in candidates)
         {
             if (!activatedPartIds.Contains(part.PartInstanceId))
                 continue;
@@ -433,24 +452,28 @@ public static class ActiveEngines
             return Array.Empty<ThrusterGroup>();
 
         // Build feed sections by cutting the tree at decoupler edges
-        var sections = BuildFeedSections(parts, decouplerPartNames);
+        var lapT = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        // Plan 391: the feed graph depends only on the part list and the decoupler set, so it is built once per list (a split or a change of
+        // fuel lines gives the vessel a new list) instead of on every call; the HUD and the stage analysis call this many times a frame.
+        var graph = FeedGraph.For(parts, decouplerPartNames);
+        var sections = graph.Sections;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.sections", ref lapT);
 
         // Map part instance id → section index
-        var partToSection = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var s = 0; s < sections.Count; s++)
-        {
-            foreach (var partIdx in sections[s])
-                partToSection[parts[partIdx].PartInstanceId] = s;
-        }
+        var partToSection = graph.PartToSection;
 
         // Map tank OwnerPartInstanceId → tank indices. A part commonly owns several tanks (one
         // per resource, e.g. fuel + oxidizer), so this must be a list: a single-valued map kept
         // only the last tank of each part and silently cut the other resource off from the feed.
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.part-to-section", ref lapT);
         var tanksByOwner = TanksByOwner(inventory);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.tanks-by-owner", ref lapT);
 
         // Fuel lines (plan 084): the sections whose tanks each section's engines can reach.
-        var reach = BuildFeedReach(parts, sections, partToSection);
-        var dropStages = ComputeDropStages(parts, decouplerPartNames);
+        var reach = graph.Reach;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.reach", ref lapT);
+        var dropStages = graph.DropStages;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.drop-stages", ref lapT);
 
         // Group activated engines by feed set: engines that reach the same sections share a group.
         var enginesByFeed = new Dictionary<string, (int[] Sections, List<int> Engines)>(StringComparer.Ordinal);
@@ -485,6 +508,7 @@ public static class ActiveEngines
             entry.Engines.Add(i);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.group-engines", ref lapT);
         if (enginesByFeed.Count == 0)
             return Array.Empty<ThrusterGroup>();
 
@@ -497,7 +521,8 @@ public static class ActiveEngines
             foreach (var idx in engineIndices)
                 sectionActivated.Add(parts[idx].PartInstanceId);
 
-            var thruster = BuildThruster(parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits, engineModes, flamedOutPartIds);
+            var thruster = BuildThrusterOver(engineIndices.Select(ei => parts[ei]), parts, sectionActivated, partCatalogue, resourceDensities, thrustLimits, engineModes, flamedOutPartIds);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.build-thruster", ref lapT);
             if (thruster is null)
                 continue;
 
@@ -538,6 +563,7 @@ public static class ActiveEngines
             }
 
             groups.Add(new ThrusterGroup(thruster, feedTanks, engineIndices));
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tg.feed-tanks", ref lapT);
         }
 
         return groups;
@@ -802,6 +828,46 @@ public static class ActiveEngines
         for (var i = 0; i < reach.Length; i++)
             list[i] = reach[i];
         return new FeedTopology(partToSection, list);
+    }
+
+    /// <summary>
+    /// Plan 391: the part-list-derived feed graph (sections, part to section, fuel-line reach, drop stages), cached per part list. A part list is
+    /// replaced, never edited in place, when the craft changes; the cache entry also remembers the decoupler set it was built for.
+    /// </summary>
+    private sealed class FeedGraph
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, FeedGraph> Cache = new();
+
+        private FeedGraph(HashSet<string>? decouplers, IReadOnlyList<IReadOnlyList<int>> sections, Dictionary<string, int> partToSection, int[][] reach, int[] dropStages)
+        {
+            Decouplers = decouplers;
+            Sections = sections;
+            PartToSection = partToSection;
+            Reach = reach;
+            DropStages = dropStages;
+        }
+
+        public HashSet<string>? Decouplers { get; }
+        public IReadOnlyList<IReadOnlyList<int>> Sections { get; }
+        public Dictionary<string, int> PartToSection { get; }
+        public int[][] Reach { get; }
+        public int[] DropStages { get; }
+
+        public static FeedGraph For(IReadOnlyList<CraftAssemblyPart> parts, HashSet<string>? decouplerPartNames)
+        {
+            if (Cache.TryGetValue(parts, out var cached) && ReferenceEquals(cached.Decouplers, decouplerPartNames))
+                return cached;
+            var sections = BuildFeedSections(parts, decouplerPartNames);
+            var partToSection = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var s = 0; s < sections.Count; s++)
+            {
+                foreach (var partIdx in sections[s])
+                    partToSection[parts[partIdx].PartInstanceId] = s;
+            }
+            var built = new FeedGraph(decouplerPartNames, sections, partToSection, BuildFeedReach(parts, sections, partToSection), ComputeDropStages(parts, decouplerPartNames));
+            Cache.AddOrUpdate(parts, built);
+            return built;
+        }
     }
 
     /// <summary>

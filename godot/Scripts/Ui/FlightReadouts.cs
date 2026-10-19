@@ -256,22 +256,33 @@ public sealed partial class FlightReadouts : Control
     public Button HoldButton(StabilityHoldMode mode) => _buttons[mode];
 
     /// <summary>Updates the readouts from one snapshot.</summary>
+    private readonly Dictionary<Label, string> _shown = new();
+
+    /// <summary>Plan 391: sets a label's text only when it is not what the label shows (a text write marshals the string and relays out the label even when it is unchanged).</summary>
+    private void Put(Label label, string text)
+    {
+        if (_shown.TryGetValue(label, out var current) && string.Equals(current, text, StringComparison.Ordinal))
+            return;
+        _shown[label] = text;
+        label.Text = text;
+    }
+
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp)
     {
-        _radarValue.Text = HudText.FormatDistance(snapshot.RadarAltitudeMetres);
-        _seaValue.Text = HudText.FormatDistance(snapshot.SeaLevelAltitudeMetres);
-        _situation.Text = HudText.SituationLine(snapshot.Situation, snapshot.BiomeDisplayName);
-        _stage.Text = stage.ToString(CultureInfo.InvariantCulture);
-        _ut.Text = universalTime.ToString("#,##0.0", CultureInfo.InvariantCulture) + " s";
-        _warp.Text = warp.ToString("0", CultureInfo.InvariantCulture) + "x";
-        _apoapsis.Text = HudText.ApoapsisValue(snapshot);
-        _periapsis.Text = HudText.PeriapsisValue(snapshot);
-        _twr.Text = HudText.TwrValue(snapshot);
-        _attitude.Text = HudText.AttitudeLine(snapshot);
-        _totalDeltaV.Text = HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV);
-        _coordinates.Text = HudText.CoordinatesValue(snapshot);
-        _aboveTerrain.Text = HudText.AboveTerrainValue(snapshot);
-        _biome.Text = HudText.BiomeValue(snapshot);
+        Put(_radarValue, HudText.FormatDistance(snapshot.RadarAltitudeMetres));
+        Put(_seaValue, HudText.FormatDistance(snapshot.SeaLevelAltitudeMetres));
+        Put(_situation, HudText.SituationLine(snapshot.Situation, snapshot.BiomeDisplayName));
+        Put(_stage, stage.ToString(CultureInfo.InvariantCulture));
+        Put(_ut, universalTime.ToString("#,##0.0", CultureInfo.InvariantCulture) + " s");
+        Put(_warp, warp.ToString("0", CultureInfo.InvariantCulture) + "x");
+        Put(_apoapsis, HudText.ApoapsisValue(snapshot));
+        Put(_periapsis, HudText.PeriapsisValue(snapshot));
+        Put(_twr, HudText.TwrValue(snapshot));
+        Put(_attitude, HudText.AttitudeLine(snapshot));
+        Put(_totalDeltaV, HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
+        Put(_coordinates, HudText.CoordinatesValue(snapshot));
+        Put(_aboveTerrain, HudText.AboveTerrainValue(snapshot));
+        Put(_biome, HudText.BiomeValue(snapshot));
 
         foreach (var (mode, button) in _buttons)
         {

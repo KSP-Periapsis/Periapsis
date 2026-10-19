@@ -25,6 +25,8 @@ public sealed class LaunchClampNodes
     private readonly Node3D _anchor;
     private readonly Node3D _truss;
     private readonly string _label;
+    private Vector3 _lastHead;
+    private Vector3 _lastUp;
 
     /// <summary>Last head, ground and truss scale used by the unfold (for the harness readout). Godot world space.</summary>
     public Vector3 HeadWorld { get; private set; }
@@ -64,6 +66,10 @@ public sealed class LaunchClampNodes
         up = up.Normalized();
 
         var head = _truss.GlobalPosition;
+        // Plan 391: a clamp that is still where it was unfolded (the craft stands on the pad) has nothing to redo; the ground probe, the mesh walk and
+        // the node writes cost about 2.5 ms per clamp per frame, and a launch tower craft has several.
+        if (HasUnfolded && head.DistanceSquaredTo(_lastHead) < 1e-4 && up.Dot(_lastUp) > 1.0 - 1e-8)
+            return;
         var origin = head + up * LaunchClampRule.GroundProbeStartMetres;
         if (groundProbe(origin, -up) is not { } ground)
             return;
@@ -89,6 +95,8 @@ public sealed class LaunchClampNodes
         basis.Z = basis.Z.Normalized() * scale;
         _truss.Transform = new Transform3D(basis, local.Origin);
 
+        _lastHead = head;
+        _lastUp = up;
         HeadWorld = head;
         GroundWorld = ground;
         TrussScale = scale;

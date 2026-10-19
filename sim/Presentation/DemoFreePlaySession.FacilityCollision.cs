@@ -98,7 +98,12 @@ public sealed partial class DemoFreePlaySession
             return;
         // The probe's lead ray looks ahead by one frame of real time; the step is the frame scaled by the warp.
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        LastFacilityProbeResult = probe.MeasureAndReport(this, deltaTime / System.Math.Max(warpRate, 1.0));
+        var lapR = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        var measured = probe.Measure(this, deltaTime / System.Math.Max(warpRate, 1.0));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.measure", ref lapR);
+        Periapsis.Sim.Collision.FacilityContactProbe.Report(this, measured);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fp.report", ref lapR);
+        LastFacilityProbeResult = measured;
         LastFacilityProbeMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
 }

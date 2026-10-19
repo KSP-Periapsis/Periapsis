@@ -144,6 +144,8 @@ public sealed class Harness
 
     private double _simSeconds;
     private bool _stageRequested;
+    private readonly double _stageEverySeconds = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_STAGE_EVERY"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var every) ? every : 0.0;
+    private int _extraStages;
     private bool _started;
     private double _altitudeStart = double.NaN;
     private double _utStartWorld;
@@ -232,6 +234,12 @@ public sealed class Harness
         if (_scenario != LaunchScenario) return;
         var stage = !_stageRequested && _simSeconds >= LaunchStageAtSeconds;
         if (stage) _stageRequested = true;
+        // Plan 391: PERIAPSIS_LAUNCH_STAGE_EVERY=<seconds> presses stage again every that many seconds after the first (a many-stage craft's ascent for profiling).
+        if (!stage && _stageEverySeconds > 0 && _simSeconds >= LaunchStageAtSeconds + _stageEverySeconds * (_extraStages + 1))
+        {
+            stage = true;
+            _extraStages++;
+        }
         var previous = _session.CurrentControls;
         _session.SetControls(new FlightControls(LaunchThrottle, previous.Attitude, StageRequested: stage));
     }
@@ -341,6 +349,20 @@ public sealed class Harness
     /// <summary>Wall-clock time of one harness frame, in milliseconds.</summary>
     public void RecordFrame(double milliseconds) => _frameMs.Add(milliseconds);
 
+    private readonly List<double> _wallMs = new();
+    private long _drawCalls, _objects, _nodes;
+
+    /// <summary>Plan 391: the renderer's draw calls and objects of the last frame and the tree's node count (the last frame's values are reported).</summary>
+    public void RecordScene(long drawCalls, long objects, long nodes)
+    {
+        _drawCalls = drawCalls;
+        _objects = objects;
+        _nodes = nodes;
+    }
+
+    /// <summary>Plan 391: the wall time from the start of one frame to the start of the next, milliseconds (the frame rate the player sees).</summary>
+    public void RecordWall(double milliseconds) => _wallMs.Add(milliseconds);
+
     /// <summary>Plan 283: the renderer's own measure of this frame (the GPU's time and the CPU's render time), milliseconds.</summary>
     public void RecordRender(double gpuMilliseconds, double cpuMilliseconds)
     {
@@ -429,6 +451,11 @@ public sealed class Harness
             stage = _session.CurrentStage,
             partCountStart = _partCountStart,
             partCount = PartCount(frame),
+            wallFrameMeanMs = _wallMs.Count > 150 ? Round(_wallMs.Skip(150).Average(), 3) : (double?)null,
+            wallFrameP95Ms = _wallMs.Count > 150 ? Round(_wallMs.Skip(150).OrderBy(x => x).ElementAt((int)((_wallMs.Count - 150) * 0.95)), 3) : (double?)null,
+            drawCalls = _drawCalls,
+            renderObjects = _objects,
+            treeNodes = _nodes,
             frameTimeMeanMs = Round(mean, 3),
             frameTimeMaxMs = Round(max, 3),
             frameTimeP95Ms = Round(p95, 3),
@@ -444,6 +471,8 @@ public sealed class Harness
             plumesMaxMs = _plumeMs.Count > 0 ? Round(_plumeMs.Max(), 4) : (double?)null,
             smokeMeanMs = _smokeMs.Count > 0 ? Round(_smokeMs.Average(), 4) : (double?)null,
             smokeMaxMs = _smokeMs.Count > 0 ? Round(_smokeMs.Max(), 4) : (double?)null,
+            profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
+            profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
             asymmetric,
             terrain,
             site,

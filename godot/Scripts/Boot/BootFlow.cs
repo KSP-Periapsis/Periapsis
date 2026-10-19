@@ -72,6 +72,9 @@ public partial class BootFlow : Node
             if (PerfLog.On)
                 AddChild(new PerfLogNode());
         }
+        // plan 391: per-scope means in the harness report; "alloc" measures the KiB allocated by each scope instead of the milliseconds
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FRAME_PROF") is "1" or "alloc")
+            PerfLog.StartProfiling(System.Environment.GetEnvironmentVariable("PERIAPSIS_FRAME_PROF") == "alloc");
         BackgroundWindow.Keep(this, BackgroundWindow.Apply(_args)); // plan 311: first thing, before any window work
         AddChild(_layer);
         _settingsPath = ReadArg("-content-settings");
@@ -80,7 +83,10 @@ public partial class BootFlow : Node
         // Plan 273: the settings file, with the harness rule (a scripted run never reads or writes the player's own file), applied to the window now and on every change.
         _settings = SettingsService.Open(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
         // Plan 345: a game that never chose a graphics quality starts on the preset the machine suits (Medium on an integrated GPU, High on a discrete one). A scripted run keeps the options it was given.
-        if (harness is null && _settings.Graphics.Quality < 0)
+        // Plan 391: PERIAPSIS_QUALITY=0|1|2 sets the graphics preset (Low, Medium, High) for a run, harness included, so a CPU measurement can take the GPU out of it.
+        if (int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_QUALITY"), out var forcedQuality) && forcedQuality is >= 0 and <= 2)
+            _settings.SetGraphics(_settings.Graphics.WithQuality(forcedQuality));
+        else if (harness is null && _settings.Graphics.Quality < 0)
             _settings.SetGraphics(_settings.Graphics.WithQuality(DisplayApplier.DefaultQualityForThisMachine()));
         // Plan 360: the frame cap is the player's; a scripted run keeps its own options (its timings) unless it asks for the cap with -frame-cap.
         _frameCap = harness is null || Array.Exists(_args, a => string.Equals(a, "-frame-cap", StringComparison.OrdinalIgnoreCase));

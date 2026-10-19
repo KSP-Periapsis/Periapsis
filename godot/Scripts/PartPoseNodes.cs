@@ -26,6 +26,9 @@ public sealed class PartPoseNodes
     private Posed? _steering, _spin, _suspension, _surface;
     private ControlSurfaceHinge? _surfaceHinge;
     private readonly Dictionary<string, Periapsis.Sim.Math.Quat> _gimbalPartToNode = new();
+    private bool _gimbalPosed;
+    private double _lastPitch, _lastYaw;
+    private PartControlAxes _lastAxes;
 
     /// <summary>Gimbal nodes of the part, in the order of the part definition's gimbal modules.</summary>
     public IReadOnlyList<Posed> GimbalNodes => _gimbalNodes;
@@ -117,6 +120,14 @@ public sealed class PartPoseNodes
     {
         if (_gimbals is null)
             return;
+        // Plan 391: the same deflection about the same axes poses the same nodes the same way, and a transform write notifies the node's whole subtree; a part that is not
+        // burning is asked for the rest pose every frame.
+        if (_gimbalPosed && pitchRadians == _lastPitch && yawRadians == _lastYaw && axes.Equals(_lastAxes))
+            return;
+        _gimbalPosed = true;
+        _lastPitch = pitchRadians;
+        _lastYaw = yawRadians;
+        _lastAxes = axes;
         // Plan 282: about the vessel's pitch and yaw axes as they lie in each node's own frame (the older rule turned about the node's own X and Y).
         var deltas = PartPoseRules.Gimbal(_gimbals, pitchRadians, yawRadians, axes, _gimbalPartToNode);
         foreach (var delta in deltas)

@@ -893,7 +893,9 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        var lapSp = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var stagingDryMass = BuildDryMassByInstanceId();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.dry-mass", ref lapSp);
 
         // The split places both pieces, and gives the debris its attitude, from the world
         // record's attitude. Sync the live attitude first, as TryDockWithTarget does.
@@ -902,6 +904,7 @@ public sealed partial class DemoFreePlaySession
             ejectionImpulseByDecouplerId: ejection,
             dryMassByPartId: stagingDryMass,
             pieceNameByCutPartId: pieceNameByCutPartId);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.world-split", ref lapSp);
         if (pieces == 0)
             return "nothing separated";
 
@@ -927,7 +930,9 @@ public sealed partial class DemoFreePlaySession
                 .WithAttitude(fs.Attitude ?? _attitude);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.flight-rebuild", ref lapSp);
         RecomputeThrusterFromActivated();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.recompute-thruster", ref lapSp);
         return null;
     }
 

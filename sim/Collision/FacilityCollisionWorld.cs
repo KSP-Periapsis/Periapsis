@@ -56,6 +56,13 @@ public sealed class FacilityCollisionWorld
         radius = 0;
         if (_tri.Count == 0)
             return;
+        // Plan 391: the session asks every frame to pick the nearest world; the triangles are only ever appended, so the bounds of this many are the bounds.
+        if (_boundsCount == _tri.Count)
+        {
+            centre = _boundsCentre;
+            radius = _boundsRadius;
+            return;
+        }
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
         for (var i = 0; i + 2 < _tri.Count; i += 3)
         {
@@ -71,7 +78,14 @@ public sealed class FacilityCollisionWorld
         }
         centre = new Vec3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
         radius = new Vec3(maxX - minX, maxY - minY, maxZ - minZ).Magnitude * 0.5;
+        _boundsCentre = centre;
+        _boundsRadius = radius;
+        _boundsCount = _tri.Count;
     }
+
+    private Vec3 _boundsCentre;
+    private double _boundsRadius;
+    private int _boundsCount = -1;
 
     /// <summary>Bounding-volume nodes (after the hierarchy is built).</summary>
     public int NodeCount

@@ -726,6 +726,7 @@ public sealed class FlightSession
         // Control surfaces (plan 112 M2): the parts that deflect, found once per call. The surface state is the caller's;
         // it forgets surfaces that are gone (staged away) and, with none left, everything.
         IReadOnlyList<ControlSurface>? surfaceList = null;
+        var lapS = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         if (attitudeDynamicsActive && controlSurfaces is not null)
         {
             var found = ControlSurfaces.Find(
@@ -736,6 +737,7 @@ public sealed class FlightSession
                 controlSurfaces.Reset();
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surfaces-find", ref lapS);
         // Steering surfaces (not airbrakes) are what the control law may lean on instead of the wheels (plan 125).
         var hasSteeringSurfaces = false;
         if (surfaceList is not null)
@@ -767,6 +769,7 @@ public sealed class FlightSession
                             surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!,
                             dragOcclusion?.CentreOfLiftOffsets);
                 }
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surface-authority", ref lapS);
                 var surfaceCommand = Vec3.Zero;
 
                 var controlTorque = Vec3.Zero;
@@ -859,6 +862,7 @@ public sealed class FlightSession
                     }
                 }
 
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.control-torque", ref lapS);
                 // Surfaces move toward the command at their actuator speed, then the aero below samples them at
                 // that deflection: the torque they make comes out of the lift, never added here (plan 112 M2).
                 var stepOcclusion = dragOcclusion;
@@ -901,6 +905,7 @@ public sealed class FlightSession
                             ControlSurfaceDeflections: controlSurfaces.DeflectionsRadians);
                 }
 
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surfaces-advance", ref lapS);
                 Aero.VesselAeroResult aeroBreakdown;
                 (phys, inv, lastAExtra, currentAttitude, lastThrustAccelWorldFrame, lastAeroAccelWorldFrame, aeroBreakdown) = PoweredPhysics.StepWithAttitude(
                     phys, inv, body.Mu, dt, currentAttitude, bodyFrameParts!, effectiveDragCubes!,
@@ -912,6 +917,7 @@ public sealed class FlightSession
                     thrusterGroups: thrusterGroups,
                     gimbalAxes: k);
 
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.step-with-attitude", ref lapS);
                 // Capture the separated control torque components (body frame)
                 lastReactionWheelTorqueBodyFrame = reactionWheelTorque_Captured;
                 lastGimbalTorqueBodyFrame = gimbalTorque_Captured;

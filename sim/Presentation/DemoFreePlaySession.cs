@@ -291,6 +291,64 @@ public sealed partial class DemoFreePlaySession
     private double _cacheLastRecomputeUt = double.NegativeInfinity;
     private const double CacheMinIntervalSec = 0.25;
 
+    /// <summary>Plan 391: the last HUD stage-stack rows and what they were built from.</summary>
+    private sealed record StageStackCacheEntry(
+        object Parts, long InventorySignature, long ActivatedSignature, long BurningSignature, long ChuteSignature, int NextStage,
+        IReadOnlyList<StageStackRow> Rows);
+
+    private StageStackCacheEntry? _stageStackCache;
+
+    /// <summary>
+    /// Plan 391: when true, the flight stage analysis (the Δv rows of the HUD) is refreshed on a worker thread while only its propellant or age changed; a change of structure
+    /// still recomputes at once. Off by default (tests and tools see the exact value of the step they ask in); the Godot head turns it on.
+    /// </summary>
+    public bool AsyncFlightAnalysis { get; set; }
+
+    private Task<AnalysisAnswer>? _analysisTask;
+    private bool _analysisFaulted;
+
+    private sealed record AnalysisAnswer(FlightStageAnalysis.FlightAnalysisResult Result, int Stage, int PartCount, int ActivatedCount, long PropKey, double Ut)
+    {
+        public bool StructureStillCurrent(int stage, int partCount, int activatedCount) =>
+            Stage == stage && PartCount == partCount && ActivatedCount == activatedCount;
+    }
+
+    /// <summary>An order-free hash of each parachute's id and phase (the states dictionary is rebuilt every step; the rows read only the phase).</summary>
+    private static long ChuteSignature(IReadOnlyDictionary<string, ParachuteState>? states)
+    {
+        if (states is null)
+            return -1;
+        long x = 0;
+        foreach (var (id, state) in states)
+            x ^= id.GetHashCode() * 31L + (int)state.Phase;
+        return ((long)states.Count << 32) ^ x;
+    }
+
+    /// <summary>The size and an order-free hash of a set of part ids (the burning set is a new object every step).</summary>
+    private static long SetSignature(HashSet<string>? set)
+    {
+        if (set is null)
+            return -1;
+        long x = 0;
+        foreach (var id in set)
+            x ^= id.GetHashCode();
+        return ((long)set.Count << 32) ^ x;
+    }
+
+    /// <summary>A hash of the tank count and every tank's amount: the inventory is a new object every step, so the stack cache compares what the rows read from it instead.</summary>
+    private static long TankSignature(ResourceInventory? inventory)
+    {
+        if (inventory is null)
+            return 0;
+        unchecked
+        {
+            long h = 1469598103934665603L ^ inventory.Tanks.Count;
+            for (var i = 0; i < inventory.Tanks.Count; i++)
+                h = (h ^ BitConverter.DoubleToInt64Bits(inventory.Tanks[i].Amount)) * 1099511628211L;
+            return h;
+        }
+    }
+
     /// <summary>
     /// Engine part ids that actually produced thrust on the last powered step (plan 046): activated,
     /// in a feed section that still had propellant, throttle up. Drives plumes and the HUD's
@@ -2060,6 +2118,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public FlightHudSnapshot? BuildFlightHudSnapshot()
     {
+var lapH = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         if (!TryGetPrimaryRelativeState(out var relState, out var body))
             return null;
 
@@ -2069,6 +2128,7 @@ public sealed partial class DemoFreePlaySession
         if (!TryGetPrimaryViewSpeed(out var viewSpeed, out _))
             return null;
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.alt-speeds", ref lapH);
         // Plan 337: where the vessel is, and its height over the drawn terrain (not the sea-clamped radar altitude).
         double coordLat = 0, coordLon = 0, aboveTerrain = radarM;
         if (body.EquatorialRadius is double coordRadius && coordRadius > 0)
@@ -2083,9 +2143,11 @@ public sealed partial class DemoFreePlaySession
                 : cRadius - coordRadius;
         }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.coords-terrain", ref lapH);
         // Plan 386: the landing aids (airless bodies only), cached.
         var landingAids = LandingAids;
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.landing-aids", ref lapH);
         var effective = EffectiveViewMode;
 
         // EffectiveAttitude, not _controls.Attitude: the commanded quaternion can lag the real
@@ -2129,6 +2191,7 @@ public sealed partial class DemoFreePlaySession
         var pitchDegrees = angles.PitchDegrees;
         var rollDegrees = angles.RollDegrees;
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.navball", ref lapH);
         // Throttle from current controls.
         var throttle = _controls.Throttle;
 
@@ -2148,6 +2211,7 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.twr", ref lapH);
         // Apsides: periapsis and apoapsis altitudes. Escaping flag when e >= 1 or a <= 0.
         double? apoAlt = null;
         double peAlt = 0;
@@ -2187,6 +2251,7 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.apsides", ref lapH);
         // Stage info: remaining blocks and current-stage fuel fraction.
         var blockCount = FlightStagingOverview.RemainingStageBlockCount(PrimaryInventory);
         double fuelFraction = 0;
@@ -2224,6 +2289,7 @@ public sealed partial class DemoFreePlaySession
                 fuelFraction = totalAmount / totalMax;
         }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.fuel-fraction", ref lapH);
         // Per-stage stack rows (plan 051 Block 4): one per stage in firing order with counts of all
         // stageable parts (engines, decouplers, parachutes), fuel fraction, and the next-stage marker.
         IReadOnlyList<StageStackRow> stageStack = System.Array.Empty<StageStackRow>();
@@ -2236,11 +2302,27 @@ public sealed partial class DemoFreePlaySession
                 foreach (var name in _parachuteDataByPartName.Keys)
                     parachutePartNames.Add(name);
 
-            stageStack = StageStack.BuildStageStack(
-                hudParts, World.Vessels[PrimaryVesselIndex].ActivatedPartIds, _burningEnginePartIds,
-                _partCatalogueByName, _decouplerPartNames, parachutePartNames, PrimaryInventory, nextStage,
-                parachuteStates: World.Vessels[PrimaryVesselIndex].ParachuteStates);
+            // Plan 391: the rows follow the part list, the lit and burning sets, the inventory, the chute states and the next stage; while none of them
+            // is a new object (or a set of another size) the rows of the last frame are still right.
+            var stackActivated = World.Vessels[PrimaryVesselIndex].ActivatedPartIds;
+            var stackChutes = World.Vessels[PrimaryVesselIndex].ParachuteStates;
+            var stackInventorySignature = TankSignature(PrimaryInventory);
+            if (_stageStackCache is { } hit && ReferenceEquals(hit.Parts, hudParts) && hit.InventorySignature == stackInventorySignature
+                && hit.ActivatedSignature == SetSignature(stackActivated) && hit.BurningSignature == SetSignature(_burningEnginePartIds)
+                && hit.ChuteSignature == ChuteSignature(stackChutes) && hit.NextStage == nextStage)
+            {
+                stageStack = hit.Rows;
+            }
+            else
+            {
+                stageStack = StageStack.BuildStageStack(
+                    hudParts, stackActivated, _burningEnginePartIds,
+                    _partCatalogueByName, _decouplerPartNames, parachutePartNames, PrimaryInventory, nextStage,
+                    parachuteStates: stackChutes);
+                _stageStackCache = new StageStackCacheEntry(hudParts, stackInventorySignature, SetSignature(stackActivated), SetSignature(_burningEnginePartIds), ChuteSignature(stackChutes), nextStage, stageStack);
+            }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.stage-stack", ref lapH);
             // Merge flight stage analysis Δv into the stage stack rows (plan 061 §B)
             var analysis = GetOrRecomputeFlightAnalysis();
             if (analysis.Rows is { Count: > 0 })
@@ -2261,6 +2343,7 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.flight-analysis", ref lapH);
         // Compute surface and orbital speeds.
         double orbitalSpeed = relState.Velocity.Magnitude;
 
@@ -2295,6 +2378,7 @@ public sealed partial class DemoFreePlaySession
 
         TryTargetRelativeKinematics(out var targetDistance, out var targetRelSpeed, out var targetBodyDir);
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.hold-target", ref lapH);
         // Manoeuvre node info (plan 023d, Block 2; burn estimate plan 035).
         (double Prograde, double Normal, double Radial)? mnDv = null;
         double? mnUt = null;
@@ -2367,6 +2451,7 @@ public sealed partial class DemoFreePlaySession
                 + _burnOriginalRadial * _burnOriginalRadial);
         }
 
+Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return new FlightHudSnapshot
         {
             Situation = PrimarySituation(),
@@ -3205,17 +3290,21 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public void Step(double deltaTime, double warpRate = 1.0)
     {
+        var lapStep = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         StepCore(deltaTime, warpRate);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sim.stepcore", ref lapStep);
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
             PostMessage(MessageCategory.Crew, MessageSeverity.Good, MessageTexts.CrewBackTitle(back), MessageTexts.CrewBackBody(back));
         // Plan 234: the flight record and its end event, once per step after everything has moved.
         if (deltaTime > 0)
             UpdateFlightRecord(deltaTime, warpRate);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sim.flight-record", ref lapStep);
         // Plan 263: with a collision world attached, measure facility contact against the pose this step produced; the session applies it at
         // the head of the next step (the order the Unity head's probe keeps: measure after Step, apply before the next).
         if (deltaTime > 0)
             RunFacilityProbe(deltaTime, warpRate);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sim.facility-probe", ref lapStep);
     }
 
     private void StepCore(double deltaTime, double warpRate)
@@ -3285,6 +3374,7 @@ public sealed partial class DemoFreePlaySession
 
         if (_controls.StageRequested)
         {
+            var lapStage = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             // Capture the stage being fired BEFORE ActivateStage drops the counter
             var firedStage = PrimaryInventory?.CurrentStage ?? 0;
 
@@ -3311,6 +3401,7 @@ public sealed partial class DemoFreePlaySession
                 }
             }
 
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stage.engines-chutes", ref lapStage);
             // Plan 083: lower the counter, but jettison by stage number only tanks that belong to no part.
             // A tank owned by a part leaves with that part, through the decoupler split below; deleting it
             // here by stage number emptied every dropped booster and any attached mis-staged tank.
@@ -3318,6 +3409,7 @@ public sealed partial class DemoFreePlaySession
                 World.ReplaceInventory(PrimaryVesselIndex,
                     Staging.ActivateStage(staged, droppedDryMass: 0, onlyUnownedTanks: true));
 
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stage.activate-inventory", ref lapStage);
             var decouplersCut = 0;
             // Decoupler split (plan 045 Phase B): cut the tree at every decoupler in the fired
             // stage in ONE split, the same path "decouple here" uses for a single part.
@@ -3337,12 +3429,15 @@ public sealed partial class DemoFreePlaySession
                     decouplersCut = decouplerIds.Count;
                 }
             }
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stage.split", ref lapStage);
             LastStagingDecouplers = decouplersCut;
             StagingSerial++;
             NoteStageFired();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stage.note", ref lapStage);
 
             // Recompute thruster from activated engines (after split, so each vessel has its own)
             RecomputeThrusterFromActivated();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stage.recompute-thruster", ref lapStage);
 
             _controls = _controls with { StageRequested = false };
         }
@@ -4969,7 +5064,9 @@ public sealed partial class DemoFreePlaySession
     private void StepPowered(double deltaTime)
     {
         // Element list and drivable classification once per step (plans 039c, 068).
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         UpdateGroundedAndWheeledClassification();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.classify", ref lap);
         CapturePreStep();
         CaptureClampHeldAttitude();
 
@@ -5055,6 +5152,7 @@ public sealed partial class DemoFreePlaySession
         // steps get here (landed or flying); rails, warp and frozen steps return earlier and gather nothing.
         inventory = StepIntakes(assemblyParts, inventory, phys, body, atmosphere);
         StepJetFlameout(assemblyParts, entry);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.intakes", ref lap);
         inventoryBefore = inventory;
         var stepStartMassKg = inventory.TotalMassKg;
 
@@ -5090,11 +5188,14 @@ public sealed partial class DemoFreePlaySession
                     gateThrottle = System.Math.Min(eff, 1.0);
             }
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.thruster-groups", ref lap);
         RecordJetReadouts(thrusterGroups, inventory);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.jet-readouts", ref lap);
 
         // Plan 050: chutes advance on every physics step, whichever attitude path runs below —
         // including landed steps, which is where the auto-cut fires.
         var chuteCubeOverrides = StepParachutes(assemblyParts, entry.ActivatedPartIds, atmosphere, phys, deltaTime);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.parachutes", ref lap);
 
         // Seed rotational state on first use — a session that entered physics from rails has no
         // AttitudeState yet, and without one the attitude-dynamics path can never activate.
@@ -5122,14 +5223,17 @@ public sealed partial class DemoFreePlaySession
             var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
             var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
             _momentOfInertia = momentOfInertia;
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.com-inertia", ref lap);
 
             // Control authority from this VESSEL's parts, not the whole catalogue.
             var reactionWheelTorque = _reactionWheelsByPartName is null || IsOutOfPower
                 ? default
                 : Data.Parts.ReactionWheelData.SumForParts(
                     _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.reaction-wheels", ref lap);
             var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName, _partCatalogueByName, World.Vessels[PrimaryVesselIndex].SelectedVariants);
             _lastRcsThrusters = rcsThrusters;
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.rcs-build", ref lap);
 
             // The total the mount shares are apportioned out of MUST be the thrust this step will
             // actually apply — ThrustForceNewtons (sum of activated engines, plan 046) — and not
@@ -5177,7 +5281,9 @@ public sealed partial class DemoFreePlaySession
             // subtraction alone because it needs only |r|. The gimbal builder already did both
             // steps; the RCS builder did not (021d known defect) until 023c. This aero path was
             // the one 027 Block 3a caught.
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.gimbal-build", ref lap);
             var aeroBodyParts = ToBodyFrameAboutCom(assemblyParts, centreOfMass);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.body-frame-parts", ref lap);
 
             // Drag occlusion and per-part cube labels (plan 048). Rebuilt only when the vessel's part
             // list changes: staging split and decoupling hand the vessel a new list, and a link to a
@@ -5196,6 +5302,7 @@ public sealed partial class DemoFreePlaySession
             // Parachute cubes follow each chute's state (plan 050). A per-step copy: the cached
             // record is rebuilt only when the part list changes, and must not keep a stale override.
             // Deployables (gear, legs, antennas, radiators, panels) follow their deploy state (plan 111).
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.drag-occlusion", ref lap);
             var stepCubeOverrides = DeployCubeOverrides(PrimaryVesselIndex, assemblyParts, chuteCubeOverrides);
             // Payload fairings (plan 131): a fairing is deployed once it is in the activated set; the closed ones shield
             // what is inside and fly their shell. Applied to the cached record, before the per-step cube overrides.
@@ -5217,7 +5324,9 @@ public sealed partial class DemoFreePlaySession
             // 3. Resolver produces a quaternion → recompute it every step and do NOT apply the
             //    follow-while-steering rule (directional holds are moving targets; re-seating them would
             //    turn them back into hold-current on the first stick nudge).
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.cube-overrides-enclosures", ref lap);
             MaintainHoldAttitude(att.Orientation);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.hold-attitude", ref lap);
 
             _attitudeDynamicsActive = true;
 
@@ -5257,6 +5366,7 @@ public sealed partial class DemoFreePlaySession
                 thrusterGroups: thrusterGroups,
                 controlFrame: ControlFrame,
                 controlSurfaces: _controlSurfaces);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.advance-powered", ref lap);
             // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
             if (IsClampHeld)
                 inventory = inventoryBefore;
@@ -5316,9 +5426,11 @@ public sealed partial class DemoFreePlaySession
         if (_jetFlamedOut.Count > 0)
             burning.ExceptWith(_jetFlamedOut);
         _burningEnginePartIds = burning;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.burning-set", ref lap);
 
         var skipRails = MaintainNearbyPhysics(deltaTime);
         skipRails.Add(PrimaryVesselIndex);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.nearby", ref lap);
         AdvanceRailsWithGround(skipRails, deltaTime, RailsMaxStep);
 
         // Inventory before the surface hold: an impact can remove parts (plan 062) and replace the
@@ -5330,14 +5442,17 @@ public sealed partial class DemoFreePlaySession
             // Plan 076 Block E: track when the primary's EC was last advanced.
             World.SetLastEcAdvanceUt(PrimaryVesselIndex, World.UniversalTime);
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.electrical-rails", ref lap);
         // Plan 232: the burn moved propellant, so the part masses, centre of mass and inertia follow it.
         RefreshLiveMass();
         ApplySurfaceHold(utBefore);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.live-mass-surface-hold", ref lap);
         CommitFlightToWorld();
 
         // Plan 070: heat after the surface hold, so an impact this step resolves first and the
         // thermal step runs on the survivors; one overheat batch per step.
         StepThermal(deltaTime, atmosphere, body);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.thermal", ref lap);
         if (_lastOverheat is { } overheat && overheat.Time == UniversalTime)
             CommitFlightToWorld();
     }
@@ -5816,6 +5931,7 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
         {
             _flightAnalysisCache = default;
+            _analysisTask = null;
             return default;
         }
 
@@ -5825,6 +5941,7 @@ public sealed partial class DemoFreePlaySession
         if (asmParts is null || asmParts.Count == 0 || inventory is null)
         {
             _flightAnalysisCache = default;
+            _analysisTask = null;
             return default;
         }
 
@@ -5840,23 +5957,85 @@ public sealed partial class DemoFreePlaySession
         var propKey = totalProp > 0 ? (long)(totalProp * 1000) : 0;
 
         // Check if cache is still valid
+        // Plan 391: a burn changes the propellant key every frame, and the stage walk costs 4 ms on a 600-part craft; the propellant alone forces a recompute only
+        // when it has moved by more than half a percent since the last one (the interval below refreshes it otherwise), the structure at once.
+        var propMoved = propKey != _cachePropellantKey
+                        && System.Math.Abs(propKey - _cachePropellantKey) > System.Math.Max(1, System.Math.Abs(_cachePropellantKey) / 200);
         var keyChanged = currentStage != _cacheStage
                       || partCount != _cachePartCount
                       || activatedCount != _cacheActivatedCount
-                      || propKey != _cachePropellantKey;
+                      || propMoved;
 
         var isBurning = _burningEnginePartIds.Count > 0;
         var timeSinceRecompute = UniversalTime - _cacheLastRecomputeUt;
         var shouldRecompute = keyChanged || (!isBurning && timeSinceRecompute > CacheMinIntervalSec)
                               || (isBurning && timeSinceRecompute > CacheMinIntervalSec);
 
-        if (!shouldRecompute && _flightAnalysisCache.Rows is { Count: > 0 })
+        // Plan 391: a head that asks for it (Godot) gets the refresh of a figure that only aged (the burn's propellant, the 0.25 s interval) from a worker thread: the stage walk of a
+        // 600-part craft takes tens of milliseconds, a visible hitch four times a second and again at every staging, and the answer is only ever shown a little late. The rows of the
+        // craft before a staging stand for the few frames the worker needs; an answer computed for a structure that is no longer the craft's is dropped and asked for again. The first
+        // answer (nothing to show yet) is computed on the spot. The inputs are immutable (the part list, the inventory) or copied (the lit set).
+        if (AsyncFlightAnalysis && !_analysisFaulted)
+        {
+            if (_analysisTask is { IsCompleted: true } finished)
+            {
+                _analysisTask = null;
+                // A worker that threw is not asked again: the computation falls back to the caller's thread, where the same exception surfaces as it always did.
+                if (finished.IsFaulted)
+                {
+                    _analysisFaulted = true;
+                    _ = finished.Exception;
+                    return GetOrRecomputeFlightAnalysis();
+                }
+                if (finished.IsCompletedSuccessfully && finished.Result is { } done && done.StructureStillCurrent(currentStage, partCount, activatedCount))
+                {
+                    _flightAnalysisCache = done.Result;
+                    _cacheStage = done.Stage;
+                    _cachePartCount = done.PartCount;
+                    _cacheActivatedCount = done.ActivatedCount;
+                    _cachePropellantKey = done.PropKey;
+                    _cacheLastRecomputeUt = done.Ut;
+                    timeSinceRecompute = UniversalTime - _cacheLastRecomputeUt;
+                    shouldRecompute = (currentStage != _cacheStage || partCount != _cachePartCount || activatedCount != _cacheActivatedCount)
+                                      || timeSinceRecompute > CacheMinIntervalSec;
+                    propMoved = false;
+                }
+            }
+            if (_flightAnalysisCache.Rows is { Count: > 0 })
+            {
+                if (shouldRecompute && _analysisTask is null)
+                {
+                    var partsCopy = asmParts;
+                    var inventoryCopy = inventory;
+                    var activatedCopy = activated is null ? null : new HashSet<string>(activated, StringComparer.Ordinal);
+                    var catalogue = _partCatalogueByName;
+                    var decouplers = _decouplerPartNames;
+                    var densities = _resourceDensities;
+                    var stageNow = currentStage;
+                    var utNow = UniversalTime;
+                    var propNow = propKey;
+                    _analysisTask = Task.Run(() =>
+                    {
+                        var result = FlightStageAnalysis.Analyse(partsCopy, inventoryCopy, activatedCopy, stageNow, catalogue, decouplers, densities);
+                        return new AnalysisAnswer(result, stageNow, partsCopy.Count, activatedCopy?.Count ?? 0, propNow, utNow);
+                    });
+                }
+                return _flightAnalysisCache;
+            }
+            // Nothing to show yet: compute now.
+            _analysisTask = null;
+        }
+        else if (!shouldRecompute && _flightAnalysisCache.Rows is { Count: > 0 })
+        {
             return _flightAnalysisCache;
+        }
 
         // Recompute
+        var lapA = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _flightAnalysisCache = FlightStageAnalysis.Analyse(
             asmParts, inventory, activated, currentStage,
             _partCatalogueByName, _decouplerPartNames, _resourceDensities);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.analyse", ref lapA);
 
         _cacheStage = currentStage;
         _cachePartCount = partCount;
@@ -5870,6 +6049,7 @@ public sealed partial class DemoFreePlaySession
     private FlightStageAnalysis.FlightAnalysisResult ClearFlightAnalysisCache()
     {
         _flightAnalysisCache = default;
+        _analysisTask = null;
         _cacheStage = _cachePartCount = _cacheActivatedCount = -1;
         _cachePropellantKey = -1;
         return default;

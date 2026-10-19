@@ -490,18 +490,26 @@ public partial class Hud : CanvasLayer
     /// <param name="refusedWarp">A warp rate the session just refused, or null.</param>
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp, ResourceSummary? resources = null, double? refusedWarp = null)
     {
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         Navball?.Refresh(snapshot);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.navball", ref lap);
         _crewMood = CrewMoodOverride ?? CrewPortraitRules.NextMood(_crewMood, _session.CrewGLoad, _session.CrewSpinRate);
         RefreshBoardPrompt();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.crew-board", ref lap);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.readouts", ref lap);
         Stack?.Refresh(snapshot.StageStack);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.stack", ref lap);
         WarpBar?.Refresh(warp, refusedWarp);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.warpbar", ref lap);
         Burn?.Refresh(snapshot);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.burn", ref lap);
         // Plan 321: the navball's burn-timer arc follows the same model as the burn lines.
         Navball?.SetBurnArc(Burn?.Model.TimerArcFraction, Burn?.Model.Bands);
         // Plan 386: the suicide burn, as a readout and as a tick on the same arc.
         Landing?.Refresh(snapshot);
         Navball?.SetLandingTick(HudText.SuicideBurnTickFraction(snapshot));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.landing", ref lap);
         if (resources is not null && Resources is { Visible: true })
             Resources.Refresh(resources, universalTime);
         if (Crew is { Visible: true })

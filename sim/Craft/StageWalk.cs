@@ -121,7 +121,9 @@ public static class StageWalk
             foreach (var dropId in stage.PartIdsToDrop)
             {
                 survivingPartIds.Remove(dropId);
+                var lapD = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
                 var descendants = CollectDescendants(dropId, allParts);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.descendants", ref lapD);
                 foreach (var d in descendants)
                     survivingPartIds.Remove(d);
             }
@@ -135,7 +137,9 @@ public static class StageWalk
             }
 
             // 3. Build inventory for this stage step
+            var lapW = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             var (inventory, totalWetMass) = buildInventory(survivingPartIds, drained);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.build-inventory", ref lapW);
             double m0 = totalWetMass;
 
             if (active.Count == 0 || inventory is null)
@@ -144,10 +148,12 @@ public static class StageWalk
                 continue;
             }
 
+            var lapG = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             var groups = ActiveEngines.BuildThrusterGroups(
                 allParts, active,
                 partCatalogue,
                 decouplerPartNames, inventory, resourceDensities, thrustLimits);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.thruster-groups", ref lapG);
             if (groups.Count == 0)
             {
                 results.Add(new StageResult(stage.Stage, 0, 0, m0, m0));
@@ -155,7 +161,9 @@ public static class StageWalk
             }
 
             // 4. Burn until the engines are dry or the tanks the next stage takes away are empty (the cue to stage).
+            var lapB = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             var burn = StageBurn.Run(inventory, groups, m0, resourceDensities, nextStage?.PartIdsToDrop);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.stage-burn", ref lapB);
 
             var burnedTanks = new List<(string OwnerId, string Resource, double Units, double KgPerUnit)>();
             foreach (var (tankIndex, units) in burn.DrawnUnitsByTank)
@@ -194,21 +202,42 @@ public static class StageWalk
         string parentId,
         IReadOnlyList<CraftAssemblyPart> allParts)
     {
+        // Plan 391: a walk down a children index (cached per part list) instead of a repeated scan of every part until nothing changes, which
+        // was quadratic in the part count and took 12 ms of a frame on a 600-part craft.
+        var children = ChildrenOf(allParts);
         var result = new HashSet<string>(StringComparer.Ordinal);
-        bool changed;
-        do
+        var stack = new Stack<string>();
+        stack.Push(parentId);
+        while (stack.Count > 0)
         {
-            changed = false;
-            foreach (var p in allParts)
+            if (!children.TryGetValue(stack.Pop(), out var kids))
+                continue;
+            foreach (var kid in kids)
             {
-                if (p.ParentInstanceId is string pid &&
-                    (string.Equals(pid, parentId, StringComparison.Ordinal) || result.Contains(pid)) &&
-                    result.Add(p.PartInstanceId))
-                {
-                    changed = true;
-                }
+                if (result.Add(kid))
+                    stack.Push(kid);
             }
-        } while (changed);
+        }
         return result;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, Dictionary<string, List<string>>> ChildrenCache = new();
+
+    /// <summary>Part id to the ids of the parts attached directly below it, for one part list (a list is replaced, never edited, when the craft changes).</summary>
+    private static Dictionary<string, List<string>> ChildrenOf(IReadOnlyList<CraftAssemblyPart> allParts)
+    {
+        if (ChildrenCache.TryGetValue(allParts, out var cached))
+            return cached;
+        var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var p in allParts)
+        {
+            if (p.ParentInstanceId is not string pid)
+                continue;
+            if (!map.TryGetValue(pid, out var list))
+                map[pid] = list = new List<string>();
+            list.Add(p.PartInstanceId);
+        }
+        ChildrenCache.AddOrUpdate(allParts, map);
+        return map;
     }
 }
