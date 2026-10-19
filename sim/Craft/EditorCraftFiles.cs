@@ -62,6 +62,29 @@ public static class EditorCraftFiles
         return path;
     }
 
+    /// <summary>
+    /// Saves the draft to exactly <paramref name="path"/> (plan 393: a craft that came from a file, or a revert's craft that was saved under a name, is saved over its own file
+    /// whatever the file is called), creating the folder. Returns the path.
+    /// </summary>
+    public static string SaveTo(EditorAssemblyDraft draft, PartCatalogue catalogue, string shipName, string path)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        var document = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, shipName, "", TypeOf(draft.Facility));
+        ConfigWriter.WriteFile(document.ToConfigFile(), path);
+        return path;
+    }
+
+    /// <summary>True for a file the editor itself writes for its own bookkeeping (the launch file, an autosave, a revert's copy): a craft in one of these has no saved file of its own.</summary>
+    public static bool IsBookkeepingFile(string? path)
+    {
+        var name = Path.GetFileName(path ?? "");
+        return string.Equals(name, LaunchFileName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, RevertFileName, StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("autosave-", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Writes the draft as the launch file of <paramref name="editorDirectory"/> (a game's editor folder). Returns the path.</summary>
     public static string WriteLaunch(EditorAssemblyDraft draft, PartCatalogue catalogue, string editorDirectory)
     {

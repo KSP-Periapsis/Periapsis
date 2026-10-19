@@ -388,8 +388,10 @@ public partial class Boot
         var facility = editor.Facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab;
         // The crew chosen in the editor goes with the launch (it is not in the craft file).
         var manifest = editor.CrewManifest;
+        // Plan 393: the name the craft has in the editor and the file it was saved to go into the revert record, so a revert to the building reopens it under them.
+        var savedAs = (editor.TypedShipName, editor.SavedPath);
         CloseEditor();
-        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), editor.LaunchSite, manifest);
+        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), editor.LaunchSite, manifest, null, savedAs);
     }
 
     private void CloseCraftPicker()
@@ -403,7 +405,7 @@ public partial class Boot
     }
 
     /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
-    private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null)
+    private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null, (string? Name, string? Path)? savedAs = null)
     {
         PerfLog.Event("launch from hub: " + entry.Name + " at " + site);
         using var launchScope = PerfLog.Begin("hub-launch");
@@ -432,7 +434,7 @@ public partial class Boot
         }
         if (_session.UseGameRosterForLaunch(crewManifest, slug, saveText) is { } rosterWarning)
             GD.PushWarning(rosterWarning);
-        RecordLaunchForRevert(entry, site, crewManifest, revertOf);
+        RecordLaunchForRevert(entry, site, crewManifest, revertOf, savedAs);
         _siteName = result.Site.IsRunway() ? "runway" : result.Site == SpawnSite.Pad ? "pad" : result.Site.ToString();
         // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
         _vessel!.Invalidate();

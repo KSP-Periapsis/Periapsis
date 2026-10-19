@@ -214,18 +214,58 @@ public sealed partial class EditorScene : Node3D
         ClearOutlines();
         _outlineMaterial ??= BuildOutlineMaterial();
         _outlineMaterial.SetShaderParameter("outline_colour", UiTheme.Accent);
+        AddOutlines(indices, _selected, OutlineName, _outlineMaterial);
+    }
+
+    /// <summary>Plan 393: name of the outline copies of a hovered part's meshes (the part under the cursor); like <see cref="OutlineName"/> they are not part of the part.</summary>
+    public const string HoverOutlineName = "HoverOutline";
+
+    /// <summary>True for the name of any outline copy (<see cref="OutlineName"/>, <see cref="HoverOutlineName"/>): a part's own meshes never include them.</summary>
+    public static bool IsOutlineName(string? name) => name == OutlineName || name == HoverOutlineName;
+
+    /// <summary>The green of the hover outline on the root part (plan 393).</summary>
+    public static readonly Color HoverRootColour = new(0.25f, 0.9f, 0.3f);
+
+    /// <summary>The blue of the hover outline on every other part (plan 393).</summary>
+    public static readonly Color HoverPartColour = new(0.3f, 0.55f, 1f);
+
+    /// <summary>The indices of the placed parts drawn with the hover outline (plan 393).</summary>
+    public IReadOnlyList<int> Hovered => _hovered;
+
+    /// <summary>The colour the hover outline has now.</summary>
+    public Color HoverColour { get; private set; }
+
+    private readonly List<int> _hovered = new();
+    private ShaderMaterial? _hoverMaterial;
+
+    /// <summary>
+    /// Plan 393: outlines the placed parts under the cursor (the part and its symmetry counterparts) in <paramref name="colour"/>, green for the root and blue for the others, beside the selection
+    /// outline (which keeps its own colour: a selected part is left out here, so the two never fight over the same pixels). An empty list clears it.
+    /// </summary>
+    public void SetHoverOutline(IReadOnlyList<int> indices, Color colour)
+    {
+        ClearOutlines(_hovered, HoverOutlineName);
+        _hoverMaterial ??= BuildOutlineMaterial();
+        _hoverMaterial.SetShaderParameter("outline_colour", colour);
+        _hoverMaterial.SetShaderParameter("pixel_width", 4.0f);
+        HoverColour = colour;
+        AddOutlines(indices, _hovered, HoverOutlineName, _hoverMaterial, skip: _selected);
+    }
+
+    private void AddOutlines(IReadOnlyList<int> indices, List<int> store, string name, ShaderMaterial material, List<int>? skip = null)
+    {
         foreach (var i in indices)
         {
-            if (i < 0 || i >= _holders.Count || _selected.Contains(i))
+            if (i < 0 || i >= _holders.Count || store.Contains(i) || (skip is not null && skip.Contains(i)))
                 continue;
-            _selected.Add(i);
+            store.Add(i);
             foreach (var mesh in MeshesOf(i).ToList())
             {
                 if (mesh.GetParent() is null)
                     continue;
                 var outline = new MeshInstance3D
                 {
-                    Name = OutlineName, Mesh = mesh.Mesh, MaterialOverride = _outlineMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Name = name, Mesh = mesh.Mesh, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                     Layers = mesh.Layers,
                 };
                 mesh.AddChild(outline);
@@ -233,30 +273,32 @@ public sealed partial class EditorScene : Node3D
         }
     }
 
-    private void ClearOutlines()
+    private void ClearOutlines() => ClearOutlines(_selected, OutlineName);
+
+    private void ClearOutlines(List<int> store, string name)
     {
-        foreach (var i in _selected)
+        foreach (var i in store)
         {
             if (HolderAt(i) is not { } holder)
                 continue;
-            foreach (var outline in FindOutlines(holder).ToList())
+            foreach (var outline in FindOutlines(holder, name).ToList())
             {
                 outline.GetParent()?.RemoveChild(outline);
                 outline.QueueFree();
             }
         }
-        _selected.Clear();
+        store.Clear();
     }
 
-    private static IEnumerable<MeshInstance3D> FindOutlines(Node node)
+    private static IEnumerable<MeshInstance3D> FindOutlines(Node node, string name)
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D outline && outline.Name == OutlineName)
+            if (child is MeshInstance3D outline && outline.Name == name)
                 yield return outline;
             else
             {
-                foreach (var deeper in FindOutlines(child))
+                foreach (var deeper in FindOutlines(child, name))
                     yield return deeper;
             }
         }
@@ -362,6 +404,7 @@ void fragment() {
         _clamps.Clear();
         _highlighted.Clear();
         _selected.Clear();
+        _hovered.Clear();
         Version++;
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count; i++)
@@ -489,6 +532,34 @@ void fragment() {
             _ghostRoot.AddChild(holder);
         }
         FloorUnderGhost();
+    }
+
+    /// <summary>
+    /// Plan 393: the Godot-world box the hall allows a craft to be in, from the room's bounds (<see cref="EditorInteriorPlan"/>: the room frame is centred on the build axis with the floor at 0, and
+    /// the interior is mirrored in X like every Unity-authored model). Null before the room is up. The floor is the lower bound of Y: <see cref="GroundHeight"/> plus the clearance.
+    /// </summary>
+    public Aabb? HallBounds()
+    {
+        if (Interior?.Plan is not { HasRoom: true } plan)
+            return null;
+        var min = new Vector3(-(float)(plan.RoomMax.X + plan.OffsetX), (float)(plan.RoomMin.Y + plan.OffsetY), (float)(plan.RoomMin.Z + plan.OffsetZ));
+        var max = new Vector3(-(float)(plan.RoomMin.X + plan.OffsetX), (float)(plan.RoomMax.Y + plan.OffsetY), (float)(plan.RoomMax.Z + plan.OffsetZ));
+        return new Aabb(min, max - min);
+    }
+
+    /// <summary>The Godot-world box round every ghost mesh (the part in hand with its branch), or null with no ghost.</summary>
+    public Aabb? GhostBounds()
+    {
+        Aabb? total = null;
+        foreach (var ghost in _ghosts)
+        {
+            foreach (var mesh in EditorPartModels.Meshes(ghost))
+            {
+                var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
+                total = total is { } t ? t.Merge(box) : box;
+            }
+        }
+        return total;
     }
 
     /// <summary>Removes the ghost.</summary>

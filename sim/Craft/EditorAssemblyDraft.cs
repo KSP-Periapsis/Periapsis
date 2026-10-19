@@ -61,7 +61,7 @@ public readonly record struct EditorStageRow(
 /// reference to what plan 018 will serialize (<c>pos</c>/<c>rot</c>/<c>link</c>/<c>attN</c>,
 /// docs/01-config-container-format.md §12.6), not an implementation of that serialization.
 /// </summary>
-public sealed class EditorAssemblyDraft
+public sealed partial class EditorAssemblyDraft
 {
     private readonly List<EditorAssemblyDraftEntry> _entries = new();
     private readonly Dictionary<string, EditorSymmetryMethod> _groupSymmetryMethods = new(StringComparer.Ordinal);
@@ -137,18 +137,12 @@ public sealed class EditorAssemblyDraft
     }
 
     /// <summary>
-    /// Place (pick-up), Move, or Rotate. Setting <see cref="EditorHangarTool.ReRoot"/>
-    /// is ignored — that button is not implemented.
+    /// Place (pick-up), Move, Rotate, or Re-root (plan 393: a click makes the part the root, <see cref="ReRoot"/>).
     /// </summary>
     public EditorHangarTool HangarTool
     {
         get => _hangarTool;
-        set
-        {
-            if (value == EditorHangarTool.ReRoot)
-                return;
-            _hangarTool = value;
-        }
+        set => _hangarTool = value;
     }
 
     /// <summary>

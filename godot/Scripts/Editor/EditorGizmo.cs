@@ -96,7 +96,7 @@ public sealed partial class EditorGizmo : Node3D
     {
         _cursor = cursor;
         var draft = _draft();
-        if (!Enabled || _selected is null || draft.HangarTool == EditorHangarTool.Place || !HandlesVisible)
+        if (!Enabled || _selected is null || draft.HangarTool is EditorHangarTool.Place or EditorHangarTool.ReRoot || !HandlesVisible)
             return false;
         var rotate = draft.HangarTool == EditorHangarTool.Rotate;
         var camera = _scene.Camera;
@@ -238,7 +238,7 @@ public sealed partial class EditorGizmo : Node3D
     {
         var draft = _draft();
         var tool = draft.HangarTool;
-        if (_selected is null || tool == EditorHangarTool.Place || !draft.TryGetEntry(_selected, out var entry) || IndexOf(_selected) is not { } index
+        if (_selected is null || tool is EditorHangarTool.Place or EditorHangarTool.ReRoot || !draft.TryGetEntry(_selected, out var entry) || IndexOf(_selected) is not { } index
             || _scene.HolderAt(index) is not { } holder)
         {
             HideAll();

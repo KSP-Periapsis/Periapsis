@@ -5,7 +5,7 @@ namespace Periapsis.Sim.Craft;
 /// <summary>
 /// Hangar click tool (docs/plans/017c-editor-offset-and-rotate.md).
 /// Place = pick-up; Move / Rotate = offset gizmos on an attached child.
-/// ReRoot is chrome only — do not wire it to draft mutation.
+/// ReRoot (plan 393): a click makes the clicked part the root, <see cref="EditorAssemblyDraft.ReRoot"/>.
 /// </summary>
 public enum EditorHangarTool
 {

@@ -52,6 +52,24 @@ public sealed partial class EditorPlacementController : Node
     private ulong _lastClickMs;
     private string? _lastClickEntry;
 
+    /// <summary>Plan 393: the grip on the whole craft while its root is in hand (null otherwise).</summary>
+    private sealed class CraftGrip
+    {
+        /// <summary>The root's position relative to the point of the craft the player took hold of (assembly frame).</summary>
+        public Vec3 Offset;
+        /// <summary>The point the cursor ray is cast against the camera-facing plane through: where the craft was taken, then where it is held when the camera turns.</summary>
+        public Vec3 HeldPoint;
+        public Vec3 Forward;
+        public Vec3 LastRoot;
+        /// <summary>The Godot-world box the craft may be in: the hall, widened to the box the craft had when it was taken (a craft that was already out of the hall does not jump back in).</summary>
+        public Vector3? Low;
+        public Vector3? High;
+    }
+
+    private CraftGrip? _grip;
+    private readonly List<int> _hiddenCraft = new();
+    private EditorDraftState? _pickupState;
+
     private EditorCandidate? _candidate;
     private EditorSurfaceHit _surfaceHit;
     private Pose _ghostPose = Pose.Identity;
@@ -68,6 +86,18 @@ public sealed partial class EditorPlacementController : Node
 
     /// <summary>Raised after the draft changed (a part placed, picked off, restored or deleted).</summary>
     public event Action? DraftChanged;
+
+    /// <summary>Plan 393: raised with the entry id of the part a click chose while the Re-root tool is active (the editor re-roots the craft on it).</summary>
+    public event Action<string>? ReRootClicked;
+
+    /// <summary>True while the whole craft is in hand by its root (plan 393).</summary>
+    public bool HoldingWholeCraft => _grip is not null;
+
+    /// <summary>The root position the whole craft was last held at (assembly frame), or null.</summary>
+    public Vec3? HeldRootPosition => _grip?.LastRoot;
+
+    /// <summary>The point of the craft under the cursor while it is held (assembly frame): the point the player took hold of, carried with the craft. Null when the craft is not in hand.</summary>
+    public Vec3? GripPoint => _grip is null ? null : _grip.LastRoot - _grip.Offset;
 
     /// <summary>Raised by a still right click on a placed part with nothing in hand: the part's index in the draft and the cursor (the editor opens its window).</summary>
     public event Action<int, Vector2>? PartWindowRequested;
@@ -128,8 +158,9 @@ public sealed partial class EditorPlacementController : Node
         BeginHand(part, null, null, Quat.Identity, wasRoot: false);
     }
 
-    private void BeginHand(PartDefinition part, IReadOnlyList<EditorAssemblyDraftEntry>? subtree, EditorAssemblyDraftEntry[]? restore, Quat baseRotation, bool wasRoot)
+    private void BeginHand(PartDefinition part, IReadOnlyList<EditorAssemblyDraftEntry>? subtree, EditorAssemblyDraftEntry[]? restore, Quat baseRotation, bool wasRoot, CraftGrip? grip = null)
     {
+        _grip = grip;
         _hand = part;
         _subtree = subtree;
         _restoreOnCancel = restore;
@@ -152,8 +183,14 @@ public sealed partial class EditorPlacementController : Node
             return;
         var restore = _restoreOnCancel;
         var asRoot = _wasRoot;
+        var before = _pickupState;
         Clear();
-        if (restore is { Length: > 0 })
+        if (before is not null)
+        {
+            _draft().RestoreState(before);
+            Changed();
+        }
+        else if (restore is { Length: > 0 })
         {
             _draft().RestoreEntries(restore, asRoot);
             Changed();
@@ -165,7 +202,15 @@ public sealed partial class EditorPlacementController : Node
     {
         if (!Placing)
             return;
+        var wholeCraft = _grip is not null && _draft().RootEntryId is { } rootId ? rootId : null;
         Clear();
+        if (wholeCraft is not null)
+        {
+            // Plan 393: a drop on the catalogue deletes what is in hand, and that is the whole craft (Ctrl+Z brings it back).
+            _draft().Detach(wholeCraft);
+            Changed();
+            return;
+        }
         if (_draft().RemoveDanglingLinks().Count > 0)
             Changed();
     }
@@ -173,7 +218,12 @@ public sealed partial class EditorPlacementController : Node
     private void Clear()
     {
         ClearCompound();
+        foreach (var index in _hiddenCraft)
+            _scene.Hide(index, false);
+        _hiddenCraft.Clear();
         _hand = null;
+        _grip = null;
+        _pickupState = null;
         _subtree = null;
         _restoreOnCancel = null;
         _wasRoot = false;
@@ -250,9 +300,9 @@ public sealed partial class EditorPlacementController : Node
         var draft = _draft();
         var frames = _scene.Frames;
         var rotation = FreeRotation;
-        var free = FreeHoverPosition(draft);
+        var free = _grip is { } grip ? HoldPosition(grip) : FreeHoverPosition(draft);
         _candidate = null;
-        _hoverText = "Free: not attached";
+        _hoverText = _grip is not null ? "Moving the whole craft: click to put it down" : "Free: not attached";
         _ghostPose = new Pose(free, rotation);
 
         if (!_wasRoot)
@@ -288,6 +338,68 @@ public sealed partial class EditorPlacementController : Node
         _copies = _candidate is { } cand
             ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand), EditorPlacement.SurfaceNodeDirection(hand))
             : Array.Empty<EditorSymmetryCopy>();
+        ShowGhost();
+        if (_grip is { } held)
+        {
+            ClampWholeCraft(held);
+            held.LastRoot = _ghostPose.Position;
+        }
+    }
+
+    /// <summary>
+    /// Plan 393: where the root goes while the whole craft is in hand. The cursor ray meets the plane that faces the camera through the point of the craft the player took hold of, so the craft
+    /// follows the pointer anywhere in the hall (up, down and across; turn the camera to bring it nearer or further); the grip offset keeps the root where it was relative to that point, so
+    /// nothing jumps when the craft is lifted. When the camera turns, the plane is carried to the point as it is now.
+    /// </summary>
+    private Vec3 HoldPosition(CraftGrip grip)
+    {
+        var camera = _scene.Camera;
+        var forward = _scene.Frames.DirectionToAssembly(-camera.GlobalTransform.Basis.Z).Normalized;
+        if ((forward - grip.Forward).Magnitude > 1e-4)
+        {
+            grip.HeldPoint = grip.LastRoot - grip.Offset;
+            grip.Forward = forward;
+        }
+        var (origin, direction) = CursorRay();
+        var denominator = Vec3.Dot(forward, direction);
+        var point = grip.HeldPoint;
+        if (System.Math.Abs(denominator) > 1e-9)
+        {
+            var t = Vec3.Dot(forward, grip.HeldPoint - origin) / denominator;
+            if (t > 0)
+                point = origin + direction * t;
+        }
+        return point + grip.Offset;
+    }
+
+    /// <summary>
+    /// Plan 393: keeps the craft in hand inside the hall and above the floor. The box of the ghost (every part of it) is moved back inside <see cref="EditorScene.HallBounds"/>, whose floor is
+    /// <see cref="EditorScene.GroundHeight"/>; a box that is wider than the hall is held to its low side. A craft that was already out of the hall when it was taken keeps the room it had. Without the
+    /// room (the plain floor follows the lowest part) nothing is clamped.
+    /// </summary>
+    private void ClampWholeCraft(CraftGrip grip)
+    {
+        if (_scene.HallBounds() is not { } hall || _scene.GhostBounds() is not { } box)
+            return;
+        if (grip.Low is null || grip.High is null)
+        {
+            var low = hall.Position;
+            low.Y = System.Math.Max(low.Y, (float)_scene.GroundHeight);
+            var high = hall.End;
+            grip.Low = new Vector3(System.Math.Min(low.X, box.Position.X), System.Math.Min(low.Y, box.Position.Y), System.Math.Min(low.Z, box.Position.Z));
+            grip.High = new Vector3(System.Math.Max(high.X, box.End.X), System.Math.Max(high.Y, box.End.Y), System.Math.Max(high.Z, box.End.Z));
+        }
+        var lo = grip.Low.Value;
+        var hi = grip.High.Value;
+        var shift = Vector3.Zero;
+        var start = box.Position;
+        var end = box.End;
+        shift.X = start.X < lo.X ? lo.X - start.X : end.X > hi.X ? hi.X - end.X : 0f;
+        shift.Y = start.Y < lo.Y ? lo.Y - start.Y : end.Y > hi.Y ? hi.Y - end.Y : 0f;
+        shift.Z = start.Z < lo.Z ? lo.Z - start.Z : end.Z > hi.Z ? hi.Z - end.Z : 0f;
+        if (shift.LengthSquared() < 1e-10f)
+            return;
+        _ghostPose = new Pose(_ghostPose.Position + _scene.Frames.DirectionToAssembly(shift), _ghostPose.Rotation);
         ShowGhost();
     }
 
@@ -444,7 +556,10 @@ public sealed partial class EditorPlacementController : Node
             AppendBranch(parts, copy.Pose);
         }
         _scene.SetGhost(parts);
-        ShowNodeMarkers(hand);
+        if (_grip is null)
+            ShowNodeMarkers(hand);
+        else
+            _scene.SetNodeMarkers(Array.Empty<NodeMarker>());
         _scene.SetMarker(_candidate is { } c && !c.Surface && _draft().TryGetEntry(c.ParentEntryId, out var parent)
             ? parent.AssemblyPose.TransformPoint(EditorPlacement.Position(c.ParentNode))
             : _candidate is { Surface: true } ? _surfaceHit.Point : null);
@@ -509,6 +624,15 @@ public sealed partial class EditorPlacementController : Node
             return CommitCompound(hand); // plan 336: a fuel line or strut takes two clicks
         Hover();
         var draft = _draft();
+        if (_grip is not null)
+        {
+            // Plan 393: the whole craft is put down where the ghost is: every part follows the root rigidly, nothing is re-created.
+            var rootId = draft.RootEntryId ?? "";
+            draft.MoveWholeCraft(_ghostPose);
+            Clear();
+            Changed();
+            return new EditorCommitResult(rootId, Array.Empty<string>(), Array.Empty<string>());
+        }
         var result = EditorPlacement.Commit(
             draft, _models.Definition, new EditorInHand(hand, _subtree, _wasRoot), _wasRoot ? null : _candidate, _ghostPose,
             drawnParentPose: null, _scene.Frames.Up, PoseOf);
@@ -547,12 +671,36 @@ public sealed partial class EditorPlacementController : Node
             return true;
         }
         var pickingRoot = string.Equals(entry.EntryId, draft.RootEntryId, StringComparison.Ordinal);
+        if (pickingRoot)
+        {
+            // Plan 393: the root takes the whole craft with it. The draft is left as it is (a detach and re-place would lose the stages and the symmetry); the craft is hidden and drawn as the ghost, held where the
+            // player took hold of it, and it moves with the pointer anywhere in the hall. The click that puts it down moves every part rigidly (MoveWholeCraft); a cancel just shows it again.
+            var grip = new CraftGrip
+            {
+                Offset = entry.AssemblyPose.Position - hit.Point, HeldPoint = hit.Point, LastRoot = entry.AssemblyPose.Position,
+                Forward = _scene.Frames.DirectionToAssembly(-_scene.Camera.GlobalTransform.Basis.Z).Normalized,
+            };
+            var ids = new HashSet<string>(subtree.Select(x => x.EntryId), StringComparer.Ordinal);
+            _hiddenCraft.Clear();
+            for (var i = 0; i < draft.Entries.Count; i++)
+            {
+                if (ids.Contains(draft.Entries[i].EntryId))
+                {
+                    _hiddenCraft.Add(i);
+                    _scene.Hide(i, true);
+                }
+            }
+            BeginHand(part, copy, null, entry.AssemblyPose.Rotation, wasRoot: true, grip);
+            return true;
+        }
+        var before = draft.CaptureState();
         var taken = draft.DetachBranchBreakingSymmetry(entry.EntryId);
         var restore = new EditorAssemblyDraftEntry[taken.Count];
         for (var i = 0; i < restore.Length; i++)
             restore[i] = taken[i];
         _scene.Rebuild(draft);
         BeginHand(part, copy, restore, entry.AssemblyPose.Rotation, pickingRoot);
+        _pickupState = before; // plan 393: a cancel puts the draft back exactly (the order, the symmetry methods and the stages the pick-up dissolved)
         DraftChanged?.Invoke();
         return true;
     }
@@ -669,6 +817,13 @@ public sealed partial class EditorPlacementController : Node
     {
         var draft = _draft();
         var tool = draft.HangarTool;
+        // Plan 393: the Re-root tool makes the clicked part the root.
+        if (tool == EditorHangarTool.ReRoot)
+        {
+            if (SurfaceHitUnderCursor(includeParked: true) is { } rootHit && rootHit.Index < draft.Entries.Count)
+                ReRootClicked?.Invoke(draft.Entries[rootHit.Index].EntryId);
+            return;
+        }
         // A press on a handle of the selected part's gizmo is the gizmo's.
         if (tool != EditorHangarTool.Place && Gizmo is { } gizmo && gizmo.TryBegin(_cursor))
             return;

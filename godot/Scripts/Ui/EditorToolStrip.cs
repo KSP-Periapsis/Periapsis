@@ -8,11 +8,11 @@ namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
 /// The vessel editor's tool strip (plan 276), the counterpart of the Unity <c>EditorToolStrip</c>: Place (pick parts off the craft and put them back), Move and Rotate (select a part and drag
-/// the offset gizmo's arrows or rings). It shows and sets the draft's own <see cref="EditorAssemblyDraft.HangarTool"/>, so the shared rules and the gizmo read one state.
+/// the offset gizmo's arrows or rings), and Re-root (plan 393: a click makes that part the root of the craft). It shows and sets the draft's own <see cref="EditorAssemblyDraft.HangarTool"/>, so the shared rules and the gizmo read one state.
 /// </summary>
 public sealed partial class EditorToolStrip : Control
 {
-    private static readonly EditorHangarTool[] Tools = { EditorHangarTool.Place, EditorHangarTool.Move, EditorHangarTool.Rotate };
+    private static readonly EditorHangarTool[] Tools = { EditorHangarTool.Place, EditorHangarTool.Move, EditorHangarTool.Rotate, EditorHangarTool.ReRoot };
 
     private readonly Func<EditorAssemblyDraft> _draft;
     private HBoxContainer? _row;
@@ -65,7 +65,7 @@ public sealed partial class EditorToolStrip : Control
         Theme = UiKit.BuildTheme();
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _row = UiKit.Segmented(new[] { "Place", "Move", "Rotate" }, 0, i => Choose(Tools[i]));
+        _row = UiKit.Segmented(new[] { "Place", "Move", "Rotate", "Re-root" }, 0, i => Choose(Tools[i]));
         _row.Name = "Tools";
         var strip = new HBoxContainer();
         strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));

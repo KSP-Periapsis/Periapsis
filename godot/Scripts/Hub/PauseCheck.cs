@@ -206,7 +206,18 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         {
             _vabEntries = Flight.ActiveEditor!.Draft.Entries.Count;
             _report["vabDraftParts"] = _vabEntries;
-            Flight.ActiveEditor.Launch();
+            // Plan 393: the craft is given a flag, named and saved before it is launched; a revert to the VAB must bring all of it back.
+            var editor = Flight.ActiveEditor;
+            editor.SetCraftFlag("Squad/Flags/kerbal2");
+            editor.TopBar.NameField!.Text = Plan393Name;
+            _savedPath393 = editor.Save(Plan393Name);
+            _flag393 = editor.CraftFlag;
+            _stages393 = editor.Draft.Entries.Select(e => e.Stage).ToArray();
+            // A fixed panel's saved deploy state (Kerbal X has two) is read from a stock file and never written back, the part cannot fold: not the revert's doing, so deploy is masked out of the comparison.
+            _settingsList393 = editor.Draft.Entries.Select(e => (e.LaunchSettings ?? default) with { Deploy = Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Unset }).Select(x => (Periapsis.Sim.Craft.PartLaunchSettings?)x).ToArray();
+            _settings393 = _settingsList393.Count(x => x is { IsEmpty: false });
+            _report["plan393Saved"] = _savedPath393;
+            editor.Launch();
         }, 2);
         WaitUntil(() => Flight is { HubActive: false, Session.VesselCount: 1 }, 60, "the launch from the editor");
         WaitSeconds(4.0);
@@ -414,8 +425,42 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Check(record.Facility == "VAB" && record.Site == "Pad", "the loaded record must say VAB and Pad");
     }
 
+    private const string Plan393Name = "Plan393 Craft";
+    private string? _savedPath393;
+    private string? _flag393;
+    private int?[] _stages393 = Array.Empty<int?>();
+    private int _settings393;
+    private Periapsis.Sim.Craft.PartLaunchSettings?[] _settingsList393 = Array.Empty<Periapsis.Sim.Craft.PartLaunchSettings?>();
+
     private void CheckRevertedToVab()
     {
+        // Plan 393: the craft comes back under its name, over its own file, with its flag, stages and settings.
+        if (Flight.ActiveEditor is { } reopened)
+        {
+            _report["plan393"] = new { name = reopened.TypedShipName, path = reopened.SavedPath, flag = reopened.CraftFlag, stageCount = reopened.Draft.StageCount };
+            Check(reopened.TypedShipName == Plan393Name, $"Revert to VAB must reopen the craft under its saved name '{Plan393Name}', the name field holds '{reopened.TypedShipName}'");
+            Check(_savedPath393 is not null && reopened.SavedPath == _savedPath393, $"Revert to VAB must reopen the craft over its saved file {_savedPath393}, it has {reopened.SavedPath}");
+            Check(reopened.CraftFlag == _flag393, $"Revert to VAB must keep the craft's flag {_flag393}, it is {reopened.CraftFlag}");
+            Check(reopened.Draft.Entries.Select(e => e.Stage).SequenceEqual(_stages393), "Revert to VAB must keep every part's stage");
+            var settingsNow = reopened.Draft.Entries.Count(e => ((e.LaunchSettings ?? default) with { Deploy = Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Unset }) is { IsEmpty: false });
+            var differing = new List<string>();
+            for (var i = 0; i < reopened.Draft.Entries.Count && i < _settingsList393.Length; i++)
+            {
+                var a = _settingsList393[i] ?? default;
+                var b = (reopened.Draft.Entries[i].LaunchSettings ?? default) with { Deploy = Periapsis.Sim.Craft.PartLaunchSettings.DeployChoice.Unset };
+                if (!a.Equals(b))
+                    differing.Add($"{reopened.Draft.Entries[i].PartName}: fills {a.ResourceFills?.Count}->{b.ResourceFills?.Count} deploy {a.Deploy}->{b.Deploy} thrust {a.ThrustLimit}->{b.ThrustLimit}");
+            }
+            _report["plan393SettingsDiffer"] = differing.ToArray();
+            Check(differing.Count == 0 && settingsNow == _settings393, $"Revert to VAB must keep the parts' settings ({_settings393} parts have some, {settingsNow} do now)");
+            if (_savedPath393 is not null)
+            {
+                var folder = Path.GetDirectoryName(_savedPath393)!;
+                var before = Directory.GetFiles(folder).Length;
+                var again = reopened.Save(Plan393Name);
+                Check(again == _savedPath393 && Directory.GetFiles(folder).Length == before, "saving after a revert must overwrite the same file, not make another");
+            }
+        }
         var session = Flight.Session!;
         var editor = Flight.ActiveEditor;
         _report["editorOpen"] = editor is not null;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.Sim.Presentation;
@@ -64,6 +65,25 @@ public static class RevertRule
 
     /// <summary>The site a revert to launch returns to: the one recorded at launch.</summary>
     public static SpawnSite SiteOf(RevertRecord record) => ResolveSite(record.Site, SpawnSite.Pad);
+
+    /// <summary>
+    /// The name the editor shows after a revert to the building (plan 393): the name the craft was saved or typed under when it was launched, else the ship name in the craft text
+    /// when that is a real one; "" for a craft that was launched without ever having a name (the launch file's own ship name is not one).
+    /// </summary>
+    public static string EditorShipName(RevertRecord record)
+    {
+        if (IsRealName(record.CraftName))
+            return record.CraftName;
+        var fromText = EditorCraftFiles.ShipNameOf(record.CraftText);
+        return IsRealName(fromText) ? fromText! : "";
+    }
+
+    /// <summary>The craft file a revert to the building saves over (plan 393): the file the craft was saved to or loaded from, or null when it had none (the launch file is not one).</summary>
+    public static string? EditorSavedPath(RevertRecord record) =>
+        string.IsNullOrWhiteSpace(record.CraftPath) || EditorCraftFiles.IsBookkeepingFile(record.CraftPath) ? null : record.CraftPath;
+
+    private static bool IsRealName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && !string.Equals(name, EditorCraftFiles.LaunchShipName, StringComparison.Ordinal);
 
     /// <summary>
     /// The universal time a revert to launch (and to the editor) puts the clock back to: the UT of the launch. The flight since is undone, so the time it took is too;

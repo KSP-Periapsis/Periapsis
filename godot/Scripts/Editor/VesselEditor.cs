@@ -67,6 +67,9 @@ public sealed partial class VesselEditor : Node
     private Vec3? _centreOfLift;
     private string _lastNote = "";
     private bool _wasPlacing;
+    private readonly EditorDraftHistory _history = new();
+    private string? _savedPath;
+    private string? _savedName;
 
     /// <param name="facility">The building (the assembly building builds for the pad, the hangar for the runway).</param>
     /// <param name="catalogue">The part catalogue (the session's).</param>
@@ -251,6 +254,7 @@ public sealed partial class VesselEditor : Node
         AddChild(_scene);
         _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
         _placement.DraftChanged += OnDraftChanged;
+        _placement.ReRootClicked += id => ReRootOn(id);
         AddChild(_placement);
         _gizmo = new EditorGizmo(_scene, () => _draft);
         _gizmo.Changed += OnDraftChanged;
@@ -295,7 +299,7 @@ public sealed partial class VesselEditor : Node
         _toolStrip.LiftToggled += () => ShowCentreOfLift(!_showLift);
         _toolStrip.ToolChosen += tool =>
         {
-            if (tool == EditorHangarTool.Place)
+            if (tool is EditorHangarTool.Place or EditorHangarTool.ReRoot)
                 _gizmo.ClearSelection();
             UpdateStatus();
         };
@@ -349,6 +353,7 @@ public sealed partial class VesselEditor : Node
         _topBar.SetFlag(CraftFlag);
 
         _scene.Rebuild(_draft);
+        _history.Reset(_draft);
         UpdateStatus();
     }
 
@@ -404,6 +409,7 @@ public sealed partial class VesselEditor : Node
         _partWindows.CloseAll();
         _crewWindow.Close();
         _scene.SetHighlight(Array.Empty<int>());
+        ClearHoverOutline();
         ActionGroupsMode = on;
         _placement.ActionGroupsMode = on;
         _gizmo.Enabled = !on && _picker is null && _confirm is null && _flagPicker is null;
@@ -450,6 +456,7 @@ public sealed partial class VesselEditor : Node
         CloseConfirm();
         SetActionGroupsMode(false);
         _scene.SetHighlight(Array.Empty<int>());
+        ClearHoverOutline();
         Active = false;
         _interior.ReleaseShadows();
         _scene.Visible = false;
@@ -488,7 +495,13 @@ public sealed partial class VesselEditor : Node
         }
         try
         {
-            var path = EditorCraftFiles.Save(_draft, _catalogue, shipName, directory);
+            // Plan 393: a craft that came from a file (or was reopened by a revert) and still has its name is saved over that same file.
+            // Only a file in the game's own Ships folder is written over: a craft that came from the install is never touched, a save makes a copy in the game's folder.
+            var path = _savedPath is not null && string.Equals(shipName, _savedName, StringComparison.Ordinal) && IsInside(directory, _savedPath)
+                ? EditorCraftFiles.SaveTo(_draft, _catalogue, shipName, _savedPath)
+                : EditorCraftFiles.Save(_draft, _catalogue, shipName, directory);
+            _savedPath = path;
+            _savedName = shipName;
             Note($"Saved {Path.GetFileName(path)}");
             GD.Print($"[Periapsis.Godot] editor saved {path}");
             return path;
@@ -501,11 +514,18 @@ public sealed partial class VesselEditor : Node
         }
     }
 
+    private static bool IsInside(string directory, string path)
+    {
+        var folder = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// Loads a craft file into the editor, replacing the draft. Returns false (and says why in the status line) when it does not load. <paramref name="shipName"/> is the name
-    /// the top bar shows (plan 324: a revert's file is not named after the ship); null shows the file's name.
+    /// the top bar shows (plan 324: a revert's file is not named after the ship); null shows the file's name. <paramref name="savedPath"/> (plan 393) is the file Save writes over while the name is
+    /// unchanged: a revert reopens the craft as the file it was saved to; null when the craft has no file of its own.
     /// </summary>
-    public bool LoadFile(string path, string? shipName = null)
+    public bool LoadFile(string path, string? shipName = null, string? savedPath = null)
     {
         _placement.Cancel();
         _gizmo.ClearSelection();
@@ -522,7 +542,10 @@ public sealed partial class VesselEditor : Node
         _topBar.SetFlag(CraftFlag);
         _crew.Reset(); // the seats are by part index: another craft, other seats
         _topBar.SetShipName(shipName ?? Path.GetFileNameWithoutExtension(path));
+        _savedPath = savedPath;
+        _savedName = shipName ?? Path.GetFileNameWithoutExtension(path);
         _scene.Rebuild(_draft);
+        _history.Reset(_draft);
         FrameDraft();
         RefreshCentres();
         Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : ""));
@@ -536,11 +559,16 @@ public sealed partial class VesselEditor : Node
         _placement.Cancel();
         _gizmo.ClearSelection();
         _partWindows.CloseAll();
-        _draft = new EditorAssemblyDraft(_facility) { MissionFlag = FlagLibrary.Agency };
+        // Plan 393: cleared in place (every part of the editor holds this draft), so Ctrl+Z can bring the craft back.
+        _draft.Clear();
+        _draft.MissionFlag = FlagLibrary.Agency;
+        _savedPath = null;
         _actionGroups.SelectEntry(null);
         _crew.Reset();
         _scene.Rebuild(_draft);
+        _topBar.SetFlag(CraftFlag);
         RefreshCentres();
+        CommitHistory();
         Note("Cleared.");
     }
 
@@ -575,6 +603,108 @@ public sealed partial class VesselEditor : Node
         _confirm.QueueFree();
         _confirm = null;
         SetWindowOpen(false);
+    }
+
+    // ---- undo and redo, re-root (plan 393) ----------------------------------------------------------------------------------------------
+
+    /// <summary>The craft's saved file (a Save wrote it, or it was loaded from the game's own Ships folder, or a revert reopened it), or null; Save writes over it while the name is unchanged.</summary>
+    public string? SavedPath => _savedPath;
+
+    /// <summary>The name typed in the top bar, or null while it is empty: a launch records it so a revert reopens the craft under it.</summary>
+    public string? TypedShipName => string.IsNullOrWhiteSpace(_topBar.NameField?.Text) ? null : _topBar.ShipName;
+
+    /// <summary>The undo and redo history (the harness reads its depth).</summary>
+    public EditorDraftHistory History => _history;
+
+    private int _stableFrames;
+    private int _pollTick;
+
+    /// <summary>
+    /// Records the draft as an undo step when it differs from the last recorded state (plan 393). It runs from <see cref="_Process"/> every frame: a change counts as finished once the draft has held still
+    /// for two looks (every third frame) with no mouse button down, no part in hand and no gizmo drag, so a drag or a slider is one step, a click is one step, and the half-way states of a pick-up are never recorded.
+    /// </summary>
+    private void PollHistory()
+    {
+        if (++_pollTick % 3 != 0)
+            return;
+        if (_placement.Placing || _gizmo.Dragging || Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Right))
+        {
+            _stableFrames = 0;
+            return;
+        }
+        if (_history.IsCurrent(_draft))
+        {
+            _stableFrames = 0;
+            return;
+        }
+        if (++_stableFrames >= 2)
+            CommitHistory();
+    }
+
+    /// <summary>Records the draft as an undo step now (nothing happens when it equals the last recorded state).</summary>
+    public bool CommitHistory()
+    {
+        _stableFrames = 0;
+        return _history.Commit(_draft);
+    }
+
+    /// <summary>Ctrl+Z: puts the craft back to before the last change. False (with a note) when there is nothing to undo.</summary>
+    public bool Undo() => StepHistory(redo: false);
+
+    /// <summary>Ctrl+Y or Ctrl+Shift+Z: puts back what Undo took away. False (with a note) when there is nothing to redo.</summary>
+    public bool Redo() => StepHistory(redo: true);
+
+    private bool StepHistory(bool redo)
+    {
+        if (_placement.Placing)
+            _placement.Cancel(); // a part in hand goes back where it came from first
+        CommitHistory(); // a change still waiting to be recorded is a step too
+        var state = redo ? _history.Redo() : _history.Undo();
+        if (state is null)
+        {
+            Note(redo ? "Nothing to redo." : "Nothing to undo.");
+            return false;
+        }
+        var sameParts = _draft.Entries.Select(e => e.EntryId).SequenceEqual(state.EntryIds);
+        _gizmo.ClearSelection();
+        _partWindows.CloseAll();
+        _draft.RestoreState(state);
+        if (!sameParts)
+            _crew.Reset(); // the seats are by part index
+        _scene.Rebuild(_draft);
+        _scene.RefreshFlags(_draft, CraftFlag);
+        _topBar.SetFlag(CraftFlag);
+        if (_actionGroups.SelectedEntries.Any(id => !_draft.TryGetEntry(id, out _)))
+            _actionGroups.SelectEntry(null);
+        RefreshCentres();
+        Note(redo ? "Redo." : "Undo.");
+        return true;
+    }
+
+    /// <summary>The Re-root tool's click (plan 393): the part becomes the root of the craft. The reason is in the status line when it cannot.</summary>
+    public bool ReRootOn(string entryId)
+    {
+        if (_draft.WhyNotRoot(entryId) is { } reason)
+        {
+            Note(reason);
+            return false;
+        }
+        var name = _draft.TryGetEntry(entryId, out var entry) ? entry.PartName : entryId;
+        if (_models.Definition(name) is { } definition && EditorCompoundLink.IsCompound(definition))
+        {
+            Note("A fuel line or strut cannot be the root.");
+            return false;
+        }
+        _placement.Cancel();
+        CommitHistory();
+        _draft.ReRoot(entryId);
+        _crew.Reset(); // the part order changed: the seats are by part index
+        _gizmo.ClearSelection();
+        _scene.Rebuild(_draft);
+        RefreshCentres();
+        CommitHistory();
+        Note($"Re-rooted: {name} is now the root.");
+        return true;
     }
 
     // ---- centre markers --------------------------------------------------------------------------------------------------------------
@@ -650,6 +780,7 @@ public sealed partial class VesselEditor : Node
         if (!File.Exists(path) || !LoadFile(path))
             return false;
         _topBar.SetShipName("");
+        _savedName = null;
         Note("Restored the craft you left (autosave).");
         return true;
     }
@@ -710,7 +841,7 @@ public sealed partial class VesselEditor : Node
         _picker.Chosen += entry =>
         {
             ClosePicker();
-            LoadFile(entry.Path);
+            LoadFile(entry.Path, null, entry.Source == CraftSource.Game ? entry.Path : null);
         };
         _picker.Cancelled += ClosePicker;
         _modal.AddChild(_picker);
@@ -878,6 +1009,67 @@ public sealed partial class VesselEditor : Node
         _scene.SetHighlight(entry is null ? Array.Empty<int>() : IndicesOf(_draft.GetGroupMembers(entry).Select(m => m.EntryId).ToList()));
     }
 
+    private Vector2 _hoverCursorSeen = new(float.NaN, float.NaN);
+    private int _hoverVersionSeen = -1;
+    private int _hoverSelectedSeen = -1;
+    private int _hoverTickCount;
+    private string? _hoverOutlineEntry;
+
+    /// <summary>
+    /// Plan 393: the part under the cursor (with nothing in hand and the pointer over the 3D view, not a panel or a window) gets an outline, green on the root part and blue on any other, and so do
+    /// the parts of its symmetry set. It is looked for about 20 times a second, and only when the cursor, the drawn craft or the selection changed. The selection's own outline (plan 353) keeps its colour.
+    /// </summary>
+    private void RefreshHoverOutline()
+    {
+        var wants = !_placement.Placing && !_gizmo.Dragging && _picker is null && _confirm is null && _flagPicker is null && _placement.KeysEnabled
+            && GetViewport().GuiGetHoveredControl() is null;
+        if (!wants)
+        {
+            ClearHoverOutline();
+            return;
+        }
+        var cursor = _placement.Cursor;
+        if (cursor == _hoverCursorSeen && _scene.Version == _hoverVersionSeen && _scene.Selected.Count == _hoverSelectedSeen)
+            return;
+        if (++_hoverTickCount % 3 != 0)
+            return;
+        _hoverCursorSeen = cursor;
+        _hoverVersionSeen = _scene.Version;
+        _hoverSelectedSeen = _scene.Selected.Count;
+        var index = _placement.PartIndexUnderCursor();
+        string? id = index >= 0 && index < _draft.Entries.Count ? _draft.Entries[index].EntryId : null;
+        if (id is null)
+        {
+            ClearHoverOutline();
+            return;
+        }
+        var members = _draft.GetGroupMembers(id);
+        var ids = members.Count > 0 ? members.Select(m => m.EntryId).ToList() : new List<string> { id };
+        var root = string.Equals(id, _draft.RootEntryId, StringComparison.Ordinal);
+        _hoverOutlineEntry = id;
+        _scene.SetHoverOutline(IndicesOf(ids), root ? EditorScene.HoverRootColour : EditorScene.HoverPartColour);
+    }
+
+    private void ClearHoverOutline()
+    {
+        _hoverCursorSeen = new Vector2(float.NaN, float.NaN);
+        if (_hoverOutlineEntry is null && _scene.Hovered.Count == 0)
+            return;
+        _hoverOutlineEntry = null;
+        _scene.SetHoverOutline(Array.Empty<int>(), EditorScene.HoverPartColour);
+    }
+
+    /// <summary>The entry the hover outline is on now, or null (the harness reads it).</summary>
+    public string? HoveredEntry => _hoverOutlineEntry;
+
+    /// <summary>Looks for the part under the cursor now and outlines it (the harness calls it after moving the cursor; the editor does it from its frame).</summary>
+    public void RefreshHoverNow()
+    {
+        _hoverCursorSeen = new Vector2(float.NaN, float.NaN);
+        _hoverTickCount = 2;
+        RefreshHoverOutline();
+    }
+
     public override void _Process(double delta)
     {
         if (!Active)
@@ -885,6 +1077,9 @@ public sealed partial class VesselEditor : Node
         RefreshSelectionOutline();
         if (ActionGroupsMode)
             HoverActionGroupsPart();
+        else
+            RefreshHoverOutline();
+        PollHistory();
         if (_gizmo.Dragging)
             UpdateStatus();
         var typing = (_topBar.NameField?.HasFocus() ?? false) || (_cataloguePanel.SearchField?.HasFocus() ?? false);
@@ -901,6 +1096,16 @@ public sealed partial class VesselEditor : Node
             GetViewport().GuiReleaseFocus();
         if (@event is not InputEventKey { Pressed: true, Echo: false } key || !_placement.KeysEnabled)
             return;
+        // Plan 393: Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo (Cmd on a Mac).
+        if ((key.CtrlPressed || key.MetaPressed) && !key.AltPressed && (key.Keycode == Key.Z || key.Keycode == Key.Y))
+        {
+            if (key.Keycode == Key.Y || key.ShiftPressed)
+                Redo();
+            else
+                Undo();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         var bindings = _bindings();
         if (bindings.Matches("editor.symmetry_cycle_count", key))
             _draft.CycleCount();

@@ -199,8 +199,8 @@ public partial class Boot
             _hub?.View.ShowNotice("Could not open the building.");
             return;
         }
-        var shipName = EditorCraftFiles.ShipNameOf(record.CraftText) ?? record.CraftName;
-        editor.LoadFile(path, string.Equals(shipName, EditorCraftFiles.LaunchShipName, StringComparison.Ordinal) ? "" : shipName);
+        // Plan 393: the craft comes back under the name it was saved with and over its own file (its flag, stages and settings are in the craft text).
+        editor.LoadFile(path, RevertRule.EditorShipName(record), RevertRule.EditorSavedPath(record));
         GD.Print($"[Periapsis.Godot] reverted to the {(facility == CraftFacility.Sph ? "SPH" : "VAB")}: {record.CraftName}, {editor.Draft.Entries.Count} part(s), UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
 
@@ -208,7 +208,7 @@ public partial class Boot
     /// Keeps what a revert needs with the flight a launch has just started (plan 324): the craft file as launched, its building and site, the clock and the crew choice. A launch
     /// that is itself a revert keeps the record it came from, so the beginning does not drift.
     /// </summary>
-    private void RecordLaunchForRevert(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf)
+    private void RecordLaunchForRevert(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs = null)
     {
         if (_session is null)
             return;
@@ -229,9 +229,10 @@ public partial class Boot
             _session.World.SetRevert(null);
             return;
         }
-        var name = EditorCraftFiles.ShipNameOf(text) is { Length: > 0 } ship ? ship : entry.Name;
+        var name = savedAs?.Name is { Length: > 0 } saved ? saved : EditorCraftFiles.ShipNameOf(text) is { Length: > 0 } ship ? ship : entry.Name;
         var facility = entry.Facility == CraftFacility.Sph ? RevertRecord.SphFacility : RevertRecord.VabFacility;
-        _session.RecordLaunch(name, entry.Path, text, facility, site, crewManifest);
+        // Plan 393: a launch from the editor records the craft's own file (when it has one), not the editor's launch file.
+        _session.RecordLaunch(name, savedAs?.Path is { Length: > 0 } savedPath ? savedPath : entry.Path, text, facility, site, crewManifest);
     }
 
     private void ReportToHub()

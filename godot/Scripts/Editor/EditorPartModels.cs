@@ -141,7 +141,7 @@ public sealed class EditorPartModels
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree() && mesh.Name != EditorScene.OutlineName
+            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree() && !EditorScene.IsOutlineName(mesh.Name)
                 && !mesh.HasMeta(PartLightNodes.EffectMeta) && !mesh.HasMeta(PartLightNodes.LensMeta))
                 yield return mesh;
             foreach (var deeper in Meshes(child))

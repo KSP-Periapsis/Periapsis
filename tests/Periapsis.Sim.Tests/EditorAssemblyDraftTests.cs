@@ -833,14 +833,14 @@ public class EditorAssemblyDraftTests
     }
 
     [Fact]
-    public void HangarTool_defaults_to_place_and_ignores_reroot()
+    public void HangarTool_defaults_to_place_and_takes_reroot()
     {
         var draft = new EditorAssemblyDraft();
         Assert.Equal(EditorHangarTool.Place, draft.HangarTool);
         draft.HangarTool = EditorHangarTool.Move;
         Assert.Equal(EditorHangarTool.Move, draft.HangarTool);
-        draft.HangarTool = EditorHangarTool.ReRoot;
-        Assert.Equal(EditorHangarTool.Move, draft.HangarTool);
+        draft.HangarTool = EditorHangarTool.ReRoot; // plan 393: the Re-root tool is real
+        Assert.Equal(EditorHangarTool.ReRoot, draft.HangarTool);
     }
 
     [Fact]
