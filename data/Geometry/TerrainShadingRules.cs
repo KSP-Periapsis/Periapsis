@@ -75,7 +75,7 @@ public static class TerrainShadingRules
     /// <summary>Ground colour per family (grass, rock, sand, snow), linear RGB, for the home body, whose colour map is one flat land colour.</summary>
     public static readonly double[][] FamilyColour =
     {
-        new[] { 0.045, 0.085, 0.016 },
+        new[] { 0.0654, 0.0870, 0.004 },
         new[] { 0.156, 0.133, 0.107 },
         new[] { 0.434, 0.352, 0.181 },
         new[] { 0.85, 0.88, 0.92 },

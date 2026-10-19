@@ -53,6 +53,9 @@ public sealed class Harness
     /// <summary>Plan 280: grass between the buildings and tarmac on the paved areas (<see cref="LookCheck"/>).</summary>
     public const string GrassScenario = "grass";
 
+    /// <summary>Plan 356: the space-centre grass against the terrain's grass at the same pixels, sun and sky, with the site shown and hidden (<see cref="LookCheck"/>).</summary>
+    public const string GrassColourScenario = "grasscolour";
+
     /// <summary>Plan 312: decals against the ground they lie on, flicker counted over a slow camera drift (<see cref="LookCheck"/>).</summary>
     public const string DecalFightScenario = "decalfight";
 
@@ -149,7 +152,7 @@ public sealed class Harness
         _settleSeconds = settleSeconds;
         _endSeconds = RoverTerrainCheck.IsScenario(scenario) ? RoverTerrainCheck.ScenarioSeconds : PrecisionCheck.IsScenario(scenario) ? PrecisionCheck.ScenarioSeconds : VesselsCheck.IsScenario(scenario) ? VesselsCheck.ScenarioSeconds : EvaCheck.IsScenario(scenario) ? EvaCheck.ScenarioSeconds : AsymmetricPhysicsCheck.IsScenario(scenario) ? AsymmetricPhysicsCheck.ScenarioSeconds : TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : SurfaceCheck.IsScenario(scenario) ? SurfaceCheck.ScenarioSeconds : GimbalSenseCheck.IsScenario(scenario) ? GimbalSenseCheck.ScenarioSeconds : GlowCheck.IsScenario(scenario) ? GlowCheck.ScenarioSeconds : SoundCheck.IsScenario(scenario) ? SoundCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario or HudLayoutScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
-            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == BodyLookScenario || scenario == SurfaceObjectsScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GearLightsScenario or AtmosphereScenario or DecalFightScenario ? 3.0 : 10.0;
+            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == BodyLookScenario || scenario == SurfaceObjectsScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GrassColourScenario or GearLightsScenario or AtmosphereScenario or DecalFightScenario ? 3.0 : 10.0;
         _session = session;
         _craftLabel = craftLabel;
         _outDir = outDir;

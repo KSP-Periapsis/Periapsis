@@ -120,6 +120,8 @@ public sealed class LookCheck
                 TickShadows();
             else if (_scenario == Harness.GrassScenario)
                 TickGrass();
+            else if (_scenario == Harness.GrassColourScenario)
+                TickGrassColour();
             else if (_scenario == Harness.GearLightsScenario)
                 TickGearLights();
             else if (_scenario == Harness.DecalFightScenario)
@@ -421,6 +423,140 @@ public sealed class LookCheck
         };
         _log($"[Periapsis.Godot] grass: green {greenShare:P1}, grey {greySharePart:P1} of {total} ground pixels; {splatWithMask} of {splat} ground splat surfaces have their blend mask; {_site.TexturesUnavailable} textures without a loader");
         _done = true;
+    }
+
+    // ---- grasscolour (plan 356) ---------------------------------------------------------------------------------------------------------
+
+    private int _gcView;
+    private int _gcPhase;
+    private Image? _gcWithSite;
+    private readonly List<Dictionary<string, object?>> _gcViews = new();
+
+    private static double SrgbToLinear(double c) => c <= 0.04045 ? c / 12.92 : System.Math.Pow((c + 0.055) / 1.055, 2.4);
+
+    private static double[] Hsv(double r, double g, double b)
+    {
+        var max = System.Math.Max(r, System.Math.Max(g, b));
+        var min = System.Math.Min(r, System.Math.Min(g, b));
+        var d = max - min;
+        double h = 0;
+        if (d > 1e-9)
+        {
+            if (max == r) h = 60.0 * (((g - b) / d) % 6.0);
+            else if (max == g) h = 60.0 * ((b - r) / d + 2.0);
+            else h = 60.0 * ((r - g) / d + 4.0);
+            if (h < 0) h += 360.0;
+        }
+        return new[] { System.Math.Round(h, 1), System.Math.Round(max <= 0 ? 0 : d / max, 3), System.Math.Round(max, 3) };
+    }
+
+    private static Dictionary<string, object?> Describe(double[] srgb, double count)
+    {
+        var lin = srgb.Select(SrgbToLinear).ToArray();
+        var lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+        return new Dictionary<string, object?>
+        {
+            ["pixels"] = count,
+            ["srgbMean"] = srgb.Select(v => System.Math.Round(v, 4)).ToArray(),
+            ["linearMean"] = lin.Select(v => System.Math.Round(v, 4)).ToArray(),
+            ["luminanceLinear"] = System.Math.Round(lum, 4),
+            ["hueSatValue"] = Hsv(srgb[0], srgb[1], srgb[2]),
+        };
+    }
+
+    /// <summary>Mean sRGB of an image over the pixels a mask holds.</summary>
+    private static (double[] Mean, int Count) MeanOver(Image image, bool[] mask, int w, int h, int stride)
+    {
+        double r = 0, g = 0, b = 0;
+        var n = 0;
+        for (var y = 0; y < h; y += stride)
+            for (var x = 0; x < w; x += stride)
+                if (mask[y * w + x])
+                {
+                    var c = image.GetPixel(x, y);
+                    r += c.R; g += c.G; b += c.B; n++;
+                }
+        return n == 0 ? (new double[3], 0) : (new[] { r / n, g / n, b / n }, n);
+    }
+
+    private void TickGrassColour()
+    {
+        var up = SiteUp();
+        var east = SiteEast();
+        var north = up.Cross(east).Normalized();
+        var vessel = _vessel.Root.GlobalPosition;
+        // (name, camera, target, frames to wait for the terrain to stream in)
+        var views = new (string Name, Vector3 Cam, Vector3 Target, int Wait)[]
+        {
+            ("edge", vessel + north * 30.0 + up * 2.5 - east * 40.0, vessel + north * 30.0 + east * 250.0, 30),
+            ("mid", vessel - east * 400.0 + up * 120.0, vessel + east * 100.0, 40),
+            ("2km", vessel - east * 1400.0 + up * 1400.0, vessel, 60),
+        };
+        if (_gcView >= views.Length)
+        {
+            _report = new Dictionary<string, object?>
+            {
+                ["note"] = "Each view is rendered with the space-centre site shown and hidden. Grass pixels (green by the grass scenario's ratio test) of the shown picture that change when the site is hidden are read in both pictures: siteGrass is the splat grass, terrainSameSpot the terrain's colour at the same pixels, terrainGrassAll every green pixel of the hidden picture.",
+                ["views"] = _gcViews,
+            };
+            _done = true;
+            return;
+        }
+        var v = views[_gcView];
+        switch (_gcPhase)
+        {
+            case 0:
+                _site.SiteRoot.Visible = true;
+                _camera.SetFreeView(v.Cam, v.Target, up);
+                _frames = 0;
+                _gcPhase = 1;
+                break;
+            case 1:
+                if (_frames < v.Wait) return;
+                _gcWithSite = _grab();
+                _gcWithSite.SavePng(System.IO.Path.Combine(_outDir, $"grasscolour-{v.Name}-site.png"));
+                _site.SiteRoot.Visible = false;
+                _frames = 0;
+                _gcPhase = 2;
+                break;
+            case 2:
+            {
+                if (_frames < 20) return;
+                var hidden = _grab();
+                hidden.SavePng(System.IO.Path.Combine(_outDir, $"grasscolour-{v.Name}-terrain.png"));
+                _site.SiteRoot.Visible = true;
+                var w = hidden.GetWidth();
+                var h = hidden.GetHeight();
+                var site = _gcWithSite!;
+                var maskSite = new bool[w * h];
+                var maskTerrain = new bool[w * h];
+                for (var y = (int)(h * 0.25); y < (int)(h * 0.95); y++)
+                {
+                    for (var x = (int)(w * 0.05); x < (int)(w * 0.95); x++)
+                    {
+                        var a = site.GetPixel(x, y);
+                        var b = hidden.GetPixel(x, y);
+                        var differs = System.Math.Abs(a.R - b.R) + System.Math.Abs(a.G - b.G) + System.Math.Abs(a.B - b.B) > 0.03f;
+                        if (Classify(a).Green && differs) maskSite[y * w + x] = true;
+                        if (Classify(b).Green) maskTerrain[y * w + x] = true;
+                    }
+                }
+                var (siteMean, siteN) = MeanOver(site, maskSite, w, h, 2);
+                var (sameMean, sameN) = MeanOver(hidden, maskSite, w, h, 2);
+                var (allMean, allN) = MeanOver(hidden, maskTerrain, w, h, 2);
+                _gcViews.Add(new Dictionary<string, object?>
+                {
+                    ["view"] = v.Name,
+                    ["siteGrass"] = Describe(siteMean, siteN),
+                    ["terrainSameSpot"] = Describe(sameMean, sameN),
+                    ["terrainGrassAll"] = Describe(allMean, allN),
+                });
+                _log($"[Periapsis.Godot] grasscolour {v.Name}: site grass srgb {siteMean[0]:F3},{siteMean[1]:F3},{siteMean[2]:F3} ({siteN} px); terrain same spot {sameMean[0]:F3},{sameMean[1]:F3},{sameMean[2]:F3}; terrain grass all {allMean[0]:F3},{allMean[1]:F3},{allMean[2]:F3} ({allN} px)");
+                _gcView++;
+                _gcPhase = 0;
+                break;
+            }
+        }
     }
 
     // ---- decalfight (plan 312) ----------------------------------------------------------------------------------------------------------

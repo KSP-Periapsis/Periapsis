@@ -65,7 +65,7 @@ public static class BiomeSurfaceRules
     {
         // The home body (exact names).
         new(Match.Exact, "Water", HomeOnly, BiomeSurface.Neutral),
-        new(Match.Exact, "Grasslands", HomeOnly, Home(0.96, 0.04, 0.0, 0.0, 0.85, 0.075, 0.215, 0.040)),
+        new(Match.Exact, "Grasslands", HomeOnly, Home(0.96, 0.04, 0.0, 0.0, 0.85, 0.0654, 0.0870, 0.004)),
         new(Match.Exact, "Highlands", HomeOnly, Home(0.55, 0.30, 0.15, 0.0, 0.75, 0.165, 0.150, 0.070)),
         new(Match.Exact, "Shores", HomeOnly, Home(0.15, 0.0, 0.85, 0.0, 0.9, 0.420, 0.360, 0.240, 1.05)),
         new(Match.Exact, "Mountains", HomeOnly, Home(0.10, 0.75, 0.0, 0.15, 0.7, 0.190, 0.170, 0.130, 1.0, 1.2)),

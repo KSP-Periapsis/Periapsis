@@ -235,4 +235,22 @@ public class TerrainShadingRulesTests
         Assert.True(TerrainShadingRules.MacroCellMetres[^1] >= 128.0);
         Assert.True(TerrainShadingRules.MacroCellMetres[0] > 4.0 * TerrainShadingRules.TilePeriodMetres);
     }
+
+    /// <summary>
+    /// Plan 356: the home grass is the space centre's olive, measured at the runway edge in the harness (<c>grasscolour</c>): the splat grass lit reads sRGB (0.197, 0.244, 0.032), hue 76 degrees,
+    /// saturation 0.84. The independent figure here is that hue range and the red-to-green ratio (the old neon green was 0.35 and a hue of 108), not the palette's own numbers.
+    /// </summary>
+    [Fact]
+    public void GrasslandGround_Plan356_IsOliveNotNeon()
+    {
+        var soil = BiomeSurfaceRules.Find(BiomeSurfaceRules.HomeBodyId, "Grasslands");
+        foreach (var rgb in new[] { new[] { soil.SoilR, soil.SoilG, soil.SoilB }, TerrainShadingRules.FamilyColour[0] })
+        {
+            static double Srgb(double c) => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1 / 2.4) - 0.055;
+            double r = Srgb(rgb[0]), g = Srgb(rgb[1]), b = Srgb(rgb[2]);
+            var hue = 60.0 * (2.0 + (b - r) / (g - Math.Min(r, b)));
+            Assert.InRange(hue, 65.0, 90.0);
+            Assert.InRange(r / g, 0.55, 0.9);
+        }
+    }
 }
