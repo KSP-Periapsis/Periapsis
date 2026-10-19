@@ -92,6 +92,9 @@ public sealed class PlumeNodes
     /// <summary>The plume style of the engine.</summary>
     public PlumeStyle Style { get; }
 
+    /// <summary>Plan 361: true when the engine, in the mode of the last <see cref="Apply"/>, is a jet (it draws the shimmer and the vapour trail).</summary>
+    public bool IsJet { get; private set; }
+
     private PlumeNodes(Node3D clone, PlumeStyle style)
     {
         _clone = clone;
@@ -183,6 +186,7 @@ public sealed class PlumeNodes
         // Plan 357: what the engine's effects draw in this mode (a jet draws no flame; the dual-mode engine's two modes differ).
         var flame = _flames.Length == 0 ? new EngineFlame(Style, null, Array.Empty<(double, double)>(), false) : _flames[secondaryMode ? 1 : 0];
         var drawn = flame.Style ?? Style;
+        IsJet = JetTrailRules.IsJet(Style, flame.Style);
         foreach (var plume in _plumes)
         {
             if (plume.FlameStyle != flame.Style)
@@ -198,6 +202,10 @@ public sealed class PlumeNodes
                     : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
             plume.Parameters = p;
             plume.Throttle = throttle;
+            // Plan 361: the exit and the exhaust direction are kept even while no flame is drawn (a jet's shimmer and trail start there).
+            var exit = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
+            plume.ExitWorld = exit;
+            plume.ExhaustWorld = down;
             if (plume.Tube.Visible != p.Visible)
                 plume.Tube.Visible = p.Visible;
             if (!p.Visible)
@@ -206,7 +214,6 @@ public sealed class PlumeNodes
                 continue;
             }
 
-            var exit = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
             var distance = double.PositiveInfinity;
             // The facility ray first, only when the ground can be near (the pad and its trench are under 300 m): where a facility lies below the bell
             // it is the ground (the flame trench runs 11 m below the deck, under the terrain's own surface, which the site lowers). Only where no
@@ -221,8 +228,6 @@ public sealed class PlumeNodes
             var length = ExhaustRules.ClipToGround(p.LengthMetres, plume.NozzleRadiusMetres, distance);
             plume.LengthMetres = length;
             plume.GroundDistanceMetres = distance;
-            plume.ExitWorld = exit;
-            plume.ExhaustWorld = down;
 
             // Local +Y runs against the exhaust, so the tube (authored along -Y) leaves along it; right-handed.
             var ey = -down;
@@ -369,7 +374,7 @@ public sealed class PlumeNodes
     private static Shader SharedShader => _sharedShader ??= new Shader { Code = EffectShaders.Plume };
 
     /// <summary>A unit tube along -Y: radius 1 at y = 0 (the nozzle), y = -1 at the tail. UV: x around, y along.</summary>
-    private static ArrayMesh SharedTube
+    internal static ArrayMesh SharedTube
     {
         get
         {

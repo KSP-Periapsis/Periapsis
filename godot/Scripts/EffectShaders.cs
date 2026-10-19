@@ -112,4 +112,96 @@ void fragment() {
     ALPHA = clamp(soft * (0.55 + 0.45 * lump) * v_color.a, 0.0, 1.0);
 }
 ";
+    /// <summary>
+    /// Jet vapour trail (plan 361): a camera-facing ribbon, vertex colour = grey-white vapour with its opacity in alpha, <c>UV.x</c> across (0 to 1) and <c>UV.y</c>
+    /// the distance along the trail in noise cells (so the wisps stay fixed in the air). Soft at both edges, slightly lumpy, lit like the smoke.
+    /// </summary>
+    public const string JetTrail = @"
+shader_type spatial;
+render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 light_color = vec3(0.95, 0.93, 0.9);
+
+varying vec4 v_color;
+
+float hash(vec2 p) {
+    // Wrapped so the long trail (large UV.y) and the running time keep the sine's precision: no blocky cells.
+    p = mod(p, 61.0);
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+    v_color = COLOR;
+}
+
+void fragment() {
+    float across = abs(UV.x * 2.0 - 1.0);
+    float soft = 1.0 - across;
+    soft = soft * soft * (3.0 - 2.0 * soft);
+    float lump = 0.8 + 0.2 * value_noise(vec2(UV.x * 4.0, UV.y * 0.7));
+    ALBEDO = v_color.rgb * light_color;
+    ALPHA = clamp(soft * lump * v_color.a, 0.0, 1.0);
+}
+";
+
+    /// <summary>
+    /// Jet heat shimmer (plan 361): a flared translucent cone behind the nozzle (the plume's tube mesh) of faint wavering streaks that scroll away along the exhaust,
+    /// strongest on the axis, none at the rim and at the tail. Pure transparency over whatever is behind (no screen read: the sky and the atmosphere are drawn in the
+    /// transparent pass, after the point where the screen could be copied, so a refraction would bend only the terrain).
+    /// </summary>
+    public const string JetShimmer = @"
+shader_type spatial;
+render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 light_color = vec3(0.95, 0.93, 0.9);
+uniform float strength = 0.5;
+uniform float flare = 2.4;
+uniform float scroll_speed = 5.0;
+
+varying float v_facing;
+varying vec2 v_uv;
+
+float hash(vec2 p) {
+    // Wrapped so the long trail (large UV.y) and the running time keep the sine's precision: no blocky cells.
+    p = mod(p, 61.0);
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+void vertex() {
+    float along = clamp(UV.y, 0.0, 1.0);
+    VERTEX.xz *= 1.0 + flare * sqrt(along);
+    v_uv = UV;
+    vec3 n = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
+    vec3 view_pos = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_facing = abs(dot(n, normalize(-view_pos)));
+}
+
+void fragment() {
+    float along = clamp(v_uv.y, 0.0, 1.0);
+    float mask = smoothstep(0.0, 0.55, clamp(v_facing, 0.0, 1.0));
+    mask *= smoothstep(0.0, 0.05, along) * pow(1.0 - along, 1.4);
+    // Streaks stretched along the exhaust, two octaves, scrolling away from the nozzle.
+    vec2 p = vec2(v_uv.x * 5.0, along * 7.0 - TIME * scroll_speed);
+    float n = 0.6 * value_noise(p) + 0.4 * value_noise(p * vec2(2.3, 2.1) + vec2(7.1, 3.3));
+    float streak = smoothstep(0.35, 0.85, n);
+    ALBEDO = light_color;
+    ALPHA = clamp(mask * streak * strength * 0.40, 0.0, 1.0);
+}
+";
 }

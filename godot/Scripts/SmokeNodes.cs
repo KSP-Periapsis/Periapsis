@@ -162,6 +162,9 @@ public sealed class SmokeNodes
         var inverse = bodyRoot.GlobalBasis.Inverse();
         foreach (var part in plumes)
         {
+            // Plan 361: a jet's trail is the continuous ribbon of JetTrailNodes, not puffs.
+            if (part.IsJet && JetTrailNodes.Enabled)
+                continue;
             foreach (var plume in part.Nozzles)
             {
                 if (!plume.Visible)

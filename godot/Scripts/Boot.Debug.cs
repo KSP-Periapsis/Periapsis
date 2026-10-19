@@ -75,6 +75,7 @@ public partial class Boot
         {
             // What was calibrated to where the craft was: the ground plane, the effects trailing it, the keys' memory.
             _smoke?.Clear();
+            _jetTrails?.Clear();
             _rcsPuffs?.Clear();
             _ground?.Reset();
             _input?.Reset();

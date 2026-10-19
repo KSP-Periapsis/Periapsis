@@ -175,6 +175,9 @@ public sealed class VesselNodes
     /// <summary>The throttle the engines burn at (the session's current controls). Set by <see cref="Boot"/>.</summary>
     public Func<double>? ThrottleProvider { get; set; }
 
+    /// <summary>Plan 361: the surface-relative speed of the last pose, m/s (the jet trail's stretch).</summary>
+    public double AirspeedMetresPerSecond { get; private set; }
+
     /// <summary>Ambient static pressure at the vessel, atm (<c>PrimaryAmbientPressureAtm</c>). Set by <see cref="Boot"/>.</summary>
     public Func<double>? AmbientPressureProvider { get; set; }
 
@@ -330,6 +333,7 @@ public sealed class VesselNodes
             GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
             GodotFrames.Position(vessel));
 
+        AirspeedMetresPerSecond = vessel.AirspeedMetresPerSecond;
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
         _plumeTime += deltaSeconds;
         _plumeUsec = 0;

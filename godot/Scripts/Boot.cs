@@ -154,6 +154,7 @@ public partial class Boot : Node3D
     private string _precisionMode = "float";
     private AsymmetricPhysicsCheck? _asymPhysicsCheck;
     private SmokeNodes? _smoke;
+    private JetTrailNodes? _jetTrails;
     private RcsPuffNodes? _rcsPuffs;
     private Map.MapCheck? _mapCheck;
     private Map.ManoeuvreCheck? _manoeuvreCheck;
@@ -615,6 +616,7 @@ public partial class Boot : Node3D
         _vessel.RadarAltitudeProvider = () => _session.TryGetPrimaryAltitudes(out var radar, out _) ? radar : double.PositiveInfinity;
         _vessel.RadialUpProvider = () => _radialUp;
         _smoke = new SmokeNodes();
+        _jetTrails = new JetTrailNodes();
         _rcsPuffs = new RcsPuffNodes();
         _rcsPuffs.AttachTo(this);
         if (EffectsCheck.IsEffectsScenario(harnessScenario))
@@ -1046,6 +1048,7 @@ public partial class Boot : Node3D
         _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, craftFromCentre, towardsSunSim);
         _sun.Level = _atmosphere.SunLevel;
         _smoke?.SetLight((float)_atmosphere.SunLevel);
+        _jetTrails?.SetLight((float)_atmosphere.SunLevel);
         _bodies.SetStarTint(_atmosphere.Sunlight);
     }
 
@@ -1384,7 +1387,11 @@ public partial class Boot : Node3D
                     _plumeScratch.Add(plumes);
             }
             var radar = _effectsCheck?.RadarOverride ?? (_session.TryGetPrimaryAltitudes(out var r, out _) ? r : double.PositiveInfinity);
-            _smoke.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, _session.PrimaryAmbientPressureAtm, radar);
+            var ambient = _session.PrimaryAmbientPressureAtm;
+            _smoke.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, ambient, radar);
+            // Plan 361: a jet's continuous shimmer and vapour trail.
+            _jetTrails?.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, ambient,
+                _session.TryGetPrimaryAltitudes(out _, out var asl) ? asl : 0.0, _vessel.AirspeedMetresPerSecond);
         }
         // Plan 358: a person outside puffs from their jetpack's nozzles (the sim's EvaPackThrusters, duty from the keys held), not from the craft's last RCS step.
         if (_session.PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)

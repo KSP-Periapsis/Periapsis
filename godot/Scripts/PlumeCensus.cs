@@ -12,7 +12,7 @@ namespace Periapsis.GodotHead;
 /// Plan 322 harness part of <c>plumes</c>: every engine part of the catalogue gets its plume nodes built, is driven at throttle 0.3 / 0.6 / 1.0, and the
 /// drawn cone is measured: the base radius against the bell exit (constant across throttles), the length against thrust.
 /// </summary>
-internal sealed class PlumeCensus
+internal sealed partial class PlumeCensus
 {
     private static readonly double[] Throttles = { 0.3, 0.6, 1.0 };
 
@@ -32,7 +32,7 @@ internal sealed class PlumeCensus
     private double _thrustLengthMinRatio = double.MaxValue, _thrustLengthMaxRatio;
 
     /// <summary>True once the measurements and the close-up shots are done.</summary>
-    public bool Finished => _phase >= 6;
+    public bool Finished => _phase == 6 || _phase >= 8;
 
     public PlumeCensus(VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
     {
@@ -47,6 +47,11 @@ internal sealed class PlumeCensus
         if (_phase == 5)
         {
             StepGallery();
+            return;
+        }
+        if (_phase == 7)
+        {
+            StepJetLook();
             return;
         }
         if (_phase >= 6)
@@ -144,7 +149,8 @@ internal sealed class PlumeCensus
             plumes?.HideAll();
 
         _parent.QueueFree();
-        _phase = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") == "1" ? 5 : 6;
+        // Plan 361: PERIAPSIS_JET_LOOK=1 runs the jet shimmer and trail gallery (phase 7) after the other galleries.
+        _phase = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") == "1" ? 5 : JetLookRequested ? 7 : 6;
     }
 
     // ---- plan 357 gallery: one engine of each kind, full throttle at sea level, side-on ----------------------------
@@ -168,7 +174,7 @@ internal sealed class PlumeCensus
         {
             _camera?.ClearFreeView();
             _galleryParent?.QueueFree();
-            _phase = 6;
+            _phase = JetLookRequested ? 7 : 6;
             return;
         }
         var (part, secondary, label) = Gallery[_galleryIndex];
@@ -230,6 +236,7 @@ internal sealed class PlumeCensus
         fallbackThrustRadius = _fallback,
         nozzlesWithoutFlame = _noFlame,
         gallery = _galleryRows,
+        jetLook = _jetLookReport,
         worstBellRadiusError = Math.Round(_worstBellError, 5),
         worstThrottleWidthChange = Math.Round(_worstThrottleSpread, 7),
         lengthSamples = _lengthSamples,

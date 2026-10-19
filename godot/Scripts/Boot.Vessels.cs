@@ -275,6 +275,7 @@ public partial class Boot
         _siteName = "orbit";
         _vessel!.Invalidate();
         _smoke?.Clear();
+        _jetTrails?.Clear();
         _rcsPuffs?.Clear();
         _input?.Reset();
         if (_input is not null)
