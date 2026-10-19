@@ -200,27 +200,39 @@ public static class ExhaustRules
         _ => ((1.0, 0.85, 0.6), (1.0, 0.45, 0.12)),
     };
 
+    /// <summary>Plan 385: the rim of a bell is the vertices within this fraction of the depth of the deepest one, but not under <see cref="RimWindowMinMetres"/> or over <see cref="RimWindowMaxMetres"/>.</summary>
+    public const double RimWindowFraction = 0.1, RimWindowMinMetres = 0.02, RimWindowMaxMetres = 0.1;
+
     /// <summary>
-    /// Where the bell ends, from model vertices (plans 241, 322): how far below the thrust transform, along the exhaust axis, the lowest vertex near the
-    /// axis sits, and the bell exit radius: the widest any vertex below the thrust transform reaches from the axis (the bell widens towards its lip, so
-    /// the widest is the lip). A vertex further from the axis than twice the thrust-based radius (at least 0.6 m: a tank, a fairing) is ignored; the
+    /// Where the bell ends, from model vertices (plans 241, 322, 385): how far below the thrust transform, along the exhaust axis, the lowest vertex near the
+    /// axis sits, and the bell exit radius: the widest reach of the vertices in the last tenth of that depth (the rim; plan 385. Before it was the widest vertex anywhere below the
+    /// thrust transform, which on a part with a mounting flange below it was the flange). A vertex further from the axis than twice the thrust-based radius (at least 0.6 m: a tank, a fairing) is ignored; the
     /// caller leaves out the vertices that are nearer another nozzle's axis. False when no vertex lies below the thrust transform or the widest is under 40 percent of the thrust-based radius.
     /// </summary>
     /// <param name="vertices">Each model vertex as (metres below the thrust transform along the exhaust axis, metres from the axis).</param>
     /// <param name="thrustRadiusMetres">The thrust-based nozzle radius.</param>
+    /// <param name="widestAnywhere">Diagnostic: the pre-plan-385 rule (the widest vertex anywhere below the transform), for the before pictures.</param>
     public static bool TryMeasureBellExit(IReadOnlyList<(double Below, double Lateral)> vertices, double thrustRadiusMetres,
-        out double exitOffsetMetres, out double exitRadiusMetres)
+        out double exitOffsetMetres, out double exitRadiusMetres, bool widestAnywhere = false)
     {
         exitOffsetMetres = 0.0;
         exitRadiusMetres = 0.0;
         var reach = SysMath.Max(0.6, 2.0 * thrustRadiusMetres);
         var maxBelow = 0.0;
-        var radius = 0.0;
         foreach (var (below, lateral) in vertices)
         {
             if (below <= 0.0 || lateral > reach)
                 continue;
             maxBelow = SysMath.Max(maxBelow, below);
+        }
+        // Plan 385: the exit is the rim, the vertices in the last tenth of the depth (2 to 10 cm). The widest vertex anywhere below the thrust transform was the width of the engine's own
+        // mounting flange on a part whose thrust transform sits high in the model (the Swivel read 0.47 m against a bell of 0.32; the Reliant 0.47 against 0.42).
+        var rimFrom = widestAnywhere ? 0.0 : maxBelow - SysMath.Min(RimWindowMaxMetres, SysMath.Max(RimWindowMinMetres, RimWindowFraction * maxBelow));
+        var radius = 0.0;
+        foreach (var (below, lateral) in vertices)
+        {
+            if (below <= 0.0 || lateral > reach || below < rimFrom)
+                continue;
             radius = SysMath.Max(radius, lateral);
         }
         // A rim under 40 percent of the thrust-based radius is a throat or a lip stub, not the bell (the thrust transform sits at the very end of the model).
@@ -229,6 +241,28 @@ public static class ExhaustRules
         exitOffsetMetres = maxBelow;
         exitRadiusMetres = radius;
         return true;
+    }
+
+    /// <summary>
+    /// Plan 385 (diagnostic): the model's profile below one thrust transform: the deepest vertex (metres below it) and, in <paramref name="bins"/> equal slices of that depth,
+    /// the widest lateral reach of the vertices in each slice (0 for an empty slice). The census prints it to compare the measured bell with the drawn nozzle.
+    /// </summary>
+    public static double[] BellProfile(IReadOnlyList<(double Below, double Lateral)> vertices, int bins, out double depthMetres)
+    {
+        depthMetres = 0.0;
+        foreach (var (below, _) in vertices)
+            depthMetres = SysMath.Max(depthMetres, below);
+        var profile = new double[SysMath.Max(1, bins)];
+        if (depthMetres <= 1e-6)
+            return profile;
+        foreach (var (below, lateral) in vertices)
+        {
+            if (below <= 0.0)
+                continue;
+            var slice = SysMath.Min(profile.Length - 1, (int)(below / depthMetres * profile.Length));
+            profile[slice] = SysMath.Max(profile[slice], lateral);
+        }
+        return profile;
     }
 
     /// <summary>The plume style from the first engine module's propellant names (plan 241).</summary>

@@ -498,7 +498,7 @@ public partial class Hud : CanvasLayer
         WarpBar?.Refresh(warp, refusedWarp);
         Burn?.Refresh(snapshot);
         // Plan 321: the navball's burn-timer arc follows the same model as the burn lines.
-        Navball?.SetBurnArc(Burn?.Model.TimerArcFraction);
+        Navball?.SetBurnArc(Burn?.Model.TimerArcFraction, Burn?.Model.Bands);
         // Plan 386: the suicide burn, as a readout and as a tick on the same arc.
         Landing?.Refresh(snapshot);
         Navball?.SetLandingTick(HudText.SuicideBurnTickFraction(snapshot));

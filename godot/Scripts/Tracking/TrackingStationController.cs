@@ -284,6 +284,13 @@ public sealed partial class TrackingStationController : Node
         UpdateInfo();
     }
 
+    /// <summary>Plan 385: puts the camera back on the selected vessel; with none selected (a body has the focus), on the controlled vessel's row. False when there is no such row.</summary>
+    public bool RefocusVessel()
+    {
+        var key = _selectedKey ?? KeyOf(DemoFreePlaySession.PrimaryVesselIndex);
+        return key is not null && Select(key);
+    }
+
     /// <summary>Walks the focus one place: the bodies of the strip in order, then the visible rows, then round again.</summary>
     public void Cycle(int direction)
     {
@@ -455,6 +462,12 @@ public sealed partial class TrackingStationController : Node
                 Cycle(key.ShiftPressed ? -1 : +1);
                 break;
             default:
+                // Plan 385: the refocus key (End) returns to the selected vessel, or to the controlled one when a body has the focus.
+                if (_map.Bindings.Matches("camera.focus_primary_craft", key))
+                {
+                    RefocusVessel();
+                    break;
+                }
                 return;
         }
         GetViewport().SetInputAsHandled();

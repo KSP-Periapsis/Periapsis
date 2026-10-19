@@ -264,4 +264,13 @@ public readonly record struct FlightHudSnapshot
     /// Total craft Δv (m/s) from the flight stage analysis — sum of all remaining stages.
     /// </summary>
     public double CraftTotalDeltaV { get; init; }
+
+    /// <summary>
+    /// Plan 385: the selected node's burn split over the stages in firing order, each with the Δv it flies and the burn time from that stage's own thrust, Isp and mass
+    /// (<see cref="Periapsis.Sim.Craft.FlightStageAnalysis.BurnStageShares"/>), for the Δv still to fly. Null with no node or no analysis.
+    /// </summary>
+    public IReadOnlyList<Periapsis.Sim.Craft.FlightStageAnalysis.BurnStageShare>? BurnStageShares { get; init; }
+
+    /// <summary>Plan 385: the Δv of the selected node's burn that no stage can supply (the red band).</summary>
+    public double BurnShortfallDeltaV { get; init; }
 }

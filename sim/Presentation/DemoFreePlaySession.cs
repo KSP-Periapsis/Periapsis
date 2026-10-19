@@ -2305,6 +2305,8 @@ public sealed partial class DemoFreePlaySession
         double? burnOriginal = null;
         bool burnStagingRequired = false;
         bool burnActive = false;
+        IReadOnlyList<FlightStageAnalysis.BurnStageShare>? burnShares = null;
+        var burnShortfall = 0.0;
         if (ManoeuvrePlan.SelectedNode is { } selNode)
         {
             mnDv = (selNode.DeltaVPrograde, selNode.DeltaVNormal, selNode.DeltaVRadial);
@@ -2336,6 +2338,8 @@ public sealed partial class DemoFreePlaySession
                     GetOrRecomputeFlightAnalysis(), plannedMag);
                 var durationSeconds = stagedDuration ?? estimate.DurationSeconds;
                 burnDuration = durationSeconds;
+                // Plan 385: the same split, stage by stage, for the burn bar and the timer arc (the Δv still to fly, so a staging in mid-burn re-splits it).
+                burnShares = FlightStageAnalysis.BurnStageShares(GetOrRecomputeFlightAnalysis(), plannedMag, out burnShortfall);
                 // Staging is needed when the stage flying the burn cannot supply the remaining Δv. The
                 // single-thruster estimate mixes every lit engine's Isp (including spent ones still
                 // attached), so it can claim staging is required for a burn one stage covers; use the
@@ -2421,6 +2425,8 @@ public sealed partial class DemoFreePlaySession
             BurnActive = burnActive,
             BurnActiveStageDeltaV = FlightStageAnalysis.ActiveStageDeltaV(_flightAnalysisCache),
             CraftTotalDeltaV = _flightAnalysisCache.CraftTotalDeltaVMetresPerSecond,
+            BurnStageShares = burnShares,
+            BurnShortfallDeltaV = burnShortfall,
         };
     }
 

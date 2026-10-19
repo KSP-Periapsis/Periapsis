@@ -139,3 +139,7 @@ are the record. Entries fixed before 2026-10-09 are in git history
 ## Action groups: no per-wheel braking (plan 375)
 
 A wheel's `BrakeAction` can be taken out of the Brakes group in the editor, but the brake input is vessel-wide (`FlightControls.Brake`), so that wheel still brakes with B and the Brakes button; a brake action put in another group latches the whole brake with that group. The original brakes only the assigned wheels. Owner decision 5 (plan 375) left it at the existing behaviour. Symptom: assigning one wheel pair to Custom 01 and removing them from Brakes still brakes them with B.
+
+## Twin and quad engines: only the first nozzle swings (plan 385)
+
+`PartPoseNodes.Find` looks a gimbal transform up by name with `FindChild`, so for an engine whose model has several nodes of that name (the RAPIER's four chambers, the Twin-boar's and the Mammoth's) only the first nozzle is posed; the others stay at rest and so do their plumes (plan 385's census: 36 of 44 nozzles of the gimbal engines swing, the 8 that do not are the second to fourth nozzles of those three engines). The fix is to pose every node of the name, each with the part-to-node rotation of its own frame (`ModelFrames.TryPartToNode` answers for the first node of a name only).

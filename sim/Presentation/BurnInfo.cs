@@ -18,6 +18,19 @@ public enum BurnBarTone
     Short,
 }
 
+/// <summary>
+/// Plan 385: one stage's band of the burn bar and the timer arc: the stage's number (its colour follows it, so it keeps its colour as the burn goes on and staging drops the ones before
+/// it; <see cref="ShortfallStage"/> for the red band no stage can supply), its share of the burn's full Δv as a fraction, and its burn time from its own thrust, Isp and mass.
+/// </summary>
+public readonly record struct BurnBand(int Stage, double Fraction, double Seconds)
+{
+    /// <summary>The stage number of the shortfall band.</summary>
+    public const int ShortfallStage = -1;
+
+    /// <summary>True for the band of Δv that no stage can supply.</summary>
+    public bool IsShortfall => Stage == ShortfallStage;
+}
+
 /// <summary>One text line of the burn bar with its tone.</summary>
 public readonly record struct BurnBarLine(string Text, BurnBarTone Tone);
 
@@ -107,6 +120,14 @@ public sealed class BurnBarModel
     /// <summary>Plan 321: the burn-timer arc's fill (<see cref="BurnInfo.TimerArcFraction"/>), or null with no node selected (the arc is hidden).</summary>
     public double? TimerArcFraction { get; private set; }
 
+    private readonly List<BurnBand> _bands = new();
+
+    /// <summary>
+    /// Plan 385: the bands in firing order, one per stage that flies part of the burn (then the shortfall), as fractions of the burn's full Δv (the node's, or the burn's original while it
+    /// is under way, when they cover only the Δv still to fly). Empty with no node or no analysis. Each stage's burn time is from that stage's own thrust, Isp and mass.
+    /// </summary>
+    public IReadOnlyList<BurnBand> Bands => _bands;
+
     /// <summary>The text lines, top to bottom: the short cue, the staging cue, then the countdown or progress.</summary>
     public IReadOnlyList<BurnBarLine> Lines => _lines;
 
@@ -126,6 +147,7 @@ public sealed class BurnBarModel
     public void Update(in FlightHudSnapshot snapshot)
     {
         _lines.Clear();
+        _bands.Clear();
         Visible = snapshot.ManoeuvreNodeRemainingDeltaV.HasValue;
         if (!Visible)
         {
@@ -188,6 +210,13 @@ public sealed class BurnBarModel
         ActiveFraction = active;
         LaterFraction = later;
         ShortFraction = shortage;
+        if (fullDv > 0 && totalDv > 0 && snapshot.BurnStageShares is { Count: > 0 } shares)
+        {
+            foreach (var share in shares)
+                _bands.Add(new BurnBand(share.Stage, share.DeltaVMetresPerSecond / fullDv, share.Seconds));
+            if (snapshot.BurnShortfallDeltaV > 1e-9)
+                _bands.Add(new BurnBand(BurnBand.ShortfallStage, snapshot.BurnShortfallDeltaV / fullDv, 0.0));
+        }
 
         // The countdown or the progress.
         var inv = CultureInfo.InvariantCulture;

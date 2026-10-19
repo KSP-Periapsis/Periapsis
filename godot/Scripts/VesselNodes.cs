@@ -865,6 +865,24 @@ public sealed class VesselNodes
         _skin.Apply(clone, def, variantName);
     }
 
+    /// <summary>Plan 385 harness: <see cref="BuildEnginePart"/> that also returns the part's gimbal poses (null when it has none).</summary>
+    public PlumeNodes? BuildEnginePartPosed(string partName, Node3D parent, out PartPoseNodes? poses)
+    {
+        poses = null;
+        if (_catalogue is null || !_catalogue.TryGet(partName, out var def) || !ExhaustRules.HasEngineModule(def))
+            return null;
+        var holder = new Node3D { Name = def.Name };
+        parent.AddChild(holder);
+        var clone = InstancePart(def.Name);
+        holder.AddChild(clone);
+        PartVisibility.Apply(clone, def, null, false);
+        SkinVariant(clone, def, null);
+        var container = new Node3D { Name = "plumes" };
+        parent.AddChild(container);
+        poses = PartPoseNodes.Capture(holder, def, ModelExtractFor(def.Name));
+        return PlumeNodes.Capture(holder, clone, def, container);
+    }
+
     public PlumeNodes? BuildEnginePart(string partName, Node3D parent)
     {
         if (_catalogue is null || !_catalogue.TryGet(partName, out var def) || !ExhaustRules.HasEngineModule(def))
@@ -901,6 +919,30 @@ public sealed class VesselNodes
                 parent.AddChild(container);
                 result.Add((def.Name, variant.Name, PlumeNodes.Capture(holder, clone, def, container)));
             }
+        }
+        return result;
+    }
+
+    /// <summary>Plan 385 harness: every engine part with a gimbal, built with its plumes and its gimbal poses (the nozzle nodes the flight turns).</summary>
+    public List<(string Part, PlumeNodes? Plumes, PartPoseNodes? Poses)> BuildEngineGimbalCensus(Node3D parent)
+    {
+        var result = new List<(string, PlumeNodes?, PartPoseNodes?)>();
+        if (_catalogue is null)
+            return result;
+        foreach (var def in _catalogue.Parts)
+        {
+            if (!ExhaustRules.HasEngineModule(def) || !EnginePartData.TryParseGimbal(def, out var gimbals) || gimbals.Count == 0)
+                continue;
+            var holder = new Node3D { Name = def.Name };
+            parent.AddChild(holder);
+            var clone = InstancePart(def.Name);
+            holder.AddChild(clone);
+            PartVisibility.Apply(clone, def, null, false);
+            SkinVariant(clone, def, null);
+            var container = new Node3D { Name = "plumes" };
+            parent.AddChild(container);
+            var poses = PartPoseNodes.Capture(holder, def, ModelExtractFor(def.Name));
+            result.Add((def.Name, PlumeNodes.Capture(holder, clone, def, container), poses));
         }
         return result;
     }

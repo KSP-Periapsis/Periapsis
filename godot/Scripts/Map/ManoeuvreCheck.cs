@@ -195,6 +195,7 @@ public sealed class ManoeuvreCheck
                 _nextAt = t + 0.5;
                 break;
             case 1 when t >= _nextAt - 1e-9:
+                CheckEndKey();
                 StartPlacing(t);
                 _step = 2;
                 _nextAt = t + 0.2;
@@ -283,6 +284,20 @@ public sealed class ManoeuvreCheck
         }
     }
 
+    /// <summary>Plan 385: with a body focused (as after a double click on a moon), End puts the map camera back on the active craft.</summary>
+    private void CheckEndKey()
+    {
+        var orbit = _map.Camera.OrbitMetres;
+        _map.FocusBody(Home().Id);
+        var focusedBody = _map.FocusBodyId == Home().Id && _map.FocusVesselIndex < 0;
+        Key(Godot.Key.End);
+        var refocused = _map.FocusVesselIndex == DemoFreePlaySession.PrimaryVesselIndex && _map.FocusBodyId < 0;
+        _report["endKey"] = new Dictionary<string, object?> { ["bodyFocusedFirst"] = focusedBody, ["craftFocusedAfterEnd"] = refocused };
+        if (!focusedBody || !refocused)
+            Fail("End did not return the map camera to the active craft");
+        _map.Camera.OrbitMetres = orbit;
+    }
+
     private void StartPlacing(double t)
     {
         _period = TwoBody.Period(Home().Mu, Vessel().Elements.SemiMajorAxis);
@@ -330,6 +345,116 @@ public sealed class ManoeuvreCheck
         for (var i = 1; i <= 3; i++)
             Motion(dot.Lerp(target, i / 3.0f), MouseButtonMask.Left);
         _step = 9;
+    }
+
+    // ---- plan 385: a long drag of the node along the orbit, frame by frame -------------------------------------------------------------
+
+    public const int SweepFrames = 90;
+    private double _sweepStartUt, _sweepEndUt;
+    private int _sweepFrame, _sweepRebuildsBefore;
+    private Vector2 _sweepTarget;
+    private readonly List<double> _sweepErrors = new();
+    private readonly List<double> _sweepFrameMs = new();
+    private readonly List<int> _sweepRebuildFrames = new();
+    private int _sweepLastRebuilds;
+
+    private void StartSweep()
+    {
+        var dot = NodeDot(0);
+        if (double.IsNaN(dot.X))
+        {
+            Fail("sweep: node 0 has no dot on the screen");
+            _step = 12;
+            return;
+        }
+        _sweepStartUt = Plan.Nodes[0].UniversalTime;
+        // A burn that changes the orbit, so the planned orbit is not the one the node sits on (with no Δv a stale planned orbit would hide a lagging node).
+        _session.SetManoeuvreNodeDeltaV(150.0, 0.0, 0.0);
+        _sweepEndUt = _sweepStartUt + _period * 0.35;
+        _sweepRebuildsBefore = _map.GhostRebuilds;
+        _sweepLastRebuilds = _map.GhostRebuilds;
+        Button(dot, true);
+        // Past the click slop at once: the drag starts on the node's dot.
+        Motion(dot + new Vector2(12f, 0f), MouseButtonMask.Left);
+        _sweepFrame = 0;
+        _sweepErrors.Clear();
+        _sweepFrameMs.Clear();
+        _sweepRebuildFrames.Clear();
+        _step = 41;
+        _sweepTarget = new Vector2(float.NaN, float.NaN);
+    }
+
+    private void StepSweep(double t)
+    {
+        // What the last pushed motion produced: the node's dot against the pointer (the dot is where the plan's node is drawn).
+        if (!double.IsNaN(_sweepTarget.X))
+        {
+            _sweepErrors.Add(NodeDot(0).DistanceTo(_sweepTarget));
+            _sweepFrameMs.Add(_map.LastUpdateMs.Total);
+            _sweepRebuildFrames.Add(_map.GhostRebuilds - _sweepLastRebuilds);
+            _sweepLastRebuilds = _map.GhostRebuilds;
+        }
+        if (_sweepFrame == SweepFrames / 2)
+            _saveShot(System.IO.Path.Combine(_outDir, MapView.LegacyNodeDrag ? "node-drag-mid-old.png" : "node-drag-mid.png"));
+        if (_sweepFrame >= SweepFrames)
+        {
+            Button(_sweepTarget, false);
+            _step = 42;
+            _nextAt = t + 0.1;
+            return;
+        }
+        var ut = _sweepStartUt + (_sweepEndUt - _sweepStartUt) * (_sweepFrame + 1) / SweepFrames;
+        _sweepTarget = ScreenOf(OrbitPositionAt(ut));
+        Motion(_sweepTarget, MouseButtonMask.Left);
+        _sweepFrame++;
+    }
+
+    private void FinishSweep()
+    {
+        // Released: let the map settle for the frames this step took, then the planned orbit must be the full-quality one.
+        var errors = new List<double>(_sweepErrors);
+        errors.Sort();
+        var frameMs = new List<double>(_sweepFrameMs);
+        frameMs.Sort();
+        double Mean(List<double> v) { var s = 0.0; foreach (var x in v) s += x; return v.Count == 0 ? 0.0 : s / v.Count; }
+        var rebuilds = _map.GhostRebuilds - _sweepRebuildsBefore;
+        var section = new Dictionary<string, object?>
+        {
+            ["legacyCadence"] = MapView.LegacyNodeDrag,
+            ["frames"] = _sweepErrors.Count,
+            ["rebuildsDuringDrag"] = rebuilds,
+            ["framesWithARebuild"] = _sweepRebuildFrames.FindAll(x => x > 0).Count,
+            ["handleErrorMeanPx"] = Math.Round(Mean(errors), 2),
+            ["handleErrorP95Px"] = errors.Count == 0 ? 0.0 : Math.Round(errors[(int)(errors.Count * 0.95)], 2),
+            ["handleErrorMaxPx"] = errors.Count == 0 ? 0.0 : Math.Round(errors[^1], 2),
+            ["mapUpdateMeanMs"] = Math.Round(Mean(frameMs), 3),
+            ["mapUpdateP95Ms"] = frameMs.Count == 0 ? 0.0 : Math.Round(frameMs[(int)(frameMs.Count * 0.95)], 3),
+            ["mapUpdateMaxMs"] = frameMs.Count == 0 ? 0.0 : Math.Round(frameMs[^1], 3),
+            ["rebuildCostMs"] = Math.Round(_map.GhostCostMs, 3),
+            ["samplesAfterRelease"] = _map.GhostSamples,
+            ["retimingAfterRelease"] = _map.Editor.Retiming,
+            ["handleErrorSeriesPx"] = _sweepErrors.ConvertAll(e => Math.Round(e, 1)),
+            ["rebuildsPerFrame"] = _sweepRebuildFrames,
+            ["retimeCalls"] = _map.Editor.RetimeCalls,
+            ["retimeHits"] = _map.Editor.RetimeHits,
+            ["lastRetimeUt"] = _map.Editor.LastRetimeUt,
+            ["lastRetimePixels"] = _map.Editor.LastRetimePixels,
+            ["nodeUtAfter"] = Plan.Nodes.Count > 0 ? Plan.Nodes[0].UniversalTime : double.NaN,
+            ["sweepEndUt"] = _sweepEndUt,
+        };
+        _report["nodeDragSweep"] = section;
+        // Back to the node the rest of the scenario expects.
+        _session.SetManoeuvreNodeTime(_sweepStartUt);
+        _session.SetManoeuvreNodeDeltaV(0.0, 0.0, 0.0);
+        if (_map.Editor.Retiming)
+            Fail("sweep: still retiming after the release");
+        if (!MapView.LegacyNodeDrag)
+        {
+            if (_map.GhostSamples != OrbitLines.GhostSamplesPerSegment)
+                Fail($"sweep: the planned orbit after the release has {_map.GhostSamples} samples a segment, not the full {OrbitLines.GhostSamplesPerSegment}");
+            if (_sweepErrors.Count > 0 && errors[(int)(errors.Count * 0.95)] > UiTheme.Px(6.0f))
+                Fail($"sweep: the node's dot lagged the pointer by {errors[(int)(errors.Count * 0.95)]:F1} px (95th percentile)");
+        }
     }
 
     private void StartDeltaVDrag()
@@ -445,6 +570,23 @@ public sealed class ManoeuvreCheck
                 break;
             case 11:
                 ReadCancelled();
+                _step = 40;
+                break;
+            case 40:
+                StartSweep();
+                break;
+            case 41:
+                StepSweep(t);
+                break;
+            case 42:
+                FinishSweep();
+                // PERIAPSIS_NODE_DRAG_ONLY=1 ends the scenario here (the drag numbers without the burn that follows).
+                if (System.Environment.GetEnvironmentVariable("PERIAPSIS_NODE_DRAG_ONLY") == "1")
+                {
+                    _done = true;
+                    _finish();
+                    return;
+                }
                 _step = 12;
                 _nextAt = t + 0.2;
                 break;

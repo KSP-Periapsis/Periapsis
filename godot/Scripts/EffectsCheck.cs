@@ -53,6 +53,7 @@ public sealed class EffectsCheck
     private readonly string _outDir;
     private readonly AscentCheck? _ascent;
     private PlumeCensus? _census;
+    private static readonly bool CensusOnly = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_CENSUS_ONLY") == "1";
     private (PlumeNodes.Plume Plume, int Frames)? _swivelShot;
     private object? _swivelReport;
     private readonly List<string> _notes = new();
@@ -370,6 +371,12 @@ public sealed class EffectsCheck
 
         PlaceSwivelCamera();
         ScheduleShots(t, altitude, hud.RadarAltitudeMetres);
+        // Plan 385: PERIAPSIS_PLUME_CENSUS_ONLY=1 ends the run as soon as the census and its galleries are done (no ascent), for the nozzle and gimbal measurements.
+        if (CensusOnly && _census is { Finished: true } && !Done)
+        {
+            Done = true;
+            _finish();
+        }
         if (altitude >= PlumesEndAltitudeMetres && !Done)
         {
             Done = true;
@@ -705,7 +712,7 @@ public sealed class EffectsCheck
             fails.Add("the plume census (plan 322) did not finish");
         if (_census is not null)
             fails.AddRange(_census.Fails.Take(40));
-        if (_maxAltitude < PlumesEndAltitudeMetres)
+        if (_maxAltitude < PlumesEndAltitudeMetres && !CensusOnly)
             fails.Add($"the flight reached only {_maxAltitude:F0} m");
         Failed = fails.Count > 0;
         return new

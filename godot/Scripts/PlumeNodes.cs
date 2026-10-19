@@ -28,6 +28,15 @@ public sealed class PlumeNodes
     public sealed class Plume
     {
         internal Node3D Thrust = null!;
+
+        /// <summary>Plan 385: <see cref="PoseNode"/>'s orientation in the model root's frame at rest (before any gimbal), so the exhaust can follow the nozzle's own turn.</summary>
+        internal Basis PoseRest = Basis.Identity;
+
+        /// <summary>Plan 385: the node whose turn the exhaust follows: the thrust transform when it hangs under the gimbal transform (it turns with it), else the gimbal transform itself, else null.</summary>
+        internal Node3D? PoseNode;
+
+        /// <summary>Plan 385: the engine has a gimbal and the thrust transform is the gimbal transform or below it (null: no gimbal).</summary>
+        public bool? GimbalLinked { get; internal set; }
         internal MeshInstance3D Tube = null!;
         internal ShaderMaterial Material = null!;
 
@@ -51,6 +60,11 @@ public sealed class PlumeNodes
 
         /// <summary>Plan 377: the silhouette of the last <see cref="Apply"/> of a ring plume.</summary>
         public AerospikeShape RingShape { get; internal set; }
+
+        /// <summary>Plan 385 (diagnostic): the deepest vertex of the nozzle's model below the thrust transform, metres, and the widest reach in ten equal slices of that depth.</summary>
+        public double ProfileDepthMetres { get; internal set; }
+
+        public double[] Profile { get; internal set; } = Array.Empty<double>();
 
         /// <summary>Metres from the thrust transform to the bell exit along the exhaust (0 when the model shows no bell; negative for a ring plume, whose lip is above it).</summary>
         public double ExitOffsetMetres { get; internal set; }
@@ -82,6 +96,9 @@ public sealed class PlumeNodes
         /// <summary>The thrust transform this plume starts at.</summary>
         public Node3D ThrustNode => Thrust;
     }
+
+    /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_BELL_WIDEST=1</c> measures the bell the old way, by the widest vertex anywhere below the thrust transform (for the before pictures).</summary>
+    private static readonly bool WidestVertexBell = System.Environment.GetEnvironmentVariable("PERIAPSIS_BELL_WIDEST") == "1";
 
     private const int Segments = 24;
     private const int Rings = 60;
@@ -150,6 +167,7 @@ public sealed class PlumeNodes
             var measured = false;
             var ring = false;
             var points = NozzlePoints(vertices, origins, index, down);
+            var profile = ExhaustRules.BellProfile(points, 10, out var profileDepth);
             if (flames[0].Style is null || flames[0].Style == style)
             {
                 // Plan 377: a plug nozzle (the toroidal engine) is a ring around a spike; the ring is its width and the plume starts at the ring's lip.
@@ -161,7 +179,7 @@ public sealed class PlumeNodes
                     exitOffset = -lipAbove;
                 }
             }
-            if (!ring && ExhaustRules.TryMeasureBellExit(points, radius, out var offset, out var exitRadius))
+            if (!ring && ExhaustRules.TryMeasureBellExit(points, radius, out var offset, out var exitRadius, WidestVertexBell))
             {
                 measured = true;
                 exitOffset = offset;
@@ -181,6 +199,7 @@ public sealed class PlumeNodes
                 if (nearestAxis > 1e-3 && radius > 0.5 * nearestAxis)
                     radius = 0.5 * nearestAxis;
             }
+            var (gimbalNode, gimbalLinked) = FindGimbalNode(clone, definition, thrust);
             var material = new ShaderMaterial { Shader = SharedShader };
             SetColours(material, flames[0].Style ?? style);
             if (ring)
@@ -195,7 +214,7 @@ public sealed class PlumeNodes
                 ExtraCullMargin = 4096f,
             };
             container.AddChild(tube);
-            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, BellMeasured = measured, IsRing = ring });
+            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, BellMeasured = measured, IsRing = ring, Profile = profile, ProfileDepthMetres = profileDepth, PoseRest = RelativeTo(clone, gimbalLinked ? thrust : gimbalNode ?? thrust).Basis.Orthonormalized(), PoseNode = gimbalNode is null ? null : gimbalLinked ? thrust : gimbalNode, GimbalLinked = gimbalNode is null ? null : gimbalLinked });
         }
         return plumes;
     }
@@ -209,7 +228,7 @@ public sealed class PlumeNodes
     public void Apply(bool firing, double throttle, double ambientPressureAtm, Func<Vector3, Vector3, Vector3?>? groundProbe,
         double radarAltitudeMetres, Vector3 radialUp, Vector3 vesselOrigin, double timeSeconds, bool secondaryMode = false)
     {
-        var down = (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
+        var restDown = (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
         // Plan 357: what the engine's effects draw in this mode (a jet draws no flame; the dual-mode engine's two modes differ).
         var flame = _flames.Length == 0 ? new EngineFlame(Style, null, Array.Empty<(double, double)>(), false) : _flames[secondaryMode ? 1 : 0];
         var drawn = flame.Style ?? Style;
@@ -235,6 +254,8 @@ public sealed class PlumeNodes
                     : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
             plume.Parameters = p;
             plume.Throttle = throttle;
+            // Plan 385: the exhaust leaves along the nozzle's own turn (the gimbal), not the part's fixed -Y.
+            var down = ExhaustDirection(plume, restDown);
             // Plan 361: the exit and the exhaust direction are kept even while no flame is drawn (a jet's shimmer and trail start there).
             var exit = plume.Thrust.GlobalPosition + down * (float)plume.ExitOffsetMetres;
             plume.ExitWorld = exit;
@@ -286,6 +307,51 @@ public sealed class PlumeNodes
                 plume.Material.SetShaderParameter("k_tail", (float)shape.TailRatio);
             }
         }
+    }
+
+    /// <summary>
+    /// Plan 385: the exhaust direction of one nozzle: the part's own -Y turned by how far the nozzle's pose node has turned from its rest orientation (both in the model root's frame, so the part's
+    /// own place in the world drops out). With no gimbal the node never turns and this is <paramref name="restDown"/>.
+    /// </summary>
+    /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_PLUME_FIXED_AXIS=1</c> draws the old plume, on the part's fixed axis whatever the gimbal does (for the before pictures).</summary>
+    private static readonly bool FixedAxis = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_FIXED_AXIS") == "1";
+
+    private Vector3 ExhaustDirection(Plume plume, Vector3 restDown)
+    {
+        if (FixedAxis || plume.PoseNode is not { } pose || !GodotObject.IsInstanceValid(pose))
+            return restDown;
+        var cloneBasis = _clone.GlobalBasis.Orthonormalized();
+        var relative = cloneBasis.Inverse() * pose.GlobalBasis.Orthonormalized();
+        var turn = relative * plume.PoseRest.Inverse();
+        return (cloneBasis * turn * (cloneBasis.Inverse() * restDown)).Normalized();
+    }
+
+    /// <summary>
+    /// Plan 385: the model node the part's gimbal turns (<c>gimbalTransformName</c>) and whether the thrust transform turns with it (it is that node or below it). Null when the engine has no
+    /// gimbal or the model has no such node. Of several nodes of that name, the one the thrust transform hangs under.
+    /// </summary>
+    private static (Node3D? Node, bool Linked) FindGimbalNode(Node3D clone, PartDefinition definition, Node3D thrust)
+    {
+        if (!EnginePartData.TryParseGimbal(definition, out var gimbals) || gimbals.Count == 0)
+            return (null, false);
+        Node3D? first = null;
+        foreach (var spec in gimbals)
+        {
+            if (string.IsNullOrEmpty(spec.GimbalTransformName))
+                continue;
+            var found = new List<Node3D>();
+            CollectByName(clone, spec.GimbalTransformName, found);
+            foreach (var node in found)
+            {
+                first ??= node;
+                for (Node? a = thrust; a is not null && !ReferenceEquals(a, clone); a = a.GetParent())
+                {
+                    if (ReferenceEquals(a, node))
+                        return (node, true);
+                }
+            }
+        }
+        return (first, false);
     }
 
     private static void SetColours(ShaderMaterial material, PlumeStyle style)

@@ -297,14 +297,37 @@ public sealed partial class NavballView : Control
     /// <summary>
     /// Plan 321: sets the burn-timer arc's fill (<see cref="Periapsis.Sim.Presentation.BurnInfo.TimerArcFraction"/>), or null to hide it (no manoeuvre node selected).
     /// </summary>
-    public void SetBurnArc(double? fraction)
+    public void SetBurnArc(double? fraction, IReadOnlyList<Periapsis.Sim.Presentation.BurnBand>? bands = null)
     {
+        // Plan 385: the fill is split into the stages' own colours, in proportion to their shares.
+        var changed = !SameBands(_burnBands, bands);
+        _burnBands = bands is { Count: > 0 } ? new List<Periapsis.Sim.Presentation.BurnBand>(bands) : null;
+        if (changed)
+            QueueRedraw();
         var value = fraction.HasValue ? Math.Clamp(fraction.Value, 0.0, 1.0) : (double?)null;
         if (value.HasValue == _burnArc.HasValue && (!value.HasValue || Math.Abs(value.Value - _burnArc!.Value) < 1e-6))
             return;
         _burnArc = value;
         QueueRedraw();
     }
+
+    private List<Periapsis.Sim.Presentation.BurnBand>? _burnBands;
+
+    private static bool SameBands(IReadOnlyList<Periapsis.Sim.Presentation.BurnBand>? a, IReadOnlyList<Periapsis.Sim.Presentation.BurnBand>? b)
+    {
+        var an = a?.Count ?? 0;
+        if (an != (b?.Count ?? 0))
+            return false;
+        for (var i = 0; i < an; i++)
+        {
+            if (a![i].Stage != b![i].Stage || Math.Abs(a[i].Fraction - b[i].Fraction) > 1e-6)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Plan 385: the stage bands the burn arc's fill is split into (empty draws it in one colour).</summary>
+    public IReadOnlyList<Periapsis.Sim.Presentation.BurnBand> BurnArcBands => _burnBands ?? (IReadOnlyList<Periapsis.Sim.Presentation.BurnBand>)Array.Empty<Periapsis.Sim.Presentation.BurnBand>();
 
     /// <summary>The burn-timer arc's fill as drawn, or null while it is hidden (the harness reads it).</summary>
     public double? BurnArcFraction => _burnArc;
@@ -392,7 +415,27 @@ public sealed partial class NavballView : Control
             var burnStart = Mathf.Pi * 0.5f - UiTheme.ThrottleArcMarginRadians;
             DrawArc(_centre, gaugeRadius, burnStart - span, burnStart, 48, UiTheme.GaugeTrack, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
             if (burn > 0.001)
-                DrawArc(_centre, gaugeRadius, burnStart - span * (float)burn, burnStart, 48, UiTheme.BurnArc, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+            {
+                var total = 0.0;
+                if (_burnBands is not null)
+                {
+                    foreach (var band in _burnBands)
+                        total += band.Fraction;
+                }
+                if (total <= 1e-9)
+                    DrawArc(_centre, gaugeRadius, burnStart - span * (float)burn, burnStart, 48, UiTheme.BurnArc, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+                else
+                {
+                    // The first stage to fire at the bottom; each band takes its share of the fill.
+                    var from = 0.0;
+                    foreach (var band in _burnBands!)
+                    {
+                        var to = from + burn * band.Fraction / total;
+                        DrawArc(_centre, gaugeRadius, burnStart - span * (float)to, burnStart - span * (float)from, 24, UiTheme.BurnStageColour(band.Stage), UiTheme.Px(UiTheme.ThrottleArcWidth), true);
+                        from = to;
+                    }
+                }
+            }
         }
 
         // Plan 386: the suicide burn's tick on the same arc (its track is drawn when no node draws it).

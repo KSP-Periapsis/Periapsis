@@ -81,6 +81,17 @@ public sealed partial class MapView : Node3D
     /// <summary>The keys of the map toggle and the focus cycle (plan 273: the shared bindings; M and Tab unless the player rebound them).</summary>
     public KeyBindings Bindings { get; set; } = new(null);
 
+    /// <summary>Plan 385: the milliseconds a frame the planned-orbit rebuild may use while a node is dragged (the graphics preset's, <c>GraphicsQualityRules.NodeDragBudgetMs</c>).</summary>
+    public double NodeDragBudgetMs { get; set; } = 3.0;
+
+    /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_NODE_DRAG_OLD=1</c> drags a node with the old cadence (a rebuild every 200 ms at full quality, the handle on the lagging planned orbit).</summary>
+    public static bool LegacyNodeDrag { get; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_NODE_DRAG_OLD") == "1";
+
+    /// <summary>Plan 385: samples per planned segment of the planned orbit as built last, and the smoothed cost of its last rebuild in milliseconds (the harness reads them).</summary>
+    public int GhostSamples => _lines.GhostSamples;
+
+    public double GhostCostMs => _lines.GhostCostMs;
+
     /// <summary>Raised after the map is shown or hidden; the host switches the flight camera, picker and HUD.</summary>
     public event Action<bool>? ActiveChanged;
 
@@ -402,6 +413,12 @@ public sealed partial class MapView : Node3D
                 CycleFocus(key.ShiftPressed ? -1 : +1);
                 GetViewport().SetInputAsHandled();
             }
+            else if (Active && Bindings.Matches("camera.focus_primary_craft", key))
+            {
+                // Plan 385: the key that refocuses the active craft in flight does the same in the map (after a double click on a moon, say).
+                FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                GetViewport().SetInputAsHandled();
+            }
             else if (Active && key.Keycode == Key.Escape && (_editor.Retiming || _menu.Visible))
             {
                 // Escape abandons a retime (the node goes back) or closes the menu.
@@ -564,6 +581,9 @@ public sealed partial class MapView : Node3D
         query.VesselLandedOrCrashed = _session.IsLanded || _session.IsCrashed;
         query.Burning = _session.IsThrusting;
         query.NowSeconds = Time.GetTicksMsec() / 1000.0;
+        // Plan 385: while a node is dragged, the planned orbit is rebuilt as often as the preset's per-frame budget allows, cheaply, and in full quality on release.
+        query.DragBudgetMs = _editor.Retiming && !LegacyNodeDrag ? NodeDragBudgetMs : 0.0;
+        query.LegacyNodeMarker = LegacyNodeDrag;
         query.Plan = _session.ManoeuvrePlan;
         if (StationMode)
             PrepareStationQuery(ref query, world);

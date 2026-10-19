@@ -22,6 +22,7 @@ internal sealed partial class PlumeCensus
     private readonly string _outDir;
     private readonly List<string> _fails = new();
     private readonly List<object> _rows = new();
+    private readonly List<object> _variantRows = new();
     private Node3D? _parent;
     private int _phase;
     private bool _built;
@@ -131,6 +132,10 @@ internal sealed partial class PlumeCensus
                     thrustKn = Math.Round(nozzle.MaxThrustNewtons / 1000.0, 1),
                     baseRadius = Math.Round(radii[2], 3),
                     thrustRadius = Math.Round(ExhaustRules.NozzleRadiusMetres(nozzle.MaxThrustNewtons), 3),
+                    bellRadius = Math.Round(nozzle.NozzleRadiusMetres, 3),
+                    exitOffset = Math.Round(nozzle.ExitOffsetMetres, 3),
+                    profileDepth = Math.Round(nozzle.ProfileDepthMetres, 3),
+                    profile = nozzle.Profile.Select(v => Math.Round(v, 3)).ToList(),
                     lengths = lengths.Select(l => Math.Round(l, 2)).ToList(),
                 });
             }
@@ -154,12 +159,23 @@ internal sealed partial class PlumeCensus
         foreach (var (_, plumes) in census)
             plumes?.HideAll();
 
+        GimbalCheck();
+
         // Plan 377: the nozzles drawn per engine, base variant and every variant of the engines that have them.
         foreach (var (part, plumes) in census)
             _nozzleCounts[part] = plumes?.Nozzles.Count ?? 0;
         foreach (var (part, variant, plumes) in _vessel.BuildEngineVariantCensus(_parent))
         {
             _nozzleCounts[$"{part}/{variant}"] = plumes?.Nozzles.Count ?? 0;
+            if (plumes is not null)
+            {
+                plumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, 0.0);
+                foreach (var nozzle in plumes.Nozzles)
+                {
+                    if (nozzle.Visible)
+                        _variantRows.Add(new { part, variant, measured = nozzle.BellMeasured, baseRadius = Math.Round(nozzle.Node.GlobalTransform.Basis.X.Length(), 3), bellRadius = Math.Round(nozzle.NozzleRadiusMetres, 3), exitOffset = Math.Round(nozzle.ExitOffsetMetres, 3), profileDepth = Math.Round(nozzle.ProfileDepthMetres, 3), profile = nozzle.Profile.Select(v => Math.Round(v, 3)).ToList() });
+                }
+            }
             plumes?.HideAll();
         }
         // Plan 377: the variants of the two-bell engine show their own bells only (one plume per bell, none from a hidden variant's).
@@ -171,17 +187,92 @@ internal sealed partial class PlumeCensus
 
         _parent.QueueFree();
         // Plan 361: PERIAPSIS_JET_LOOK=1 runs the jet shimmer and trail gallery (phase 7) after the other galleries.
-        _phase = AerospikeRequested ? 9 : System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") == "1" ? 5 : JetLookRequested ? 7 : 6;
+        _phase = AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" ? 5 : JetLookRequested ? 7 : 6;
+    }
+
+    // ---- plan 385: the plume follows the gimbal ------------------------------------------------------------------
+
+    private readonly List<object> _gimbalRows = new();
+
+    /// <summary>
+    /// Every engine with a gimbal is built with its poses, deflected 0.1 rad in pitch and in yaw (the part's own range limits it), and its plumes drawn. Each nozzle's thrust transform is read
+    /// in the world before and after: the exhaust must have turned by exactly that world rotation (0.1 deg), so a nozzle the pose moves swings its plume and one it does not move keeps it,
+    /// and the exit must stay on the thrust transform's exhaust line. A nozzle that turned more than half a degree and whose plume did not is the bug this plan fixes.
+    /// </summary>
+    private void GimbalCheck()
+    {
+        var parent = new Node3D { Name = "GimbalCensus" };
+        _vessel.Root.AddChild(parent);
+        foreach (var (part, plumes, poses) in _vessel.BuildEngineGimbalCensus(parent))
+        {
+            if (plumes is null || poses is null || poses.GimbalNodes.Count == 0)
+                continue;
+            plumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, 0.0);
+            var restDirections = plumes.Nozzles.Select(n => n.ExhaustWorld).ToList();
+            var restBases = plumes.Nozzles.Select(n => n.ThrustNode.GlobalBasis.Orthonormalized()).ToList();
+            poses.ApplyGimbal(0.1, 0.1);
+            plumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, 0.0);
+            for (var i = 0; i < plumes.Nozzles.Count; i++)
+            {
+                var nozzle = plumes.Nozzles[i];
+                var world = nozzle.ThrustNode.GlobalBasis.Orthonormalized() * restBases[i].Inverse();
+                var nodeTurn = world.GetRotationQuaternion().GetAngle();
+                var expected = (world * restDirections[i]).Normalized();
+                var exhaustTurn = Math.Acos(Math.Clamp(nozzle.ExhaustWorld.Dot(restDirections[i]), -1.0, 1.0));
+                var error = Math.Acos(Math.Clamp(nozzle.ExhaustWorld.Dot(expected), -1.0, 1.0));
+                var exitError = (nozzle.ExitWorld - (nozzle.ThrustNode.GlobalPosition + nozzle.ExhaustWorld * (float)nozzle.ExitOffsetMetres)).Length();
+                _gimbalRows.Add(new
+                {
+                    part,
+                    nozzle = i,
+                    linked = nozzle.GimbalLinked,
+                    nodeTurnDegrees = Math.Round(Mathf.RadToDeg(nodeTurn), 3),
+                    exhaustTurnDegrees = Math.Round(Mathf.RadToDeg(exhaustTurn), 3),
+                    errorDegrees = Math.Round(Mathf.RadToDeg(error), 4),
+                });
+                if (error > Mathf.DegToRad(0.1))
+                    _fails.Add($"{part}[{i}]: the nozzle turned {Mathf.RadToDeg(nodeTurn):F2} deg and its plume {Mathf.RadToDeg(exhaustTurn):F2} deg, {Mathf.RadToDeg(error):F2} deg off the nozzle's own turn");
+                if (nodeTurn > Mathf.DegToRad(0.5) && exhaustTurn < Mathf.DegToRad(0.1))
+                    _fails.Add($"{part}[{i}]: the nozzle swung {Mathf.RadToDeg(nodeTurn):F2} deg and the plume stayed put");
+                if (nozzle.GimbalLinked == false)
+                    _fails.Add($"{part}[{i}]: the thrust transform does not hang under the gimbal transform");
+                if (exitError > 1e-4)
+                    _fails.Add($"{part}[{i}]: the plume's exit is {exitError:F4} m off the thrust transform's exhaust line");
+            }
+            plumes.HideAll();
+        }
+        parent.QueueFree();
     }
 
     // ---- plan 357 gallery: one engine of each kind, full throttle at sea level, side-on ----------------------------
 
-    private static readonly (string Part, bool Secondary, string Label)[] Gallery =
+    private static readonly (string Part, bool Secondary, string Label)[] JetGallery =
     {
         ("miniJetEngine", false, "juno"), ("JetEngine", false, "wheesley"), ("turboFanEngine", false, "whiplash"),
         ("turboJet", false, "panther-dry"), ("turboJet", true, "panther-wet"), ("turboFanSize2", false, "goliath"),
         ("RAPIER", false, "rapier-air"), ("RAPIER", true, "rapier-closed"), ("liquidEngine3_v2", false, "rocket"),
     };
+
+    /// <summary>Plan 385: <c>PERIAPSIS_PLUME_GALLERY=bells</c>: the stock rocket engines side-on at full throttle, to compare the plume's base with the drawn bell (<c>effects-bell-&lt;label&gt;.png</c>).</summary>
+    private static readonly (string Part, bool Secondary, string Label)[] BellGallery =
+    {
+        ("liquidEngine2", false, "swivel"), ("liquidEngine2_v2", false, "swivel-v2"), ("liquidEngine", false, "reliant"), ("liquidEngine_v2", false, "reliant-v2"),
+        ("liquidEngine3", false, "terrier"), ("liquidEngine3_v2", false, "terrier-v2"), ("liquidEngineMini", false, "spark"), ("liquidEngine2-2", false, "poodle"),
+        ("engineLargeSkipper", false, "skipper"), ("liquidEngine1-2", false, "mainsail"), ("nuclearEngine", false, "nerv"),
+    };
+
+    /// <summary>Plan 385: <c>PERIAPSIS_PLUME_GALLERY=gimbal</c>: an engine at full throttle with the gimbal deflected, side-on (<c>effects-gimbal-&lt;label&gt;.png</c>); <c>PERIAPSIS_PLUME_FIXED_AXIS=1</c> for the old plume.</summary>
+    private static readonly (string Part, bool Secondary, string Label)[] GimbalGallery =
+    {
+        ("liquidEngine2", false, "swivel"), ("SSME", false, "ssme"), ("radialLiquidEngine1-2", false, "thud"),
+    };
+
+    private static readonly string GalleryMode = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") ?? "";
+    private static readonly (string Part, bool Secondary, string Label)[] Gallery = GalleryMode switch { "bells" => BellGallery, "gimbal" => GimbalGallery, _ => JetGallery };
+    private static string GalleryPrefix => GalleryMode switch { "bells" => "effects-bell-", "gimbal" => "effects-gimbal-", _ => "effects-jet-" };
+    private PartPoseNodes? _galleryPoses;
+    private Basis? _galleryRestBasis;
+    private Vector3? _galleryTurnAxis;
 
     private int _galleryIndex, _galleryFrame;
     private PlumeNodes? _galleryPlumes;
@@ -206,7 +297,7 @@ internal sealed partial class PlumeCensus
             // Under the vessel root's parent, not the root: staging rebuilds the root's children.
             (_vessel.Root.GetParent() ?? _vessel.Root).AddChild(_galleryParent);
             _galleryParent.GlobalPosition = _vessel.Root.GlobalPosition + new Vector3(0f, 90f, 40f);
-            _galleryPlumes = _vessel.BuildEnginePart(part, _galleryParent);
+            _galleryPlumes = _vessel.BuildEnginePartPosed(part, _galleryParent, out _galleryPoses);
             _galleryFrame = 0;
             if (_galleryPlumes is null)
             {
@@ -216,19 +307,31 @@ internal sealed partial class PlumeCensus
             }
         }
         _galleryTime += 1.0 / 60.0;
+        if (GalleryMode == "gimbal" && _galleryPoses is not null)
+        {
+            // The camera looks along the nozzle's turn axis (so the swing lies in the picture): the world rotation of the thrust transform between rest and now.
+            var thrustNode = _galleryPlumes.Nozzles[0].ThrustNode;
+            _galleryRestBasis ??= thrustNode.GlobalBasis.Orthonormalized();
+            _galleryPoses.ApplyGimbal(0.3, 0.0);
+            var q = (thrustNode.GlobalBasis.Orthonormalized() * _galleryRestBasis.Value.Inverse()).GetRotationQuaternion();
+            if (q.GetAngle() > 1e-3)
+                _galleryTurnAxis = q.GetAxis().Normalized();
+        }
         _galleryPlumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, _galleryTime, secondary);
         var nozzle = _galleryPlumes.Nozzles[0];
         var focus = nozzle.ThrustNode.GlobalPosition + -(_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized() * 1.2f;
-        var distance = part == "liquidEngine3_v2" ? 10f : 5f;
+        var distance = part == "liquidEngine3_v2" ? 10f : GalleryMode == "bells" ? 6f : 5f;
         // From below the plume, looking up a little, so the background is sky and an additive flame reads against it.
         var up = (_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized();
         var side = up.Cross(Vector3.Right).Normalized();
         if (side.LengthSquared() < 0.5f)
             side = up.Cross(Vector3.Forward).Normalized();
+        if (GalleryMode == "gimbal" && _galleryTurnAxis is { } axis)
+            side = axis;
         _camera.SetFreeView(focus + side * distance - up * (0.2f * distance), focus, up);
         if (++_galleryFrame < 6)
             return;
-        var path = System.IO.Path.Combine(_outDir, $"effects-jet-{label}.png");
+        var path = System.IO.Path.Combine(_outDir, $"{GalleryPrefix}{label}.png");
         _saveShot(path);
         _galleryRows.Add(new
         {
@@ -244,6 +347,8 @@ internal sealed partial class PlumeCensus
         });
         _galleryPlumes.HideAll();
         _galleryPlumes = null;
+        _galleryRestBasis = null;
+        _galleryTurnAxis = null;
         _galleryIndex++;
     }
 
@@ -265,6 +370,8 @@ internal sealed partial class PlumeCensus
         lengthSamples = _lengthSamples,
         lengthOrderViolations = _lengthOrderViolations,
         lengthOverSqrtThrustMinMax = new[] { Math.Round(_thrustLengthMinRatio, 5), Math.Round(_thrustLengthMaxRatio, 5) },
+        gimbalRows = _gimbalRows,
         engineRows = _rows,
+        variantRows = _variantRows,
     };
 }

@@ -152,6 +152,9 @@ public partial class Boot
     {
         var levels = Periapsis.Data.Settings.GraphicsQualityRules.ShaderLevels(graphics.Quality);
         _bodies?.SetQuality((float)levels.LodBias, levels.DetailQuality);
+        // Plan 385: the per-frame budget of the planned-orbit rebuild while a node is dragged.
+        if (_map is not null)
+            _map.NodeDragBudgetMs = Periapsis.Data.Settings.GraphicsQualityRules.NodeDragBudgetMs(graphics.Quality);
         // Plan 373: the part lights that are real lights at once.
         if (_vessel is not null)
             _vessel.MaxActiveLights = graphics.MaxActiveLights;

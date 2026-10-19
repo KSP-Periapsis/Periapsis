@@ -54,6 +54,17 @@ public static class GraphicsQualityRules
         _ => Medium,
     };
 
+    /// <summary>
+    /// Plan 385: the milliseconds a frame the map may spend rebuilding the planned orbit while a manoeuvre node is dragged (the preview is rebuilt as often as this allows):
+    /// Low 2, Medium 3, High 5. A stored preset below Low (never chosen) is High.
+    /// </summary>
+    public static double NodeDragBudgetMs(int storedLevel) => (storedLevel < Low ? High : Math.Min(High, storedLevel)) switch
+    {
+        High => 5.0,
+        Medium => 3.0,
+        _ => 2.0,
+    };
+
     /// <summary>The shader levels in force for a stored preset: a game that never chose one (a negative code) keeps the full detail it always had.</summary>
     public static GraphicsQualityProfile ShaderLevels(int storedLevel) => Profile(storedLevel < Low ? High : storedLevel);
 }

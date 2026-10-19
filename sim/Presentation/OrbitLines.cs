@@ -193,6 +193,15 @@ public struct OrbitLineQuery
     /// <summary>Real time in seconds, for the rebuild throttle.</summary>
     public double NowSeconds;
 
+    /// <summary>
+    /// Plan 385: more than 0 while a manoeuvre node is being dragged, and then the milliseconds a frame the planned-orbit rebuild may use (from the graphics preset, <c>GraphicsQualityRules.NodeDragBudgetMs</c>):
+    /// the preview is rebuilt as often as that allows, with <see cref="OrbitLines.DragSamplesPerSegment"/> samples, and rebuilt in full quality once the drag ends.
+    /// </summary>
+    public double DragBudgetMs;
+
+    /// <summary>Plan 385 diagnostic (the before pictures and numbers): a node sits at the planned orbit's own first sample, which lags a drag until the next rebuild, as before the plan.</summary>
+    public bool LegacyNodeMarker;
+
     /// <summary>Close-up multiple of the focus radius (default 8).</summary>
     public double CloseMultiplier;
 
@@ -652,6 +661,23 @@ public sealed class OrbitLines
     /// <summary>Samples per planned segment.</summary>
     public const int GhostSamplesPerSegment = 200;
 
+    /// <summary>Plan 385: samples per planned segment while a node is dragged (a quarter of the full count: a line that follows the pointer needs the shape, not the detail).</summary>
+    public const int DragSamplesPerSegment = 48;
+
+    /// <summary>
+    /// Plan 385: the shortest time between two rebuilds that keeps the average rebuild cost within the per-frame budget: a rebuild that costs <paramref name="costMs"/> against a budget of
+    /// <paramref name="budgetMs"/> a frame is spread over <c>ceil(cost / budget)</c> frames of <paramref name="frameSeconds"/> each, so one that fits the budget runs every frame and a chain
+    /// of interplanetary segments that costs ten times the budget runs every tenth frame (the interval is half a frame short of the whole number of frames, so frame-time jitter does not push
+    /// a rebuild to the frame after). Zero for a cost that fits (or none measured yet).
+    /// </summary>
+    public static double MinRebuildIntervalSeconds(double costMs, double budgetMs, double frameSeconds)
+    {
+        if (budgetMs <= 0.0 || costMs <= budgetMs)
+            return 0.0;
+        var frames = System.Math.Ceiling(costMs / budgetMs);
+        return (frames - 0.5) * System.Math.Clamp(frameSeconds, 1.0 / 240.0, 0.1);
+    }
+
     /// <summary>
     /// Content hash of the plan: every node's burn epoch and all three Δv components. Any edit changes it, which is what forces the preview to be rebuilt
     /// (it used to key on the vessel and the node count alone, so editing a Δv never refreshed the line).
@@ -721,6 +747,15 @@ public sealed class OrbitLines
     private bool _ghostHaveResult;
     private int _ghostVessel = -1, _ghostNodeCount = -1, _ghostHash;
     private double _ghostCalcSeconds = double.NegativeInfinity, _ghostLaunchSeconds = double.NegativeInfinity;
+    private int _ghostSamples = GhostSamplesPerSegment;
+    private double _ghostCostMs;
+    private double _lastNowSeconds = double.NaN, _frameSeconds = 1.0 / 60.0;
+
+    /// <summary>Plan 385: the measured cost of the last planned-orbit rebuild, milliseconds (smoothed).</summary>
+    public double GhostCostMs => _ghostCostMs;
+
+    /// <summary>Plan 385: the samples per segment of the planned orbit as built last.</summary>
+    public int GhostSamples => _ghostSamples;
 
     private void ResetGhost()
     {
@@ -733,29 +768,38 @@ public sealed class OrbitLines
         _ghostLaunchSeconds = double.NegativeInfinity;
     }
 
-    private void RefreshGhost(SimWorld world, ManoeuvrePlan plan, int index, RailsVessel vessel, double nowSeconds)
+    private void RefreshGhost(SimWorld world, ManoeuvrePlan plan, int index, RailsVessel vessel, double nowSeconds, double dragBudgetMs)
     {
         var hash = ComputePlanHash(plan);
-        if (GhostCacheValid(_ghostHaveResult, _ghostVessel, index, _ghostNodeCount, plan.Count, _ghostHash, hash, nowSeconds - _ghostCalcSeconds))
+        var dragging = dragBudgetMs > 0.0;
+        var samples = dragging ? DragSamplesPerSegment : GhostSamplesPerSegment;
+        // Plan 385: a drag that ended leaves a cheap preview behind; the full-quality one is built at once.
+        var sameQuality = samples == _ghostSamples;
+        if (sameQuality && GhostCacheValid(_ghostHaveResult, _ghostVessel, index, _ghostNodeCount, plan.Count, _ghostHash, hash, nowSeconds - _ghostCalcSeconds))
             return;
         // Plan 331: the chain of planned orbits is Keplerian from the vessel's elements to the node and on, so while the plan and those elements are the same it is the
         // same whatever the clock says (the lines are anchored to the bodies' present places when drawn, not when built). The age limit only served to follow a changing vessel.
-        if (_ghostHaveResult && _ghostVessel == index && _ghostNodeCount == plan.Count && _ghostHash == hash && _ghostElements.Matches(vessel.Elements, vessel.DominantBodyId, 0))
+        if (sameQuality && _ghostHaveResult && _ghostVessel == index && _ghostNodeCount == plan.Count && _ghostHash == hash && _ghostElements.Matches(vessel.Elements, vessel.DominantBodyId, 0))
             return;
         // While the plan keeps changing do not rebuild more often than the throttle; the old segments stay on screen unless the node count changed
-        // (the markers would then index past the new plan).
-        if (_ghostHaveResult && _ghostSegments is not null && _ghostNodeCount == plan.Count && _ghostVessel == index
-            && nowSeconds - _ghostLaunchSeconds < GhostLaunchThrottleSeconds)
-            return;
+        // (the markers would then index past the new plan). Plan 385: during a node drag the interval is the one the measured rebuild cost needs to stay within the per-frame
+        // budget (every frame when it fits), and ending the drag lifts the throttle for the one full-quality rebuild.
+        if (_ghostHaveResult && _ghostSegments is not null && _ghostNodeCount == plan.Count && _ghostVessel == index && sameQuality)
+        {
+            var interval = dragging ? MinRebuildIntervalSeconds(_ghostCostMs, dragBudgetMs, _frameSeconds) : GhostLaunchThrottleSeconds;
+            if (nowSeconds - _ghostLaunchSeconds < interval)
+                return;
+        }
         if (_ghostNodeCount != plan.Count)
             _ghostSegments = null;
 
         GhostRebuilds++;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             // The chain is folded once and shared: the segments, the burn frames and the post-burn elements all start from it.
             _ghostStates = plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities);
-            _ghostSegments = _ghostStates is null ? null : plan.GetChainedSegments(_ghostStates, world.Bodies, world.BodyPositions, world.BodyVelocities, GhostSamplesPerSegment);
+            _ghostSegments = _ghostStates is null ? null : plan.GetChainedSegments(_ghostStates, world.Bodies, world.BodyPositions, world.BodyVelocities, samples);
             _ghostBases = _ghostStates is null ? null : plan.GetAllNodeBasesAtEpoch(_ghostStates, world.Bodies);
         }
         catch (ArgumentException)
@@ -764,6 +808,9 @@ public sealed class OrbitLines
             _ghostBases = null;
             _ghostStates = null;
         }
+        var costMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        _ghostCostMs = _ghostCostMs <= 0.0 ? costMs : 0.5 * _ghostCostMs + 0.5 * costMs;
+        _ghostSamples = samples;
         _ghostHaveResult = true;
         _ghostElements.Remember(vessel.Elements, vessel.DominantBodyId, 0);
         _ghostVessel = index;
@@ -785,12 +832,16 @@ public sealed class OrbitLines
             return;
         }
         var vessel = world.Vessels[index].Vessel;
-        RefreshGhost(world, plan, index, vessel, query.NowSeconds);
+        if (!double.IsNaN(_lastNowSeconds) && query.NowSeconds > _lastNowSeconds)
+            _frameSeconds = 0.8 * _frameSeconds + 0.2 * System.Math.Min(query.NowSeconds - _lastNowSeconds, 0.1);
+        _lastNowSeconds = query.NowSeconds;
+        RefreshGhost(world, plan, index, vessel, query.NowSeconds, query.DragBudgetMs);
         var segments = _ghostSegments;
         if (segments is null || segments.Count == 0)
             return;
 
         var ut = world.UniversalTime;
+        var planHash = ComputePlanHash(plan);
         var count = System.Math.Min(segments.Count, plan.Count);
         for (var i = 0; i < count; i++)
         {
@@ -831,6 +882,9 @@ public sealed class OrbitLines
             // The node: where the planned orbit starts, and the direction of its burn in the frame at its own epoch.
             var node = plan.Nodes[i];
             var position = centre + NodePosition(segment.Current, node.UniversalTime) - query.Origin;
+            // Plan 385: while the planned orbit lags the plan (a node being dragged), the node sits on the path it starts from, which the drag does not change, so the handle follows the pointer every frame.
+            if (!query.LegacyNodeMarker && _ghostHash != planHash && PrePath(set, i, node.UniversalTime) is { } onPath)
+                position = onPath.Centre + NodePosition(onPath.Points, node.UniversalTime);
             Vec3? direction = null;
             var dvMagnitude = ManoeuvreEditing.DeltaVMagnitude(node);
             if (_ghostBases is { } bases && i < bases.Length && bases[i] is { } basis)
@@ -842,6 +896,19 @@ public sealed class OrbitLines
             set.NodeMarkers.Add(new ManoeuvreNodeMarker(i, i == plan.SelectedIndex, position, direction, dvMagnitude));
             AddPlannedApsides(world, i, centre - query.Origin, set);
         }
+    }
+
+    /// <summary>Plan 385: the picking path node <paramref name="i"/> starts from (index i) that covers <paramref name="ut"/>, or null.</summary>
+    private static PickPath? PrePath(OrbitLineSet set, int i, double ut)
+    {
+        foreach (var path in set.PickPaths)
+        {
+            if (path.Index != i || path.Points.Count < 2)
+                continue;
+            if (path.Points[0].Ut <= ut && ut <= path.Points[path.Points.Count - 1].Ut)
+                return path;
+        }
+        return null;
     }
 
     /// <summary>

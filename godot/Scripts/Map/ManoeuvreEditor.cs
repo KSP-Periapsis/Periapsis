@@ -61,6 +61,15 @@ public sealed class ManoeuvreEditor
     /// <summary>A right click on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
     public event Action<int, Vector2>? ContextMenuRequested;
 
+    /// <summary>Plan 385 (harness): the retime calls, how many found the path under the pointer, and the last hit's UT and distance in pixels.</summary>
+    public int RetimeCalls { get; private set; }
+
+    public int RetimeHits { get; private set; }
+
+    public double LastRetimeUt { get; private set; }
+
+    public double LastRetimePixels { get; private set; }
+
     /// <summary>True while a node is being dragged along its path.</summary>
     public bool Retiming => _retimeIndex >= 0;
 
@@ -276,8 +285,12 @@ public sealed class ManoeuvreEditor
     private void Retime(Vector2 position)
     {
         // The path the node starts from: index i is the pre-burn orbit of node i (0 the vessel's own).
-        if (!TryFindOnLines(position, _retimeIndex, out _, out var hit, out _))
+        RetimeCalls++;
+        if (!TryFindOnLines(position, _retimeIndex, out _, out var hit, out var hitPixels))
             return;
+        RetimeHits++;
+        LastRetimeUt = hit.Ut;
+        LastRetimePixels = hitPixels;
         _session.SetManoeuvreNodeTime(ManoeuvreEditing.ClampRetimeUt(hit.Ut, _session.UniversalTime));
         // The plan keeps its nodes sorted by time; the selection follows the moved node.
         _retimeIndex = _session.ManoeuvrePlan.SelectedIndex;

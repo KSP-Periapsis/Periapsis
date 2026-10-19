@@ -23,7 +23,7 @@ public sealed partial class BurnBar : Control
         MouseFilter = MouseFilterEnum.Ignore;
         Visible = false;
         var width = UiTheme.Px(UiTheme.BurnBarTextWidth);
-        CustomMinimumSize = new Vector2(width, UiTheme.Px(UiTheme.BurnBarHeight));
+        CustomMinimumSize = new Vector2(width, UiTheme.Px(UiTheme.BurnBarHeight + UiTheme.BurnStripGap + UiTheme.BurnStripHeight));
         Size = CustomMinimumSize;
         _lines = new VBoxContainer
         {
@@ -37,6 +37,37 @@ public sealed partial class BurnBar : Control
 
     /// <summary>The model as of the last <see cref="Refresh"/> (the harness reads the bands and lines).</summary>
     public BurnBarModel Model => _model;
+
+    /// <summary>Plan 385: the stacked strip under the lines, one segment per stage in its own colour (the harness reads the rectangles).</summary>
+    public IReadOnlyList<(int Stage, Rect2 Rect)> StripSegments()
+    {
+        var list = new List<(int, Rect2)>();
+        var width = UiTheme.Px(UiTheme.BurnBarTextWidth);
+        var top = UiTheme.Px(UiTheme.BurnBarHeight + UiTheme.BurnStripGap);
+        var height = UiTheme.Px(UiTheme.BurnStripHeight);
+        var x = 0f;
+        foreach (var band in _model.Bands)
+        {
+            var w = Mathf.Min(width - x, width * (float)band.Fraction);
+            if (w <= 0f)
+                continue;
+            list.Add((band.Stage, new Rect2(x, top, w, height)));
+            x += w;
+        }
+        return list;
+    }
+
+    public override void _Draw()
+    {
+        if (!_model.Visible)
+            return;
+        var width = UiTheme.Px(UiTheme.BurnBarTextWidth);
+        var top = UiTheme.Px(UiTheme.BurnBarHeight + UiTheme.BurnStripGap);
+        var height = UiTheme.Px(UiTheme.BurnStripHeight);
+        DrawRect(new Rect2(0f, top, width, height), UiTheme.GaugeTrack);
+        foreach (var (stage, rect) in StripSegments())
+            DrawRect(rect, UiTheme.BurnStageColour(stage));
+    }
 
     /// <summary>The text of each line shown now, top to bottom.</summary>
     public IReadOnlyList<string> LineTexts
@@ -58,6 +89,7 @@ public sealed partial class BurnBar : Control
     {
         _model.Update(snapshot);
         Visible = _model.Visible;
+        QueueRedraw();
         if (!_model.Visible)
             return;
         var lines = _model.Lines;

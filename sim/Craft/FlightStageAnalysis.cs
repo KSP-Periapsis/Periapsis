@@ -229,20 +229,23 @@ public static class FlightStageAnalysis
         return 0;
     }
 
+    /// <summary>Plan 385: one stage's share of a burn: the Δv it flies, and the time that takes from the stage's own mass, mass flow (thrust and Isp) and exhaust velocity.</summary>
+    public readonly record struct BurnStageShare(int Stage, double DeltaVMetresPerSecond, double Seconds);
+
     /// <summary>
-    /// Time to fly <paramref name="deltaVMetresPerSecond"/> through the stages in firing order, each
-    /// stage with its own mass, mass flow and exhaust velocity: t = (m₀/ṁ)(1 − e^(−Δv/vₑ)) per stage.
-    /// A stage contributes at most the Δv it can deliver; the rest falls to the next stage.
-    /// Returns null when no row can supply any Δv (the caller falls back to a single-thruster estimate).
+    /// Plan 385: splits a burn of <paramref name="deltaVMetresPerSecond"/> over the stages in firing order, each stage with its own mass, mass flow and exhaust velocity:
+    /// <c>t = (m0 / mdot) (1 - exp(-dv / ve))</c> per stage. A stage contributes at most the Δv it can deliver; the rest falls to the next stage, and what no stage can supply is
+    /// <paramref name="shortfallDeltaV"/>. Empty (shortfall = the whole Δv) when no row can supply any. Taken from the live analysis, so a staging in mid-burn drops the spent stage's row and
+    /// the shares are the stages still to fly.
     /// </summary>
-    public static double? BurnDurationSeconds(FlightAnalysisResult analysis, double deltaVMetresPerSecond)
+    public static IReadOnlyList<BurnStageShare> BurnStageShares(FlightAnalysisResult analysis, double deltaVMetresPerSecond, out double shortfallDeltaV)
     {
+        var shares = new List<BurnStageShare>();
+        shortfallDeltaV = System.Math.Max(0.0, deltaVMetresPerSecond);
         if (analysis.Rows is null || deltaVMetresPerSecond <= 0)
-            return null;
+            return shares;
 
         var remaining = deltaVMetresPerSecond;
-        var seconds = 0.0;
-        var any = false;
         foreach (var row in analysis.Rows)
         {
             if (remaining <= 1e-9)
@@ -252,13 +255,29 @@ public static class FlightStageAnalysis
                 continue;
 
             var dv = System.Math.Min(remaining, row.DeltaVMetresPerSecond);
-            seconds += row.MassAtIgnitionKg / row.MassFlowKgPerSec
-                       * (1.0 - System.Math.Exp(-dv / row.ExhaustVelocityMetresPerSecond));
+            var seconds = row.MassAtIgnitionKg / row.MassFlowKgPerSec
+                          * (1.0 - System.Math.Exp(-dv / row.ExhaustVelocityMetresPerSecond));
+            shares.Add(new BurnStageShare(row.Stage, dv, seconds));
             remaining -= dv;
-            any = true;
         }
 
-        return any ? seconds : null;
+        shortfallDeltaV = System.Math.Max(0.0, remaining);
+        return shares;
+    }
+
+    /// <summary>
+    /// Time to fly <paramref name="deltaVMetresPerSecond"/> through the stages in firing order (the sum of <see cref="BurnStageShares"/>).
+    /// Returns null when no row can supply any Δv (the caller falls back to a single-thruster estimate).
+    /// </summary>
+    public static double? BurnDurationSeconds(FlightAnalysisResult analysis, double deltaVMetresPerSecond)
+    {
+        var shares = BurnStageShares(analysis, deltaVMetresPerSecond, out _);
+        if (shares.Count == 0)
+            return null;
+        var seconds = 0.0;
+        foreach (var share in shares)
+            seconds += share.Seconds;
+        return seconds;
     }
 
     private static (ResourceInventory Inventory, double TotalWetMassKg) BuildFlightInventory(
