@@ -99,6 +99,9 @@ public readonly record struct FlightHudSnapshot
     /// <summary>True when the orbit is hyperbolic or parabolic (e ≥ 1, or SMA ≤ 0). No Ap in this case.</summary>
     public bool Escaping { get; init; }
 
+    /// <summary>Plan 375: the action groups that are on (the controlled craft's: SAS, RCS, brakes, gear and lights read live, the rest latched).</summary>
+    public Periapsis.Sim.Craft.ActionGroupFlags ActionGroupsOn { get; init; }
+
     /// <summary>True when RCS thrusters are enabled (read from <see cref="DemoFreePlaySession.RcsEnabled"/>).</summary>
     public bool RcsEnabled { get; init; }
 

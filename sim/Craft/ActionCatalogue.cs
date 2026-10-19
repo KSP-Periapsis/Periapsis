@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Sim.Craft;
+
+/// <summary>What a catalogued action does when its group is triggered (plan 375). The flight session implements each kind once.</summary>
+public enum PartActionKind
+{
+    /// <summary>Start an engine.</summary>
+    EngineActivate,
+    /// <summary>Stop an engine.</summary>
+    EngineShutdown,
+    /// <summary>Flip an engine on or off.</summary>
+    EngineToggle,
+    /// <summary>Switch a multi-mode engine's mode.</summary>
+    EngineMode,
+    /// <summary>Decouple at the part.</summary>
+    Decouple,
+    /// <summary>Open a parachute.</summary>
+    ParachuteDeploy,
+    /// <summary>Cut a parachute.</summary>
+    ParachuteCut,
+    /// <summary>Flip a panel, antenna or radiator between extended and retracted.</summary>
+    DeployToggle,
+    /// <summary>Extend a panel, antenna or radiator.</summary>
+    DeployExtend,
+    /// <summary>Retract a panel, antenna or radiator.</summary>
+    DeployRetract,
+    /// <summary>Open or close an animated part (a bay, a shield).</summary>
+    AnimationToggle,
+    /// <summary>Extend or retract a telescopic ladder.</summary>
+    LadderToggle,
+    /// <summary>Deploy or retract a surface drill.</summary>
+    DrillDeployToggle,
+    /// <summary>Switch a light.</summary>
+    Light,
+    /// <summary>Lower or raise a leg or gear.</summary>
+    GearToggle,
+    /// <summary>A wheel's brake (follows the Brakes input).</summary>
+    WheelBrake,
+    /// <summary>An airbrake (follows the Brakes input).</summary>
+    AirBrake,
+    /// <summary>Start or stop a converter.</summary>
+    ConverterToggle,
+    /// <summary>Hibernate or wake a probe core.</summary>
+    HibernateToggle,
+    /// <summary>Undock at a docking port.</summary>
+    Undock,
+}
+
+/// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>
+public sealed record CatalogueAction(ActionKey Key, string Label, PartActionKind Kind, ActionGroupFlags Default);
+
+/// <summary>
+/// The actions a part offers for assignment and their default groups (plan 375), derived from the part's modules. Labels are ours;
+/// the ids are the original's, matched byte for byte. Actions of a craft that nothing here offers are not shown in the editor but
+/// are kept verbatim by <see cref="ActionAssignments"/> (and so by the craft writer).
+/// </summary>
+public static class ActionCatalogue
+{
+    /// <summary>The first ordinal of a module that offers actions (one set per part, except converters).</summary>
+    private static readonly string[] EngineModules = { "ModuleEngines", "ModuleEnginesFX" };
+
+    /// <summary>The actions <paramref name="def"/> offers, in module order. Empty for a part with none.</summary>
+    public static IReadOnlyList<CatalogueAction> For(PartDefinition def)
+    {
+        var list = new List<CatalogueAction>();
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        var engineDone = false;
+        var lightChangerDone = false;
+        var wheelDeployable = WheelPartData.TryParseWheel(def, out var wheel) && CraftDeployStates.IsDeployableWheel(wheel);
+        var deployModule = CraftDeployStates.DeployableModuleName(def);
+        foreach (var module in def.SourceNode.Nodes)
+        {
+            if (!string.Equals(module.Name, "MODULE", StringComparison.Ordinal) || module.GetValues("name") is not { Count: > 0 } names)
+                continue;
+            var name = names[0].Trim();
+            seen.TryGetValue(name, out var ordinal);
+            seen[name] = ordinal + 1;
+            ActionGroupFlags DefaultOf(ActionGroupFlags module0) =>
+                module.GetValues("defaultActionGroup") is { Count: > 0 } v ? ActionGroups.Parse(v[0]) : module0;
+            ActionKey K(string action) => new(name, ordinal, action);
+
+            if (Array.IndexOf(EngineModules, name) >= 0 && ordinal == 0 && !engineDone)
+            {
+                engineDone = true;
+                list.Add(new CatalogueAction(K("ActivateAction"), "Activate engine", PartActionKind.EngineActivate, DefaultOf(ActionGroupFlags.None)));
+                list.Add(new CatalogueAction(K("ShutdownAction"), "Shutdown engine", PartActionKind.EngineShutdown, DefaultOf(ActionGroupFlags.None)));
+                list.Add(new CatalogueAction(K("OnAction"), "Toggle engine", PartActionKind.EngineToggle, DefaultOf(ActionGroupFlags.None)));
+                continue;
+            }
+            switch (name)
+            {
+                case "MultiModeEngine" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("ModeAction"), "Switch engine mode", PartActionKind.EngineMode, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleDecouple" or "ModuleAnchoredDecoupler" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("DecoupleAction"), "Decouple", PartActionKind.Decouple, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleParachute" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("DeployAction"), "Deploy parachute", PartActionKind.ParachuteDeploy, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("CutAction"), "Cut parachute", PartActionKind.ParachuteCut, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleDeployableSolarPanel" or "ModuleDeployableAntenna" or "ModuleDeployableRadiator"
+                    when ordinal == 0 && string.Equals(deployModule, name, StringComparison.Ordinal):
+                    var noun = name == "ModuleDeployableSolarPanel" ? "panels" : name == "ModuleDeployableAntenna" ? "antenna" : "radiator";
+                    list.Add(new CatalogueAction(K("ExtendPanelsAction"), "Toggle " + noun, PartActionKind.DeployToggle, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ExtendAction"), "Extend " + noun, PartActionKind.DeployExtend, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("RetractAction"), "Retract " + noun, PartActionKind.DeployRetract, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleAnimateGeneric" when ordinal == 0 && AnimateGenericDeploy.HasModule(def):
+                    list.Add(new CatalogueAction(K("ToggleAction"), "Toggle", PartActionKind.AnimationToggle, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "RetractableLadder" when ordinal == 0 && LadderData.IsRetractable(def):
+                    list.Add(new CatalogueAction(K("ToggleAction"), "Toggle ladder", PartActionKind.LadderToggle, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleAnimationGroup" when ordinal == 0 && AnimationGroupData.ReadPart(def) is { IsDrillDeploy: true }:
+                    list.Add(new CatalogueAction(K("ToggleModuleAction"), "Toggle drill", PartActionKind.DrillDeployToggle, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                // Plan 373: the cabin and docking-port lights are a ModuleColorChanger on the emissive colour in the Light group; the light switch drives them like a lamp.
+                case "ModuleColorChanger" when !lightChangerDone && ColorChangerSpec.TryRead(def) is not null && IsLightChanger(module):
+                    lightChangerDone = true;
+                    list.Add(new CatalogueAction(K("ToggleAction"), "Toggle cabin light", PartActionKind.Light, DefaultOf(ActionGroupFlags.Light)));
+                    break;
+                case "ModuleLight":
+                    list.Add(new CatalogueAction(K("ToggleLightAction"), "Toggle light", PartActionKind.Light, DefaultOf(ActionGroupFlags.Light)));
+                    break;
+                case "ModuleWheelDeployment" when ordinal == 0 && wheelDeployable:
+                    list.Add(new CatalogueAction(K("ActionToggle"), "Toggle gear", PartActionKind.GearToggle, DefaultOf(ActionGroupFlags.Gear)));
+                    break;
+                case "ModuleWheelBrakes" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("BrakeAction"), "Brakes", PartActionKind.WheelBrake, DefaultOf(ActionGroupFlags.Brakes)));
+                    break;
+                case "ModuleAeroSurface" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("ActionToggleBrakes"), "Toggle airbrake", PartActionKind.AirBrake, DefaultOf(ActionGroupFlags.Brakes)));
+                    break;
+                case "ModuleResourceConverter" when ResourceConverterData.ReadPart(def).Count > 0:
+                    list.Add(new CatalogueAction(K("ToggleResourceConverterAction"),
+                        ordinal == 0 ? "Toggle converter" : "Toggle converter " + (ordinal + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        PartActionKind.ConverterToggle, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleCommand" when ordinal == 0 && CommandModuleData.ReadHibernation(def) is not null:
+                    list.Add(new CatalogueAction(K("HibernateToggle"), "Toggle hibernation", PartActionKind.HibernateToggle, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleDockingNode" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("UndockAction"), "Undock", PartActionKind.Undock, DefaultOf(ActionGroupFlags.None)));
+                    break;
+            }
+        }
+        return list;
+    }
+
+    private static bool IsLightChanger(ConfigNode module) =>
+        module.GetValues("shaderProperty") is { Count: > 0 } shader && string.Equals(shader[0].Trim(), ColorChangerSpec.EmissiveProperty, StringComparison.Ordinal)
+        && module.GetValues("defaultActionGroup") is { Count: > 0 } group && string.Equals(group[0].Trim(), ColorChangerSpec.LightGroup, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The groups an offered action is in: the override when there is one, else its default.</summary>
+    public static ActionGroupFlags Effective(CatalogueAction action, ActionAssignments? assignments) =>
+        assignments is null ? action.Default : assignments.GetOr(action.Key, action.Default);
+
+    /// <summary>The overrides after putting <paramref name="action"/> in exactly <paramref name="flags"/>.</summary>
+    public static ActionAssignments Set(ActionAssignments? assignments, CatalogueAction action, ActionGroupFlags flags) =>
+        (assignments ?? ActionAssignments.Empty).With(action.Key, flags, action.Default);
+
+    /// <summary>
+    /// The catalogued actions of <paramref name="def"/> that sit in <paramref name="group"/> under <paramref name="assignments"/>.
+    /// </summary>
+    public static IEnumerable<CatalogueAction> InGroup(PartDefinition def, ActionAssignments? assignments, ActionGroupFlags group)
+    {
+        foreach (var a in For(def))
+            if ((Effective(a, assignments) & group) != 0)
+                yield return a;
+    }
+}

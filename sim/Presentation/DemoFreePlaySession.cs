@@ -1443,6 +1443,8 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 121: the panels' tracking angles go onto the world record with the rest.
         SyncPanelAnglesToWorld();
+        // Plan 375: the group switches the sim keeps itself (SAS, RCS, brakes, gear, lights).
+        SyncActionGroupsToWorld();
 
         if (_flight?.ActivePhysics is { } live)
         {
@@ -2379,6 +2381,7 @@ public sealed partial class DemoFreePlaySession
             RcsEnabled = RcsEnabled,
             StabilityAssistEnabled = StabilityAssistEnabled,
             BrakesOn = BrakesApplied,
+            ActionGroupsOn = ActionGroupsOn(),
             GearDown = GearDown,
             LightsOn = LightsOn,
             ControlLostReason = ControlLostReason,
@@ -3129,6 +3132,8 @@ public sealed partial class DemoFreePlaySession
         var craftVariants = CraftDeployStates.ReadSelectedVariants(craft, externalPartCatalogue.ByName);
         if (craftVariants.Count > 0)
             world.SetSelectedVariants(world.Vessels.Count - 1, craftVariants);
+        // Plan 375: the craft's action-group assignments
+        ApplyCraftActionAssignments(world, world.Vessels.Count - 1, craft, externalPartCatalogue.ByName);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -3314,6 +3319,7 @@ public sealed partial class DemoFreePlaySession
             }
             LastStagingDecouplers = decouplersCut;
             StagingSerial++;
+            NoteStageFired();
 
             // Recompute thruster from activated engines (after split, so each vessel has its own)
             RecomputeThrusterFromActivated();
@@ -4101,6 +4107,8 @@ public sealed partial class DemoFreePlaySession
         var craftVariants = CraftDeployStates.ReadSelectedVariants(craft, catalogue.ByName);
         if (craftVariants.Count > 0)
             World.SetSelectedVariants(PrimaryVesselIndex, craftVariants);
+        // Plan 375: the craft's action-group assignments
+        ApplyCraftActionAssignments(World, PrimaryVesselIndex, craft, catalogue.ByName);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -7220,7 +7228,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 333: the throttle is an accelerator for powered wheels too, added to W/S.
         var driveThrottle = IsOutOfPower ? 0.0 : System.Math.Clamp(_controls.PitchRate + _controls.Throttle, -1.0, 1.0);
         var command = _isDrivable
-            ? new DriveCommand(driveThrottle, _controls.YawRate, _controls.Brake > 0.5)
+            ? new DriveCommand(driveThrottle, System.Math.Clamp(_controls.YawRate + _controls.WheelSteer, -1.0, 1.0), _controls.Brake > 0.5)
             : new DriveCommand(0, 0, _controls.Brake > 0.5);
 
         var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();

@@ -279,6 +279,22 @@ public sealed class World
         _vessels[index] = _vessels[index] with { EvaHold = hold };
     }
 
+    /// <summary>Set each part's action-group assignments (plan 375): part id to the overrides over the defaults, sparse. Null clears them.</summary>
+    public void SetActionAssignments(int index, IReadOnlyDictionary<string, Craft.ActionAssignments>? assignments)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { ActionAssignmentsByPart = assignments is { Count: > 0 } ? assignments : null };
+    }
+
+    /// <summary>Set a vessel's action-group states (plan 375). Null means every group off.</summary>
+    public void SetActionGroups(int index, Craft.ActionGroupStates? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { ActionGroups = states is { IsEmpty: true } ? null : states };
+    }
+
     /// <summary>Set which command parts hibernate by themselves while time is warped (plan 197): part id to true, sparse.</summary>
     public void SetHibernateOnWarp(int index, IReadOnlyDictionary<string, bool>? states)
     {
@@ -690,7 +706,9 @@ public sealed class World
                 EvaHold: snap.EvaHold,
                 PanelAngles: snap.PanelAngles,
                 DockedNames: snap.DockedNames,
-                PlaqueText: snap.PlaqueText));
+                PlaqueText: snap.PlaqueText,
+                ActionAssignmentsByPart: snap.ActionAssignmentsByPart,
+                ActionGroups: snap.ActionGroups));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -956,7 +974,7 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(MergeById(a.WheelSteerAutoAdjust, RenameKeys(b.WheelSteerAutoAdjust, renamed)), asmParts),
             PanelAngles: KeepForParts(MergeById(a.PanelAngles, bPanelAngles), asmParts),
             LaunchSite: a.LaunchSite ?? b.LaunchSite,
-            DockedNames: KeepForParts(dockedNames, asmParts));
+            DockedNames: KeepForParts(dockedNames, asmParts), ActionAssignmentsByPart: KeepForParts(MergeById(a.ActionAssignmentsByPart, RenameKeys(b.ActionAssignmentsByPart, renamed)), asmParts), ActionGroups: a.ActionGroups ?? b.ActionGroups);
 
         var next = new List<WorldVessel>(_vessels.Count - 1);
         for (var i = 0; i < _vessels.Count; i++)
@@ -1821,7 +1839,7 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
-            DockedNames: DockedNamesFor(primaryParts));
+            DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups);
 
         // Create debris vessels
         var debrisCount = 0;
@@ -1862,7 +1880,7 @@ public sealed class World
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
-                DockedNames: DockedNamesFor(compParts)));
+                DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups));
             debrisCount++;
         }
 
@@ -2384,7 +2402,7 @@ public sealed class World
             WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, primaryParts),
             PanelAngles: KeepForParts(parent.PanelAngles, primaryParts),
             LaunchSite: parent.LaunchSite,
-            DockedNames: KeepForParts(parent.DockedNames, primaryParts));
+            DockedNames: KeepForParts(parent.DockedNames, primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups);
 
         // Create debris vessels.
         var debrisCount = 0;
@@ -2413,7 +2431,7 @@ public sealed class World
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
                 WheelSteerAutoAdjust: KeepForParts(parent.WheelSteerAutoAdjust, compParts),
                 PanelAngles: KeepForParts(parent.PanelAngles, compParts),
-                DockedNames: KeepForParts(parent.DockedNames, compParts)));
+                DockedNames: KeepForParts(parent.DockedNames, compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups));
             debrisCount++;
         }
 
@@ -2609,6 +2627,19 @@ public sealed class World
             }
             kids.Add(new ConfigPair("PERIAPSIS_DEPLOY_STATES", string.Join(",", deployParts)));
         }
+
+        // Plan 375: each part's action-group assignments (escaped partId=text pairs) and the groups' state, as the original's ACTIONGROUPS node.
+        if (entry.ActionAssignmentsByPart is { Count: > 0 })
+        {
+            var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (partId, a) in entry.ActionAssignmentsByPart)
+                if (!a.IsEmpty)
+                    texts[partId] = a.Format();
+            if (texts.Count > 0)
+                kids.Add(new ConfigPair("PERIAPSIS_ACTION_GROUPS", DockedNamesCodec.Format(texts)));
+        }
+        if (entry.ActionGroups is { } groupStates)
+            kids.Add(groupStates.ToNode());
 
         // Serialize last EC advance UT (plan 076 Block E)
         if (entry.LastEcAdvanceUt is double lastEcUt)
@@ -3018,7 +3049,9 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? WheelSteerInvert = null,
     IReadOnlyDictionary<string, bool>? WheelSteerAutoAdjust = null,
     string? TypeName = null,
-    string? PlaqueText = null);
+    string? PlaqueText = null,
+    IReadOnlyDictionary<string, Craft.ActionAssignments>? ActionAssignmentsByPart = null,
+    Craft.ActionGroupStates? ActionGroups = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

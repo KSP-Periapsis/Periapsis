@@ -886,6 +886,31 @@ public sealed class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Replace the action-group assignments of <paramref name="entryId"/> (plan 375). With <paramref name="wholeSet"/> (the editor's rule: a
+    /// symmetry set is always assigned together, owner decision) every member of the group takes them; without it only that entry (a craft
+    /// being loaded, whose parts may differ). Throws for an unknown entry id.
+    /// </summary>
+    public void SetActionAssignments(string entryId, ActionAssignments? actions, bool wholeSet = true)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        if (IndexOf(entryId) < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        IEnumerable<string> ids = wholeSet ? GetGroupMembers(entryId).Select(m => m.EntryId) : new[] { entryId };
+        foreach (var id in ids)
+        {
+            var i = IndexOf(id);
+            if (i < 0)
+                continue;
+            var settings = (_entries[i].LaunchSettings ?? default).WithActions(actions);
+            _entries[i] = _entries[i] with { LaunchSettings = settings.IsEmpty ? null : settings };
+        }
+    }
+
+    /// <summary>The action-group assignments (overrides) of an entry, or null for the defaults (plan 375).</summary>
+    public ActionAssignments? ActionAssignmentsOf(string entryId) =>
+        TryGetEntry(entryId, out var entry) ? entry.LaunchSettings?.Actions : null;
+
+    /// <summary>
     /// Point the fuel line <paramref name="entryId"/> at <paramref name="targetEntryId"/> (plan 084), or
     /// clear the target with null. Applies to that one entry only: a line's target is not a symmetry-group
     /// setting. Throws for an unknown entry id.

@@ -35,10 +35,17 @@ public readonly record struct FlightControls(
     double TranslateRight = 0,
     double TranslateUp = 0,
     double TranslateForward = 0,
-    double Brake = 0)
+    double Brake = 0,
+    double WheelSteer = 0)
 {
     /// <summary>Commanded throttle, always in [0, 1].</summary>
     public double Throttle { get; init; } = Clamp01(Throttle);
+
+    /// <summary>
+    /// Plan 375: the A/D keys' axis in [-1, 1], positive to the pilot's right, whatever the layout. In the plane layout A and D roll (and Q and E yaw), but the wheels still steer
+    /// from A and D, so this carries them; it is zero in the rocket layout, where <see cref="YawRate"/> already is that axis. Added to <see cref="YawRate"/> for steering.
+    /// </summary>
+    public double WheelSteer { get; init; } = ClampUnit(WheelSteer);
 
     /// <summary>Wheel braking command in [0, 1] (plan 039b).</summary>
     public double Brake { get; init; } = Clamp01(Brake);

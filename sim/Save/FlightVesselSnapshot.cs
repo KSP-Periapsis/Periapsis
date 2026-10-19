@@ -55,7 +55,9 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, bool>? wheelSteerInvert = null,
         IReadOnlyDictionary<string, bool>? wheelSteerAutoAdjust = null,
         string? typeName = null,
-        string? plaqueText = null)
+        string? plaqueText = null,
+        IReadOnlyDictionary<string, ActionAssignments>? actionAssignmentsByPart = null,
+        ActionGroupStates? actionGroups = null)
     {
         Name = name;
         Sit = sit;
@@ -94,7 +96,15 @@ public sealed class FlightVesselSnapshot
         WheelSteerAutoAdjust = wheelSteerAutoAdjust;
         TypeName = typeName;
         PlaqueText = plaqueText;
+        ActionAssignmentsByPart = actionAssignmentsByPart;
+        ActionGroups = actionGroups;
     }
+
+    /// <summary>Plan 375: each part's action-group assignments (overrides over the defaults) by part instance id, or null.</summary>
+    public IReadOnlyDictionary<string, ActionAssignments>? ActionAssignmentsByPart { get; }
+
+    /// <summary>Plan 375: the state of the seventeen action groups (the save's <c>ACTIONGROUPS</c> node), or null when absent or empty.</summary>
+    public ActionGroupStates? ActionGroups { get; }
 
     /// <summary>Plan 350: the text on a planted flag's plaque (the original's <c>FlagSite</c> <c>PlaqueText</c>), or null.</summary>
     public string? PlaqueText { get; }

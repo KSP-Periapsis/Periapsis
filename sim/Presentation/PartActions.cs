@@ -1090,10 +1090,18 @@ public sealed partial class DemoFreePlaySession
         if (legIds.Count == 0)
             return "no landing legs";
 
-        // If any leg or gear is up (retracted or retracting), lower them all; only when all are
-        // down (or going down) raise them all. Lowering first is the safe direction, and with legs
-        // starting up and gear down (CraftDeployStates.LaunchDefault) the old "any extended →
-        // retract all" made G try to raise loaded gear on the runway and do nothing.
+        return ToggleLegs(vesselIndex, legIds).Refusal;
+    }
+
+    /// <summary>
+    /// Switch the given legs and gear together (plan 340's rule, shared by the G key and the Gear group, plan 375): if any is up (retracted or
+    /// retracting) lower them all, only when all are down (or going down) raise them all. Lowering first is the safe direction, and with legs
+    /// starting up and gear down (<see cref="CraftDeployStates.LaunchDefault"/>) the old "any extended: retract all" made G try to raise loaded
+    /// gear on the runway and do nothing. Returns whether they are going down and a refusal (raising loaded gear) or null.
+    /// </summary>
+    private (bool Lowering, string? Refusal) ToggleLegs(int vesselIndex, IReadOnlyList<string> legIds)
+    {
+        var entry = World.Vessels[vesselIndex];
         var anyUp = false;
         foreach (var id in legIds)
         {
@@ -1111,7 +1119,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var id in legIds)
             {
                 if (GearCarriesLoad(vesselIndex, id))
-                    return "gear is carrying load";
+                    return (true, "gear is carrying load");
             }
         }
 
@@ -1128,7 +1136,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         World.SetDeployStates(vesselIndex, newStates);
-        return null;
+        return (!anyExtended, null);
     }
 
     // ── Private helpers ──────────────────────────────────────────────────────────────────

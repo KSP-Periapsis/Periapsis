@@ -204,6 +204,18 @@ public sealed partial class EditorPlacementController : Node
             Hover();
     }
 
+    /// <summary>
+    /// Plan 375: while the editor is in its Action Groups mode a left click is not a pick or a drop but <see cref="ActionGroupPartClicked"/>, a right click opens no part window,
+    /// and nothing is placed.
+    /// </summary>
+    public bool ActionGroupsMode { get; set; }
+
+    /// <summary>Plan 375: raised with the draft index of the part under the cursor (-1 for empty space) when the left button goes down in Action Groups mode.</summary>
+    public event Action<int>? ActionGroupPartClicked;
+
+    /// <summary>Plan 375: the draft index of the placed part under the cursor (parked parts too), or -1.</summary>
+    public int PartIndexUnderCursor() => SurfaceHitUnderCursor(includeParked: true) is { } hit ? hit.Index : -1;
+
     /// <summary>The cursor ray in the assembly frame: origin and unit direction.</summary>
     public (Vec3 Origin, Vec3 Direction) CursorRay()
     {
@@ -556,6 +568,8 @@ public sealed partial class EditorPlacementController : Node
                 if (_rightArmed && (motion.Position - _rightPress).LengthSquared() > RightClickSlopPixels * RightClickSlopPixels)
                     _rightDragged = true;
                 break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Right } when ActionGroupsMode:
+                break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } press:
                 _rightArmed = true;
                 _rightDragged = false;
@@ -580,7 +594,9 @@ public sealed partial class EditorPlacementController : Node
         if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } press && !_rightArmed)
         {
             _cursor = press.Position;
-            if (Placing)
+            if (ActionGroupsMode)
+                ActionGroupPartClicked?.Invoke(PartIndexUnderCursor());
+            else if (Placing)
                 Commit();
             else
                 IdleClick(press.ShiftPressed);

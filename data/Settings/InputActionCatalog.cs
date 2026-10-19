@@ -233,6 +233,10 @@ public static class InputActionCatalog
         list.Add(Action("flight.gear", "Toggle landing gear", "G", ControlState.Craft));
         // Plan 340: all lights on or off. U is also the EVA flag key; the two run in different control states.
         list.Add(Action("flight.lights", "Toggle lights", "U", ControlState.Craft));
+        // Plan 375: the original's custom action groups (Qwerty.cfg CustomActionGroup1 to 10: the digit row, 0 last) and its abort key.
+        for (var n = 1; n <= 10; n++)
+            list.Add(Action("flight.action_group_" + n.ToString("00"), "Action group " + n.ToString("00"), n == 10 ? "Digit0" : "Digit" + n, ControlState.Craft));
+        list.Add(Action("flight.abort", "Abort", "Backspace", ControlState.Craft));
         // Warp up and warp reset each accept two physical keys today (:799 and :801). A single-Key
         // lookup would have dropped the numpad alternatives silently, so each is its own action and
         // the call site keeps polling both with ||.
@@ -251,8 +255,9 @@ public static class InputActionCatalog
         list.Add(Action("camera.cycle_focus", "Cycle focus", "Tab"));
         list.Add(Action("camera.cycle_craft_next", "Cycle craft next", "RightBracket"));
         list.Add(Action("camera.cycle_craft_previous", "Cycle craft previous", "LeftBracket"));
-        list.Add(Action("camera.clear_focus", "Clear focus", "Backspace"));
-        list.Add(Action("camera.focus_primary_craft", "Focus primary craft", "Digit0"));
+        // Plan 375: Backspace and 0 are the original's abort and custom group 10; these two have no counterpart there, so they moved to free keys.
+        list.Add(Action("camera.clear_focus", "Clear focus", "Delete"));
+        list.Add(Action("camera.focus_primary_craft", "Focus primary craft", "End"));
         list.Add(Action("camera.cycle_view_mode", "Cycle view mode", "V"));
         list.Add(Action("camera.toggle_map", "Toggle map view", "M"));
         // Plan 323: the original's zoom keys (keypad plus and minus); PageUp and PageDown are its list-scroll keys.

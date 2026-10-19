@@ -21,6 +21,11 @@ public sealed class OriginalDefaultKeys323Tests
         ("flight.throttle_max", "THROTTLE_FULL"), ("flight.throttle_cut", "THROTTLE_CUTOFF"),
         ("flight.stage", "LAUNCH_STAGES"), ("flight.brake", "BRAKES"), ("flight.gear", "LANDING_GEAR"),
         ("flight.toggle_rcs", "RCS_TOGGLE"), ("flight.toggle_stability_assist", "SAS_TOGGLE"),
+        // Plan 375: the custom action groups and the abort key.
+        ("flight.action_group_01", "CustomActionGroup1"), ("flight.action_group_02", "CustomActionGroup2"), ("flight.action_group_03", "CustomActionGroup3"),
+        ("flight.action_group_04", "CustomActionGroup4"), ("flight.action_group_05", "CustomActionGroup5"), ("flight.action_group_06", "CustomActionGroup6"),
+        ("flight.action_group_07", "CustomActionGroup7"), ("flight.action_group_08", "CustomActionGroup8"), ("flight.action_group_09", "CustomActionGroup9"),
+        ("flight.action_group_10", "CustomActionGroup10"), ("flight.abort", "AbortActionGroup"),
         // The original names the I/K pair by the opposite direction word; the letters are the same.
         ("flight.translate_up_positive", "TRANSLATE_DOWN"), ("flight.translate_up_negative", "TRANSLATE_UP"),
         ("flight.translate_right_positive", "TRANSLATE_RIGHT"), ("flight.translate_right_negative", "TRANSLATE_LEFT"),
@@ -71,7 +76,7 @@ public sealed class OriginalDefaultKeys323Tests
             return null;
         var text = File.ReadAllText(Path.Combine(root, "GameData", "Squad", "Controls", "Qwerty.cfg"));
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (Match m in Regex.Matches(text, @"^(?<name>[A-Za-z_]+)\s*\{\s*primary\s*=\s*(?<key>\S+)", RegexOptions.Multiline))
+        foreach (Match m in Regex.Matches(text, @"^(?<name>[A-Za-z0-9_]+)\s*\{\s*primary\s*=\s*(?<key>\S+)", RegexOptions.Multiline))
             map.TryAdd(m.Groups["name"].Value, Neutral(m.Groups["key"].Value));
         return map;
     }

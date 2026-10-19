@@ -145,8 +145,23 @@ public static class FlightSave
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_INVERT"),
             ExtractPartBools(vessel, "PERIAPSIS_WHEEL_STEER_AUTO"),
             kind == VesselKind.Craft ? FirstPair(vessel, "type") : null,
-            FirstPair(vessel, "PERIAPSIS_PLAQUE"));
+            FirstPair(vessel, "PERIAPSIS_PLAQUE"),
+            ExtractActionAssignments(vessel),
+            vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, ActionGroupStates.NodeName, StringComparison.Ordinal)) is { } groupsNode
+                ? ActionGroupStates.FromNode(groupsNode) : null);
         return true;
+    }
+
+    /// <summary>Plan 375: the <c>PERIAPSIS_ACTION_GROUPS</c> key, escaped <c>partId=text</c> pairs, or null.</summary>
+    private static IReadOnlyDictionary<string, ActionAssignments>? ExtractActionAssignments(ConfigNode vessel)
+    {
+        if (DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_ACTION_GROUPS")) is not { } texts)
+            return null;
+        Dictionary<string, ActionAssignments>? result = null;
+        foreach (var (partId, text) in texts)
+            if (ActionAssignments.Parse(text) is { } a)
+                (result ??= new Dictionary<string, ActionAssignments>(StringComparer.Ordinal))[partId] = a;
+        return result;
     }
 
     private static IReadOnlyList<string> ExtractPartNames(ConfigNode vessel)

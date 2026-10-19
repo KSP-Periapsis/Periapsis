@@ -74,7 +74,10 @@ Source "install" is `GameData/Squad/Controls/Qwerty.cfg` of the reference instal
 | crew.take_control | **Home** (was P) | ours: no counterpart (the original switches vessels with the bracket keys); P is now the parachute, Home is free in flight |
 | crew.go_outside | O | ours: the original goes outside from the part menu |
 | crew.plant_flag | U | ours: no counterpart (U is the original's EVA/vessel lights key; no lights action exists here) |
-| camera.cycle_focus / clear_focus / focus_primary_craft | Tab / Backspace / 0 | ours: no counterpart (Backspace and 0 are the original's abort and action-group keys; none is bound here) |
+| flight.action_group_01 to _10 | **1 to 9, 0** (Digit1 to Digit9, Digit0) | install (CustomActionGroup1 to 10; plan 375) |
+| flight.abort | **Backspace** | install (AbortActionGroup; plan 375) |
+| camera.cycle_focus | Tab | ours: no counterpart |
+| camera.clear_focus / focus_primary_craft | **Delete / End** (were Backspace / 0) | ours: no counterpart; moved by plan 375 because Backspace and 0 are the original's abort and custom group 10 |
 | flight.cycle_target / dock_with_target | Y / Enter | ours: no counterpart |
 | flight.warp_faster_alt / warp_reset_alt | NumpadPeriod / NumpadDivide | ours, kept from earlier (NumpadPeriod is the original's navball toggle; no such action here) |
 | flight.dev_*, debug.*, editor.*, freecam.* | unchanged | not flight/EVA/camera/warp/map; editor W/S/A/D/Q/E, R, X match the original's Editor_* keys |

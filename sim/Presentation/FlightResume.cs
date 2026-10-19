@@ -74,6 +74,7 @@ public static class FlightResume
         // Lit engines and the manoeuvre plan came back on the vessel records; the session's own thruster and plan are
         // rebuilt from them (051).
         session.ApplyLoadedVesselState();
+        session.RestoreActionGroupSwitches();
 
         return new FlightResumeResult(
             session.World.Vessels.Count,

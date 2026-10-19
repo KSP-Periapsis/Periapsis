@@ -258,6 +258,10 @@ public sealed partial class PartWindowModel
         if (hibernation.HasValue)
             m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));
 
+        // Plan 375: which groups each assigned action is in, read-only (assigning is the editor's, as in the original).
+        foreach (var line in session.PartGroupLines(vi, pid))
+            m.Info.Add(new PartWindowInfoRow("Groups", line));
+
         var deployable = info.IsDeployablePanel || info.IsLandingLeg || info.IsDeployableAntenna;
         PartAction? deployAction = null;
         foreach (var action in session.GetAvailableActions(vi, pid))

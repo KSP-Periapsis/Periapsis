@@ -274,6 +274,7 @@ public static class EditorAssemblyDraftCraftLoader
 
         // Pass 6: Read per-part launch settings (plan 075) — deploy state, resource fills, thrust limit.
         ReadLaunchSettings(craft, draft, entryIdByPartIndex, catalogue);
+        ReadActionAssignments(craft, draft, entryIdByPartIndex, catalogue);
 
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
         ReadFuelLineTargets(craft, draft, entryIdByPartIndex, catalogue);
@@ -959,6 +960,29 @@ public static class EditorAssemblyDraftCraftLoader
                 // SetLaunchSettings fans out to symmetry group members automatically
                 draft.SetLaunchSettings(entryId, settings);
             }
+        }
+    }
+
+    /// <summary>
+    /// Pass 7 (plan 375): read each part's action-group assignments from its MODULE ACTIONS nodes. Set per entry, never fanned out, so a craft
+    /// whose symmetry counterparts differ keeps the difference (7,116 of 7,116 corpus pairs agree).
+    /// </summary>
+    private static void ReadActionAssignments(
+        CraftDocument craft,
+        EditorAssemblyDraft draft,
+        Dictionary<int, string> entryIdByPartIndex,
+        PartCatalogue catalogue)
+    {
+        var unknown = 0;
+        for (var i = 0; i < craft.Parts.Count; i++)
+        {
+            if (!entryIdByPartIndex.TryGetValue(i, out var entryId))
+                continue;
+            var part = craft.Parts[i];
+            catalogue.TryGet(part.GetPartName(), out var def);
+            var assignments = CraftActionGroups.ReadPart(part, def, ref unknown);
+            if (!assignments.IsEmpty)
+                draft.SetActionAssignments(entryId, assignments, wholeSet: false);
         }
     }
 

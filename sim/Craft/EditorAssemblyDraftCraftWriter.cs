@@ -504,6 +504,10 @@ public static class EditorAssemblyDraftCraftWriter
                 EmitResourceNodes(def, settings.Value.ResourceFills, nodes, elements);
             }
         }
+
+        // --- Action groups (plan 375): inside the matching MODULE blocks, defaults included, unknown actions as read ---
+        catalogue.TryGet(entry.PartName, out var actionDef);
+        CraftActionGroups.Append(actionDef, settings?.Actions, nodes, elements);
     }
 
     /// <summary>

@@ -71,7 +71,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -102,6 +102,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _linksMode = links,
             _flagsMode = flags,
             _fixesMode = fixes,
+            _actionGroupsMode = actionGroups,
             _installPath = install,
             _compareGizmoPath = FlowCheckInput.Arg(args, "-compare-gizmo"),
         };
@@ -201,6 +202,12 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         if (_fixesMode)
         {
             AddFixesScript();
+            return;
+        }
+
+        if (_actionGroupsMode)
+        {
+            AddActionGroupsScript();
             return;
         }
 
@@ -830,7 +837,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        var name = _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
+        var name = _actionGroupsMode ? ActionGroupsScenario : _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
         File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));
         GD.Print($"[Periapsis.Godot] {name} scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
         _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);

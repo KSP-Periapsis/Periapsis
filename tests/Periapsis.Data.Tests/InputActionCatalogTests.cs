@@ -27,7 +27,8 @@ public class InputActionCatalogTests
         // 72 -> 73: plan 214 added crew.grab_ladder.
         // 73 -> 74: plan 340 added flight.lights.
         // 74 -> 84: plan 358 added the person's own keys (crew.eva_forward/back/left/right/yaw_left/yaw_right/up/down/jump) and crew.toggle_jetpack.
-        Assert.Equal(84, InputActionCatalog.All.Count);
+        // 84 -> 95: plan 375 added flight.action_group_01..10 and flight.abort.
+        Assert.Equal(95, InputActionCatalog.All.Count);
     }
 
     [Fact]

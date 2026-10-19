@@ -134,15 +134,25 @@ public partial class Hud : CanvasLayer
     }
 
     /// <summary>A click on the SAS button (plan 327): off or another mode armed becomes "hold the current attitude, on"; on in that mode turns the assist off, as the T key does.</summary>
+    /// <summary>Plan 375: a click on a switch button presses its action group, the same trigger the key calls; a refusal is said on screen.</summary>
+    private void ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags group)
+    {
+        if (_session.TriggerActionGroup(group).Message is { } message)
+            Messages?.Show(message);
+    }
+
     private void ClickAssist()
     {
-        if (_session.StabilityAssistEnabled && _session.StabilityHoldMode == StabilityHoldMode.Current)
+        // Plan 327: the SAS button also picks the hold mode: on in hold-current switches off, anything else switches on in hold-current. The switch itself is the SAS group.
+        var on = _session.StabilityAssistEnabled;
+        if (on && _session.StabilityHoldMode == StabilityHoldMode.Current)
         {
-            _session.StabilityAssistEnabled = false;
+            ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.SAS);
             return;
         }
         _setHoldMode(StabilityHoldMode.Current);
-        _session.StabilityAssistEnabled = true;
+        if (!on)
+            ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.SAS);
     }
 
     public override void _Ready()
@@ -163,11 +173,11 @@ public partial class Hud : CanvasLayer
                     _session.StabilityAssistEnabled = true;
             },
             ClickAssist,
-            () => _session.ToggleRcs(),
-            // Plan 340: the brake latch, the G key's action and the U key's action.
-            () => _session.ToggleBrakeLatch(),
-            () => { if (_session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, "", DemoFreePlaySession.ActionToggleGear) is { } r) Messages?.Show(HudText.GearMessage(r)); },
-            () => { if (_session.ToggleAllLights() is { } r) Messages?.Show("Lights: " + r); });
+            () => ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.RCS),
+            // Plan 340 and 375: the brake latch, the gear and the lights are the Brakes, Gear and Light groups, pressed as their keys press them.
+            () => ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.Brakes),
+            () => ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.Gear),
+            () => ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.Light));
         root.AddChild(Readouts);
 
         Stack = new StageStackView(new StageIconAtlas(_catalog, _log));

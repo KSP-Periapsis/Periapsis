@@ -1,6 +1,6 @@
 # 375-action-groups.md - action groups: assign part actions in the editor, trigger them in flight
 
-**Status:** PLAN (2026-10-19), awaiting approval. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`. Branch `375-action-groups-plan` (docs only).
+**Status:** DONE (2026-10-19). Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`. Branch `375-action-groups`. See "Owner decisions" and "Outcome" at the end; where they differ from the text above, they win.
 
 ## Goal
 
@@ -187,3 +187,58 @@ See the task doc's block table. In short: new `sim/Craft/ActionGroup*.cs` and `A
 
 1. Control-surface deploy actions and the other corpus actions the sim does not run yet.
 2. Assigning groups from a flight part window (the original has none).
+
+
+## Owner decisions (2026-10-19, answering the open questions)
+
+1. **Stage is not listed** in the editor's group list (staging stays on Space; the corpus never assigns it). RCS and SAS stay listed.
+2. **Symmetry counterparts are always assigned together** (no single-counterpart assignment).
+3. **No HUD group chips and no Abort button in flight** (the original shows none; clutter). Groups work by their keys and the part windows only. Section 5's chips and ABRT are dropped; the BRK, GEAR, LGT, SAS and RCS buttons stay and their clicks press the groups. The flight part window shows the groups read-only.
+4. **The original's stock controls are kept:** 1 to 9 and 0 are Custom 01 to 10 and Backspace is Abort (`Qwerty.cfg`). The two camera actions that used 0 and Backspace moved: `camera.clear_focus` to **Delete** and `camera.focus_primary_craft` to **End** (the original has no counterpart for either; the conflict test and the plan 323 table are updated).
+5. **Brakes:** the Brakes group triggers every assigned brake together, as the original does; no per-wheel braking work beyond what exists (the brake input is vessel-wide, see Outcome).
+
+## Outcome
+
+### What was built
+
+- **Model** (`sim/Craft`): `ActionGroupFlags` and `ActionGroups` (the 17 names, text form joined by a comma and a space in enum order, tolerant parse, labels, the editor's list without Stage), `ActionKey` (module name, position among the part's modules of that name, action name) and `ActionAssignments` (immutable overrides over the defaults, text form for saves), `ActionCatalogue` (the actions a part offers from its modules and their default groups, with the `defaultActionGroup` key; the task doc's separate defaults file lives here), `CraftActionGroups` (read a part's `MODULE`/`ACTIONS` nodes, write them inside the matching module, padding with name-only modules where a key's ordinal needs it), `ActionGroupStates` (17 on/off flags with times, the `ACTIONGROUPS` node), `EditorActionGroups` (an entry's actions, add and remove, a group's contents with one row per symmetry set).
+- **Draft**: assignments are a field of `PartLaunchSettings` (`Actions`), so undo, copy with the part and the writer follow for free; `EditorAssemblyDraft.SetActionAssignments(entry, actions, wholeSet)` (the editor always passes the whole set; the craft loader sets per entry so a craft whose counterparts differ keeps the difference). Unoffered actions of a loaded craft are kept in the same overrides and written back as read.
+- **Flight** (`DemoFreePlaySession.ActionGroups.cs`): `TriggerActionGroup` is the one trigger (keys, buttons); `ActionGroupState`, `ActionGroupEntries`, `PartGroupLines`; the engine shutdown already existed (plan 370) and Toggle picks whichever of activate or shutdown the part offers. `NoteStageFired` flips Stage with each stage press. SAS and RCS are the assist and thruster switches themselves; Brakes is `BrakesApplied`; Gear and Light read the parts (plan 340); the rest are latches on the vessel record.
+- **World and saves**: `WorldVessel.ActionAssignmentsByPart` (`PERIAPSIS_ACTION_GROUPS`, escaped like the docked names) and `ActionGroups` (the original's `ACTIONGROUPS` node), carried through snapshot load, split (both pieces), merge on docking (host's states, union of assignments with the target's ids renamed) and `KeepForParts`. A save syncs the live switches first (`PrepareWorldForSave`); a resumed save restores SAS, RCS and the brake latch from its node (`FlightResume`), a fresh launch keeps today's defaults.
+- **Keys**: `flight.action_group_01` to `_10` (Digit1 to Digit9, Digit0) and `flight.abort` (Backspace) are in `InputActionCatalog`; G, U, R, T, B and the buttons go through the same trigger (B stays held-or-latched).
+- **Editor** (Godot): a **Groups** button in the top bar switches to Action Groups mode (Parts is the default); the catalogue, tool strip, symmetry bar and staging column hide, `EditorActionGroupsPanel` shows the 16 groups with counts, the clicked part's actions (Add to or Remove from the selected group) and the selected group's contents (one row per symmetry set and action, an x, a hover that lights the parts); a click on the craft picks a part that has an action (`EditorPlacementController.ActionGroupsMode`), hover lights it and its set, the outline marks the picked set.
+- **Flight part window**: one "Groups" line per assigned action. No assigning in flight.
+
+- **Cabin lights (plan 373, rebased in):** the cockpit, pod, cabin and docking-port lights are a `ModuleColorChanger` on the emissive colour with `defaultActionGroup = Light` (`ColorChangerSpec`). The catalogue offers its `ToggleAction` as a light action in the Light group by default (the 127 assigned `ModuleColorChanger.ToggleAction` nodes of the corpus), so U and the Lights button still switch them, together with the lamps, through the one trigger.
+
+### Rules the files do not show ([P]), all in `TriggerActionGroup`
+
+1. A toggle action flips its part by its own state, except Gear and Light, which switch together to one target (any leg up: lower all, else raise all; any light on: all off, else all on): the rule plan 340 settled for G and U. The group latch never gates.
+2. A group with nothing in it flips its state and records the time; Gear and Light say "no landing legs" or "no lights" and leave the state alone; Abort says "no abort actions assigned" once.
+3. Engine, parachute, panel and similar actions run only where the part can do it now and are skipped quietly otherwise; refusals that exist (a leg carrying load, no charge for a light) are collected into one message per press.
+4. Decouplers and undocks run after every other action of the group (they split the craft: an escape tower shuts its engine, then lets go).
+5. Wheel and air brake actions follow the vessel-wide brake input: in the Brakes group nothing more is done (B and the button already brake); in another group the press latches the brake with the group (no per-wheel braking, owner decision 5; a wheel moved off Brakes is stored and shown but still brakes with B).
+
+### Corrections to the plan's numbers
+
+- The census of the install's 220 crafts counts the action nodes by `MODULE`: 24,855 nodes carry an `actionGroup` (the plan's 50,964 counted part-level `ACTIONS` nodes too), **1,407 assigned** as the plan said. The default rows measure **290** `ModuleLight` toggles, **234** `ModuleWheelDeployment` toggles, **297** `ModuleWheelBrakes` actions and **16** `ModuleAeroSurface` actions, all assigned (the plan's 135, 121, 134, 16 were counted another way). `defaultActionGroup = Light` is on 30 part configs but on their `ModuleColorChanger` (the light's glow), not on `ModuleLight`; that action is not offered and is kept verbatim.
+- Symmetry: 14,232 directed `sym` pairs (**7,116 pairs**) in the 220 crafts, 0 differ.
+
+### Verification
+
+- Tests (`ActionGroups375Tests`, `ActionGroupsDraft375Tests`, `ActionGroupFlight375Tests`, `ActionGroupDock375Tests`, `OriginalDefaultKeys323Tests`): flag text round trip on all 21 distinct corpus values; **220 of 220 crafts read, write (through the module writer), read again with equal assignments; 1,407 assigned nodes; 0 unknown tokens; 9,474 parts, 533 with overrides beyond the defaults**; 14,232 of 14,232 directed symmetric pairs agree; through the editor draft **147 of 220 crafts load** (the other 73 name parts missing from the catalogue) and **147 of 147 load, write, load again with equal assignments** (90 with assignments beyond the defaults); assign and remove across a whole symmetry set on 39 stock crafts; a new light writes `actionGroup = Light` and a removed default stays removed through a save; the flight trigger (lamps, legs, a panel, abort with an engine and a decoupler, engine toggle, an empty group, save round trip, split, dock, resume restoring SAS, RCS and brakes); the 11 new install key rows against `Qwerty.cfg`.
+- Harness `editor-actiongroups` (temp saves and settings, low quality): passes. Editor: the Groups button swaps the panels, 16 groups and no Stage, a real click on the engine picks it, Add puts activate in Custom 01 and shutdown in Abort, an x takes it out and Add puts it back, the three decouplers (picked directly: their boosters hide them from a click) go to Custom 03 with one assignment ("Decouple x3"), save writes `actionGroup = Custom03` three times, load back gives the same contents, Parts mode returns. Flight after Launch: key 3 releases the three boosters (4 vessels), key 1 starts the engine, Backspace shuts it down, the engine's window lists "Custom 01" and "Abort", no chip or abort button is drawn, keys 3 and Backspace resolve to the group keys and Delete and End to the camera. Pictures `actiongroups-*.png` (run folders, not committed).
+- Regression: `-harness switches` (G, U, B and their buttons as plan 340 left them), `-harness input` (T, R, SAS and RCS buttons), `-harness editor-staging` pass; `dotnet test Periapsis.sln` and the builds are in the merge report.
+
+### Not done / open
+
+- Per-wheel braking (decision 5): a `BrakeAction` taken out of Brakes still brakes with B (listed in `known-bugs.md`).
+- Control-surface deploy, KerbNet, transmission, `MakeReferenceToggle` and the other corpus actions the sim does not run are not offered and are kept verbatim; the list grows through `ActionCatalogue`.
+- Craft files we write carry `ACTIONS` blocks in modules we created (name plus `ACTIONS`), which the original may not accept; loading our files in the original is not a goal.
+- Unity is frozen: nothing under `unity/` was touched.
+
+### Owner follow-ups (same day)
+
+- **B tap and hold:** a press of B shorter than 0.3 s (wall clock, `FlightInput.BrakeCommand`) toggles the latched Brakes group (the BRK button state); a longer press brakes while down and returns to the latched state on release. B on EVA is the board key and is not read in craft control. Checked in `-harness switches` (tap on, tap off, hold, release).
+- **Wheel steering on A/D in the plane layout:** `FlightControls.WheelSteer` carries the A/D axis (zero in the rocket layout); the wheels steer from yaw plus it. `-harness switches` (Aeris 4A on the runway): holding D rolls right and turns the nose wheel right (0.52 rad).
+- `InputActionCatalogTests` pinned count 84 to 95.

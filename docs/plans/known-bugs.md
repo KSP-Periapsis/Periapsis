@@ -132,3 +132,7 @@ This list holds open defects only; missing features and design gaps are plan stu
 plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**` line; the plan's Problem and Outcome
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
+
+## Action groups: no per-wheel braking (plan 375)
+
+A wheel's `BrakeAction` can be taken out of the Brakes group in the editor, but the brake input is vessel-wide (`FlightControls.Brake`), so that wheel still brakes with B and the Brakes button; a brake action put in another group latches the whole brake with that group. The original brakes only the assigned wheels. Owner decision 5 (plan 375) left it at the existing behaviour. Symptom: assigning one wheel pair to Custom 01 and removing them from Brakes still brakes them with B.

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Time;
@@ -22,8 +23,15 @@ public struct FlightKeyState
     public bool TranslateForwardPositive, TranslateForwardNegative;
     public bool Brake;
 
+    /// <summary>Plan 375: the A/D keys' held state whatever the layout (the wheels steer from them).</summary>
+    public bool SteerPositive, SteerNegative;
+
     /// <summary>Plan 358: the person's own keys (the original's EVA_* actions, with the turn and strafe pairs swapped by plan 362: W/S, Q/E strafe, A/D turn, Shift/Ctrl, Space), held; read as the craft's flight keys are not while a person is outside.</summary>
     public bool EvaForward, EvaBack, EvaLeft, EvaRight, EvaYawLeft, EvaYawRight, EvaUp, EvaDown, EvaJump;
+
+    /// <summary>Plan 375: the custom action groups pressed this frame (keys 1 to 9 and 0), bit n-1 for Custom n, and the abort key (Backspace).</summary>
+    public uint CustomGroups;
+    public bool Abort;
 
     // Pressed this frame.
     public bool ThrottleMax, ThrottleCut, Stage, ToggleRcs, ToggleStabilityAssist, Gear, Lights, WarpFaster, WarpSlower, WarpReset;
@@ -53,8 +61,8 @@ public struct FlightKeyState
     public readonly bool Any =>
         ThrottleUp || ThrottleDown || PitchNoseDown || PitchNoseUp || YawPositive || YawNegative || RollPositive || RollNegative
         || TranslateRightPositive || TranslateRightNegative || TranslateUpPositive || TranslateUpNegative
-        || TranslateForwardPositive || TranslateForwardNegative || Brake
-        || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || Lights || WarpFaster || WarpSlower || WarpReset
+        || TranslateForwardPositive || TranslateForwardNegative || Brake || SteerPositive || SteerNegative
+        || CustomGroups != 0 || Abort || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || Lights || WarpFaster || WarpSlower || WarpReset
         || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder || ToggleJetpack
         || EvaForward || EvaBack || EvaLeft || EvaRight || EvaYawLeft || EvaYawRight || EvaUp || EvaDown || EvaJump
         || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
@@ -223,6 +231,8 @@ public sealed class FlightInput
         TranslateForwardPositive = Held("flight.translate_forward_positive"),
         TranslateForwardNegative = Held("flight.translate_forward_negative"),
         Brake = Held("flight.brake"),
+        SteerPositive = Held("flight.yaw_positive"),
+        SteerNegative = Held("flight.yaw_negative"),
         // Edge keys are read once per frame each; the warp pair and the reset pair use non-short-circuit | for that.
         WarpFaster = Edge("flight.warp_faster") | Edge("flight.warp_faster_alt"),
         WarpSlower = Edge("flight.warp_slower"),
@@ -254,6 +264,11 @@ public sealed class FlightInput
         FocusPrimary = Edge("camera.focus_primary_craft"),
         ToggleForceOverlay = Edge("debug.toggle_force_overlay") && !Input.IsPhysicalKeyPressed(Key.Alt), // plan 332: Alt+F12 is the debug window's
         };
+        // Plan 375: the custom action groups (1 to 9, 0) and abort. Every key is read each frame (no short-circuit), so none is lost to an earlier one.
+        for (var n = 1; n <= 10; n++)
+            if (Edge("flight.action_group_" + n.ToString("00")))
+                keys.CustomGroups |= 1u << (n - 1);
+        keys.Abort = Edge("flight.abort");
         // The cycle-target key clears the target with Shift held (the Unity host's rule); the edge is read once.
         var cycle = Edge("flight.cycle_target");
         var shift = Input.IsPhysicalKeyPressed(Key.Shift);
@@ -353,6 +368,7 @@ public sealed class FlightInput
         }
         if (crew.BlockCraftControls)
         {
+            _brakeDown = false;
             _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
             return;
         }
@@ -360,6 +376,7 @@ public sealed class FlightInput
         // Plan 286: with the camera on another vessel the craft is not flown (throttle off, no staging), and the target keys wait, as in the Unity host.
         if (FocusIndex != DemoFreePlaySession.PrimaryVesselIndex)
         {
+            _brakeDown = false;
             _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
             _throttle = 0.0;
             _session.SetControls(new FlightControls(0, _session.CurrentControls.Attitude));
@@ -370,31 +387,20 @@ public sealed class FlightInput
         else if (keys.CycleTarget)
             _session.CycleTarget();
 
+        // Plan 375: every group key goes through the one trigger (the rules, the refusals and the state live in the session).
         if (keys.ToggleRcs)
-            _log("[Periapsis.Godot] RCS " + (_session.ToggleRcs() ? "enabled" : "disabled"));
+            Fire(ActionGroupFlags.RCS, r => "RCS " + (r.State ? "enabled" : "disabled"));
         if (keys.ToggleStabilityAssist)
-            _log("[Periapsis.Godot] Stability assist " + (_session.ToggleStabilityAssist() ? "enabled" : "disabled"));
+            Fire(ActionGroupFlags.SAS, r => "Stability assist " + (r.State ? "enabled" : "disabled"));
         if (keys.Gear)
-        {
-            // The Unity host's G key: toggles every leg and gear; only a refusal is said on screen (plan 072c).
-            var result = _session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, "", DemoFreePlaySession.ActionToggleGear);
-            if (result is not null)
-            {
-                Message?.Invoke(HudText.GearMessage(result));
-                _log("[Periapsis.Godot] Gear toggle: " + result);
-            }
-        }
-
+            Fire(ActionGroupFlags.Gear, r => "Gear " + (r.State ? "down" : "up"));
         if (keys.Lights)
-        {
-            // Plan 340: the U key; only a refusal is said on screen.
-            var refusal = _session.ToggleAllLights();
-            if (refusal is not null)
-            {
-                Message?.Invoke("Lights: " + refusal);
-                _log("[Periapsis.Godot] Lights toggle: " + refusal);
-            }
-        }
+            Fire(ActionGroupFlags.Light, r => "Lights " + (r.State ? "on" : "off"));
+        if (keys.Abort)
+            Fire(ActionGroupFlags.Abort, r => "Abort");
+        for (var n = 1; n <= 10; n++)
+            if ((keys.CustomGroups & (1u << (n - 1))) != 0)
+                Fire(ActionGroups.Custom(n), r => ActionGroups.Label(r.Group) + " " + (r.State ? "on" : "off"));
 
         var input = FlightInputRules.Evaluate(new FlightInputFrame
         {
@@ -436,7 +442,40 @@ public sealed class FlightInput
             TranslateRight: input.TranslateRight,
             TranslateUp: input.TranslateUp,
             TranslateForward: input.TranslateForward,
-            Brake: keys.Brake || _session.BrakeLatched ? 1.0 : 0.0));
+            Brake: BrakeCommand(keys.Brake, dt) ? 1.0 : 0.0,
+            // Plan 375: in the plane layout A and D roll, but the wheels still steer from them (in the rocket layout the yaw axis is already A and D).
+            WheelSteer: (SwapRollYaw?.Invoke() ?? false) ? (keys.SteerPositive ? 1.0 : 0.0) - (keys.SteerNegative ? 1.0 : 0.0) : 0.0));
+    }
+
+    /// <summary>Seconds a press of the brake key can last and still count as a tap (it toggles the latched brakes); a longer press is a hold.</summary>
+    public const double BrakeTapSeconds = 0.3;
+
+    private bool _brakeDown;
+    private ulong _brakeDownMs;
+
+    /// <summary>
+    /// Plan 375 (owner): the brake key taps and holds. While it is down the brakes are on. A press that ends within <see cref="BrakeTapSeconds"/> is a tap and toggles the latched
+    /// Brakes group (the state the BRK button shows); a longer press only brakes while held and, released, returns to the latched state. Returns whether the brakes are on this frame.
+    /// </summary>
+    private bool BrakeCommand(bool down, double dt)
+    {
+        // Wall-clock time of the press, not a sum of frame times: a slow frame must not turn a hold into a tap.
+        var now = Time.GetTicksMsec();
+        if (down && !_brakeDown)
+            _brakeDownMs = now;
+        else if (!down && _brakeDown && (now - _brakeDownMs) / 1000.0 < BrakeTapSeconds)
+            _session.TriggerActionGroup(ActionGroupFlags.Brakes);
+        _brakeDown = down;
+        return down || _session.BrakeLatched;
+    }
+
+    /// <summary>Presses a group and says its refusal on screen, if any (a log line for every press).</summary>
+    private void Fire(ActionGroupFlags group, Func<ActionGroupResult, string> log)
+    {
+        var result = _session.TriggerActionGroup(group);
+        if (result.Message is { } message)
+            Message?.Invoke(message);
+        _log("[Periapsis.Godot] " + log(result) + (result.Message is null ? "" : ": " + result.Message));
     }
 
     private bool Held(string actionId) => _bindings.IsHeld(actionId);

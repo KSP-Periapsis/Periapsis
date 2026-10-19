@@ -22,6 +22,7 @@ public sealed partial class EditorTopBar : Control
     private Button? _return;
     private Button? _crew;
     private Button? _flag;
+    private Button? _actions;
 
     /// <param name="title">The building's name.</param>
     /// <param name="launchCaption">The Launch button's text (where it launches: the pad or the runway).</param>
@@ -115,6 +116,22 @@ public sealed partial class EditorTopBar : Control
 
     /// <summary>Raised when the flag button is pressed (plan 350): the flag picker opens.</summary>
     public event Action? FlagRequested;
+
+    /// <summary>Plan 375: raised when the Action groups button is pressed (the editor switches between Parts and Action Groups).</summary>
+    public event Action? ActionGroupsRequested;
+
+    /// <summary>The Action groups button (plan 375).</summary>
+    public Button? ActionGroupsButton => _actions;
+
+    /// <summary>Shows whether the editor is in Action Groups mode (plan 375): the button glows and reads "Parts" (back to building).</summary>
+    public void SetActionGroupsMode(bool on)
+    {
+        if (_actions is null)
+            return;
+        _actions.Text = on ? "Parts" : "Groups";
+        _actions.TooltipText = on ? "Back to building the craft" : "Assign part actions to action groups (keys 1 to 0, Abort, gear, lights, brakes)";
+        UiKit.SetButtonLook(_actions, on ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
 
     /// <summary>The flag button: the craft's flag as a picture (plan 350).</summary>
     public Button? FlagButton => _flag;
@@ -211,6 +228,10 @@ public sealed partial class EditorTopBar : Control
         };
         SetFlag(FlagLibrary.Agency);
         row.AddChild(_flag);
+        _actions = Button("Groups", "", () => ActionGroupsRequested?.Invoke());
+        _actions.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorButtonWidth * 0.7f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        SetActionGroupsMode(false);
+        row.AddChild(_actions);
         row.AddChild(_save);
         row.AddChild(_load);
         row.AddChild(_crew);

@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Localization;
@@ -55,6 +56,7 @@ public sealed partial class VesselEditor : Node
     private PartPreviewRenderer _previews = null!;
     private SymmetryBar _symmetry = null!;
     private EditorTopBar _topBar = null!;
+    private EditorActionGroupsPanel _actionGroups = null!;
     private CanvasLayer _ui = null!;
     private CanvasLayer _modal = null!;
     private CraftPicker? _picker;
@@ -132,6 +134,12 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>The top bar and status line.</summary>
     public EditorTopBar TopBar => _topBar;
+
+    /// <summary>Plan 375: the Action Groups mode's panels.</summary>
+    public EditorActionGroupsPanel ActionGroups => _actionGroups;
+
+    /// <summary>Plan 375: true while the editor is in Action Groups mode (parts are not moved or placed; the default is Parts).</summary>
+    public bool ActionGroupsMode { get; private set; }
 
     /// <summary>The craft picker Load opened, or null.</summary>
     public CraftPicker? OpenPicker => _picker;
@@ -320,7 +328,17 @@ public sealed partial class VesselEditor : Node
         _topBar.ReturnRequested += Return;
         _topBar.CrewRequested += () => _crewWindow.Toggle();
         _topBar.FlagRequested += OpenFlagPicker;
+        _topBar.ActionGroupsRequested += () => SetActionGroupsMode(!ActionGroupsMode);
         _ui.AddChild(_topBar);
+
+        // Plan 375: the Action Groups mode's panels (hidden until the top bar's button switches to them).
+        _actionGroups = new EditorActionGroupsPanel(() => _draft, _catalogue, name => _models.Definition(name) is { } def ? DisplayName(def) : name) { Visible = false };
+        _actionGroups.Hovered += ids => _scene.SetHighlight(IndicesOf(ids));
+        _actionGroups.SelectionChanged += () => _scene.SetSelection(IndicesOf(_actionGroups.SelectedEntries));
+        _actionGroups.Changed += () => { UpdateStatus(); };
+        _placement.ActionGroupPartClicked += index =>
+            _actionGroups.SelectEntry(index >= 0 && index < _draft.Entries.Count ? _draft.Entries[index].EntryId : null);
+        _ui.AddChild(_actionGroups);
         _topBar.SetFlag(CraftFlag);
 
         _scene.Rebuild(_draft);
@@ -360,6 +378,39 @@ public sealed partial class VesselEditor : Node
         return indices;
     }
 
+    /// <summary>
+    /// Plan 375: switches between building (Parts, the default) and assigning actions to groups. In Action Groups mode the catalogue, tool strip, symmetry bar and
+    /// staging column are hidden, the gizmo and the part in hand are put away and a click on the craft picks a part for the group panels; the camera still turns and zooms.
+    /// </summary>
+    public void SetActionGroupsMode(bool on)
+    {
+        if (on == ActionGroupsMode)
+            return;
+        _placement.Cancel();
+        _gizmo.ClearSelection();
+        _partWindows.CloseAll();
+        _crewWindow.Close();
+        _scene.SetHighlight(Array.Empty<int>());
+        ActionGroupsMode = on;
+        _placement.ActionGroupsMode = on;
+        _gizmo.Enabled = !on && _picker is null && _confirm is null && _flagPicker is null;
+        _cataloguePanel.Visible = !on;
+        _toolStrip.Visible = !on;
+        _symmetry.Visible = !on;
+        _stagingColumn.Visible = !on;
+        _actionGroups.Visible = on;
+        _topBar.SetActionGroupsMode(on);
+        if (on)
+            _actionGroups.SelectEntry(null);
+        else
+        {
+            _actionGroups.SelectEntry(null);
+            _scene.SetSelection(Array.Empty<int>());
+        }
+        _outlinedId = null;
+        UpdateStatus();
+    }
+
     /// <summary>Shows the editor: it takes input, its camera is current and its panels are up. The crew is chosen from the game's roster as the save has it now.</summary>
     public void Enter()
     {
@@ -383,6 +434,7 @@ public sealed partial class VesselEditor : Node
         ClosePicker();
         _crewWindow.Close();
         CloseConfirm();
+        SetActionGroupsMode(false);
         _scene.SetHighlight(Array.Empty<int>());
         Active = false;
         _scene.Visible = false;
@@ -451,6 +503,7 @@ public sealed partial class VesselEditor : Node
             return false;
         }
         _draft = loaded;
+        _actionGroups.SelectEntry(null);
         _topBar.SetFlag(CraftFlag);
         _crew.Reset(); // the seats are by part index: another craft, other seats
         _topBar.SetShipName(shipName ?? Path.GetFileNameWithoutExtension(path));
@@ -469,6 +522,7 @@ public sealed partial class VesselEditor : Node
         _gizmo.ClearSelection();
         _partWindows.CloseAll();
         _draft = new EditorAssemblyDraft(_facility) { MissionFlag = FlagLibrary.Agency };
+        _actionGroups.SelectEntry(null);
         _crew.Reset();
         _scene.Rebuild(_draft);
         RefreshCentres();
@@ -708,7 +762,7 @@ public sealed partial class VesselEditor : Node
     {
         _scene.Camera.InputEnabled = !open;
         _placement.KeysEnabled = !open;
-        _gizmo.Enabled = !open;
+        _gizmo.Enabled = !open && !ActionGroupsMode;
     }
 
     // ---- state ---------------------------------------------------------------------------------------------------------------
@@ -735,7 +789,7 @@ public sealed partial class VesselEditor : Node
         foreach (var e in _draft.Entries)
             mass += e.MassTonnes ?? (_catalogue.TryGet(e.PartName, out var def) ? def?.MassTonnes ?? 0.0 : 0.0);
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
-        var line = _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
+        var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
     }
 
@@ -762,6 +816,9 @@ public sealed partial class VesselEditor : Node
     /// <summary>Plan 353: the selected part (the Move or Rotate tool's) and the members of its symmetry set carry the outline; it follows the gizmo's selection and the scene's rebuilds.</summary>
     private void RefreshSelectionOutline()
     {
+        // Plan 375: in Action Groups mode the outline is the clicked part set's, kept by the panel.
+        if (ActionGroupsMode)
+            return;
         var id = _draft.HangarTool == EditorHangarTool.Place ? null : _gizmo.Selected;
         var ids = new List<string>();
         if (id is not null && _draft.TryGetEntry(id, out _))
@@ -777,11 +834,42 @@ public sealed partial class VesselEditor : Node
         _scene.SetSelection(IndicesOf(ids));
     }
 
+    private int _hoverTick;
+    private string? _hoverEntry;
+    private bool _hoverFrom3D;
+
+    /// <summary>Plan 375: in Action Groups mode the part under the cursor that has an action lights up (its whole symmetry set), about 15 times a second.</summary>
+    private void HoverActionGroupsPart()
+    {
+        if (++_hoverTick % 4 != 0)
+            return;
+        string? entry = null;
+        if (!_actionGroups.Covers(_placement.Cursor))
+        {
+            var index = _placement.PartIndexUnderCursor();
+            if (index >= 0 && index < _draft.Entries.Count)
+            {
+                var id = _draft.Entries[index].EntryId;
+                if (_draft.IsConnectedToRoot(id) && EditorActionGroups.HasActions(_draft, _catalogue, id))
+                    entry = id;
+            }
+        }
+        else if (!_hoverFrom3D)
+            return; // the pointer is over a panel: its own rows decide what is lit
+        if (entry == _hoverEntry && (entry is not null || !_hoverFrom3D))
+            return;
+        _hoverEntry = entry;
+        _hoverFrom3D = entry is not null;
+        _scene.SetHighlight(entry is null ? Array.Empty<int>() : IndicesOf(_draft.GetGroupMembers(entry).Select(m => m.EntryId).ToList()));
+    }
+
     public override void _Process(double delta)
     {
         if (!Active)
             return;
         RefreshSelectionOutline();
+        if (ActionGroupsMode)
+            HoverActionGroupsPart();
         if (_gizmo.Dragging)
             UpdateStatus();
         var typing = (_topBar.NameField?.HasFocus() ?? false) || (_cataloguePanel.SearchField?.HasFocus() ?? false);

@@ -164,6 +164,42 @@ public sealed partial class CameraInputCheck
         {
             Check(!S().BrakeLatched && S().CurrentControls.Brake < 0.01, "a second click must release the brake");
             Look("aeris.brakeClickedAgain", R().BrakeButton, false);
+            // Plan 375 (owner): a tap on B (under 0.3 s) toggles the latched brakes, a hold brakes while down and returns to the latched state.
+            Press(bKey);
+        }, 0.1);
+        Add(() => Release(bKey), 0.4);
+        Add(() =>
+        {
+            Check(S().BrakeLatched && S().CurrentControls.Brake > 0.99, "a tap on B must latch the brakes on");
+            Look("aeris.tapOn", R().BrakeButton, true);
+            Press(bKey);
+        }, 0.1);
+        Add(() => Release(bKey), 0.4);
+        Add(() =>
+        {
+            Check(!S().BrakeLatched && S().CurrentControls.Brake < 0.01, "a second tap must latch the brakes off");
+            Look("aeris.tapOff", R().BrakeButton, false);
+            Press(bKey);
+        }, 0.8);
+        Add(() =>
+        {
+            Check(!S().BrakeLatched && S().CurrentControls.Brake > 0.99, "a hold of B must brake while down without latching");
+            Release(bKey);
+        }, 0.4);
+        Add(() =>
+        {
+            Check(!S().BrakeLatched && S().CurrentControls.Brake < 0.01, "releasing a held B must return to the latched state (off)");
+            Look("aeris.holdReleased", R().BrakeButton, false);
+            // Plan 375 (owner): in the plane layout A and D roll, but the nose wheel steers from them (D turns it right).
+            Press(Bind(flight, "flight.yaw_positive"));
+        }, 0.7);
+        Add(() =>
+        {
+            var c = S().CurrentControls;
+            report["aeris.steerRight"] = new Dictionary<string, object?> { ["wheelSteer"] = c.WheelSteer, ["rollRate"] = c.RollRate, ["angleRad"] = S().LargestWheelSteeringAngleRadians };
+            Check(c.WheelSteer > 0.5 && c.RollRate > 0.01, $"D in a plane must roll right and carry the wheel steer, steer {c.WheelSteer} roll {c.RollRate}");
+            Check(S().LargestWheelSteeringAngleRadians > 0.01, $"holding D must turn the nose wheel right, angle {S().LargestWheelSteeringAngleRadians}");
+            Release(Bind(flight, "flight.yaw_positive"));
             flight.FlightHud!.RequestSpaceCentre();
         }, 1.5);
 

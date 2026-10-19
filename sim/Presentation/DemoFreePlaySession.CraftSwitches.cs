@@ -19,6 +19,20 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Flip <see cref="BrakeLatched"/> and return the new state.</summary>
     public bool ToggleBrakeLatch() => BrakeLatched = !BrakeLatched;
 
+    /// <summary>The largest wheel steering angle (radians, positive to the pilot's right) among the controlled craft's wheels: the sign of the wheel nearest full lock, 0 with none (plan 375, a harness reading).</summary>
+    public double LargestWheelSteeringAngleRadians
+    {
+        get
+        {
+            var best = 0.0;
+            if (_wheelStates is { } states)
+                foreach (var w in states)
+                    if (System.Math.Abs(w.SteeringAngleRadians) > System.Math.Abs(best))
+                        best = w.SteeringAngleRadians;
+            return best;
+        }
+    }
+
     /// <summary>True while the brake is applied (the key held or the latch set).</summary>
     public bool BrakesApplied => BrakeLatched || _controls.Brake > 0.5;
 

@@ -56,8 +56,12 @@ public readonly record struct PartLaunchSettings
     /// <summary>A flag decal part's <c>isMirrored</c> (plan 350). Null is the default, False.</summary>
     public bool? FlagMirrored { get; init; }
 
+    /// <summary>The part's action-group assignments as overrides over the defaults (plan 375). Null (or empty) keeps every default.</summary>
+    public ActionAssignments? Actions { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
+                           && (Actions is null || Actions.IsEmpty)
                            && (ResourceFills is null || ResourceFills.Count == 0)
                            && ThrustLimit is null
                            && !ConverterOn
@@ -113,13 +117,17 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the flag decal's shown and mirrored switches changed (plan 350; null = the default).</summary>
     public PartLaunchSettings WithFlagDecal(bool? shown, bool? mirrored) => this with { FlagShown = shown, FlagMirrored = mirrored };
 
+    /// <summary>Return settings with the action assignments replaced (plan 375).</summary>
+    public PartLaunchSettings WithActions(ActionAssignments? actions) => this with { Actions = actions is { IsEmpty: true } ? null : actions };
+
     /// <summary>Value equality, including the fill dictionary's contents (a record compares it by reference).</summary>
     public bool Equals(PartLaunchSettings other)
     {
         if (Deploy != other.Deploy || SteeringEnabled != other.SteeringEnabled || SteeringInvert != other.SteeringInvert
             || AutoSteeringAdjust != other.AutoSteeringAdjust || FlagShown != other.FlagShown || FlagMirrored != other.FlagMirrored || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
-            || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal))
+            || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal)
+            || !Equals(Actions ?? ActionAssignments.Empty, other.Actions ?? ActionAssignments.Empty))
             return false;
         var a = ResourceFills;
         var b = other.ResourceFills;
@@ -137,7 +145,7 @@ public readonly record struct PartLaunchSettings
     public override int GetHashCode()
     {
         var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
-        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored);
+        hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored, Actions?.GetHashCode() ?? 0);
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent
