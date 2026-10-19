@@ -21,7 +21,7 @@ public sealed partial class FacilityPicker : Node
     private readonly Camera3D _camera;
     private readonly Func<SpaceCentreNodes?> _site;
     private readonly Func<bool> _vesselInWorld;
-    private readonly StandardMaterial3D _highlight = UiKit.PartHighlightMaterial();
+    private readonly Color _highlightColour = UiTheme.FacilityHighlight;
     private readonly List<MeshInstance3D> _glowing = new();
     private Vector2 _cursor;
     private Vector2? _lastHoverPosition;
@@ -52,7 +52,6 @@ public sealed partial class FacilityPicker : Node
         _camera = camera;
         _site = site;
         _vesselInWorld = vesselInWorld;
-        _highlight.AlbedoColor = UiTheme.FacilityHighlight;
     }
 
     /// <summary>
@@ -92,6 +91,9 @@ public sealed partial class FacilityPicker : Node
             Clicked?.Invoke(picked.Name, position);
     }
 
+    /// <summary>Plan 381 (harness): hovers a facility by name with no cursor, to look at its glow from any camera.</summary>
+    public void ForceHover(string? name) => SetHovered(name);
+
     /// <summary>Forgets the hover (the hub is left, or a window opened).</summary>
     public void ClearHover() => SetHovered(null);
 
@@ -105,10 +107,61 @@ public sealed partial class FacilityPicker : Node
             return;
         foreach (var mesh in site.Meshes(name))
         {
-            mesh.MaterialOverlay = _highlight;
+            mesh.MaterialOverlay = InflatedHighlight(mesh);
             _glowing.Add(mesh);
         }
     }
+
+    /// <summary>
+    /// Plan 381: the glow is drawn on a copy of the surface pushed out along its normals, as the Unity head's outline ghost was, so it never
+    /// shares a depth with the surface it covers (a coincident additive overlay flickered). The push is scaled to the building (its size in the world) and,
+    /// as depth precision falls with distance, to how far the camera is, between a small and a larger share of the size.
+    /// </summary>
+    private Material InflatedHighlight(MeshInstance3D mesh)
+    {
+        var size = mesh.GetAabb().Size;
+        var scale = mesh.GlobalTransform.Basis.Scale;
+        var metres = new Vector3(size.X * scale.X, size.Y * scale.Y, size.Z * scale.Z).Length();
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HIGHLIGHT") == "flat")
+            return _flatHighlight; // plan 381 harness: the old coincident overlay, for the before pictures
+        var material = new ShaderMaterial { Shader = HighlightShader() };
+        material.SetShaderParameter("glow", _highlightColour);
+        material.SetShaderParameter("size", Math.Max(metres, 0.5f));
+        return material;
+    }
+
+    private readonly StandardMaterial3D _flatHighlight = MakeFlat();
+
+    private static StandardMaterial3D MakeFlat()
+    {
+        var m = UiKit.PartHighlightMaterial();
+        m.AlbedoColor = UiTheme.FacilityHighlight;
+        return m;
+    }
+
+    private static Shader? _highlightShader;
+
+    private static Shader HighlightShader() => _highlightShader ??= new Shader
+    {
+        Code = @"
+shader_type spatial;
+render_mode unshaded, blend_add, cull_back, depth_draw_never;
+uniform vec4 glow : source_color = vec4(0.3, 0.86, 0.95, 0.22);
+uniform float size = 10.0;
+void vertex() {
+    vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+    vec4 world = MODEL_MATRIX * vec4(VERTEX, 1.0);
+    float dist = length(world.xyz - CAMERA_POSITION_WORLD);
+    float push = clamp(dist * 0.0003, size * 0.0015, size * 0.008);
+    world.xyz += n * push;
+    POSITION = PROJECTION_MATRIX * VIEW_MATRIX * world;
+}
+void fragment() {
+    ALBEDO = glow.rgb;
+    ALPHA = glow.a;
+}
+",
+    };
 
     private void ClearGlow()
     {

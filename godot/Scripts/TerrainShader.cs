@@ -72,6 +72,15 @@ public static class TerrainShader
         var occ = TerrainShadingRules.CraterCellOccupancy;
         material.SetShaderParameter("crater_occupancy", new Vector4((float)occ[0], (float)occ[1], (float)occ[2], (float)occ[3]));
         material.SetShaderParameter("crater_fade", new Vector3((float)TerrainShadingRules.CraterFadeStartFootprint, (float)TerrainShadingRules.CraterFadeEndFootprint, (float)TerrainShadingRules.CraterStrengthScale));
+        // Plan 381: craters by size (fresh and bright when small, sun-shaded walls when large, nothing under a few pixels) and the colour map's own craters softened (PERIAPSIS_CRATERS=old: as before).
+        var oldCraters = System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATERS") == "old";
+        material.SetShaderParameter("crater_new", new Vector4((float)TerrainShadingRules.CraterSmallRadiusMetres, (float)TerrainShadingRules.CraterLargeRadiusMetres, (float)TerrainShadingRules.FreshFloorBoost, (float)TerrainShadingRules.FreshHaloBoost));
+        material.SetShaderParameter("crater_wall", new Vector3((float)TerrainShadingRules.WallShade, (float)TerrainShadingRules.CraterVisibleStartPixels, (float)TerrainShadingRules.CraterVisibleFullPixels));
+        if (!oldCraters && TerrainShadingRules.UsesMapAsBase(bodyId))
+        {
+            material.SetShaderParameter("crater_soft", (float)TerrainShadingRules.MapCraterContrast(look.Crater));
+            material.SetShaderParameter("crater_bump", (float)TerrainShadingRules.MapCraterBump(look.Crater));
+        }
         material.SetShaderParameter("slope_cos", new Vector2(
             (float)Math.Cos(TerrainShadingRules.LookSlopeStartDegrees * Math.PI / 180.0), (float)Math.Cos(TerrainShadingRules.LookSlopeFullDegrees * Math.PI / 180.0)));
         material.SetShaderParameter("proc_fade", new Vector2((float)TerrainShadingRules.ProceduralFadeNear, (float)TerrainShadingRules.ProceduralFadeFar));
@@ -190,6 +199,10 @@ uniform float macro_persistence = 0.78;
 uniform vec4 crater_cells = vec4(6000.0, 1500.0, 400.0, 100.0);
 uniform vec4 crater_occupancy = vec4(0.03, 0.07, 0.12, 0.18);
 uniform vec3 crater_fade = vec3(3.0, 30.0, 0.6);
+uniform vec4 crater_new = vec4(70.0, 260.0, 0.30, 0.15);
+uniform vec3 crater_wall = vec3(0.45, 4.0, 18.0);
+uniform float crater_soft = 1.0;
+uniform float crater_bump = 0.0;
 uniform vec2 slope_cos = vec2(0.9976, 0.9135);
 uniform vec2 proc_fade = vec2(20000.0, 150000.0);
 // Plan 343: the biome images (blurred, see BiomeSurfaceImages): soil colour and strength, family targets, tone / crater / slope multipliers. biome_on 0 draws the ground without them.
@@ -383,9 +396,10 @@ vec3 ground_noise(vec3 p, vec3 np, float footprint) {
     return vec3(lo / lo_n, hi / hi_n * (1.0 + 0.5 * slow), col / col_n);
 }
 
-// One crater lattice: a crater sits inside its cell (centre kept in the middle 30 %, radius at most a quarter of the cell, so nothing crosses a cell edge), a dark floor,
-// a bright rim and a faint ejecta halo. Fades out while its radius is under a few pixels (no aliasing). Returns a brightness change.
-float crater_layer(vec3 p, float cell, uint seed, float footprint, float occupancy) {
+// One crater lattice: a crater sits inside its cell (centre kept in the middle 30 %, radius at most a quarter of the cell, so nothing crosses a cell edge). Plan 381: its effect fades out with its
+// width on screen (nothing under a few pixels), and by size: a small crater is a fresh one, a brighter floor and a faint halo (never a dark dot); a large one has no tone of its own, its inner walls are lit or
+// shaded by the sun (the wall facing the sun lit, the other in shade, stronger at a low sun, none overhead), with wide soft edges. Returns a brightness change. `up` and `sun` are in the lattice's own rotated frame.
+float crater_layer(vec3 p, vec3 up, vec3 sun, float footprint, float cell, uint seed, float occupancy) {
     vec3 q = p / cell;
     vec3 ci = floor(q);
     vec3 f = q - ci;
@@ -395,23 +409,29 @@ float crater_layer(vec3 p, float cell, uint seed, float footprint, float occupan
     float age = hash_np(b, seed + 5u);
     float size = hash_np(b, seed + 4u);
     float r = mix(0.06, 0.25, size * size * size); // many small, very few large
-    float seen = smoothstep(1.0, 5.0, r * cell / max(footprint * (lod_bias / 1.5), 0.0001));
+    float width_px = 2.0 * r * cell / max(footprint * (lod_bias / 1.5), 0.0001);
+    float seen = smoothstep(crater_wall.y, crater_wall.z, width_px);
     if (seen <= 0.0) { return 0.0; }
-    // A wobbly outline (the radius varies around the crater) and a rim brighter on one side (a random direction) than the other.
     float wobble = vnoise_np(p, cell * 0.12, seed + 9u) * 2.0 - 1.0;
-    vec3 away = (f - c) / max(length(f - c), 0.0001);
-    vec3 lean = normalize(vec3(hash_np(b, seed + 6u), hash_np(b, seed + 7u), hash_np(b, seed + 8u)) - 0.5);
-    float d = length(f - c) / r * (1.0 + 0.16 * wobble);
-    float rim_d = (d - 1.0) * 2.4;
-    float floor_dark = -0.10 * (1.0 - smoothstep(0.25, 1.0, d));
-    float rim = 0.10 * exp(-rim_d * rim_d * 0.5) * (0.7 + 0.5 * dot(away, lean));
-    float halo = 0.03 * (1.0 - smoothstep(1.05, 1.4, d)) * smoothstep(0.9, 1.05, d);
-    return (floor_dark + rim + halo) * seen * mix(1.0, 0.4, age);
+    vec3 away = f - c;
+    float d = length(away) / r * (1.0 + 0.16 * wobble);
+    float small_share = 1.0 - smoothstep(crater_new.x, crater_new.y, r * cell);
+    // Small and fresh: the floor and the halo are brighter than the ground, the youngest the most.
+    float fresh = (crater_new.z * (1.0 - smoothstep(0.2, 1.0, d)) + crater_new.w * smoothstep(0.7, 1.0, d) * (1.0 - smoothstep(1.0, 2.2, d))) * (1.0 - 0.5 * age);
+    // Large: the walls against the sun, along the ground (the sun's share of the ground direction), inner wall facing the sun lit, outer flank the other way round.
+    vec3 flat_away = away - up * dot(away, up);
+    vec3 flat_sun = sun - up * dot(sun, up);
+    float side = dot(flat_away, flat_sun) / max(length(flat_away) * length(flat_sun), 0.0001);
+    float inner = smoothstep(0.25, 0.95, d) * (1.0 - smoothstep(0.95, 1.15, d));
+    float outer = smoothstep(0.95, 1.15, d) * (1.0 - smoothstep(1.15, 1.9, d));
+    float sun_strength = length(flat_sun) / max(length(sun), 0.0001);
+    float wall = crater_wall.x * sun_strength * (-side * inner + 0.5 * side * outer);
+    return (fresh * small_share + wall * (1.0 - small_share)) * seen * mix(1.0, 0.5, age * (1.0 - small_share));
 }
 
 // The dressing of a body that is not the home one (plan 339): the palette from its own colour map (low frequency, looked up in new places by the macro noise), brightness
 // from the non-repeating macro field, high ground lighter, slopes darker and rockier, and crater rings. `pal` is the palette colour, `gn` the periodic ground noise.
-vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 body_pos, vec3 lk) {
+vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 body_pos, vec3 lk, vec3 sun_body) {
     float hl = 1.0 + look_a.y * (2.0 * smoothstep(-look_b.x, look_b.x, elev) - 1.0);
     float tone = 1.0 + look_a.x * (1.7 * mac.x + 0.7 * gn.x + 0.3 * gn.y);
     tone = max(tone, 0.12) * hl * lk.x;
@@ -426,10 +446,11 @@ vec3 body_look(vec3 pal, vec3 mac, vec3 gn, float footprint, float slope, vec3 b
     float dust = (1.0 - steep) * smoothstep(0.0, 0.5, 0.5 - mac.z) * 0.08;
     col *= 1.0 + dust;
     if (look_a.w > 0.001) {
-        float c = crater_layer(ROT1 * body_pos, crater_cells.x, 5003u, footprint, crater_occupancy.x)
-            + crater_layer(ROT2 * body_pos + vec3(911.0, 313.0, 577.0), crater_cells.y, 6007u, footprint, crater_occupancy.y)
-            + crater_layer(ROT0 * body_pos + vec3(2711.0, 1931.0, 877.0), crater_cells.z, 7019u, footprint, crater_occupancy.z)
-            + crater_layer(ROT1 * body_pos + vec3(4241.0, 3331.0, 5167.0), crater_cells.w, 8039u, footprint, crater_occupancy.w);
+        vec3 up_b = normalize(body_pos);
+        float c = crater_layer(ROT1 * body_pos, ROT1 * up_b, ROT1 * sun_body, footprint, crater_cells.x, 5003u, crater_occupancy.x)
+            + crater_layer(ROT2 * body_pos + vec3(911.0, 313.0, 577.0), ROT2 * up_b, ROT2 * sun_body, footprint, crater_cells.y, 6007u, crater_occupancy.y)
+            + crater_layer(ROT0 * body_pos + vec3(2711.0, 1931.0, 877.0), ROT0 * up_b, ROT0 * sun_body, footprint, crater_cells.z, 7019u, crater_occupancy.z)
+            + crater_layer(ROT1 * body_pos + vec3(4241.0, 3331.0, 5167.0), ROT1 * up_b, ROT1 * sun_body, footprint, crater_cells.w, 8039u, crater_occupancy.w);
         float far_fade = 1.0 - smoothstep(crater_fade.x, crater_fade.y, footprint);
         col *= max(1.0 + look_a.w * lk.y * c * crater_fade.z * far_fade, 0.2);
     }
@@ -447,7 +468,12 @@ void fragment() {
     vec3 tdy = dFdy(tile_pos);
     float smooth_f = (1.0 - smoothstep(smooth_fade.x, smooth_fade.y, dist)) * smooth_on;
     vec3 base = texture(map_tex, UV).rgb;
-    if (smooth_f > 0.001) {
+    vec2 bump_slope = vec2(0.0);
+    if (crater_soft < 0.999) {
+        vec2 tsz = vec2(textureSize(map_tex, 0));
+        moon_map(map_tex, UV, vec2(length(dFdx(UV * tsz)), length(dFdy(UV * tsz))), crater_soft, crater_bump, base, bump_slope);
+    }
+    if (smooth_f > 0.001 && crater_soft > 0.999) {
         base = mix(base, map_smooth(UV), smooth_f);
     }
 
@@ -563,7 +589,7 @@ void fragment() {
             // A mild warm / cool drift from the second macro field: the palette is the body's own, its patches are not all one colour.
             pal *= vec3(1.0 + 0.10 * mac.y, 1.0 + 0.02 * mac.y, 1.0 - 0.10 * mac.y);
             if (biome_on > 0.5) { pal *= mix(vec3(1.0), soil, biome_k); }
-            ground = body_look(pal, mac, gn, footprint, cos_slope, body_pos, lk) + fam_col3 * wn;
+            ground = body_look(pal, mac, gn, footprint, cos_slope, body_pos, lk, transpose(mat3(MODEL_MATRIX)) * relief_sun) + fam_col3 * wn;
         }
         ground *= max(m, 0.0);
         colour = mix(colour, ground, proc_f);
@@ -577,7 +603,7 @@ void fragment() {
         vec3 r_east;
         vec3 r_north;
         relief_frame(r_up, r_east, r_north);
-        vec3 r_normal = relief_normal(texture(relief_tex, UV).rg, r_up, r_east, r_north);
+        vec3 r_normal = relief_normal(texture(relief_tex, UV).rg + bump_slope, r_up, r_east, r_north);
         vec3 body_normal = normalize(mix(normalize(mnormal), r_normal, relief_f));
         mat3 to_view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
         NORMAL = normalize(to_view * body_normal);

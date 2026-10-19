@@ -253,4 +253,39 @@ public class TerrainShadingRulesTests
             Assert.InRange(r / g, 0.55, 0.9);
         }
     }
+
+    [Fact]
+    public void Plan381_map_crater_contrast_is_all_for_no_craters_and_a_third_for_full_strength()
+    {
+        Assert.InRange(TerrainShadingRules.MapCraterContrast(0.0), 1.0 - 1e-9, 1.0 + 1e-9);
+        Assert.InRange(TerrainShadingRules.MapCraterContrast(1.0), 0.25 - 1e-9, 0.25 + 1e-9);
+        Assert.InRange(TerrainShadingRules.MapCraterBump(0.0), -1e-9, 1e-9);
+        Assert.True(TerrainShadingRules.MapCraterBump(1.0) > 0.5);
+        // The large moon is softened a lot, the desert body hardly.
+        Assert.True(TerrainShadingRules.MapCraterContrast(TerrainShadingRules.BodyLook(6).Crater) < TerrainShadingRules.MapCraterContrast(TerrainShadingRules.BodyLook(8).Crater));
+    }
+
+    [Fact]
+    public void Plan381_blur_level_follows_the_pixel_footprint_and_a_crater_a_few_pixels_wide_is_not_seen()
+    {
+        // At one texel per pixel the blur is about nine texels wide (about level 3); at 8 texels per pixel, nine pixels wide again.
+        Assert.InRange(TerrainShadingRules.MapBlurLod(1.0), Math.Log(9.0, 2.0) - 1e-9, Math.Log(9.0, 2.0) + 1e-9);
+        Assert.InRange(TerrainShadingRules.MapBlurLod(8.0), Math.Log(8.0 * 9.0, 2.0) - 1e-9, Math.Log(8.0 * 9.0, 2.0) + 1e-9);
+        Assert.True(TerrainShadingRules.MapBlurLod(16.0) > TerrainShadingRules.MapBlurLod(2.0));
+        Assert.InRange(TerrainShadingRules.CraterVisibility(2.0), -1e-9, 1e-9);
+        Assert.InRange(TerrainShadingRules.CraterVisibility(4.0), -1e-9, 1e-9);
+        Assert.InRange(TerrainShadingRules.CraterVisibility(40.0), 1.0 - 1e-9, 1.0 + 1e-9);
+        Assert.True(TerrainShadingRules.CraterVisibility(10.0) is > 0.1 and < 0.9);
+    }
+
+    [Fact]
+    public void Plan381_small_craters_are_fresh_and_bright_large_ones_are_sun_shaded()
+    {
+        Assert.InRange(TerrainShadingRules.SmallShare(20.0), 1.0 - 1e-9, 1.0 + 1e-9);
+        Assert.InRange(TerrainShadingRules.SmallShare(900.0), -1e-9, 1e-9);
+        Assert.True(TerrainShadingRules.FreshFloorBoost > 0.0 && TerrainShadingRules.FreshHaloBoost > 0.0, "small craters brighten the ground, never darken it");
+        Assert.InRange(TerrainShadingRules.WallSunStrength(0.0), 1.0 - 1e-9, 1.0 + 1e-9);
+        Assert.InRange(TerrainShadingRules.WallSunStrength(1.0), -1e-9, 1e-9);
+        Assert.True(TerrainShadingRules.WallSunStrength(0.2) > TerrainShadingRules.WallSunStrength(0.9));
+    }
 }

@@ -39,7 +39,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
     }
 
@@ -217,6 +217,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 break;
             case Step.Hover when _frames >= 3:
                 OnHover(flight!);
+                break;
+            case Step.Sweep when _frames >= 5:
+                OnSweep(flight!);
                 break;
             case Step.ClickPad when _frames >= 2:
                 OnPickerOpen(flight!, "pad", "pad");
@@ -406,8 +409,66 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         Check(picker.Hovered == "LaunchPad", $"hovering the pad's projected point must hover 'LaunchPad', got '{picker.Hovered}'");
         Check(picker.GlowCount > 0, "the hovered facility must glow");
         Shot("hub-hover.png");
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HOVER_SWEEP") == "1")
+        {
+            _sweepNames = flight.Site!.BuiltFacilityNames.OrderBy(n => n, StringComparer.Ordinal).ToList();
+            _sweepIndex = 0;
+            Next(Step.Sweep);
+            return;
+        }
         Click(_padPoint);
         Next(Step.ClickPad);
+    }
+
+    private List<string> _sweepNames = new();
+    private int _sweepIndex;
+    private int _sweepPhase;
+
+    /// <summary>Plan 381: every built facility's hover glow from a near and a far camera (pictures <c>sweep-&lt;name&gt;-near|far.png</c>), to look for flicker and gaps.</summary>
+    private void OnSweep(Boot flight)
+    {
+        var picker = flight.Hub!.Picker;
+        var camera = flight.FlightCamera!;
+        if (_sweepIndex >= _sweepNames.Count)
+        {
+            picker.ForceHover(null);
+            camera.ClearFreeView();
+            _report["sweepFacilities"] = _sweepNames.Count;
+            _sweepIndex = 0;
+            Click(_padPoint);
+            Next(Step.ClickPad);
+            return;
+        }
+        var name = _sweepNames[_sweepIndex];
+        if (_sweepPhase > 0)
+            Shot($"sweep-{name}-{(_sweepPhase == 1 ? "near" : "far")}.png");
+        if (_sweepPhase >= 2 || flight.Site!.FacilityCentre(name) is null)
+        {
+            _sweepPhase = 0;
+            _sweepIndex++;
+            Next(Step.Sweep);
+            return;
+        }
+        Aabb? box = null;
+        foreach (var mesh in flight.Site.Meshes(name))
+        {
+            var world = mesh.GlobalTransform * mesh.GetAabb();
+            box = box is { } known ? known.Merge(world) : world;
+        }
+        var centre = box!.Value.GetCenter();
+        var size = box.Value.Size.Length();
+        var up = flight.RadialUp.Normalized();
+        var side = up.Cross(Vector3.Right);
+        if (side.LengthSquared() < 1e-6f)
+            side = up.Cross(Vector3.Forward);
+        side = side.Normalized();
+        var pitch = Mathf.DegToRad(28f);
+        var direction = side * Mathf.Cos(pitch) + up * Mathf.Sin(pitch);
+        var distance = _sweepPhase == 0 ? Math.Max(size * 1.6f, 25f) : Math.Max(size * 1.6f, 25f) * 0f + 650f;
+        camera.SetFreeView(centre + direction * (float)distance, centre, up);
+        picker.ForceHover(name);
+        _sweepPhase++;
+        Next(Step.Sweep);
     }
 
     private void OnPickerOpen(Boot flight, string key, string site)

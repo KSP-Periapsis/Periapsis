@@ -197,6 +197,45 @@ public static class TerrainShadingRules
     /// <summary>Plan 349: the shader craters fade out between these two pixel footprints (metres per pixel): full strength close up, gone from map view and orbit where the body's own colour map shows its real craters.</summary>
     public const double CraterFadeStartFootprint = 3.0, CraterFadeEndFootprint = 30.0;
 
+    // ---- Plan 381: craters read by size, not as dark dots ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Plan 381: the colour map of an airless body has its craters painted in (a dark floor inside a light rim, hard edged): at full contrast they read as measles from orbit. Its detail finer than
+    /// <see cref="MapBlurPixels"/> screen pixels is removed (the map is read at the mip level whose texel is that many pixels wide: a crater only a few pixels across disappears, and depth scales with diameter, so the
+    /// small ones go first), and the band between that and <see cref="MapEdgeOctaves"/> octaves sharper is kept at a share of its contrast (<see cref="MapCraterContrast"/>), which also widens the edges.
+    /// </summary>
+    public const double MapBlurPixels = 9.0, MapEdgeOctaves = 1.3;
+
+    /// <summary>Plan 381: the share of the colour map's own crater contrast that is kept, for a body whose <see cref="BodyLookParams.Crater"/> is <paramref name="craterStrength"/>: 1 (all of it) for none, 0.25 for the full strength.</summary>
+    public static double MapCraterContrast(double craterStrength) => 1.0 - 0.75 * Math.Clamp(craterStrength, 0.0, 1.0);
+
+    /// <summary>Plan 381: how strongly the colour map's soft relief tilts the lit surface (the shape of a crater seen from the sun: one inner wall lit, the other in shade); 0 for a body without craters.</summary>
+    public static double MapCraterBump(double craterStrength) => 1.1 * Math.Clamp(craterStrength, 0.0, 1.0);
+
+    /// <summary>The mip level the colour map is read at for the blur: a texel <see cref="MapBlurPixels"/> pixels wide, from the texels the pixel covers (at least level 3).</summary>
+    public static double MapBlurLod(double texelsPerPixel) => Math.Max(3.0, Math.Log(Math.Max(texelsPerPixel, 1.0), 2.0) + Math.Log(MapBlurPixels, 2.0));
+
+    /// <summary>The share of a crater's effect that is seen when it is <paramref name="widthPixels"/> wide on screen: nothing under <see cref="CraterVisibleStartPixels"/>, all from <see cref="CraterVisibleFullPixels"/>.</summary>
+    public static double CraterVisibility(double widthPixels) => SmoothStep(CraterVisibleStartPixels, CraterVisibleFullPixels, widthPixels);
+
+    /// <summary>Plan 381: the on-screen crater width (pixels) where a lattice crater starts to show and where it is whole.</summary>
+    public const double CraterVisibleStartPixels = 4.0, CraterVisibleFullPixels = 18.0;
+
+    /// <summary>Plan 381: a lattice crater whose radius is under the first radius (metres) is small and fresh (a brighter floor and halo); over the second it is large (sun-shaded walls only); between, a mix.</summary>
+    public const double CraterSmallRadiusMetres = 70.0, CraterLargeRadiusMetres = 260.0;
+
+    /// <summary>Plan 381: a small crater's floor and halo are this much brighter than the ground (fractions of the colour; young ones, by the crater's age, the most).</summary>
+    public const double FreshFloorBoost = 0.30, FreshHaloBoost = 0.15;
+
+    /// <summary>Plan 381: the brightness change of a large crater's walls at a low sun (the lit wall brighter, the one facing the sun darker); it falls to 0 with the sun overhead.</summary>
+    public const double WallShade = 0.45;
+
+    /// <summary>Plan 381: the share (0..1) of a lattice crater of radius <paramref name="radiusMetres"/> that is the small, fresh kind.</summary>
+    public static double SmallShare(double radiusMetres) => 1.0 - SmoothStep(CraterSmallRadiusMetres, CraterLargeRadiusMetres, radiusMetres);
+
+    /// <summary>Plan 381: the wall shading of a large crater: the sun's strength along the ground (1 at the horizon, 0 overhead) from the sun's elevation (sine).</summary>
+    public static double WallSunStrength(double sinSunElevation) => Math.Sqrt(Math.Max(0.0, 1.0 - sinSunElevation * sinSunElevation));
+
     /// <summary>Hermite smooth step.</summary>
     public static double SmoothStep(double edge0, double edge1, double x)
     {

@@ -400,7 +400,11 @@ public sealed class BodyNodes
         root.AddChild(node);
         _parent.AddChild(root);
         if (globe is not null)
+        {
             GlobeShader.SetHaze(globe, body.Id == _hazeBodyId);
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATERS") != "old" && Periapsis.Data.Geometry.TerrainShadingRules.UsesMapAsBase(body.Id))
+                GlobeShader.SetCraterLook(globe, Periapsis.Data.Geometry.TerrainShadingRules.BodyLook(body.Id).Crater);
+        }
         return new BodyEntry { Root = root, Sphere = node, Material = material, Globe = globe, RadiusMetres = body.RadiusMetres };
     }
 

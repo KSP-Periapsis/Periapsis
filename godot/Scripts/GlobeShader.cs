@@ -45,6 +45,13 @@ public static class GlobeShader
     /// <summary>Plan 379: 1 on the globe of the body whose air the haze globals describe (the camera's body), 0 on every other (the haze is that body's air, not theirs).</summary>
     public static void SetHaze(ShaderMaterial material, bool on) => material.SetShaderParameter("haze_on", on ? 1f : 0f);
 
+    /// <summary>Plan 381: the share of the colour map's own crater contrast kept (<see cref="TerrainShadingRules.MapCraterContrast"/>) and the bump from its shape, on a body with craters.</summary>
+    public static void SetCraterLook(ShaderMaterial material, double craterStrength)
+    {
+        material.SetShaderParameter("crater_soft", (float)TerrainShadingRules.MapCraterContrast(craterStrength));
+        material.SetShaderParameter("crater_bump", (float)TerrainShadingRules.MapCraterBump(craterStrength));
+    }
+
     public static void SetAmount(ShaderMaterial material, float amount) => material.SetShaderParameter("relief_on", amount);
 
     /// <summary>
@@ -64,6 +71,28 @@ vec3 relief_normal(vec2 s, vec3 p, vec3 east, vec3 north) {
     float len = length(s);
     if (len > 1.5) { s *= 1.5 / len; }
     return normalize(p - s.x * east - s.y * north);
+}
+
+// Plan 381: the colour map of an airless body with its painted craters softened and turned into shape. The map is read at a blurred level (a texel `blur_px` pixels wide, never finer than level 3: a crater a few
+// pixels across is gone) and at a sharper one `edge_oct` octaves up; the band between is kept at the share `contrast` (the dark floor and light rim no longer clash, and the edges widen). The same band, read as a
+// height (a rim is higher than a floor), gives the slope the light catches: slope.x is the height gain eastward, slope.y northward, unitless, so a crater's depth keeps to its diameter.
+void moon_map(sampler2D tex, vec2 uv, vec2 texels_per_pixel, float contrast, float bump, out vec3 col, out vec2 slope) {
+    vec2 size = vec2(textureSize(tex, 0));
+    float fp = max(max(texels_per_pixel.x, texels_per_pixel.y), 1.0);
+    float l_low = max(3.0, log2(fp) + 3.17);
+    float l_mid = max(l_low - 1.3, 0.0);
+    vec3 low = textureLod(tex, uv, l_low).rgb;
+    vec3 mid = textureLod(tex, uv, l_mid).rgb;
+    col = low + (mid - low) * contrast;
+    slope = vec2(0.0);
+    if (bump > 0.001) {
+        vec2 st = vec2(exp2(l_mid + 0.5)) / size;
+        vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+        float lref = max(dot(low, lw), 0.02);
+        float e = dot(textureLod(tex, uv + vec2(st.x, 0.0), l_mid).rgb - textureLod(tex, uv - vec2(st.x, 0.0), l_mid).rgb, lw);
+        float n = dot(textureLod(tex, uv + vec2(0.0, st.y), l_mid).rgb - textureLod(tex, uv - vec2(0.0, st.y), l_mid).rgb, lw);
+        slope = vec2(e, n) * (bump / lref) * 0.5;
+    }
 }
 
 float relief_shadow(vec3 sun, vec3 up, vec3 east, vec3 north, vec4 ha, vec4 hb, float hmax, float soft_w) {
@@ -95,6 +124,9 @@ uniform float shadow_soft = 0.05;
 uniform float shadow_strength = 1.0;
 uniform float ao_strength = 0.6;
 uniform float haze_on = 0.0;
+// Plan 381: crater_soft is the share of the colour map's own crater contrast kept (1 = the map as it is), crater_bump how much its shape tilts the lit surface.
+uniform float crater_soft = 1.0;
+uniform float crater_bump = 0.0;
 
 " + Chunk + @"
 " + HazeShader.Chunk + @"
@@ -112,7 +144,13 @@ void vertex() {
 void fragment() {
     // The colour map's layout (plan 349), the standard material's UV transform: u' = 0.5 - u, v' = 1 - v of the sphere UV.
     vec2 uv = UV * uv_scale + uv_offset;
-    ALBEDO = texture(albedo_tex, uv).rgb;
+    vec3 map_col = texture(albedo_tex, uv).rgb;
+    vec2 bump_slope = vec2(0.0);
+    if (crater_soft < 0.999) {
+        vec2 tsz = vec2(textureSize(albedo_tex, 0));
+        moon_map(albedo_tex, uv, vec2(length(dFdx(uv * tsz)), length(dFdy(uv * tsz))), crater_soft, crater_bump, map_col, bump_slope);
+    }
+    ALBEDO = map_col;
     ROUGHNESS = 0.95;
     SPECULAR = 0.0;
 
@@ -122,7 +160,7 @@ void fragment() {
     vec3 north;
     relief_frame(p, east, north);
     mat3 to_view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
-    vec2 s = texture(relief_tex, uv).rg * relief_on;
+    vec2 s = texture(relief_tex, uv).rg * relief_on + bump_slope;
     vec3 n = relief_normal(s, p, east, north);
     NORMAL = normalize(to_view * n);
     v_east = normalize(to_view * east);
