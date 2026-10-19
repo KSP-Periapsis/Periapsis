@@ -222,11 +222,12 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The running converter modules of a vessel (those switched on), in part order.</summary>
-    private List<ConverterRun> RunningConverters(WorldVessel entry)
+    private IReadOnlyList<ConverterRun> RunningConverters(WorldVessel entry)
     {
-        var runs = new List<ConverterRun>();
+        // Plan 394: nothing switched on is the common case and costs no allocation.
         if (entry.ConverterStates is not { Count: > 0 } states || entry.AssemblyParts is not { } parts)
-            return runs;
+            return Array.Empty<ConverterRun>();
+        var runs = new List<ConverterRun>();
         var byName = ConverterEntriesByPartName;
         foreach (var part in parts)
         {
@@ -269,11 +270,11 @@ public sealed partial class DemoFreePlaySession
         entry.DeployStates is { } states && states.TryGetValue(partInstanceId, out var s) && s.Phase == DeployPhase.Extended;
 
     /// <summary>The running surface drills of a vessel: switched on, deployed, landed; with the abundance where it sits.</summary>
-    private List<HarvesterRun> RunningHarvesters(WorldVessel entry, bool landed)
+    private IReadOnlyList<HarvesterRun> RunningHarvesters(WorldVessel entry, bool landed)
     {
-        var runs = new List<HarvesterRun>();
         if (!landed || entry.ConverterStates is not { Count: > 0 } states || entry.AssemblyParts is not { } parts)
-            return runs;
+            return Array.Empty<HarvesterRun>();
+        var runs = new List<HarvesterRun>();
         var byName = HarvesterEntriesByPartName;
         foreach (var part in parts)
         {
@@ -300,6 +301,7 @@ public sealed partial class DemoFreePlaySession
     {
         var runs = RunningConverters(entry);
         var harvesters = RunningHarvesters(entry, landed);
+        ApplyCoreHeat(entry, deltaTime, ref runs, ref harvesters); // plan 394
         if ((runs.Count == 0 && harvesters.Count == 0) || deltaTime <= 0)
         {
             if (recordReadout && (_lastConverterFractions.Count > 0 || _lastModuleFractions.Count > 0))
@@ -370,8 +372,9 @@ public sealed partial class DemoFreePlaySession
             foreach (var input in module.Inputs)
                 inputs.Add(new ConversionRate(input.ResourceName, f * input.Ratio));
             var outputs = new List<ConversionRate>(module.Outputs.Count);
+            var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
             foreach (var output in module.Outputs)
-                outputs.Add(new ConversionRate(output.ResourceName, f * output.Ratio));
+                outputs.Add(new ConversionRate(output.ResourceName, f * output.Ratio * thermal));
             list.Add(new ConversionStatus(module.ModuleIndex, ConverterDisplayName(module), on, f, inputs, outputs));
         }
         return list;
@@ -419,6 +422,7 @@ public sealed partial class DemoFreePlaySession
         foreach (var input in module.Inputs)
             if (string.Equals(input.ResourceName, ResourceDefinition.ElectricCharge.Name, StringComparison.Ordinal))
                 ec += input.Ratio;
-        return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance, f * ec);
+        var thermal = TryCoreKelvin(entry, partInstanceId, out var coreK, out _) ? CoreHeatModel.Efficiency(module.ThermalEfficiency, coreK) : 1.0;
+        return new DrillStatus(on, deployed, landed, abundance, f, f * module.Efficiency * abundance * thermal, f * ec);
     }
 }

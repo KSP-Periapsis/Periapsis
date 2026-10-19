@@ -28,13 +28,15 @@ public readonly record struct ConverterFlow(
 /// <param name="ModuleIndex">Position among the part's <c>ModuleResourceConverter</c> modules, counting every one (plan 208: the ore processors carry four each).</param>
 /// <param name="ConverterName">The module's <c>ConverterName</c> (a localisation tag or plain text), or null.</param>
 /// <param name="AutoShutdown">The module's <c>AutoShutdown</c> flag (true on the ore processors), kept; nothing reads it yet.</param>
+/// <param name="ThermalEfficiency">Plan 394: the module's <c>ThermalEfficiency</c> curve (core temperature in kelvin to an output multiplier), or null when it names none (the fuel cells): then the multiplier is 1.</param>
 public sealed record ResourceConverterEntry(
     IReadOnlyList<ConverterFlow> Inputs,
     IReadOnlyList<ConverterFlow> Outputs,
     double FillAmount,
     int ModuleIndex = 0,
     string? ConverterName = null,
-    bool AutoShutdown = false);
+    bool AutoShutdown = false,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null);
 
 /// <summary>
 /// Reads <c>ModuleResourceConverter</c> from part definitions (docs/22 §1.3, plan 195 M1 census: 4 of 516 parts).
@@ -161,8 +163,22 @@ public static class ResourceConverterData
         entry = new ResourceConverterEntry(
             inputs, outputs, fill, moduleIndex,
             convName.Count > 0 && !string.IsNullOrWhiteSpace(convName[0]) ? convName[0].Trim() : null,
-            auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase));
+            auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase),
+            ReadThermalEfficiency(module));
         return true;
+    }
+
+    /// <summary>The <c>ThermalEfficiency</c> child node's keys as keyframes (docs/25 §4.2), or null when the module has none or it is empty.</summary>
+    public static IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ReadThermalEfficiency(ConfigNode module)
+    {
+        foreach (var child in module.Nodes)
+        {
+            if (!string.Equals(child.Name, "ThermalEfficiency", StringComparison.Ordinal))
+                continue;
+            var keys = CurveNode.Parse(child);
+            return keys.Count > 0 ? keys : null;
+        }
+        return null;
     }
 
     private static bool TryReadFlow(ConfigNode node, out ConverterFlow flow)

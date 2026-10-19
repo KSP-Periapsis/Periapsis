@@ -4,11 +4,17 @@ using Periapsis.Data.Parts;
 
 namespace Periapsis.Sim.Resources;
 
-/// <summary>One running converter module: which part it is on and what it does (the module index is on the entry).</summary>
-public readonly record struct ConverterRun(string PartInstanceId, ResourceConverterEntry Entry);
+/// <summary>
+/// One running converter module: which part it is on and what it does (the module index is on the entry). <paramref name="Efficiency"/>
+/// is the thermal efficiency of its core now (plan 394, <see cref="CoreHeatModel"/>): it scales what the module makes, never what it takes.
+/// </summary>
+public readonly record struct ConverterRun(string PartInstanceId, ResourceConverterEntry Entry, double Efficiency = 1.0);
 
-/// <summary>One running surface drill (plan 208): which part, what it digs and the abundance where the vessel sits.</summary>
-public readonly record struct HarvesterRun(string PartInstanceId, ResourceHarvesterEntry Entry, double Abundance);
+/// <summary>
+/// One running surface drill (plan 208): which part, what it digs and the abundance where the vessel sits. <paramref name="Efficiency"/>
+/// is its core's thermal efficiency now (plan 394), which scales the ore it digs and not the charge it takes.
+/// </summary>
+public readonly record struct HarvesterRun(string PartInstanceId, ResourceHarvesterEntry Entry, double Abundance, double Efficiency = 1.0);
 
 /// <summary>
 /// Result of one converter step: the inventory after the inputs were burned and the outputs stored, each converter's output
@@ -40,6 +46,9 @@ public readonly record struct ConverterStepResult(
 /// <c>f</c> = 1, takes its charge input at <c>Ratio</c> scaled by the same <c>f</c>, and is limited by the charge
 /// available and by the room in the vessel's tanks of that resource (to their full capacity: the config names no
 /// <c>FillAmount</c>). Below its <c>HarvestThreshold</c>, or at abundance 0, it makes nothing [H].</item>
+/// <item>Plan 394 [H]: a module's thermal efficiency (its core's temperature through its <c>ThermalEfficiency</c> curve) multiplies what it
+/// makes and not what it takes, so a cold ore processor still draws its full charge and burns its full ore for a fraction of the fuel. It does
+/// not change <c>f</c>.</item>
 /// </list>
 /// <b>The seam with the electrical pool.</b> The step never writes the pool tanks. The charge made is returned, and so is
 /// the charge taken (<see cref="ConverterStepResult.ElectricChargeUsed"/>); <see cref="ElectricalSystem.StepPool"/> adds
@@ -127,7 +136,7 @@ public static class ResourceConverterSystem
             }
             foreach (var output in entry.Outputs)
             {
-                var units = output.Ratio * deltaTime * f;
+                var units = output.Ratio * deltaTime * f * run.Efficiency;
                 if (IsCharge(output.ResourceName))
                 {
                     made += units;
@@ -148,7 +157,7 @@ public static class ResourceConverterSystem
             {
                 var entry = run.Entry;
                 var key = ConverterKey.Harvester(run.PartInstanceId, entry.ModuleIndex);
-                var rate = entry.Efficiency * run.Abundance;
+                var rate = entry.Efficiency * run.Abundance * run.Efficiency;
                 if (run.Abundance <= ElectricalSystem.Epsilon || run.Abundance < entry.HarvestThreshold || rate <= 0)
                 {
                     Record(run.PartInstanceId, key, 0.0);

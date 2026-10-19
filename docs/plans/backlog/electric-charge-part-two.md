@@ -1,33 +1,17 @@
-# electric-charge-part-two.md — Electric charge, part two
+# electric-charge-part-two.md — Electric charge, what remains
 
-**Status:** STUB; plan 245 (2026-10-14) added the part-window generation line (solar EC/s) and the reaction-wheel / drive-motor draw lines (open: per-part constant draws, which the EC step pools); plan 208 (2026-10-13) did drills and ore processors (open: core heat for them, a seeded abundance field, a scanner); plan 195 (2026-10-12) did the fuel cells and plan 197 probe hibernation; plan 121 (2026-10-10) did the control-loss rule, lights (draw, switch, save) and the tracking angle (wrap, save). Was: STUB (2026-10-09). Not planned yet. When picked up, give it the next plan number, rename it to
-`docs/plans/NNN-electric-charge-part-two.md`, and write the full plan and task doc per `how-to-implement-a-plan.md`.
-**Moved from:** `known-bugs.md` (the entries below, verbatim) — this is a missing feature, not a defect.
+**Status:** STUB, trimmed (2026-10-19). Plan 394 did the rest of the original item: constant draws and generators in the part window,
+core heat for drills and ore processors, the electrical step's allocation, and a save and load check (see
+`docs/plans/394-electric-charge-part-two.md`). Earlier plans: 076, 077, 082, 121, 195, 197, 208, 245, 332, 369, 370, 373. When one of
+the items below is picked up, give it the next plan number and write a plan and task doc per `how-to-implement-a-plan.md`.
 
-## Goal
+## Remaining
 
-Finish what plan 076 deferred: generation and draw lines in the part window, lights that draw power and can be switched, fuel cells, drills/ISRU, the lab and probe hibernation, the unmanned-unpowered control-loss rule, and tracking angles saved in flight saves.
-
-## Already done (checked 2026-10-09)
-
-- **HUD EC readout:** the Resources tool (plan 077) shows ElectricCharge and its net rate.
-- **Generation from each panel's tracked normal:** `DemoFreePlaySession` rotates each panel's normal by its tracking
-  angle (plan 076), so the old "visible sun tracking disagrees with generation's body +Y" entry is dropped.
-- **Ion engines and rover motors on EC:** plans 082 and 077.
-
-## Background (from known-bugs)
-
-#### Plan 076 deferred — electric charge items not built — [recorded 2026-10-07, plan 076]
-
-Plan 076 closed with these open (task doc has the detail): HUD EC readout; part-window generation/draw lines;
-`DeployAnimationPresenter` rendering the sim's tracking angle (visual and generation can disagree); tracking
-angles not saved in flight saves; light on/off action and draw (lights currently draw nothing); ~~ion engines
-on EC~~ (done 2026-10-09, plan 082); ~~rover motor draw~~ (done 2026-10-08 on the 077
-branch, with the empty-pool cutoff for wheels and rover drive); the unmanned-unpowered control-loss rule
-(ticked in 076 but never enforced); drills/ISRU and the lab; the per-step EC benchmark (the step still allocates, because the inventory is
-immutable); live checks of unfocused catch-up, EC save/load and empty-probe control loss.
-
-## Before planning
-
-- Re-measure: the numbers above were true when recorded; check them against current `main` first.
-- Read the specs and earlier plans the background cites before choosing an approach.
+- **The lab.** `Large_Crewed_Lab` carries `ModuleScienceConverter` (`powerRequirement = 5`) and `ModuleScienceLab` with a nested
+  `RESOURCE_PROCESS` drawing 10 EC/s (docs/22). The charge draw is simple; the part is only useful once the sim has science
+  (`docs/plans/career/05-science-collection.md`), so it waits for that.
+- **A seeded abundance field and a scanner.** Drills read a flat abundance from the install's distribution (docs/25 section 5); the
+  original draws from a seeded field the install does not hold, and a scanner reveals it. Needs researcher readings of a drill's shown
+  concentration at several places.
+- **Core heat, the rest.** Heat passing from a core into its part's temperature, `TemperatureModifier`, `MaxCoolant`, and saving the
+  core temperature (plan 394, docs/25 section 10: the time constants are `[H]`).

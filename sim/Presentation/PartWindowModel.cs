@@ -168,6 +168,11 @@ public sealed partial class PartWindowModel
         return string.Format(CultureInfo.InvariantCulture, "Sun: {0:0}%, {1:0.00} EC/s", e.Fraction * 100.0, e.EcPerSecond);
     }
 
+    /// <summary>Plan 394: "Command: draws 0.05 EC/s (hibernating)" or "RTG: makes 0.75 EC/s".</summary>
+    public static string PowerLineText(PartPowerLine l) =>
+        string.Format(CultureInfo.InvariantCulture, "{0}: {1} {2:0.00###} EC/s{3}", l.Kind, l.IsDraw ? "draws" : "makes", l.EcPerSecond,
+            string.IsNullOrEmpty(l.Note) ? "" : " (" + l.Note + ")");
+
     /// <summary>"Converter: on, output 100%, 1.20 EC/s" or "Converter: off".</summary>
     public static string ConverterText(ConverterStatus c) =>
         !c.On ? "Converter: off"
@@ -185,6 +190,12 @@ public sealed partial class PartWindowModel
             sb.Append(string.Format(inv, ", +{0:0.000} {1}/s", output.PerSecond, output.Resource));
         return sb.ToString();
     }
+
+    /// <summary>Plan 394: "Core: 480 K (goal 500 K), efficiency 100%", or "Core: 1020 K, shut down (overheated)".</summary>
+    public static string CoreText(CoreHeatStatus c) =>
+        c.ShutDown
+            ? string.Format(CultureInfo.InvariantCulture, "Core: {0:0} K, shut down (overheated)", c.CoreKelvin)
+            : string.Format(CultureInfo.InvariantCulture, "Core: {0:0} K (goal {1:0} K), efficiency {2:0}%", c.CoreKelvin, c.GoalKelvin, c.Efficiency * 100.0);
 
     /// <summary>The drill line: its state, ore rate, charge draw and abundance.</summary>
     public static string DrillText(DrillStatus d)
@@ -266,6 +277,9 @@ public sealed partial class PartWindowModel
         var draw = session.GetElectricDrawMax(vi, pid);
         if (draw.HasValue)
             m.Info.Add(new PartWindowInfoRow("Power", string.Format(CultureInfo.InvariantCulture, "{0}: up to {1:0.00} EC/s", draw.Value.Kind, draw.Value.MaxEcPerSecond)));
+        // Plan 394: the constant draws and generators the EC step pools (probe core, SAS, radiator, light, RTG, alternator).
+        foreach (var line in session.GetPartPowerLines(vi, pid))
+            m.Info.Add(new PartWindowInfoRow(line.Kind, PowerLineText(line)));
         var converter = session.GetConverterStatus(vi, pid);
         if (converter.HasValue)
             m.Info.Add(new PartWindowInfoRow("Converter", ConverterText(converter.Value)));
@@ -275,6 +289,9 @@ public sealed partial class PartWindowModel
         if (conversions != null && conversions.Count > 1)
             foreach (var conversion in conversions)
                 m.Info.Add(new PartWindowInfoRow(conversion.Name, ConversionText(conversion)));
+        var core = session.GetCoreHeatStatus(vi, pid);
+        if (core.HasValue)
+            m.Info.Add(new PartWindowInfoRow("Core", CoreText(core.Value)));
         var drill = session.GetDrillStatus(vi, pid);
         if (drill.HasValue)
             m.Info.Add(new PartWindowInfoRow("Drill", DrillText(drill.Value)));

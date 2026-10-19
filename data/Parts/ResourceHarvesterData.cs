@@ -17,6 +17,7 @@ namespace Periapsis.Data.Parts;
 /// <param name="HarvestThreshold">Abundance fraction below which nothing is made (<c>HarvestThreshold</c>, 0.025 on one drill, absent on the other: 0) [H].</param>
 /// <param name="Inputs">The <c>INPUT_RESOURCE</c> nodes: <c>ElectricCharge</c> at <c>Ratio</c> 3 and 15.</param>
 /// <param name="AutoShutdown">The <c>AutoShutdown</c> flag (true on both drills), kept; nothing reads it yet.</param>
+/// <param name="ThermalEfficiency">Plan 394: the <c>ThermalEfficiency</c> curve (core kelvin to an output multiplier; 0.1, 0.1, 1, 0.1, 0 at 0, 250, 500, 750, 1000 K on both drills), or null.</param>
 public sealed record ResourceHarvesterEntry(
     int ModuleIndex,
     string ResourceName,
@@ -24,7 +25,8 @@ public sealed record ResourceHarvesterEntry(
     double Efficiency,
     double HarvestThreshold,
     IReadOnlyList<ConverterFlow> Inputs,
-    bool AutoShutdown);
+    bool AutoShutdown,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? ThermalEfficiency = null);
 
 /// <summary>Reads <c>ModuleResourceHarvester</c> from part definitions (docs/25 §2).</summary>
 public static class ResourceHarvesterData
@@ -103,7 +105,8 @@ public static class ResourceHarvesterData
         var auto = node.GetValues("AutoShutdown");
         entry = new ResourceHarvesterEntry(
             index, resource[0].Trim(), type, efficiency, threshold, inputs,
-            auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase));
+            auto.Count > 0 && string.Equals(auto[0].Trim(), "true", StringComparison.OrdinalIgnoreCase),
+            ResourceConverterData.ReadThermalEfficiency(node));
         return true;
     }
 

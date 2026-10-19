@@ -242,3 +242,20 @@ Over the 358-part catalogue and 59 craft: every `ModuleResourceHarvester` (2), `
 `ModuleResourceConverter` (10) module is listed above with every key; every `Ore` distribution node (3) and every
 `Ore`-storing part (3) is listed; every localisation tag the modules use (56) resolved in `en-us` (56 of 56). The gaps in §8 are
 things the data does not state, not constructs left unread.
+
+## 10. Core heat (plan 394) `[H]`
+
+What the data gives `[C]`: each drill and processor part has a `ModuleCoreHeat` with `CoreTempGoal` (500 K on both drills, 1000 K on
+both processors) and `CoreShutdownTemp` (1000 K drills, 4000 K `ISRU`, 1500 K `MiniISRU`), and each module a `ThermalEfficiency`
+curve (§2, §4.2) whose maximum is 1. The reader is `CoreHeatData` and the curves are on the converter and harvester entries
+(test `CoreHeat394DataTests`, 10 of 10 drill and processor modules, 4 of 4 parts).
+
+What the install does not give, chosen here `[H]` (a reading of a running drill's core temperature against time would replace them):
+
+1. The core relaxes exponentially, 20 s time constant toward `max(goal, part temperature)` while a module of the part runs, 60 s toward
+   the part's temperature otherwise (`CoreHeatModel.WarmSeconds`, `CoolSeconds`).
+2. Efficiency = the module's curve (Hermite, automatic tangents, clamped to 0..1) at the core temperature. It scales what a module
+   **makes** and not what it takes, so a cold ore processor draws its full charge and ore for a fraction of the fuel.
+3. A core at or above `CoreShutdownTemp` runs nothing until it has cooled below it.
+4. Not modelled: heat passing from the core into the part (`CoreToPartRatio`, `HeatRadiantMultiplier`), `TemperatureModifier`,
+   `MaxCoolant`; the core temperature is not saved.

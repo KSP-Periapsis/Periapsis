@@ -9000,7 +9000,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// Plan 245: the most electric charge a primary-vessel part can draw per second as a reaction wheel (full torque) or
     /// a rover drive motor (full drive), with what it is; null for a part that is neither. Constant draws (probe cores,
-    /// lights) are pooled in the EC step and not reported per part.
+    /// lights) are pooled in the EC step; <see cref="GetPartPowerLines"/> (plan 394) lists them per part.
     /// </summary>
     public (string Kind, double MaxEcPerSecond)? GetElectricDrawMax(int vesselIndex, string partInstanceId)
     {

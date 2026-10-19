@@ -28,6 +28,21 @@ public sealed class ResourceInventory
         }
     }
 
+    /// <summary>
+    /// Takes the array as the tank list without copying or re-checking it (plan 394). Only for a caller that built the array
+    /// itself from this inventory's own valid tanks and keeps no reference to it, as the electrical step does every tick.
+    /// </summary>
+    private ResourceInventory(double dryMassKg, ResourceTank[] ownedTanks, int currentStage)
+    {
+        DryMassKg = dryMassKg;
+        CurrentStage = currentStage;
+        Tanks = ownedTanks;
+    }
+
+    /// <summary>Same dry mass and stage with <paramref name="ownedTanks"/> as the tanks, adopted without a copy (plan 394; see the private constructor).</summary>
+    internal ResourceInventory WithOwnedTanks(ResourceTank[] ownedTanks) =>
+        new(DryMassKg, ownedTanks, CurrentStage);
+
     public double DryMassKg { get; }
 
     /// <summary>Vessel current stage index for <see cref="ResourceFlowMode.StagePriority"/> drain.</summary>

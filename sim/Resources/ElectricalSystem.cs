@@ -132,11 +132,12 @@ public static class ElectricalSystem
 
         // Find the sun: root body with no parent.
         int sunBodyId = -1;
-        foreach (var body in world.Bodies)
+        // Indexed loops, not foreach: the list is behind an interface and a foreach boxes an enumerator every step (plan 394).
+        for (var b = 0; b < world.Bodies.Count; b++)
         {
-            if (body.ParentId is null)
+            if (world.Bodies[b].ParentId is null)
             {
-                sunBodyId = body.Id;
+                sunBodyId = world.Bodies[b].Id;
                 break;
             }
         }
@@ -230,8 +231,9 @@ public static class ElectricalSystem
         var nearestProj = double.MaxValue;
 
         // Every body except the sun: does the ray toward the sun pass through its sphere?
-        foreach (var body in bodies)
+        for (var b = 0; b < bodies.Count; b++)
         {
+            var body = bodies[b];
             if (body.Id == sunBodyId)
                 continue;
             if (body.EquatorialRadius is not double radius || radius <= 0)
@@ -317,8 +319,9 @@ public static class ElectricalSystem
             return 0;
 
         // If the home body has an ephemeris, use its semi-major axis.
-        foreach (var body in world.Bodies)
+        for (var b = 0; b < world.Bodies.Count; b++)
         {
+            var body = world.Bodies[b];
             if (body.Id != HomeBodyId)
                 continue;
             if (body.Ephemeris is { } eph)
@@ -656,26 +659,29 @@ public static class ElectricalSystem
         {
             // Drain: drain order (soonest-dropped first).
             var remaining = -delta; // positive amount to drain
-            foreach (var bucket in snapshot.DrainOrderBuckets)
+            var drain = snapshot.DrainOrderBuckets;
+            for (var b = 0; b < drain.Count; b++)
             {
                 if (remaining <= Epsilon)
                     break;
-                remaining = DrainBucket(tanks, bucket, remaining);
+                remaining = DrainBucket(tanks, drain[b], remaining);
             }
         }
         else
         {
             // Charge: charge order (longest-kept first).
             var remaining = delta; // positive amount to add
-            foreach (var bucket in snapshot.ChargeOrderBuckets)
+            var charge = snapshot.ChargeOrderBuckets;
+            for (var b = 0; b < charge.Count; b++)
             {
                 if (remaining <= Epsilon)
                     break;
-                remaining = ChargeBucket(tanks, bucket, remaining);
+                remaining = ChargeBucket(tanks, charge[b], remaining);
             }
         }
 
-        return inventory.WithTanks(tanks);
+        // Plan 394: the array is ours and goes nowhere else, so the inventory adopts it (no second copy, no re-validation).
+        return inventory.WithOwnedTanks(tanks);
     }
 
     /// <summary>
@@ -689,8 +695,9 @@ public static class ElectricalSystem
 
         // Total amount available in this bucket.
         double bucketAmount = 0;
-        foreach (var idx in bucket.TankIndices)
-            bucketAmount += tanks[idx].Amount;
+        var indices = bucket.TankIndices;
+        for (var k = 0; k < indices.Count; k++)
+            bucketAmount += tanks[indices[k]].Amount;
 
         if (bucketAmount <= Epsilon)
             return remaining;
@@ -699,8 +706,9 @@ public static class ElectricalSystem
         // Fraction of bucket to drain.
         var fraction = toDrain / bucketAmount;
 
-        foreach (var idx in bucket.TankIndices)
+        for (var k = 0; k < indices.Count; k++)
         {
+            var idx = indices[k];
             var drain = tanks[idx].Amount * fraction;
             tanks[idx] = tanks[idx].WithAmount(tanks[idx].Amount - drain);
         }
@@ -719,8 +727,9 @@ public static class ElectricalSystem
 
         // Total free space in this bucket.
         double bucketFree = 0;
-        foreach (var idx in bucket.TankIndices)
-            bucketFree += tanks[idx].MaxAmount - tanks[idx].Amount;
+        var indices = bucket.TankIndices;
+        for (var k = 0; k < indices.Count; k++)
+            bucketFree += tanks[indices[k]].MaxAmount - tanks[indices[k]].Amount;
 
         if (bucketFree <= Epsilon)
             return remaining;
@@ -729,8 +738,9 @@ public static class ElectricalSystem
         // Fraction of free space to fill.
         var fraction = toCharge / bucketFree;
 
-        foreach (var idx in bucket.TankIndices)
+        for (var k = 0; k < indices.Count; k++)
         {
+            var idx = indices[k];
             var free = tanks[idx].MaxAmount - tanks[idx].Amount;
             var charge = free * fraction;
             tanks[idx] = tanks[idx].WithAmount(tanks[idx].Amount + charge);
