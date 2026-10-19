@@ -1460,6 +1460,17 @@ public sealed partial class DemoFreePlaySession
         World.SetOnRails(PrimaryVesselIndex, _flight?.ActivePhysics is null);
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
         World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
+        CommitManoeuvrePlanToWorld();
+    }
+
+    /// <summary>
+    /// Plan 371: write the live manoeuvre plan onto the primary vessel's world record, the one stored copy. Every route that leaves
+    /// the vessel (a save, a switch of control) calls it, so a node deleted or burned is gone from the record too and cannot come back.
+    /// </summary>
+    private void CommitManoeuvrePlanToWorld()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return;
         World.SetManoeuvreNodes(
             PrimaryVesselIndex,
             ManoeuvrePlan.Count > 0 ? ManoeuvrePlan.Nodes.ToArray() : null,

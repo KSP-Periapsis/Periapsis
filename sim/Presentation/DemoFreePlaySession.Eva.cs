@@ -160,6 +160,7 @@ public sealed partial class DemoFreePlaySession
             ReleaseLadder();
         // The outgoing primary: its current state into the world, and held if it was standing.
         CommitFlightToWorld();
+        CommitManoeuvrePlanToWorld(); // plan 371: the outgoing vessel's nodes go with its record
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
         World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
         var outgoingAttitude = EffectiveAttitude;
