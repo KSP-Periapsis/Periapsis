@@ -39,7 +39,7 @@ public static class ActiveEngines
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
         IReadOnlyDictionary<string, bool>? engineModes = null,
-        IReadOnlySet<string>? flamedOutPartIds = null)
+        ISet<string>? flamedOutPartIds = null)
     {
         if (parts is null || parts.Count == 0)
             return null;
@@ -425,7 +425,7 @@ public static class ActiveEngines
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
         IReadOnlyDictionary<string, bool>? engineModes = null,
-        IReadOnlySet<string>? flamedOutPartIds = null)
+        ISet<string>? flamedOutPartIds = null)
     {
         if (parts is null || parts.Count == 0 || activatedPartIds is null || activatedPartIds.Count == 0)
             return Array.Empty<ThrusterGroup>();
