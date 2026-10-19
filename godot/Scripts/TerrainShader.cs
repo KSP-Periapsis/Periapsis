@@ -107,6 +107,22 @@ public static class TerrainShader
     private static ImageTexture Texture(BiomeSurfaceImages biome, byte[] rgba) =>
         ImageTexture.CreateFromImage(Image.CreateFromData(biome.Width, biome.Height, false, Image.Format.Rgba8, rgba));
 
+    /// <summary>Plan 372: the body's relief maps on a terrain material (they carry the far terrain's slope and shadow), and the sun's direction (world space, toward the sun).</summary>
+    public static void SetRelief(ShaderMaterial material, Texture2D slope, Texture2D horizonA, Texture2D horizonB)
+    {
+        material.SetShaderParameter("relief_tex", slope);
+        material.SetShaderParameter("horizon_a", horizonA);
+        material.SetShaderParameter("horizon_b", horizonB);
+        material.SetShaderParameter("horizon_max", (float)ReliefMapRules.MaxHorizonRadians);
+        material.SetShaderParameter("shadow_soft", (float)ReliefMapRules.ShadowSoftnessRadians);
+    }
+
+    public static void SetReliefAmount(ShaderMaterial material, float amount, Vector3 sunWorld)
+    {
+        material.SetShaderParameter("relief_on", amount);
+        material.SetShaderParameter("relief_sun", sunWorld);
+    }
+
     /// <summary>Harness switch (plan 343): the biome dressing on or off on a terrain material that has biome images (the before and after pictures).</summary>
     public static void SetBiomeEnabled(ShaderMaterial material, bool enabled) =>
         material.SetShaderParameter("biome_on", enabled && material.HasMeta("has_biome") ? 1.0f : 0.0f);
@@ -159,6 +175,7 @@ uniform vec3 beach_a = vec3(4.0, 8.0, 1.5);
 uniform vec2 beach_cos = vec2(0.8988, 0.9848);
 uniform vec3 beach_col = vec3(0.42, 0.36, 0.24);
 " + HazeShader.Chunk + @"
+" + GlobeShader.Chunk + @"
 uniform vec3 fam_col0 = vec3(0.1, 0.2, 0.04);
 uniform vec3 fam_col1 = vec3(0.2, 0.19, 0.17);
 uniform vec3 fam_col2 = vec3(0.35, 0.3, 0.2);
@@ -180,6 +197,17 @@ uniform sampler2D biome_soil : filter_linear, repeat_enable, hint_default_black;
 uniform sampler2D biome_family : filter_linear, repeat_enable, hint_default_black;
 uniform sampler2D biome_look : filter_linear, repeat_enable, hint_default_white;
 uniform float biome_on = 0.0;
+// Plan 372: the globe's relief maps carried onto the far terrain: past relief_fade (metres from the camera) the mesh's own coarse normal gives way to the map's slopes, and the sun is
+// shut out by the stored horizons. relief_on 0 (no maps yet) leaves the mesh normal and light alone.
+uniform sampler2D relief_tex : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform sampler2D horizon_a : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform sampler2D horizon_b : filter_linear_mipmap, repeat_enable, hint_default_black;
+uniform float relief_on = 0.0;
+uniform vec2 relief_fade = vec2(20000.0, 80000.0);
+uniform vec3 relief_sun = vec3(0.0, 1.0, 0.0);
+uniform float horizon_max = 0.7;
+uniform float shadow_soft = 0.05;
+
 uniform float biome_soil_scale = 1.0;
 uniform float biome_warp = 0.0;
 
@@ -539,6 +567,25 @@ void fragment() {
         }
         ground *= max(m, 0.0);
         colour = mix(colour, ground, proc_f);
+    }
+    // Plan 372: far from the camera the globe's relief maps decide the slope and the shadow (the near ground keeps the mesh, bit for bit).
+    float relief_f = relief_on * smoothstep(relief_fade.x, relief_fade.y, dist);
+    if (relief_f > 0.001) {
+        float r_lon = UV.x * 6.2831853;
+        float r_lat = (UV.y - 0.5) * 3.14159265;
+        vec3 r_up = vec3(cos(r_lat) * sin(r_lon), sin(r_lat), -cos(r_lat) * cos(r_lon));
+        vec3 r_east;
+        vec3 r_north;
+        relief_frame(r_up, r_east, r_north);
+        vec3 r_normal = relief_normal(texture(relief_tex, UV).rg, r_up, r_east, r_north);
+        vec3 body_normal = normalize(mix(normalize(mnormal), r_normal, relief_f));
+        mat3 to_view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
+        NORMAL = normalize(to_view * body_normal);
+        // The sun in the body-local frame (the chunk's matrix is a rotation and a shift).
+        vec3 sun_local = transpose(mat3(MODEL_MATRIX)) * relief_sun;
+        float lit = relief_shadow(sun_local, r_up, r_east, r_north, texture(horizon_a, UV), texture(horizon_b, UV), horizon_max, shadow_soft);
+        AO = mix(1.0, lit, relief_f);
+        AO_LIGHT_AFFECT = 1.0;
     }
     // Plan 345: grass, soil and sand are matte (roughness 1, almost no specular: no sheen at a low sun); rock a little less rough, snow keeps some sheen.
     float rock_sheen = clamp(fam.y, 0.0, 1.0);

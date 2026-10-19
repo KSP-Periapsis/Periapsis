@@ -511,6 +511,7 @@ public sealed partial class MapView : Node3D
             }
             if (entry.Sphere.MaterialOverride == _fallbackMaterial && _bodies.MaterialFor(body.Id) is { } material)
                 entry.Sphere.MaterialOverride = material;
+            _bodies.WantRelief(body.Id); // plan 372: the globe's relief maps (baked in the background, once per body)
 
             var mapPosition = MapPosition(position - _origin);
             entry.Root.Position = mapPosition;

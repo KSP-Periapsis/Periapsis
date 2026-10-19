@@ -498,6 +498,8 @@ public partial class Boot : Node3D
             GD.PushWarning($"[Periapsis.Godot] facility data failed to open ({ex.GetType().Name}: {ex.Message}); flat pad plane only");
         }
         _sun = new SunLight(this);
+        if (_bodies is not null)
+            _bodies.SunDirection = () => _sun?.DirectionToSun;
         _camera = new OrbitCamera();
         AddChild(_camera);
         // Plan 333: the camera stays above the terrain and in front of buildings, in flight and in the hub.

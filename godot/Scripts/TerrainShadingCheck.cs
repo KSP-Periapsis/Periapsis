@@ -131,8 +131,7 @@ public sealed class TerrainShadingCheck
 
     public void Begin()
     {
-        var material = _bodies.MaterialFor(_bodyId);
-        _map = material?.AlbedoTexture?.GetImage();
+        _map = _bodies.ColourMapFor(_bodyId)?.GetImage();
         if (_map is null)
         {
             _error = "the home body has no colour map image";

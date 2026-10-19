@@ -37,6 +37,12 @@ public sealed class BodyNodes
         public TerrainNodes? Terrain;
         public ShaderMaterial? TerrainMaterial;
         public ulong UnwantedSinceMs;
+        /// <summary>Plan 372: the globe's relief shader material (null for the star, a body without a colour map, or with relief switched off), the nominal radius, and the fade-in of the baked maps.</summary>
+        public ShaderMaterial? Globe;
+        public double RadiusMetres;
+        public bool ReliefRequested;
+        public ulong ReliefAppliedMs;
+        public ReliefLibrary.Maps? ReliefMaps;
     }
 
     private readonly Node3D _parent;
@@ -44,6 +50,19 @@ public sealed class BodyNodes
     private readonly BodyElevationSampler? _sampler;
     private readonly Action<string> _log;
     private readonly Dictionary<int, BodyEntry> _nodes = new();
+    private readonly ReliefLibrary _relief;
+    private readonly bool _reliefAllowed;
+
+    /// <summary>Plan 372: the bodies' relief maps, per body: bake time, texture time, highest point, memory. Filled as each finishes (the harness writes it).</summary>
+    public Dictionary<int, ReliefLibrary.Maps> ReliefStats { get; } = new();
+
+    /// <summary>Plan 372: camera distance, in body radii, within which a body's relief maps are baked (the globe is a few degrees wide from there).</summary>
+    public const double ReliefRequestRadii = 60.0;
+
+    private const ulong ReliefFadeMs = 800;
+
+    /// <summary>Harness knob (plan 372, <c>PERIAPSIS_FORCE_GLOBE=1</c>): never draw terrain, so the far globe and the far terrain can be compared from one camera pose.</summary>
+    public static readonly bool ForceGlobe = System.Environment.GetEnvironmentVariable("PERIAPSIS_FORCE_GLOBE") == "1";
     private BodyTextureCatalog? _catalog;
     private bool _catalogTried;
 
@@ -71,6 +90,9 @@ public sealed class BodyNodes
         _sampler = sampler;
         _biomes = biomes;
         _log = log;
+        _relief = new ReliefLibrary(log);
+        // PERIAPSIS_RELIEF=off draws the globes with the plain standard material (the plan 372 "before" look and its cost reference).
+        _reliefAllowed = System.Environment.GetEnvironmentVariable("PERIAPSIS_RELIEF") != "off";
         _kspDataDirectory = installRoot is null ? null : Path.Combine(installRoot, "KSP_x64_Data");
     }
 
@@ -123,7 +145,86 @@ public sealed class BodyNodes
     }
 
     /// <summary>The body's surface material (the map view draws its spheres with the same colour map), or null before its first frame.</summary>
-    public StandardMaterial3D? MaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material : null;
+    public Material? MaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? (Material?)entry.Globe ?? entry.Material : null;
+
+    /// <summary>The body's colour map as the globe draws it (plan 372 moved the globe to a shader, so the standard material is no longer what the sphere shows), or null.</summary>
+    public Texture2D? ColourMapFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material.AlbedoTexture : null;
+
+    /// <summary>The standard material that holds the body's colour map and its UV transform (the globe shader reads both from it), or null.</summary>
+    public StandardMaterial3D? StandardMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material : null;
+
+    /// <summary>The globe's relief material (plan 372), or null when the body has none.</summary>
+    public ShaderMaterial? GlobeMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Globe : null;
+
+    /// <summary>
+    /// True when the body's globe has nothing left to wait for: no relief shader (the star, a body without a colour map or without terrain), or its maps are on and faded in (plan 372; the
+    /// harness waits for this before a picture).
+    /// </summary>
+    public bool ReliefSettled(int bodyId)
+    {
+        if (!_nodes.TryGetValue(bodyId, out var entry) || entry.Globe is null || _sampler is null || !_sampler.HasTerrain(bodyId) || entry.RadiusMetres <= 0)
+            return true;
+        return entry.ReliefAppliedMs != 0 && Time.GetTicksMsec() - entry.ReliefAppliedMs > ReliefFadeMs + 300;
+    }
+
+    /// <summary>True once the body's relief maps are on its globe.</summary>
+    public bool ReliefReady(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) && entry.ReliefAppliedMs != 0;
+
+    /// <summary>
+    /// Plan 372: asks for the body's relief maps to be baked in the background (idempotent; ignored for a body without terrain or a colour map). Called from <see cref="Update"/> for
+    /// bodies the camera is near, and by the map view for the bodies it draws.
+    /// </summary>
+    public void WantRelief(int bodyId)
+    {
+        if (!_nodes.TryGetValue(bodyId, out var entry) || entry.Globe is null || entry.ReliefRequested || _sampler is null || !_sampler.HasTerrain(bodyId) || entry.RadiusMetres <= 0)
+            return;
+        entry.ReliefRequested = true;
+        var sampler = _sampler;
+        _relief.Request(bodyId, (lat, lon) => sampler.TryGetRenderElevationMetres(bodyId, lat, lon, out var e) ? e : 0.0, entry.RadiusMetres, TerrainDisplayRule.OceanBodyIds.Contains(bodyId));
+    }
+
+    private void UpdateRelief(RenderBodySnapshot body, BodyEntry entry, Vector3 cameraWorld)
+    {
+        if (entry.Globe is null)
+            return;
+        if (!entry.ReliefRequested)
+        {
+            if ((cameraWorld - entry.Root.GlobalPosition).Length() < ReliefRequestRadii * entry.RadiusMetres)
+                WantRelief(body.Id);
+            return;
+        }
+        if (entry.ReliefAppliedMs == 0)
+        {
+            if (_relief.TryTake(body.Id) is not { } maps)
+                return;
+            GlobeShader.SetRelief(entry.Globe, maps.Slope, maps.HorizonA, maps.HorizonB);
+            entry.ReliefMaps = maps;
+            entry.ReliefAppliedMs = Time.GetTicksMsec();
+            ReliefStats[body.Id] = maps;
+            _log($"[Periapsis.Godot] relief maps for body '{body.Name ?? body.Id.ToString()}' (id {body.Id}): baked in {maps.BakeMilliseconds:F0} ms on a background thread, textures in {maps.TextureMilliseconds:F1} ms, "
+                + $"highest point {maps.MaxElevationMetres:F0} m at lat {maps.MaxElevationLatitudeDegrees:F2} lon {maps.MaxElevationLongitudeDegrees:F2}, steepest slope {maps.MaxSlope:F2}, mean horizon {maps.MeanHorizonDegrees:F2} deg, {maps.Bytes / 1048576.0:F1} MiB");
+        }
+        var amount = ReliefOn ? Math.Min(1.0, (Time.GetTicksMsec() - entry.ReliefAppliedMs) / (double)ReliefFadeMs) : 0.0;
+        GlobeShader.SetAmount(entry.Globe, (float)amount);
+        if (entry.TerrainMaterial is { } terrain)
+        {
+            TerrainShader.SetRelief(terrain, entry.ReliefMaps!.Slope, entry.ReliefMaps.HorizonA, entry.ReliefMaps.HorizonB);
+            TerrainShader.SetReliefAmount(terrain, (float)amount, SunDirection?.Invoke() ?? Vector3.Up);
+        }
+    }
+
+    /// <summary>Plan 372: the sun's direction in Godot world space (toward the sun), for the far terrain's horizon shadows. Set by the boot once the sun exists.</summary>
+    public Func<Vector3?>? SunDirection { get; set; }
+
+    /// <summary>Harness switch (plan 372): draw the body's globe with the standard material it had before this plan (false) or the relief shader (true); the cost reference of the A/B run.</summary>
+    public void SetGlobeShaderOn(int bodyId, bool on)
+    {
+        if (_nodes.TryGetValue(bodyId, out var entry) && entry.Globe is not null)
+            entry.Sphere.MaterialOverride = on ? entry.Globe : entry.Material;
+    }
+
+    /// <summary>Harness switch (plan 372): the relief shading on the globes on or off (the maps stay baked).</summary>
+    public bool ReliefOn { get; set; } = true;
 
     /// <summary>The body's terrain, or null while it has none (not near, no height map).</summary>
     public TerrainNodes? TerrainFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Terrain : null;
@@ -144,6 +245,7 @@ public sealed class BodyNodes
             entry.Root.Position = GodotFrames.Position(body);
             entry.Root.Basis = new Basis(Vector3.Up, body.RotationAngle);
             UpdateTerrain(body, entry, cameraWorld);
+            UpdateRelief(body, entry, cameraWorld);
         }
     }
 
@@ -157,6 +259,8 @@ public sealed class BodyNodes
         // Plan 347: a body whose ground rises well above its radius (the procedural bodies: up to 8 km on a 13 km body) draws its terrain from that much further
         // out, or the camera is inside the ground before the terrain appears.
         var want = TerrainDisplayRule.WantsTerrain(distance, radius + _sampler.MaximumProceduralElevationMetres(body.Id));
+        if (ForceGlobe)
+            want = false;
         // Plan 345: terrain of a body the camera has been away from for a while is freed (chunks, build workers, material), not kept hidden: a flight over five bodies and a return
         // to the hub left the nodes and the memory of all five. It is built again, a few seconds' work, if the camera comes back.
         if (!want && entry.Terrain is not null)
@@ -272,11 +376,15 @@ public sealed class BodyNodes
             _log($"[Periapsis.Godot] body '{body.Name ?? body.Id.ToString()}' (id {body.Id}): no colour map; grey fallback");
         }
 
+        // Plan 372: a body with a colour map is drawn by the globe shader (the same colours, plus the relief maps once they are baked).
+        ShaderMaterial? globe = null;
+        if (_reliefAllowed && body.Id != StarId && material.AlbedoTexture is { } colourMap)
+            globe = GlobeShader.CreateMaterial("Globe " + (body.Name ?? body.Id.ToString()), colourMap, material.Uv1Scale, material.Uv1Offset);
         var root = new Node3D { Name = body.Name ?? ("body" + body.Id) };
-        var node = new MeshInstance3D { Name = "Sphere", Mesh = sphere, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var node = new MeshInstance3D { Name = "Sphere", Mesh = sphere, MaterialOverride = (Material?)globe ?? material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         root.AddChild(node);
         _parent.AddChild(root);
-        return new BodyEntry { Root = root, Sphere = node, Material = material };
+        return new BodyEntry { Root = root, Sphere = node, Material = material, Globe = globe, RadiusMetres = body.RadiusMetres };
     }
 
     /// <summary>The terrain shading material of a body (plan 316), or null before its terrain exists or when it has no colour map.</summary>

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Scene;
 
@@ -66,6 +67,17 @@ public sealed class BodyLookCheck
     private bool _haveGround;
     private Vector3 _sunLocal = Vector3.Right;
     private string? _error;
+    // Plan 372: PERIAPSIS_LOOK_AB=1 measures the far globe's GPU time alternating the standard material (the old look) and the relief shader, after each far-globe picture.
+    private static readonly bool AbRequested = System.Environment.GetEnvironmentVariable("PERIAPSIS_LOOK_AB") == "1";
+    private const int AbRounds = 4;
+    private const int AbBlockFrames = 40;
+    private const int AbSkipFrames = 10;
+    private readonly HashSet<int> _abDone = new();
+    private bool _abActive;
+    private int _abFrame;
+    private readonly List<double>[] _abGpu = { new(), new() };
+    private readonly List<object> _abResults = new();
+
     private object? _alignment;
 
     public BodyLookCheck(BodyNodes bodies, OrbitCamera camera, BodyElevationSampler sampler, int bodyId, double radiusMetres, string outDir, Action<string> saveShot, Action<string> log, Action<Vector3> setSun, (double Lat, double Lon)? at = null, double sunElevationDegrees = 40.0)
@@ -135,6 +147,11 @@ public sealed class BodyLookCheck
     {
         if (_phase == Phase.Done)
             return;
+        if (_abActive)
+        {
+            StepAb();
+            return;
+        }
         _phaseFrames++;
         var root = _bodies.NodeFor(_bodyId);
         var star = _bodies.NodeFor(StarBodyId);
@@ -170,6 +187,8 @@ public sealed class BodyLookCheck
         _setSun(_at is null || RealSun ? star.GlobalPosition - root.ToGlobal(_ground) : root.GlobalBasis * _sunLocal);
         var terrain = _bodies.TerrainFor(_bodyId);
         var globe = FarGlobe();
+        if (!_bodies.ReliefSettled(_bodyId))
+            return; // plan 372: the globe's relief maps are baked in the background and fade in
         if (globe ? _phaseFrames < MinSettleFrames : (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames))
             return;
 
@@ -188,6 +207,15 @@ public sealed class BodyLookCheck
         var name = $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png";
         var path = Path.Combine(_outDir, name);
         _saveShot(path);
+        if (AbRequested && globe && !_abDone.Contains(_height))
+        {
+            _abDone.Add(_height);
+            _abActive = true;
+            _abFrame = 0;
+            _abGpu[0].Clear();
+            _abGpu[1].Clear();
+            return;
+        }
         var image = Image.LoadFromFile(path);
         image.Convert(Image.Format.Rgba8);
         var w = image.GetWidth();
@@ -220,13 +248,36 @@ public sealed class BodyLookCheck
         }
     }
 
+    private void StepAb()
+    {
+        // Blocks alternate old (0) then new (1); the first frames of a block are skipped (the material swap and the pipeline).
+        var block = _abFrame / AbBlockFrames;
+        var within = _abFrame % AbBlockFrames;
+        var useNew = block % 2 == 1;
+        if (within == 0)
+            _bodies.SetGlobeShaderOn(_bodyId, useNew);
+        if (within >= AbSkipFrames)
+            _abGpu[useNew ? 1 : 0].Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewportRid()));
+        _abFrame++;
+        if (block < AbRounds * 2)
+            return;
+        _bodies.SetGlobeShaderOn(_bodyId, true);
+        var old = _abGpu[0].Count == 0 ? 0.0 : _abGpu[0].Average();
+        var now = _abGpu[1].Count == 0 ? 0.0 : _abGpu[1].Average();
+        _log($"[Periapsis.Godot] bodylook: globe GPU time at {HeightAbove():F0} m, alternating {AbRounds} x {AbBlockFrames} frames: standard material {old:F3} ms, relief shader {now:F3} ms ({(old > 0 ? now / old : 0):F3} x)");
+        _abResults.Add(new { heightMetres = HeightAbove(), standardMs = Math.Round(old, 3), reliefMs = Math.Round(now, 3), ratio = Math.Round(old > 0 ? now / old : 0, 3) });
+        _abActive = false;
+    }
+
+    private Rid GetViewportRid() => _camera.GetViewport().GetViewportRid();
+
     private void Fail(string message)
     {
         _error = message;
         _phase = Phase.Done;
     }
 
-    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, globeAlignment = _alignment } };
+    public object Report() => new { bodyLook = new { error = _error, body = _bodyId, results = _results, globeAlignment = _alignment, globeGpuAb = _abResults } };
 
     private static bool IsSea(Color c) => c.B >= c.G && c.B > c.R * 1.3f;
 
@@ -238,7 +289,7 @@ public sealed class BodyLookCheck
     private object? GlobeAlignment(Node3D root)
     {
         if (root.GetNodeOrNull<MeshInstance3D>("Sphere") is not { Mesh: SphereMesh mesh } node
-            || node.MaterialOverride is not BaseMaterial3D { AlbedoTexture: { } texture })
+            || _bodies.StandardMaterialFor(_bodyId) is not { AlbedoTexture: { } texture } standard)
         {
             _log($"[Periapsis.Godot] bodylook: globe alignment: body {_bodyId} has no sphere texture to score");
             return null;
@@ -247,7 +298,7 @@ public sealed class BodyLookCheck
         if (image.IsCompressed())
             image.Decompress();
         image.Convert(Image.Format.Rgba8);
-        var drawn = (BaseMaterial3D)node.MaterialOverride;
+        var drawn = standard; // plan 372: the globe shader takes its UV transform from this material
         var arrays = mesh.GetMeshArrays();
         var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         var uvs = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
@@ -284,6 +335,6 @@ public sealed class BodyLookCheck
             rows.Add(new { mirroredU = (k & 1) != 0, flippedV = (k & 2) != 0, shiftTurns = shifts[k >> 2], drawn = Math.Round(agree[k] / (double)Math.Max(n, 1), 4), chunks = Math.Round(control[k] / (double)Math.Max(n, 1), 4) });
         var bestControl = Array.IndexOf(control, control.Max());
         _log($"[Periapsis.Godot] bodylook: globe alignment body {_bodyId}: {n} vertices, as drawn {agree[0] / (double)Math.Max(n, 1):F4}, chunk mapping {control[0] / (double)Math.Max(n, 1):F4}, best chunk reading k={bestControl} {control[bestControl] / (double)Math.Max(n, 1):F4}");
-        return new { vertices = n, drawnMaterialUvScale = node.MaterialOverride is BaseMaterial3D m ? m.Uv1Scale.X : 0f, candidates = rows };
+        return new { vertices = n, drawnMaterialUvScale = standard.Uv1Scale.X, candidates = rows };
     }
 }
