@@ -3705,6 +3705,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void AdvanceAttitudeOnly(double deltaTime)
     {
+        _railsWheelTorque = Vec3.Zero;
         if (!AttitudeDynamicsAvailable() || _attitude is not { } attitude)
             return;
 
@@ -3739,6 +3740,8 @@ public sealed partial class DemoFreePlaySession
             isGroundedAndWheeled: _isRover);
 
         var torque = result.Torque;
+        // Plan 370: the wheels' share of this step, for the electric draw. A vessel coasting on rails has no flight session to read it from.
+        _railsWheelTorque = result.ReactionWheelTorque;
         if (result.RcsPropellantMassFlowKgPerSec > 0
             && result.RcsResourceName is { } resource
             && !IsClampHeld
@@ -8599,15 +8602,18 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private double WheelDemandFraction()
     {
-        if (_flight is null || _ecWheelCapacity.IsZero)
+        if (_ecWheelCapacity.IsZero)
             return 0.0;
-        var t = _flight.LastReactionWheelTorqueBodyFrame;
+        // Plan 370: on rails (no flight session) the torque of the attitude-only step; it was 0 here, so a craft that turned under its wheels
+        // in orbit drew no charge until something (a switch to a person and back) put it on physics again.
+        var t = _flight?.LastReactionWheelTorqueBodyFrame ?? _railsWheelTorque;
         static double Ratio(double torque, double capacity) =>
             capacity > 0 ? System.Math.Abs(torque) / capacity : 0.0;
         var f = System.Math.Max(Ratio(t.X, _ecWheelCapacity.Pitch),
             System.Math.Max(Ratio(t.Y, _ecWheelCapacity.Yaw), Ratio(t.Z, _ecWheelCapacity.Roll)));
         return System.Math.Min(1.0, f);
     }
+    private Vec3 _railsWheelTorque;
     private int _ecSnapshotTankCount = -1;
 
     /// <summary>
@@ -8794,7 +8800,7 @@ public sealed partial class DemoFreePlaySession
 
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
-            World, vesselPosition, sunBodyId, entry.DeployStates,
+            World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
             drawSuspended: IsClampHeld,
             lightDrawRate: LightDrawRate(entry),
             hibernationSavingRate: HibernationSavingRate(entry),

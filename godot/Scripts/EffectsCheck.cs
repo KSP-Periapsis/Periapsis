@@ -193,6 +193,10 @@ public sealed class EffectsCheck
         SmokeWarp = warp4 ? 4.0 : 1.0;
     }
 
+    /// <summary>Plan 370: <c>PERIAPSIS_RCS_LOOK=&lt;metres&gt;</c> takes the rcs pictures from that distance and adds a yaw and roll picture ("turn").</summary>
+    private static readonly double RcsLookDistance = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_RCS_LOOK"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var look) ? look : 0.0;
+
     private void DriveRcs(double t)
     {
         var keys = new FlightKeyState
@@ -200,6 +204,9 @@ public sealed class EffectsCheck
             ToggleRcs = !_rcsOnPressed && t >= RcsOnAt,
             TranslateRightPositive = t >= RcsRightFrom && t < RcsRightTo,
             TranslateUpPositive = t >= RcsUpFrom && t < RcsUpTo,
+            // Plan 370 look mode: a yaw and a roll at the end, for the rotation picture.
+            YawPositive = RcsLookDistance > 0.0 && t >= RcsUpTo + 0.1 && t < RcsEnd - 0.1,
+            RollPositive = RcsLookDistance > 0.0 && t >= RcsUpTo + 0.1 && t < RcsEnd - 0.1,
         };
         if (keys.ToggleRcs)
             _rcsOnPressed = true;
@@ -444,6 +451,8 @@ public sealed class EffectsCheck
         _savedCamera = (_camera.Distance, _camera.PitchDegrees);
         _camera.Distance = distance;
         _camera.PitchDegrees = pitch;
+        if (RcsLookDistance > 0.0 && double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_RCS_YAW"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var yaw))
+            _camera.YawDegrees = yaw;
     }
 
     private void TickShot()
@@ -610,8 +619,14 @@ public sealed class EffectsCheck
             if (inRight && t >= RcsRightTo - 0.3 && _camera is not null && !_shotsTaken.Contains("right"))
             {
                 _shotsTaken.Add("right");
-                Shot("right", 14.0, 20.0);
+                Shot("right", RcsLookDistance > 0.0 ? RcsLookDistance : 14.0, 20.0);
             }
+        }
+
+        if (RcsLookDistance > 0.0 && t >= RcsEnd - 0.4 && _camera is not null && !_shotsTaken.Contains("turn"))
+        {
+            _shotsTaken.Add("turn");
+            Shot("turn", RcsLookDistance, 20.0);
         }
 
         // After the key is released the translation puffs are gone within their lifetime plus a frame: the thrusters with a puff are then

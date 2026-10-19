@@ -1082,6 +1082,7 @@ public partial class Boot : Node3D
         _sun.Level = _atmosphere.SunLevel;
         _smoke?.SetLight((float)_atmosphere.SunLevel);
         _jetTrails?.SetLight((float)_atmosphere.SunLevel);
+        _rcsPuffs?.SetLight((float)_atmosphere.SunLevel);
         _bodies.SetStarTint(_atmosphere.Sunlight);
     }
 

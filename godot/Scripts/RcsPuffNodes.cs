@@ -8,7 +8,7 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// RCS puffs (plan 277, the Godot form of the Unity <c>RcsThrusterVisualizer</c>, plans 029 and 150): a short bright streak at each thruster that is
+/// RCS puffs (plan 277, the Godot form of the Unity <c>RcsThrusterVisualizer</c>, plans 029 and 150): a soft translucent cone at each thruster (plan 370, replacing the cyan streak) that is
 /// firing, along the exhaust, fading over <see cref="RcsPuffRules.PuffSeconds"/> once the thruster stops. Which thrusters fire (the larger of the
 /// translation and torque duty), the exhaust direction (opposite the push), the length, the fade and the colour are the shared <see cref="RcsPuffRules"/>.
 /// </summary>
@@ -23,24 +23,38 @@ public sealed class RcsPuffNodes
     private sealed class Puff
     {
         public MeshInstance3D Node = null!;
-        public StandardMaterial3D Material = null!;
+        public double Opacity;
+        public Vector3 Start, Exhaust;
+        public double Length;
         public int ThrusterIndex = -1;
         public double Age;
         public double Duty;
+        public double PeakOpacity;
         public bool FiredThisFrame;
     }
 
     private readonly Node3D _container = new() { Name = "RcsPuffs" };
     private readonly List<Puff> _active = new();
     private readonly Stack<Puff> _pool = new();
+    // A unit-height cone along local +Y: a narrow point at the nozzle (y = -0.5) widening to the tip's full radius, open at both ends.
     private readonly CylinderMesh _mesh = new()
     {
-        TopRadius = 0.075f,
-        BottomRadius = 0.075f,
-        Height = (float)RcsPuffRules.PuffLengthMetres,
-        RadialSegments = 6,
+        TopRadius = 1f,
+        BottomRadius = 0.06f,
+        Height = 1f,
+        RadialSegments = 12,
         Rings = 1,
+        CapTop = false,
+        CapBottom = false,
     };
+    private readonly ShaderMaterial _material = new() { Shader = new Shader { Code = EffectShaders.RcsJet } };
+
+    /// <summary>The light the jets are lit with (grey at night, from the sun's level), as the smoke.</summary>
+    public void SetLight(float level)
+    {
+        var c = new Color(0.12f, 0.13f, 0.16f).Lerp(new Color(0.95f, 0.93f, 0.9f), Mathf.Clamp(level, 0f, 1f));
+        _material.SetShaderParameter("light_color", new Vector3(c.R, c.G, c.B));
+    }
 
     /// <summary>Thruster indexes with a live puff, in the order they started (harness).</summary>
     public IReadOnlyList<int> ActiveThrusters
@@ -76,8 +90,10 @@ public sealed class RcsPuffNodes
         {
             if (puff.ThrusterIndex != thrusterIndex)
                 continue;
-            var half = puff.Node.GlobalBasis.Y.Normalized() * (float)(RcsPuffRules.PuffLengthMetres * 0.5);
-            return (puff.Node.GlobalPosition - half, puff.Node.GlobalPosition + half, puff.Material.AlbedoColor.A);
+            var origin = _container.GlobalTransform;
+            var start = origin * puff.Start;
+            var end = origin * (puff.Start + puff.Exhaust * (float)puff.Length);
+            return (start, end, puff.Opacity);
         }
         return null;
     }
@@ -126,11 +142,10 @@ public sealed class RcsPuffNodes
             puff.FiredThisFrame = true;
             puff.Duty = duty[i];
             // The thruster's numbers are the sim's body frame, the craft as built (plan 281), which is how the parts are drawn.
-            var exhaust = GodotFrames.Direction(RcsPuffRules.ExhaustDirection(thrusters[i].Direction));
-            var start = GodotFrames.Position(thrusters[i].ComRelativePosition);
-            // The cylinder runs along its local Y; centre it half a puff along the exhaust from the nozzle.
-            var rotation = new Quaternion(Vector3.Up, exhaust);
-            puff.Node.Transform = new Transform3D(new Basis(rotation), start + exhaust * (float)(RcsPuffRules.PuffLengthMetres * 0.5));
+            puff.Exhaust = GodotFrames.Direction(RcsPuffRules.ExhaustDirection(thrusters[i].Direction));
+            puff.Start = GodotFrames.Position(thrusters[i].ComRelativePosition) + puff.Exhaust * 0.03f;
+            puff.Length = RcsPuffRules.JetLengthMetres(duty[i], thrusters[i].ThrustNewtons);
+            puff.PeakOpacity = RcsPuffRules.JetOpacity(duty[i]);
         }
         Age(realDelta);
     }
@@ -151,8 +166,13 @@ public sealed class RcsPuffNodes
                 _active.RemoveAt(i);
                 continue;
             }
-            var (r, g, b) = RcsPuffRules.Colour;
-            puff.Material.AlbedoColor = new Color((float)r, (float)g, (float)b, (float)RcsPuffRules.Opacity(puff.Age));
+            puff.Opacity = puff.PeakOpacity * RcsPuffRules.Opacity(puff.Age);
+            // The tip widens as the jet thins out; the cone runs along the exhaust from the nozzle.
+            var length = (float)puff.Length;
+            var width = length * 0.16f;
+            var basis = new Basis(new Quaternion(Vector3.Up, puff.Exhaust)).Scaled(new Vector3(width, length, width));
+            puff.Node.Transform = new Transform3D(basis, puff.Start + puff.Exhaust * (length * 0.5f));
+            puff.Node.SetInstanceShaderParameter("opacity", (float)puff.Opacity);
         }
     }
 
@@ -170,23 +190,15 @@ public sealed class RcsPuffNodes
     {
         if (_pool.Count > 0)
             return _pool.Pop();
-        var material = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            NoDepthTest = true,
-            AlbedoColor = new Color(0.5f, 1f, 1f),
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-        };
         var node = new MeshInstance3D
         {
             Name = "RcsPuff",
             Mesh = _mesh,
-            MaterialOverride = material,
+            MaterialOverride = _material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = false,
         };
         _container.AddChild(node);
-        return new Puff { Node = node, Material = material };
+        return new Puff { Node = node };
     }
 }

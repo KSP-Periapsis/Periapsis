@@ -113,6 +113,33 @@ void fragment() {
 }
 ";
     /// <summary>
+    /// RCS jet (plan 370): a cone along local +Y (height 1, narrow at y = -0.5, the nozzle). Bright at the nozzle, fading with length, soft at the silhouette,
+    /// whitish and lit by the sun (alpha blend, not additive: it does not glow). Per-instance opacity carries the thrust fraction.
+    /// </summary>
+    public const string RcsJet = @"
+shader_type spatial;
+render_mode blend_mix, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+uniform vec3 light_color = vec3(0.95, 0.93, 0.9);
+instance uniform float opacity = 1.0;
+
+varying float v_along;
+
+void vertex() {
+    v_along = clamp(VERTEX.y + 0.5, 0.0, 1.0);
+}
+
+void fragment() {
+    float facing = abs(dot(normalize(NORMAL), normalize(VIEW)));
+    float edge = smoothstep(0.0, 0.7, facing);
+    float tail = pow(1.0 - v_along, 1.5);
+    float point = exp(-v_along * 9.0);
+    ALBEDO = vec3(0.92, 0.93, 0.95) * light_color;
+    ALPHA = clamp(opacity * edge * (0.55 * tail + 0.9 * point) * smoothstep(0.0, 0.04, v_along + 0.02), 0.0, 1.0);
+}
+";
+
+    /// <summary>
     /// Jet vapour trail (plan 361): a camera-facing ribbon, vertex colour = grey-white vapour with its opacity in alpha, <c>UV.x</c> across (0 to 1) and <c>UV.y</c>
     /// the distance along the trail in noise cells (so the wisps stay fixed in the air). Soft at both edges, slightly lumpy, lit like the smoke.
     /// </summary>
