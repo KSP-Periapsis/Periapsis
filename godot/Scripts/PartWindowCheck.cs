@@ -190,8 +190,8 @@ public sealed class PartWindowCheck
             var info = _session.GetPartInfo(0, _engineId)!.Value;
             Check("Activate: the engine is active in the session", info.Engine is { IsActive: true }, $"IsActive {info.Engine?.IsActive}");
             var window = _hud.Windows!.Find(0, _engineId);
-            var activate = window?.ButtonFor(DemoFreePlaySession.ActionActivatePart);
-            Check("Activate: the button is now disabled (already active)", activate is { Disabled: true }, $"disabled {activate?.Disabled}");
+            var shutdown = window?.ButtonFor(DemoFreePlaySession.ActionShutdownEngine);
+            Check("Activate: the button is now Shutdown engine (plan 370)", shutdown is { Disabled: false }, $"disabled {shutdown?.Disabled}");
             return 75;
         }));
         _script.Add(("full thrust", () =>

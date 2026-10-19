@@ -14,7 +14,7 @@ public static class ToolIcons
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Docking = "docking", Crew = "crew", Vessels = "vessels",
-        Message = "message", Info = "info", Contract = "contract", Science = "science";
+        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science";
 
     private const string Head = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'>";
 
@@ -24,6 +24,7 @@ public static class ToolIcons
         [StepBack] = Head + "<path d='M44 12 20 32l24 20z' fill='white'/><path d='M12 12v40'/></svg>",
         [StepForward] = Head + "<path d='M20 12l24 20-24 20z' fill='white'/><path d='M52 12v40'/></svg>",
         [Drop] = Head + "<path d='M32 6C22 22 14 31 14 42a18 18 0 0 0 36 0C50 31 42 22 32 6z' fill='white'/></svg>",
+        [Fan] = Head + "<circle cx='32' cy='32' r='6' fill='white'/><path d='M32 26C30 14 36 6 44 8 46 16 40 24 32 26zM38 32C50 30 58 36 56 44 48 46 40 40 38 32zM32 38C34 50 28 58 20 56 18 48 24 40 32 38zM26 32C14 34 6 28 8 20 16 18 24 24 26 32z' fill='white' stroke-width='2'/></svg>",
         [Bolt] = Head + "<path d='M36 4 14 36h16l-4 24 24-34H34z' fill='white'/></svg>",
         [Sun] = Head + "<circle cx='32' cy='32' r='11' fill='white'/><path d='M32 6v8M32 50v8M6 32h8M50 32h8M13.6 13.6l5.7 5.7M44.7 44.7l5.7 5.7M13.6 50.4l5.7-5.7M44.7 19.3l5.7-5.7'/></svg>",
         [Resources] = Head + "<path d='M32 6C22 22 14 31 14 42a18 18 0 0 0 36 0C50 31 42 22 32 6z'/></svg>",

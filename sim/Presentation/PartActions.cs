@@ -30,6 +30,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Stage just this part (engine, parachute, or decoupler).</summary>
     public const string ActionActivatePart = "ActivatePart";
 
+    /// <summary>Plan 370: switch a running engine off (the original's Shutdown Engine); <see cref="ActionActivatePart"/> relights it.</summary>
+    public const string ActionShutdownEngine = "ShutdownEngine";
+
     /// <summary>Decouple at this part.</summary>
     public const string ActionDecoupleHere = "DecoupleHere";
 
@@ -162,6 +165,12 @@ public sealed partial class DemoFreePlaySession
         if (isEngine || isParachute || isDecoupler || isFairing)
         {
             var alreadyActivated = entry.ActivatedPartIds?.Contains(partInstanceId) ?? false;
+            if (isEngine && alreadyActivated)
+            {
+                // Plan 370: a running engine offers Shutdown (the activated set is the one shared state staging, thrust and effects read).
+                actions.Add(new PartAction(ActionShutdownEngine, "Shutdown engine", isControlled, isControlled ? null : "not controlled"));
+            }
+            else
             actions.Add(new PartAction(
                 ActionActivatePart,
                 isEngine ? "Activate engine" : isParachute ? "Arm parachute" : isFairing ? "Deploy fairing" : "Stage decoupler",
@@ -516,6 +525,9 @@ public sealed partial class DemoFreePlaySession
         if (!HasPart(entry, partInstanceId))
             return "part not found";
 
+        if (string.Equals(actionId, ActionShutdownEngine, StringComparison.Ordinal))
+            return ShutdownEngine(vesselIndex, partInstanceId);
+
         // ActivatePart
         if (string.Equals(actionId, ActionActivatePart, StringComparison.Ordinal))
         {
@@ -675,6 +687,27 @@ public sealed partial class DemoFreePlaySession
         if (isDecoupler)
             return DecoupleAtPart(vesselIndex, partInstanceId);
         return "nothing to activate";
+    }
+
+    /// <summary>
+    /// Plan 370: shut an engine down by taking it out of the activated set, the state staging, thrust, the burning set and the effects all read.
+    /// Activating it again (<see cref="ActivateThisPart"/>) relights it; a jet that has flamed out still needs air (plan 369).
+    /// </summary>
+    public string? ShutdownEngine(int vesselIndex, string partInstanceId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "invalid vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (entry.ActivatedPartIds is not { } current || !current.Contains(partInstanceId))
+            return "not running";
+        if (!IsEnginePartByName(PartNameOf(entry, partInstanceId)))
+            return "not an engine";
+        var activated = new HashSet<string>(current, StringComparer.Ordinal);
+        activated.Remove(partInstanceId);
+        World.SetActivatedPartIds(vesselIndex, activated);
+        if (vesselIndex == PrimaryVesselIndex)
+            RecomputeThrusterFromActivated();
+        return null;
     }
 
     // ── Thrust limit helpers ─────────────────────────────────────────────────────────────

@@ -420,6 +420,30 @@ public class PartActionSessionTests
     }
 
     [Fact]
+    public void Shutdown_stops_thrust_and_effects_and_activate_relights_the_engine()
+    {
+        // Plan 370: a running engine offers Shutdown (not "already active"); the activated set is the one state thrust and the burning set read.
+        var s = CreateSession();
+        Assert.Null(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionActivatePart));
+        var full = s.ThrustForceNewtons;
+        Assert.True(full > 0);
+        var running = s.GetAvailableActions(P, Engine);
+        Assert.Contains(running, a => a.ActionId == DemoFreePlaySession.ActionShutdownEngine && a.Enabled);
+        Assert.DoesNotContain(running, a => a.ActionId == DemoFreePlaySession.ActionActivatePart);
+
+        Assert.Null(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionShutdownEngine));
+        Assert.Equal(0.0, s.ThrustForceNewtons, 9);
+        Assert.False(s.GetPartInfo(P, Engine)!.Value.Engine!.Value.IsActive);
+        var off = s.GetAvailableActions(P, Engine);
+        Assert.Contains(off, a => a.ActionId == DemoFreePlaySession.ActionActivatePart && a.Enabled);
+        Assert.DoesNotContain(off, a => a.ActionId == DemoFreePlaySession.ActionShutdownEngine);
+        Assert.NotNull(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionShutdownEngine));
+
+        Assert.Null(s.ExecuteAction(P, Engine, DemoFreePlaySession.ActionActivatePart));
+        Assert.Equal(full, s.ThrustForceNewtons, 6);
+    }
+
+    [Fact]
     public void ThrustLimit_ScalesThrust_HalfAndZero()
     {
         var s = CreateSession();

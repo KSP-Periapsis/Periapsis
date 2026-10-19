@@ -68,6 +68,9 @@ public sealed partial class ResourcesPanel : DraggablePanel
         _jetCaption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _jetValue = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
         _jetValue.HorizontalAlignment = HorizontalAlignment.Right;
+        var jetIcon = UiKit.Icon(ToolIcons.Get(ToolIcons.Fan), UiTheme.ResourceIconSize, UiTheme.ResourceTint("IntakeAir"));
+        jetIcon.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        jetLine.AddChild(jetIcon);
         jetLine.AddChild(_jetCaption);
         jetLine.AddChild(_jetValue);
         _jetBar = UiKit.Bar(0, UiTheme.ResourceTint("IntakeAir"));

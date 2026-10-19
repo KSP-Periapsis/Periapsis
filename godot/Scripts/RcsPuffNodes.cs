@@ -33,6 +33,8 @@ public sealed class RcsPuffNodes
         public bool FiredThisFrame;
     }
 
+    private static readonly bool ForceAll = System.Environment.GetEnvironmentVariable("PERIAPSIS_RCS_FORCE") == "1";
+
     private readonly Node3D _container = new() { Name = "RcsPuffs" };
     private readonly List<Puff> _active = new();
     private readonly Stack<Puff> _pool = new();
@@ -126,6 +128,8 @@ public sealed class RcsPuffNodes
         }
 
         var duty = RcsPuffRules.CombineDuty(translationDuty, torqueDuty, thrusters.Count);
+        if (ForceAll)
+            System.Array.Fill(duty, 1.0); // harness look hook: every nozzle at full duty, to see every direction at once
         for (var i = 0; i < thrusters.Count; i++)
         {
             if (!RcsPuffRules.IsFiring(duty[i]))
@@ -170,10 +174,23 @@ public sealed class RcsPuffNodes
             // The tip widens as the jet thins out; the cone runs along the exhaust from the nozzle.
             var length = (float)puff.Length;
             var width = length * 0.16f;
-            var basis = new Basis(new Quaternion(Vector3.Up, puff.Exhaust)).Scaled(new Vector3(width, length, width));
+            var basis = ConeBasis(puff.Exhaust, width, length);
             puff.Node.Transform = new Transform3D(basis, puff.Start + puff.Exhaust * (length * 0.5f));
             puff.Node.SetInstanceShaderParameter("opacity", (float)puff.Opacity);
         }
+    }
+
+    /// <summary>
+    /// The cone's basis: local Y along <paramref name="axis"/> (the thrust axis), X and Z a safe perpendicular pair, scaled only along those local axes
+    /// (width across, length along). <c>Basis.Scaled</c> scales the global axes, which stretched every jet that was not vertical.
+    /// </summary>
+    internal static Basis ConeBasis(Vector3 axis, float width, float length)
+    {
+        var y = axis.LengthSquared() > 1e-12f ? axis.Normalized() : Vector3.Up;
+        var helper = Mathf.Abs(y.Y) < 0.9f ? Vector3.Up : Vector3.Right;
+        var x = helper.Cross(y).Normalized();
+        var z = y.Cross(x);
+        return new Basis(x * width, y * length, z * width);
     }
 
     private Puff? FindPuff(int thrusterIndex)
