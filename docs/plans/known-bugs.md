@@ -37,7 +37,7 @@ Sim runway launch uses the tier 3 strip (`DemoFreePlaySession.StockRunway*` cons
 
 ### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
 
-- `ModuleColorChanger` (36 modules, 33 parts) is not driven: 28 are cabin, pod and docking-port lights toggled in flight (`_EmissiveColor`, `animRate 0.8`), for which the sim keeps no switch state (only `ModuleLight` parts have one); 8 are heat-shield char (`_BurnColor`, from the ablator). Both draw black. A plan of its own once the sim has the light switch and the char.
+- The heat-shield char `ModuleColorChanger` (8 modules, `_BurnColor`, driven by the ablator) is not driven and draws black. A plan of its own once the sim has the char.
 - The Ion engine's glow clip animates `_Color` of its glow plane, and the throttle clips of the turbojet, turbofan and ramjet nozzles and fans move transforms and a light: not played. Seven named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`), so those parts never glow.
 - The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit) and sampling the clip at position times its length are chosen, not measured. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
 - Unity was compiled offline (C# 9) but not run: `PeriapsisHarness.GlowReport()` is ready for a pad read at throttle 0 and 1.

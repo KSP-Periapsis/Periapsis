@@ -676,6 +676,9 @@ public partial class Boot : Node3D
         // Plan 265: the session facts the part animations read.
         _vessel.SolarFacingBody = id => _session.GetSolarPanelFacingBody(DemoFreePlaySession.PrimaryVesselIndex, id);
         _vessel.LightOn = id => _session.IsLightOn(DemoFreePlaySession.PrimaryVesselIndex, id);
+        // Plan 373: the part lights that are real lights are chosen by how bright they are from where the camera is, up to the graphics setting.
+        _vessel.LightViewpoint = () => _camera?.GlobalPosition;
+        _vessel.MaxActiveLights = SettingsOrOpen().Graphics.MaxActiveLights;
         _vessel.HeatRatios = () =>
         {
             var thermal = _session.ThermalReadouts;

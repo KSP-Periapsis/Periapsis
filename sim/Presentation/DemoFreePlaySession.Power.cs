@@ -190,11 +190,19 @@ public sealed partial class DemoFreePlaySession
 
     // ── Lights ───────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Whether a part carries a light module that draws charge (<c>ModuleLight</c>).</summary>
+    /// <summary>
+    /// Whether a part has a light the light switch drives: a <c>ModuleLight</c>, or (plan 373) a cabin or docking-port light, a <c>ModuleColorChanger</c> in the
+    /// <c>Light</c> action group. The first draws the EC its config states; the second draws none.
+    /// </summary>
     private bool IsLightPart(string partName) =>
         _ecConsumersByPartName is not null
         && _ecConsumersByPartName.TryGetValue(partName, out var e)
-        && string.Equals(e.ModuleType, EcConsumerData.ModuleNameLight, StringComparison.Ordinal);
+        && (string.Equals(e.ModuleType, EcConsumerData.ModuleNameLight, StringComparison.Ordinal)
+            || string.Equals(e.ModuleType, EcConsumerData.ModuleNameColourLight, StringComparison.Ordinal));
+
+    /// <summary>EC per second a light part draws while on: 0 for a part that is not a light, or whose light draws none (plan 373).</summary>
+    private double LightRateOf(string partName) =>
+        _ecConsumersByPartName is not null && _ecConsumersByPartName.TryGetValue(partName, out var e) ? e.RatePerInstance : 0.0;
 
     /// <summary>Whether a light is switched on (false for a part that is not a light, or an unknown part).</summary>
     public bool IsLightOn(int vesselIndex, string partInstanceId) =>
@@ -222,15 +230,26 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Turn every light on a vessel off when its charge pool is empty (plan 121). A craft with no charge storage
-    /// is not judged.
+    /// Turn every light that draws EC off when the vessel's charge pool is empty (plan 121). A craft with no charge storage
+    /// is not judged. A cabin light that draws nothing (plan 373) has nothing to run out of and stays on.
     /// </summary>
     private void SwitchOffLightsWhenEmpty(int vesselIndex, bool poolEmpty)
     {
         if (!poolEmpty || vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return;
-        if (World.Vessels[vesselIndex].LightStates is { Count: > 0 })
-            World.SetLightStates(vesselIndex, null);
+        var entry = World.Vessels[vesselIndex];
+        if (entry.LightStates is not { Count: > 0 } lights)
+            return;
+        Dictionary<string, bool>? kept = null;
+        if (entry.AssemblyParts is { } parts)
+        {
+            foreach (var part in parts)
+            {
+                if (part.PartName is { } name && lights.TryGetValue(part.PartInstanceId, out var on) && on && LightRateOf(name) <= 0.0)
+                    (kept ??= new Dictionary<string, bool>(StringComparer.Ordinal))[part.PartInstanceId] = true;
+            }
+        }
+        World.SetLightStates(vesselIndex, kept);
     }
 
     /// <summary>
@@ -244,7 +263,7 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partInstanceId, out var part) || !IsLightPart(part.PartName))
             return "not a light";
-        if (on && entry.Inventory is ResourceInventory inv
+        if (on && LightRateOf(part.PartName) > 0.0 && entry.Inventory is ResourceInventory inv
             && inv.PoolElectricChargeCapacity > ElectricalSystem.Epsilon && inv.PoolElectricCharge <= ElectricalSystem.Epsilon)
             return "no power";
 

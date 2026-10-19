@@ -22,7 +22,7 @@ namespace Periapsis.GodotHead;
 /// crunched textures).</item>
 /// </list>
 /// </summary>
-public sealed class LookCheck
+public sealed partial class LookCheck
 {
     /// <summary>A shadow reads when the lit ground is darkened to below this share of its unshadowed luminance.</summary>
     public const double PresentRatio = 0.88;
@@ -37,6 +37,9 @@ public sealed class LookCheck
     public static readonly double[] Distances = { 2.0, 10.0, 50.0, 200.0, 1500.0, 6000.0, 15000.0 };
 
     private const int SettleFrames = 4;
+
+    /// <summary>Plan 373: a light fades over about 0.4 s (2.5 brightnesses a second), so a picture of a lamp that was just switched waits this many frames.</summary>
+    private const int LightFadeFrames = 36;
     private const double BuildTimeoutMs = 240_000;
 
     private readonly string _scenario;
@@ -122,6 +125,8 @@ public sealed class LookCheck
                 TickGrass();
             else if (_scenario == Harness.GrassColourScenario)
                 TickGrassColour();
+            else if (LightsScript)
+                TickLightsScript();
             else if (_scenario == Harness.GearLightsScenario)
                 TickGearLights();
             else if (_scenario == Harness.DecalFightScenario)
@@ -741,14 +746,14 @@ public sealed class LookCheck
         switch (_gearPhase)
         {
             case 0:
-                if (_frames < SettleFrames)
+                if (_frames < LightFadeFrames)
                     return;
                 PlaceGearCamera(light, _gearView == 1);
                 _frames = 0;
                 _gearPhase = 1;
                 break;
             case 1:
-                if (_frames < SettleFrames)
+                if (_frames < LightFadeFrames)
                     return;
                 var off = _grab();
                 _lampOff = SampleRegion(off, _lampWorld);
@@ -759,7 +764,7 @@ public sealed class LookCheck
                 _gearPhase = 2;
                 break;
             case 2:
-                if (_frames < SettleFrames)
+                if (_frames < LightFadeFrames)
                     return;
                 var on = _grab();
                 var lamp = SampleRegion(on, _lampWorld);

@@ -127,7 +127,8 @@ public sealed class EditorPartModels
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree() && mesh.Name != EditorScene.OutlineName)
+            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree() && mesh.Name != EditorScene.OutlineName
+                && !mesh.HasMeta(PartLightNodes.EffectMeta) && !mesh.HasMeta(PartLightNodes.LensMeta))
                 yield return mesh;
             foreach (var deeper in Meshes(child))
                 yield return deeper;
@@ -163,7 +164,10 @@ public sealed class EditorPartModels
                     var model = MuMeshExtractor.ExtractFile(path);
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    return _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameData));
+                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameData));
+                    // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.
+                    PartLightNodes.PrepareTemplate(built, def, model);
+                    return built;
                 }
                 catch (Exception ex)
                 {

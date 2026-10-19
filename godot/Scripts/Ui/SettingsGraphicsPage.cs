@@ -31,6 +31,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private HBoxContainer _quality = null!;
     private HBoxContainer _renderScale = null!;
     private HBoxContainer _shadows = null!;
+    private HBoxContainer _lights = null!;
     private HBoxContainer _fps = null!;
     private HBoxContainer _fpsCorner = null!;
     private HBoxContainer _coordinates = null!;
@@ -54,6 +55,13 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
     /// <summary>The 3D render scale choice (plan 345).</summary>
     public HBoxContainer RenderScaleRow => _renderScale;
+
+    /// <summary>The "Maximum active lights" choice (plan 373): how many part lights are real lights at once.</summary>
+    public HBoxContainer MaxLightsRow => _lights;
+
+    private static readonly string[] LightCounts = GodotGraphicsSettings.MaxLightsOptions.Select(n => n.ToString()).ToArray();
+
+    private static int LightIndex(int count) => Math.Max(0, GodotGraphicsSettings.MaxLightsOptions.ToList().IndexOf(GodotGraphicsSettings.ClampMaxLights(count)));
 
     private static int ClosestScale(double scale)
     {
@@ -290,6 +298,10 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         _shadowDistance.ValueChanged += value => _shadowDistanceText.Text = DistanceText(value);
         _shadowDistance.DragEnded += _ => ApplyShadowDistance();
 
+        // Plan 373: how many part lights (lamps, gear lights) are real lights at once; the rest only show their glow. A preset sets it (Low 8, Medium 16, High 32).
+        _lights = UiKit.Segmented(LightCounts, LightIndex(current.MaxActiveLights), i => Change(g => g.WithMaxActiveLights(GodotGraphicsSettings.MaxLightsOptions[i])));
+        AddChild(UiKit.FormRow("Maximum active lights", _lights));
+
         // Plan 332: the frame-rate counter, over every screen.
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Overlay"));
@@ -313,5 +325,6 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         UiKit.SetSegment(_msaa, Math.Max(0, Array.IndexOf(GodotGraphicsSettings.MsaaLevels.ToArray(), now.Msaa)));
         UiKit.SetSegment(_renderScale, ClosestScale(now.RenderScale));
         UiKit.SetSegment(_quality, Math.Max(0, now.Quality));
+        UiKit.SetSegment(_lights, LightIndex(now.MaxActiveLights));
     }
 }

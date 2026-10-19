@@ -251,7 +251,8 @@ public sealed class AnimationCheck
             if (i < _vessel.Lights.Count && _vessel.Lights[i] is { } lights && parts[i].PartInstanceId is { } id)
             {
                 var expected = _session.IsLightOn(0, id);
-                if (lights.IsOn != expected || lights.Lights.Any(l => l.Visible != expected))
+                // Plan 373: a light fades (about 0.4 s), so the nodes are compared once it has settled.
+                if (lights.IsOn != expected || (lights.Settled && lights.Lights.Any(l => l.Visible != expected)))
                     _lightMismatch++;
                 if (expected) _lightSamplesOn++; else _lightSamplesOff++;
             }

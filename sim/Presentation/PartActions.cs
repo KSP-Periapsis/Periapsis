@@ -328,7 +328,7 @@ public sealed partial class DemoFreePlaySession
         if (IsLightPart(partName))
         {
             var lightOn = IsLightOn(vesselIndex, partInstanceId);
-            var noPower = !lightOn && LightsHaveNoPower(entry);
+            var noPower = !lightOn && LightRateOf(partName) > 0.0 && LightsHaveNoPower(entry);
             actions.Add(new PartAction(
                 ActionToggleLight,
                 lightOn ? "Lights off" : "Lights on",

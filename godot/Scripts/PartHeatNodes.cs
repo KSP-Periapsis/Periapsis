@@ -45,7 +45,8 @@ public sealed class PartHeatNodes
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D { Mesh: not null } mesh)
+            // Plan 373: a lamp's flare and diffuser take no part in the heat tint or the hover highlight.
+            if (child is MeshInstance3D { Mesh: not null } mesh && !mesh.HasMeta(PartLightNodes.EffectMeta) && !mesh.HasMeta(PartLightNodes.LensMeta))
                 meshes.Add(mesh);
             Collect(child, meshes);
         }

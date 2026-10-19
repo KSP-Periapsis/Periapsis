@@ -16,7 +16,8 @@ public readonly record struct GlowColor(float R, float G, float B);
 /// <param name="EngineRunning">The engine burned on the last step.</param>
 /// <param name="ThrustFraction">Thrust over maximum, 0..1 (the vessel throttle for an engine that burns).</param>
 /// <param name="HeatRatio">Part temperature over its limit (kelvin over limit, as the heat tint reads it).</param>
-public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio);
+/// <param name="LightLevel">A light's brightness 0..1, already faded (plan 373); drives a <see cref="GlowDriverKind.LightSwitch"/> clip.</param>
+public readonly record struct GlowInputs(bool EngineRunning, double ThrustFraction, double HeatRatio, double LightLevel = 0.0);
 
 /// <summary>
 /// The runtime emissive glow of one part (plan 295): the animations its config declares (<see cref="PartGlowData"/>), each played at a position
@@ -106,12 +107,22 @@ public sealed class PartGlow
     /// Builds the glow of a part from its config and its model's animations, or returns null when no declared animation exists in the model or none of them
     /// animates an emissive colour (a clip that only moves a nozzle, a clip the model does not carry).
     /// </summary>
-    public static PartGlow? Create(PartDefinition definition, IReadOnlyList<ModelAnimation> animations)
+    public static PartGlow? Create(PartDefinition definition, IReadOnlyList<ModelAnimation> animations) =>
+        Create(definition, animations, PartGlowData.Parse(definition));
+
+    /// <summary>
+    /// The glow of a light part's own animation (plan 373: <c>ModuleLight</c> <c>animationName</c>, the lens colour of a lamp), or null when the part has none or the clip animates
+    /// no emissive colour. Its channels follow <see cref="GlowInputs.LightLevel"/>.
+    /// </summary>
+    public static PartGlow? CreateForLight(PartDefinition definition, IReadOnlyList<ModelAnimation> animations) =>
+        Create(definition, animations, PartGlowData.ParseLights(definition));
+
+    private static PartGlow? Create(PartDefinition definition, IReadOnlyList<ModelAnimation> animations, IReadOnlyList<GlowDriverSpec> specs)
     {
         Guard.ThrowIfNull(definition);
         Guard.ThrowIfNull(animations);
         List<Channel>? channels = null;
-        foreach (var spec in PartGlowData.Parse(definition))
+        foreach (var spec in specs)
         {
             foreach (var animation in animations)
             {
@@ -163,6 +174,7 @@ public sealed class PartGlow
     {
         GlowDriverKind.EngineThrottle => inputs.EngineRunning ? SysMath.Clamp(inputs.ThrustFraction, 0.0, 1.0) : 0.0,
         GlowDriverKind.EngineState => inputs.EngineRunning ? 1.0 : 0.0,
+        GlowDriverKind.LightSwitch => SysMath.Clamp(inputs.LightLevel, 0.0, 1.0),
         _ => HeatPosition(inputs.HeatRatio),
     };
 
@@ -186,7 +198,7 @@ public sealed class PartGlow
         {
             var target = TargetPosition(channel.Spec.Kind, inputs);
             // A heat animation has no response speed: the temperature is already smooth.
-            channel.Position = channel.Spec.Kind == GlowDriverKind.Heat
+            channel.Position = channel.Spec.Kind is GlowDriverKind.Heat or GlowDriverKind.LightSwitch
                 ? target
                 : Approach(channel.Position, target, channel.Spec.ResponseSpeed, deltaSeconds);
         }

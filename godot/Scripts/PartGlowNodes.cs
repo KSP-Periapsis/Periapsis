@@ -58,6 +58,19 @@ public sealed class PartGlowNodes
     {
         if (model is null || PartGlow.Create(definition, model.Animations) is not { } glow)
             return null;
+        return Capture(clone, glow);
+    }
+
+    /// <summary>Plan 373: the lens glow of a light part, the clip its <c>ModuleLight</c> names (<see cref="PartGlow.CreateForLight"/>), or null when it has none.</summary>
+    public static PartGlowNodes? CaptureLight(Node3D clone, PartDefinition definition, ModelExtract? model)
+    {
+        if (model is null || PartGlow.CreateForLight(definition, model.Animations) is not { } glow)
+            return null;
+        return Capture(clone, glow);
+    }
+
+    private static PartGlowNodes? Capture(Node3D clone, PartGlow glow)
+    {
         var nodes = new PartGlowNodes(glow);
         var tree = new GodotClipTree();
         var bySurface = new Dictionary<(MeshInstance3D, int), Slot>();

@@ -44,6 +44,9 @@ public partial class Boot
         return ((float)material.GetShaderParameter("lod_bias"), (int)System.Math.Round((float)material.GetShaderParameter("detail_quality")));
     }
 
+    /// <summary>Plan 373 harness: the number of part lights the vessel nodes allow to be real lights now (0 before the vessel exists).</summary>
+    public int TourMaxActiveLights() => _vessel?.MaxActiveLights ?? 0;
+
     /// <summary>Plan 345 harness: the spin root of a body (or null).</summary>
     public Node3D? TourBodyNode(int bodyId) => _bodies?.NodeFor(bodyId);
 

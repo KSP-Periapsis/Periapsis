@@ -43,7 +43,7 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
     private enum Step
     {
         WaitMenu, WaitHub, Launched, MenuOpened, ControlsListening, ControlsBound, ConflictListening, ConflictBound, EscapeListening,
-        EscapeCancelled, GraphicsPage, ResolutionPrepared, ResolutionPicked, ResolutionAgain, ResolutionKept, CachePage, CacheCleared, ScaleApplied, ScaleClosed,
+        EscapeCancelled, GraphicsPage, GraphicsScrolled, ResolutionPrepared, ResolutionPicked, ResolutionAgain, ResolutionKept, CachePage, CacheCleared, ScaleApplied, ScaleClosed,
         VerifyThrottleShift, VerifyThrottleY, VerifyEscape, Finished,
     }
 
@@ -181,6 +181,12 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
                 break;
             case Step.GraphicsPage when _frames >= SettleFrames:
                 OnGraphics(flight!);
+                break;
+            case Step.GraphicsScrolled when _frames >= SettleFrames:
+                // Plan 373: the picture of the page's lower rows (the maximum active lights row under the shadow distance), then back to the top for the resolution step.
+                Shot("settings-graphics-lights.png");
+                ScrollGraphics(flight!.OpenSettingsWindow!, top: true);
+                BeginResolution(flight.OpenSettingsWindow!);
                 break;
             case Step.ResolutionPrepared when _stepSeconds >= 0.7:
                 PickResolution(flight!.OpenSettingsWindow!);
@@ -447,7 +453,17 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         Shot("settings-graphics.png");
         CheckShadowLevels(flight, window);
         CheckQualityPresets(flight, window);
-        BeginResolution(window);
+        ScrollGraphics(window, top: false);
+        Next(Step.GraphicsScrolled);
+    }
+
+    private static void ScrollGraphics(SettingsWindow window, bool top)
+    {
+        Node? node = window.Graphics;
+        while (node is not null && node is not ScrollContainer)
+            node = node.GetParent();
+        if (node is ScrollContainer scroll)
+            scroll.ScrollVertical = top ? 0 : 100000;
     }
 
     /// <summary>Each shadow level's button must set the sun as the shared table says (on or off, cascades, map size, soft or hard) and write the level.</summary>
@@ -496,7 +512,14 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             {
                 ["preset"] = GraphicsQualityRules.Names[level], ["fileQuality"] = file.Quality, ["fileShadowLevel"] = file.ShadowQuality, ["fileRenderScale"] = file.RenderScale,
                 ["windowScale"] = scale, ["scalingMode"] = mode.ToString(), ["sunShadows"] = flight.Sun!.Shadows, ["lodBias"] = lod?.LodBias, ["detailQuality"] = lod?.DetailQuality,
+                ["fileMaxActiveLights"] = file.MaxActiveLights, ["vesselMaxActiveLights"] = flight.TourMaxActiveLights(),
             });
+            // Plan 373: the preset's number of real part lights is written, shown in the page's row and handed to the vessel.
+            Check(file.MaxActiveLights == profile.MaxLights, $"preset {level}: the file's maximum active lights must be {profile.MaxLights}, is {file.MaxActiveLights}");
+            Check(flight.TourMaxActiveLights() == profile.MaxLights, $"preset {level}: the vessel's maximum active lights must be {profile.MaxLights}, is {flight.TourMaxActiveLights()}");
+            var activeFill = UiKit.ButtonStyle(UiKit.ButtonLook.Active).BgColor;
+            Check(window.Graphics.MaxLightsRow.GetChildren().OfType<Button>().ToList().FindIndex(b => b.GetThemeStylebox("normal") is StyleBoxFlat box && box.BgColor == activeFill) == GodotGraphicsSettings.MaxLightsOptions.ToList().IndexOf(profile.MaxLights),
+                $"preset {level}: the maximum active lights row must show {profile.MaxLights}");
             Check(file.Quality == level, $"preset {level}: the file must hold the preset, holds {file.Quality}");
             Check(file.ShadowQuality == profile.ShadowQuality, $"preset {level}: the file's shadow level must be {profile.ShadowQuality}");
             Check(System.Math.Abs(file.RenderScale - profile.RenderScale) < 1e-6, $"preset {level}: the file's render scale must be {profile.RenderScale}");
@@ -506,6 +529,13 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
             Check(lod is not null && System.Math.Abs(lod.Value.LodBias - profile.LodBias) < 1e-4 && lod.Value.DetailQuality == profile.DetailQuality, $"preset {level}: the terrain shader levels must be the preset's");
         }
         _report["qualityPresets"] = presets;
+        // Plan 373: a number picked in the row is stored and handed to the vessel, and the preset it came from is kept.
+        ((Button)window.Graphics.MaxLightsRow.GetChild(1)).EmitSignal(BaseButton.SignalName.Pressed);
+        var chosen = GodotGraphicsSettings.FromHead(GameSettingsStore.Load(_gameSettings).HeadSection(GodotGraphicsSettings.HeadName));
+        _report["maxActiveLightsPicked"] = chosen.MaxActiveLights;
+        Check(chosen.MaxActiveLights == GodotGraphicsSettings.MaxLightsOptions[1], "picking the second option of the maximum active lights row must store it");
+        Check(flight.TourMaxActiveLights() == GodotGraphicsSettings.MaxLightsOptions[1], "and hand it to the vessel");
+        Check(chosen.Quality == GraphicsQualityRules.High, "and keep the preset it came from");
     }
 
     private (int Width, int Height) _resolutionBefore;

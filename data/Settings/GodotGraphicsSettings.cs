@@ -40,6 +40,10 @@ public sealed class GodotGraphicsSettings
     private const string RenderScaleKey = "renderScale";
     private const string MaxFpsKey = "maxFps";
     private const string PlaneLayoutKey = "planeControlLayout";
+    private const string MaxLightsKey = "maxActiveLights";
+
+    /// <summary>The "Maximum active lights" choices (plan 373): how many part lights are real lights at once.</summary>
+    public static IReadOnlyList<int> MaxLightsOptions { get; } = new[] { 4, 8, 16, 32, 64 };
 
     /// <summary>Corner for the frame-rate counter (plan 332): top left.</summary>
     public const int FpsCornerTopLeft = 0;
@@ -114,6 +118,18 @@ public sealed class GodotGraphicsSettings
         init => _renderScale = double.IsNaN(value) ? 1.0 : Math.Min(1.0, Math.Max(MinRenderScale, value));
     }
 
+    private int _maxLights = GraphicsQualityRules.Profile(GraphicsQualityRules.High).MaxLights;
+
+    /// <summary>
+    /// The "Maximum active lights" (plan 373), one of <see cref="MaxLightsOptions"/> (anything else is the nearest not above, at least the lowest): how many part lights are real lights
+    /// at once; the rest only show their glow. A preset writes its own (<see cref="GraphicsQualityProfile.MaxLights"/>); a file with none takes the stored preset's.
+    /// </summary>
+    public int MaxActiveLights
+    {
+        get => _maxLights;
+        init => _maxLights = ClampMaxLights(value);
+    }
+
     private int _planeLayout = PlaneControlLayoutRules.PlanesOnly;
 
     /// <summary>When yaw and roll swap their keys (plan 360), one of the <see cref="PlaneControlLayoutRules"/> modes; planes only by default.</summary>
@@ -142,7 +158,7 @@ public sealed class GodotGraphicsSettings
     }
 
     private GodotGraphicsSettings Copy(
-        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null) => new()
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null, int? maxLights = null) => new()
     {
         WindowMode = windowMode ?? WindowMode,
         VSync = vsync ?? VSync,
@@ -157,6 +173,7 @@ public sealed class GodotGraphicsSettings
         RenderScale = renderScale ?? RenderScale,
         MaxFps = maxFps ?? MaxFps,
         PlaneControlLayout = planeLayout ?? PlaneControlLayout,
+        MaxActiveLights = maxLights ?? MaxActiveLights,
     };
 
     /// <summary>A copy with the resolution replaced; every other option kept.</summary>
@@ -187,8 +204,11 @@ public sealed class GodotGraphicsSettings
     public GodotGraphicsSettings WithQuality(int level)
     {
         var profile = GraphicsQualityRules.Profile(level);
-        return Copy(shadowQuality: profile.ShadowQuality, msaa: profile.Msaa, renderScale: profile.RenderScale, quality: profile.Level);
+        return Copy(shadowQuality: profile.ShadowQuality, msaa: profile.Msaa, renderScale: profile.RenderScale, quality: profile.Level, maxLights: profile.MaxLights);
     }
+
+    /// <summary>A copy with the maximum active lights replaced (plan 373); every other option kept.</summary>
+    public GodotGraphicsSettings WithMaxActiveLights(int count) => Copy(maxLights: count);
 
     /// <summary>A copy with the 3D render scale replaced; every other option kept.</summary>
     public GodotGraphicsSettings WithRenderScale(double scale) => Copy(renderScale: scale);
@@ -204,6 +224,18 @@ public sealed class GodotGraphicsSettings
 
     /// <summary>The defaults: windowed, vertical sync on, no antialiasing, no shadows.</summary>
     public static GodotGraphicsSettings CreateDefault() => new();
+
+    /// <summary>The highest of <see cref="MaxLightsOptions"/> not above <paramref name="count"/>, and at least the lowest option.</summary>
+    public static int ClampMaxLights(int count)
+    {
+        var best = MaxLightsOptions[0];
+        foreach (var option in MaxLightsOptions)
+        {
+            if (option <= count)
+                best = option;
+        }
+        return best;
+    }
 
     /// <summary>The highest of <see cref="MsaaLevels"/> not above <paramref name="samples"/> (0 for anything lower than the first real level).</summary>
     public static int ClampMsaa(int samples)
@@ -240,6 +272,10 @@ public sealed class GodotGraphicsSettings
             RenderScale = double.TryParse(head.Get(RenderScaleKey), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale : 1.0,
             MaxFps = int.TryParse(head.Get(MaxFpsKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var maxFps) ? maxFps : 0,
             PlaneControlLayout = int.TryParse(head.Get(PlaneLayoutKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var layout) ? layout : PlaneControlLayoutRules.PlanesOnly,
+            // Plan 373: a file written before the setting takes the stored preset's number (a game that never chose one keeps the full count).
+            MaxActiveLights = int.TryParse(head.Get(MaxLightsKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var lights)
+                ? lights
+                : GraphicsQualityRules.ShaderLevels(int.TryParse(head.Get(QualityKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var stored) ? stored : -1).MaxLights,
         };
     }
 
@@ -263,7 +299,8 @@ public sealed class GodotGraphicsSettings
             .With(QualityKey, Quality.ToString(CultureInfo.InvariantCulture))
             .With(RenderScaleKey, RenderScale.ToString("R", CultureInfo.InvariantCulture))
             .With(MaxFpsKey, MaxFps.ToString(CultureInfo.InvariantCulture))
-            .With(PlaneLayoutKey, PlaneControlLayout.ToString(CultureInfo.InvariantCulture));
+            .With(PlaneLayoutKey, PlaneControlLayout.ToString(CultureInfo.InvariantCulture))
+            .With(MaxLightsKey, MaxActiveLights.ToString(CultureInfo.InvariantCulture));
     }
 
     private static int ParseWindowMode(string? text) =>

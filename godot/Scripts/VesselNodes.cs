@@ -65,6 +65,7 @@ public sealed class VesselNodes
     private readonly List<ChuteNodes?> _chutes = new();
     private readonly List<LinkedMeshNodes?> _linked = new();
     private readonly List<PartLightNodes?> _lights = new();
+    private readonly Dictionary<string, (double Level, double ColourLevel)> _lightCarry = new(StringComparer.Ordinal);
     private readonly List<PartHeatNodes?> _heat = new();
     private readonly List<PartGlowNodes?> _glows = new();
     private readonly List<PlumeNodes?> _plumes = new();
@@ -285,7 +286,8 @@ public sealed class VesselNodes
     {
         foreach (var child in node.GetChildren())
         {
-            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree())
+            // Plan 373: a lamp's flare and diffuser are not part of the part a click or the cursor means.
+            if (child is MeshInstance3D { Mesh: not null } mesh && mesh.IsVisibleInTree() && !mesh.HasMeta(PartLightNodes.EffectMeta) && !mesh.HasMeta(PartLightNodes.LensMeta))
                 yield return mesh;
             foreach (var deeper in PartMeshes(child))
                 yield return deeper;
@@ -485,6 +487,13 @@ public sealed class VesselNodes
             if (_glows[i] is { } oldGlow && _partIds[i].Length > 0)
                 glowCarry[_partIds[i]] = oldGlow.Glow.Positions;
         }
+        // Plan 373: a lit lamp or cabin light that is still there after staging stays lit, not faded up again from dark.
+        _lightCarry.Clear();
+        for (var i = 0; i < _lights.Count && i < _partIds.Count; i++)
+        {
+            if (_lights[i] is { } oldLight && _partIds[i].Length > 0)
+                _lightCarry[_partIds[i]] = (oldLight.Level, oldLight.ColourLevel);
+        }
         // A craft that is leaving this vessel is kept for whoever draws it next; one that was kept for this layout is taken over whole.
         StashOutgoing();
         var adopted = TryAdopt(layout);
@@ -565,8 +574,63 @@ public sealed class VesselNodes
             }
         }
 
+        ChooseRealLights();
         if (rebuilt)
             LowestPointMetres = MeasureLowestPoint();
+    }
+
+    /// <summary>
+    /// The most part lights that are real lights at once (plan 373, the graphics setting "Maximum active lights"). Set by <see cref="Boot"/> from the settings and when they
+    /// change. Lamps beyond it keep their glow and flare and throw no light.
+    /// </summary>
+    public int MaxActiveLights { get; set; } = 32;
+
+    /// <summary>Where the camera is, for choosing which lamps are real lights. Set by <see cref="Boot"/>; null chooses by brightness alone (a lamp counts as at the vessel).</summary>
+    public Func<Vector3?>? LightViewpoint { get; set; }
+
+    /// <summary>How many lamp lights were real lights after the last <see cref="Update"/>, and how many were lit (the harness reads them).</summary>
+    public (int Real, int Lit, int Changes) LightBudgetState { get; private set; }
+
+    private readonly List<LightCandidate> _candidates = new();
+    private readonly List<(PartLightNodes Part, int Light)> _candidateOwners = new();
+    private bool[] _candidateReal = Array.Empty<bool>();
+
+    private void ChooseRealLights()
+    {
+        _candidates.Clear();
+        _candidateOwners.Clear();
+        var eye = LightViewpoint?.Invoke() ?? Root.GlobalPosition;
+        foreach (var lights in _lights)
+        {
+            if (lights is null || lights.Lights.Count == 0)
+                continue;
+            for (var i = 0; i < lights.Lights.Count; i++)
+            {
+                var energy = lights.Energy(i);
+                if (energy <= 0.0)
+                {
+                    // An unlit lamp has no light to give up or take; it is held real so that it comes up as one if the budget has room.
+                    lights.SetReal(i, true);
+                    continue;
+                }
+                var distance = (double)eye.DistanceTo(lights.Lights[i].GlobalPosition);
+                _candidates.Add(new LightCandidate(energy, lights.Range(i), distance));
+                _candidateOwners.Add((lights, i));
+            }
+        }
+        if (_candidateReal.Length != _candidates.Count)
+            _candidateReal = new bool[_candidates.Count];
+        for (var k = 0; k < _candidates.Count; k++)
+            _candidateReal[k] = _candidateOwners[k].Part.IsReal(_candidateOwners[k].Light);
+        var changes = ActiveLightSelector.Select(_candidates, MaxActiveLights, _candidateReal);
+        var real = 0;
+        for (var k = 0; k < _candidates.Count; k++)
+        {
+            _candidateOwners[k].Part.SetReal(_candidateOwners[k].Light, _candidateReal[k]);
+            if (_candidateReal[k])
+                real++;
+        }
+        LightBudgetState = (real, _candidates.Count, changes);
     }
 
     /// <summary>The flag decal of one part (plan 350): the model nodes the part's decal quads name, and the flag painted on them now.</summary>
@@ -620,7 +684,7 @@ public sealed class VesselNodes
         }
 
         if (index < _lights.Count && _lights[index] is { } lights)
-            lights.Apply(part.PartInstanceId is { } lightId && LightOn?.Invoke(lightId) == true);
+            lights.Apply(part.PartInstanceId is { } lightId && LightOn?.Invoke(lightId) == true, deltaSeconds);
 
         if (index < _heat.Count && _heat[index] is { } heat)
         {
@@ -726,7 +790,10 @@ public sealed class VesselNodes
                     poses.DeployStroke = deploy.StrokeOf;
                 }
                 _chutes.Add(ChuteNodes.Capture(clone, def, model));
-                _lights.Add(PartLightNodes.Capture(holder, def));
+                var lightNodes = PartLightNodes.Capture(holder, clone, def, model);
+                if (lightNodes is not null && part.PartInstanceId is { } lightCarryId && _lightCarry.TryGetValue(lightCarryId, out var carriedLight))
+                    lightNodes.Restore(carriedLight.Level, carriedLight.ColourLevel);
+                _lights.Add(lightNodes);
                 _heat.Add(PartHeatNodes.Capture(holder));
                 var glowNodes = PartGlowNodes.Capture(clone, def, model);
                 if (glowNodes is not null && part.PartInstanceId is { } glowCarryId && glowCarry.TryGetValue(glowCarryId, out var carried))
@@ -896,7 +963,9 @@ public sealed class VesselNodes
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     // A part variant can show an object the file marks inactive, so those are built too (hidden) for such a part.
-                    return _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameDataDirectory!));
+                    var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameDataDirectory!));
+                    PartLightNodes.PrepareTemplate(built, def, model);
+                    return built;
                 }
                 catch (Exception ex)
                 {

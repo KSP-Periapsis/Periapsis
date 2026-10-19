@@ -152,6 +152,9 @@ public partial class Boot
     {
         var levels = Periapsis.Data.Settings.GraphicsQualityRules.ShaderLevels(graphics.Quality);
         _bodies?.SetQuality((float)levels.LodBias, levels.DetailQuality);
+        // Plan 373: the part lights that are real lights at once.
+        if (_vessel is not null)
+            _vessel.MaxActiveLights = graphics.MaxActiveLights;
     }
 
     private void OnSettingsChanged()

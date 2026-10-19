@@ -32,6 +32,12 @@ public static class EcConsumerData
     public const string KeyResourceAmount = "resourceAmount";
 
     /// <summary>
+    /// The module type of a light that draws no EC (plan 373): a <c>ModuleColorChanger</c> in the <c>Light</c> action group, the cabin and docking-port lights.
+    /// It follows the light switch with a rate of 0.
+    /// </summary>
+    public const string ModuleNameColourLight = "ModuleColorChanger";
+
+    /// <summary>
     /// Build-by-part-name join used by the simulation session.
     /// Null safety: returns empty when <paramref name="parts"/> is null or empty.
     /// </summary>
@@ -100,11 +106,18 @@ public static class EcConsumerData
                 rate += r;
         }
 
-        if (!found || rate <= 0)
-            return false;
-
-        entry = new EcConsumerEntry(part.JoinKey, ModuleNameLight, rate);
-        return true;
+        // Plan 373: a light with no draw (no key, or zero) is still a light and still switches; it costs nothing.
+        if (found)
+        {
+            entry = new EcConsumerEntry(part.JoinKey, ModuleNameLight, Math.Max(0.0, rate));
+            return true;
+        }
+        if (ColorChangerSpec.TryRead(part) is not null)
+        {
+            entry = new EcConsumerEntry(part.JoinKey, ModuleNameColourLight, 0.0);
+            return true;
+        }
+        return false;
     }
 }
 

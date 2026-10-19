@@ -18,6 +18,9 @@ public enum GlowDriverKind
 
     /// <summary>A heat animation (<c>ModuleAnimateHeat</c> <c>ThermalAnim</c>): the clip position follows the part's temperature.</summary>
     Heat,
+
+    /// <summary>A light's own animation (<c>ModuleLight</c> <c>animationName</c>, plan 373): the clip position is the light's brightness 0..1, already faded, so it has no lag of its own.</summary>
+    LightSwitch,
 }
 
 /// <summary>One animation of a part that a runtime input drives (plan 295, docs of the plan: census).</summary>
@@ -74,6 +77,16 @@ public static class PartGlowData
                 result.Add(new GlowDriverSpec(GlowDriverKind.Heat, thermal, 0.0));
             }
         }
+        return result;
+    }
+
+    /// <summary>The light animation of <paramref name="part"/> (plan 373): the <c>ModuleLight</c>'s <c>animationName</c> as a <see cref="GlowDriverKind.LightSwitch"/> driver, or none.</summary>
+    public static IReadOnlyList<GlowDriverSpec> ParseLights(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        var result = new List<GlowDriverSpec>();
+        if (ModuleLightSpec.TryRead(part) is { AnimationName: { } clip })
+            result.Add(new GlowDriverSpec(GlowDriverKind.LightSwitch, clip, 0.0));
         return result;
     }
 
