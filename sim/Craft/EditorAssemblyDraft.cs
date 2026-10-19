@@ -72,7 +72,7 @@ public sealed class EditorAssemblyDraft
 
     /// <summary>Get the default symmetry method for this facility: Mirror for VAB, Radial for SPH.</summary>
     private EditorSymmetryMethod DefaultSymmetryMethod =>
-        _facility == EditorFacility.SPH ? EditorSymmetryMethod.Radial : EditorSymmetryMethod.Mirror;
+        _facility == EditorFacility.SPH ? EditorSymmetryMethod.Mirror : EditorSymmetryMethod.Radial;
 
     private EditorSymmetryMethod _toolMethod;
 
@@ -109,7 +109,7 @@ public sealed class EditorAssemblyDraft
         set
         {
             _toolMethod = value;
-            if (_toolMethod == EditorSymmetryMethod.Radial && _radialCount > 2)
+            if (_toolMethod == EditorSymmetryMethod.Mirror && _radialCount > 2)
                 _radialCount = 2;
         }
     }
@@ -121,7 +121,7 @@ public sealed class EditorAssemblyDraft
     public int RadialCount
     {
         get => _radialCount;
-        set => _radialCount = _toolMethod == EditorSymmetryMethod.Radial && value > 2 ? 2 : value;
+        set => _radialCount = _toolMethod == EditorSymmetryMethod.Mirror && value > 2 ? 2 : value;
     }
 
     /// <summary>
@@ -625,7 +625,7 @@ public sealed class EditorAssemblyDraft
     /// <summary>X: on Mirror, 1 → 2 → 3 → 4 → 6 → 8 → 1; on Radial, 1 ↔ 2.</summary>
     public void CycleCount()
     {
-        if (ToolMethod == EditorSymmetryMethod.Radial)
+        if (ToolMethod == EditorSymmetryMethod.Mirror)
         {
             RadialCount = RadialCount == 2 ? 1 : 2;
             return;
@@ -648,9 +648,9 @@ public sealed class EditorAssemblyDraft
     /// <summary>R: Mirror ↔ Radial. Switching onto Radial clamps a count above 2 down to 2.</summary>
     public void ToggleMethod()
     {
-        ToolMethod = ToolMethod == EditorSymmetryMethod.Radial
-            ? EditorSymmetryMethod.Mirror
-            : EditorSymmetryMethod.Radial;
+        ToolMethod = ToolMethod == EditorSymmetryMethod.Mirror
+            ? EditorSymmetryMethod.Radial
+            : EditorSymmetryMethod.Mirror;
     }
 
     /// <summary>C: hull-azimuth snap on/off (8 meridians around the parent cylinder).</summary>

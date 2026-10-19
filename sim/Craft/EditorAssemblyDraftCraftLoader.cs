@@ -707,7 +707,7 @@ public static class EditorAssemblyDraftCraftLoader
                         method = m;
                 }
 
-                draft.FormGroup(entryIds, method ?? EditorSymmetryMethod.Mirror);
+                draft.FormGroup(entryIds, method ?? EditorSymmetryMethod.Radial);
             }
         }
     }

@@ -8,7 +8,7 @@ using Periapsis.Sim.Craft;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The vessel editor's symmetry bar (plan 274), in the kit's style: the method (Mirror: an even split about the parent's axis; Radial: the same-side twin), the count
+/// The vessel editor's symmetry bar (plan 274), in the kit's style: the method (Radial: copies turned evenly about the parent's axis; Mirror: the reflected twin opposite the aim), the count
 /// and the hull snap, with the keys that do the same (X, R, C). It shows and sets the draft's own tool state (<see cref="EditorAssemblyDraft.ToolMethod"/>,
 /// <see cref="EditorAssemblyDraft.RadialCount"/>, <see cref="EditorAssemblyDraft.SurfaceSnap"/>), which the shared copy rule reads.
 /// </summary>
@@ -34,10 +34,10 @@ public sealed partial class SymmetryBar : Control
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
         row.AddChild(UiKit.Text("Symmetry", UiTheme.FontBody, UiTheme.TextDim));
-        _method = UiKit.Segmented(new[] { "Radial", "Mirror" }, 0, // Plan 327: the player-facing words are the original's: a ring about the parent (the code's Mirror) is "Radial", a left/right twin (the code's Radial) is "Mirror".
+        _method = UiKit.Segmented(new[] { "Radial", "Mirror" }, 0, // Plan 390: the labels are the code's own names: Radial is the ring (a rotation), Mirror the reflected twin.
              i =>
         {
-            _draft().ToolMethod = i == 0 ? EditorSymmetryMethod.Mirror : EditorSymmetryMethod.Radial;
+            _draft().ToolMethod = i == 0 ? EditorSymmetryMethod.Radial : EditorSymmetryMethod.Mirror;
             Refresh();
         });
         _method.Name = "Method";
@@ -87,11 +87,11 @@ public sealed partial class SymmetryBar : Control
         if (_method is null || _count is null || _snap is null || _state is null)
             return;
         var draft = _draft();
-        UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Radial ? 1 : 0);
+        UiKit.SetSegment(_method, draft.ToolMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
         UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, draft.RadialCount)));
         UiKit.SetButtonLook(_snap, draft.SurfaceSnap ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        var about = draft.ToolMethod == EditorSymmetryMethod.Radial ? "left/right twin" : "even ring about the target";
-        var word = draft.ToolMethod == EditorSymmetryMethod.Radial ? "Mirror" : "Radial";
+        var about = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "reflected twin opposite the aim" : "turned evenly about the target";
+        var word = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "Mirror" : "Radial";
         _state.Text = draft.RadialCount <= 1
             ? "x1" + (draft.SurfaceSnap ? ", snap 8" : "")
             : $"{word} x{draft.RadialCount} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";

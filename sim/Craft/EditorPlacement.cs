@@ -660,7 +660,7 @@ public static class EditorPlacement
 
     /// <summary>
     /// Plan 353 (revises plan 327): whether the twin of a part may swap its up and down (true) or must keep standing on the ground (false: wheels, landing gear, legs). Both are the reflection of
-    /// the primary's frame and keep the fore/aft direction wherever the part's shape allows it (<see cref="EditorSymmetry.RadialOpposite"/>); plan 327 turned every wheel and leg about the
+    /// the primary's frame and keep the fore/aft direction wherever the part's shape allows it (<see cref="EditorSymmetry.MirrorTwin"/>); plan 327 turned every wheel and leg about the
     /// vertical, which flipped them front to back. Decided from the part's name ([H]: the definition carries no module list here): wheel, gear, leg.
     /// </summary>
     public static bool KeepsForwardWhenMirrored(PartDefinition part) =>

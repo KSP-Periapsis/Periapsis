@@ -236,7 +236,7 @@ PART
         var draft = new EditorAssemblyDraft();
         var catalogue = BuildTestCatalogue();
 
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
 
         var topNode = Node("node_stack_top", 0, 1, 0, 0, 1, 0);
@@ -248,7 +248,7 @@ PART
         var id2 = draft.Attach(rootId, sideNode1, "enginePart", sideNode1, childMassTonnes: 0.5);
         var id3 = draft.Attach(rootId, sideNode2, "enginePart", sideNode2, childMassTonnes: 0.5);
 
-        var groupId = draft.FormGroup(new[] { id1, id2, id3 }, EditorSymmetryMethod.Radial);
+        var groupId = draft.FormGroup(new[] { id1, id2, id3 }, EditorSymmetryMethod.Mirror);
 
         var doc = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "SymmetricShip");
         var result = EditorAssemblyDraftCraftLoader.Load(doc, catalogue);
@@ -605,7 +605,7 @@ PART
             // Hold the symmetry method constant. Its per-facility default is a deliberate 038c
             // feature and is written into the craft as symMethod, so leaving it free would make
             // this test fail for the one reason that is not a geometry leak.
-            draft.ToolMethod = EditorSymmetryMethod.Mirror;
+            draft.ToolMethod = EditorSymmetryMethod.Radial;
             var rootId = draft.PlaceRoot("structuralPart", massTonnes: 1.0);
             draft.Attach(rootId, topNode, "enginePart", bottomNode, childMassTonnes: 0.5);
             return EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "TestShip").ToConfigString();

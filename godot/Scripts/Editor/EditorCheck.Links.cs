@@ -38,13 +38,13 @@ public sealed partial class EditorCheck
         Place("fuelTank", "fuelTank",
             () => NodeWorld(0, "node_stack_bottom") - NodeLocal(catalogue(), "fuelTank", "node_stack_top"), () => Front,
             text => Check(text.StartsWith("candidate=0/node_stack_bottom<-node_stack_top"), "the tank must snap to the pod's bottom node: " + text));
-        // The symmetry bar's first segment is the even ring about the target (the enum's Mirror); count 2 makes a pair on opposite sides of the core.
+        // The symmetry bar's first segment is the even ring about the target (the enum's Radial); count 2 makes a pair on opposite sides of the core.
         Do(() =>
         {
             PressSegment(Editor.Symmetry.MethodRow, 0);
             PressKey(Key.X);
         });
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 2, $"the ring of 2 must be selected, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 2, $"the ring of 2 must be selected, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("radialDecoupler", "radialDecoupler",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(-45),
             text => Check(text.Contains("surface") && text.Contains("copies=1"), "the decoupler must lie on the tank hull with its twin: " + text));
@@ -133,7 +133,7 @@ public sealed partial class EditorCheck
         {
             PressSegment(Editor.Symmetry.MethodRow, 0);
             PressSegment(Editor.Symmetry.CountRow, 1);
-            Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 2, $"the ring of 2 must be selected again, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}");
+            Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 2, $"the ring of 2 must be selected again, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}");
         });
 
         // 5. A strut on the core that reaches a booster: it goes when the booster does. Cancelling a pick-up leaves every line as it was.

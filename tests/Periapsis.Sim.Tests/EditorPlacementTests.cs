@@ -145,7 +145,7 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
         draft.RadialCount = 3;
         // The primary stands 1 m out on +X at height 0.3. Turning it by -120 and -240 degrees about +Y (the Y rotation sends (1,0,0) to (cos, 0, -sin)):
         var primary = new Pose(new Vec3(1, 0.3, 0), Quat.Identity);
@@ -165,13 +165,13 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         draft.RadialCount = 2;
         var primary = new Pose(new Vec3(0.5, -1, 0.2), Quat.Identity);
         var copies = EditorSymmetryCopies.Collect(draft, tankId, surfaceAttach: true, primary, Vec3.UnitY);
         var twin = Assert.Single(copies);
-        // The parent stands along Y and hangar up is Y, so the sideways axis is any horizontal one (X by the rule's fallback): X flips, height and Z stay.
-        Near(new Vec3(-0.5, -1, 0.2), twin.Pose.Position);
+        // Plan 390: in the VAB the twin is exactly opposite the aim, across the plane through the parent's axis: X and Z both flip, height stays.
+        Near(new Vec3(-0.5, -1, -0.2), twin.Pose.Position);
         Near(1.0, System.Math.Abs(twin.Pose.Rotation.Y));
         Near(0.0, twin.Pose.Rotation.W);
     }
@@ -191,7 +191,7 @@ public class EditorPlacementTests
             ids.Add(draft.AttachAt(rootId, Node(Tank, "node_attach"), "tankA", Node(Tank, "node_attach"), pose));
         }
         draft.FormGroup(ids);
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
         draft.RadialCount = 3;
         var first = draft.Entries.First(e => e.EntryId == ids[0]).AssemblyPose;
         var primary = first.Compose(new Pose(new Vec3(0.625, 0.3, 0), Quat.Identity));
@@ -215,7 +215,7 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
         draft.RadialCount = 3;
         Assert.Empty(EditorSymmetryCopies.Collect(draft, tankId, surfaceAttach: false, Pose.Identity, Vec3.UnitY));
         Assert.Empty(EditorSymmetryCopies.Collect(draft, null, surfaceAttach: true, Pose.Identity, Vec3.UnitY));
@@ -330,7 +330,7 @@ public class EditorPlacementTests
     {
         var draft = new EditorAssemblyDraft();
         var tankId = draft.PlaceRoot("tankA");
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
         draft.RadialCount = 3;
         var candidate = new EditorCandidate(tankId, Node(Tank, "node_attach"), Node(Fin, "node_attach"), Surface: true);
         var ghost = new Pose(new Vec3(0.625, 0.3, 0), Quat.Identity);
@@ -367,13 +367,13 @@ public class EditorPlacementTests
         // A tube lying along Z (its local +Y turned onto +Z), the hangar vertical +Y; a fin on its right (+X) with its outward axis along local +X.
         var tube = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
         var primary = new Pose(new Vec3(0.6, 0, 0.3), Quat.Identity);
-        var twin = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY, keepForward: true);
+        var twin = EditorSymmetry.MirrorTwin(tube, primary, Vec3.UnitY, keepForward: true);
         Near(new Vec3(-0.6, 0, 0.3), twin.Position);
         // Outward moves to the other side, the fore/aft axis (Z) is kept, up and down swap.
         Near(new Vec3(-1, 0, 0), twin.Rotation.Rotate(Vec3.UnitX));
         Near(new Vec3(0, 0, 1), twin.Rotation.Rotate(Vec3.UnitZ));
         // The default turn about the vertical (wheels and legs) flips the fore/aft instead.
-        var standing = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY);
+        var standing = EditorSymmetry.MirrorTwin(tube, primary, Vec3.UnitY);
         Near(new Vec3(0, 0, -1), standing.Rotation.Rotate(Vec3.UnitZ));
         Near(new Vec3(0, 1, 0), standing.Rotation.Rotate(Vec3.UnitY));
     }
@@ -383,10 +383,10 @@ public class EditorPlacementTests
     private static readonly PartDefinition Wheel = Part("wheelA", " node_attach = 0,0,0,1,0,0", "0,1,0,1,0");
 
     [Theory]
-    [InlineData(EditorSymmetryMethod.Mirror, 2, 2)]
-    [InlineData(EditorSymmetryMethod.Mirror, 3, 3)]
-    [InlineData(EditorSymmetryMethod.Mirror, 4, 4)]
     [InlineData(EditorSymmetryMethod.Radial, 2, 2)]
+    [InlineData(EditorSymmetryMethod.Radial, 3, 3)]
+    [InlineData(EditorSymmetryMethod.Radial, 4, 4)]
+    [InlineData(EditorSymmetryMethod.Mirror, 2, 2)]
     public void Commit_of_a_symmetric_surface_mount_on_a_parent_whose_own_surface_rule_is_off_keeps_every_copy(EditorSymmetryMethod method, int count, int expected)
     {
         var draft = new EditorAssemblyDraft();

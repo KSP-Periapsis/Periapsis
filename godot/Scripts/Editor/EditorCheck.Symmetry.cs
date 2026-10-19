@@ -73,7 +73,7 @@ public sealed partial class EditorCheck
         OpenAndWait(CraftFacility.Sph);
         Do(() =>
         {
-            Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial, $"the spaceplane hangar must default to the left/right twin, it is {Editor.Draft.ToolMethod}");
+            Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror, $"the spaceplane hangar must default to the left/right twin, it is {Editor.Draft.ToolMethod}");
             PickFromCatalogue("Mark1Cockpit");
         });
         Do(() =>
@@ -119,7 +119,7 @@ public sealed partial class EditorCheck
                 {
                     var methodIndex = method;
                     var count = EditorSymmetry.CopyCounts[countIndex];
-                    var key = host + "-" + (methodIndex == 0 ? "Mirror" : "Radial") + "x" + count + "-az" + azimuth.ToString("0", CultureInfo.InvariantCulture);
+                    var key = host + "-" + (methodIndex == 0 ? "Radial" : "Mirror") + "x" + count + "-az" + azimuth.ToString("0", CultureInfo.InvariantCulture);
                     var expected = methodIndex == 0 ? count : Math.Min(count, 2);
                     var before = 0;
                     Do(() =>

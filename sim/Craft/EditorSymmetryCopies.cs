@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Scene;
 using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Craft;
@@ -26,7 +27,7 @@ public static class EditorSymmetryCopies
     /// <param name="surfaceAttach">True for a surface mount.</param>
     /// <param name="primary">The primary's pose in the assembly frame.</param>
     /// <param name="hangarUp">The assembly-frame direction that is up in the hangar.</param>
-    /// <param name="keepForward">The twin keeps the part's fore/aft direction by reflecting its frame (<see cref="EditorSymmetry.RadialOpposite"/>); false for a part symmetric about its own lateral plane (wheels, gear, legs), whose twin keeps its orientation.</param>
+    /// <param name="keepForward">The twin keeps the part's fore/aft direction by reflecting its frame (<see cref="EditorSymmetry.MirrorTwin"/>); false for a part symmetric about its own lateral plane (wheels, gear, legs), whose twin keeps its orientation.</param>
     /// <param name="nodeDirLocal">The part's surface-node direction in its own numbers (<see cref="EditorPlacement.SurfaceNodeDirection"/>), or null.</param>
     /// <param name="renderedPoseOf">The pose a head draws an entry at (assembly frame), or null to use the stored poses. A head whose drawn frame is shifted from the stored one passes it so the copies sit where the ghost is.</param>
     public static IReadOnlyList<EditorSymmetryCopy> Collect(
@@ -65,9 +66,9 @@ public static class EditorSymmetryCopies
             return copies;
 
         var parentPose = PoseOf(parent);
-        if (draft.ToolMethod == EditorSymmetryMethod.Radial)
+        if (draft.ToolMethod == EditorSymmetryMethod.Mirror)
         {
-            var twin = EditorSymmetry.RadialOpposite(parentPose, primary, hangarUp, keepForward, nodeDirLocal);
+            var twin = EditorSymmetry.MirrorTwin(parentPose, primary, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB);
             if ((twin.Position - primary.Position).SqrMagnitude >= MinTwinSeparationSquared)
                 copies.Add(new EditorSymmetryCopy(twin, candidateParentId!));
             return copies;
@@ -89,7 +90,7 @@ public static class EditorSymmetryCopies
     {
         if (surfaceAttach && nodeDirLocal is { } nodeDir && from.SymmetryGroupId is { Length: > 0 } group
             && draft.GetGroupMembers(from.EntryId).Count == 2
-            && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Radial
+            && draft.TryGetGroupSymmetryMethod(group, out var method) && method == EditorSymmetryMethod.Mirror
             && EditorSymmetry.ReflectAcrossPair(fromPose, toPose, subject, hangarUp, nodeDir) is { } reflected)
             return reflected;
         return EditorSymmetry.MapByParent(fromPose, toPose, subject);
@@ -116,7 +117,7 @@ public static class EditorSymmetryCopies
             && draft.TryGetEntry(destParentId, out var destParent)
             && draft.TryGetEntry(primaryId, out var primaryEntry))
         {
-            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal);
+            var images = EditorSymmetry.ImagesAbout(primaryEntry.AssemblyPose, destParent.AssemblyPose, draft.ToolMethod, draft.RadialCount, hangarUp, keepForward, nodeDirLocal, draft.Facility == EditorFacility.VAB);
             return images.Count > copyIndex + 1 ? images[copyIndex + 1] : primaryEntry.AssemblyPose;
         }
         if (draft.TryGetEntry(candidateParentId, out var fromParent)

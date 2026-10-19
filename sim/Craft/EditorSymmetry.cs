@@ -53,7 +53,7 @@ public static class EditorSymmetry
         if (method == EditorSymmetryMethod.Off || count <= 1)
             return new[] { primary };
 
-        if (method == EditorSymmetryMethod.Mirror)
+        if (method == EditorSymmetryMethod.Radial)
         {
             if (!IsLegalMirrorCount(count))
                 throw new ArgumentOutOfRangeException(
@@ -72,7 +72,7 @@ public static class EditorSymmetry
             return result;
         }
 
-        if (method == EditorSymmetryMethod.Radial)
+        if (method == EditorSymmetryMethod.Mirror)
         {
             if (count != 2)
                 throw new ArgumentOutOfRangeException(
@@ -81,7 +81,7 @@ public static class EditorSymmetry
                     "Radial only supports count 2 (plus 1 = off).");
 
             // Position flips to the opposite side; orientation stays identical
-            // to the primary — see RadialOpposite's doc comment for why.
+            // to the primary — see MirrorTwin's doc comment for why.
             var p = primary.Position;
             var flipped = new Pose(new Vec3(-p.X, p.Y, p.Z), primary.Rotation);
             return new[] { primary, flipped };
@@ -103,15 +103,16 @@ public static class EditorSymmetry
         int radialCount = 2,
         Vec3? hangarUp = null,
         bool keepForward = false,
-        Vec3? nodeDirLocal = null)
+        Vec3? nodeDirLocal = null,
+        bool aimOpposite = false)
     {
-        if (method == EditorSymmetryMethod.Radial)
+        if (method == EditorSymmetryMethod.Mirror)
         {
             // Radial works directly in the frame it is handed — no body conversion.
-            // RadialOpposite needs the hangar's own vertical to know which way is
+            // MirrorTwin needs the hangar's own vertical to know which way is
             // "sideways" and which way must stay level, and that is a property of
             // the frame the caller is working in, not of the vessel-body basis.
-            return new[] { primary, RadialOpposite(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal) };
+            return new[] { primary, MirrorTwin(pivot, primary, hangarUp ?? Vec3.UnitY, keepForward, nodeDirLocal, aimOpposite) };
         }
 
         // Mirror also works directly in the assembly frame, like Radial. The stack is the
@@ -169,8 +170,10 @@ public static class EditorSymmetry
     /// other horizontal axis is the fore/aft one, turns about the vertical (it is the same wheel back to front).
     /// </param>
     /// <param name="nodeDirLocal">The part's own surface-node direction in its own numbers (its mount axis); with it the reflection above is exact for a part mounted at any angle (a fin on the upper hull). Without it, or on a standing tube (which has no fore/aft), the copy is the turn of 180 degrees about the tube's own axis (or the vertical).</param>
-    public static Pose RadialOpposite(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null)
+    public static Pose MirrorTwin(Pose parent, Pose primary, Vec3 hangarUp, bool keepForward = false, Vec3? nodeDirLocal = null, bool aimOpposite = false)
     {
+        if (aimOpposite && AimOppositeTwin(parent, primary, nodeDirLocal) is { } aimed)
+            return aimed;
         var up = hangarUp.SqrMagnitude < 1e-16 ? Vec3.UnitY : hangarUp.Normalized;
 
         var cyl = parent.Rotation.Rotate(Vec3.UnitY);
@@ -264,6 +267,29 @@ public static class EditorSymmetry
             columns[i] = v - s * (2.0 * Vec3.Dot(v, s));
         }
         return FromBasis(columns[0], columns[1], columns[2]);
+    }
+
+    /// <summary>
+    /// Plan 390, the VAB's Mirror: the reflection across the plane through the parent's axis perpendicular to the direction from the axis to the aim (the primary's own offset), so the twin sits exactly
+    /// opposite the aim, at any angle around the parent: height along the axis kept, the girth offset negated. The orientation is the reflection of the primary's frame across that plane, keeping the
+    /// direction along the parent's axis (forward) and the mount axis outward, as <see cref="ReflectedRotation"/>. Null when the aim is on the axis (no direction to mirror across), or
+    /// the mount axis is unknown.
+    /// </summary>
+    public static Pose? AimOppositeTwin(Pose parent, Pose primary, Vec3? nodeDirLocal)
+    {
+        var cyl = parent.Rotation.Rotate(Vec3.UnitY);
+        if (cyl.SqrMagnitude < 1e-16)
+            return null;
+        cyl = cyl.Normalized;
+        var offset = primary.Position - parent.Position;
+        var girth = offset - cyl * Vec3.Dot(offset, cyl);
+        if (girth.SqrMagnitude < 1e-12)
+            return null;
+        var normal = girth.Normalized;
+        var position = parent.Position + cyl * Vec3.Dot(offset, cyl) - girth;
+        if (nodeDirLocal is { } nodeDir && nodeDir.SqrMagnitude > 1e-12)
+            return new Pose(position, ReflectedRotation(primary.Rotation, normal, cyl, nodeDir));
+        return new Pose(position, (Quat.FromAxisAngle(cyl, System.Math.PI) * primary.Rotation).Normalized);
     }
 
     private static int DominantAxis(Vec3 v)

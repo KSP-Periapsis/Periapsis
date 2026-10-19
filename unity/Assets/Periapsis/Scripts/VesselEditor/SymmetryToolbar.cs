@@ -109,8 +109,8 @@ namespace Periapsis.UnityIntegration
             var modeLe = modeRow.AddComponent<LayoutElement>();
             modeLe.preferredHeight = 34;
 
-            _mirrorButton = AddButton(modeRow.transform, "Mirror", delegate { SetTool(EditorSymmetryMethod.Mirror); });
-            _radialButton = AddButton(modeRow.transform, "Radial", delegate { SetTool(EditorSymmetryMethod.Radial); });
+            _mirrorButton = AddButton(modeRow.transform, "Mirror", delegate { SetTool(EditorSymmetryMethod.Radial); });
+            _radialButton = AddButton(modeRow.transform, "Radial", delegate { SetTool(EditorSymmetryMethod.Mirror); });
             _snapButton = AddButton(modeRow.transform, "Snap", delegate { ToggleSnap(); });
 
             var countRow = new GameObject("CountButtons");
@@ -165,8 +165,8 @@ namespace Periapsis.UnityIntegration
                 return;
             var draft = _controller.Draft;
             var extras = draft.RadialCount > 1;
-            SetHighlight(_mirrorButton, extras && draft.ToolMethod == EditorSymmetryMethod.Mirror);
-            SetHighlight(_radialButton, extras && draft.ToolMethod == EditorSymmetryMethod.Radial);
+            SetHighlight(_mirrorButton, extras && draft.ToolMethod == EditorSymmetryMethod.Radial);
+            SetHighlight(_radialButton, extras && draft.ToolMethod == EditorSymmetryMethod.Mirror);
             SetHighlight(_snapButton, draft.SurfaceSnap);
             foreach (var kv in _countButtonButtons)
                 SetHighlight(kv.Value, kv.Key == draft.RadialCount);
@@ -180,8 +180,8 @@ namespace Periapsis.UnityIntegration
                 return;
             }
 
-            var mode = draft.ToolMethod == EditorSymmetryMethod.Radial ? "Radial" : "Mirror";
-            var about = draft.ToolMethod == EditorSymmetryMethod.Radial
+            var mode = draft.ToolMethod == EditorSymmetryMethod.Mirror ? "Radial" : "Mirror";
+            var about = draft.ToolMethod == EditorSymmetryMethod.Mirror
                 ? "same-side 180"
                 : "even split around target";
             _label.text = mode + " x" + draft.RadialCount + " (" + about + snap + ")";
@@ -192,7 +192,7 @@ namespace Periapsis.UnityIntegration
         {
             if (_controller == null)
                 return;
-            var radial = _controller.Draft.ToolMethod == EditorSymmetryMethod.Radial;
+            var radial = _controller.Draft.ToolMethod == EditorSymmetryMethod.Mirror;
             foreach (var kv in _countButtons)
             {
                 if (kv.Value == null)

@@ -11780,7 +11780,7 @@ namespace Periapsis.UnityIntegration
             Vector3 Az(float degrees) => new Vector3(Mathf.Cos(degrees * Mathf.Deg2Rad), 0.15f, Mathf.Sin(degrees * Mathf.Deg2Rad));
             void Sym(Periapsis.Sim.Craft.EditorSymmetryMethod method, int count) { draft.ToolMethod = method; draft.RadialCount = count; }
 
-            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 1);
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Radial, 1);
             Step("root", placement.HarnessBeginPlace("mk1pod_v2"));
             Frame();
 
@@ -11803,7 +11803,7 @@ namespace Periapsis.UnityIntegration
             Frame();
 
             // Three radial decouplers on the tank's hull (Mirror method, count 3 = even split about the tank axis).
-            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 3);
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Radial, 3);
             var tankT = Inst(tankId);
             Step("begin radialDecoupler", placement.HarnessBeginPlace("radialDecoupler"));
             Step("hover radialDecoupler", Hover(tankT.position + new Vector3(0f, 0.3f, 0f), Az(-45f)));
@@ -11817,14 +11817,14 @@ namespace Periapsis.UnityIntegration
             Frame();
 
             // A mirror pair (Radial method, count 2) of fins near the tank's bottom.
-            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Radial, 2);
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 2);
             Step("begin fin", placement.HarnessBeginPlace("basicFin"));
             Step("hover fin", Hover(tankT.position + new Vector3(0f, -0.6f, 0f), Az(135f)));
             Step("commit fin", placement.HarnessCommit());
             Frame();
 
             // One surface part, no symmetry, on the pod.
-            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Mirror, 1);
+            Sym(Periapsis.Sim.Craft.EditorSymmetryMethod.Radial, 1);
             Step("begin panel", placement.HarnessBeginPlace("solarPanels4"));
             Step("hover panel", Hover(Inst(draft.Entries[0].EntryId).position + new Vector3(0f, 0.1f, 0f), Az(225f)));
             Step("commit panel", placement.HarnessCommit());

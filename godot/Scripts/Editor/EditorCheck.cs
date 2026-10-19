@@ -489,7 +489,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             PressKey(Key.X);
             PressKey(Key.X);
         });
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 3, $"X twice must give Mirror x3, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 3, $"X twice must give Mirror x3, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("radialDecoupler", "radialDecoupler",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(-45),
             text => Check(text.Contains("surface") && text.Contains("copies=2"), "the decoupler must lie on the tank hull with two copies: " + text),
@@ -508,7 +508,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
 
         // Radial x2: R presses to Radial (the count clamps to 2).
         Do(() => PressKey(Key.R));
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 2, $"R must give Radial x2, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 2, $"R must give Radial x2, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("fin", "basicFin",
             () => Entry(1).AssemblyPose.Position + new Vec3(0, -0.6, 0), () => Az(135),
             text => Check(text.Contains("surface") && text.Contains("copies=1"), "the fin must lie on the hull with one twin: " + text));
@@ -519,7 +519,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             PressKey(Key.R);
             PressSegment(Editor.Symmetry.CountRow, 0);
         });
-        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 1, $"R and x1 must give Mirror x1, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Radial && Editor.Draft.RadialCount == 1, $"R and x1 must give Mirror x1, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
         Place("panel", "solarPanels4",
             () => Entry(0).AssemblyPose.Position + new Vec3(0, 0.1, 0), () => Az(225),
             text => Check(text.Contains("surface") && text.Contains("copies=0"), "the panel must lie on the pod with no copies: " + text));

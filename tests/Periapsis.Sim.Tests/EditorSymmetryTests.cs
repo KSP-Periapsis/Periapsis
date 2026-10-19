@@ -13,7 +13,7 @@ public class EditorSymmetryTests
     public void Count_1_returns_primary_only()
     {
         var p = new Pose(new Vec3(1, 2, 3), Quat.Identity);
-        var images = EditorSymmetry.Images(p, EditorSymmetryMethod.Mirror, 1);
+        var images = EditorSymmetry.Images(p, EditorSymmetryMethod.Radial, 1);
         Assert.Single(images);
         Assert.Equal(p, images[0]);
     }
@@ -31,7 +31,7 @@ public class EditorSymmetryTests
     public void Mirror_2_in_cylinder_frame_is_the_antipode_in_the_girth_plane()
     {
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
-        var copy = EditorSymmetry.Images(primary, EditorSymmetryMethod.Mirror, 2)[1];
+        var copy = EditorSymmetry.Images(primary, EditorSymmetryMethod.Radial, 2)[1];
         Assert.Equal(-2, copy.Position.X, precision: 9);
         Assert.Equal(0, copy.Position.Y, precision: 9);
         Assert.Equal(-1, copy.Position.Z, precision: 9);
@@ -46,16 +46,16 @@ public class EditorSymmetryTests
         // asserted the copy there, which rang about assembly Z and put copies at
         // different heights. See the regression test below.
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
-        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
+        var copy = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
         Assert.Equal(-2, copy.Position.X, precision: 9);
         Assert.Equal(0, copy.Position.Y, precision: 9);
         Assert.Equal(-1, copy.Position.Z, precision: 9);
     }
 
     [Fact]
-    public void RadialOpposite_standing_tank_spreads_along_world_X()
+    public void MirrorTwin_standing_tank_spreads_along_world_X()
     {
-        var copy = EditorSymmetry.RadialOpposite(
+        var copy = EditorSymmetry.MirrorTwin(
             Pose.Identity, new Pose(new Vec3(2, 1, 0.5), Quat.Identity), Vec3.UnitY);
         Assert.Equal(-2, copy.Position.X, precision: 9);
         Assert.Equal(1, copy.Position.Y, precision: 9);
@@ -63,15 +63,15 @@ public class EditorSymmetryTests
     }
 
     [Fact]
-    public void RadialOpposite_laying_tank_spreads_left_right_not_up_down()
+    public void MirrorTwin_laying_tank_spreads_left_right_not_up_down()
     {
         // A rover's or plane's own chassis is exactly this case — lying
         // down, cylinder along world Z. Two wheels/wings must land at the
         // same height (Y unchanged), mirrored to the other side (X
         // flipped) — not one above the other, which an earlier version of
-        // RadialOpposite produced by flipping Y instead.
+        // MirrorTwin produced by flipping Y instead.
         var parent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
-        var copy = EditorSymmetry.RadialOpposite(
+        var copy = EditorSymmetry.MirrorTwin(
             parent, new Pose(new Vec3(0.5, 2, 1), Quat.Identity), Vec3.UnitY);
         Assert.Equal(-0.5, copy.Position.X, precision: 9);
         Assert.Equal(2, copy.Position.Y, precision: 9);
@@ -79,7 +79,7 @@ public class EditorSymmetryTests
     }
 
     [Fact]
-    public void RadialOpposite_offAxisMount_reorientsToFaceOutwardAtNewPosition()
+    public void MirrorTwin_offAxisMount_reorientsToFaceOutwardAtNewPosition()
     {
         // A part bolted to the side of a standing tank, its own local +X
         // pointing straight out along the tube's girth (the direction a
@@ -87,7 +87,7 @@ public class EditorSymmetryTests
         // local +X points at ITS new position's outward direction — not
         // still at the primary's, which would press the copy's mount face
         // into the hull instead of sitting at its own attach point.
-        var copy = EditorSymmetry.RadialOpposite(
+        var copy = EditorSymmetry.MirrorTwin(
             Pose.Identity, new Pose(new Vec3(2, 1, 0), Quat.Identity), Vec3.UnitY);
         var outward = copy.Rotation.Rotate(Vec3.UnitX);
         Assert.Equal(-1, outward.X, precision: 9);
@@ -96,13 +96,13 @@ public class EditorSymmetryTests
     }
 
     [Fact]
-    public void RadialOpposite_keepsTheHangarVerticalPointingTheSameWay()
+    public void MirrorTwin_keepsTheHangarVerticalPointingTheSameWay()
     {
         // The property that makes a rover's two wheels both touch the ground
         // (and a rocket's ring of legs all point down): whatever local axis
         // pointed "up" in the hangar on the primary still points up on the
         // copy. Only the two horizontal axes flip.
-        var copy = EditorSymmetry.RadialOpposite(
+        var copy = EditorSymmetry.MirrorTwin(
             Pose.Identity, new Pose(new Vec3(2, 1, 0), Quat.Identity), Vec3.UnitY);
         var up = copy.Rotation.Rotate(Vec3.UnitY);
         Assert.Equal(0, up.X, precision: 9);
@@ -111,7 +111,7 @@ public class EditorSymmetryTests
     }
 
     [Fact]
-    public void RadialOpposite_sphRoverChassis_mirrorsSidewaysAndKeepsWheelsUpright()
+    public void MirrorTwin_sphRoverChassis_mirrorsSidewaysAndKeepsWheelsUpright()
     {
         // The real measured case, taken from a live SPH scene: two fuelTanks
         // stacked along assembly +Y (the SPH lays that along the floor via a
@@ -126,7 +126,7 @@ public class EditorSymmetryTests
             new Vec3(0.9343255, 0.9762404, 0),
             Quat.FromAxisAngle(hangarUp, System.Math.PI));
 
-        var copy = EditorSymmetry.RadialOpposite(parent, primary, hangarUp);
+        var copy = EditorSymmetry.MirrorTwin(parent, primary, hangarUp);
 
         // Mirrored sideways; same station along the tank, same height.
         Assert.Equal(-0.9343255, copy.Position.X, precision: 6);
@@ -151,8 +151,8 @@ public class EditorSymmetryTests
         // height and fore/aft and flips left/right. Mirror 180 around the stack also
         // sends it to the back.
         var primary = new Pose(new Vec3(2, 1, 1), Quat.Identity);
-        var radial = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
-        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
+        var radial = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1];
+        var mirror = EditorSymmetry.ImagesAbout(primary, Pose.Identity, EditorSymmetryMethod.Radial, 2)[1];
 
         Assert.Equal(-primary.Position.X, radial.Position.X, precision: 9);
         Assert.Equal(primary.Position.Y, radial.Position.Y, precision: 9);
@@ -167,10 +167,10 @@ public class EditorSymmetryTests
     {
         var close = ToBody(EditorSymmetry.ImagesAbout(
             new Pose(new Vec3(0.5, 1, 1), Quat.Identity),
-            Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
+            Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1]);
         var far = ToBody(EditorSymmetry.ImagesAbout(
             new Pose(new Vec3(3, 1, 1), Quat.Identity),
-            Pose.Identity, EditorSymmetryMethod.Radial, 2)[1]);
+            Pose.Identity, EditorSymmetryMethod.Mirror, 2)[1]);
         Assert.True(System.Math.Abs(far.Position.X - close.Position.X) > 1.0,
             "Radial spacing must change with the click, not stay a fixed 90° follow.");
     }
@@ -184,7 +184,7 @@ public class EditorSymmetryTests
     public void Legal_mirror_counts_produce_n_evenly_spaced_poses_in_the_cylinder_frame(int n)
     {
         var primary = new Pose(new Vec3(3, 2, 0), Quat.Identity);
-        var images = EditorSymmetry.Images(primary, EditorSymmetryMethod.Mirror, n);
+        var images = EditorSymmetry.Images(primary, EditorSymmetryMethod.Radial, n);
         Assert.Equal(n, images.Count);
         foreach (var pose in images)
         {
@@ -205,7 +205,7 @@ public class EditorSymmetryTests
     public void Radial_rejects_every_count_except_2(int n)
     {
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => EditorSymmetry.Images(Pose.Identity, EditorSymmetryMethod.Radial, n));
+            () => EditorSymmetry.Images(Pose.Identity, EditorSymmetryMethod.Mirror, n));
     }
 
     [Theory]
@@ -215,7 +215,7 @@ public class EditorSymmetryTests
     public void Illegal_mirror_counts_throw(int n)
     {
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => EditorSymmetry.Images(Pose.Identity, EditorSymmetryMethod.Mirror, n));
+            () => EditorSymmetry.Images(Pose.Identity, EditorSymmetryMethod.Radial, n));
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public class EditorSymmetryTests
     {
         var parent = new Pose(new Vec3(0, 5, 0), Quat.Identity);
         var primary = new Pose(new Vec3(2, 5, 0), Quat.Identity);
-        var images = EditorSymmetry.ImagesAbout(primary, parent, EditorSymmetryMethod.Mirror, 3);
+        var images = EditorSymmetry.ImagesAbout(primary, parent, EditorSymmetryMethod.Radial, 3);
         Assert.Equal(3, images.Count);
         foreach (var img in images)
         {
@@ -245,7 +245,7 @@ public class EditorSymmetryTests
         var tank = new Pose(new Vec3(0, -7.886, 0), Quat.Identity);
         var primary = new Pose(new Vec3(0.628, -7.235, 0), new Quat(0, 1, 0, 0));
 
-        var copy = EditorSymmetry.ImagesAbout(primary, tank, EditorSymmetryMethod.Mirror, 2)[1];
+        var copy = EditorSymmetry.ImagesAbout(primary, tank, EditorSymmetryMethod.Radial, 2)[1];
 
         Assert.Equal(-0.628, copy.Position.X, precision: 9);
         Assert.Equal(-7.235, copy.Position.Y, precision: 9);
@@ -264,8 +264,8 @@ public class EditorSymmetryTests
         var lyingParent = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2));
         var primary = new Pose(new Vec3(2, 0, 1), Quat.Identity);
 
-        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Mirror, 2)[1];
-        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Mirror, 2)[1];
+        var standingCopy = EditorSymmetry.ImagesAbout(primary, standingParent, EditorSymmetryMethod.Radial, 2)[1];
+        var lyingCopy = EditorSymmetry.ImagesAbout(primary, lyingParent, EditorSymmetryMethod.Radial, 2)[1];
 
         Assert.False(
             System.Math.Abs(standingCopy.Position.X - lyingCopy.Position.X) < 1e-6
@@ -294,7 +294,7 @@ public class EditorSymmetryTests
         var pivot = Pose.Identity;
         var root = new Pose(new Vec3(2, 0, 0), Quat.Identity);
         var child = new Pose(new Vec3(3, 0.5, 0), Quat.Identity);
-        var images = EditorSymmetry.ImagesAbout(root, pivot, EditorSymmetryMethod.Mirror, 2);
+        var images = EditorSymmetry.ImagesAbout(root, pivot, EditorSymmetryMethod.Radial, 2);
         var mapped = EditorSymmetry.MapByParent(root, images[1], child);
         var original = root.Inverse.Compose(child);
         var copied = images[1].Inverse.Compose(mapped);

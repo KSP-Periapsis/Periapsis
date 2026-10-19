@@ -380,7 +380,7 @@ public sealed partial class EditorCheck
                 {
                     PressSegment(Editor.Symmetry.MethodRow, isMirror ? 1 : 0);
                     PressSegment(Editor.Symmetry.CountRow, 1);
-                    Check(Editor.Draft.ToolMethod == (isMirror ? EditorSymmetryMethod.Radial : EditorSymmetryMethod.Mirror), $"{key}: the bar's {(isMirror ? "Mirror" : "Radial")} button must set the {(isMirror ? "twin" : "ring")} method");
+                    Check(Editor.Draft.ToolMethod == (isMirror ? EditorSymmetryMethod.Mirror : EditorSymmetryMethod.Radial), $"{key}: the bar's {(isMirror ? "Mirror" : "Radial")} button must set the {(isMirror ? "twin" : "ring")} method");
                 });
                 // Aimed a little above the tube's axis so the part sits off the plane the centre line lies in.
                 Place("place-" + key, p, () => Centre(BoundsOf(1)) + (fromBelow ? BelowSide() * 0.25 - Editor.Scene.Frames.Up * 0.55 : Editor.Scene.Frames.Up * 0.3),

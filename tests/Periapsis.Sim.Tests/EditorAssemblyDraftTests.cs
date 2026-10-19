@@ -789,12 +789,12 @@ public class EditorAssemblyDraftTests
     {
         var draft = new EditorAssemblyDraft();
         draft.RadialCount = 3;
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
-        draft.ToggleMethod();
         Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        draft.ToggleMethod();
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
         Assert.Equal(2, draft.RadialCount);
         draft.ToggleMethod();
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
         Assert.Equal(2, draft.RadialCount);
     }
 
@@ -803,7 +803,7 @@ public class EditorAssemblyDraftTests
     {
         var draft = new EditorAssemblyDraft();
         draft.ToggleMethod();
-        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
         draft.RadialCount = 4;
         Assert.Equal(2, draft.RadialCount);
     }
@@ -813,7 +813,7 @@ public class EditorAssemblyDraftTests
     {
         var draft = new EditorAssemblyDraft();
         draft.ToggleMethod();
-        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
         Assert.Equal(1, draft.RadialCount);
         draft.CycleCount();
         Assert.Equal(2, draft.RadialCount);
@@ -1449,17 +1449,17 @@ public class EditorAssemblyDraftTests
         var id1 = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
         var id2 = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
 
-        var groupId = draft.FormGroup(new[] { id1, id2 }, EditorSymmetryMethod.Radial);
+        var groupId = draft.FormGroup(new[] { id1, id2 }, EditorSymmetryMethod.Mirror);
 
         Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out var method));
-        Assert.Equal(EditorSymmetryMethod.Radial, method);
+        Assert.Equal(EditorSymmetryMethod.Mirror, method);
     }
 
     [Fact]
     public void FormGroup_defaults_to_tool_method_when_method_not_specified()
     {
         var draft = new EditorAssemblyDraft();
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
         draft.PlaceRoot("core");
         var id1 = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
         var id2 = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
@@ -1467,7 +1467,7 @@ public class EditorAssemblyDraftTests
         var groupId = draft.FormGroup(new[] { id1, id2 });
 
         Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out var method));
-        Assert.Equal(EditorSymmetryMethod.Radial, method);
+        Assert.Equal(EditorSymmetryMethod.Mirror, method);
     }
 
     [Fact]
@@ -1489,7 +1489,7 @@ public class EditorAssemblyDraftTests
         var a = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
         var b = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
 
-        var groupId = draft.FormGroup(new[] { a, b }, EditorSymmetryMethod.Mirror);
+        var groupId = draft.FormGroup(new[] { a, b }, EditorSymmetryMethod.Radial);
         Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out _));
 
         // Detach one member to drop group below 2
@@ -1507,7 +1507,7 @@ public class EditorAssemblyDraftTests
         var id1 = draft.PlaceFree("wing", new Pose(new Vec3(1, 0, 0), Quat.Identity));
         var id2 = draft.PlaceFree("wing", new Pose(new Vec3(-1, 0, 0), Quat.Identity));
 
-        var groupId = draft.FormGroup(new[] { id1, id2 }, EditorSymmetryMethod.Radial);
+        var groupId = draft.FormGroup(new[] { id1, id2 }, EditorSymmetryMethod.Mirror);
         Assert.True(draft.TryGetGroupSymmetryMethod(groupId, out _));
 
         draft.Clear();
@@ -1522,14 +1522,14 @@ public class EditorAssemblyDraftTests
     public void VAB_defaults_to_Mirror_symmetry()
     {
         var draft = new EditorAssemblyDraft(EditorFacility.VAB);
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
     }
 
     [Fact]
     public void SPH_defaults_to_Radial_symmetry()
     {
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
-        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
     }
 
     [Fact]
@@ -1537,12 +1537,12 @@ public class EditorAssemblyDraftTests
     {
         var draft = new EditorAssemblyDraft(EditorFacility.VAB);
         draft.PlaceRoot("core");
-        draft.ToolMethod = EditorSymmetryMethod.Radial;
-        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        draft.ToolMethod = EditorSymmetryMethod.Mirror;
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
 
         draft.Clear();
 
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
     }
 
     [Fact]
@@ -1550,11 +1550,11 @@ public class EditorAssemblyDraftTests
     {
         var draft = new EditorAssemblyDraft(EditorFacility.SPH);
         draft.PlaceRoot("core");
-        draft.ToolMethod = EditorSymmetryMethod.Mirror;
-        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
 
         draft.Clear();
 
-        Assert.Equal(EditorSymmetryMethod.Radial, draft.ToolMethod);
+        Assert.Equal(EditorSymmetryMethod.Mirror, draft.ToolMethod);
     }
 }

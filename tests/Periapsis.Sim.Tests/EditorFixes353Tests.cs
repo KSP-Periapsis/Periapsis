@@ -142,7 +142,7 @@ public class EditorFixes353Tests
         // A fin's own axes: +X the mount axis (outward), +Y the chord (along the tube here), +Z thin. Primary turned so local X is world +X, local Y world +Z, local Z world -Y (right-handed).
         var rotation = EditorSymmetry.FromBasis(Vec3.UnitX, Vec3.UnitZ, -Vec3.UnitY);
         var primary = new Pose(new Vec3(0.6, 0.1, 0.3), rotation);
-        var twin = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY, keepForward: true, nodeDirLocal: new Vec3(1, 0, 0));
+        var twin = EditorSymmetry.MirrorTwin(tube, primary, Vec3.UnitY, keepForward: true, nodeDirLocal: new Vec3(1, 0, 0));
         Near(new Vec3(-0.6, 0.1, 0.3), twin.Position);
         Near(new Vec3(-1, 0, 0), twin.Rotation.Rotate(Vec3.UnitX)); // outward is the reflected outward
         Near(new Vec3(0, 0, 1), twin.Rotation.Rotate(Vec3.UnitY)); // the chord (forward) is kept
@@ -159,7 +159,7 @@ public class EditorFixes353Tests
         var thin = Vec3.Cross(outward, chord).Normalized;
         var rotation = EditorSymmetry.FromBasis(outward, chord, thin);
         var primary = new Pose(new Vec3(0.5, 0.5, 0.2), rotation);
-        var twin = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY, keepForward: true, nodeDirLocal: new Vec3(1, 0, 0));
+        var twin = EditorSymmetry.MirrorTwin(tube, primary, Vec3.UnitY, keepForward: true, nodeDirLocal: new Vec3(1, 0, 0));
         Near(new Vec3(-0.5, 0.5, 0.2), twin.Position);
         Near(new Vec3(-outward.X, outward.Y, outward.Z), twin.Rotation.Rotate(Vec3.UnitX));
         Near(chord, twin.Rotation.Rotate(Vec3.UnitY));
@@ -177,7 +177,7 @@ public class EditorFixes353Tests
         var tube = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
         var rotation = EditorSymmetry.FromBasis(Vec3.UnitX, -Vec3.UnitY, -Vec3.UnitZ); // local Y points down; local Z points aft (right-handed: X x -Y = -Z)
         var primary = new Pose(new Vec3(0.5, -0.6, 0.8), rotation);
-        var twin = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY, keepForward: false, nodeDirLocal: new Vec3(0, 1, 0));
+        var twin = EditorSymmetry.MirrorTwin(tube, primary, Vec3.UnitY, keepForward: false, nodeDirLocal: new Vec3(0, 1, 0));
         Near(new Vec3(-0.5, -0.6, 0.8), twin.Position);
         Near(rotation.Rotate(Vec3.UnitY), twin.Rotation.Rotate(Vec3.UnitY)); // the strut still points down
         Near(rotation.Rotate(Vec3.UnitZ), twin.Rotation.Rotate(Vec3.UnitZ)); // and the fore/aft axis is kept
@@ -193,7 +193,7 @@ public class EditorFixes353Tests
         var tube = new Pose(Vec3.Zero, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2.0));
         var rotation = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI) * Quat.Identity; // X -> -X, Z -> -Z, Y up
         var primary = new Pose(new Vec3(0.7, -0.4, 0.8), rotation);
-        var twin = EditorSymmetry.RadialOpposite(tube, primary, Vec3.UnitY, keepForward: false, nodeDirLocal: new Vec3(1, 0, 0));
+        var twin = EditorSymmetry.MirrorTwin(tube, primary, Vec3.UnitY, keepForward: false, nodeDirLocal: new Vec3(1, 0, 0));
         Near(new Vec3(-0.7, -0.4, 0.8), twin.Position);
         Near(Vec3.UnitY, twin.Rotation.Rotate(Vec3.UnitY)); // upright
         Near(new Vec3(1, 0, 0), twin.Rotation.Rotate(Vec3.UnitX)); // the axle aims the reflected way (primary: -X)
