@@ -83,6 +83,16 @@ public readonly record struct ContactElement(
     public double SteerLimitRadians(double groundSpeed) =>
         SteerCurve is { } curve ? System.Math.Max(0.0, curve.Evaluate(groundSpeed)) * System.Math.PI / 180.0 : SteerRangeRadians;
 
+    /// <summary>
+    /// Longitudinal force a wheel's brake can hold at the contact (plan 357 [H]). Plan 068 read <c>maxBrakeTorque</c> as kN.m alone
+    /// (<c>torque * 1000 / radius</c>); on the stock Aeris 4A (three small gear, 4 kN.m, 0.18 m) that is 22 kN a wheel, 0.36 g for the whole
+    /// 19 t craft and 17 s from 60 m/s. A part that carries <c>maximumLoad</c> (10 t on the small gear) while its brake holds a quarter of that
+    /// load's grip is not a plausible design, so the brake is taken to lock the wheel at least up to the grip of its rated load; the contact
+    /// then limits it (grip at the load it really carries, <c>WheelFrictionCoefficient</c> times the normal force, as an anti-lock brake would).
+    /// </summary>
+    public static double BrakeForceLimit(WheelSpec spec, double radiusMetres) =>
+        System.Math.Max(spec.MaxBrakeTorque * 1000.0 / radiusMetres, WheelFrictionCoefficient * spec.MaximumLoadNewtons);
+
     public static ContactElement FromSpec(
         string partId, WheelSpec spec, Vec3 anchorVesselFrame, Vec3 axisVesselFrame,
         Vec3 forwardVesselFrame, double massShareKg, bool steeringEnabled = true, bool steeringInvert = false,
@@ -105,7 +115,7 @@ public readonly record struct ContactElement(
             k,
             c,
             spec.HasBrakes,
-            spec.HasBrakes ? spec.MaxBrakeTorque * 1000.0 / radius : 0.0,
+            spec.HasBrakes ? BrakeForceLimit(spec, radius) : 0.0,
             spec.Kind == WheelKind.Leg ? 0.0 : SteerRange(spec) * System.Math.PI / 180.0,
             spec.Kind == WheelKind.Motorized ? spec.WheelSpeedMax : 0.0,
             spec.Kind == WheelKind.Leg ? LegFrictionCoefficient : WheelFrictionCoefficient,

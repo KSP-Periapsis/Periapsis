@@ -31,8 +31,11 @@ public sealed class PlumeNodes
         internal MeshInstance3D Tube = null!;
         internal ShaderMaterial Material = null!;
 
-        /// <summary>The plume style of the engine this nozzle belongs to.</summary>
+        /// <summary>The plume style of the engine this nozzle belongs to (the propellant family; plan 357: <see cref="FlameStyle"/> is what its effects draw now).</summary>
         public PlumeStyle Style { get; internal set; }
+
+        /// <summary>Plan 357: the flame the engine's effects draw in its current mode, or null when they define none (a jet).</summary>
+        public PlumeStyle? FlameStyle { get; internal set; }
 
         /// <summary>The nozzle (bell exit) radius in metres.</summary>
         public double NozzleRadiusMetres { get; internal set; }
@@ -81,6 +84,7 @@ public sealed class PlumeNodes
 
     private readonly Node3D _clone;
     private readonly List<Plume> _plumes = new();
+    private EngineFlame[] _flames = Array.Empty<EngineFlame>();
 
     /// <summary>The nozzles of the part, in the order the model lists them (the thrust transform's first).</summary>
     public IReadOnlyList<Plume> Nozzles => _plumes;
@@ -103,7 +107,13 @@ public sealed class PlumeNodes
         if (!ExhaustRules.HasEngineModule(definition))
             return null;
         var thrustName = ExhaustRules.ThrustVectorTransformName(definition);
-        var nozzles = FindNozzles(clone, definition, thrustName);
+        // Plan 357: the flame is anchored where its own effect says (a jet's smokePoint), else at the engine's thrust transform.
+        var flames = new[] { EngineEffects.Resolve(definition, false), EngineEffects.Resolve(definition, true) };
+        var nozzles = new List<Node3D>();
+        if (!string.IsNullOrEmpty(flames[0].TransformName))
+            CollectByName(clone, flames[0].TransformName!, nozzles);
+        if (nozzles.Count == 0)
+            nozzles = FindNozzles(clone, definition, thrustName);
         if (nozzles.Count == 0)
             return null;
 
@@ -111,7 +121,7 @@ public sealed class PlumeNodes
         // maxThrust is kilonewtons; a twin-nozzle engine's nozzles each take their share for the sizing (plan 254).
         var perNozzleNewtons = ExhaustRules.MaxThrustKilonewtons(definition) * 1000.0 / nozzles.Count;
         var down = DownInHolder(holder, clone);
-        var plumes = new PlumeNodes(clone, style);
+        var plumes = new PlumeNodes(clone, style) { _flames = flames };
         var vertices = new List<Vector3>();
         CollectVertices(holder, holder, PartVisibility.ShroudNames(definition), vertices);
         var origins = new List<Vector3>();
@@ -129,10 +139,22 @@ public sealed class PlumeNodes
                 exitOffset = offset;
                 radius = exitRadius;
             }
+            // Plan 357: neighbouring nozzles of one engine (the RAPIER's four chambers) do not overlap: a plume is at most half the distance to the nearest other axis.
+            if (origins.Count > 1)
+            {
+                var nearestAxis = double.MaxValue;
+                for (var j = 0; j < origins.Count; j++)
+                {
+                    if (j == index)
+                        continue;
+                    var d = origins[j] - origins[index];
+                    nearestAxis = Math.Min(nearestAxis, (d - down * d.Dot(down)).Length());
+                }
+                if (nearestAxis > 1e-3 && radius > 0.5 * nearestAxis)
+                    radius = 0.5 * nearestAxis;
+            }
             var material = new ShaderMaterial { Shader = SharedShader };
-            var (core, edge) = ExhaustRules.Colours(style);
-            material.SetShaderParameter("core_color", new Vector3((float)core.R, (float)core.G, (float)core.B));
-            material.SetShaderParameter("edge_color", new Vector3((float)edge.R, (float)edge.G, (float)edge.B));
+            SetColours(material, flames[0].Style ?? style);
             var tube = new MeshInstance3D
             {
                 Name = "EnginePlume",
@@ -155,12 +177,25 @@ public sealed class PlumeNodes
     /// <paramref name="radialUp"/> the world up there, for the terrain below.
     /// </summary>
     public void Apply(bool firing, double throttle, double ambientPressureAtm, Func<Vector3, Vector3, Vector3?>? groundProbe,
-        double radarAltitudeMetres, Vector3 radialUp, Vector3 vesselOrigin, double timeSeconds)
+        double radarAltitudeMetres, Vector3 radialUp, Vector3 vesselOrigin, double timeSeconds, bool secondaryMode = false)
     {
         var down = (_clone.GlobalBasis * GodotFrames.ModelTranslationDelta(new Vector3(0, -1, 0))).Normalized();
+        // Plan 357: what the engine's effects draw in this mode (a jet draws no flame; the dual-mode engine's two modes differ).
+        var flame = _flames.Length == 0 ? new EngineFlame(Style, null, Array.Empty<(double, double)>(), false) : _flames[secondaryMode ? 1 : 0];
+        var drawn = flame.Style ?? Style;
         foreach (var plume in _plumes)
         {
-            var p = ExhaustRules.EvaluateFromThrust(Style, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
+            if (plume.FlameStyle != flame.Style)
+            {
+                plume.FlameStyle = flame.Style;
+                if (flame.Style is { } changed)
+                    SetColours(plume.Material, changed);
+            }
+            var p = flame.Style is null
+                ? default
+                : drawn is PlumeStyle.AfterburnerFlame or PlumeStyle.ShockBlue or PlumeStyle.ShockRed
+                    ? ExhaustRules.EvaluateFlame(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm, flame.EmissionAt(throttle))
+                    : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
             plume.Parameters = p;
             plume.Throttle = throttle;
             if (plume.Tube.Visible != p.Visible)
@@ -194,7 +229,7 @@ public sealed class PlumeNodes
             var reference = Math.Abs(ey.Dot(Vector3.Up)) > 0.99 ? Vector3.Right : Vector3.Up;
             var ex = reference.Cross(ey).Normalized();
             var ez = ex.Cross(ey);
-            var r = (float)plume.NozzleRadiusMetres;
+            var r = (float)(plume.NozzleRadiusMetres * EngineEffects.WidthScale(drawn));
             plume.Tube.GlobalTransform = new Transform3D(new Basis(ex * r, ey * (float)length, ez * r), exit);
 
             var flicker = ExhaustRules.Flicker(timeSeconds);
@@ -202,6 +237,13 @@ public sealed class PlumeNodes
             plume.Material.SetShaderParameter("intensity", (float)(p.Intensity * flicker));
             plume.Material.SetShaderParameter("diamonds", (float)p.DiamondStrength);
         }
+    }
+
+    private static void SetColours(ShaderMaterial material, PlumeStyle style)
+    {
+        var (core, edge) = ExhaustRules.Colours(style);
+        material.SetShaderParameter("core_color", new Vector3((float)core.R, (float)core.G, (float)core.B));
+        material.SetShaderParameter("edge_color", new Vector3((float)edge.R, (float)edge.G, (float)edge.B));
     }
 
     /// <summary>Hides every plume (the part is gone or the effects are off).</summary>

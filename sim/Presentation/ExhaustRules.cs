@@ -24,6 +24,12 @@ public enum PlumeStyle
     Monopropellant,
     /// <summary>Air-breathing (intake air): a faint heat shimmer.</summary>
     AirBreathing,
+    /// <summary>Plan 357: a jet's afterburner flame (the effect <c>afterburner_flame</c> / <c>afterburner_shock</c>): short, purple-blue, with shock diamonds.</summary>
+    AfterburnerFlame,
+    /// <summary>Plan 357: the blue shock exhaust (<c>shockExhaust_blue</c>), the dual-mode engine's closed-cycle flame.</summary>
+    ShockBlue,
+    /// <summary>Plan 357: the red shock exhaust (<c>shockExhaust_red_small</c>), the dual-mode engine's air-breathing flame.</summary>
+    ShockRed,
 }
 
 /// <summary>
@@ -125,6 +131,21 @@ public static class ExhaustRules
         return new PlumeParameters(on, p, SpreadAt(p), diamondPressure, length, intensity, DiamondStrength(style) * diamondPressure, RegimeAt(p));
     }
 
+    /// <summary>
+    /// Plan 357: <see cref="EvaluateFromThrust"/> for a flame the engine's effects define: the length scaled by the style (<see cref="EngineEffects.LengthScale"/>),
+    /// the brightness by the effect's emission at this throttle, hidden while that emission is zero (the afterburner flame starts at 16 percent throttle).
+    /// </summary>
+    public static PlumeParameters EvaluateFlame(PlumeStyle style, double maxThrustNewtons, double throttle, bool firing, double ambientPressureAtm, double emission)
+    {
+        var p = EvaluateFromThrust(style, maxThrustNewtons, throttle, firing, ambientPressureAtm);
+        return p with
+        {
+            Visible = p.Visible && emission > 0.001,
+            LengthMetres = p.LengthMetres * EngineEffects.LengthScale(style),
+            Intensity = p.Intensity * SysMath.Min(1.0, SysMath.Max(0.0, emission)),
+        };
+    }
+
     /// <summary>Slow shimmer multiplier for the intensity at a time, seconds (plan 250).</summary>
     public static double Flicker(double timeSeconds) =>
         1.0 + 0.04 * SysMath.Sin(timeSeconds * 37.0) + 0.03 * SysMath.Sin(timeSeconds * 23.0);
@@ -151,12 +172,16 @@ public static class ExhaustRules
         PlumeStyle.Ion => 0.5,
         PlumeStyle.Monopropellant => 0.35,
         PlumeStyle.AirBreathing => 0.25,
+        PlumeStyle.AfterburnerFlame => 1.0,
+        PlumeStyle.ShockBlue => 0.9,
+        PlumeStyle.ShockRed => 0.9,
         _ => 0.22,
     };
 
     /// <summary>Shock-diamond strength per style: liquid-fuel styles only.</summary>
     public static double DiamondStrength(PlumeStyle style) =>
-        style == PlumeStyle.LiquidFuelOxidizer || style == PlumeStyle.LiquidFuelOnly ? 1.5 : 0.0;
+        style == PlumeStyle.LiquidFuelOxidizer || style == PlumeStyle.LiquidFuelOnly ? 1.5
+        : style == PlumeStyle.AfterburnerFlame || style == PlumeStyle.ShockBlue ? 1.0 : 0.0;
 
     /// <summary>Core and edge colours (RGB, 0..1) per style.</summary>
     public static ((double R, double G, double B) Core, (double R, double G, double B) Edge) Colours(PlumeStyle style) => style switch
@@ -166,6 +191,9 @@ public static class ExhaustRules
         PlumeStyle.Ion => ((0.6, 0.8, 1.0), (0.15, 0.35, 1.0)),
         PlumeStyle.Monopropellant => ((0.95, 0.95, 1.0), (0.6, 0.65, 0.7)),
         PlumeStyle.AirBreathing => ((1.0, 0.8, 0.6), (0.5, 0.3, 0.2)),
+        PlumeStyle.AfterburnerFlame => ((0.55, 0.35, 1.0), (0.35, 0.08, 1.0)),
+        PlumeStyle.ShockBlue => ((0.5, 0.65, 1.0), (0.18, 0.32, 1.0)),
+        PlumeStyle.ShockRed => ((1.0, 0.65, 0.45), (1.0, 0.22, 0.06)),
         _ => ((1.0, 0.85, 0.6), (1.0, 0.45, 0.12)),
     };
 

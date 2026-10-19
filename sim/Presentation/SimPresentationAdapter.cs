@@ -100,7 +100,8 @@ public static class SimPresentationAdapter
                 cameraLocalSunDirection: sunDir,
                 controlSurfaceDeflectionsByInstanceId: i == primaryVesselIndex ? primaryControlSurfaceDeflections : null,
                 controlFrame: i == primaryVesselIndex ? primaryControlFrame : null,
-                cameraLocalPositionExact: inertial - origin));
+                cameraLocalPositionExact: inertial - origin,
+                engineModesByInstanceId: entry.EngineModes));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -178,12 +179,13 @@ public static class SimPresentationAdapter
         Float3? cameraLocalSunDirection = null,
         IReadOnlyDictionary<string, double>? controlSurfaceDeflectionsByInstanceId = null,
         Quat? controlFrame = null,
-        Vec3? cameraLocalPositionExact = null)
+        Vec3? cameraLocalPositionExact = null,
+        IReadOnlyDictionary<string, bool>? engineModesByInstanceId = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame);
+        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
@@ -244,7 +246,8 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, Craft.DeployState>? deployStatesByInstanceId = null,
         IReadOnlyDictionary<string, string>? selectedVariantsByInstanceId = null,
         IReadOnlyDictionary<string, double>? controlSurfaceDeflectionsByInstanceId = null,
-        Quat? controlFrame = null)
+        Quat? controlFrame = null,
+        IReadOnlyDictionary<string, bool>? engineModesByInstanceId = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -330,7 +333,8 @@ public static class SimPresentationAdapter
                         p.LocalPose.Rotation.Inverse.Rotate(pitchAssembly),
                         p.LocalPose.Rotation.Inverse.Rotate(yawAssembly))
                     : default,
-                p.Flag, p.FlagShown ?? true, p.FlagMirrored ?? false));
+                p.Flag, p.FlagShown ?? true, p.FlagMirrored ?? false,
+                engineModesByInstanceId is not null && engineModesByInstanceId.TryGetValue(p.PartInstanceId, out var secondaryMode) && secondaryMode));
         }
         return render;
     }

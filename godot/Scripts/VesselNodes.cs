@@ -356,7 +356,7 @@ public sealed class VesselNodes
                 // An engine burns when the sim says it did on the last step (plan 046), at the vessel's throttle.
                 var firing = part.EngineRunning;
                 var plumeStart = Time.GetTicksUsec();
-                plumes.Apply(firing, firing ? throttle : 0.0, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, Root.GlobalPosition, _plumeTime);
+                plumes.Apply(firing, firing ? throttle : 0.0, pressure, PlumeGroundProbe ?? GroundProbe, radar, up, Root.GlobalPosition, _plumeTime, part.EngineSecondaryMode);
                 _plumeUsec += Time.GetTicksUsec() - plumeStart;
             }
         }
@@ -566,6 +566,21 @@ public sealed class VesselNodes
     /// Plan 322 harness: every engine part of the catalogue built under <paramref name="parent"/> with its plume nodes (the plumes' own container is a throwaway one
     /// under the part's holder). The caller frees <paramref name="parent"/> when done.
     /// </summary>
+    /// <summary>Plan 357 harness: one engine part built under <paramref name="parent"/> with its plume nodes, or null when the catalogue has no such engine.</summary>
+    public PlumeNodes? BuildEnginePart(string partName, Node3D parent)
+    {
+        if (_catalogue is null || !_catalogue.TryGet(partName, out var def) || !ExhaustRules.HasEngineModule(def))
+            return null;
+        var holder = new Node3D { Name = def.Name };
+        parent.AddChild(holder);
+        var clone = InstancePart(def.Name);
+        holder.AddChild(clone);
+        PartVisibility.Apply(clone, def, null, false);
+        var container = new Node3D { Name = "plumes" };
+        parent.AddChild(container);
+        return PlumeNodes.Capture(holder, clone, def, container);
+    }
+
     public List<(string Part, PlumeNodes? Plumes)> BuildEngineCensus(Node3D parent)
     {
         var result = new List<(string, PlumeNodes?)>();

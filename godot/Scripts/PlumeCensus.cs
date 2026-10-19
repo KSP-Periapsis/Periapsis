@@ -26,13 +26,13 @@ internal sealed class PlumeCensus
     private int _phase;
     private bool _built;
 
-    private int _engines, _nozzles, _measured, _fallback;
+    private int _engines, _nozzles, _measured, _fallback, _noFlame;
     private double _worstBellError, _worstThrottleSpread;
     private int _lengthSamples, _lengthOrderViolations;
     private double _thrustLengthMinRatio = double.MaxValue, _thrustLengthMaxRatio;
 
     /// <summary>True once the measurements and the close-up shots are done.</summary>
-    public bool Finished => _phase >= 5;
+    public bool Finished => _phase >= 6;
 
     public PlumeCensus(VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
     {
@@ -44,7 +44,12 @@ internal sealed class PlumeCensus
 
     public void Step()
     {
-        if (_phase >= 5)
+        if (_phase == 5)
+        {
+            StepGallery();
+            return;
+        }
+        if (_phase >= 6)
             return;
         if (!_built)
         {
@@ -71,20 +76,31 @@ internal sealed class PlumeCensus
             foreach (var nozzle in plumes.Nozzles)
             {
                 _nozzles++;
+                plumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, 0.0);
+                if (!nozzle.Visible)
+                {
+                    // Plan 357: the engine's effects define no flame (a jet's smoke trail); nothing is drawn.
+                    _noFlame++;
+                    _rows.Add(new { part, flame = "none", thrustKn = Math.Round(nozzle.MaxThrustNewtons / 1000.0, 1) });
+                    continue;
+                }
                 if (nozzle.BellMeasured) _measured++; else _fallback++;
                 var radii = new List<double>();
                 var lengths = new List<double>();
                 foreach (var throttle in Throttles)
                 {
                     plumes.Apply(true, throttle, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, 0.0);
+                    if (!nozzle.Visible)
+                        break;
                     var radius = nozzle.Node.GlobalTransform.Basis.X.Length();
                     var length = nozzle.Node.GlobalTransform.Basis.Y.Length();
                     radii.Add(radius);
                     lengths.Add(length);
-                    points.Add((nozzle.MaxThrustNewtons * throttle, length));
+                    points.Add((nozzle.MaxThrustNewtons * throttle, length / EngineEffects.LengthScale(nozzle.FlameStyle ?? nozzle.Style)));
                     if (nozzle.BellMeasured)
                     {
-                        var error = Math.Abs(radius - nozzle.NozzleRadiusMetres) / nozzle.NozzleRadiusMetres;
+                        var expected = nozzle.NozzleRadiusMetres * EngineEffects.WidthScale(nozzle.FlameStyle ?? nozzle.Style);
+                        var error = Math.Abs(radius - expected) / expected;
                         _worstBellError = Math.Max(_worstBellError, error);
                         if (error > 0.03)
                             _fails.Add($"{part}: cone base radius {radius:F3} m differs from the bell exit {nozzle.NozzleRadiusMetres:F3} m by {error:P1} at throttle {throttle}");
@@ -99,6 +115,7 @@ internal sealed class PlumeCensus
                 _rows.Add(new
                 {
                     part,
+                    flame = (nozzle.FlameStyle ?? nozzle.Style).ToString(),
                     measured = nozzle.BellMeasured,
                     thrustKn = Math.Round(nozzle.MaxThrustNewtons / 1000.0, 1),
                     baseRadius = Math.Round(radii[2], 3),
@@ -127,7 +144,80 @@ internal sealed class PlumeCensus
             plumes?.HideAll();
 
         _parent.QueueFree();
-        _phase = 5;
+        _phase = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_GALLERY") == "1" ? 5 : 6;
+    }
+
+    // ---- plan 357 gallery: one engine of each kind, full throttle at sea level, side-on ----------------------------
+
+    private static readonly (string Part, bool Secondary, string Label)[] Gallery =
+    {
+        ("miniJetEngine", false, "juno"), ("JetEngine", false, "wheesley"), ("turboFanEngine", false, "whiplash"),
+        ("turboJet", false, "panther-dry"), ("turboJet", true, "panther-wet"), ("turboFanSize2", false, "goliath"),
+        ("RAPIER", false, "rapier-air"), ("RAPIER", true, "rapier-closed"), ("liquidEngine3_v2", false, "rocket"),
+    };
+
+    private int _galleryIndex, _galleryFrame;
+    private PlumeNodes? _galleryPlumes;
+    private Node3D? _galleryParent;
+    private double _galleryTime;
+    private readonly List<object> _galleryRows = new();
+
+    private void StepGallery()
+    {
+        if (_camera is null || _galleryIndex >= Gallery.Length)
+        {
+            _camera?.ClearFreeView();
+            _galleryParent?.QueueFree();
+            _phase = 6;
+            return;
+        }
+        var (part, secondary, label) = Gallery[_galleryIndex];
+        if (_galleryPlumes is null)
+        {
+            _galleryParent?.QueueFree();
+            _galleryParent = new Node3D { Name = "PlumeGallery" };
+            // Under the vessel root's parent, not the root: staging rebuilds the root's children.
+            (_vessel.Root.GetParent() ?? _vessel.Root).AddChild(_galleryParent);
+            _galleryParent.GlobalPosition = _vessel.Root.GlobalPosition + new Vector3(0f, 90f, 40f);
+            _galleryPlumes = _vessel.BuildEnginePart(part, _galleryParent);
+            _galleryFrame = 0;
+            if (_galleryPlumes is null)
+            {
+                _galleryRows.Add(new { label, part, error = "no engine part" });
+                _galleryIndex++;
+                return;
+            }
+        }
+        _galleryTime += 1.0 / 60.0;
+        _galleryPlumes.Apply(true, 1.0, 1.0, null, double.NaN, Vector3.Zero, Vector3.Zero, _galleryTime, secondary);
+        var nozzle = _galleryPlumes.Nozzles[0];
+        var focus = nozzle.ThrustNode.GlobalPosition + -(_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized() * 1.2f;
+        var distance = part == "liquidEngine3_v2" ? 10f : 5f;
+        // From below the plume, looking up a little, so the background is sky and an additive flame reads against it.
+        var up = (_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized();
+        var side = up.Cross(Vector3.Right).Normalized();
+        if (side.LengthSquared() < 0.5f)
+            side = up.Cross(Vector3.Forward).Normalized();
+        _camera.SetFreeView(focus + side * distance - up * (0.2f * distance), focus, up);
+        if (++_galleryFrame < 6)
+            return;
+        var path = System.IO.Path.Combine(_outDir, $"effects-jet-{label}.png");
+        _saveShot(path);
+        _galleryRows.Add(new
+        {
+            label,
+            part,
+            secondary,
+            flame = nozzle.Visible ? (nozzle.FlameStyle ?? nozzle.Style).ToString() : "none",
+            nozzles = _galleryPlumes.Nozzles.Count,
+            baseRadius = nozzle.Visible ? Math.Round(nozzle.Node.GlobalTransform.Basis.X.Length(), 3) : 0.0,
+            bellRadius = Math.Round(nozzle.NozzleRadiusMetres, 3),
+            length = Math.Round(nozzle.LengthMetres, 2),
+            measured = nozzle.BellMeasured,
+        });
+        _galleryPlumes.HideAll();
+        _galleryPlumes = null;
+        _galleryIndex++;
     }
 
     public IReadOnlyList<string> Fails => _fails;
@@ -138,6 +228,8 @@ internal sealed class PlumeCensus
         nozzles = _nozzles,
         bellMeasured = _measured,
         fallbackThrustRadius = _fallback,
+        nozzlesWithoutFlame = _noFlame,
+        gallery = _galleryRows,
         worstBellRadiusError = Math.Round(_worstBellError, 5),
         worstThrottleWidthChange = Math.Round(_worstThrottleSpread, 7),
         lengthSamples = _lengthSamples,

@@ -752,14 +752,20 @@ public sealed class FlightSession
                 // What the surfaces can do in this sub-step's air, measured from the lift the physics applies. Zero
                 // without air or airspeed, and then the surfaces relax to neutral (ControlSurfaces.Advance).
                 ControlSurfaceAuthority? surfaceAuthority = null;
+                var surfaceFade = 0.0;
                 if (surfaceList is not null && atmosphere is { } surfaceAtmosphere
                     && PhysicsIntegrator.TryAirflowBody(
                         phys.Position, phys.Velocity, currentAttitude.Orientation, surfaceAtmosphere,
                         body.RotationPeriod, out var airflowBody, out var airflowMach, out var airflowDensity))
                 {
-                    surfaceAuthority = ControlSurfaces.Measure(
-                        surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!,
-                        dragOcclusion?.CentreOfLiftOffsets);
+                    // Plan 357: below ~20 Pa of dynamic pressure the surfaces have so little authority that any demand saturates them
+                    // and the hold chatters (a plane at rest or creeping on the runway). The authority is left out there (the surfaces
+                    // relax to neutral, the trim integral is reset) and the command fades in up to ~100 Pa.
+                    surfaceFade = ControlSurfaces.LowSpeedFade(0.5 * airflowDensity * airflowBody.SqrMagnitude);
+                    if (surfaceFade > 0)
+                        surfaceAuthority = ControlSurfaces.Measure(
+                            surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!,
+                            dragOcclusion?.CentreOfLiftOffsets);
                 }
                 var surfaceCommand = Vec3.Zero;
 
@@ -807,7 +813,7 @@ public sealed class FlightSession
                                 controlSurfaces.ResetTrim();
                         }
 
-                        surfaceCommand = result.SurfaceCommand;
+                        surfaceCommand = result.SurfaceCommand * surfaceFade;
                         controlTorque = result.Torque;
                         gimbalPitch = result.GimbalPitchRadians;
                         gimbalYaw = result.GimbalYawRadians;

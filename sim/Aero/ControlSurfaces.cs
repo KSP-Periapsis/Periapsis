@@ -183,6 +183,13 @@ public static class ControlSurfaces
 
     private const double Epsilon = 1e-9;
 
+    /// <summary>Plan 357 [H]: dynamic pressure (Pa) below which the surfaces get no command, and above which they get all of it (20 Pa is ~6 m/s at sea level).</summary>
+    public const double FadeStartPascals = 20.0, FadeFullPascals = 100.0;
+
+    /// <summary>Share of the surface command kept at this dynamic pressure: 0 up to <see cref="FadeStartPascals"/>, 1 from <see cref="FadeFullPascals"/>, linear between.</summary>
+    public static double LowSpeedFade(double dynamicPressurePascals) =>
+        System.Math.Clamp((dynamicPressurePascals - FadeStartPascals) / (FadeFullPascals - FadeStartPascals), 0.0, 1.0);
+
     /// <summary>
     /// The surfaces among <paramref name="parts"/>: parts with a lifting-surface entry that has a positive control range,
     /// skipping those whose lifting surface is disabled.

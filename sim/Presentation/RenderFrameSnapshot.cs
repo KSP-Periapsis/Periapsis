@@ -82,8 +82,10 @@ public readonly struct RenderPartSnapshot
         PartControlAxes controlAxes = default,
         string? flagUrl = null,
         bool flagShown = true,
-        bool flagMirrored = false)
+        bool flagMirrored = false,
+        bool engineSecondaryMode = false)
     {
+        EngineSecondaryMode = engineSecondaryMode;
         FlagUrl = flagUrl;
         FlagShown = flagShown;
         FlagMirrored = flagMirrored;
@@ -150,6 +152,9 @@ public readonly struct RenderPartSnapshot
     /// fuel show exhaust, regardless of vessel-wide throttle.
     /// </summary>
     public bool EngineRunning { get; }
+
+    /// <summary>Plan 357: a dual-mode engine runs its secondary mode (closed-cycle on the RAPIER); false for the primary mode and for a part with one mode.</summary>
+    public bool EngineSecondaryMode { get; }
 
     /// <summary>
     /// This part's parachute state (plan 054), or null when the part has no chute or the vessel
