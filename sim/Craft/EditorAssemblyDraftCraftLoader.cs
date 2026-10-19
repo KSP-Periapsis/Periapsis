@@ -190,8 +190,9 @@ public static class EditorAssemblyDraftCraftLoader
                 continue;
             }
 
-            var parentAttachNodes = AttachmentNode.ParseAll(parentDef);
-            var childAttachNodes = AttachmentNode.ParseAll(childDef);
+            // Plan 380: each part's nodes are those of the variant the file saved for it (the single-bell Poodle's bottom node sits 1.18 m lower than the double bell's).
+            var parentAttachNodes = AttachmentNode.ParseAll(parentDef.WithVariant(PartVariantsData.SavedSelection(parentPart)));
+            var childAttachNodes = AttachmentNode.ParseAll(childDef.WithVariant(PartVariantsData.SavedSelection(part)));
 
             // What the two files' attach links say about this parent/child pair.
             var (parentLinkKey, childLinkKey, surface) = ReadPairLinks(part, parentPart, known);

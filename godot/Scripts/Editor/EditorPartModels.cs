@@ -23,6 +23,7 @@ public sealed class EditorPartModels
     private readonly PartCatalogue _catalogue;
     private readonly string _gameData;
     private readonly ModelBuilder _builder;
+    private readonly PartVariantSkin _skin;
     private readonly Action<string> _log;
     private readonly Dictionary<string, Node3D> _templates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ModelExtract> _extracts = new(StringComparer.Ordinal);
@@ -34,6 +35,7 @@ public sealed class EditorPartModels
         _gameData = gameDataDirectory;
         _log = log;
         _builder = new ModelBuilder(new TextureCache(log));
+        _skin = new PartVariantSkin(_builder.Textures, gameDataDirectory);
     }
 
     /// <summary>The extracted model of a part whose template has been built (plan 332: the deploy preview needs its animation clips), or null.</summary>
@@ -42,6 +44,9 @@ public sealed class EditorPartModels
         Template(partName);
         return _extracts.TryGetValue(partName, out var model) ? model : null;
     }
+
+    /// <summary>The texture cache the editor's models load from (plan 380: the harness compares a drawn texture with a file's).</summary>
+    public TextureCache Textures => _builder.Textures;
 
     /// <summary>The flag url the craft being edited has (plan 350): what a part's flag decal shows when it is instanced.</summary>
     public Func<string?>? FlagProvider { get; set; }
@@ -60,14 +65,18 @@ public sealed class EditorPartModels
     /// A holder node with a fresh copy of the part's model under it, on the editor layer. The shroud rule is applied: a shroud shows only when something stands
     /// under the part (<paramref name="bottomOccupied"/>), as in flight.
     /// </summary>
-    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false)
+    /// <param name="variantName">The part's saved variant (plan 380), or null for its default: the objects shown, the texture drawn.</param>
+    public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null)
     {
         // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
         holder.SetMeta("part", partName);
         var clone = (Node3D)Template(partName).Duplicate();
         if (Definition(partName) is { } definition)
-            PartVisibility.Apply(clone, definition, null, bottomOccupied);
+        {
+            PartVisibility.Apply(clone, definition, variantName, bottomOccupied);
+            _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
+        }
         if (Definition(partName) is { } flagged && FlagLibrary.DecalsOf(flagged) is { } decal)
             FlagLibrary.PaintDecals(clone, decal.QuadNames, FlagProvider?.Invoke(), flagShown, flagMirrored);
         holder.AddChild(clone);

@@ -82,6 +82,9 @@ public readonly record struct AttachmentNode(
     {
         Guard.ThrowIfNull(part);
         var raw = ParseAll(part.SourceNode);
+        // Plan 380: the bound variant (else the default one) moves nodes of its own (the single-bell Poodle's bottom node, the Terrier's shroud).
+        if (part.Variants is { } variants)
+            raw = PartVariantsData.ApplyNodes(raw, variants.Active(part.VariantName));
         var k = part.NodeScale;
         if (Math.Abs(k - 1.0) < 1e-12)
             return raw;

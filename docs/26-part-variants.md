@@ -126,3 +126,9 @@ against a module-name constant (e.g. `AnimationGroupData.ModuleName`) and reads 
 `AnimateGenericDeploy.ReadAnimTime(craftPart)` reads `animTime` the same way. Parts are keyed by `craftPart.PartValue` (instance id), catalogue lookup by
 `craftPart.GetPartName()`. Config-side module readers live under `data/Parts/` as `*Data.ReadPart(PartDefinition)` (e.g. `AnimationGroupData`). A variant reader
 should be a `data/Parts/` config parser for `ModulePartVariants` plus a saved-key read of `selectedVariant` in that style.
+
+## 8. Correction and additions, plan 380
+
+**The default is not always the first `VARIANT` (section 2.1 corrected).** 29 parts state a `baseDisplayName` (and a `baseThemeName`) and no `baseVariant` that names a `VARIANT` (the fuel tanks, decouplers, separators, lights, claws, the Mk1 pod). For them the part as authored is a variant of its own, the *implicit base*, and it is the default: the fuel tank with no saved choice draws its own dark texture, not the first listed colour. Evidence: with each stock craft part bound to the variant it saved (the base when none), all 1,037 resolvable `attN` values agree with the config nodes (1,028 before, section 4 `NODES`), and the Terrier default (`Shroud`) moves its bottom node. A craft never saves the base (no `selectedVariant`); `[P]` for the base texture until a shipped-game reading agrees.
+
+`NODES` positions are scaled by the part node factor like the part own nodes (Ariane 5 single-bell Poodle, saved bottom node -2.67668 at factor 1). `TEXTURE` without `materialName` swaps the main texture of the material that carries most vertices (`PartVariantSkin`); `_BumpMap` and `shader` are not drawn. RCS blocks: the model holds the nozzles of every variant; the active variant hides the rest (RV-105 9 nozzles, 4 in the default `Angled`, 5/4/3/2 for the horn variants).

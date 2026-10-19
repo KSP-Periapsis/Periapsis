@@ -21,6 +21,9 @@ public sealed class ModelBuilder
 
     public ModelBuilder(TextureCache textures) => _textures = textures;
 
+    /// <summary>The texture cache this builder loads from (plan 380: a variant swaps in a texture of its own, from the same cache).</summary>
+    public TextureCache Textures => _textures;
+
     /// <summary>Builds the clone root for one part model. Not yet in a scene tree.</summary>
     /// <param name="model">The extracted model.</param>
     /// <param name="modelDirectory">Directory holding the model's textures.</param>

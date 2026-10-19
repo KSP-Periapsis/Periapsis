@@ -205,7 +205,7 @@ public static class EditorPlacement
     {
         if (!draft.TryGetEntry(parentEntryId, out var entry))
             return "no entry " + parentEntryId + " (entries=" + draft.Entries.Count + ")";
-        if (lookup(entry.PartName) is not { } parent)
+        if (lookup(entry.PartName)?.WithVariant(entry.LaunchSettings?.SelectedVariant) is not { } parent) // plan 380: the parent's nodes are its variant's
             return "target part not in catalogue: " + entry.PartName;
         var ci = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
@@ -270,7 +270,7 @@ public static class EditorPlacement
             // Plan 335: a part not connected to the root (parked, drawn see-through) is never a snap target.
             if (!draft.IsConnectedToRoot(entry.EntryId))
                 continue;
-            if (poseOf(entry.EntryId) is not { } parentPose || lookup(entry.PartName) is not { } parent)
+            if (poseOf(entry.EntryId) is not { } parentPose || lookup(entry.PartName)?.WithVariant(entry.LaunchSettings?.SelectedVariant) is not { } parent) // plan 380: the parent's nodes are its variant's
                 continue;
             var parentNodes = parent.GetAttachmentNodes();
             if (parentNodes.Count == 0)
@@ -681,7 +681,7 @@ public static class EditorPlacement
 
     private static bool AttachLegal(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, PartDefinition held, string parentEntryId, AttachmentNode parentNode, AttachmentNode childNode)
     {
-        if (!draft.TryGetEntry(parentEntryId, out var parentEntry) || lookup(parentEntry.PartName) is not { } parent)
+        if (!draft.TryGetEntry(parentEntryId, out var parentEntry) || lookup(parentEntry.PartName)?.WithVariant(parentEntry.LaunchSettings?.SelectedVariant) is not { } parent)
             return false;
         if (held.AttachRules is not { Length: 5 } || parent.AttachRules is not { Length: 5 })
             return false;

@@ -25,6 +25,8 @@ public sealed partial class PartWindow : DraggablePanel
     private readonly Dictionary<string, (Label Text, Godot.Range Bar)> _resourceRows = new(StringComparer.Ordinal);
     private readonly HashSet<string> _fillDragging = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _buttons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _variantButtons = new(StringComparer.Ordinal);
+    private readonly List<string> _variantOrder = new();
     private Button? _deploy;
     private string? _deployActionId;
     private HSlider? _thrust;
@@ -73,6 +75,12 @@ public sealed partial class PartWindow : DraggablePanel
 
     /// <summary>The bar (flight) or slider (editor) of a resource row, or null.</summary>
     public Godot.Range? ResourceControl(string resource) => _resourceRows.TryGetValue(resource, out var row) ? row.Bar : null;
+
+    /// <summary>The variant selector's button of a variant name (plan 380), or null.</summary>
+    public Button? VariantButton(string variantName) => _variantButtons.TryGetValue(variantName, out var button) ? button : null;
+
+    /// <summary>The variant selector's names, in the order drawn (plan 380); empty for a part with no variants.</summary>
+    public IReadOnlyList<string> VariantNames => _variantOrder;
 
     /// <summary>The action ids of the buttons, in the order drawn.</summary>
     public IReadOnlyList<string> ButtonIds => _buttonOrder;
@@ -179,13 +187,35 @@ public sealed partial class PartWindow : DraggablePanel
         _fillDragging.Clear();
         _buttons.Clear();
         _buttonOrder.Clear();
+        _variantButtons.Clear();
+        _variantOrder.Clear();
         _deploy = null;
         _thrust = null;
         _thrustText = null;
         _thrustDragging = false;
 
+        if (m.Variant is { } variant)
+        {
+            // Plan 380: one button per variant, the current one lit; a click selects it (the symmetry set follows, the model redraws).
+            Section("Variant");
+            foreach (var option in variant.Options)
+            {
+                var id = PartWindowModel.EditorActionVariantPrefix + option.Name;
+                var button = UiKit.ActionButton(option.Label);
+                UiKit.SetButtonLook(button, option.Selected ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+                button.Pressed += () => Execute?.Invoke(id, 0.0);
+                _body.AddChild(button);
+                _variantButtons[option.Name] = button;
+                _variantOrder.Add(option.Name);
+            }
+            if (!string.IsNullOrEmpty(variant.Detail))
+                _body.AddChild(UiKit.Text(variant.Detail, UiTheme.FontCaption, UiTheme.TextDim));
+        }
+
         if (m.Deploy is { } deploy)
         {
+            if (m.Variant is not null)
+                Divider();
             Section("Deploy");
             _deploy = UiKit.ActionButton(deploy.Text);
             UiKit.SetButtonLook(_deploy, !deploy.Enabled ? UiKit.ButtonLook.Disabled : deploy.Extended ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);

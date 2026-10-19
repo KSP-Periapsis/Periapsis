@@ -38,6 +38,12 @@ public readonly record struct PartWindowThrustRow(double Limit)
 /// <summary>A read-only line: a key (its row name) and the text.</summary>
 public readonly record struct PartWindowInfoRow(string Key, string Text);
 
+/// <summary>One choice of the variant selector (plan 380): the name a selection passes back, the label shown, and whether it is the part's current one.</summary>
+public readonly record struct PartWindowVariantOption(string Name, string Label, bool Selected);
+
+/// <summary>The variant selector of an editor part window (plan 380): a part with <c>ModulePartVariants</c> lists its variants; <see cref="Detail"/> is the dim line under them (mass and cost change), empty for none.</summary>
+public readonly record struct PartWindowVariantRow(IReadOnlyList<PartWindowVariantOption> Options, string Detail);
+
 /// <summary>A plain action button; <see cref="Id"/> is what the session executes.</summary>
 public readonly record struct PartWindowActionRow(string Id, string Label, bool Enabled, string? DisabledReason)
 {
@@ -86,6 +92,9 @@ public sealed partial class PartWindowModel
     /// <summary>The thrust-limit slider, or null for a part that is not an engine.</summary>
     public PartWindowThrustRow? Thrust { get; set; }
 
+    /// <summary>The variant selector (plan 380, editor only), or null for a part with no variants.</summary>
+    public PartWindowVariantRow? Variant { get; set; }
+
     /// <summary>Read-only lines: temperature, engine, parachute, sun, power, converters, drill, hibernation.</summary>
     public List<PartWindowInfoRow> Info { get; } = new();
 
@@ -105,6 +114,12 @@ public sealed partial class PartWindowModel
         if (Deploy.HasValue) sb.Append("dep|");
         foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append(r.Editable ? ":e" : "").Append('|');
         if (Thrust.HasValue) sb.Append("thr|");
+        if (Variant is { } v)
+        {
+            sb.Append("V:");
+            foreach (var o in v.Options) sb.Append(o.Name).Append(o.Selected ? "*" : "").Append(',');
+            sb.Append(v.Detail).Append('|');
+        }
         foreach (var i in Info) sb.Append("I:").Append(i.Key).Append('|');
         foreach (var c in Crew) sb.Append("C:").Append(c).Append('|');
         foreach (var a in Actions)

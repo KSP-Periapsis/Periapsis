@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 
@@ -31,6 +33,34 @@ public sealed partial class PartWindowModel
     /// <summary>The flag decal's mirror toggle (plan 350, the original's <c>isMirrored</c>).</summary>
     public const string EditorActionFlagMirrored = "MirrorFlagDecal";
 
+    /// <summary>A variant selector option's action id is this prefix and the variant's name (plan 380); the base is <see cref="PartVariantsEntry.BaseName"/>.</summary>
+    public const string EditorActionVariantPrefix = "editor.variant:";
+
+    /// <summary>The label of a variant in the selector: its <c>displayName</c> through the localisation, else its name.</summary>
+    public static string VariantLabel(PartVariant variant, LocalizationDictionary? localization)
+    {
+        var text = variant.Label;
+        if (localization is not null && LocalizationDictionary.IsAutoLocReference(text) && localization.KeyExists(PartNameResolver.DefaultLanguage, text))
+        {
+            var resolved = localization.Resolve(PartNameResolver.DefaultLanguage, text);
+            if (!string.IsNullOrWhiteSpace(resolved))
+                return resolved;
+        }
+        return text.StartsWith('#') ? variant.Name : text;
+    }
+
+    /// <summary>The "mass +0.0100 t, cost +7" line of a variant against the part's own figures, or empty when it changes neither.</summary>
+    public static string VariantDeltaText(PartVariant variant)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        if (System.Math.Abs(variant.MassDeltaTonnes) > 1e-12)
+            parts.Add("mass " + (variant.MassDeltaTonnes > 0 ? "+" : "") + variant.MassDeltaTonnes.ToString("0.#####", ci) + " t");
+        if (System.Math.Abs(variant.CostDelta) > 1e-9)
+            parts.Add("cost " + (variant.CostDelta > 0 ? "+" : "") + variant.CostDelta.ToString("0.##", ci));
+        return string.Join(", ", parts);
+    }
+
     /// <summary>True when the part has anything to deploy: a deployable wheel or leg, or a panel, antenna or radiator module.</summary>
     public static bool IsEditorDeployable(PartDefinition part) =>
         (WheelPartData.TryParseWheel(part, out var spec) && CraftDeployStates.IsDeployableWheel(spec))
@@ -59,10 +89,19 @@ public sealed partial class PartWindowModel
     /// The editor window of a draft entry: launch settings as rows. A part with none of them (a strut) has no rows. The note counts the other parts of the symmetry
     /// set the settings apply to.
     /// </summary>
-    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title)
+    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null)
     {
         var settings = SettingsOf(draft, entryId);
         var m = new PartWindowModel { Title = title };
+
+        if (part.Variants is { } variants)
+        {
+            var active = variants.Active(settings.SelectedVariant);
+            var options = new List<PartWindowVariantOption>();
+            foreach (var option in variants.Options)
+                options.Add(new PartWindowVariantOption(option.Name, VariantLabel(option, localization), ReferenceEquals(option, active)));
+            m.Variant = new PartWindowVariantRow(options, VariantDeltaText(active));
+        }
 
         if (IsEditorDeployable(part))
         {
@@ -104,6 +143,8 @@ public sealed partial class PartWindowModel
         if (!draft.TryGetEntry(entryId, out _))
             return "no such part in the draft";
         var settings = SettingsOf(draft, entryId);
+        if (actionId.StartsWith(EditorActionVariantPrefix, StringComparison.Ordinal))
+            return EditorVariantRules.Select(draft, entryId, part, actionId.Substring(EditorActionVariantPrefix.Length));
         if (actionId == EditorActionDeploy)
         {
             if (!IsEditorDeployable(part))

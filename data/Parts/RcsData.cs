@@ -204,7 +204,7 @@ public static class RcsData
             var directions = TryResolveDirections(entry, installRoot);
             if (directions is { Count: > 0 })
             {
-                result[kvp.Key] = entry with { Directions = directions, Positions = TryResolvePositions(entry, installRoot, directions.Count) };
+                result[kvp.Key] = entry with { Directions = directions, Positions = TryResolvePositions(entry, installRoot, directions.Count), NozzlePaths = TryResolvePaths(entry, installRoot, directions.Count) };
             }
             else
             {
@@ -279,6 +279,53 @@ public static class RcsData
         catch
         {
             return null;
+        }
+    }
+
+    /// <summary>Plan 380: the object names from the root to each nozzle, in the order <see cref="CollectDirections"/> yields; null when the count does not line up.</summary>
+    private static IReadOnlyList<IReadOnlyList<string>>? TryResolvePaths(RcsEntry entry, string installRoot, int expectedCount)
+    {
+        var modelPath = entry.ModelPath!;
+        if (!modelPath.EndsWith(".mu", StringComparison.OrdinalIgnoreCase))
+            modelPath += ".mu";
+        try
+        {
+            var extract = MuMeshExtractor.ExtractFile(FullModelPath(modelPath, installRoot));
+            if (extract.RootObject is null)
+                return null;
+            var paths = new List<IReadOnlyList<string>>();
+            CollectPaths(extract.RootObject, entry.ThrusterTransformName!, new List<string>(), paths);
+            return paths.Count == expectedCount ? paths : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void CollectPaths(ObjectNode node, string name, List<string> trail, List<IReadOnlyList<string>> paths)
+    {
+        trail.Add(node.Name ?? string.Empty);
+        if (string.Equals(node.Name, name, StringComparison.Ordinal))
+            CollectLeafPaths(node, trail, paths);
+        else
+            foreach (var child in node.Children)
+                CollectPaths(child, name, trail, paths);
+        trail.RemoveAt(trail.Count - 1);
+    }
+
+    private static void CollectLeafPaths(ObjectNode node, List<string> trail, List<IReadOnlyList<string>> paths)
+    {
+        if (node.Children.Count == 0)
+        {
+            paths.Add(trail.ToArray());
+            return;
+        }
+        foreach (var child in node.Children)
+        {
+            trail.Add(child.Name ?? string.Empty);
+            CollectLeafPaths(child, trail, paths);
+            trail.RemoveAt(trail.Count - 1);
         }
     }
 
@@ -469,8 +516,56 @@ public static class RcsData
         /// Plan 145: per-nozzle positions (metres, part's body frame, relative to the part origin), parallel to
         /// <see cref="Directions"/>. Null when not resolved; the caller then uses the part origin.
         /// </summary>
-        IReadOnlyList<Vec3d>? Positions = null)
+        IReadOnlyList<Vec3d>? Positions = null,
+        /// <summary>
+        /// Plan 380: per nozzle, the names of the model objects from the root down to the nozzle, parallel to <see cref="Directions"/>. A variant that hides one of them
+        /// hides the nozzle (<see cref="ActiveNozzles"/>). Null when not resolved.
+        /// </summary>
+        IReadOnlyList<IReadOnlyList<string>>? NozzlePaths = null)
     {
+        /// <summary>
+        /// Plan 380: the indexes of the nozzles the placed part really has: those no object of the active variant (<paramref name="variantName"/>, null for the default)
+        /// hides, and of nozzles at one position pointing one way (a duplicate transform) only the first. Every nozzle when the part has no variants or no paths.
+        /// </summary>
+        private static bool Near(Vec3d a, Vec3d b) => Math.Abs(a.X - b.X) < 1e-4 && Math.Abs(a.Y - b.Y) < 1e-4 && Math.Abs(a.Z - b.Z) < 1e-4;
+
+        public IReadOnlyList<int> ActiveNozzles(PartDefinition? definition, string? variantName)
+        {
+            var directions = ResolvedDirections;
+            var result = new List<int>(directions.Count);
+            var variants = definition?.Variants;
+            for (var i = 0; i < directions.Count; i++)
+            {
+                if (variants is not null && NozzlePaths is { } paths && i < paths.Count)
+                {
+                    var hidden = false;
+                    foreach (var pair in variants.Active(variantName).GameObjects)
+                    {
+                        if (!pair.Value && paths[i].Contains(pair.Key))
+                        {
+                            hidden = true;
+                            break;
+                        }
+                    }
+                    if (hidden)
+                        continue;
+                }
+                var duplicate = false;
+                foreach (var kept in result)
+                {
+                    var samePlace = Positions is not { } ps || ps.Count != directions.Count || Near(ps[i], ps[kept]);
+                    if (samePlace && Near(directions[i], directions[kept]))
+                    {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate)
+                    result.Add(i);
+            }
+            return result;
+        }
+
         /// <summary>Directions, never null — empty list when unresolved.</summary>
         public IReadOnlyList<Vec3d> ResolvedDirections => Directions ?? EmptyDirections;
     }

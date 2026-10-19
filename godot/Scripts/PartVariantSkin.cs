@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The texture a part variant draws its model with (plan 380): the variant's <c>TEXTURE</c> node names a <c>mainTextureURL</c> (a GameData-rooted path, loaded at runtime
+/// from the install), and the part's main texture is swapped for it. Without a <c>materialName</c> the swap is for the material that carries most of the model: the main
+/// texture shared by the largest number of drawn vertices (a pod's body and its flag decal share one image and both change; a model with two unrelated textures keeps the
+/// smaller one). With a <c>materialName</c> only the materials of that name change. The shared template's materials are never touched: each surface gets an instance
+/// override, kept per source material and image so the parts of one craft share it. The implicit base and a variant with no <c>TEXTURE</c> leave the model as built.
+/// <para>The normal map (<c>_BumpMap</c>) and the shader name are not used: this head draws the main texture only (docs/27).</para>
+/// </summary>
+public sealed class PartVariantSkin
+{
+    private readonly TextureCache _textures;
+    private readonly string _gameData;
+    private readonly Dictionary<(ulong Source, string Url), StandardMaterial3D> _materials = new();
+
+    public PartVariantSkin(TextureCache textures, string gameDataDirectory)
+    {
+        _textures = textures;
+        _gameData = gameDataDirectory;
+    }
+
+    /// <summary>Swaps the texture of a freshly built part model for the selected variant's (the saved name, else the default). Returns how many surfaces changed.</summary>
+    public int Apply(Node3D clone, PartDefinition definition, string? variantName)
+    {
+        if (definition.Variants is not { } variants)
+            return 0;
+        var changed = 0;
+        foreach (var node in variants.Active(variantName).TextureNodes)
+        {
+            if (node.MainTextureUrl is not { } url)
+                continue;
+            var full = Path.Combine(_gameData, url.Replace('/', Path.DirectorySeparatorChar));
+            var texture = _textures.Get(Path.GetDirectoryName(full) ?? _gameData, Path.GetFileName(full));
+            if (texture is null)
+                continue;
+            var surfaces = new List<(MeshInstance3D Instance, int Surface, StandardMaterial3D Material, int Vertices)>();
+            Collect(clone, surfaces);
+            if (surfaces.Count == 0)
+                continue;
+
+            Func<StandardMaterial3D, bool> wanted;
+            if (node.MaterialName is { } materialName)
+                wanted = m => string.Equals(m.ResourceName, materialName, StringComparison.Ordinal);
+            else
+            {
+                var weight = new Dictionary<Texture2D, int>();
+                foreach (var s in surfaces)
+                    if (s.Material.AlbedoTexture is { } t)
+                        weight[t] = weight.GetValueOrDefault(t) + s.Vertices;
+                Texture2D? dominant = null;
+                var best = -1;
+                foreach (var pair in weight)
+                {
+                    if (pair.Value > best)
+                    {
+                        best = pair.Value;
+                        dominant = pair.Key;
+                    }
+                }
+                if (dominant is null)
+                    continue;
+                wanted = m => ReferenceEquals(m.AlbedoTexture, dominant);
+            }
+
+            foreach (var s in surfaces)
+            {
+                if (!wanted(s.Material))
+                    continue;
+                var key = (s.Material.GetInstanceId(), url);
+                if (!_materials.TryGetValue(key, out var skinned))
+                {
+                    skinned = (StandardMaterial3D)s.Material.Duplicate();
+                    skinned.AlbedoTexture = texture;
+                    skinned.AlbedoColor = Colors.White;
+                    _materials[key] = skinned;
+                }
+                s.Instance.SetSurfaceOverrideMaterial(s.Surface, skinned);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static void Collect(Node node, List<(MeshInstance3D, int, StandardMaterial3D, int)> into)
+    {
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D { Visible: false })
+                continue;
+            if (child is MeshInstance3D { Mesh: { } mesh } instance)
+            {
+                for (var i = 0; i < mesh.GetSurfaceCount(); i++)
+                {
+                    if (instance.GetActiveMaterial(i) is StandardMaterial3D material && mesh is ArrayMesh array)
+                        into.Add((instance, i, material, array.SurfaceGetArrayLen(i)));
+                }
+            }
+            Collect(child, into);
+        }
+    }
+}

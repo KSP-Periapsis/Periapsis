@@ -346,7 +346,7 @@ void fragment() {
         {
             var entry = entries[i];
             var launch = entry.LaunchSettings ?? default;
-            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false);
+            var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false, launch.SelectedVariant);
             holder.Transform = Frames.PartTransform(entry.AssemblyPose);
             // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
             var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));

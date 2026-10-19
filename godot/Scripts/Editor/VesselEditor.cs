@@ -300,7 +300,14 @@ public sealed partial class VesselEditor : Node
             UpdateStatus();
         };
         _ui.AddChild(_toolStrip);
-        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName);
+        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization);
+        _partWindows.VariantChanged += _ =>
+        {
+            // Plan 380: a variant changes the objects shown, the texture and the nodes (the draft moved what hangs on a moved node): draw the draft again.
+            _gizmo.ClearSelection();
+            _scene.Rebuild(_draft);
+            RefreshCentres();
+        };
         _partWindows.SettingChanged += _ =>
         {
             _scene.RefreshDeploy(_draft); // plan 332: a changed start state plays its animation

@@ -53,6 +53,7 @@ public sealed class VesselNodes
     private readonly ModelBuilder _models;
     private readonly PartCatalogue? _catalogue;
     private readonly string? _gameDataDirectory;
+    private PartVariantSkin? _skin;
     private readonly Action<string> _log;
     private readonly Dictionary<string, Node3D> _templates;
     private readonly HashSet<string> _placeholderLogged;
@@ -779,6 +780,7 @@ public sealed class VesselNodes
                 // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
                 // the deploy pose, chute, light and heat are posed each frame.
                 PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow);
+                SkinVariant(clone, def, part.VariantName); // plan 380: the variant's texture
                 var linked = LinkedMeshNodes.Capture(clone, def);
                 linked?.Apply(part.LinkedMesh);
                 _linked.Add(linked);
@@ -837,6 +839,15 @@ public sealed class VesselNodes
     /// under the part's holder). The caller frees <paramref name="parent"/> when done.
     /// </summary>
     /// <summary>Plan 357 harness: one engine part built under <paramref name="parent"/> with its plume nodes, or null when the catalogue has no such engine.</summary>
+    /// <summary>Plan 380: swaps the texture of a part model for the selected variant's (the saved name, else the default); the objects it shows are <see cref="PartVisibility"/>'s.</summary>
+    private void SkinVariant(Node3D clone, PartDefinition def, string? variantName)
+    {
+        if (_gameDataDirectory is null || def.Variants is null)
+            return;
+        _skin ??= new PartVariantSkin(_models.Textures, _gameDataDirectory);
+        _skin.Apply(clone, def, variantName);
+    }
+
     public PlumeNodes? BuildEnginePart(string partName, Node3D parent)
     {
         if (_catalogue is null || !_catalogue.TryGet(partName, out var def) || !ExhaustRules.HasEngineModule(def))
@@ -846,6 +857,7 @@ public sealed class VesselNodes
         var clone = InstancePart(def.Name);
         holder.AddChild(clone);
         PartVisibility.Apply(clone, def, null, false);
+        SkinVariant(clone, def, null);
         var container = new Node3D { Name = "plumes" };
         parent.AddChild(container);
         return PlumeNodes.Capture(holder, clone, def, container);
@@ -890,6 +902,7 @@ public sealed class VesselNodes
             var clone = InstancePart(def.Name);
             holder.AddChild(clone);
             PartVisibility.Apply(clone, def, null, false);
+            SkinVariant(clone, def, null);
             var container = new Node3D { Name = "plumes" };
             parent.AddChild(container);
             result.Add((def.Name, PlumeNodes.Capture(holder, clone, def, container)));

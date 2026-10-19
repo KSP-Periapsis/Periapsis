@@ -102,8 +102,44 @@ public sealed class PartDefinition
     /// <summary>Full PART config node (opaque retention).</summary>
     public ConfigNode SourceNode { get; }
 
+    private PartVariantsEntry? _variants;
+    private bool _variantsRead;
+
+    /// <summary>The part's <c>ModulePartVariants</c> (plan 209, 380), or null when it has none. Read once and kept.</summary>
+    public PartVariantsEntry? Variants
+    {
+        get
+        {
+            if (!_variantsRead)
+            {
+                _variants = PartVariantsData.Parse(SourceNode);
+                _variantsRead = true;
+            }
+            return _variants;
+        }
+    }
+
     /// <summary>
-    /// Attachment points from <c>node_stack_*</c> / <c>node_attach</c> pairs (docs/01 §7.1).
+    /// The variant this definition is bound to (plan 380): the <c>selectedVariant</c> a craft saved for one placed part, or null for the part's default. It decides
+    /// which <c>NODES</c> <see cref="GetAttachmentNodes"/> returns. Bind with <see cref="WithVariant"/>.
+    /// </summary>
+    public string? VariantName { get; private set; }
+
+    /// <summary>
+    /// A copy of this definition bound to the variant a placed part has (plan 380: the one rule every node reader shares). A part with no variants, and a null or
+    /// unchanged name, return this instance.
+    /// </summary>
+    public PartDefinition WithVariant(string? savedName)
+    {
+        if (Variants is null || string.Equals(savedName, VariantName, StringComparison.Ordinal))
+            return this;
+        var copy = (PartDefinition)MemberwiseClone();
+        copy.VariantName = string.IsNullOrWhiteSpace(savedName) ? null : savedName.Trim();
+        return copy;
+    }
+
+    /// <summary>
+    /// Attachment points from <c>node_stack_*</c> / <c>node_attach</c> pairs (docs/01 §7.1), with the bound variant's <c>NODES</c> (the default variant's when none is bound).
     /// Invalid or non-node keys are ignored. Positions are in <b>metres</b>: the config position × <see cref="NodeScale"/>
     /// (plan 093); directions and size class are unchanged.
     /// </summary>

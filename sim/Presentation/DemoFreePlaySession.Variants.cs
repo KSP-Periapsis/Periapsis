@@ -52,13 +52,14 @@ public sealed partial class DemoFreePlaySession
                 || PartVariantsData.ReadPart(def) is not { } variants)
                 continue;
             var index = variants.Resolve(SelectedVariantOf(vesselIndex, part.PartInstanceId));
+            var active = variants.Active(SelectedVariantOf(vesselIndex, part.PartInstanceId));
             string? label = null;
             occlusion?.CubeLabels.TryGetValue(part.PartInstanceId, out label);
             double? configKg = def.MassTonnes is double t
-                ? Units.MassUnits.TonnesToKg(t + variants.Variants[index].MassDeltaTonnes)
+                ? Units.MassUnits.TonnesToKg(t + active.MassDeltaTonnes)
                 : null;
             result.Add(new PartVariantReadout(
-                part.PartInstanceId, part.PartName, variants.Variants[index].Name, index, label, part.MassKg, configKg));
+                part.PartInstanceId, part.PartName, active.Name, index, label, part.MassKg, configKg));
         }
         return result;
     }

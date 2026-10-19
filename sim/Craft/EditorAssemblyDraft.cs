@@ -886,6 +886,54 @@ public sealed class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Change one launch setting of <paramref name="entryId"/> and of every current symmetry-group member, each from its own settings (plan 380: a part window row that
+    /// must not overwrite the others' fills the way <see cref="SetLaunchSettings"/> does). Throws for an unknown entry id.
+    /// </summary>
+    public void UpdateLaunchSettings(string entryId, Func<PartLaunchSettings, PartLaunchSettings> change)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        Guard.ThrowIfNull(change);
+        if (IndexOf(entryId) < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        foreach (var m in GetGroupMembers(entryId))
+        {
+            var i = IndexOf(m.EntryId);
+            if (i >= 0)
+                _entries[i] = _entries[i] with { LaunchSettings = change(_entries[i].LaunchSettings ?? default) };
+        }
+    }
+
+    /// <summary>Set the mass of one entry, tonnes (plan 380: a variant's mass delta rides on the part's own). One entry only. Throws for an unknown entry id.</summary>
+    public void SetEntryMass(string entryId, double? massTonnes)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        _entries[i] = _entries[i] with { MassTonnes = massTonnes };
+    }
+
+    /// <summary>
+    /// Move <paramref name="entryId"/> and everything attached beneath it by <paramref name="delta"/> in the assembly frame (plan 380: a variant moved the node the
+    /// part hangs on). Parent and node keys are unchanged; the natural poses move with them. Throws for an unknown entry id.
+    /// </summary>
+    public void TranslateSubtree(string entryId, Vec3 delta)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        if (IndexOf(entryId) < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        foreach (var e in GetSubtree(entryId))
+        {
+            var i = IndexOf(e.EntryId);
+            if (i < 0)
+                continue;
+            var entry = _entries[i];
+            var natural = entry.NaturalAssemblyPose is { } n ? new Pose(n.Position + delta, n.Rotation) : (Pose?)null;
+            _entries[i] = entry with { AssemblyPose = new Pose(entry.AssemblyPose.Position + delta, entry.AssemblyPose.Rotation), NaturalAssemblyPose = natural };
+        }
+    }
+
+    /// <summary>
     /// Replace the action-group assignments of <paramref name="entryId"/> (plan 375). With <paramref name="wholeSet"/> (the editor's rule: a
     /// symmetry set is always assigned together, owner decision) every member of the group takes them; without it only that entry (a craft
     /// being loaded, whose parts may differ). Throws for an unknown entry id.

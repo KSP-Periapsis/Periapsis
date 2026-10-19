@@ -215,7 +215,7 @@ public sealed class CraftAssembly
 
             parts.Add(new CraftAssemblyPart(
                 cp.PartValue, cp.GetPartName(), pose, mass, ReadStage(cp),
-                AftExtentBelowOrigin(def),
+                AftExtentBelowOrigin(def?.WithVariant(PartVariantsData.SavedSelection(cp))), // plan 380: the saved variant's nodes
                 ParentInstanceId: parentByChild.TryGetValue(cp.PartValue, out var linkedParent)
                     ? linkedParent
                     : parentByChild.Count > 0 ? null : ReadParentInstanceId(cp),

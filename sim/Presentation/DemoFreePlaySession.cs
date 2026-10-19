@@ -3739,7 +3739,7 @@ public sealed partial class DemoFreePlaySession
             attitude,
             momentOfInertia,
             reactionWheelTorque,
-            BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName),
+            BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName, _partCatalogueByName, World.Vessels[PrimaryVesselIndex].SelectedVariants),
             RcsEnabled,
             stabilityAssist: AssistActive,
             holdAttitude: _holdAttitude,
@@ -5025,7 +5025,7 @@ public sealed partial class DemoFreePlaySession
                 ? default
                 : Data.Parts.ReactionWheelData.SumForParts(
                     _reactionWheelsByPartName, assemblyParts.Select(p => p.PartName));
-            var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName);
+            var rcsThrusters = BuildRcsThrusters(assemblyParts, centreOfMass, _rcsByPartName, _partCatalogueByName, World.Vessels[PrimaryVesselIndex].SelectedVariants);
             _lastRcsThrusters = rcsThrusters;
 
             // The total the mount shares are apportioned out of MUST be the thrust this step will
@@ -5598,7 +5598,9 @@ public sealed partial class DemoFreePlaySession
     public static IReadOnlyList<FlightControls.RcsThruster> BuildRcsThrusters(
         IReadOnlyList<CraftAssemblyPart> parts,
         Vec3 centreOfMass,
-        IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName)
+        IReadOnlyDictionary<string, Data.Parts.RcsData.RcsEntry>? rcsByPartName,
+        IReadOnlyDictionary<string, Data.Parts.PartDefinition>? catalogue = null,
+        IReadOnlyDictionary<string, string>? selectedVariants = null)
     {
         if (rcsByPartName is not { Count: > 0 })
             return System.Array.Empty<FlightControls.RcsThruster>();
@@ -5620,9 +5622,16 @@ public sealed partial class DemoFreePlaySession
                 var partRotation = CraftAssembly.AssemblyToBodyOrientation(part.LocalPose.Rotation);
                 // One thruster per nozzle direction. Thrust is divided equally among nozzles
                 // since the config's thrusterPower is per-part total.
-                var perNozzleThrust = rcs.ThrustNewtons / directions.Count;
+                // Plan 380: only the nozzles of the part's active variant (a block's model holds the nozzles of every variant, and a duplicate transform is one nozzle).
+                Data.Parts.PartDefinition? definition = null;
+                catalogue?.TryGetValue(part.PartName, out definition);
+                string? variantName = null;
+                if (part.PartInstanceId is not null)
+                    selectedVariants?.TryGetValue(part.PartInstanceId, out variantName);
+                var active = rcs.ActiveNozzles(definition, variantName);
+                var perNozzleThrust = rcs.ThrustNewtons / System.Math.Max(1, active.Count);
                 var positions = rcs.Positions is { } ps && ps.Count == directions.Count ? ps : null;
-                for (var n = 0; n < directions.Count; n++)
+                foreach (var n in active)
                 {
                     var dir = directions[n];
                     // Plan 145: the arm is the nozzle's own position (part origin + part orientation x nozzle offset),

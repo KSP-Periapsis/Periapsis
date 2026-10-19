@@ -456,7 +456,7 @@ public static class CraftDeployStates
             if (!catalogue.TryGetValue(craftPart.GetPartName(), out var def)
                 || PartVariantsData.ReadPart(def) is not { } variants)
                 continue;
-            result[craftPart.PartValue] = variants.Variants[variants.Resolve(PartVariantsData.SavedSelection(craftPart))].Name;
+            result[craftPart.PartValue] = variants.Active(PartVariantsData.SavedSelection(craftPart)).Name;
         }
         return result;
     }

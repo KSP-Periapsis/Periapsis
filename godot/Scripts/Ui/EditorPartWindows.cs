@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
@@ -20,10 +21,12 @@ public sealed partial class EditorPartWindows : Control
     private readonly Func<EditorAssemblyDraft> _draft;
     private readonly Func<string, PartDefinition?> _definition;
     private readonly Func<PartDefinition, string> _title;
+    private readonly LocalizationDictionary? _localization;
     private readonly List<PartWindow> _windows = new();
 
-    public EditorPartWindows(Func<EditorAssemblyDraft> draft, Func<string, PartDefinition?> definition, Func<PartDefinition, string> title)
+    public EditorPartWindows(Func<EditorAssemblyDraft> draft, Func<string, PartDefinition?> definition, Func<PartDefinition, string> title, LocalizationDictionary? localization = null)
     {
+        _localization = localization;
         _draft = draft;
         _definition = definition;
         _title = title;
@@ -33,6 +36,9 @@ public sealed partial class EditorPartWindows : Control
 
     /// <summary>Raised after a window's control changed a launch setting (the editor redraws a deploy pose and its status).</summary>
     public event Action<string>? SettingChanged;
+
+    /// <summary>Raised after a variant was selected in a window (plan 380): the editor draws the symmetry set again, since the objects, the texture and the nodes changed.</summary>
+    public event Action<string>? VariantChanged;
 
     /// <summary>The open windows, oldest first.</summary>
     public IReadOnlyList<PartWindow> Windows => _windows;
@@ -113,7 +119,7 @@ public sealed partial class EditorPartWindows : Control
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
         window.CloseRequested += Close;
-        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part)));
+        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization));
         AddChild(window);
         _windows.Add(window);
         // Plan 363: a window the player has moved before opens where they left it.
@@ -152,7 +158,7 @@ public sealed partial class EditorPartWindows : Control
                 Close(window);
                 continue;
             }
-            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part)));
+            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization));
         }
     }
 
@@ -162,7 +168,11 @@ public sealed partial class EditorPartWindows : Control
         if (error is not null)
             GD.PushWarning($"[Periapsis.Godot] editor part window {actionId}: {error}");
         else
+        {
+            if (actionId.StartsWith(PartWindowModel.EditorActionVariantPrefix, StringComparison.Ordinal))
+                VariantChanged?.Invoke(window.PartId);
             SettingChanged?.Invoke(window.PartId);
+        }
         // A slider's own value stands while it is in the hand; the toggles show their new label now.
         if (actionId != DemoFreePlaySession.ActionThrustLimit && !actionId.StartsWith(PartWindowModel.EditorActionFillPrefix, StringComparison.Ordinal))
             RefreshNow();
