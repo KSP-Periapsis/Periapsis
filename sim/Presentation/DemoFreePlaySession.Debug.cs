@@ -53,6 +53,13 @@ public sealed partial class DemoFreePlaySession
             return false;
         }
 
+        // Plan 374: inside the atmosphere the orbital speed burns the craft up within seconds and the crew with it, so that is not a placement.
+        if (body.AtmosphereTopAltitude is > 0 && altitudeMetres < body.AtmosphereTopAltitude)
+        {
+            message = $"That altitude is inside the atmosphere (it reaches {body.AtmosphereTopAltitude / 1000.0:F0} km); a craft at orbital speed there burns up.";
+            return false;
+        }
+
         ReleaseClampsForDebug();
         var mass = PrimaryInventory?.TotalMassKg ?? (TryPrimaryPhys(out var current, out _) ? current.Mass : 1.0);
         var position = new Vec3(orbitRadius, 0, 0);
@@ -60,6 +67,7 @@ public sealed partial class DemoFreePlaySession
         SetPrimaryPhysics(new PhysicsState(body.Id, position, velocity, UniversalTime, mass));
         SetPrimaryAttitude(FlightControls.LookRotation(velocity, position));
         message = $"In a circular orbit {altitudeMetres / 1000.0:F1} km above {DebugBodyName(body)}.";
+        PostDebugMoved(message);
         return true;
     }
 
@@ -116,8 +124,13 @@ public sealed partial class DemoFreePlaySession
         _groundClearanceMetres = clearance;
         SpawnedOnPad = false;
         message = $"Landed on {DebugBodyName(body)} at {latitudeDegrees:F3}, {longitudeDegrees:F3}.";
+        PostDebugMoved(message);
         return true;
     }
+
+    /// <summary>Plan 374: the neutral log line for a debug placement (a move is not a loss, and nothing else is posted for it).</summary>
+    private void PostDebugMoved(string text) =>
+        PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Info, "Debug: moved", text);
 
     private bool DebugCanPlace(out string message)
     {
