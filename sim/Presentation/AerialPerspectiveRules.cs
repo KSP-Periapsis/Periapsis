@@ -23,12 +23,15 @@ public static class AerialPerspectiveRules
 
     /// <summary>
     /// Plan 379: the one strength knob, the share of the plan-351 haze that is drawn (2/3: the owner found the original a bit thick). Every surface that is hazed (terrain, water, the far globe) multiplies its
-    /// raw opacity by <see cref="Weight"/>, which carries this, so turning the haze up or down is this one number.
+    /// raw opacity by this, so turning the haze up or down is this one number.
     /// </summary>
     public const double Strength = 2.0 / 3.0;
 
-    /// <summary>The haze is thinned toward space: whole below this fraction of the air's depth (plan 379: 0.25, was 0.5, a longer ramp), gone at <see cref="SpaceFadeEnd"/>.</summary>
+    /// <summary>Plan 389: the camera's height range over which the haze's COLOUR changes from the camera's own sky colour (on the ground) to a noon sky colour with the sun's side taken per surface point (from space): a quarter of the air's depth to its top. It does not touch the opacity, which comes from the air the view ray crosses.</summary>
     public const double SpaceFadeStart = 0.25, SpaceFadeEnd = 1.0;
+
+    /// <summary>Plan 389: segments the air path is cut into (the shaders use the same count).</summary>
+    public const int PathSegments = 8;
 
     /// <summary>How far above the true horizon (the one the planet's curve makes, below the horizontal from up high) the haze colour is looked up, degrees: where the sky meets the far ground.</summary>
     public const double ColourElevationDegrees = 2.0;
@@ -42,13 +45,15 @@ public static class AerialPerspectiveRules
     /// <summary>Scale height of the haze, metres (the same fraction of the air's depth the sky shell uses); 0 with no air.</summary>
     public static double ScaleHeight(BodyAtmosphereVisual? visual) => visual is null ? 0.0 : SysMath.Max(visual.ScaleDepthFraction * visual.OuterAltitudeMetres, 1.0);
 
-    /// <summary>1 inside the air, fading to 0 by the top of it: the haze does not reach space. Plan 379: this multiplies the haze's opacity (see <see cref="Weight"/>), not its extinction: scaling the extinction
-    /// made the far ground stay pinned at <see cref="MaxOpacity"/> while the air thinned, then clear within a few kilometres of climb.</summary>
-    public static double SpaceFade(double cameraAltitudeMetres, double airDepthMetres)
+    /// <summary>
+    /// Plan 389: 0 inside the air, rising smoothly to 1 at the top of it and above. Only the haze colour uses it (ground: the camera's own sky colour, space: a noon colour lit per surface point; see the shader chunk).
+    /// Plan 379 multiplied the haze's opacity by 1 minus this, which made the planet go fully clear from 60 km up although a view ray from there still crosses the whole air column.
+    /// </summary>
+    public static double SpaceFraction(double cameraAltitudeMetres, double airDepthMetres)
     {
         if (airDepthMetres <= 0.0)
-            return 0.0;
-        return 1.0 - SmoothStep(SpaceFadeStart * airDepthMetres, SpaceFadeEnd * airDepthMetres, cameraAltitudeMetres);
+            return 1.0;
+        return SmoothStep(SpaceFadeStart * airDepthMetres, SpaceFadeEnd * airDepthMetres, cameraAltitudeMetres);
     }
 
     /// <summary>
@@ -68,11 +73,69 @@ public static class AerialPerspectiveRules
     /// <summary>The share of a surface's colour replaced by haze (0 to <see cref="MaxOpacity"/>) for an optical depth.</summary>
     public static double Opacity(double opticalDepth) => SysMath.Min(1.0 - SysMath.Exp(-SysMath.Max(opticalDepth, 0.0)), MaxOpacity);
 
-    /// <summary>The factor on a surface's raw opacity this frame: <see cref="Strength"/> times <see cref="SpaceFade"/>. Whole, smooth and monotonic in the camera's height, so the haze thins steadily on the way up.</summary>
-    public static double Weight(double cameraAltitudeMetres, double airDepthMetres) => Strength * SpaceFade(cameraAltitudeMetres, airDepthMetres);
+    /// <summary>The drawn opacity of a surface: <see cref="Opacity"/> of its optical depth times <see cref="Strength"/>. The shaders do the same arithmetic.</summary>
+    public static double Drawn(double opticalDepth) => Opacity(opticalDepth) * Strength;
 
-    /// <summary>The drawn opacity of a surface: <see cref="Opacity"/> of its optical depth times <see cref="Weight"/>. The shaders do the same arithmetic.</summary>
-    public static double Drawn(double opticalDepth, double cameraAltitudeMetres, double airDepthMetres) => Opacity(opticalDepth) * Weight(cameraAltitudeMetres, airDepthMetres);
+    /// <summary>
+    /// Plan 389: optical depth of the air a straight view ray really crosses, on a spherical body. The camera is <paramref name="cameraAltitudeMetres"/> over the surface of a body of radius <paramref name="bodyRadiusMetres"/>;
+    /// <paramref name="cosToUp"/> is the cosine between the ray and the local up at the camera (negative looking down) and <paramref name="distanceMetres"/> the length of the ray (to the surface it hits, or any length). The ray
+    /// is clipped to the air shell (radius body + <paramref name="airDepthMetres"/>): from space the segment starts where it enters the shell, not at the camera. The segment is cut into <see cref="PathSegments"/> pieces, in each of which
+    /// the height is taken as linear, so the integral of <c>exp(-h/H)</c> is closed form. The shaders do the same arithmetic.
+    /// </summary>
+    public static double AirPathOpticalDepth(
+        double seaLevelExtinction, double scaleHeightMetres, double bodyRadiusMetres, double airDepthMetres, double cameraAltitudeMetres, double cosToUp, double distanceMetres)
+    {
+        if (seaLevelExtinction <= 0.0 || scaleHeightMetres <= 0.0 || distanceMetres < 1.0 || airDepthMetres <= 0.0 || bodyRadiusMetres <= 0.0)
+            return 0.0;
+        var rc = bodyRadiusMetres + cameraAltitudeMetres;
+        var b = rc * cosToUp;
+        // Ro^2 - Rc^2 written as a product: no cancellation between two huge squares.
+        var x = (airDepthMetres - cameraAltitudeMetres) * (2.0 * bodyRadiusMetres + airDepthMetres + cameraAltitudeMetres);
+        var disc = b * b + x;
+        if (disc <= 0.0)
+            return 0.0;
+        var sq = SysMath.Sqrt(disc);
+        double t0, t1;
+        if (x >= 0.0)
+        {
+            t0 = 0.0;
+            t1 = b >= 0.0 ? x / (b + sq) : sq - b;
+        }
+        else
+        {
+            if (b >= 0.0)
+                return 0.0;
+            t0 = -x / (sq - b);
+            t1 = sq - b;
+        }
+        var end = SysMath.Min(t1, distanceMetres);
+        if (end <= t0)
+            return 0.0;
+        var step = (end - t0) / PathSegments;
+        var t = t0;
+        var h0 = HeightAt(cameraAltitudeMetres, rc, b, t);
+        var e0 = SysMath.Exp(-h0 / scaleHeightMetres);
+        var sum = 0.0;
+        for (var i = 0; i < PathSegments; i++)
+        {
+            t += step;
+            var h1 = HeightAt(cameraAltitudeMetres, rc, b, t);
+            var e1 = SysMath.Exp(-h1 / scaleHeightMetres);
+            var dh = (h1 - h0) / scaleHeightMetres;
+            sum += SysMath.Abs(dh) < 1e-3 ? 0.5 * (e0 + e1) * step : step * (e0 - e1) / dh;
+            h0 = h1;
+            e0 = e1;
+        }
+        return seaLevelExtinction * sum;
+    }
+
+    /// <summary>Height over the surface at distance t along the ray, computed without subtracting two large radii: (r^2 - rc^2) / (r + rc).</summary>
+    private static double HeightAt(double cameraAltitude, double rc, double b, double t)
+    {
+        var d2 = 2.0 * t * b + t * t;
+        var r = SysMath.Sqrt(SysMath.Max(rc * rc + d2, 0.0));
+        return cameraAltitude + d2 / (r + rc);
+    }
 
     private static double SmoothStep(double edge0, double edge1, double x)
     {

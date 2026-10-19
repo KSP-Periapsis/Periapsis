@@ -42,8 +42,32 @@ public static class GlobeShader
         material.SetShaderParameter("horizon_b", horizonB);
     }
 
-    /// <summary>Plan 379: 1 on the globe of the body whose air the haze globals describe (the camera's body), 0 on every other (the haze is that body's air, not theirs).</summary>
-    public static void SetHaze(ShaderMaterial material, bool on) => material.SetShaderParameter("haze_on", on ? 1f : 0f);
+    /// <summary>
+    /// Plan 389: GLSL for the home body's colour map, which has a thin cyan coast outline (min(g, b) high, where land and ocean colours both have a low one). From distance it is a bright turquoise rim along every
+    /// coast. <c>map_deoutline</c> returns the least cyan of the pixel and its four neighbours one and a half footprints away, so the coast meets the ocean with no line. The terrain and the globe both use it.
+    /// </summary>
+    public const string DeOutlineChunk = @"
+vec3 map_deoutline(sampler2D t, vec2 uv, vec3 c) {
+    vec2 tsz0 = vec2(textureSize(t, 0));
+    vec2 fp = vec2(length(dFdx(uv * tsz0)), length(dFdy(uv * tsz0)));
+    vec2 unit = max(max(fp.x, fp.y), 1.0) / tsz0;
+    vec3 best = c;
+    float best_s = min(c.g, c.b);
+    for (int ring = 1; ring <= 2; ring++) {
+        vec2 off = unit * (1.5 * float(ring));
+        vec3 taps[4] = vec3[4](texture(t, uv + vec2(off.x, 0.0)).rgb, texture(t, uv - vec2(off.x, 0.0)).rgb,
+                               texture(t, uv + vec2(0.0, off.y)).rgb, texture(t, uv - vec2(0.0, off.y)).rgb);
+        for (int i = 0; i < 4; i++) {
+            float sc = min(taps[i].g, taps[i].b);
+            if (sc < best_s) { best_s = sc; best = taps[i]; }
+        }
+    }
+    return best;
+}
+";
+
+    /// <summary>Plan 389: turns on the home body's colour-map clean-up (the coast outline) and the ocean's soft glint.</summary>
+    public static void SetHomeLook(ShaderMaterial material, bool on) => material.SetShaderParameter("home_look", on ? 1f : 0f);
 
     /// <summary>Plan 381: the share of the colour map's own crater contrast kept (<see cref="TerrainShadingRules.MapCraterContrast"/>) and the bump from its shape, on a body with craters.</summary>
     public static void SetCraterLook(ShaderMaterial material, double craterStrength)
@@ -123,13 +147,15 @@ uniform float horizon_max = 0.7;
 uniform float shadow_soft = 0.05;
 uniform float shadow_strength = 1.0;
 uniform float ao_strength = 0.6;
-uniform float haze_on = 0.0;
 // Plan 381: crater_soft is the share of the colour map's own crater contrast kept (1 = the map as it is), crater_bump how much its shape tilts the lit surface.
+uniform float home_look = 0.0;
 uniform float crater_soft = 1.0;
 uniform float crater_bump = 0.0;
 
 " + Chunk + @"
-" + HazeShader.Chunk + @"
+" + HazeShader.GlobeChunk + @"
+" + DeOutlineChunk + @"
+varying float water_k;
 varying vec3 lp;
 varying vec3 v_east;
 varying vec3 v_north;
@@ -149,6 +175,12 @@ void fragment() {
     if (crater_soft < 0.999) {
         vec2 tsz = vec2(textureSize(albedo_tex, 0));
         moon_map(albedo_tex, uv, vec2(length(dFdx(uv * tsz)), length(dFdy(uv * tsz))), crater_soft, crater_bump, map_col, bump_slope);
+    }
+    water_k = 0.0;
+    if (home_look > 0.5) {
+        map_col = map_deoutline(albedo_tex, uv, map_col);
+        // Ocean: blue well over red and green. Plan 389: it gets the sun's glint, broad and soft (the water shader's far roughness).
+        water_k = smoothstep(0.0, 0.08, map_col.b - max(map_col.r * 1.5, map_col.g));
     }
     ALBEDO = map_col;
     ROUGHNESS = 0.95;
@@ -173,9 +205,10 @@ void fragment() {
     AO_LIGHT_AFFECT = 0.0;
 
     // Plan 379: the same distance haze as the terrain and the water (HazeShader.Chunk, the same globals), after lighting, so the ground does not clear when this globe replaces the chunks.
-    float haze = haze_on * haze_opacity(VERTEX, VIEW_MATRIX);
+    float haze = haze_opacity(VERTEX, VIEW_MATRIX);
     ALBEDO *= 1.0 - haze;
-    EMISSION = haze_col * haze;
+    water_k *= 1.0 - haze;
+    EMISSION = haze_colour(VERTEX, VIEW_MATRIX) * haze;
 }
 
 void light() {
@@ -186,6 +219,13 @@ void light() {
         sh = mix(1.0, lit, shadow_strength * relief_on);
     }
     DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * nl * sh / PI;
+    if (water_k > 0.001) {
+        // Plan 389: Blinn-Phong with the exponent of roughness 0.42 (2 / r^4 - 2), a broad soft patch from orbit, normalised so its peak is not a hot disc.
+        vec3 hv = normalize(LIGHT + VIEW);
+        float shin = 2.0 / pow(0.42, 4.0) - 2.0;
+        float spec = pow(max(dot(NORMAL, hv), 0.0), shin) * (shin + 2.0) / (8.0 * PI);
+        SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * nl * sh * spec * 0.12 * water_k;
+    }
 }
 ";
 }

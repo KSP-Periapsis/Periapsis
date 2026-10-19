@@ -287,7 +287,7 @@ public sealed class TerrainNodes : IDisposable
     private void Show(TerrainQuadtreeKey key, ChunkMeshes chunk)
     {
         _root.AddChild(chunk.Terrain);
-        if (chunk.Water is not null)
+        if (chunk.Water is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_NO_WATER") != "1")
             _root.AddChild(chunk.Water);
         _drawn[key] = chunk;
     }

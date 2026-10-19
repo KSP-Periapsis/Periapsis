@@ -59,14 +59,13 @@ public class AerialPerspectiveRules351Tests
     }
 
     [Fact]
-    public void The_haze_fades_out_between_a_quarter_of_the_air_and_its_top()
+    public void The_space_fraction_rises_between_a_quarter_of_the_air_and_its_top()
     {
-        // Plan 379 moved the start from half to a quarter of the depth (a longer ramp).
-        Assert.Equal(1.0, AerialPerspectiveRules.SpaceFade(0.0, 70_000.0), 12);
-        Assert.Equal(1.0, AerialPerspectiveRules.SpaceFade(17_500.0, 70_000.0), 12);
-        Assert.Equal(0.5, AerialPerspectiveRules.SpaceFade(43_750.0, 70_000.0), 9);
-        Assert.Equal(0.0, AerialPerspectiveRules.SpaceFade(70_000.0, 70_000.0), 12);
-        Assert.Equal(0.0, AerialPerspectiveRules.SpaceFade(200_000.0, 70_000.0), 12);
-        Assert.Equal(0.0, AerialPerspectiveRules.SpaceFade(0.0, 0.0), 12);
+        // Plan 389: it only moves the haze colour now (the opacity comes from the air path).
+        Assert.Equal(0.0, AerialPerspectiveRules.SpaceFraction(0.0, 70_000.0), 12);
+        Assert.Equal(0.0, AerialPerspectiveRules.SpaceFraction(17_500.0, 70_000.0), 12);
+        Assert.Equal(0.5, AerialPerspectiveRules.SpaceFraction(43_750.0, 70_000.0), 9);
+        Assert.Equal(1.0, AerialPerspectiveRules.SpaceFraction(70_000.0, 70_000.0), 12);
+        Assert.Equal(1.0, AerialPerspectiveRules.SpaceFraction(200_000.0, 70_000.0), 12);
     }
 }

@@ -154,20 +154,6 @@ public sealed class BodyNodes
     public StandardMaterial3D? StandardMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material : null;
 
     /// <summary>The globe's relief material (plan 372), or null when the body has none.</summary>
-    private int _hazeBodyId = -2;
-
-    /// <summary>Plan 379: tells the far globes which of them the haze globals belong to (the camera's body; -1 for none).</summary>
-    public void SetHazeBody(int bodyId)
-    {
-        if (bodyId == _hazeBodyId)
-            return;
-        _hazeBodyId = bodyId;
-        foreach (var (id, entry) in _nodes)
-        {
-            if (entry.Globe is not null)
-                GlobeShader.SetHaze(entry.Globe, id == bodyId);
-        }
-    }
 
     public ShaderMaterial? GlobeMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Globe : null;
 
@@ -401,7 +387,7 @@ public sealed class BodyNodes
         _parent.AddChild(root);
         if (globe is not null)
         {
-            GlobeShader.SetHaze(globe, body.Id == _hazeBodyId);
+            GlobeShader.SetHomeLook(globe, !Periapsis.Data.Geometry.TerrainShadingRules.UsesMapAsBase(body.Id) && body.Id != StarId);
             if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATERS") != "old" && Periapsis.Data.Geometry.TerrainShadingRules.UsesMapAsBase(body.Id))
                 GlobeShader.SetCraterLook(globe, Periapsis.Data.Geometry.TerrainShadingRules.BodyLook(body.Id).Crater);
         }

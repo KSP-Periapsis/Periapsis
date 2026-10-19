@@ -183,7 +183,7 @@ uniform float detail_quality = 2.0;
 uniform vec3 beach_a = vec3(4.0, 8.0, 1.5);
 uniform vec2 beach_cos = vec2(0.8988, 0.9848);
 uniform vec3 beach_col = vec3(0.42, 0.36, 0.24);
-" + HazeShader.Chunk + @"
+" + HazeShader.Chunk + GlobeShader.DeOutlineChunk + @"
 " + GlobeShader.Chunk + @"
 uniform vec3 fam_col0 = vec3(0.1, 0.2, 0.04);
 uniform vec3 fam_col1 = vec3(0.2, 0.19, 0.17);
@@ -468,6 +468,7 @@ void fragment() {
     vec3 tdy = dFdy(tile_pos);
     float smooth_f = (1.0 - smoothstep(smooth_fade.x, smooth_fade.y, dist)) * smooth_on;
     vec3 base = texture(map_tex, UV).rgb;
+    if (map_base < 0.5 && proc_f < 0.999) { base = map_deoutline(map_tex, UV, base); }
     vec2 bump_slope = vec2(0.0);
     if (crater_soft < 0.999) {
         vec2 tsz = vec2(textureSize(map_tex, 0));
@@ -626,7 +627,7 @@ void fragment() {
         // Plan 351: distance haze, after lighting (the surface's colour thinned, the sky's colour toward the horizon added).
         float haze = haze_opacity(VERTEX, VIEW_MATRIX);
         ALBEDO = colour * (1.0 - haze);
-        EMISSION = haze_col * haze;
+        EMISSION = haze_colour(VERTEX, VIEW_MATRIX) * haze;
         SPECULAR *= 1.0 - haze;
     }
 }

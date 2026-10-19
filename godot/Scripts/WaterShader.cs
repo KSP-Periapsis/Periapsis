@@ -102,9 +102,13 @@ void fragment() {
     vec3 n_model = normalize(up - grad * 6.0 * calm);
     NORMAL = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(n_model, 0.0)).xyz);
 
-    float opacity_depth = 1.0 - exp(-column / clear_depth);
-    vec3 colour = mix(shallow_colour, deep_colour, smoothstep(0.0, deep_depth, column));
-    float foam_zone = 1.0 - smoothstep(0.0, 1.2, column);
+    // Plan 389: from far away the shallows and the foam are thinner than a pixel and read as a one-pixel turquoise outline along every coast. By the pixel's footprint (4 m: whole, 30 m: gone) the water
+    // is read as deeper than it is and the foam is dropped, so the coast meets the ocean with a soft shade change.
+    float far_water = smoothstep(4.0, 30.0, footprint);
+    float seen_column = mix(column, max(column, deep_depth), far_water);
+    float opacity_depth = 1.0 - exp(-seen_column / clear_depth);
+    vec3 colour = mix(shallow_colour, deep_colour, smoothstep(0.0, deep_depth, seen_column));
+    float foam_zone = (1.0 - smoothstep(0.0, 1.2, column)) * (1.0 - far_water);
     float foam = foam_zone * smoothstep(0.35, 0.75, h0 + 0.35 * foam_zone);
     colour = mix(colour, vec3(0.8, 0.85, 0.85), foam * 0.8);
     // Grazing view: the sea mirrors the sky (a pale blue), more so the flatter the view, with the wave field breaking it up.
@@ -113,10 +117,17 @@ void fragment() {
     // Plan 351: distance haze over the water, after lighting (the surface's own colour thinned, the sky's colour added).
     float haze = haze_opacity(VERTEX, VIEW_MATRIX);
     ALBEDO = colour * (1.0 - haze);
-    EMISSION = haze_col * haze;
-    ROUGHNESS = mix(0.06, 0.6, foam);
-    SPECULAR = 0.6 * (1.0 - haze);
-    ALPHA = clamp(max(mix(0.0, 0.96, opacity_depth), foam * 0.9) * smoothstep(0.0, 0.25, column), 0.0, 1.0);
+    EMISSION = haze_colour(VERTEX, VIEW_MATRIX) * haze;
+    // Plan 389: the sun's glint is not a mirror. Wave slopes average out with distance and at a flat view angle, so the roughness rises (0.06 close, 0.42 far) and the highlight widens into a soft patch;
+    // the globe's ocean (GlobeShader) uses the same far value. The close-up sparkle comes from the wave normals above.
+    float graze = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 2.0);
+    float far_r = smoothstep(300.0, 25000.0, view_dist);
+    float rough = clamp(mix(0.06, 0.42, far_r) + 0.2 * graze, 0.06, 0.5);
+    ROUGHNESS = mix(rough, 0.6, foam);
+    // A rougher lobe spreads the same sunlight over a wider patch: the strength falls with it, so the patch is soft rather than a blown-out disc.
+    SPECULAR = 0.6 * (1.0 - haze) * mix(1.0, 0.25, far_r);
+    // Far away the water is opaque: any sea floor seen through the last few per cent (its coast-ring colour, in chunks that only reach part of the way) drew the polygon outlines along the coasts.
+    ALPHA = mix(clamp(max(mix(0.0, 0.96, opacity_depth), foam * 0.9) * smoothstep(0.0, 0.25, column), 0.0, 1.0), 1.0, far_water);
 }
 ";
 }
