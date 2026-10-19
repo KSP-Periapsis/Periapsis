@@ -100,6 +100,8 @@ public sealed partial class CrewPanel : DraggablePanel
         _detailEva.Name = "Eva";
         _detailEva.Pressed += () =>
         {
+            PerfLog.Event("EVA pressed for " + _selected);
+            using var evaScope = PerfLog.Begin("eva-press");
             if (_selected is { } who && _session.GoEva(who) is { } failed)
                 Message?.Invoke("Cannot go outside: " + failed);
         };

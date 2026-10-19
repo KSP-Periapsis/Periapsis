@@ -78,6 +78,7 @@ public partial class Boot : Node3D
     private Hud? _hud;
     private bool _hudWasVisible;
     private PartPicker? _picker;
+    private CrewWarmup? _crewWarmup;
     private Map.MapView? _map;
     private readonly FlightMessageFeed _messageFeed = new();
     private readonly System.Collections.Generic.List<string> _messageScratch = new();
@@ -457,7 +458,10 @@ public partial class Boot : Node3D
                     sexes.Add(_session.Roster.Find(name)?.Female == true);
             if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_FEMALE") == "1")
                 sexes.Add(true);
-            CrewFigureLibrary.Prefetch(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), sexes, Log);
+            // Plan 367: both sexes, whoever is aboard now: a hub has no crew yet, and the craft launched from it brings people of either (asking again for what the menu already asked reads nothing twice).
+            sexes.Add(false);
+            sexes.Add(true);
+            CrewFigureLibrary.PrefetchEarly(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), sexes, Log);
         }
         // Plan 315: the engine, air and staging sound; a harness run reads the settings file only when the flow opened one (never the player's own).
         _sound = new FlightSound(roots.InstallRoot, Settings, Log);
@@ -537,14 +541,13 @@ public partial class Boot : Node3D
         if (_hud.Crew is { } crewPanel)
             crewPanel.Message = text => _hud.Messages?.Show(text);
         // Plan 362: the figures, materials, portraits and shaders the Crew window and the EVA press need are built a few milliseconds a frame once the background prefetch is done.
+        // Plan 367: it starts in the hub too (the figures of both sexes, whoever flies), and a launch asks it for the crew's tiles (StartCrewTiles).
+        CrewFigureLibrary.NonBlocking = false;
         if (_session is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_WARMUP") != "off")
         {
-            var warmSexes = new List<bool>();
-            foreach (var names in _session.PrimaryCrew.Values)
-                foreach (var name in names)
-                    warmSexes.Add(_session.Roster.Find(name)?.Female == true);
-            if (warmSexes.Count > 0)
-                AddChild(new CrewWarmup(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), warmSexes, () => _hud?.Crew, Log));
+            CrewFigureLibrary.NonBlocking = true;
+            _crewWarmup = new CrewWarmup(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), new[] { false, true }, () => _hubActive ? null : _hud?.Crew, Log);
+            AddChild(_crewWarmup);
         }
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
         _picker = new PartPicker(_camera, _vessel);
@@ -741,7 +744,8 @@ public partial class Boot : Node3D
         {
             if (!WaitingForSite(delta))
             {
-                _session.Step(delta * warp, warp);
+                using (PerfLog.Begin("session-step"))
+                    _session.Step(delta * warp, warp);
                 // Plan 310: the interval autosave counts real play time (not warped), into the active game only.
                 _quick?.Tick(delta);
             }
@@ -752,10 +756,14 @@ public partial class Boot : Node3D
         }
 
         var frame = _session.CaptureFrame();
-        PoseNodes(frame, delta);
-        UpdateEffects(delta, warp, paused: false);
-        _sound?.Update(frame, _vessel!, _session, silent: warp > 1.0 + 1e-9);
-        UpdateHud(warp, delta);
+        using (PerfLog.Begin("pose-nodes"))
+            PoseNodes(frame, delta);
+        using (PerfLog.Begin("effects"))
+            UpdateEffects(delta, warp, paused: false);
+        using (PerfLog.Begin("sound"))
+            _sound?.Update(frame, _vessel!, _session, silent: warp > 1.0 + 1e-9);
+        using (PerfLog.Begin("hud-update"))
+            UpdateHud(warp, delta);
 
         var frameMs = (Time.GetTicksUsec() - frameStart) / 1000.0;
         _frameTimeSum += frameMs;
@@ -946,7 +954,10 @@ public partial class Boot : Node3D
         if (frame.Vessels.Count > 0)
             _vessel?.Prepare(frame.Vessels[0]);
         if (_others is not null && _session is not null)
+        {
+            using var othersScope = PerfLog.Begin("others-update");
             _others.Update(frame, _session.World, deltaSeconds);
+        }
         // Plan 338: the body the craft is over now (a debug landing or a sphere-of-influence change moves it off the launch body); everything below that
         // measures "up" or "ground" uses it. What was calibrated against the old body starts over.
         var home = frame.Bodies.Count > 0 ? FindBody(frame, currentBodyId) : null;
@@ -961,7 +972,8 @@ public partial class Boot : Node3D
         {
             // Vessel index 0 is the primary vessel (DemoFreePlaySession.PrimaryVesselIndex).
             var primary = frame.Vessels[0];
-            _vessel.Update(primary, deltaSeconds);
+            using (PerfLog.Begin("vessel-update"))
+                _vessel.Update(primary, deltaSeconds);
             _forces?.Update(primary);
             if (home is { } body)
             {

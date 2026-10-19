@@ -148,6 +148,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
     {
         if (_viewport is not null)
             return _viewport;
+        using var viewportScope = PerfLog.Begin("portrait-viewport");
         _viewport = new SubViewport
         {
             Name = "View",
@@ -240,6 +241,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
 
     private void Build()
     {
+        using var tileScope = PerfLog.Begin("portrait-tile-build");
         var seed = CrewFigureLibrary.SeedFor(PersonName);
         EnsureView();
         _figure = CrewFigureLibrary.CreatePortrait(_dataDirectory, _female, seed, _log);

@@ -272,6 +272,8 @@ public partial class Hud : CanvasLayer
     {
         if (Crew is null || Rail is null)
             return;
+        PerfLog.Event(Crew.Visible ? "Crew window closed" : "Crew window opened");
+        using var crewScope = PerfLog.Begin("crew-toggle");
         Crew.Visible = !Crew.Visible;
         Rail.SetOpen(ToolRail.CrewId, Crew.Visible);
         if (Crew.Visible)

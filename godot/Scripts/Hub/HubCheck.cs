@@ -40,7 +40,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
     private enum Step
     {
         WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
-        FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, Finished,
+        FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
     }
 
     private BootFlow _flow = null!;
@@ -133,7 +133,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 Next(Step.WaitHub);
                 break;
             case Step.WaitHub:
-                if (flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
+                if (CrewFlowOn && flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
+                    BeginRunwaySearch(flight); // plan 367: the owner's path: hub, runway, picker, Aeris 4A; no pad flight first
+                else if (flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
                     OnHubReady(flight);
                 else if (_stepSeconds > HubTimeoutSeconds)
                     Fail("the hub did not come up (site not built) in time");
@@ -263,7 +265,10 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                     _report["pickerSites"] = flight.OpenCraftPickerWindow?.SiteChoice is { } choice ? Enumerable.Range(0, choice.ItemCount).Select(choice.GetItemText).ToArray() : null;
                 }
                 flight!.OpenCraftPickerWindow?.ButtonFor(RunwayCraft)?.EmitSignal(BaseButton.SignalName.Pressed);
-                Next(Step.WaitRunwayFlight);
+                Next(CrewFlowOn ? Step.CrewFlow : Step.WaitRunwayFlight);
+                break;
+            case Step.CrewFlow:
+                CrewFlowTick(flight!);
                 break;
             case Step.WaitRunwayFlight:
                 if (_stepSeconds >= SettleSeconds)

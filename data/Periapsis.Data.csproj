@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Periapsis.Data</RootNamespace>
     <AssemblyName>Periapsis.Data</AssemblyName>
+    <!-- Plan 367: the data layer is always compiled optimised, Debug included: the editor binary runs the Debug build, and its software texture decoders (BC7 suit textures) took 3 to 7 s each unoptimised against 0.3 to 0.5 s optimised. Symbols are kept, so stepping through is still possible. -->
+    <Optimize>true</Optimize>
     <Description>Format loaders for Periapsis (config container, textures, .mu). Clean-room data layer. netstandard2.1 for Unity plugins.</Description>
   </PropertyGroup>
 

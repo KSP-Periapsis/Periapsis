@@ -45,7 +45,8 @@ public sealed class FacilityTextures
     {
         try
         {
-            _ = DecodedOf(reference);
+            using var scope = PerfLog.Begin("texture-decode");
+            _ = DecodedOf(reference);;
         }
         catch (Exception)
         {
@@ -69,8 +70,11 @@ public sealed class FacilityTextures
         ImageTexture? texture = null;
         try
         {
-            var decoded = DecodedOf(reference);
+            DecodedTexture? decoded;
+            using (PerfLog.Begin("texture-decode-wait"))
+                decoded = DecodedOf(reference);
             _decoded.TryRemove(key, out _);
+            using var uploadScope = PerfLog.Begin("texture-upload");
             var name = FacilityTextureDecoder.TextureName(reference);
             if (decoded is null)
                 Unavailable++;

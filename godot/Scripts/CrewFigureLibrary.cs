@@ -28,6 +28,16 @@ public static class CrewFigureLibrary
     private static readonly object PrefetchedGate = new();
     private static readonly HashSet<string> Prefetched = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<bool, CrewFigureActor> WalkPool = new();
+    // Plan 367: what has been asked of the background prefetch (so asking twice reads once), the log it writes to, and the sexes whose walking figure is wanted built (the warm-up serves them).
+    private static readonly HashSet<string> Requested = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<bool> PrebuildWanted = new();
+    private static Action<string> _prefetchLog = _ => { };
+
+    /// <summary>
+    /// Plan 367: true when the head has a warm-up that builds the walking figures ahead (<see cref="CrewWarmup"/>). Then <see cref="Create"/> never builds one on the frame that asks: it hands
+    /// over the prebuilt figure or returns null, and the caller shows a stand-in until the figure is there.
+    /// </summary>
+    public static bool NonBlocking { get; set; }
 
     /// <summary>True while a background prefetch is still reading prefabs and decoding textures (the harness waits for it before measuring frame times).</summary>
     public static bool PrefetchBusy => System.Threading.Volatile.Read(ref _prefetching) > 0;
@@ -38,7 +48,11 @@ public static class CrewFigureLibrary
         lock (Gate)
             Models.Clear();
         lock (PrefetchedGate)
+        {
             Prefetched.Clear();
+            Requested.Clear();
+        }
+        PrebuildWanted.Clear();
         Materials.Clear();
         foreach (var a in WalkPool.Values)
             a.QueueFree();
@@ -53,10 +67,13 @@ public static class CrewFigureLibrary
         var name = cockpit ? (female ? "kerbalFemale" : "kerbalMale") : CrewFigureReader.PrefabNameFor(female);
         var key = dataDirectory + "|" + name;
         // One reader at a time (the background prefetch may be mid-read): the second caller finds it done.
+        var waiting = PerfLog.Begin("prefab-lock-wait");
         lock (Gate)
         {
+            waiting.Dispose();
             if (Models.TryGetValue(key, out var cached))
                 return cached;
+            using var readScope = PerfLog.Begin("prefab-read");
             CrewFigureModel? model = null;
             try
             {
@@ -85,6 +102,22 @@ public static class CrewFigureLibrary
         var wanted = new HashSet<bool>(females);
         if (wanted.Count == 0)
             return;
+        _prefetchLog = log;
+        // Plan 367: asking again for what was asked reads nothing twice (the menu, the hub and a launch all ask).
+        var todo = new List<(bool Female, bool Cockpit)>();
+        lock (PrefetchedGate)
+        {
+            foreach (var female in wanted)
+            {
+                foreach (var cockpit in alsoPortraits ? new[] { false, true } : new[] { false })
+                {
+                    if (Requested.Add(KeyOf(dataDirectory, female, cockpit)))
+                        todo.Add((female, cockpit));
+                }
+            }
+        }
+        if (todo.Count == 0)
+            return;
         System.Threading.Interlocked.Increment(ref _prefetching);
         System.Threading.Tasks.Task.Run(() =>
         {
@@ -98,26 +131,32 @@ public static class CrewFigureLibrary
                         _textureDirectory = dataDirectory;
                     }
                 }
-                foreach (var female in wanted)
+                PerfLog.Event("crew prefetch started");
+                using var prefetchScope = PerfLog.Begin("prefetch-all");
+                foreach (var (female, cockpit) in todo)
                 {
-                    foreach (var cockpit in alsoPortraits ? new[] { false, true } : new[] { false })
+                    var model = Model(dataDirectory, female, log, cockpit);
+                    if (model is not null)
                     {
-                        var model = Model(dataDirectory, female, log, cockpit);
-                        if (model is null)
-                            continue;
                         foreach (var entry in DrawnMaterials(model))
                         {
                             foreach (var reference in MainTextureReferences(model, entry))
                                 _textures!.Prepare(reference);
                         }
-                        lock (PrefetchedGate)
-                            Prefetched.Add(dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m"));
                     }
+                    // A prefab the install does not have is also done: waiting for it would be for ever.
+                    lock (PrefetchedGate)
+                        Prefetched.Add(KeyOf(dataDirectory, female, cockpit));
                 }
             }
             catch (Exception ex)
             {
                 log($"[Periapsis.Godot] crew figure prefetch failed ({ex.GetType().Name}: {ex.Message})");
+                lock (PrefetchedGate)
+                {
+                    foreach (var (female, cockpit) in todo)
+                        Prefetched.Add(KeyOf(dataDirectory, female, cockpit));
+                }
             }
             finally
             {
@@ -135,10 +174,49 @@ public static class CrewFigureLibrary
     {
         lock (PrefetchedGate)
         {
-            if (Prefetched.Contains(dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m")))
+            if (Prefetched.Contains(KeyOf(dataDirectory, female, cockpit)))
                 return true;
+            if (Requested.Contains(KeyOf(dataDirectory, female, cockpit)))
+                return false;
         }
-        return !PrefetchBusy;
+        // Plan 367: nobody asked yet (a launch path that did not start the prefetch): start it now and say not yet; the caller shows its placeholder instead of reading on the frame.
+        Prefetch(dataDirectory, new[] { female }, _prefetchLog);
+        return false;
+    }
+
+    private static string KeyOf(string dataDirectory, bool female, bool cockpit) => dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m");
+
+    /// <summary>Plan 367: the eager start of the prefetch (menu, hub, flight); <c>PERIAPSIS_CREW_PREFETCH=off</c> skips it so the on-demand path (a press that finds nothing read) can be measured.</summary>
+    public static void PrefetchEarly(string dataDirectory, IEnumerable<bool> females, Action<string> log)
+    {
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_PREFETCH") == "off")
+            return;
+        Prefetch(dataDirectory, females, log);
+    }
+
+    /// <summary>Plan 367: asks the warm-up to build the walking figure of a sex (the pool was emptied by a person going outside, or never filled). Main thread.</summary>
+    public static void RequestPrebuild(bool female)
+    {
+        if (!WalkPool.ContainsKey(female))
+            PrebuildWanted.Add(female);
+    }
+
+    /// <summary>True while a walking figure is wanted built (a person took the held one, or none was ever held).</summary>
+    public static bool PrebuildPending => PrebuildWanted.Count > 0;
+
+    /// <summary>Plan 367: the next sex whose walking figure is wanted built and not yet held, or false.</summary>
+    public static bool TakePrebuildRequest(out bool female)
+    {
+        foreach (var wanted in PrebuildWanted)
+        {
+            PrebuildWanted.Remove(wanted);
+            if (WalkPool.ContainsKey(wanted))
+                continue;
+            female = wanted;
+            return true;
+        }
+        female = false;
+        return false;
     }
 
     /// <summary>The seed that varies a person's portrait timings, from their name (the tile and the warm-up must agree).</summary>
@@ -171,6 +249,7 @@ public static class CrewFigureLibrary
 
     private static void EnsureTextures(string dataDirectory, Action<string> log)
     {
+        using var scope = PerfLog.Begin("textures-lock-wait");
         lock (Gate)
         {
             if (_textures is null || _textureDirectory != dataDirectory)
@@ -236,7 +315,19 @@ public static class CrewFigureLibrary
     {
         // Plan 362: a figure built ahead (the warm-up) is handed over as it is; the pool refills only when the warm-up runs again.
         if (WalkPool.Remove(female, out var ready) && GodotObject.IsInstanceValid(ready) && ready.GetParent() is null)
+        {
+            // Plan 367: the next person to go outside finds one built again.
+            PrebuildWanted.Add(female);
             return ready;
+        }
+        // Plan 367: never wait for the disk or the decoder on this frame: while the prefab is being read, or with the warm-up running (a build is some 80 ms), the caller draws a stand-in.
+        if (!Ready(dataDirectory, female, cockpit: false))
+            return null;
+        if (NonBlocking)
+        {
+            PrebuildWanted.Add(female);
+            return null;
+        }
         return CreateNew(dataDirectory, female, log);
     }
 
@@ -247,6 +338,7 @@ public static class CrewFigureLibrary
             return null;
         EnsureTextures(dataDirectory, log);
         var started = Time.GetTicksMsec();
+        using var buildScope = PerfLog.Begin("figure-build");
         var actor = CrewFigureActor.Build(model, female, entry => MaterialOf(model, entry));
         log($"[Periapsis.Godot] crew figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {actor.Skin?.Count ?? 0} skinned meshes, feet {actor.FeetBelowOrigin:0.###} m below the origin)");
         return actor;
@@ -260,6 +352,7 @@ public static class CrewFigureLibrary
             return null;
         EnsureTextures(dataDirectory, log);
         var started = Time.GetTicksMsec();
+        using var buildScope = PerfLog.Begin("portrait-build");
         var actor = CrewFigureActor.BuildPortrait(model, female, entry => MaterialOf(model, entry), seed);
         log($"[Periapsis.Godot] crew portrait figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {model.Clips.Count} clips)");
         return actor;
@@ -278,6 +371,7 @@ public static class CrewFigureLibrary
     {
         if (!Materials.TryGetValue(entry, out var material))
         {
+            using var materialScope = PerfLog.Begin("material");
             material = Build(model, entry);
             Materials[entry] = material;
         }

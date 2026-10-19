@@ -32,6 +32,7 @@ public sealed partial class CrewWarmup : Node
     private bool _planned;
     private bool _finished;
     private int _waitFrames;
+    private int _idleFrames;
     private SubViewport? _warmView;
     private Node3D? _warmed;
     private double _totalMs;
@@ -61,20 +62,57 @@ public sealed partial class CrewWarmup : Node
         }
     }
 
+    /// <summary>
+    /// Plan 367: the flight now has people aboard (a craft was launched from the hub, where the warm-up began with no crew): make and build the Crew window's tiles. The figures and materials
+    /// were done in the hub; this is the part that needs the crew.
+    /// </summary>
+    public void RequestTiles()
+    {
+        _steps.Enqueue(MakeTiles);
+        Reopen();
+    }
+
+    private void Reopen()
+    {
+        _idleFrames = 0;
+        if (!_finished)
+            return;
+        _finished = false;
+        _pending++;
+    }
+
     public override void _Process(double delta)
     {
         if (_finished)
+        {
+            // Plan 367: idle, but a person who went outside took the prebuilt figure: build the next one (shaders are compiled already, so no draw step).
+            // It waits a second first: the frames after a person goes outside are busy enough.
+            _idleFrames = CrewFigureLibrary.PrebuildPending ? _idleFrames + 1 : 0;
+            if (_planned && _idleFrames > 60 && CrewFigureLibrary.TakePrebuildRequest(out var wanted))
+            {
+                _steps.Enqueue(() => CrewFigureLibrary.Prebuild(_dataDirectory, wanted, _log));
+                Reopen();
+            }
             return;
+        }
         if (_sexes.Count == 0)
         {
             Finish();
             return;
         }
-        if (CrewFigureLibrary.PrefetchBusy)
-            return;
+        if (!_planned)
+        {
+            // Plan 367: wait for the background read of every figure this warm-up builds (asking starts it when nobody has: the planning below reads the prefabs, which must never be on a frame).
+            foreach (var female in _sexes)
+            {
+                if (!CrewFigureLibrary.Ready(_dataDirectory, female, cockpit: false) | !CrewFigureLibrary.Ready(_dataDirectory, female, cockpit: true))
+                    return;
+            }
+        }
         if (!_planned)
         {
             _planned = true;
+            PerfLog.Event("crew warm-up started");
             Plan();
         }
         if (_waitFrames > 0)
@@ -86,7 +124,8 @@ public sealed partial class CrewWarmup : Node
         while (_steps.Count > 0 && _waitFrames == 0)
         {
             var started = Time.GetTicksUsec();
-            _steps.Dequeue()();
+            using (PerfLog.Begin("warmup-step"))
+                _steps.Dequeue()();
             var ms = (Time.GetTicksUsec() - started) / 1000.0;
             _totalMs += ms;
             _stepCount++;
@@ -102,6 +141,7 @@ public sealed partial class CrewWarmup : Node
     {
         _finished = true;
         _pending--;
+        PerfLog.Event($"crew warm-up done ({_stepCount} steps, {_totalMs:0} ms)");
         _log($"[Periapsis.Godot] crew warm-up done: {_stepCount} steps, {_totalMs:0} ms of main thread in all, the largest step {_worstStepMs:0} ms");
     }
 

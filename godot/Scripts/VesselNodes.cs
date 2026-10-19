@@ -477,6 +477,7 @@ public sealed class VesselNodes
             layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m");
         if (layout == _layout)
             return;
+        using var layoutScope = PerfLog.Begin("vessel-layout");
         // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
         var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
         for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
@@ -499,6 +500,7 @@ public sealed class VesselNodes
     /// <param name="deltaSeconds">Frame time, for the sun tracking rate and the canopy smoothing.</param>
     public void Update(RenderVesselSnapshot vessel, double deltaSeconds = 1.0 / 60.0)
     {
+        SwapCrewFigure();
         if (vessel.Parts is not { Count: > 0 } parts)
         {
             // Probe fallback (no assembly): a stand-in column along the nose axis, as the Unity head draws it.
@@ -656,6 +658,7 @@ public sealed class VesselNodes
 
     private void ClearChildren()
     {
+        _standInWaiting = false;
         foreach (var child in Root.GetChildren().ToList())
         {
             Root.RemoveChild(child);
@@ -685,6 +688,7 @@ public sealed class VesselNodes
     private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts, Dictionary<string, double[]> glowCarry)
     {
         var rebuildStarted = Time.GetTicksUsec();
+        using var rebuildScope = PerfLog.Begin("vessel-rebuild");
         ClearChildren();
 
         foreach (var part in parts)
@@ -808,15 +812,64 @@ public sealed class VesselNodes
     /// </summary>
     private Node3D BuildCrew()
     {
+        using var crewScope = PerfLog.Begin("eva-figure");
         var dataDirectory = CrewFigureLibrary.DataDirectoryOf(_gameDataDirectory);
         // PERIAPSIS_CREW_STANDIN=1 draws the project-authored stand-in (diagnostic, for before and after pictures).
-        var actor = dataDirectory is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_STANDIN") == "1" ? null : CrewFigureLibrary.Create(dataDirectory, CrewFemale?.Invoke() == true, _log);
+        var standInOnly = dataDirectory is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_STANDIN") == "1";
+        var actor = standInOnly ? null : CrewFigureLibrary.Create(dataDirectory!, CrewFemale?.Invoke() == true, _log);
         if (actor is null)
+        {
+            // Plan 367: the install's figure is not built yet (the warm-up is still at it): the stand-in is drawn now and SwapCrewFigure puts the figure in when it is there.
+            _standInWaiting = !standInOnly;
             return CrewFigureNodes.BuildPerson(CrewRole?.Invoke());
+        }
+        return ConfigureCrewFigure(actor);
+    }
+
+    private CrewFigureActor ConfigureCrewFigure(CrewFigureActor actor)
+    {
         actor.Motion = () => CrewMotion?.Invoke() ?? Periapsis.Sim.Presentation.CrewMotion.Standing;
         // The model's own up and facing are the person's (+Y, +Z); the origin goes where the feet reach the sim's ground, the radius of the person's sphere below its centre.
         actor.Transform = GodotFrames.ModelNodeTransform(new Vector3(0, (float)(-CrewFigureRules.FeetBelowCentreMetres) + actor.FeetBelowOrigin, 0), Quaternion.Identity, Vector3.One);
         return actor;
+    }
+
+    // Plan 367: a person's stand-in is on screen until the install's figure is built.
+    private bool _standInWaiting;
+
+    /// <summary>
+    /// Plan 367: when the person of this vessel is drawn as the stand-in because their figure was not built when they went outside, takes the figure in as soon as the warm-up has built it
+    /// (the swap is two node moves; nothing is built on this frame). Called every frame; one flag test when nothing waits.
+    /// </summary>
+    private void SwapCrewFigure()
+    {
+        if (!_standInWaiting)
+            return;
+        var dataDirectory = CrewFigureLibrary.DataDirectoryOf(_gameDataDirectory);
+        if (dataDirectory is null)
+        {
+            _standInWaiting = false;
+            return;
+        }
+        if (CrewFigureLibrary.Create(dataDirectory, CrewFemale?.Invoke() == true, _log) is not { } actor)
+            return;
+        _standInWaiting = false;
+        foreach (var index in _figureParts)
+        {
+            if (index >= _partNodes.Count || _partNodes[index].GetChildCount() == 0 || _partNodes[index].GetChild(0) is CrewFigureActor)
+                continue;
+            if (string.Equals(_partNodes[index].Name, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal))
+                continue;
+            var holder = _partNodes[index];
+            var old = holder.GetChild(0);
+            holder.RemoveChild(old);
+            old.QueueFree();
+            holder.AddChild(ConfigureCrewFigure(actor));
+            if (_figureParts.Count == _partNodes.Count)
+                LowestPointMetres = -CrewFigureRules.FeetBelowCentreMetres;
+            return;
+        }
+        actor.QueueFree();
     }
 
     /// <summary>A fresh copy of the part's model (shares meshes and materials with the template).</summary>

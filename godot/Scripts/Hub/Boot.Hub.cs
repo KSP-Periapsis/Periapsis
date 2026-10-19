@@ -181,6 +181,8 @@ public partial class Boot
     private void EnterHub()
     {
         _hubActive = true;
+        PerfLog.Scene = "hub";
+        PerfLog.Event("hub entered");
         _hubWarp = 1.0;
         _hubSkipTargetUt = null;
         _hubRefusedRate = null;
@@ -216,6 +218,7 @@ public partial class Boot
     private void LeaveHub()
     {
         _hubActive = false;
+        PerfLog.Scene = "flight";
         _hub!.Leave();
         _map?.SetProcessUnhandledInput(true);
         if (_picker is not null)
@@ -395,6 +398,8 @@ public partial class Boot
     /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
     private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null)
     {
+        PerfLog.Event("launch from hub: " + entry.Name + " at " + site);
+        using var launchScope = PerfLog.Begin("hub-launch");
         CloseCraftPicker();
         (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site, place);
@@ -433,6 +438,8 @@ public partial class Boot
         _session.Frozen = false;
         if (_hubActive)
             LeaveHub();
+        // Plan 367: the people aboard now get their portraits built ahead, a few ms a frame (the figures were done in the hub); a Crew press before they are shows empty slots.
+        _crewWarmup?.RequestTiles();
         _camera!.Distance = 30.0;
         _camera.PitchDegrees = 14.0;
         // Plan 279: behind the nose, not wherever the hub's orbit left the yaw (the runway's camera started in front of the craft).

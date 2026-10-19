@@ -65,6 +65,13 @@ public partial class BootFlow : Node
     public override void _Ready()
     {
         _args = OS.GetCmdlineUserArgs();
+        // Plan 367: -perf-log <file> (or PERIAPSIS_PERF_LOG) writes every frame over 50 ms with what the main thread did in it.
+        if ((ReadArg("-perf-log") ?? System.Environment.GetEnvironmentVariable("PERIAPSIS_PERF_LOG")) is { Length: > 0 } perfPath)
+        {
+            PerfLog.Start(perfPath);
+            if (PerfLog.On)
+                AddChild(new PerfLogNode());
+        }
         BackgroundWindow.Keep(this, BackgroundWindow.Apply(_args)); // plan 311: first thing, before any window work
         AddChild(_layer);
         _settingsPath = ReadArg("-content-settings");
@@ -138,6 +145,8 @@ public partial class BootFlow : Node
     /// <summary>Enters flight from a request: the menu's choice or a quickload.</summary>
     public void StartFlight(BootRequest? request)
     {
+        PerfLog.Scene = "boot-flight";
+        PerfLog.Event("start flight " + (request?.SpaceCentre == true ? "(new game, hub)" : "(request)"));
         ClearScreen();
         if (_boot is not null)
         {
@@ -307,6 +316,10 @@ public partial class BootFlow : Node
 
     private void ShowMenu(string? message)
     {
+        PerfLog.Scene = "menu";
+        // Plan 367: the crew figures are read and their textures decoded from here on, in the background, while the player picks a game: by the time a craft is launched they are done.
+        if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
+            CrewFigureLibrary.PrefetchEarly(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), new[] { false, true }, GD.Print);
         ClearScreen();
         var folder = new GameFolder(_savesRoot);
         var menu = new StartMenu(folder);
