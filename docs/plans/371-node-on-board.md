@@ -21,3 +21,7 @@ The owner's report said the node disappeared when the engines starved. The auto-
 ## Tests
 
 `tests/Periapsis.Sim.Tests/ManoeuvreNodeOwnership371Tests.cs`: node kept exactly once through EVA and boarding; node removed after a save stays gone; edit after a save is what returns; save/load round trips with add and remove; out-of-propellant keeps the node.
+
+## Follow-up: remaining dV counts only thrust along the burn
+
+`TrackBurnExecution` now accumulates the projection of the thrust acceleration onto the node's captured burn direction (negative when pushing against it), not its magnitude. Thrust across the node does not burn it down, the node's components (and so the burn readout's remaining dV, which is the node's magnitude) scale from that remaining, and auto-removal happens only when the remaining dV along the node is under 1 m/s. Test: `Thrust_across_the_burn_direction_does_not_consume_the_node` (a normal node while the craft burns prograde keeps 5000 m/s); the out-of-propellant test now points the craft along the burn.

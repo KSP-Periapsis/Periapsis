@@ -142,8 +142,7 @@ public class ManoeuvreNodeOwnership371Tests
         }
         """;
 
-    [Fact]
-    public void Running_out_of_propellant_mid_burn_keeps_the_node_with_its_remaining_dv()
+    private static DemoFreePlaySession BurnSession()
     {
         var catalogue = Periapsis.Data.Parts.PartCatalogue.FromText(BurnParts);
         var densities = Periapsis.Sim.Craft.CraftResourceBuilder.DensityMap(
@@ -156,8 +155,19 @@ public class ManoeuvreNodeOwnership371Tests
             bodyId: 2, altitudeAboveSurface: 200_000, bodiesConfigText: TestCraftHelper.TestBodiesText, spawnOnPad: false,
             elevationSampler: null, externalCraftPath: craftPath, externalPartCatalogue: catalogue, externalResourceDensities: densities,
             physicsConfig: DragCubeSamplerTests.Fixture());
+        return s;
+    }
+
+    [Fact]
+    public void Running_out_of_propellant_mid_burn_keeps_the_node_with_its_remaining_dv()
+    {
+        var s = BurnSession();
         Assert.True(s.TryAddManoeuvreNode(5000, 0, 0, out var reason), reason);
         var start = s.ManoeuvrePlan.Nodes[0].DeltaVPrograde;
+        // Point the craft along the node's burn (the marker's inertial direction): only that thrust counts.
+        s.TryPrimaryPhys(out var phys, out _);
+        var dir = s.BuildFlightHudSnapshot()!.Value.NavReference.ManoeuvreDirection!.Value;
+        s.SetPrimaryAttitude(Periapsis.Sim.Physics.FlightControls.LookRotation(dir, phys.Position));
         var burning = 0;
         for (var i = 0; i < 400; i++)
         {
@@ -175,5 +185,23 @@ public class ManoeuvreNodeOwnership371Tests
         s.ApplyLoadedVesselState();
         Assert.Equal(1, s.ManoeuvrePlan.Count);
         Assert.InRange(s.ManoeuvrePlan.Nodes[0].DeltaVPrograde, left - 1e-6, left + 1e-6);
+    }
+
+    [Fact]
+    public void Thrust_across_the_burn_direction_does_not_consume_the_node()
+    {
+        var s = BurnSession();
+        // A purely normal node: the craft points prograde, so its whole burn is across the node's direction.
+        Assert.True(s.TryAddManoeuvreNode(0, 5000, 0, out var reason), reason);
+        for (var i = 0; i < 400; i++)
+        {
+            s.SetControls(s.CurrentControls with { Throttle = 1.0, StageRequested = i == 0 });
+            s.Step(0.05);
+            Assert.Equal(1, s.ManoeuvrePlan.Count);
+        }
+        var node = s.ManoeuvrePlan.Nodes[0];
+        Assert.InRange(node.DeltaVNormal, 4999.0, 5001.0);
+        Assert.InRange(node.DeltaVRadial, -1.0, 1.0);
+        Assert.InRange(s.BuildFlightHudSnapshot()!.Value.ManoeuvreNodeRemainingDeltaV!.Value, 4999.0, 5001.0);
     }
 }

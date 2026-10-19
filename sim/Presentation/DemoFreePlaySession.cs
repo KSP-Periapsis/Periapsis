@@ -3454,7 +3454,11 @@ public sealed partial class DemoFreePlaySession
             }
 
             // Accumulate thrust magnitude (scalar).
-            _burnAccumulatedDeltaV += thrustMag * deltaTime;
+            // Plan 371: only the thrust along the node's burn direction counts (the projection, negative when pushed against it),
+            // so thrust pointing off the node does not burn it down.
+            var burnDir = _burnExecution.BurnDirection;
+            var along = burnDir.SqrMagnitude > 1e-18 ? Vec3.Dot(thrustAccel, burnDir.Normalized) : thrustMag;
+            _burnAccumulatedDeltaV += along * deltaTime;
 
             // Scale the node's planned components proportionally for the ghost orbit.
             var originalMag = System.Math.Sqrt(
