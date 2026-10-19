@@ -213,6 +213,9 @@ public sealed partial class MapCheck
             case >= 60 and < 70:
                 OrbitsDrive(t);
                 break;
+            case >= 70 and < 80:
+                EncounterDrive(t);
+                break;
         }
     }
 
@@ -280,6 +283,9 @@ public sealed partial class MapCheck
                 break;
             case >= 60 and < 70:
                 OrbitsSample(t);
+                break;
+            case >= 70 and < 81:
+                EncounterSample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();

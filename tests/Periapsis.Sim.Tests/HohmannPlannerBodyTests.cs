@@ -129,13 +129,12 @@ public class HohmannPlannerBodyTests
         Assert.NotNull(result);
     }
 
-    // --- 5. Over-inclined: refuse ---
+    // --- 5. Inclined target: planned in-plane, relative inclination reported (plan 384) ---
 
     [Fact]
-    public void TryPlanToBody_over_inclined_refuses()
+    public void TryPlanToBody_inclined_target_plans_in_plane_and_reports_inclination()
     {
-        // Moon orbits parent at 10° inclination; chaser orbits parent at 0° inclination.
-        // Mutual inclination = 10° > PilotedCoplanarToleranceRadians (5°).
+        // Moon orbits parent at 10 degrees inclination; chaser orbits parent at 0 degrees. Used to be refused above 5 degrees.
         var moonInc = 10.0 * System.Math.PI / 180.0;
         var inclinedMoon = new BodyRecord(
             MoonId, MoonMu, 1e9, ParentId,
@@ -147,10 +146,10 @@ public class HohmannPlannerBodyTests
         var chaser = MakeCircularChaser(); // inc = 0 about parent
         var ok = HohmannPlanner.TryPlanToBody(chaser, catalogue, MoonId, out var result, out var failure);
 
-        Assert.False(ok);
-        Assert.Null(result);
-        Assert.NotNull(failure);
-        Assert.Contains("coplanar", failure, StringComparison.OrdinalIgnoreCase);
+        Assert.True(ok, failure);
+        Assert.NotNull(result);
+        Assert.Equal(moonInc, result.Value.RelativeInclinationRadians, precision: 3);
+        Assert.Equal(0, result.Value.Node1.DeltaVNormal);
     }
 
     // --- 6. Piloted tolerance constants ---

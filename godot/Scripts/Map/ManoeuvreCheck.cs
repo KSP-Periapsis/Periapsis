@@ -202,8 +202,18 @@ public sealed class ManoeuvreCheck
             case 3 when t >= _nextAt - 1e-9:
                 // The click: the same point, projected by the camera as it is now.
                 Click(ScreenOf(OrbitPositionAt(_utA)));
+                _step = 41;
+                _nextAt = t + 0.2;
+                break;
+            case 41 when t >= _nextAt - 1e-9:
+                // Plan 384: the click opens the path menu; Add manoeuvre node places the node.
+                ChoosePathMenuAdd(t, "pathMenuFirst", "manoeuvre-pathmenu.png");
                 _step = 4;
                 _nextAt = t + 0.2;
+                break;
+            case 42 when t >= _nextAt - 1e-9:
+                ChoosePathMenuAdd(t, "pathMenuSecond", null);
+                _step = 20;
                 break;
             case 5 when t >= _nextAt - 1e-9:
                 StartRetime(t);
@@ -370,7 +380,30 @@ public sealed class ManoeuvreCheck
         _utC = _utB + periodPost / 2.0;
         var position = TwoBody.StateFromElements(Home().Mu, post, _utC).Position;
         Click(ScreenOf(position));
-        _step = 20;
+        _step = 42;
+        _nextAt = t + 0.2;
+    }
+
+    /// <summary>Plan 384: the path menu must be open for the click on the orbit line (Warp here and Add manoeuvre node, the add button enabled); presses Add manoeuvre node.</summary>
+    private void ChoosePathMenuAdd(double t, string key, string? shot)
+    {
+        var menu = _map.PathMenu;
+        var section = new Dictionary<string, object?>
+        {
+            ["visible"] = menu.Visible, ["menuUt"] = menu.Ut, ["nodesBefore"] = Plan.Count,
+            ["warpEnabled"] = !menu.WarpButton.Disabled, ["warpText"] = menu.WarpButton.Text, ["addText"] = menu.AddNodeButton.Text,
+        };
+        _report[key] = section;
+        if (!menu.Visible)
+        {
+            Fail("the path menu did not open on a click on the orbit line");
+            return;
+        }
+        if (menu.WarpButton.Disabled) Fail("Warp here is disabled for a point a quarter orbit ahead");
+        if (Plan.Count != (key == "pathMenuFirst" ? 0 : 1)) Fail("a click on the line placed a node without the menu");
+        if (shot is not null)
+            _saveShot(System.IO.Path.Combine(_outDir, shot));
+        Click(CentreOf(menu.AddNodeButton));
     }
 
     // ---- reading -------------------------------------------------------------------------------------------------------------------

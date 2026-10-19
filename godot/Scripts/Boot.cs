@@ -571,6 +571,8 @@ public partial class Boot : Node3D
         };
         // Plan 270: a node placed by a click on an orbit line opens the manoeuvre panel (as the Unity gizmo appears with a selection).
         _map.NodePlaced += () => _hud.ShowManoeuvre(true);
+        // Plan 384: Warp here in the path menu of the map.
+        _map.WarpRequested += ut => _input?.WarpToUt(ut);
         // Plan 272: F5 and F9, and the quicksave scenario that presses them.
         _quick = new QuickSave(
             savesFolder, Request?.GameSlug, () => _session,
@@ -1303,7 +1305,7 @@ public partial class Boot : Node3D
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
             // gave; every other scenario at 1.
-            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _effectsCheck?.Rate ?? 1.0;
+            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _mapCheck?.Rate ?? _effectsCheck?.Rate ?? 1.0;
             // Plan 277: the smoke scenario holds the session still for its pause and warp phases; the scenario clock and the frame still run.
             // Plan 286: an open flight report stops the sim as it does in the player's loop.
             if ((_effectsCheck?.StepSession ?? true) && _report is null)

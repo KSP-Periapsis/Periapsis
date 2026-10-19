@@ -28,6 +28,40 @@ public static class ForwardOrbitPath
         public int AttractorId { get; }
     }
 
+    /// <summary>
+    /// Plan 384: one patched segment about a body the path enters (the sphere of influence crossing in, the conic about that body, and where it leaves again).
+    /// <see cref="Points"/> are body-relative, first point the entry crossing, last point the exit crossing for a path that leaves.
+    /// </summary>
+    public sealed class Patch
+    {
+        public Patch(int bodyId, IReadOnlyList<Point> points, OrbitalElements elements, double entryUt, double? exitUt, bool captured)
+        {
+            BodyId = bodyId;
+            Points = points;
+            Elements = elements;
+            EntryUt = entryUt;
+            ExitUt = exitUt;
+            Captured = captured;
+        }
+
+        public int BodyId { get; }
+        public IReadOnlyList<Point> Points { get; }
+
+        /// <summary>The conic about <see cref="BodyId"/> (epoch at the entry crossing).</summary>
+        public OrbitalElements Elements { get; }
+
+        public double EntryUt { get; }
+
+        /// <summary>When the path leaves the sphere again, or null for a captured orbit (it stays).</summary>
+        public double? ExitUt { get; }
+
+        /// <summary>True for a closed orbit that stays inside the sphere.</summary>
+        public bool Captured { get; }
+    }
+
+    /// <summary>The most patches chained after the vessel own orbit (the encounter, then what follows it).</summary>
+    public const int MaxPatches = 4;
+
     public sealed class Result
     {
         public Result(
@@ -36,8 +70,10 @@ public static class ForwardOrbitPath
             int? nextBodyId,
             bool loop,
             IReadOnlyList<Point>? transfer = null,
-            int? transferAttractorId = null)
+            int? transferAttractorId = null,
+            IReadOnlyList<Patch>? patches = null)
         {
+            Patches = patches ?? Array.Empty<Patch>();
             Current = current;
             Next = next;
             NextBodyId = nextBodyId;
@@ -56,6 +92,9 @@ public static class ForwardOrbitPath
 
         /// <summary>True only for a bound ellipse that never hits an SOI in the walk.</summary>
         public bool Loop { get; }
+
+        /// <summary>Plan 384: every patch after the current segment in order (the first is <see cref="Next"/> with its conic and times); empty when there is none.</summary>
+        public IReadOnlyList<Patch> Patches { get; }
 
         /// <summary>Heliocentric (parent-body) transfer arc for interplanetary departures. Empty for intra-SOI or non-transfer previews.</summary>
         public IReadOnlyList<Point> Transfer { get; }
@@ -196,12 +235,72 @@ public static class ForwardOrbitPath
         if (newBodyId is null)
             return new Result(currentPts, Array.Empty<Point>(), null, loop: bound && !clipped);
 
-        var nextBody = FindBody(bodies, newBodyId.Value);
-        var nextSurfaceRadius = nextBody.EquatorialRadius ?? 0;
-        var next = TryBuildPatch(
+        var chain = new List<Patch>();
+        var next = BuildChain(
             bodies, newBodyId.Value, tCross, inertialCross,
-            positionsNow, velocitiesNow, maxSamples / 2, nextSurfaceRadius);
-        return new Result(currentPts, next, newBodyId, loop: false);
+            positionsNow, velocitiesNow, maxSamples / 2, chain);
+        return new Result(currentPts, next, newBodyId, loop: false, patches: chain);
+    }
+
+    /// <summary>
+    /// Builds the chain of patches from the first crossing: the first patch points are returned (they stay <see cref="Result.Next"/>) and every patch,
+    /// that one included, is appended to <paramref name="chain"/> with its conic and times. A patch that leaves its sphere continues into the next, to <see cref="MaxPatches"/>.
+    /// </summary>
+    private static IReadOnlyList<Point> BuildChain(
+        IReadOnlyList<BodyRecord> bodies,
+        int firstBodyId,
+        double tCross,
+        StateVector? inertialCross,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        int samples,
+        List<Patch> chain)
+    {
+        IReadOnlyList<Point> first = Array.Empty<Point>();
+        var bodyId = firstBodyId;
+        for (var k = 0; k < MaxPatches; k++)
+        {
+            var body = FindBody(bodies, bodyId);
+            var pts = TryBuildPatch(
+                bodies, bodyId, tCross, inertialCross, positionsNow, velocitiesNow, samples,
+                body.EquatorialRadius ?? 0, out var elements, out var captured, out var tOutside);
+            if (pts.Count < 2)
+                break;
+            if (k == 0)
+                first = pts;
+            if (captured || double.IsNaN(tOutside))
+            {
+                chain.Add(new Patch(bodyId, pts, elements, tCross, null, captured));
+                break;
+            }
+
+            // The patch leaves its sphere: refine the exit and carry on into whatever body takes over.
+            RefineCrossing(
+                bodies, body, elements, pts[pts.Count - 1].Ut, tOutside, positionsNow, velocitiesNow, bodyId,
+                out var tExit, out var inertialExit);
+            if (inertialExit is not StateVector exit)
+            {
+                chain.Add(new Patch(bodyId, pts, elements, tCross, null, false));
+                break;
+            }
+            PositionsAt(bodies, tExit, positionsNow, velocitiesNow, out var posExit, out _);
+            var exitRelative = exit.Position - (posExit.TryGetValue(bodyId, out var c) ? c : Vec3.Zero);
+            var list = new List<Point>(pts) { new Point(tExit, exitRelative, bodyId) };
+            chain.Add(new Patch(bodyId, list, elements, tCross, tExit, false));
+            if (k == 0)
+                first = list;
+
+            // Which body is it in just outside?
+            if (!TryInertial(bodies, body, elements, tOutside, positionsNow, velocitiesNow, out var outside, out var posOut))
+                break;
+            var nextId = SphereOfInfluence.SelectDominant(bodies, outside.Position, posOut);
+            if (nextId == bodyId)
+                break;
+            bodyId = nextId;
+            tCross = tExit;
+            inertialCross = exit;
+        }
+        return first;
     }
 
     private static IReadOnlyList<Point> TryBuildPatch(
@@ -212,8 +311,14 @@ public static class ForwardOrbitPath
         IReadOnlyDictionary<int, Vec3> positionsNow,
         IReadOnlyDictionary<int, Vec3>? velocitiesNow,
         int samples,
-        double surfaceRadius = 0)
+        double surfaceRadius,
+        out OrbitalElements elNew,
+        out bool captured,
+        out double tOutside)
     {
+        elNew = default;
+        captured = false;
+        tOutside = double.NaN;
         if (inertialCross is not StateVector inertial || samples < 3)
             return Array.Empty<Point>();
 
@@ -222,7 +327,6 @@ public static class ForwardOrbitPath
         if (!pos0.TryGetValue(newBodyId, out var centre0))
             return Array.Empty<Point>();
 
-        OrbitalElements elNew;
         try
         {
             (_, elNew) = SphereOfInfluence.TransitionToBody(
@@ -242,7 +346,7 @@ public static class ForwardOrbitPath
         // A fly-by would leave again — walk a chord-scale span and cut at the exit
         // so the orange stub is actually visible instead of one sample then gone.
         var soi = newBody.SphereOfInfluenceRadius;
-        var captured = bound
+        captured = bound
             && soi > 0
             && TwoBody.ApoapsisRadius(elNew.SemiMajorAxis, elNew.Eccentricity) < soi;
         if (captured)
@@ -288,7 +392,10 @@ public static class ForwardOrbitPath
             // The crossing sample is inside by construction. Later samples that
             // leave are the fly-by cut — no second leftover loop.
             if (i > 0 && SphereOfInfluence.SelectDominant(bodies, inertialNow, pos) != newBodyId)
+            {
+                tOutside = t;
                 break;
+            }
 
             pts.Add(new Point(t, rel.Position, newBodyId));
         }

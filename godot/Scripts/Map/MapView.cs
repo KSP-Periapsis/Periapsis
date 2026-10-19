@@ -47,9 +47,11 @@ public sealed partial class MapView : Node3D
     private MapMarkers _markers = null!;
     private ManoeuvreOverlay _arrows = null!;
     private NodeContextMenu _menu = null!;
+    private PathContextMenu _pathMenu = null!;
     private ManoeuvreEditor _editor = null!;
     private DirectionalLight3D _light = null!;
     private CanvasLayer _canvas = null!;
+    private CanvasLayer _menuLayer = null!;
     private Control _overlay = null!;
     private (PanelContainer Pill, Label Label) _caption;
     private string _captionText = "";
@@ -112,6 +114,12 @@ public sealed partial class MapView : Node3D
     /// <summary>The context menu of a node (plan 270).</summary>
     public NodeContextMenu Menu => _menu;
 
+    /// <summary>Plan 384: the popup of a click on an orbit path (Warp here, Add manoeuvre node).</summary>
+    public PathContextMenu PathMenu => _pathMenu;
+
+    /// <summary>Plan 384: the path menu option Warp here was chosen: the time to warp to (the host flight input does it).</summary>
+    public event Action<double>? WarpRequested;
+
     /// <summary>The burn arrows drawn over the map (plan 270).</summary>
     public ManoeuvreOverlay Arrows => _arrows;
 
@@ -152,8 +160,24 @@ public sealed partial class MapView : Node3D
         _menu.DeleteChosen += () => _session.RemoveSelectedManoeuvre();
         _menu.ExecuteChosen += () => _session.ExecuteSelectedManoeuvre();
         _overlay.AddChild(_menu);
+        _pathMenu = new PathContextMenu();
+        _pathMenu.WarpChosen += ut => WarpRequested?.Invoke(ut);
+        _pathMenu.AddNodeChosen += ut => _editor.AddNodeAt(ut);
+        // Above the HUD (layer 1), so the popup is never hidden behind the navball or a panel when the click was near one.
+        _menuLayer = new CanvasLayer { Layer = 2, Visible = false };
+        _menuLayer.AddChild(_pathMenu);
+        AddChild(_menuLayer);
         _editor = new ManoeuvreEditor(this, _session, _log);
-        _editor.ContextMenuRequested += (_, position) => _menu.OpenAt(position);
+        _editor.ContextMenuRequested += (_, position) =>
+        {
+            _pathMenu.Close();
+            _menu.OpenAt(position);
+        };
+        _editor.PathClicked += (ut, position) =>
+        {
+            _menu.Close();
+            _pathMenu.OpenAt(position, ut, _session.UniversalTime);
+        };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
         _canvas.AddChild(_overlay);
         AddChild(_canvas);
@@ -190,6 +214,7 @@ public sealed partial class MapView : Node3D
         Active = active;
         Visible = active;
         _canvas.Visible = active;
+        _menuLayer.Visible = active;
         if (!active)
         {
             _editor.CancelRetime();
@@ -329,6 +354,27 @@ public sealed partial class MapView : Node3D
 
     private const string VesselKey = "vessel";
 
+    /// <summary>The marker key of a patch marker (plan 384): "pt{node}_{patch}_{kind}", the node -1 for the vessel's own path.</summary>
+    public static string PatchMarkerKey(OrbitMarker marker) => "pt" + marker.NodeIndex + "_" + marker.PatchIndex + "_" + (int)marker.Kind;
+
+    /// <summary>Plan 384: places the encounter patches' markers (encounter, escape, closest approach, apoapsis); <paramref name="onlyVessel"/> -1 for all, else just that vessel's own path.</summary>
+    internal void PlacePatchMarkers(int onlyVessel)
+    {
+        foreach (var marker in _set.PatchMarkers)
+        {
+            if (onlyVessel >= 0 && !(marker.NodeIndex < 0 && marker.VesselIndex == onlyVessel))
+                continue;
+            var colour = marker.Kind switch
+            {
+                OrbitMarkerKind.Periapsis => UiTheme.MapPeriapsis,
+                OrbitMarkerKind.Apoapsis => UiTheme.MapApoapsis,
+                OrbitMarkerKind.Encounter => UiTheme.MapEncounterMarker,
+                _ => UiTheme.MapEscapeMarker,
+            };
+            _markers.Place(PatchMarkerKey(marker), MapPosition(marker.Position), _camera, colour, marker.Label, dot: true, pill: true);
+        }
+    }
+
     /// <summary>The marker key of a planned orbit's apsis: "pe3" / "ap3" for node 3 (the vessel's own are "pe" / "ap").</summary>
     public static string PlannedKey(OrbitMarker marker) => (marker.Kind == OrbitMarkerKind.Periapsis ? "pe" : "ap") + marker.NodeIndex;
 
@@ -359,6 +405,7 @@ public sealed partial class MapView : Node3D
                 // Escape abandons a retime (the node goes back) or closes the menu.
                 _editor.CancelRetime();
                 _menu.Close();
+                _pathMenu.Close();
                 GetViewport().SetInputAsHandled();
             }
             return;
@@ -371,6 +418,7 @@ public sealed partial class MapView : Node3D
                 if (button.Pressed)
                 {
                     _menu.Close();
+                    _pathMenu.Close();
                     _editor.OnLeftPress(button.Position);
                     OnLeftPressed(button.Position);
                 }
@@ -599,6 +647,8 @@ public sealed partial class MapView : Node3D
             _markers.Place(PlannedKey(marker), MapPosition(marker.Position), _camera,
                 isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
         }
+
+        PlacePatchMarkers(-1);
 
         var primary = DemoFreePlaySession.PrimaryVesselIndex;
         if (primary >= 0 && primary < world.Vessels.Count)

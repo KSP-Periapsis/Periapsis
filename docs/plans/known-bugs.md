@@ -19,6 +19,9 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Harness `manoeuvre`: the burn never starts, the node marker does not centre in the hold - [found 2026-10-19, plan 384]
+`-harness manoeuvre -site orbit` places and retimes the nodes correctly, then in the burn phase the navball's manoeuvre marker never gets within the align tolerance with the Manoeuvre hold on (the scenario waits its 400 s and fails: "the burn did not finish within 400 s", no arc samples). Identical on a clean `origin/main` at c104d250 (405.6 s there), so it was introduced by an earlier plan; the plan 331 run of the same scenario passed. Not diagnosed. [verified]
+
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]

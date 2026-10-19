@@ -29,6 +29,56 @@ public static class HohmannPlanner
     /// </summary>
     public const double PilotedCoplanarToleranceRadians = 5.0 * System.Math.PI / 180.0;
 
+    /// <summary>Height above the target body surface the planner aims the closest approach at (m).</summary>
+    public const double DesiredClosestApproachAltitudeMetres = 100_000.0;
+
+    /// <summary>
+    /// Plan 384: walks the planned departure burn through the patched conics and returns the closest approach to the target body (m from its centre) when the
+    /// path enters its sphere and gets to periapsis inside it, else null.
+    /// </summary>
+    public static double? ClosestApproach(
+        RailsVessel chaser, IReadOnlyList<BodyRecord> bodies, int targetBodyId, TransferAimResult aim) =>
+        ClosestApproach(chaser, bodies, targetBodyId, aim, out _);
+
+    /// <summary>
+    /// As <see cref="ClosestApproach(RailsVessel, IReadOnlyList{BodyRecord}, int, TransferAimResult)"/>, and <paramref name="escapes"/> says the path afterwards leaves the sphere
+    /// the chaser started in (a pass on the leading side of the target gains energy and can throw the craft out; the trailing side keeps it bound).
+    /// </summary>
+    public static double? ClosestApproach(
+        RailsVessel chaser, IReadOnlyList<BodyRecord> bodies, int targetBodyId, TransferAimResult aim, out bool escapes)
+    {
+        escapes = false;
+        var dominant = FindBody(bodies, chaser.DominantBodyId);
+        var (pos, vel) = BodyPropagator.ComputeAll(bodies, aim.DepartureUt);
+        var atBurn = new RailsVessel(chaser.DominantBodyId, chaser.Elements, aim.DepartureUt);
+        RailsVessel after;
+        try
+        {
+            after = RailsPropagator.ApplyImpulsiveDeltaVLocal(atBurn, bodies, pos, aim.DeltaVPrograde, 0.0, 0.0, vel);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, aim.DepartureUt, 1024, dominant.EquatorialRadius ?? 0.0);
+        foreach (var patch in path.Patches)
+        {
+            if (patch.BodyId != targetBodyId && patch.BodyId != chaser.DominantBodyId)
+                escapes = true;
+        }
+        foreach (var patch in path.Patches)
+        {
+            if (patch.BodyId != targetBodyId)
+                continue;
+            var body = FindBody(bodies, patch.BodyId);
+            return PatchGeometry.TryPeriapsis(body.Mu, patch, out var radius, out _, out _) ? radius : null;
+        }
+        return null;
+    }
+
+    /// <summary>Earliest departure burn after "now" (s): a node at this instant could not be flown.</summary>
+    public const double MinimumDepartureLeadSeconds = 60.0;
+
     /// <summary>
     /// Plan two local-prograde manoeuvre nodes: burn 1 at current UT, burn 2 at UT + T_t.
     /// Vessel must be nearly circular about its dominant body.
@@ -166,21 +216,79 @@ public static class HohmannPlanner
         // Eccentricity ignored — plan using semi-major axis as circular radius.
         // The transfer will be approximate for eccentric orbits, but usable.
 
-        // 4. Mutual inclination check — derive state vectors from elements
-        var chaserState = TwoBody.StateFromElements(centerMu, chaserElementsAboutCenter, chaser.UniversalTime);
-        var targetState = TwoBody.StateFromElements(centerMu, targetElementsAboutCenter, chaser.UniversalTime);
+        // 4. Relative inclination: no longer a refusal (plan 384). The transfer is planned in the chaser's own plane and the
+        // angle is reported so the caller can warn that the planes differ.
+        var relativeInclination = TransferAim.RelativeInclination(
+            centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, chaser.UniversalTime);
 
-        try
+        // Intra-SOI transfer (plan 384): aim from the real states at the burn time, any eccentricity.
+        if (targetBody.Value.ParentId == chaser.DominantBodyId)
         {
-            RelativePhase.EnsureCoplanar(
-                chaserState.Position, chaserState.Velocity,
-                targetState.Position, targetState.Velocity,
-                PilotedCoplanarToleranceRadians);
-        }
-        catch (InvalidOperationException ex)
-        {
-            failureReason = ex.Message;
-            return false;
+            var soi = targetBody.Value.SphereOfInfluenceRadius;
+            if (!TransferAim.TryAim(
+                    centerMu, chaserElementsAboutCenter, targetElementsAboutCenter,
+                    chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var aim, out var aimFailure))
+            {
+                failureReason = aimFailure;
+                return false;
+            }
+            var closest = ClosestApproach(chaser, bodies, targetBodyId, aim, out var closestEscapes);
+            // Aimed at the centre the path flies into the body: shift the aim along the target orbit until the closest approach is a safe height.
+            if (closest is double c0 && targetBody.Value.EquatorialRadius is double bodyRadius && soi > 0)
+            {
+                var wanted = bodyRadius + DesiredClosestApproachAltitudeMetres;
+                if (c0 < wanted)
+                {
+                    // Gravity bends a slow arrival toward the body, so the closest approach is not simply the miss distance: it is nearly zero for one
+                    // offset (not zero) and grows either side. Scan the offsets, keep the trial nearest the wanted height that clears the surface, then
+                    // narrow around it.
+                    var bestAim = aim;
+                    var bestClosest = closest;
+                    var bestOffset = 0.0;
+                    var bestEscapes = closestEscapes;
+                    var safe = bodyRadius + 10_000.0;
+                    bool Consider(double offset)
+                    {
+                        if (!TransferAim.TryAim(
+                                centerMu, chaserElementsAboutCenter, targetElementsAboutCenter,
+                                chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, offset, out var trial, out _)
+                            || ClosestApproach(chaser, bodies, targetBodyId, trial, out var trialEscapes) is not double cm || cm < safe)
+                            return false;
+                        // A path that stays bound beats one thrown out of the sphere; then the nearer to the wanted height.
+                        var better = bestClosest is not double bc || bc < safe
+                            || (bestEscapes && !trialEscapes)
+                            || (bestEscapes == trialEscapes && System.Math.Abs(cm - wanted) < System.Math.Abs(bc - wanted));
+                        if (better)
+                        {
+                            bestAim = trial;
+                            bestClosest = cm;
+                            bestOffset = offset;
+                            bestEscapes = trialEscapes;
+                            return true;
+                        }
+                        return false;
+                    }
+                    for (var offset = -0.4; offset <= 0.4001; offset += 0.04)
+                        Consider(offset);
+                    for (var step = 0.02; step > 0.001; step *= 0.5)
+                    {
+                        var centre = bestOffset;
+                        Consider(centre - step);
+                        Consider(centre + step);
+                    }
+                    aim = bestAim;
+                    closest = bestClosest;
+                }
+            }
+            var hohmann = HohmannTransfer.Plan(centerMu, aim.DepartureRadius, aim.TargetRadius);
+            var aimed = new HohmannTransferResult(
+                aim.DeltaVPrograde, hohmann.DeltaV2Prograde, aim.TransferSemiMajorAxis, aim.ArrivalUt - aim.DepartureUt,
+                aim.DepartureRadius, aim.TargetRadius, centerMu);
+            var depart = new ManoeuvreNode(aim.DepartureUt, aim.DeltaVPrograde, DeltaVNormal: 0, DeltaVRadial: 0);
+            var arrive = new ManoeuvreNode(aim.ArrivalUt, hohmann.DeltaV2Prograde, DeltaVNormal: 0, DeltaVRadial: 0);
+            result = new HohmannPlanToBodyResult(
+                depart, arrive, aimed, aim.DepartureUt - chaser.UniversalTime, targetBodyId, relativeInclination, closest);
+            return true;
         }
 
         // 7. Compute Hohmann transfer
@@ -224,7 +332,7 @@ public static class HohmannPlanner
             DeltaVNormal: 0,
             DeltaVRadial: 0);
 
-        result = new HohmannPlanToBodyResult(node1, node2, transfer, wait, targetBodyId);
+        result = new HohmannPlanToBodyResult(node1, node2, transfer, wait, targetBodyId, relativeInclination);
         return true;
     }
 
@@ -249,7 +357,9 @@ public readonly record struct HohmannPlanToBodyResult(
     ManoeuvreNode Node2,
     HohmannTransferResult Transfer,
     double WaitTime,
-    int TargetBodyId);
+    int TargetBodyId,
+    double RelativeInclinationRadians = 0.0,
+    double? PredictedClosestApproachMetres = null);
 
 /// <summary>
 /// Player-facing failure from <see cref="HohmannPlanner.TryPlanToBody"/> (bad target, out of tolerance, etc.).

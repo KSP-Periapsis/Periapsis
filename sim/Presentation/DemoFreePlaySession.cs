@@ -1870,8 +1870,15 @@ public sealed partial class DemoFreePlaySession
         waitTime = plan.WaitTime;
         totalDeltaV = System.Math.Abs(plan.Node1.DeltaVPrograde);
         PlannedTransferDepartureUt = plan.Node1.UniversalTime;
+        LastHohmannPlan = plan;
         return true;
     }
+
+    /// <summary>
+    /// Plan 384: the planner result behind the last successful <see cref="TryPlanHohmannTo"/> (the relative inclination for the warning and the predicted closest
+    /// approach), or null before one.
+    /// </summary>
+    public HohmannPlanToBodyResult? LastHohmannPlan { get; private set; }
 
     /// <summary>
     /// UT of the departure node the last successful <see cref="TryPlanHohmannTo"/> added, or null.
@@ -4754,6 +4761,19 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public double ClampWarpRate(double requestedRate)
     {
+        // Plan 384: a warp to a chosen time (the map path menu): the rate falls as the time nears so the step never passes it, and the warp
+        // ends WarpStopLeadSeconds before. Everything below (the node stop, the space-boundary rule) still applies to what is left.
+        if (WarpTargetUt is double warpTarget)
+        {
+            var remaining = warpTarget - World.UniversalTime - WarpStopLeadSeconds;
+            if (remaining <= 0.0)
+            {
+                WarpTargetUt = null;
+                return 1.0;
+            }
+            requestedRate = System.Math.Min(requestedRate, System.Math.Max(1.0, remaining / WarpApproachSeconds));
+        }
+
         // Auto-stop warp ONCE when approaching the burn start of the next manoeuvre node.
         // Burn start is centred on the node: t_start = t_node − t/2. We stop 10s before
         // t_start (not t_node), giving the player time to orient and throttle up before
@@ -4826,6 +4846,24 @@ public sealed partial class DemoFreePlaySession
 
         return requestedRate;
     }
+
+    /// <summary>Plan 384: how long before a chosen warp time the warp stops (s), so the player is just before the point.</summary>
+    public const double WarpStopLeadSeconds = 5.0;
+
+    /// <summary>Plan 384: the rate near a chosen warp time is at most the time left over this many seconds (the warp eases down over about that long).</summary>
+    public const double WarpApproachSeconds = 2.0;
+
+    /// <summary>Plan 384: the universal time the player asked to warp to, or null. Cleared on arrival and by <see cref="CancelWarpTarget"/>.</summary>
+    public double? WarpTargetUt { get; private set; }
+
+    /// <summary>Plan 384: asks for a warp to <paramref name="universalTime"/> (a time in the past or too near is ignored). <see cref="ClampWarpRate"/> does the rest.</summary>
+    public void SetWarpTarget(double universalTime)
+    {
+        WarpTargetUt = universalTime - World.UniversalTime > WarpStopLeadSeconds ? universalTime : null;
+    }
+
+    /// <summary>Plan 384: drops a pending warp-to-time (the player slowed the warp down).</summary>
+    public void CancelWarpTarget() => WarpTargetUt = null;
 
     /// <summary>Surface speed below which a landed craft counts as standing still for warp.</summary>
     public const double StandingStillSurfaceSpeedMetresPerSecond = 0.1;

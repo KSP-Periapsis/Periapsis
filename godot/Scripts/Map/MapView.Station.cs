@@ -122,6 +122,7 @@ public sealed partial class MapView
             _markers.Place(isPe ? "pe" : "ap", MapPosition(marker.Position), _camera,
                 isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
         }
+        PlacePatchMarkers(FocusVesselIndex);
         for (var i = 0; i < world.Vessels.Count; i++)
         {
             var entry = world.Vessels[i];

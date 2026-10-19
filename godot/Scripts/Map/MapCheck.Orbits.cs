@@ -162,8 +162,8 @@ public sealed partial class MapCheck
                     Fail($"the planet with the most moons focused: {s.Full} of {MoonsOf(_bigId)} moon orbits at full strength");
                 _saveShot(System.IO.Path.Combine(_outDir, "orbits-big-planet.png"));
                 _report["orbitsBigPlanet"] = section;
-                _done = true;
-                _finish();
+                _nextAt = t + 0.1;
+                _step = 70;
                 break;
             }
         }

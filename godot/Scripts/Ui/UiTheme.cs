@@ -223,6 +223,12 @@ public static class UiTheme
     public static Color MapEscape { get; } = new(0.85f, 0.45f, 1.0f, 0.90f);
     public static Color MapPeriapsis { get; } = new(1.0f, 0.55f, 0.10f);
     public static Color MapApoapsis { get; } = new(0.20f, 0.75f, 1.0f);
+
+    /// <summary>Plan 384: the sphere-of-influence entry marker of an encounter patch.</summary>
+    public static Color MapEncounterMarker { get; } = new(0.45f, 0.95f, 0.55f);
+
+    /// <summary>Plan 384: the sphere-of-influence exit marker of an encounter patch.</summary>
+    public static Color MapEscapeMarker { get; } = new(0.95f, 0.80f, 0.30f);
     /// <summary>The vessel's own dot.</summary>
     public static Color MapVessel { get; } = new(1.0f, 1.0f, 0.55f);
     /// <summary>Alpha multiplier of an orbit line dimmed because it is the focused body's own.</summary>
@@ -303,6 +309,9 @@ public static class UiTheme
     public const float ContextMenuWidth = 150f;
     /// <summary>How far the context menu opens right of and below the click, in pixels.</summary>
     public const float ContextMenuOffset = 12f;
+
+    /// <summary>Plan 384: width of the popup a click on an orbit path opens (Warp here, Add manoeuvre node).</summary>
+    public const float PathMenuWidth = 190f;
     /// <summary>The width of a Δv axis's value readout, and the half-angle of the burn arrow's head in radians.</summary>
     public const float ManoeuvreValueWidth = 64f;
     public const float MapBurnArrowHeadAngle = 0.45f;

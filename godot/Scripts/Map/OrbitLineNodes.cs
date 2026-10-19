@@ -59,7 +59,8 @@ public sealed class OrbitLineNodes
     public int EmphasisedVessel { get; set; } = -1;
 
     private bool IsOtherVessel(OrbitLine line) =>
-        EmphasisedVessel >= 0 && line.Kind is OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape && line.OwnerId != EmphasisedVessel;
+        EmphasisedVessel >= 0 && line.Kind is OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape or OrbitLineKind.PatchLater
+        && (line.Kind == OrbitLineKind.PatchLater ? line.OwnerId / 8 : line.OwnerId) != EmphasisedVessel;
 
     private Color ColorOf(OrbitLine line)
     {
@@ -67,9 +68,9 @@ public sealed class OrbitLineNodes
         {
             OrbitLineKind.Body => UiTheme.MapBodyOrbit,
             OrbitLineKind.Vessel => UiTheme.MapVesselOrbit,
-            OrbitLineKind.Patch => UiTheme.MapPatch,
+            OrbitLineKind.Patch or OrbitLineKind.PatchLater => UiTheme.MapPatch,
             OrbitLineKind.GhostCurrent => UiTheme.MapGhost,
-            OrbitLineKind.GhostPatch => UiTheme.MapGhostPatch,
+            OrbitLineKind.GhostPatch or OrbitLineKind.GhostPatchLater => UiTheme.MapGhostPatch,
             OrbitLineKind.GhostTransfer => UiTheme.MapGhostTransfer,
             _ => UiTheme.MapEscape,
         };

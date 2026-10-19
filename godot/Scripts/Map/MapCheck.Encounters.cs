@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Godot;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Vessel;
+
+namespace Periapsis.GodotHead.Map;
+
+/// <summary>
+/// Plan 384: encounters in the map and the path menu. Steps 70..79 after the orbit phase:
+/// <list type="number">
+/// <item><description>70: the vessel goes onto a 100 km by 200 km orbit and the Transfer planner (the session's own <c>TryPlanHohmannTo</c>) plans the transfer to the nearest moon;
+/// 72: the planned patch about the moon must be drawn with an Encounter marker, a Pe marker whose height matches the planner's own closest approach (10 %), and the markers must
+/// sit on the patch (the Pe marker its radius from the patch centre). <c>encounter-planned.png</c>, then the moon focused close up: <c>encounter-flyby.png</c>, label overlaps checked.</description></item>
+/// <item><description>74: the plan is cleared; a click on the vessel's own orbit line must open the path menu (Warp here, Add manoeuvre node) at that point's time; Warp here: the session must hold a warp target, the clock must reach
+/// the point's time minus the stop lead (never pass it) in a few seconds, and the warp must be back at 1x. A second click and Add manoeuvre node: a node at that time.</description></item>
+/// </list>
+/// </summary>
+public sealed partial class MapCheck
+{
+    private int _targetId = -1;
+    private double _warpPointUt;
+    private double _warpStartUt;
+    private double _warpDeadline;
+    private double _warpMaxStep;
+    private double _warpLastUt;
+    private double _addPointUt;
+    private Vector2 _pointScreen;
+
+    /// <summary>
+    /// The rate the harness steps the session at: while Warp here is running, what the session allows (the per-frame call the flight input makes), else 1.
+    /// </summary>
+    public double Rate => _session.WarpTargetUt is not null ? _session.ClampWarpRate(Periapsis.Sim.Time.TimeWarp.Steps[^1]) : 1.0;
+
+    private Vector2 SetScreen(Vec3 relativeToOrigin) =>
+        _map.Camera.UnprojectPosition(GodotFrames.Position(relativeToOrigin) * MapView.MapScale);
+
+    private void ClickAt(Vector2 position)
+    {
+        Viewport.PushInput(new InputEventMouseMotion { Position = position, GlobalPosition = position });
+        Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = position, GlobalPosition = position, ButtonMask = MouseButtonMask.Left });
+        Viewport.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = position, GlobalPosition = position });
+    }
+
+    private static Vector2 CentreOfControl(Control control) => control.GetGlobalRect().GetCenter();
+
+    /// <summary>A point of the vessel's own sampled path (path index 0) a fraction of the way along it, as set-relative position and UT.</summary>
+    private bool TryPathPoint(double fraction, out Vec3 position, out double ut)
+    {
+        position = Vec3.Zero;
+        ut = 0;
+        foreach (var path in _map.LastSet.PickPaths)
+        {
+            if (path.Index != 0 || path.Points.Count < 4)
+                continue;
+            var point = path.Points[(int)(path.Points.Count * fraction)];
+            position = path.Centre + point.Relative;
+            ut = point.Ut;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>A point of the vessel's own path in the upper middle of the picture (clear of the navball and the panels), at least a tenth of the way along it.</summary>
+    private bool TryClearPathPoint(out Vec3 position, out double ut)
+    {
+        position = Vec3.Zero;
+        ut = 0;
+        var size = Viewport.GetVisibleRect().Size;
+        var found = false;
+        var bestY = double.MaxValue;
+        foreach (var path in _map.LastSet.PickPaths)
+        {
+            if (path.Index != 0 || path.Points.Count < 4)
+                continue;
+            for (var i = path.Points.Count / 10; i < path.Points.Count; i++)
+            {
+                var candidate = path.Centre + path.Points[i].Relative;
+                var screen = SetScreen(candidate);
+                if (screen.X < size.X * 0.3f || screen.X > size.X * 0.7f || screen.Y < size.Y * 0.2f || screen.Y > size.Y * 0.5f)
+                    continue;
+                if (screen.Y < bestY)
+                {
+                    bestY = screen.Y;
+                    position = candidate;
+                    ut = path.Points[i].Ut;
+                    found = true;
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>Actions of the encounter phase.</summary>
+    private void EncounterDrive(double t)
+    {
+        if (t < _nextAt - 1e-9)
+            return;
+        switch (_step)
+        {
+            case 70:
+            {
+                var home = Home();
+                var radius = home.EquatorialRadius ?? 0;
+                SetEllipse(radius + 100_000.0, radius + 200_000.0, 0.3);
+                _session.ManoeuvrePlan.Restore(Array.Empty<ManoeuvreNode>(), -1);
+                _targetId = Moon(home.Id).Id;
+                _map.FocusBody(home.Id);
+                _map.Camera.OrbitMetres = 4.0e7;
+                _map.Camera.Pitch = 1.3;
+                _nextAt = t + 0.5;
+                _step = 71;
+                break;
+            }
+            case 71:
+            {
+                var ok = _session.TryPlanHohmannTo(_targetId, out var reason, out var wait, out var dv);
+                _report["encounterPlan"] = new Dictionary<string, object?>
+                {
+                    ["planned"] = ok, ["reason"] = reason, ["waitSeconds"] = wait, ["deltaV"] = dv,
+                    ["predictedClosestApproachMetres"] = _session.LastHohmannPlan?.PredictedClosestApproachMetres,
+                };
+                if (!ok)
+                {
+                    Fail("the transfer to the moon was refused: " + reason);
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                _nextAt = t + 0.8;
+                _step = 72;
+                break;
+            }
+            case 74:
+            {
+                // The plan goes; the vessel's own orbit in view; a click on a point of its line.
+                _session.ManoeuvrePlan.Restore(Array.Empty<ManoeuvreNode>(), -1);
+                _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                _map.Camera.OrbitMetres = 4.0e6;
+                _map.Camera.Pitch = 1.3;
+                _nextAt = t + 0.5;
+                _step = 75;
+                break;
+            }
+            case 75:
+            {
+                if (!TryClearPathPoint(out var position, out _warpPointUt))
+                {
+                    Fail("no sampled path of the vessel to click on");
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                _pointScreen = SetScreen(position);
+                ClickAt(_pointScreen);
+                _nextAt = t + 0.3;
+                _step = 76;
+                break;
+            }
+            case 77:
+            {
+                var menu = _map.PathMenu;
+                if (!menu.Visible || menu.WarpButton.Disabled)
+                {
+                    Fail("the path menu is not open with Warp here enabled after the click");
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                _warpStartUt = _session.UniversalTime;
+                _warpLastUt = _warpStartUt;
+                _warpMaxStep = 0;
+                _warpDeadline = t + 25.0;
+                ClickAt(CentreOfControl(menu.WarpButton));
+                _nextAt = t + 0.05;
+                _step = 78;
+                break;
+            }
+        }
+    }
+
+    /// <summary>Reads and shots of the encounter phase.</summary>
+    private void EncounterSample(double t)
+    {
+        if (_step == 78)
+        {
+            WarpWatch(t);
+            return;
+        }
+        if (_step == 79)
+        {
+            EncounterFinish(t);
+            return;
+        }
+        if (t < _nextAt - 1e-9)
+            return;
+        switch (_step)
+        {
+            case 72:
+            {
+                ReadEncounterMarkers();
+                CheckLabels("encounter-planned");
+                _saveShot(System.IO.Path.Combine(_outDir, "encounter-planned.png"));
+                _map.FocusBody(_targetId);
+                _map.Camera.OrbitMetres = 6.0e6;
+                _map.Camera.Pitch = 1.2;
+                _nextAt = t + 0.6;
+                _step = 73;
+                break;
+            }
+            case 73:
+            {
+                CheckLabels("encounter-flyby");
+                _saveShot(System.IO.Path.Combine(_outDir, "encounter-flyby.png"));
+                _nextAt = t + 0.1;
+                _step = 74;
+                break;
+            }
+            case 76:
+            {
+                var menu = _map.PathMenu;
+                var section = new Dictionary<string, object?>
+                {
+                    ["visible"] = menu.Visible, ["menuUt"] = menu.Ut, ["expectedUt"] = _warpPointUt,
+                    ["warpEnabled"] = !menu.WarpButton.Disabled, ["nodesBefore"] = _session.ManoeuvrePlan.Count,
+                    ["warpText"] = menu.WarpButton.Text, ["addText"] = menu.AddNodeButton.Text,
+                };
+                _report["pathMenu"] = section;
+                if (!menu.Visible) Fail("a click on the orbit line did not open the path menu");
+                if (Math.Abs(menu.Ut - _warpPointUt) > 30.0) Fail($"the menu is for UT {menu.Ut:F1}, the clicked point is at {_warpPointUt:F1} (30 s)");
+                if (_session.ManoeuvrePlan.Count != 0) Fail("a click on the line placed a node without the menu");
+                _saveShot(System.IO.Path.Combine(_outDir, "path-menu.png"));
+                _nextAt = t + 0.1;
+                _step = 77;
+                break;
+            }
+        }
+    }
+
+    /// <summary>Warp here is running: watches the clock until the session ends the warp (or the deadline).</summary>
+    private void WarpWatch(double t)
+    {
+        var ut = _session.UniversalTime;
+        _warpMaxStep = Math.Max(_warpMaxStep, ut - _warpLastUt);
+        _warpLastUt = ut;
+        var armed = _session.WarpTargetUt is not null;
+        if (armed && t < _warpDeadline)
+            return;
+        var stopsBefore = _warpPointUt - ut;
+        var section = new Dictionary<string, object?>
+        {
+            ["startUt"] = _warpStartUt, ["pointUt"] = _warpPointUt, ["finalUt"] = ut, ["secondsBeforePoint"] = stopsBefore,
+            ["largestFrameStepSeconds"] = _warpMaxStep, ["stillArmed"] = armed, ["timeoutSeconds"] = 25.0,
+            ["stopLeadSeconds"] = DemoFreePlaySession.WarpStopLeadSeconds,
+        };
+        _report["warpHere"] = section;
+        if (armed) Fail("the warp to the point did not finish in 25 s");
+        if (stopsBefore < 0.0) Fail($"the warp passed the point by {-stopsBefore:F1} s");
+        if (stopsBefore > DemoFreePlaySession.WarpStopLeadSeconds + 10.0) Fail($"the warp stopped {stopsBefore:F1} s before the point (expected within the lead of {DemoFreePlaySession.WarpStopLeadSeconds:F0} s plus 10 s)");
+        if (ut - _warpStartUt < 0.9 * (_warpPointUt - _warpStartUt)) Fail("the warp covered less than 90 % of the way");
+        if (_warpMaxStep < 1.0) Fail($"the clock never ran faster than {_warpMaxStep:F1} s a frame: no warp");
+        // Add manoeuvre node through the menu at a later point.
+        if (!TryPathPoint(0.85, out var position, out _addPointUt))
+        {
+            Fail("no path point for the Add manoeuvre node click");
+            _done = true;
+            _finish();
+            return;
+        }
+        ClickAt(SetScreen(position));
+        _nextAt = t + 0.3;
+        _step = 79;
+    }
+
+    /// <summary>The last reads: Add manoeuvre node through the menu (input is processed at once, so the node is there when the press returns), then the end.</summary>
+    private void EncounterFinish(double t)
+    {
+        if (t < _nextAt - 1e-9)
+            return;
+        var menu = _map.PathMenu;
+        var section = new Dictionary<string, object?> { ["menuVisible"] = menu.Visible, ["menuUt"] = menu.Ut, ["expectedUt"] = _addPointUt, ["nodesBefore"] = _session.ManoeuvrePlan.Count };
+        _report["addNodeFromMenu"] = section;
+        if (!menu.Visible)
+        {
+            Fail("the path menu did not open for the second click");
+        }
+        else
+        {
+            ClickAt(CentreOfControl(menu.AddNodeButton));
+            section["nodesAfter"] = _session.ManoeuvrePlan.Count;
+            section["menuClosedAfter"] = !menu.Visible;
+            if (_session.ManoeuvrePlan.Count != 1)
+            {
+                Fail($"{_session.ManoeuvrePlan.Count} nodes after Add manoeuvre node, expected 1");
+            }
+            else
+            {
+                var ut = _session.ManoeuvrePlan.Nodes[0].UniversalTime;
+                section["nodeUt"] = ut;
+                if (Math.Abs(ut - _addPointUt) > 30.0) Fail($"the node is at UT {ut:F1}, the clicked point is at {_addPointUt:F1} (30 s)");
+            }
+            if (menu.Visible) Fail("the path menu stayed open after Add manoeuvre node");
+        }
+        _done = true;
+        _finish();
+    }
+
+    private void ReadEncounterMarkers()
+    {
+        var set = _map.LastSet;
+        var section = new Dictionary<string, object?>();
+        var home = Home();
+        var target = default(Periapsis.Sim.Bodies.BodyRecord);
+        foreach (var b in _session.World.Bodies)
+        {
+            if (b.Id == _targetId)
+                target = b;
+        }
+        var radius = target.EquatorialRadius ?? 0.0;
+        int ghostPatches = 0, ghostLater = 0;
+        foreach (var line in set.Lines)
+        {
+            if (line.Kind == OrbitLineKind.GhostPatch) ghostPatches++;
+            if (line.Kind == OrbitLineKind.GhostPatchLater) ghostLater++;
+        }
+        section["ghostPatchLines"] = ghostPatches;
+        section["ghostLaterPatchLines"] = ghostLater;
+        if (ghostPatches < 1) Fail("no planned patch line about the moon");
+
+        OrbitMarker? encounter = null, pe = null;
+        var labels = new List<string>();
+        foreach (var m in set.PatchMarkers)
+        {
+            labels.Add($"{m.Kind} node {m.NodeIndex} patch {m.PatchIndex}: {m.Label}");
+            if (m.NodeIndex != 0)
+                continue;
+            if (m.PatchIndex == 0 && m.Kind == OrbitMarkerKind.Encounter) encounter = m;
+            if (m.PatchIndex == 0 && m.Kind == OrbitMarkerKind.Periapsis) pe = m;
+        }
+        section["patchMarkers"] = labels;
+        if (encounter is null) Fail("no Encounter marker on the planned patch");
+        if (pe is null) Fail("no Pe marker on the planned patch");
+
+        // The patch the markers are on: the pick path of the planned orbit that is about the moon.
+        PickPath? patch = null;
+        foreach (var path in set.PickPaths)
+        {
+            if (path.Index == 1 && path.Points.Count > 0 && path.Points[0].AttractorId == _targetId)
+                patch = path;
+        }
+        if (patch is null)
+        {
+            Fail("no planned pick path about the moon");
+            _report["encounterMarkers"] = section;
+            return;
+        }
+        if (encounter is { } e)
+        {
+            var d = (e.Position - (patch.Centre + patch.Points[0].Relative)).Magnitude;
+            section["encounterOffPatchStartMetres"] = d;
+            section["encounterLabel"] = e.Label;
+            if (d > 1000.0) Fail($"the Encounter marker is {d:F0} m from the start of the patch");
+            if (!e.Label.StartsWith("Encounter in ", StringComparison.Ordinal)) Fail($"Encounter label '{e.Label}'");
+        }
+        if (pe is { } p)
+        {
+            var fromCentre = (p.Position - patch.Centre).Magnitude;
+            var expectedRadius = p.AltitudeMetres + radius;
+            section["peRadiusFromMoonCentre"] = fromCentre;
+            section["peAltitudeMetres"] = p.AltitudeMetres;
+            section["peLabel"] = p.Label;
+            if (Math.Abs(fromCentre - expectedRadius) > 1000.0) Fail($"the Pe marker is {fromCentre:F0} m from the moon centre, its altitude says {expectedRadius:F0} m");
+            if (_session.LastHohmannPlan?.PredictedClosestApproachMetres is double predicted)
+            {
+                var expectedAltitude = predicted - radius;
+                section["plannerAltitudeMetres"] = expectedAltitude;
+                if (Math.Abs(p.AltitudeMetres - expectedAltitude) > 0.1 * Math.Max(expectedAltitude, 1000.0))
+                    Fail($"the Pe marker altitude {p.AltitudeMetres:F0} m against the planner's {expectedAltitude:F0} m (10 %)");
+            }
+            else
+            {
+                Fail("the planner predicted no encounter");
+            }
+        }
+        _ = home;
+        _report["encounterMarkers"] = section;
+    }
+}

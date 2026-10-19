@@ -104,7 +104,7 @@ public sealed partial class TransferPanel : DraggablePanel
         foreach (var body in targets)
         {
             var id = body.Id;
-            var button = UiKit.ActionButton(BodyRoleNames.Of(id), "Plan a transfer to this body");
+            var button = UiKit.ActionButton(DemoFreePlaySession.DebugBodyName(body), "Plan a transfer to this body");
             button.Name = "Target_" + id;
             button.ToggleMode = true;
             button.ButtonPressed = id == _selected;
@@ -130,9 +130,42 @@ public sealed partial class TransferPanel : DraggablePanel
             return;
         }
         if (_session.TryPlanHohmannTo(_selected, out var reason, out var wait, out var deltaV))
-            _result.Text = TransferToolModel.Result(BodyRoleNames.Of(_selected), wait, deltaV);
+        {
+            var text = TransferToolModel.Result(NameOf(_selected), wait, deltaV);
+            if (_session.LastHohmannPlan is { } plan)
+            {
+                var closest = TransferToolModel.ClosestApproachLine(plan.PredictedClosestApproachMetres, RadiusOf(_selected));
+                if (closest.Length > 0)
+                    text += System.Environment.NewLine + closest;
+                var warning = TransferToolModel.PlaneWarning(plan.RelativeInclinationRadians);
+                if (warning.Length > 0)
+                    text += System.Environment.NewLine + warning;
+            }
+            _result.Text = text;
+        }
         else
             Say(reason ?? "transfer failed");
+    }
+
+    /// <summary>The body name from the install data (what the map labels use), not its id.</summary>
+    private string NameOf(int bodyId)
+    {
+        foreach (var body in _session.World.Bodies)
+        {
+            if (body.Id == bodyId)
+                return DemoFreePlaySession.DebugBodyName(body);
+        }
+        return "body " + bodyId;
+    }
+
+    private double RadiusOf(int bodyId)
+    {
+        foreach (var body in _session.World.Bodies)
+        {
+            if (body.Id == bodyId)
+                return body.EquatorialRadius ?? 0.0;
+        }
+        return 0.0;
     }
 
     private void Say(string message)

@@ -157,7 +157,7 @@ public static class TransferToolModel
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>The note under every planned transfer.</summary>
-    public const string ApproximationNote = "coplanar approximation, circular at SMA — trim the node";
+    public const string ApproximationNote = "aimed in your orbit plane — trim the node";
 
     /// <summary>The empty-list message.</summary>
     public const string NoTargets = "no sibling bodies";
@@ -172,6 +172,21 @@ public static class TransferToolModel
     public static string Result(string targetName, double waitSeconds, double deltaVMetresPerSecond) =>
         "transfer to " + targetName + "\nwait: " + FlightToolText.WaitTime(waitSeconds) + "  Dv: "
         + deltaVMetresPerSecond.ToString("F1", Inv) + " m/s\n" + ApproximationNote;
+
+    /// <summary>Plan 384: the warning for a target whose orbit plane differs from the craft (not a refusal), or empty when the planes agree to within a tenth of a degree.</summary>
+    public static string PlaneWarning(double relativeInclinationRadians)
+    {
+        var degrees = relativeInclinationRadians * 180.0 / System.Math.PI;
+        return degrees < 0.1 ? "" : "planes differ by " + degrees.ToString("F1", Inv) + "°, correct later";
+    }
+
+    /// <summary>Plan 384: the closest-approach line of a planned transfer that meets the target, or empty when the plan has no encounter.</summary>
+    public static string ClosestApproachLine(double? closestApproachMetres, double bodyRadiusMetres)
+    {
+        if (closestApproachMetres is not double c)
+            return "";
+        return "closest approach: " + HudText.FormatDistance(System.Math.Max(0.0, c - bodyRadiusMetres)) + " above the surface";
+    }
 
     /// <summary>The rail badge: counts down to the last planned transfer's departure burn while it is still in the plan.</summary>
     public static string Badge(double? departureUt, double universalTime) =>

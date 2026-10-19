@@ -11,7 +11,7 @@ namespace Periapsis.GodotHead.Map;
 /// <summary>
 /// Placing and retiming manoeuvre nodes in the map (plan 270), the counterpart of the Unity <c>ManoeuvreNodeInteraction</c>. The gestures are Unity's:
 /// <list type="bullet">
-/// <item><description>left click on an orbit line: a new node there (the time comes from the shared <see cref="ManoeuvreEditing.TryClosestOnPath"/> on the sampled path, the node
+/// <item><description>left click on an orbit line: the path menu (plan 384: Warp here, Add manoeuvre node); the menu option makes a node there (the time comes from the shared <see cref="ManoeuvreEditing.TryClosestOnPath"/> on the sampled path, the node
 /// is created by <see cref="DemoFreePlaySession.TryAddManoeuvreNodeAtUt"/> and selected); while the pointer is near a line a preview dot shows where a click would put it;</description></item>
 /// <item><description>left click on a node's dot: select it; a left drag that starts on a node's dot retimes it along its own pre-burn path (the path with that node's index in
 /// <see cref="OrbitLineSet.PickPaths"/>), a right press or Escape puts it back;</description></item>
@@ -54,6 +54,9 @@ public sealed class ManoeuvreEditor
 
     /// <summary>A node was placed by a click (the host opens the manoeuvre panel).</summary>
     public event Action? NodePlaced;
+
+    /// <summary>A click on an orbit path (plan 384): the time of the point and the pointer position (the host opens the path menu).</summary>
+    public event Action<double, Vector2>? PathClicked;
 
     /// <summary>A right click on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
     public event Action<int, Vector2>? ContextMenuRequested;
@@ -249,9 +252,16 @@ public sealed class ManoeuvreEditor
 
     private void Place(Vector2 position)
     {
+        // Plan 384: a click on a path no longer places a node by itself: it asks for the popup (Warp here / Add manoeuvre node).
         if (!TryFindOnLines(position, -1, out _, out var hit, out _))
             return;
-        if (_session.TryAddManoeuvreNodeAtUt(hit.Ut, out var reason))
+        PathClicked?.Invoke(hit.Ut, position);
+    }
+
+    /// <summary>Adds a node at <paramref name="ut"/> (the popup option "Add manoeuvre node"; the placement a click used to do).</summary>
+    public void AddNodeAt(double ut)
+    {
+        if (_session.TryAddManoeuvreNodeAtUt(ut, out var reason))
         {
             LastRefusal = null;
             NodePlaced?.Invoke();

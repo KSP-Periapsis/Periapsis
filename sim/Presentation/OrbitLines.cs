@@ -45,6 +45,12 @@ public enum OrbitLineKind
 
     /// <summary>Plan 270: the planned transfer arc about the parent body after leaving a sphere of influence (one per node).</summary>
     GhostTransfer,
+
+    /// <summary>Plan 384: a patch after the first one (the path leaves the encounter sphere and goes on). <see cref="OrbitLine.OwnerId"/> is vessel index * 8 + the patch index.</summary>
+    PatchLater,
+
+    /// <summary>Plan 384: the same for a planned orbit: node index * 8 + the patch index.</summary>
+    GhostPatchLater,
 }
 
 /// <summary>Periapsis or apoapsis.</summary>
@@ -52,6 +58,12 @@ public enum OrbitMarkerKind
 {
     Periapsis,
     Apoapsis,
+
+    /// <summary>Plan 384: where the path enters a sphere of influence (labelled with the time to it).</summary>
+    Encounter,
+
+    /// <summary>Plan 384: where the path leaves a sphere of influence.</summary>
+    Escape,
 }
 
 /// <summary>
@@ -91,7 +103,8 @@ public sealed class OrbitLine
 /// <summary>A periapsis or apoapsis marker: its position (inertial metres from the set's origin), its height above the attractor's equatorial radius and its label.</summary>
 /// <remarks>Plan 331: <see cref="NodeIndex"/> is the manoeuvre node whose planned orbit the marker is on, -1 for the vessel's own orbit.</remarks>
 /// <remarks>Plan 334: <see cref="VesselIndex"/> is the vessel the marker belongs to (the query's one in a flight; any of them in the tracking station).</remarks>
-public readonly record struct OrbitMarker(OrbitMarkerKind Kind, Vec3 Position, double AltitudeMetres, string Label, int NodeIndex = -1, int VesselIndex = -1);
+/// <remarks>Plan 384: <see cref="PatchIndex"/> is the patch (0 the first about the encounter body) of a marker in <see cref="OrbitLineSet.PatchMarkers"/>; <see cref="Ut"/> is the time of an encounter or escape.</remarks>
+public readonly record struct OrbitMarker(OrbitMarkerKind Kind, Vec3 Position, double AltitudeMetres, string Label, int NodeIndex = -1, int VesselIndex = -1, int PatchIndex = -1, double Ut = 0.0);
 
 /// <summary>What <see cref="OrbitLines.Sample"/> returns: the lines and markers to draw this frame.</summary>
 public sealed class OrbitLineSet
@@ -103,6 +116,12 @@ public sealed class OrbitLineSet
 
     /// <summary>Plan 331: the periapsis and apoapsis of each planned orbit (after a manoeuvre node), as <see cref="Markers"/> are of the vessel's own; <see cref="OrbitMarker.NodeIndex"/> says which node.</summary>
     public List<OrbitMarker> PlannedMarkers { get; } = new();
+
+    /// <summary>
+    /// Plan 384: the markers on encounter patches, the vessel's own (<see cref="OrbitMarker.NodeIndex"/> -1) and each planned orbit's: encounter and escape at the sphere crossings
+    /// with their times, the closest approach (periapsis, with altitude) and, for a closed orbit inside, the apoapsis.
+    /// </summary>
+    public List<OrbitMarker> PatchMarkers { get; } = new();
 
     /// <summary>Plan 270: one marker per manoeuvre node of the query's plan (empty without a plan).</summary>
     public List<ManoeuvreNodeMarker> NodeMarkers { get; } = new();
@@ -790,12 +809,13 @@ public sealed class OrbitLines
             if (segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
             {
                 // About the next body where it will be at the crossing (the same anchoring as the vessel's own patch).
-                var nextCentre = PatchCentre(centre, segment.Current, segment.Next);
+                var nextCentre = query.FocusBodyId == nextId ? Centre(world, nextId) : PatchCentre(centre, segment.Current, segment.Next);
                 var patch = Line(OrbitLineKind.GhostPatch, i);
                 FillPath(patch, segment.Next, nextId, nextCentre, query.Origin, ut, loop: false);
                 if (patch.Count >= 2)
                     set.Lines.Add(patch);
                 set.PickPaths.Add(new PickPath(i + 1, segment.Next, nextCentre - query.Origin, false));
+                AddPatchChain(world, set, query.Origin, segment, attractor, centre, nextCentre, OrbitLineKind.GhostPatchLater, i, i, i + 1, ut, query.FocusBodyId);
             }
 
             if (segment.Transfer.Count >= 2 && segment.TransferAttractorId is int transferId)
@@ -850,6 +870,61 @@ public sealed class OrbitLines
         if (ap is Vec3 apPosition && !AlreadyMarked(set, i - 1, OrbitMarkerKind.Apoapsis, shift + apPosition))
             set.PlannedMarkers.Add(new OrbitMarker(OrbitMarkerKind.Apoapsis, shift + apPosition, apPosition.Magnitude - radius,
                 MarkerLabel(OrbitMarkerKind.Apoapsis, apPosition.Magnitude - radius), i));
+    }
+
+    /// <summary>
+    /// Plan 384: the patches of a path after its current segment: the lines of every patch after the first (the first is drawn by the caller), the pick paths of those, and
+    /// the markers of all of them. A patch is drawn about its body where the path got to it (the encounter patch about the moon as it was at the crossing, so the flyby
+    /// distance reads against that position), or, with that body focused in the map, about the body where it is now (the view then centres on it and the flyby reads there);
+    /// a patch back about the body the path started in is drawn about that body itself.
+    /// </summary>
+    private void AddPatchChain(
+        SimWorld world, OrbitLineSet set, Vec3 origin, ForwardOrbitPath.Result path, int startAttractorId, Vec3 startCentre, Vec3 firstAnchor,
+        OrbitLineKind laterKind, int owner, int nodeIndex, int pickIndex, double ut, int focusBodyId)
+    {
+        var patches = path.Patches;
+        if (patches.Count == 0)
+            return;
+        var anchors = new Vec3[patches.Count];
+        anchors[0] = firstAnchor;
+        for (var k = 0; k < patches.Count; k++)
+        {
+            var patch = patches[k];
+            if (k > 0)
+            {
+                anchors[k] = patch.BodyId == startAttractorId
+                    ? startCentre
+                    : patch.BodyId == focusBodyId ? Centre(world, patch.BodyId) : PatchCentre(anchors[k - 1], patches[k - 1].Points, patch.Points);
+                var line = Line(laterKind, owner * 8 + k);
+                FillPath(line, patch.Points, patch.BodyId, anchors[k], origin, ut, loop: false);
+                if (line.Count >= 2)
+                    set.Lines.Add(line);
+                set.PickPaths.Add(new PickPath(pickIndex, patch.Points, anchors[k] - origin, false));
+            }
+
+            if (Find(world.Bodies, patch.BodyId) is not BodyRecord body || patch.Points.Count < 2)
+                continue;
+            var shift = anchors[k] - origin;
+            var radius = body.EquatorialRadius ?? 0.0;
+            var entry = shift + patch.Points[0].Relative;
+            // Coming back into the parent of the body just left is that body's Escape (already marked), not an encounter of its own.
+            var returning = k > 0 && Find(world.Bodies, patches[k - 1].BodyId) is BodyRecord previousBody && previousBody.ParentId == patch.BodyId;
+            if (!returning)
+                set.PatchMarkers.Add(new OrbitMarker(OrbitMarkerKind.Encounter, entry, 0.0,
+                    "Encounter in " + FlightToolText.WaitTime(System.Math.Max(0.0, patch.EntryUt - world.UniversalTime)), nodeIndex, nodeIndex < 0 ? owner : -1, k, patch.EntryUt));
+            if (patch.ExitUt is double exitUt)
+            {
+                var exit = shift + patch.Points[patch.Points.Count - 1].Relative;
+                set.PatchMarkers.Add(new OrbitMarker(OrbitMarkerKind.Escape, exit, 0.0,
+                    "Escape in " + FlightToolText.WaitTime(System.Math.Max(0.0, exitUt - world.UniversalTime)), nodeIndex, nodeIndex < 0 ? owner : -1, k, exitUt));
+            }
+            if (PatchGeometry.TryPeriapsis(body.Mu, patch, out var peRadius, out var peUt, out var pePosition))
+                set.PatchMarkers.Add(new OrbitMarker(OrbitMarkerKind.Periapsis, shift + pePosition, peRadius - radius,
+                    MarkerLabel(OrbitMarkerKind.Periapsis, peRadius - radius), nodeIndex, nodeIndex < 0 ? owner : -1, k, peUt));
+            if (patch.Elements.Eccentricity < 1.0 - 1e-10 && PatchGeometry.TryApoapsis(body.Mu, patch, out var apRadius, out var apUt, out var apPosition))
+                set.PatchMarkers.Add(new OrbitMarker(OrbitMarkerKind.Apoapsis, shift + apPosition, apRadius - radius,
+                    MarkerLabel(OrbitMarkerKind.Apoapsis, apRadius - radius), nodeIndex, nodeIndex < 0 ? owner : -1, k, apUt));
+        }
     }
 
     /// <summary>Metres within which two apsis markers are the same place.</summary>
@@ -931,6 +1006,7 @@ public sealed class OrbitLines
         set.Lines.Clear();
         set.Markers.Clear();
         set.PlannedMarkers.Clear();
+        set.PatchMarkers.Clear();
         set.NodeMarkers.Clear();
         set.PickPaths.Clear();
         set.Origin = query.Origin;
@@ -1024,12 +1100,13 @@ public sealed class OrbitLines
         {
             // The patch is about the next body where it will be when the path gets there, not where it is now: the centre that makes the patch's first
             // point the crossing, which is the last point of the current segment. (The Unity head draws it about the body's present position.)
-            var nextCentre = PatchCentre(centre, path.Current, path.Next);
+            var nextCentre = query.FocusBodyId == nextId ? Centre(world, nextId) : PatchCentre(centre, path.Current, path.Next);
             var patch = Line(OrbitLineKind.Patch, index);
             FillPath(patch, path.Next, nextId, nextCentre, query.Origin, ut, loop: false);
             if (patch.Count >= 2)
                 set.Lines.Add(patch);
             set.PickPaths.Add(new PickPath(0, path.Next, nextCentre - query.Origin, false));
+            AddPatchChain(world, set, query.Origin, path, vessel.DominantBodyId, centre, nextCentre, OrbitLineKind.PatchLater, index, -1, 0, ut, query.FocusBodyId);
         }
 
         if (path.Transfer.Count >= 2 && path.TransferAttractorId is int transferId)

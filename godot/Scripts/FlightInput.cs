@@ -132,6 +132,26 @@ public sealed class FlightInput
     }
 
     /// <summary>
+    /// Plan 384 (the map path menu, "Warp here"): warps toward <paramref name="universalTime"/> at the highest rate the session allows, easing down so the time is not passed
+    /// (the session's <c>WarpTargetUt</c>). A refusal (too low to warp, a node due first) shows as a refused rate, as for the bar.
+    /// </summary>
+    public void WarpToUt(double universalTime)
+    {
+        _session.SetWarpTarget(universalTime);
+        if (_session.WarpTargetUt is null)
+            return;
+        var top = TimeWarp.Steps[^1];
+        _warp = _session.ClampWarpRate(top);
+        RefusedRate = null;
+        if (_warp <= 1.0 + 1e-9 && _session.WarpTargetUt is not null)
+        {
+            _session.CancelWarpTarget();
+            RefusedRate = top;
+            _refusedAge = 0;
+        }
+    }
+
+    /// <summary>
     /// A click on the warp bar (plan 267): asks for <paramref name="rate"/>. The session's own rule (<c>ClampWarpRate</c>) decides what comes
     /// back; when that is lower than asked, the request is remembered as refused. The same path the keys take, so the bar adds no rule.
     /// </summary>
@@ -428,6 +448,8 @@ public sealed class FlightInput
             CurrentWarp = _warp,
         });
         _throttle = input.Throttle;
+        if (keys.WarpSlower || keys.WarpReset)
+            _session.CancelWarpTarget();
         _warp = _session.ClampWarpRate(input.Warp);
 
         var previous = _session.CurrentControls;
