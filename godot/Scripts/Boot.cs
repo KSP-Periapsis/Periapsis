@@ -1083,7 +1083,9 @@ public partial class Boot : Node3D
             if (primary.CameraLocalSunDirection is { } s)
                 towardsSunSim = new Periapsis.Sim.Math.Vec3(s.X, s.Y, s.Z);
         }
+        _atmosphere.MapViewActive = _map is { Active: true };
         _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, craftFromCentre, towardsSunSim);
+        _bodies?.SetHazeBody(_atmosphere.HazeBodyId);
         _sun.Level = _atmosphere.SunLevel;
         _smoke?.SetLight((float)_atmosphere.SunLevel);
         _jetTrails?.SetLight((float)_atmosphere.SunLevel);

@@ -189,7 +189,7 @@ public sealed class BodyLookCheck
         var globe = FarGlobe();
         if (!_bodies.ReliefSettled(_bodyId))
             return; // plan 372: the globe's relief maps are baked in the background and fade in
-        if (globe ? _phaseFrames < MinSettleFrames : (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames))
+        if (globe || BodyNodes.ForceGlobe ? _phaseFrames < MinSettleFrames : (terrain is null || !terrain.IsSettled || _phaseFrames < MinSettleFrames))
             return;
 
         if (_phase == Phase.Wait && terrain is not null)

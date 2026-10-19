@@ -21,8 +21,14 @@ public static class AerialPerspectiveRules
     /// <summary>The most a surface is ever covered by haze (1 would make a far horizon pure sky colour and lose the coast there). Project choice.</summary>
     public const double MaxOpacity = 0.7;
 
-    /// <summary>The haze is thinned toward space: whole below this fraction of the air's depth, gone at <see cref="SpaceFadeEnd"/>.</summary>
-    public const double SpaceFadeStart = 0.5, SpaceFadeEnd = 1.0;
+    /// <summary>
+    /// Plan 379: the one strength knob, the share of the plan-351 haze that is drawn (2/3: the owner found the original a bit thick). Every surface that is hazed (terrain, water, the far globe) multiplies its
+    /// raw opacity by <see cref="Weight"/>, which carries this, so turning the haze up or down is this one number.
+    /// </summary>
+    public const double Strength = 2.0 / 3.0;
+
+    /// <summary>The haze is thinned toward space: whole below this fraction of the air's depth (plan 379: 0.25, was 0.5, a longer ramp), gone at <see cref="SpaceFadeEnd"/>.</summary>
+    public const double SpaceFadeStart = 0.25, SpaceFadeEnd = 1.0;
 
     /// <summary>How far above the true horizon (the one the planet's curve makes, below the horizontal from up high) the haze colour is looked up, degrees: where the sky meets the far ground.</summary>
     public const double ColourElevationDegrees = 2.0;
@@ -36,7 +42,8 @@ public static class AerialPerspectiveRules
     /// <summary>Scale height of the haze, metres (the same fraction of the air's depth the sky shell uses); 0 with no air.</summary>
     public static double ScaleHeight(BodyAtmosphereVisual? visual) => visual is null ? 0.0 : SysMath.Max(visual.ScaleDepthFraction * visual.OuterAltitudeMetres, 1.0);
 
-    /// <summary>1 inside the air, fading to 0 by the top of it: the haze does not reach space.</summary>
+    /// <summary>1 inside the air, fading to 0 by the top of it: the haze does not reach space. Plan 379: this multiplies the haze's opacity (see <see cref="Weight"/>), not its extinction: scaling the extinction
+    /// made the far ground stay pinned at <see cref="MaxOpacity"/> while the air thinned, then clear within a few kilometres of climb.</summary>
     public static double SpaceFade(double cameraAltitudeMetres, double airDepthMetres)
     {
         if (airDepthMetres <= 0.0)
@@ -60,6 +67,12 @@ public static class AerialPerspectiveRules
 
     /// <summary>The share of a surface's colour replaced by haze (0 to <see cref="MaxOpacity"/>) for an optical depth.</summary>
     public static double Opacity(double opticalDepth) => SysMath.Min(1.0 - SysMath.Exp(-SysMath.Max(opticalDepth, 0.0)), MaxOpacity);
+
+    /// <summary>The factor on a surface's raw opacity this frame: <see cref="Strength"/> times <see cref="SpaceFade"/>. Whole, smooth and monotonic in the camera's height, so the haze thins steadily on the way up.</summary>
+    public static double Weight(double cameraAltitudeMetres, double airDepthMetres) => Strength * SpaceFade(cameraAltitudeMetres, airDepthMetres);
+
+    /// <summary>The drawn opacity of a surface: <see cref="Opacity"/> of its optical depth times <see cref="Weight"/>. The shaders do the same arithmetic.</summary>
+    public static double Drawn(double opticalDepth, double cameraAltitudeMetres, double airDepthMetres) => Opacity(opticalDepth) * Weight(cameraAltitudeMetres, airDepthMetres);
 
     private static double SmoothStep(double edge0, double edge1, double x)
     {

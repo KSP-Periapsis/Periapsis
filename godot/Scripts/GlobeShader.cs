@@ -15,7 +15,13 @@ public static class GlobeShader
 {
     private static Shader? _shader;
 
-    public static Shader Shader => _shader ??= new Shader { Code = Code, ResourceName = "GlobeRelief" };
+    public static Shader Shader => _shader ??= MakeShader();
+
+    private static Shader MakeShader()
+    {
+        HazeShader.EnsureGlobals();
+        return new Shader { Code = Code, ResourceName = "GlobeRelief" };
+    }
 
     public static ShaderMaterial CreateMaterial(string name, Texture2D colourMap, Vector3 uvScale, Vector3 uvOffset)
     {
@@ -35,6 +41,9 @@ public static class GlobeShader
         material.SetShaderParameter("horizon_a", horizonA);
         material.SetShaderParameter("horizon_b", horizonB);
     }
+
+    /// <summary>Plan 379: 1 on the globe of the body whose air the haze globals describe (the camera's body), 0 on every other (the haze is that body's air, not theirs).</summary>
+    public static void SetHaze(ShaderMaterial material, bool on) => material.SetShaderParameter("haze_on", on ? 1f : 0f);
 
     public static void SetAmount(ShaderMaterial material, float amount) => material.SetShaderParameter("relief_on", amount);
 
@@ -85,8 +94,10 @@ uniform float horizon_max = 0.7;
 uniform float shadow_soft = 0.05;
 uniform float shadow_strength = 1.0;
 uniform float ao_strength = 0.6;
+uniform float haze_on = 0.0;
 
 " + Chunk + @"
+" + HazeShader.Chunk + @"
 varying vec3 lp;
 varying vec3 v_east;
 varying vec3 v_north;
@@ -122,6 +133,11 @@ void fragment() {
     float mean_h = (h_a.x + h_a.y + h_a.z + h_a.w + h_b.x + h_b.y + h_b.z + h_b.w) * 0.125 * horizon_max;
     AO = 1.0 - ao_strength * relief_on * clamp(sin(mean_h), 0.0, 1.0) * 2.0;
     AO_LIGHT_AFFECT = 0.0;
+
+    // Plan 379: the same distance haze as the terrain and the water (HazeShader.Chunk, the same globals), after lighting, so the ground does not clear when this globe replaces the chunks.
+    float haze = haze_on * haze_opacity(VERTEX, VIEW_MATRIX);
+    ALBEDO *= 1.0 - haze;
+    EMISSION = haze_col * haze;
 }
 
 void light() {

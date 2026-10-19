@@ -154,6 +154,21 @@ public sealed class BodyNodes
     public StandardMaterial3D? StandardMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Material : null;
 
     /// <summary>The globe's relief material (plan 372), or null when the body has none.</summary>
+    private int _hazeBodyId = -2;
+
+    /// <summary>Plan 379: tells the far globes which of them the haze globals belong to (the camera's body; -1 for none).</summary>
+    public void SetHazeBody(int bodyId)
+    {
+        if (bodyId == _hazeBodyId)
+            return;
+        _hazeBodyId = bodyId;
+        foreach (var (id, entry) in _nodes)
+        {
+            if (entry.Globe is not null)
+                GlobeShader.SetHaze(entry.Globe, id == bodyId);
+        }
+    }
+
     public ShaderMaterial? GlobeMaterialFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Globe : null;
 
     /// <summary>
@@ -384,6 +399,8 @@ public sealed class BodyNodes
         var node = new MeshInstance3D { Name = "Sphere", Mesh = sphere, MaterialOverride = (Material?)globe ?? material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         root.AddChild(node);
         _parent.AddChild(root);
+        if (globe is not null)
+            GlobeShader.SetHaze(globe, body.Id == _hazeBodyId);
         return new BodyEntry { Root = root, Sphere = node, Material = material, Globe = globe, RadiusMetres = body.RadiusMetres };
     }
 

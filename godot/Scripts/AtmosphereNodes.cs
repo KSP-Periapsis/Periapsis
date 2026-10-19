@@ -36,6 +36,12 @@ public sealed class AtmosphereNodes
     private bool _harnessHidden;
     private bool _hazeOff;
 
+    /// <summary>Plan 379: the body whose air the haze globals describe this frame (the one the camera is at), or -1 with no haze. Only that body's far globe is hazed: its air is not the Mun's.</summary>
+    public int HazeBodyId { get; private set; } = -1;
+
+    /// <summary>Plan 379: the map view draws the bodies at map scale with its own camera, where a haze worked out for the flight camera means nothing: no haze while it is open.</summary>
+    public bool MapViewActive { get; set; }
+
     /// <summary>Plan 351 harness: turns the distance haze off (the before pictures and the frame cost of the haze).</summary>
     public void SetHazeEnabledForHarness(bool enabled) => _hazeOff = !enabled;
 
@@ -151,12 +157,14 @@ public sealed class AtmosphereNodes
                 _focusBodyId = body.Id;
                 sunlight = AtmosphereRules.SunlightColour(c, s, shell.Settings);
                 haze = UpdateHaze(root, camera, shell, visual!, cameraLocal, sunLocal);
+                HazeBodyId = haze ? body.Id : -1;
             }
         }
         if (!haze)
         {
+            HazeBodyId = -1;
             HazeOpacityAt10Km = 0.0;
-            HazeShader.Set(0.0, 8400.0, 0.0, AerialPerspectiveRules.MaxOpacity, Vector3.Up, Vector3.Zero);
+            HazeShader.Set(0.0, 8400.0, 0.0, AerialPerspectiveRules.MaxOpacity, 0.0, Vector3.Up, Vector3.Zero);
         }
 
         ZenithBrightness = zenith;
@@ -175,14 +183,15 @@ public sealed class AtmosphereNodes
     /// </summary>
     private bool UpdateHaze(Node3D root, Camera3D camera, Shell shell, BodyAtmosphereVisual visual, Vector3 cameraLocal, Vector3 sunLocal)
     {
-        if (_hazeOff || _probe || _harnessHidden)
+        if (_hazeOff || _probe || _harnessHidden || MapViewActive)
             return false;
         var centreDistance = cameraLocal.Length();
         if (centreDistance < 1e-6f)
             return false;
         var altitude = (centreDistance - AtmosphereRules.InnerRadiusLocal) * 2.0 * shell.RadiusMetres;
-        var k0 = AerialPerspectiveRules.SeaLevelExtinction(visual) * AerialPerspectiveRules.SpaceFade(altitude, visual.OuterAltitudeMetres);
-        if (k0 <= 0.0)
+        var k0 = AerialPerspectiveRules.SeaLevelExtinction(visual);
+        var weight = AerialPerspectiveRules.Weight(altitude, visual.OuterAltitudeMetres);
+        if (k0 <= 0.0 || weight <= 0.0)
             return false;
         var scaleHeight = AerialPerspectiveRules.ScaleHeight(visual);
         var upLocal = cameraLocal / centreDistance;
@@ -200,8 +209,8 @@ public sealed class AtmosphereNodes
             new Vec3(cameraLocal.X, cameraLocal.Y, cameraLocal.Z), new Vec3(view.X, view.Y, view.Z), new Vec3(sunLocal.X, sunLocal.Y, sunLocal.Z), shell.Settings);
         var colour = new Vector3(DisplayToLinear(display.X), DisplayToLinear(display.Y), DisplayToLinear(display.Z));
         var upWorld = (root.GlobalBasis * upLocal).Normalized();
-        HazeShader.Set(k0, scaleHeight, altitude, AerialPerspectiveRules.MaxOpacity, upWorld, colour);
-        HazeOpacityAt10Km = AerialPerspectiveRules.Opacity(AerialPerspectiveRules.OpticalDepth(k0, scaleHeight, altitude, 0.0, 10_000.0));
+        HazeShader.Set(k0, scaleHeight, altitude, AerialPerspectiveRules.MaxOpacity, weight, upWorld, colour);
+        HazeOpacityAt10Km = AerialPerspectiveRules.Opacity(AerialPerspectiveRules.OpticalDepth(k0, scaleHeight, altitude, 0.0, 10_000.0)) * weight;
         return true;
     }
 
