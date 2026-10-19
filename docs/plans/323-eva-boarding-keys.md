@@ -79,7 +79,7 @@ Source "install" is `GameData/Squad/Controls/Qwerty.cfg` of the reference instal
 | flight.warp_faster_alt / warp_reset_alt | NumpadPeriod / NumpadDivide | ours, kept from earlier (NumpadPeriod is the original's navball toggle; no such action here) |
 | flight.dev_*, debug.*, editor.*, freecam.* | unchanged | not flight/EVA/camera/warp/map; editor W/S/A/D/Q/E, R, X match the original's Editor_* keys |
 
-Not changed, listed because they differ from the original: its EVA ground controls are A/D strafe and Q/E turn, Space jump, Shift run, R jetpack toggle; here the person's controls are built from the flight axis keys (A/D turn, Shift jump, plan 285). That is behaviour, not a default key, and is its own piece of work.
+*(Plan 358 later added the original's EVA ground controls, A/D strafe, Q/E turn, Space jump and R jetpack, as `crew.eva_*` actions; the paragraph below is the state at plan 323.)* Not changed, listed because they differ from the original: its EVA ground controls are A/D strafe and Q/E turn, Space jump, Shift run, R jetpack toggle; here the person's controls are built from the flight axis keys (A/D turn, Shift jump, plan 285). That is behaviour, not a default key, and is its own piece of work.
 
 ## Nordic keyboard
 

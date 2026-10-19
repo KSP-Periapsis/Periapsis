@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.World;
 using Xunit;
@@ -15,58 +16,66 @@ public class CrewInputRulesTests
     private const double Eps = 1e-12;
 
     [Fact]
-    public void Ground_forward_is_the_nose_down_key_and_turn_is_the_yaw_keys()
+    public void Ground_keys_are_the_originals_W_S_walk_A_D_strafe_Q_E_turn()
     {
-        var walk = CrewInputRules.EvaInputFor(new CrewKeyFrame { PitchNoseDownHeld = true, YawPositiveHeld = true }, holdingLadder: false, onGround: true);
+        var walk = CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaForwardHeld = true, EvaYawRightHeld = true, EvaRightHeld = true }, holdingLadder: false, onGround: true);
         Assert.Equal(1.0, walk.Forward, Eps);
         Assert.Equal(1.0, walk.Turn, Eps);
-        Assert.Equal(0.0, walk.Right, Eps);
+        Assert.Equal(1.0, walk.Right, Eps);
 
-        var back = CrewInputRules.EvaInputFor(new CrewKeyFrame { PitchNoseUpHeld = true, YawNegativeHeld = true }, false, true);
+        var back = CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaBackHeld = true, EvaYawLeftHeld = true, EvaLeftHeld = true }, false, true);
         Assert.Equal(-1.0, back.Forward, Eps);
         Assert.Equal(-1.0, back.Turn, Eps);
+        Assert.Equal(-1.0, back.Right, Eps);
+
+        // The craft's own flight keys are not the person's.
+        var craftKeys = CrewInputRules.EvaInputFor(new CrewKeyFrame { PitchNoseDownHeld = true, YawPositiveHeld = true, ThrottleUpHeld = true, RollPositiveHeld = true }, false, true);
+        Assert.Equal(EvaInput.None, craftKeys);
     }
 
     [Fact]
-    public void Ground_up_key_jumps_but_the_down_key_does_nothing()
+    public void Ground_space_is_the_jump_and_shift_is_the_packs_lift_and_ctrl_does_nothing()
     {
-        Assert.Equal(1.0, CrewInputRules.EvaInputFor(new CrewKeyFrame { ThrottleUpHeld = true }, false, true).Up, Eps);
-        Assert.Equal(0.0, CrewInputRules.EvaInputFor(new CrewKeyFrame { ThrottleDownHeld = true }, false, true).Up, Eps);
+        var jump = CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaJumpHeld = true }, false, true);
+        Assert.Equal(1.0, jump.Jump, Eps);
+        Assert.Equal(0.0, jump.Up, Eps);
+        Assert.Equal(1.0, CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaUpHeld = true }, false, true).Up, Eps);
+        Assert.Equal(0.0, CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaDownHeld = true }, false, true).Up, Eps);
     }
 
     [Fact]
-    public void Ladder_climbs_with_forward_and_ignores_turn()
+    public void Ladder_climbs_with_forward_ignores_turn_and_space_jumps_off()
     {
-        var climb = CrewInputRules.EvaInputFor(new CrewKeyFrame { PitchNoseDownHeld = true, YawPositiveHeld = true, ThrottleUpHeld = true }, holdingLadder: true, onGround: true);
+        var climb = CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaForwardHeld = true, EvaYawRightHeld = true, EvaJumpHeld = true }, holdingLadder: true, onGround: true);
         Assert.Equal(1.0, climb.Forward, Eps);
         Assert.Equal(0.0, climb.Turn, Eps);
         Assert.Equal(1.0, climb.Up, Eps);
     }
 
     [Fact]
-    public void Free_flight_translates_with_the_wasd_and_shift_ctrl_axes_and_rotates_with_the_ijkl_and_qe_axes()
+    public void Free_flight_translates_with_the_wasd_and_shift_ctrl_axes_turns_with_QE_and_rotates_with_the_ijkl_axes()
     {
         var fly = CrewInputRules.EvaInputFor(new CrewKeyFrame
         {
-            PitchNoseDownHeld = true,
-            YawNegativeHeld = true,
-            ThrottleDownHeld = true,
+            EvaForwardHeld = true,
+            EvaLeftHeld = true,
+            EvaDownHeld = true,
+            EvaYawLeftHeld = true,
             TranslateUpPositiveHeld = true,
             TranslateRightNegativeHeld = true,
-            RollPositiveHeld = true,
         }, holdingLadder: false, onGround: false);
         Assert.Equal(1.0, fly.Forward, Eps);
         Assert.Equal(-1.0, fly.Right, Eps);
         Assert.Equal(-1.0, fly.Up, Eps);
         Assert.Equal(1.0, fly.Pitch, Eps);
         Assert.Equal(-1.0, fly.Turn, Eps);
-        Assert.Equal(1.0, fly.Roll, Eps);
+        Assert.Equal(-1.0, fly.Roll, Eps);
     }
 
     [Fact]
     public void Opposite_keys_on_one_axis_cancel()
     {
-        var fly = CrewInputRules.EvaInputFor(new CrewKeyFrame { PitchNoseDownHeld = true, PitchNoseUpHeld = true, RollPositiveHeld = true, RollNegativeHeld = true }, false, false);
+        var fly = CrewInputRules.EvaInputFor(new CrewKeyFrame { EvaForwardHeld = true, EvaBackHeld = true, TranslateRightPositiveHeld = true, TranslateRightNegativeHeld = true }, false, false);
         Assert.Equal(0.0, fly.Forward, Eps);
         Assert.Equal(0.0, fly.Roll, Eps);
     }
@@ -83,7 +92,7 @@ public class CrewInputRulesTests
         Assert.Equal(VesselKind.Eva, session.PrimaryKind);
         Assert.Empty(out1.Messages);
 
-        var walking = CrewInputRules.Apply(session, new CrewKeyFrame { PitchNoseDownHeld = true }, null);
+        var walking = CrewInputRules.Apply(session, new CrewKeyFrame { EvaForwardHeld = true }, null);
         Assert.True(walking.BlockCraftControls);
 
         var back = CrewInputRules.Apply(session, new CrewKeyFrame { BoardPressed = true }, null);

@@ -86,6 +86,7 @@ public class CrewMotion348Tests
         // 10 km up: no ground within reach.
         var position = phys.Position.Normalized * (Radius + 10_000.0);
         session.SetPrimaryPhysics(phys with { Position = position, Velocity = BodyFixedFrame.SurfaceVelocity(position, 21600) });
+        session.RcsEnabled = true; // plan 358: out of a craft on the ground the jetpack is off until R
         Run(session, 0.2);
         var drifting = session.CrewMotionOf(0);
         Assert.False(drifting.OnGround);

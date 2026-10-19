@@ -30,7 +30,11 @@ public sealed class OriginalDefaultKeys323Tests
         ("camera.cycle_view_mode", "CAMERA_NEXT"), ("camera.toggle_map", "MAP_VIEW_TOGGLE"),
         ("camera.cycle_craft_next", "FOCUS_NEXT_VESSEL"), ("camera.cycle_craft_previous", "FOCUS_PREV_VESSEL"),
         ("camera.zoom_in", "ZOOM_IN"), ("camera.zoom_out", "ZOOM_OUT"),
-        ("crew.board", "EVA_Board"), ("crew.grab_ladder", "EVA_Use"), ("crew.eva_chute", "EVA_ChuteDeploy"),
+        ("crew.board", "EVA_Board"),
+        // Plan 358: the person's own keys.
+        ("crew.eva_forward", "EVA_forward"), ("crew.eva_back", "EVA_back"), ("crew.eva_left", "EVA_left"), ("crew.eva_right", "EVA_right"),
+        ("crew.eva_yaw_left", "EVA_yaw_left"), ("crew.eva_yaw_right", "EVA_yaw_right"), ("crew.eva_up", "EVA_Pack_up"), ("crew.eva_down", "EVA_Pack_down"),
+        ("crew.eva_jump", "EVA_Jump"), ("crew.toggle_jetpack", "EVA_TogglePack"), ("crew.grab_ladder", "EVA_Use"), ("crew.eva_chute", "EVA_ChuteDeploy"),
         ("debug.toggle_force_overlay", "TOGGLE_FLIGHT_FORCES"),
         ("ui.toggle_pause", "PAUSE"),
     };

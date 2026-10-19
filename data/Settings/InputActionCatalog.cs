@@ -201,23 +201,24 @@ public static class InputActionCatalog
         // ---- Flight (DemoFreePlayHost). Held axes are continuous; the rest are edge triggers. ----
         // The canBurn focus guard at DemoFreePlayHost.cs:673 gates all of these and must survive
         // migration, or flight keys start firing in hub and map view.
-        list.Add(Action("flight.pitch_nose_down", "Pitch nose down", "W"));
-        list.Add(Action("flight.pitch_nose_up", "Pitch nose up", "S"));
-        list.Add(Action("flight.yaw_positive", "Yaw right", "D"));
-        list.Add(Action("flight.yaw_negative", "Yaw left", "A"));
-        list.Add(Action("flight.roll_positive", "Roll right", "E"));
-        list.Add(Action("flight.roll_negative", "Roll left", "Q"));
-        list.Add(Action("flight.translate_right_positive", "Translate right", "L"));
-        list.Add(Action("flight.translate_right_negative", "Translate left", "J"));
-        list.Add(Action("flight.translate_up_positive", "Translate up", "I"));
-        list.Add(Action("flight.translate_up_negative", "Translate down", "K"));
+        list.Add(Action("flight.pitch_nose_down", "Pitch nose down", "W", ControlState.Craft));
+        list.Add(Action("flight.pitch_nose_up", "Pitch nose up", "S", ControlState.Craft));
+        list.Add(Action("flight.yaw_positive", "Yaw right", "D", ControlState.Craft));
+        list.Add(Action("flight.yaw_negative", "Yaw left", "A", ControlState.Craft));
+        list.Add(Action("flight.roll_positive", "Roll right", "E", ControlState.Craft));
+        list.Add(Action("flight.roll_negative", "Roll left", "Q", ControlState.Craft));
+        // Plan 358: with a person outside the I/K pair pitches and the J/L pair rolls them in free flight; the original has no such keys (ours).
+        list.Add(Action("flight.translate_right_positive", "Translate right (outside: roll right)", "L"));
+        list.Add(Action("flight.translate_right_negative", "Translate left (outside: roll left)", "J"));
+        list.Add(Action("flight.translate_up_positive", "Translate up (outside: pitch)", "I"));
+        list.Add(Action("flight.translate_up_negative", "Translate down (outside: pitch)", "K"));
         list.Add(Action("flight.translate_forward_positive", "Translate forward", "H", ControlState.Craft));
         list.Add(Action("flight.translate_forward_negative", "Translate backward", "N", ControlState.Craft));
         // Throttle up is a primary continuous action that happens to default to LeftShift, so unlike
         // the modifiers it IS remappable. Moving it off LeftShift leaves the Shift uses at :761
         // (target-clear qualifier) and in FreeCameraController untouched — separate call sites.
-        list.Add(Action("flight.throttle_up", "Throttle up", "LeftShift"));
-        list.Add(Action("flight.throttle_down", "Throttle down", "LeftCtrl"));
+        list.Add(Action("flight.throttle_up", "Throttle up", "LeftShift", ControlState.Craft));
+        list.Add(Action("flight.throttle_down", "Throttle down", "LeftCtrl", ControlState.Craft));
         list.Add(Action("flight.throttle_max", "Throttle to max", "Z", ControlState.Craft));
         list.Add(Action("flight.throttle_cut", "Throttle cut", "X", ControlState.Craft));
         list.Add(Action("flight.stage", "Stage", "Space", ControlState.Craft));
@@ -275,6 +276,17 @@ public static class InputActionCatalog
         // Plan 323: B again (the original's EVA board key). Braking reads B only with a craft controlled, boarding only with a person outside controlled.
         list.Add(Action("crew.board", "Board nearest free seat", "B", ControlState.Eva));
         list.Add(Action("crew.plant_flag", "Plant flag", "U", ControlState.Eva));
+        // Plan 358: the original's person controls (Qwerty.cfg EVA_*), by key position. While a person is outside these replace the craft's flight axes on the same keys.
+        list.Add(Action("crew.eva_forward", "Walk forward / thrust forward", "W", ControlState.Eva));
+        list.Add(Action("crew.eva_back", "Walk back / thrust back", "S", ControlState.Eva));
+        list.Add(Action("crew.eva_left", "Strafe left / thrust left", "A", ControlState.Eva));
+        list.Add(Action("crew.eva_right", "Strafe right / thrust right", "D", ControlState.Eva));
+        list.Add(Action("crew.eva_yaw_left", "Turn left", "Q", ControlState.Eva));
+        list.Add(Action("crew.eva_yaw_right", "Turn right", "E", ControlState.Eva));
+        list.Add(Action("crew.eva_up", "Jetpack up", "LeftShift", ControlState.Eva));
+        list.Add(Action("crew.eva_down", "Jetpack down", "LeftCtrl", ControlState.Eva));
+        list.Add(Action("crew.eva_jump", "Jump", "Space", ControlState.Eva));
+        list.Add(Action("crew.toggle_jetpack", "Toggle jetpack (outside)", "R", ControlState.Eva));
         // Plan 323: Home (P is the original's EVA parachute key, below). Our own action: the original switches vessels with the bracket keys.
         list.Add(Action("crew.take_control", "Take control of focused vessel", "Home"));
         // Plan 196: opens a stowed chute and cuts an open one while a person outside is controlled. C is only an editor key.

@@ -39,6 +39,18 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 323: the controlled person boards this part of another craft (the part window of a craft seen from outside).</summary>
     public const string ActionBoard = "Board";
 
+    /// <summary>Plan 358: the person plants a flag where they stand (the person's own menu).</summary>
+    public const string ActionEvaPlantFlag = "EvaPlantFlag";
+
+    /// <summary>Plan 358: switch the person's jetpack on or off (the RCS switch, R).</summary>
+    public const string ActionEvaToggleJetpack = "EvaToggleJetpack";
+
+    /// <summary>Plan 358: the person grabs a ladder within reach, or lets go of the one they hold (F).</summary>
+    public const string ActionEvaLadder = "EvaLadder";
+
+    /// <summary>Plan 358: the person opens a stowed parachute or cuts an open one (P).</summary>
+    public const string ActionEvaChute = "EvaChute";
+
     /// <summary>Prefix: <c>GoEva:&lt;crewName&gt;</c> per crew member.</summary>
     public const string ActionGoEvaPrefix = "GoEva:";
 
@@ -124,6 +136,13 @@ public sealed partial class DemoFreePlaySession
         var partName = part.PartName ?? string.Empty;
         var isControlled = vesselIndex == PrimaryVesselIndex;
         var actions = new List<PartAction>();
+
+        // Plan 358: the controlled person's own menu.
+        if (isControlled && PrimaryKind == VesselKind.Eva && string.Equals(partName, EvaPartName, StringComparison.Ordinal))
+        {
+            AddEvaActions(actions);
+            return actions;
+        }
 
         var isEngine = IsEnginePartByName(partName);
         var isParachute = _parachuteDataByPartName is not null && _parachuteDataByPartName.ContainsKey(partName);
@@ -409,6 +428,18 @@ public sealed partial class DemoFreePlaySession
     /// <param name="value">Continuous value for <see cref="ActionThrustLimit"/> (0..1).</param>
     public string? ExecuteAction(int vesselIndex, string partInstanceId, string actionId, double value = 0)
     {
+        // Plan 358: the person's own menu (the person is the controlled vessel; Board there is the board key's rule, not a named part).
+        if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
+        {
+            switch (actionId)
+            {
+                case ActionBoard: return Board();
+                case ActionEvaPlantFlag: return PlantFlag(CrewInputRules.NextFlagName(this));
+                case ActionEvaToggleJetpack: return ToggleEvaJetpack();
+                case ActionEvaLadder: return EvaHeld ? ReleaseLadder() : GrabLadder();
+                case ActionEvaChute: return ToggleEvaChute();
+            }
+        }
         if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))
             return BoardPart(vesselIndex, partInstanceId);
         if (vesselIndex != PrimaryVesselIndex)

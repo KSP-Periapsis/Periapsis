@@ -22,11 +22,17 @@ public struct FlightKeyState
     public bool TranslateForwardPositive, TranslateForwardNegative;
     public bool Brake;
 
+    /// <summary>Plan 358: the person's own keys (the original's EVA_* defaults: W/S, A/D, Q/E, Shift/Ctrl, Space), held; read as the craft's flight keys are not while a person is outside.</summary>
+    public bool EvaForward, EvaBack, EvaLeft, EvaRight, EvaYawLeft, EvaYawRight, EvaUp, EvaDown, EvaJump;
+
     // Pressed this frame.
     public bool ThrottleMax, ThrottleCut, Stage, ToggleRcs, ToggleStabilityAssist, Gear, Lights, WarpFaster, WarpSlower, WarpReset;
 
     /// <summary>Plan 285: the crew keys (go outside, board, plant a flag, take control, the person's parachute, grab or let go of a ladder), pressed this frame.</summary>
     public bool GoOutside, Board, PlantFlag, TakeControl, EvaChute, GrabLadder;
+
+    /// <summary>Plan 358: the jetpack key (R), pressed this frame.</summary>
+    public bool ToggleJetpack;
 
     /// <summary>
     /// Plan 286: the docking and focus keys, pressed this frame: cycle the target (Y) or clear it (Shift+Y), dock with the target (Enter), and focus the camera on the next or
@@ -49,7 +55,8 @@ public struct FlightKeyState
         || TranslateRightPositive || TranslateRightNegative || TranslateUpPositive || TranslateUpNegative
         || TranslateForwardPositive || TranslateForwardNegative || Brake
         || ThrottleMax || ThrottleCut || Stage || ToggleRcs || ToggleStabilityAssist || Gear || Lights || WarpFaster || WarpSlower || WarpReset
-        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder
+        || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder || ToggleJetpack
+        || EvaForward || EvaBack || EvaLeft || EvaRight || EvaYawLeft || EvaYawRight || EvaUp || EvaDown || EvaJump
         || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
         || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut;
 }
@@ -226,6 +233,16 @@ public sealed class FlightInput
         TakeControl = Edge("crew.take_control"),
         EvaChute = Edge("crew.eva_chute"),
         GrabLadder = Edge("crew.grab_ladder"),
+        ToggleJetpack = Edge("crew.toggle_jetpack"),
+        EvaForward = Held("crew.eva_forward"),
+        EvaBack = Held("crew.eva_back"),
+        EvaLeft = Held("crew.eva_left"),
+        EvaRight = Held("crew.eva_right"),
+        EvaYawLeft = Held("crew.eva_yaw_left"),
+        EvaYawRight = Held("crew.eva_yaw_right"),
+        EvaUp = Held("crew.eva_up"),
+        EvaDown = Held("crew.eva_down"),
+        EvaJump = Held("crew.eva_jump"),
         DockWithTarget = Edge("flight.dock_with_target"),
         FocusNext = Edge("camera.cycle_craft_next"),
         FocusPrevious = Edge("camera.cycle_craft_previous"),
@@ -301,6 +318,16 @@ public sealed class FlightInput
             TakeControlPressed = keys.TakeControl,
             EvaChutePressed = keys.EvaChute,
             GrabLadderPressed = keys.GrabLadder,
+            ToggleJetpackPressed = keys.ToggleJetpack,
+            EvaForwardHeld = keys.EvaForward,
+            EvaBackHeld = keys.EvaBack,
+            EvaLeftHeld = keys.EvaLeft,
+            EvaRightHeld = keys.EvaRight,
+            EvaYawLeftHeld = keys.EvaYawLeft,
+            EvaYawRightHeld = keys.EvaYawRight,
+            EvaUpHeld = keys.EvaUp,
+            EvaDownHeld = keys.EvaDown,
+            EvaJumpHeld = keys.EvaJump,
             PitchNoseDownHeld = keys.PitchNoseDown,
             PitchNoseUpHeld = keys.PitchNoseUp,
             YawPositiveHeld = keys.YawPositive,

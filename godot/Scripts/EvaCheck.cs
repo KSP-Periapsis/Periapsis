@@ -185,10 +185,10 @@ public sealed partial class EvaCheck
                 CollideKeys(ref keys);
                 break;
             case "walk":
-                keys.PitchNoseDown = true;
+                keys.EvaForward = true;
                 break;
             case "away":
-                keys.YawPositive = true;
+                keys.EvaYawRight = true;
                 break;
             case "flag" when InStage < 0.01:
                 keys.PlantFlag = true;
@@ -197,7 +197,7 @@ public sealed partial class EvaCheck
                 keys.GrabLadder = true;
                 break;
             case "climb":
-                keys.PitchNoseDown = true;
+                keys.EvaForward = true;
                 break;
             case "letgo" when InStage < 0.01:
                 keys.GrabLadder = true;
@@ -219,11 +219,14 @@ public sealed partial class EvaCheck
             case "jet":
                 switch (_jetKey)
                 {
-                    case "forward": keys.PitchNoseDown = true; break;
-                    case "back": keys.PitchNoseUp = true; break;
-                    case "right": keys.YawPositive = true; break;
-                    case "up": keys.ThrottleUp = true; break;
+                    case "forward": keys.EvaForward = true; break;
+                    case "back": keys.EvaBack = true; break;
+                    case "right": keys.EvaRight = true;break;
+                    case "up": keys.EvaUp = true; break;
                 }
+                break;
+            case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal):
+                ControlsKeys(ref keys);
                 break;
         }
         _input.Apply(keys, Harness.FixedStepSeconds);
@@ -363,7 +366,7 @@ public sealed partial class EvaCheck
                     // The person comes out facing the craft: the A/D keys turn them round before they walk away.
                     _facingAtStart = DrawnFacing();
                     _facingAtStartLocal = BodyLocalDirection(_facingAtStart);
-                    Go(Collide ? "cPlace" : "away");
+                    Go(Collide ? "cPlace" : Controls ? "k_back" : "away");
                 }
                 else if (InStage > 12.0)
                 {
@@ -528,6 +531,9 @@ public sealed partial class EvaCheck
                 break;
             case "jet":
                 AfterJet();
+                break;
+            case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal):
+                ControlsSample();
                 break;
             case "end":
                 _saveShot(System.IO.Path.Combine(_outDir, "eva-end.png"));
@@ -742,7 +748,7 @@ public sealed partial class EvaCheck
         {
             "forward" => DrawnFacing(),
             "back" => -DrawnFacing(),
-            "right" => DrawnSide(),
+            "right" => DrawnFacing().Cross(DrawnUp()), // the person's right hand (plan 358; the root's +X is their left)
             _ => DrawnUp(),
         };
         var along = world.Dot(axis);
@@ -757,7 +763,8 @@ public sealed partial class EvaCheck
         {
             _saveShot(System.IO.Path.Combine(_outDir, "eva-orbit.png"));
             _finishedJets = true;
-            Go("end");
+            Go("pk_start"); // plan 358: the jetpack switch and the pack in use
+            _kClips.Clear();
             return;
         }
         _jetKey = JetKeys[_jetIndex];

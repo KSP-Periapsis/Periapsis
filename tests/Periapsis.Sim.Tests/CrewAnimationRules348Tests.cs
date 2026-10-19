@@ -14,7 +14,7 @@ public class CrewAnimationRules348Tests
         ["idle"] = 3.29, ["wkC_forward"] = 0.96, ["wkC_run"] = 0.63, ["wkC_backwards"] = 0.96, ["wkC_sideRight"] = 0.96, ["wkC_sideLeft"] = 0.96,
         ["leftTurn"] = 0.88, ["rightTurn"] = 0.83, ["ladder_grab"] = 1.04, ["ladder_idle"] = 1.04, ["ladder_up"] = 1.21, ["ladder_down"] = 1.21,
         ["swim_idle"] = 1.96, ["swim_forward"] = 1.46, ["suspended"] = 1.96, ["jp_suspended"] = 1.96, ["chute_accelerate"] = 4.63, ["chute_idle"] = 2.47,
-        ["chute_leftTurn"] = 4.63, ["chute_rightTurn"] = 4.63, ["flag_plant"] = 7.46, ["idle_a"] = 5.1, ["idle_b"] = 12.6,
+        ["chute_leftTurn"] = 4.63, ["chute_rightTurn"] = 4.63, ["flag_plant"] = 7.46, ["jumpStill_start"] = 0.42, ["jumpStill_end"] = 0.58, ["jump_forward_start"] = 0.75, ["jump_forward_end"] = 0.67, ["jp_idle"] = 3.29, ["jp_wkC_forward"] = 0.96, ["jp_jumpStill_start"] = 0.46, ["jp_jumpStill_end"] = 0.58, ["openJetpack"] = 1.13, ["closeJetpack"] = 1.17, ["idle_a"] = 5.1, ["idle_b"] = 12.6,
     };
 
     private static CrewAnimationController Controller() => new(name => Lengths.TryGetValue(name, out var l) ? l : 0.0);
@@ -160,5 +160,45 @@ public class CrewAnimationRules348Tests
         var motions = new[] { CrewMotion.Standing, new CrewMotion(ForwardSpeed: 2.0), new CrewMotion(OnGround: false, OnLadder: true), new CrewMotion(OnGround: false) };
         foreach (var m in motions)
             Assert.Equal(a.Update(m, 0.1), b.Update(m, 0.1));
+    }
+
+    [Fact]
+    public void A_standing_jump_holds_the_start_pose_in_the_air_and_plays_the_end_clip_once_on_landing()
+    {
+        var c = Controller();
+        var air = c.Update(new CrewMotion(OnGround: false, Jumping: true, UpSpeed: 4.9), 0.02);
+        Assert.Equal("jumpStill_start", air.Clip);
+        Assert.False(air.Loop);
+        Assert.Equal("jumpStill_start", c.Update(new CrewMotion(OnGround: false, Jumping: true, UpSpeed: 0.5), 0.5).Clip);
+        var land = c.Update(new CrewMotion(OnGround: true), 0.02);
+        Assert.Equal("jumpStill_end", land.Clip);
+        Assert.False(land.Loop);
+        // Held to its length, then the idle.
+        Assert.Equal("jumpStill_end", c.Update(CrewMotion.Standing, 0.3).Clip);
+        Assert.Equal("idle", c.Update(CrewMotion.Standing, 0.5).Clip);
+    }
+
+    [Fact]
+    public void A_moving_jump_uses_the_forward_pair_and_keeps_the_landing_clip_while_walking_on()
+    {
+        var c = Controller();
+        Assert.Equal("jump_forward_start", c.Update(new CrewMotion(OnGround: false, Jumping: true, ForwardSpeed: 2.0), 0.02).Clip);
+        Assert.Equal("jump_forward_end", c.Update(new CrewMotion(OnGround: true, ForwardSpeed: 2.0), 0.02).Clip);
+        Assert.Equal("jump_forward_end", c.Update(new CrewMotion(OnGround: true, ForwardSpeed: 2.0), 0.3).Clip);
+        Assert.Equal("wkC_run", c.Update(new CrewMotion(OnGround: true, ForwardSpeed: 2.0), 0.5).Clip);
+    }
+
+    [Fact]
+    public void With_the_jetpack_on_the_jetpack_variants_play_and_switching_it_plays_open_or_close_once()
+    {
+        var c = Controller();
+        Assert.Equal("idle", c.Update(CrewMotion.Standing, 0.02).Clip);
+        Assert.Equal("openJetpack", c.Update(new CrewMotion(JetpackOn: true), 0.02).Clip);
+        Assert.Equal("jp_idle", c.Update(new CrewMotion(JetpackOn: true), 2.0).Clip);
+        Assert.Equal("jp_wkC_forward", c.Update(new CrewMotion(JetpackOn: true, ForwardSpeed: 0.5), 0.02).Clip);
+        Assert.Equal("closeJetpack", c.Update(new CrewMotion(JetpackOn: false), 0.02).Clip);
+        Assert.Equal("jp_jumpStill_start", Controller().Update(new CrewMotion(OnGround: false, Jumping: true, JetpackOn: true), 0.02).Clip);
+        // In the air with the pack on: the pack pose even when no key is held.
+        Assert.Equal("jp_suspended", Controller().Update(new CrewMotion(OnGround: false, JetpackOn: true), 0.02).Clip);
     }
 }

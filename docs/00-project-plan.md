@@ -301,6 +301,7 @@ intent and not licence.
       the male or female walking figure skinned and playing 28 of its 86 clips by state on EVA.
 - [x] **Live crew portraits in the flight Crew window** (plan 352, `30` §11): `data/Scene/MecanimClip` reads the non-legacy clips (167 of 167 clips, 87,636 curves with first and last value equal to the clip's own delta,
       127 of 132 clips of the player file bound by CRC-32 to an Animator's hierarchy); the in-cockpit figures play three layers by `[H]` table (`sim/Presentation/CrewPortraitRules`).
+- [x] **EVA controls of the original** (plan 358): Space jump (`maxJumpForce` of the person part, strength `[H]`), R switches the jetpack (the RCS switch; `linPower`, `PropellantConsumption` from the install's person part), W/S/A/D/Q/E/Shift/Ctrl by `Qwerty.cfg` `EVA_*`, the person's right-click menu (Plant flag, Board, jetpack, ladder, parachute), jump and `jp_` clips. Jump 1.19 m against 1.23 m expected, pack burn 10.4 m/s against 10.4 expected, harness `eva -eva-script controls` all steps ok.
 - [ ] Parse Unity *SerializedFile* node payloads to answer whether any bundle content is load-bearing for
       gameplay. One clearly-scoped parser, no longer unbounded. `08` §1.4.
 - [ ] Fix the 9-bundle edge case in the directory reader.

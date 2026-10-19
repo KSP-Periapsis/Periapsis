@@ -26,7 +26,8 @@ public class InputActionCatalogTests
         // 71 -> 72: plan 196 added crew.eva_chute.
         // 72 -> 73: plan 214 added crew.grab_ladder.
         // 73 -> 74: plan 340 added flight.lights.
-        Assert.Equal(74, InputActionCatalog.All.Count);
+        // 74 -> 84: plan 358 added the person's own keys (crew.eva_forward/back/left/right/yaw_left/yaw_right/up/down/jump) and crew.toggle_jetpack.
+        Assert.Equal(84, InputActionCatalog.All.Count);
     }
 
     [Fact]
@@ -176,7 +177,7 @@ public class InputActionCatalogTests
     [Theory]
     [InlineData("G", "debug.toggle_shrouds", "flight.gear", null)]
     [InlineData("N", "flight.translate_forward_negative", "debug.load_random_part", null)]
-    [InlineData("R", "flight.toggle_rcs", "editor.symmetry_toggle_method", null)]
+    [InlineData("R", "flight.toggle_rcs", "editor.symmetry_toggle_method", "crew.toggle_jetpack")]
     [InlineData("X", "flight.throttle_cut", "editor.symmetry_cycle_count", null)]
     public void SharedKeys_AreBoundByDifferentContexts(string keyName, string idA, string idB, string? idC)
     {

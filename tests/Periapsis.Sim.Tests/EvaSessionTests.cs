@@ -187,11 +187,12 @@ public class EvaSessionTests
     [Fact]
     public void Jetpack_Up_TooWeakToLift_KeepsThemStandingOnTheGround()
     {
-        // Plan 156: 400 N on ~115 kg is 3.5 m/s^2 against 9.8 m/s^2 here; holding up must not sink them through the ground.
+        // Plan 156 (numbers of plan 358: the pack's 8.63 m/s^2 with a full tank against 9.8 m/s^2 here); holding up must not sink them through the ground. Jetpack on (R).
         var session = CreatePodOnTheGround();
         var name = session.PrimaryCrew.Values.Single().Single();
         Assert.Null(session.GoEva(name));
         Run(session, 1.0);
+        session.RcsEnabled = true;
         session.SetEvaInputOverride(new EvaInput(Up: 1), 150);
         Run(session, 3.0);
         Assert.True(session.EvaOnGround);

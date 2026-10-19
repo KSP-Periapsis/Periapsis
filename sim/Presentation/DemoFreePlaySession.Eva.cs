@@ -57,6 +57,43 @@ public sealed partial class DemoFreePlaySession
     private (EvaInput Input, int Steps)? _evaInputOverride;
     private bool _evaOnGround;
 
+    // Plan 358: the jump key was down at the last person step (a jump needs a fresh press), the person is in the air after a jump, and the craft's RCS switch while a person is outside is
+    // the person's jetpack (kept here while control is on the person, so a craft's own RCS state comes back when they board).
+    private bool _evaJumpHeld;
+    private bool _evaJumping;
+    private bool _craftRcsEnabled = true;
+    private double[]? _evaPackDuty;
+
+    /// <summary>
+    /// Plan 358: the controlled person's jetpack nozzles in their body frame (+X right, +Y up, +Z facing), the six that push along the three axes, drawn as RCS puffs by the heads
+    /// (<see cref="RcsPuffRules"/>). A nozzle sits opposite the push. Placement on the figure's pack is our own [H].
+    /// </summary>
+    public static IReadOnlyList<FlightControls.RcsThruster> EvaPackThrusters { get; } = BuildEvaPackThrusters();
+
+    /// <summary>Duty (0 to 1) of each of <see cref="EvaPackThrusters"/> at the last person step, or null while the jetpack is off or idle.</summary>
+    public double[]? EvaPackDuty => PrimaryKind == VesselKind.Eva ? _evaPackDuty : null;
+
+    private static IReadOnlyList<FlightControls.RcsThruster> BuildEvaPackThrusters()
+    {
+        FlightControls.RcsThruster Nozzle(Vec3 position, Vec3 push) => new(position, EvaMotion.JetpackThrustNewtons, 240.0, EvaPropellantName, push);
+        return new[]
+        {
+            Nozzle(new Vec3(0.0, 0.10, -0.30), new Vec3(0, 0, 1)),   // push forward
+            Nozzle(new Vec3(0.0, 0.10, 0.30), new Vec3(0, 0, -1)),   // push back
+            Nozzle(new Vec3(-0.30, 0.10, -0.10), new Vec3(1, 0, 0)), // push right
+            Nozzle(new Vec3(0.30, 0.10, -0.10), new Vec3(-1, 0, 0)), // push left
+            Nozzle(new Vec3(0.0, -0.30, -0.20), new Vec3(0, 1, 0)),  // push up
+            Nozzle(new Vec3(0.0, 0.45, -0.20), new Vec3(0, -1, 0)),  // push down
+        };
+    }
+
+    private static double[]? PackDuty(EvaInput input)
+    {
+        double F(double v) => System.Math.Clamp(v, 0.0, 1.0);
+        var duty = new[] { F(input.Forward), F(-input.Forward), F(input.Right), F(-input.Right), F(input.Up), F(-input.Up) };
+        return duty.Any(d => d > 0.0) ? duty : null;
+    }
+
     // Plan 348: what the controlled person is doing, for drawing them (the clip table of CrewClipTable), set at the end of each person step.
     private CrewMotion _crewMotion = CrewMotion.Standing;
     private double? _flagPlantedUt;
@@ -127,6 +164,7 @@ public sealed partial class DemoFreePlaySession
         World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
         var outgoingAttitude = EffectiveAttitude;
         var outgoingLanded = IsLanded || _evaOnGround;
+        var outgoingKind = PrimaryKind;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
         var incoming = _unpacked.TryGetValue(index, out var unpacked) ? unpacked : (PhysicsState?)null;
         var incomingHeld = World.Vessels[index].LandedBodyFixed is not null;
@@ -194,6 +232,19 @@ public sealed partial class DemoFreePlaySession
         // Plan 078, decision 1: released clamps are left behind when the player changes vessel.
         RemoveAllClampFixtures();
         ControlSwitchCount++;
+        // Plan 358: the RCS switch is a person's jetpack while they are outside. A person stepping out in the air or in space starts with it on (as the original's does), on the
+        // ground with it off (R switches it); a craft control returns to gets its own RCS state back.
+        _evaJumping = false;
+        _evaJumpHeld = false;
+        if (outgoingKind == VesselKind.Craft && PrimaryKind == VesselKind.Eva)
+        {
+            _craftRcsEnabled = RcsEnabled;
+            RcsEnabled = !_evaOnGround;
+        }
+        else if (outgoingKind == VesselKind.Eva && PrimaryKind == VesselKind.Craft)
+        {
+            RcsEnabled = _craftRcsEnabled;
+        }
         return null;
     }
 
@@ -350,9 +401,12 @@ public sealed partial class DemoFreePlaySession
             Kind: VesselKind.Eva));
         var index = World.Vessels.Count - 1;
         _unpacked[index] = evaPhys;
+        var leftFromGround = IsLanded;
         var switched = SwitchControlTo(index);
         if (switched is not null)
             return switched;
+        // Plan 358: out of a craft standing on the ground the jetpack is off; out in the air or in space it is on.
+        RcsEnabled = !leftFromGround;
         SetPrimaryAttitudeKeepHold(evaAttitude);
         LastCrewEvent = (UniversalTime, $"{crewName} went outside");
         return null;
@@ -410,6 +464,7 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void StepEva(double deltaTime)
     {
+        _evaPackDuty = null;
         // Plan 214: a person holding a ladder moves with it; a step that ended the hold carries on as a free one.
         if (EvaHeld && StepEvaHeld(deltaTime))
             return;
@@ -439,12 +494,26 @@ public sealed partial class DemoFreePlaySession
         // flight dropped a standing person into the free-flight step, which has no ground: on the home body the pack
         // (3.5 m/s^2 against 9.8) sank them through the pad deck and the terrain.
         var surfaceGravity = body.Mu / posBf.SqrMagnitude;
-        var jetpackLift = input.Up > 0 && propellant > 0
+        // Plan 358: the jetpack is the RCS switch (R); with it off the pack gives no lift, thrust or turning.
+        var jetpackOn = RcsEnabled && propellant > 0;
+        var jetpackLift = input.Up > 0 && jetpackOn
             ? EvaMotion.JetpackThrustNewtons * System.Math.Min(input.Up, 1.0) / EvaMotion.MassKg(propellant)
             : 0.0;
         var onGround = grounded && height <= EvaMotion.RadiusMetres + 0.05 && jetpackLift <= surfaceGravity
-                       && Vec3.Dot(velBf, up) <= 0.5;
+                       && Vec3.Dot(velBf, up) <= (_evaJumping ? 0.0 : 0.5);
         LastEvaClearanceMetres = grounded ? height : null;
+
+        // Plan 358: a jump is a fresh press of the jump key while standing: the speed along up is added and the step runs as a free one (the ground step holds the person at their
+        // clearance, so it cannot lift them). Holding the key does not bounce them on landing.
+        var jumpPressed = input.Jump > 0 && !_evaJumpHeld;
+        _evaJumpHeld = input.Jump > 0;
+        var jumpSpeed = 0.0;
+        if (onGround && jumpPressed)
+        {
+            jumpSpeed = EvaMotion.JumpSpeedMetresPerSecond(surfaceGravity);
+            onGround = false;
+            _evaJumping = true;
+        }
 
         // Plan 196: the chute's phase moves on (armed -> semi -> full, cut on the ground) before the step flies it.
         var chuteState = StepEvaChute(entry, phys, body, velBf.Magnitude, deltaTime);
@@ -452,6 +521,7 @@ public sealed partial class DemoFreePlaySession
         Vec3 position, velocity;
         Quat attitude;
         Vec3 moveBf = velBf;
+        var packFired = EvaInput.None;
         if (onGround)
         {
             if (!_evaOnGround)
@@ -474,6 +544,7 @@ public sealed partial class DemoFreePlaySession
             attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * g.Attitude).Normalized;
             moveBf = g.Velocity;
             _evaOnGround = true;
+            _evaJumping = false;
             IsLanded = true;
         }
         else
@@ -483,7 +554,11 @@ public sealed partial class DemoFreePlaySession
                 density = atm.SampleAltitude(atm.Altitude(phys.Position.Magnitude)).Density;
             var air = BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
             var canopy = EvaCanopyForce(chuteState, EffectiveAttitude, body, phys.Position.Magnitude, density);
-            var f = EvaMotion.StepFree(phys.Position, phys.Velocity, EffectiveAttitude, propellant, body.Mu, input, deltaTime, density, air, canopy);
+            // Plan 358: with the jetpack off nothing is fired and nothing turns them (an open canopy still steers); a jump's speed is added along the radial up.
+            var freeInput = jetpackOn ? input : chuteState.IsOpen ? input with { Forward = 0, Right = 0, Up = 0 } : EvaInput.None;
+            var startVelocity = jumpSpeed > 0 ? phys.Velocity + phys.Position.Normalized * jumpSpeed : phys.Velocity;
+            var f = EvaMotion.StepFree(phys.Position, startVelocity, EffectiveAttitude, propellant, body.Mu, freeInput, deltaTime, density, air, canopy);
+            packFired = jetpackOn && f.PropellantUsedUnits > 0 ? freeInput : EvaInput.None;
             position = f.Position;
             velocity = f.Velocity;
             attitude = f.Attitude;
@@ -498,6 +573,7 @@ public sealed partial class DemoFreePlaySession
             IsLanded = false;
         }
 
+        _evaPackDuty = PackDuty(packFired);
         var mass = EvaMotion.MassKg(propellant);
         var next = new PhysicsState(body.Id, position, velocity, ut1, mass);
         var state = new AttitudeState(attitude, Vec3.Zero);
@@ -514,12 +590,52 @@ public sealed partial class DemoFreePlaySession
             OnGround: _evaOnGround, OnLadder: false, ClimbSpeed: 0, InWater: false, Chute: chuteState.Phase,
             ForwardSpeed: Vec3.Dot(moveBf, facingBf), RightSpeed: Vec3.Dot(moveBf, rightBf), UpSpeed: Vec3.Dot(moveBf, upBf),
             TurnInput: System.Math.Clamp(input.Turn, -1.0, 1.0),
-            JetpackThrust: !_evaOnGround && propellant > 0 && (input.Forward != 0 || input.Right != 0 || input.Up != 0));
+            JetpackThrust: !_evaOnGround && jetpackOn && (input.Forward != 0 || input.Right != 0 || input.Up != 0),
+            Jumping: _evaJumping && !_evaOnGround,
+            JetpackOn: RcsEnabled);
 
         var skip = MaintainNearbyPhysics(deltaTime);
         skip.Add(PrimaryVesselIndex);
         AdvanceRailsWithGround(skip, deltaTime, RailsMaxStep);
         CommitFlightToWorld();
+    }
+
+    // ── The person's own menu (plan 358) ──────────────────────────────────────────────────────
+
+    /// <summary>Propellant the controlled person carries, units.</summary>
+    public double EvaPropellantUnits
+    {
+        get
+        {
+            var inventory = PrimaryKind == VesselKind.Eva && PrimaryVesselIndex < World.Vessels.Count ? World.Vessels[PrimaryVesselIndex].Inventory : null;
+            var tank = inventory?.IndexOf(EvaPropellantName) ?? -1;
+            return tank >= 0 ? inventory!.Tanks[tank].Amount : 0.0;
+        }
+    }
+
+    /// <summary>Plan 358: switches the controlled person's jetpack (the RCS switch). Turning it on needs propellant. Returns null, or why not.</summary>
+    public string? ToggleEvaJetpack()
+    {
+        if (PrimaryKind != VesselKind.Eva)
+            return "not outside";
+        if (!RcsEnabled && EvaPropellantUnits <= 0)
+            return "no propellant";
+        RcsEnabled = !RcsEnabled;
+        return null;
+    }
+
+    /// <summary>The actions of the controlled person's right-click menu: flag, board, jetpack, ladder, parachute. Each carries why it cannot be used now.</summary>
+    private void AddEvaActions(List<PartAction> actions)
+    {
+        var plantWhy = EvaHeld ? "let go of the ladder first" : !_evaOnGround ? "only while standing on the ground" : null;
+        actions.Add(new PartAction(ActionEvaPlantFlag, "Plant flag", plantWhy is null, plantWhy));
+        var boardWhy = WhyCannotBoard();
+        actions.Add(new PartAction(ActionBoard, "Board", boardWhy is null, boardWhy));
+        var packWhy = !RcsEnabled && EvaPropellantUnits <= 0 ? "no propellant" : null;
+        actions.Add(new PartAction(ActionEvaToggleJetpack, RcsEnabled ? "Jetpack off" : "Jetpack on", packWhy is null, packWhy));
+        actions.Add(new PartAction(ActionEvaLadder, EvaHeld ? "Let go of ladder" : "Grab ladder", true, null));
+        var chuteOpen = EvaChuteState is { } s && (s.IsOpen || s.Phase == ParachutePhase.Armed);
+        actions.Add(new PartAction(ActionEvaChute, chuteOpen ? "Cut parachute" : "Open parachute", true, null));
     }
 
     // ── Boarding and flags ───────────────────────────────────────────────────────────────────────

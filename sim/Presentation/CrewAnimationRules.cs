@@ -19,6 +19,8 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="TurnInput">The turn key, -1 (left) to 1 (right).</param>
 /// <param name="JetpackThrust">A jetpack key is held with fuel left.</param>
 /// <param name="PlantingFlag">A flag was planted within the length of the plant clip (<see cref="CrewClipTable.FlagPlantSeconds"/>).</param>
+/// <param name="Jumping">In the air after a jump (plan 358): from leaving the ground by the jump key until touching it again.</param>
+/// <param name="JetpackOn">The person's jetpack is switched on (plan 358), thrusting or not.</param>
 public readonly record struct CrewMotion(
     bool OnGround = true,
     bool OnLadder = false,
@@ -30,7 +32,9 @@ public readonly record struct CrewMotion(
     double UpSpeed = 0,
     double TurnInput = 0,
     bool JetpackThrust = false,
-    bool PlantingFlag = false)
+    bool PlantingFlag = false,
+    bool Jumping = false,
+    bool JetpackOn = false)
 {
     /// <summary>A person standing still.</summary>
     public static CrewMotion Standing => new(OnGround: true);
@@ -80,6 +84,15 @@ public static class CrewClipTable
     public const string ChuteLeft = "chute_leftTurn";
     public const string ChuteRight = "chute_rightTurn";
     public const string FlagPlant = "flag_plant";
+    public const string JumpStillStart = "jumpStill_start";
+    public const string JumpStillEnd = "jumpStill_end";
+    public const string JumpForwardStart = "jump_forward_start";
+    public const string JumpForwardEnd = "jump_forward_end";
+    public const string OpenJetpack = "openJetpack";
+    public const string CloseJetpack = "closeJetpack";
+
+    /// <summary>The prefix of the jetpack variant of a clip (plan 358): with the jetpack on, <c>jp_idle</c> is the idle, <c>jp_wkC_forward</c> the walk, <c>jp_jumpStill_start</c> the jump, and so on.</summary>
+    public const string JetpackPrefix = "jp_";
 
     /// <summary>Idle variants played in turn after a long stand (the clip names differ by sex for one of them, so both spellings are listed; a missing clip is skipped).</summary>
     public static readonly string[] IdleFidgets = { "idle_a", "idle_b", "idle_c", "idle_d", "idle_f", "idle_e", "idle_g", "idle_i" };
@@ -132,6 +145,10 @@ public sealed class CrewAnimationController
     private bool _wasOnLadder;
     private bool _wasChuteOpen;
     private bool _wasPlanting;
+    private bool _wasJumping;
+    private bool _jumpForward;
+    private bool _landing;
+    private bool? _packState;
     private double _idleSeconds;
     private int _fidget;
     private string _last = CrewClipTable.Idle;
@@ -160,7 +177,10 @@ public sealed class CrewAnimationController
         {
             _oneShotRemaining -= dt;
             if (_oneShotRemaining <= 0.0)
+            {
                 _oneShot = null;
+                _landing = false;
+            }
         }
 
         // A flag planted: the plant clip once.
@@ -219,12 +239,46 @@ public sealed class CrewAnimationController
                 : new CrewClipRequest(Pick(CrewClipTable.SwimIdle, CrewClipTable.Idle), true, 1.0, CrewClipTable.FadeAir);
         }
 
+        // Plan 358: in the air after a jump: the start clip once, its last pose held until they land, then the end clip once (the forward pair when they were moving).
+        if (m.Jumping && !m.OnGround && !m.JetpackThrust)
+        {
+            if (!_wasJumping)
+            {
+                _wasJumping = true;
+                _jumpForward = m.GroundSpeed > CrewClipTable.StandingSpeed;
+            }
+            _idleSeconds = 0.0;
+            _oneShot = null;
+            _landing = false;
+            return new CrewClipRequest(Pick(Jp(m, _jumpForward ? CrewClipTable.JumpForwardStart : CrewClipTable.JumpStillStart), CrewClipTable.Float), false, 1.0, CrewClipTable.FadeAir);
+        }
+        if (_wasJumping)
+        {
+            _wasJumping = false;
+            var end = Jp(m, _jumpForward ? CrewClipTable.JumpForwardEnd : CrewClipTable.JumpStillEnd);
+            if (m.OnGround && Has(end))
+            {
+                StartOneShot(end, CrewClipTable.FadeGround);
+                _landing = true;
+            }
+        }
+
+        // Plan 358: the jetpack switched on or off while standing: the open or close clip once.
+        var packChanged = _packState is { } before && before != m.JetpackOn;
+        _packState = m.JetpackOn;
+        if (packChanged && m.OnGround && !_landing)
+        {
+            var clip = m.JetpackOn ? CrewClipTable.OpenJetpack : CrewClipTable.CloseJetpack;
+            if (Has(clip))
+                StartOneShot(clip, CrewClipTable.FadeGround);
+        }
+
         if (m.OnGround)
             return Ground(m, dt);
 
         _idleSeconds = 0.0;
         return new CrewClipRequest(
-            m.JetpackThrust ? Pick(CrewClipTable.FloatJetpack, CrewClipTable.Float) : Pick(CrewClipTable.Float, CrewClipTable.FloatJetpack),
+            m.JetpackThrust || m.JetpackOn ? Pick(CrewClipTable.FloatJetpack, CrewClipTable.Float) : Pick(CrewClipTable.Float, CrewClipTable.FloatJetpack),
             true, 1.0, CrewClipTable.FadeAir);
     }
 
@@ -232,6 +286,8 @@ public sealed class CrewAnimationController
     {
         var turning = System.Math.Abs(m.TurnInput) > CrewClipTable.TurnThreshold;
         var speed = m.GroundSpeed;
+        if (_landing && _oneShot is not null)
+            return OneShot();
         if (_oneShot is not null && _oneShot != CrewClipTable.FlagPlant && speed <= CrewClipTable.StandingSpeed && !turning)
             return OneShot();
         _oneShot = _oneShot == CrewClipTable.FlagPlant ? _oneShot : null;
@@ -243,23 +299,25 @@ public sealed class CrewAnimationController
             if (forward && m.ForwardSpeed > 0)
             {
                 if (speed >= CrewClipTable.RunFromSpeed)
-                    return new CrewClipRequest(Pick(CrewClipTable.Run, CrewClipTable.Walk), true, Rate(speed, CrewClipTable.RunClipSpeed), CrewClipTable.FadeGround);
-                return new CrewClipRequest(Pick(CrewClipTable.Walk, CrewClipTable.Idle), true, Rate(speed, CrewClipTable.WalkClipSpeed), CrewClipTable.FadeGround);
+                    return new CrewClipRequest(m.JetpackOn ? Pick(Jp(m, CrewClipTable.Walk), CrewClipTable.Run) : Pick(CrewClipTable.Run, CrewClipTable.Walk), true, Rate(speed, m.JetpackOn ? CrewClipTable.WalkClipSpeed : CrewClipTable.RunClipSpeed), CrewClipTable.FadeGround);
+                return new CrewClipRequest(Pick(Jp(m, CrewClipTable.Walk), CrewClipTable.Idle), true, Rate(speed, CrewClipTable.WalkClipSpeed), CrewClipTable.FadeGround);
             }
             if (forward)
-                return new CrewClipRequest(Pick(CrewClipTable.WalkBackwards, CrewClipTable.Walk), true, Rate(speed, CrewClipTable.WalkClipSpeed), CrewClipTable.FadeGround);
+                return new CrewClipRequest(Pick(Jp(m, CrewClipTable.WalkBackwards), CrewClipTable.Walk), true, Rate(speed, CrewClipTable.WalkClipSpeed), CrewClipTable.FadeGround);
             return new CrewClipRequest(
-                m.RightSpeed > 0 ? Pick(CrewClipTable.SideRight, CrewClipTable.Walk) : Pick(CrewClipTable.SideLeft, CrewClipTable.Walk),
+                m.RightSpeed > 0 ? Pick(Jp(m, CrewClipTable.SideRight), CrewClipTable.Walk) : Pick(Jp(m, CrewClipTable.SideLeft), CrewClipTable.Walk),
                 true, Rate(speed, CrewClipTable.WalkClipSpeed), CrewClipTable.FadeGround);
         }
 
         if (turning)
         {
             _idleSeconds = 0.0;
-            return new CrewClipRequest(m.TurnInput > 0 ? Pick(CrewClipTable.TurnRight, CrewClipTable.Idle) : Pick(CrewClipTable.TurnLeft, CrewClipTable.Idle), true, 1.0, CrewClipTable.FadeGround);
+            return new CrewClipRequest(m.TurnInput > 0 ? Pick(Jp(m, CrewClipTable.TurnRight), CrewClipTable.Idle) : Pick(Jp(m, CrewClipTable.TurnLeft), CrewClipTable.Idle), true, 1.0, CrewClipTable.FadeGround);
         }
 
         _idleSeconds += dt;
+        if (m.JetpackOn && Has(CrewClipTable.JetpackPrefix + CrewClipTable.Idle))
+            return new CrewClipRequest(CrewClipTable.JetpackPrefix + CrewClipTable.Idle, true, 1.0, CrewClipTable.FadeGround);
         if (_idleSeconds >= CrewClipTable.IdleFidgetAfterSeconds)
         {
             // The next variant the figure has, once; the stand then starts counting again.
@@ -282,6 +340,9 @@ public sealed class CrewAnimationController
         System.Math.Clamp(speed / clipSpeed, CrewClipTable.MinRate, CrewClipTable.MaxRate);
 
     private bool Has(string clip) => _lengthOf(clip) > 0.0;
+
+    /// <summary>The jetpack variant of <paramref name="clip"/> while the jetpack is on and the figure has it, else the clip itself (plan 358).</summary>
+    private string Jp(in CrewMotion m, string clip) => m.JetpackOn && Has(CrewClipTable.JetpackPrefix + clip) ? CrewClipTable.JetpackPrefix + clip : clip;
 
     /// <summary>The preferred clip, else the fallback, else the idle clip (which every figure has).</summary>
     private string Pick(string preferred, string fallback) => Has(preferred) ? preferred : Has(fallback) ? fallback : CrewClipTable.Idle;

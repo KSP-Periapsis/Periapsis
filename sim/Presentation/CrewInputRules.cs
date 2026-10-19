@@ -21,6 +21,21 @@ public readonly record struct CrewKeyFrame
     public bool EvaChutePressed { get; init; }
     public bool GrabLadderPressed { get; init; }
 
+    /// <summary>Plan 358: switch the person's jetpack on or off (R, the original's <c>EVA_TogglePack</c>), pressed this frame.</summary>
+    public bool ToggleJetpackPressed { get; init; }
+
+    // Plan 358: the person's own keys, the original's (Qwerty.cfg EVA_*): W/S walk (or fly) forward and back, A/D strafe, Q/E turn, Shift/Ctrl the jetpack up and down, Space jump.
+    // With a person controlled these replace the flight-axis keys below, which a craft uses.
+    public bool EvaForwardHeld { get; init; }
+    public bool EvaBackHeld { get; init; }
+    public bool EvaLeftHeld { get; init; }
+    public bool EvaRightHeld { get; init; }
+    public bool EvaYawLeftHeld { get; init; }
+    public bool EvaYawRightHeld { get; init; }
+    public bool EvaUpHeld { get; init; }
+    public bool EvaDownHeld { get; init; }
+    public bool EvaJumpHeld { get; init; }
+
     public bool PitchNoseDownHeld { get; init; }
     public bool PitchNoseUpHeld { get; init; }
     public bool YawPositiveHeld { get; init; }
@@ -42,8 +57,8 @@ public readonly record struct CrewInputOutcome(bool BlockCraftControls, IReadOnl
 
 /// <summary>
 /// The crew keys and the controls of a person outside, shared by both heads (plan 285, moved out of the Unity host): going outside, boarding, planting a flag,
-/// grabbing or leaving a ladder, the person's parachute, taking control of the focused vessel, and the person's own controls built from the flight-axis keys
-/// (ground: forward walks, sideways turns; ladder: forward climbs; free flight: the jetpack translate, pitch, turn and roll axes). The head only maps its keys
+/// grabbing or leaving a ladder, the person's parachute, the jetpack switch, taking control of the focused vessel, and the person's own controls (plan 358: the original's keys, W/S
+/// walk, A/D strafe, Q/E turn, Space jump; ladder: forward climbs; free flight: the jetpack translate, pitch, turn and roll axes). The head only maps its keys
 /// onto a <see cref="CrewKeyFrame"/> and shows the messages.
 /// </summary>
 public static class CrewInputRules
@@ -88,6 +103,9 @@ public static class CrewInputRules
             return new CrewInputOutcome(true, messages);
         }
 
+        if (keys.ToggleJetpackPressed && session.ToggleEvaJetpack() is { } packFailed)
+            messages.Add("Jetpack: " + packFailed);
+
         if (keys.PlantFlagPressed && session.PlantFlag(NextFlagName(session)) is { } plantFailed)
             messages.Add("Cannot plant a flag: " + plantFailed);
 
@@ -106,25 +124,28 @@ public static class CrewInputRules
     }
 
     /// <summary>
-    /// The person's controls from the keys. Holding a ladder: W/S climb, the up key jumps off. On the ground: W/S walk, A/D turn, the up key jumps. In free flight:
-    /// W/S and A/D translate forward and sideways, Shift/Ctrl up and down, I/K pitch, J/L turn, Q/E roll.
+    /// The person's controls from the keys (plan 358, the original's defaults). Holding a ladder: W/S climb, Space jumps off. On the ground: W/S walk, A/D strafe, Q/E turn, Space
+    /// jumps, Shift is the jetpack's lift (it lifts only with the jetpack on and thrust beating gravity). In free flight: W/S and A/D thrust forward and sideways, Shift/Ctrl up and
+    /// down, Q/E turn about the person's up, I/K pitch, J/L roll (the original has no pitch or roll key; these two pairs are our own [H]). The jetpack being off is the session's rule, not the keys'.
     /// </summary>
     public static EvaInput EvaInputFor(in CrewKeyFrame keys, bool holdingLadder, bool onGround)
     {
-        var forward = Axis(keys.PitchNoseDownHeld, keys.PitchNoseUpHeld);
-        var sideways = Axis(keys.YawPositiveHeld, keys.YawNegativeHeld);
-        var jump = keys.ThrottleUpHeld ? 1.0 : 0.0;
+        var forward = Axis(keys.EvaForwardHeld, keys.EvaBackHeld);
+        var sideways = Axis(keys.EvaRightHeld, keys.EvaLeftHeld);
+        var turn = Axis(keys.EvaYawRightHeld, keys.EvaYawLeftHeld);
+        var jump = keys.EvaJumpHeld ? 1.0 : 0.0;
         if (holdingLadder)
             return new EvaInput(Forward: forward, Up: jump);
         if (onGround)
-            return new EvaInput(Forward: forward, Turn: sideways, Up: jump);
+            return new EvaInput(Forward: forward, Right: sideways, Turn: turn, Up: keys.EvaUpHeld ? 1.0 : 0.0, Jump: jump);
         return new EvaInput(
             Forward: forward,
             Right: sideways,
-            Up: Axis(keys.ThrottleUpHeld, keys.ThrottleDownHeld),
+            Up: Axis(keys.EvaUpHeld, keys.EvaDownHeld),
             Pitch: Axis(keys.TranslateUpPositiveHeld, keys.TranslateUpNegativeHeld),
-            Turn: Axis(keys.TranslateRightPositiveHeld, keys.TranslateRightNegativeHeld),
-            Roll: Axis(keys.RollPositiveHeld, keys.RollNegativeHeld));
+            Turn: turn,
+            Roll: Axis(keys.TranslateRightPositiveHeld, keys.TranslateRightNegativeHeld),
+            Jump: jump);
     }
 
     /// <summary>The first person aboard the controlled craft (the go-outside key's choice), or null when nobody is.</summary>

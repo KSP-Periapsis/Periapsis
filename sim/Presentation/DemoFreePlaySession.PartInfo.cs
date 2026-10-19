@@ -53,6 +53,10 @@ public sealed partial class DemoFreePlaySession
         if (_partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var def))
             displayName = PartNameResolver.ResolveDisplayName(def, Localization);
 
+        // Plan 358: a person outside is titled by their name.
+        if (string.Equals(partName, EvaPartName, StringComparison.Ordinal) && !string.IsNullOrEmpty(entry.Vessel.Name))
+            displayName = entry.Vessel.Name;
+
         // Tanks owned by this part.
         var tanks = BuildPartTanks(entry.Inventory, partInstanceId);
 

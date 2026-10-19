@@ -46,7 +46,7 @@ public sealed partial class EvaCheck
         switch (_stage)
         {
             case "cWalk":
-                keys.PitchNoseDown = true;
+                keys.EvaForward = true;
                 break;
             case "cBoardKey" when InStage < 0.01:
                 keys.Board = true;

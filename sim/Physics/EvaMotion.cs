@@ -8,7 +8,8 @@ namespace Periapsis.Sim.Physics;
 /// What the person outside is asked to do this step (plan 071b). Ground: <see cref="Forward"/> walks
 /// along the facing direction, <see cref="Turn"/> turns about local up. Free flight: the three
 /// translation axes fire the jetpack in the person's own frame (+X right, +Y up, +Z facing), and
-/// <see cref="Pitch"/>/<see cref="Turn"/>/<see cref="Roll"/> rotate them. All inputs in [-1, 1].
+/// <see cref="Pitch"/>/<see cref="Turn"/>/<see cref="Roll"/> rotate them (positive: right, right turn, right-hand side down; plan 358 made the right and the turn match the ground's). On the ground <see cref="Right"/> strafes and <see cref="Jump"/> (held; plan 358) is the jump key, and
+/// <see cref="Up"/> is the jetpack's lift. All inputs in [-1, 1].
 /// </summary>
 public readonly record struct EvaInput(
     double Forward = 0,
@@ -16,7 +17,8 @@ public readonly record struct EvaInput(
     double Right = 0,
     double Up = 0,
     double Pitch = 0,
-    double Roll = 0)
+    double Roll = 0,
+    double Jump = 0)
 {
     /// <summary>Nothing pressed.</summary>
     public static EvaInput None => default;
@@ -58,11 +60,26 @@ public static class EvaMotion
     /// <summary>Landing speed along the ground normal above which the person is killed, m/s. [H]</summary>
     public const double CrashSpeedMetresPerSecond = 12.0;
 
-    /// <summary>Jetpack thrust at full input on one axis, N. [H]</summary>
-    public const double JetpackThrustNewtons = 400.0;
+    /// <summary>
+    /// The jetpack's linear power, the install's value for the person part (plan 358, <c>linPower</c> of the person's module in <c>Prebuilt/kerbalEVA.cfg</c>). [P] Its unit is not stated;
+    /// it is read as the acceleration at full input on one axis with a full tank, m/s^2 (which is just short of the home body's gravity, as the original's pack barely lifts there).
+    /// </summary>
+    public const double JetpackLinearPower = 8.63;
 
-    /// <summary>Propellant use at full input on one axis, units/s. [H]</summary>
-    public const double PropellantUnitsPerSecond = 0.02;
+    /// <summary>Jetpack thrust at full input on one axis, N: <see cref="JetpackLinearPower"/> times the mass with a full tank. [P]</summary>
+    public const double JetpackThrustNewtons = JetpackLinearPower * (DryMassKg + PropellantCapacityUnits * PropellantKgPerUnit);
+
+    /// <summary>Propellant use at full input on one axis, units/s. [C] (the install's <c>PropellantConsumption</c> of the person part, plan 358.)</summary>
+    public const double PropellantUnitsPerSecond = 0.025;
+
+    /// <summary>The install's <c>maxJumpForce</c> of the person part, plan 358. [C] The value; how the original turns it into a speed is [H] (<see cref="JumpSpeedMetresPerSecond"/>).</summary>
+    public const double MaxJumpForce = 10.0;
+
+    /// <summary>Seconds of the body's gravity a full jump adds to the speed along up: the jump's strength is <see cref="MaxJumpForce"/> times this times g. [H]</summary>
+    public const double JumpSecondsPerForceUnit = 0.05;
+
+    /// <summary>Sideways speed on the ground at full input, m/s. [P] The install's strafe speed (0.5) over its walk speed (0.8) times this walk speed.</summary>
+    public const double StrafeSpeedMetresPerSecond = WalkSpeedMetresPerSecond * 0.5 / 0.8;
 
     /// <summary>Propellant carried when going outside, units. [H]</summary>
     public const double PropellantCapacityUnits = 5.0;
@@ -78,6 +95,12 @@ public static class EvaMotion
 
     /// <summary>Longest internal integration step, s. [H]</summary>
     public const double MaxSubstepSeconds = 0.02;
+
+    /// <summary>
+    /// The speed a jump adds along up on a body whose surface gravity is <paramref name="surfaceGravity"/> (m/s^2): proportional to the gravity, so the same key press is a hop of
+    /// about 1.2 m on the home body and a short one under weak gravity. [H]
+    /// </summary>
+    public static double JumpSpeedMetresPerSecond(double surfaceGravity) => MaxJumpForce * JumpSecondsPerForceUnit * System.Math.Max(surfaceGravity, 0.0);
 
     /// <summary>Total mass with <paramref name="propellantUnits"/> aboard, kg.</summary>
     public static double MassKg(double propellantUnits) => DryMassKg + System.Math.Max(propellantUnits, 0) * PropellantKgPerUnit;
@@ -120,7 +143,13 @@ public static class EvaMotion
         {
             var facing = attitude.Rotate(Vec3.UnitZ);
             facing = (facing - n * Vec3.Dot(facing, n)).Normalized;
-            tangentVelocity = facing * (System.Math.Clamp(input.Forward, -1, 1) * WalkSpeedMetresPerSecond);
+            // Plan 358: A/D strafe. The person's right hand is facing x up (their body +X is their left: the body frame is right-handed with +Z ahead and +Y up).
+            // Both keys at once never exceed the walk speed.
+            var right = Vec3.Cross(facing, n).Normalized;
+            tangentVelocity = facing * (System.Math.Clamp(input.Forward, -1, 1) * WalkSpeedMetresPerSecond)
+                + right * (System.Math.Clamp(input.Right, -1, 1) * StrafeSpeedMetresPerSecond);
+            if (tangentVelocity.Magnitude > WalkSpeedMetresPerSecond)
+                tangentVelocity = tangentVelocity.Normalized * WalkSpeedMetresPerSecond;
         }
 
         var moved = position + tangentVelocity * deltaTime;
@@ -153,7 +182,8 @@ public static class EvaMotion
             return new FreeStep(position, velocity, attitude, propellantUnits, 0);
         var substeps = (int)System.Math.Ceiling(deltaTime / MaxSubstepSeconds - 1e-9);
         var h = deltaTime / substeps;
-        var thrustLocal = new Vec3(System.Math.Clamp(input.Right, -1, 1), System.Math.Clamp(input.Up, -1, 1), System.Math.Clamp(input.Forward, -1, 1));
+        // Plan 358: the body frame is right-handed with +Z ahead and +Y up, so +X is the person's left: a right input pushes along -X (it pushed left before).
+        var thrustLocal = new Vec3(-System.Math.Clamp(input.Right, -1, 1), System.Math.Clamp(input.Up, -1, 1), System.Math.Clamp(input.Forward, -1, 1));
         var throttle = System.Math.Abs(thrustLocal.X) + System.Math.Abs(thrustLocal.Y) + System.Math.Abs(thrustLocal.Z);
         for (var s = 0; s < substeps; s++)
         {
@@ -191,7 +221,8 @@ public static class EvaMotion
             velocity += acceleration * h + canopyDv;
             position += velocity * h;
 
-            var spin = new Vec3(System.Math.Clamp(input.Pitch, -1, 1), System.Math.Clamp(input.Turn, -1, 1), System.Math.Clamp(input.Roll, -1, 1));
+            // Plan 358: a positive turn is a right turn on the ground (a rotation about up by a negative angle), so in the air it is one too.
+            var spin = new Vec3(System.Math.Clamp(input.Pitch, -1, 1), -System.Math.Clamp(input.Turn, -1, 1), System.Math.Clamp(input.Roll, -1, 1));
             if (spin.SqrMagnitude > 0)
             {
                 var axis = attitude.Rotate(spin.Normalized);

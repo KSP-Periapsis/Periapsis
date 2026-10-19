@@ -1379,7 +1379,11 @@ public partial class Boot : Node3D
             var radar = _effectsCheck?.RadarOverride ?? (_session.TryGetPrimaryAltitudes(out var r, out _) ? r : double.PositiveInfinity);
             _smoke.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, _session.PrimaryAmbientPressureAtm, radar);
         }
-        _rcsPuffs.Update(_vessel.Root, _session.LastRcsThrusters, _session.LastRcsTranslationFiringThrusters, _session.LastRcsTorqueFiringThrusters, paused ? 0.0 : realDelta);
+        // Plan 358: a person outside puffs from their jetpack's nozzles (the sim's EvaPackThrusters, duty from the keys held), not from the craft's last RCS step.
+        if (_session.PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)
+            _rcsPuffs.Update(_vessel.Root, DemoFreePlaySession.EvaPackThrusters, _session.EvaPackDuty, null, paused ? 0.0 : realDelta);
+        else
+            _rcsPuffs.Update(_vessel.Root, _session.LastRcsThrusters, _session.LastRcsTranslationFiringThrusters, _session.LastRcsTorqueFiringThrusters, paused ? 0.0 : realDelta);
         return (Time.GetTicksUsec() - start) / 1000.0;
     }
 
