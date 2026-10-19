@@ -61,6 +61,10 @@ namespace Periapsis.Sim.Aero;
 /// cube along its own axis and applies that drag straight against the velocity at the part, with no side-face force or torque
 /// from the cube. Null when none.
 /// </param>
+/// <param name="StaticCubes">
+/// Part instance id → a cube composed at assembly time (plan 396): a robotic servo at its launch position, or a variant with a
+/// shroud on its fairing node. The sampler reads it after <c>CubeOverrides</c> and before the label. Null when none.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -79,7 +83,8 @@ public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, DragCube>? ShellCubes = null,
     IReadOnlyList<BayEnclosure>? Bays = null,
     IReadOnlyDictionary<string, Vec3>? CentreOfLiftOffsets = null,
-    IReadOnlyCollection<string>? FlowAlignedParts = null);
+    IReadOnlyCollection<string>? FlowAlignedParts = null,
+    IReadOnlyDictionary<string, DragCube>? StaticCubes = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).
@@ -174,6 +179,7 @@ public static class DragOcclusion
         // Fairing;Clean part is "occupied" when a stack contact lies along its fairing node.
         var labels = new Dictionary<string, string>(StringComparer.Ordinal);
         var cubes = new DragCube?[parts.Count];
+        var staticCubes = new Dictionary<string, DragCube>(StringComparer.Ordinal);
         for (var i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
@@ -211,6 +217,26 @@ public static class DragOcclusion
             }
             if (label is not null && partCubes.ByLabel.TryGetValue(label, out var cube))
             {
+                // A variant with something on its fairing node (plan 396): the variant's body plus the shroud.
+                if (occupied && partCubes.ByLabel.TryGetValue("Clean", out var cleanCube)
+                    && partCubes.ByLabel.TryGetValue("Fairing", out var fairingCube)
+                    && partDefinitionsByName.TryGetValue(part.PartName, out var shroudDef)
+                    && PartVariantsData.ReadPart(shroudDef) is { } shroudVariants)
+                {
+                    string? savedShroud = null;
+                    selectedVariantByPartId?.TryGetValue(part.PartInstanceId, out savedShroud);
+                    if (shroudVariants.DragLabel(shroudVariants.Resolve(savedShroud), partCubes.ByLabel) is { } shroudLabel
+                        && partCubes.ByLabel.TryGetValue(shroudLabel, out var bodyCube)
+                        && !ReferenceEquals(bodyCube, cleanCube))
+                        cube = DragCubeBlend.WithShroud(bodyCube, cleanCube, fairingCube);
+                }
+                // A robotic servo flies the cube of its launch position (plan 396).
+                if (partDefinitionsByName.TryGetValue(part.PartName, out var servoDef)
+                    && ServoDragCubes.InitialFraction(servoDef) is { } servoFraction
+                    && ServoDragCubes.ForFraction(partCubes, servoFraction) is { } servoCube)
+                    cube = servoCube;
+                if (!ReferenceEquals(cube, partCubes.ByLabel[label]))
+                    staticCubes[part.PartInstanceId] = cube;
                 labels[part.PartInstanceId] = label;
                 cubes[i] = cube;
             }
@@ -305,7 +331,8 @@ public static class DragOcclusion
             NoBodyLift: noBodyLift.Count > 0 ? noBodyLift : null,
             Fairings: fairings.Count > 0 ? fairings : null,
             Bays: bays.Count > 0 ? bays : null,
-            CentreOfLiftOffsets: centresOfLift.Count > 0 ? centresOfLift : null);
+            CentreOfLiftOffsets: centresOfLift.Count > 0 ? centresOfLift : null,
+            StaticCubes: staticCubes.Count > 0 ? staticCubes : null);
 
         bool StackContactAlong(int i, string nodeKey)
         {

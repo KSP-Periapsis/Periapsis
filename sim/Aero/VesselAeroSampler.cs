@@ -372,6 +372,9 @@ public static class VesselAeroSampler
         if (cube is null && dragOcclusion?.CubeOverrides is not null
             && dragOcclusion.CubeOverrides.TryGetValue(part.PartInstanceId, out var overrideCube))
             cube = overrideCube;
+        if (cube is null && dragOcclusion?.StaticCubes is not null
+            && dragOcclusion.StaticCubes.TryGetValue(part.PartInstanceId, out var staticCube))
+            cube = staticCube;
         if (cube is null && dragOcclusion is not null
             && dragOcclusion.CubeLabels.TryGetValue(part.PartInstanceId, out var chosenLabel))
             partCubes.ByLabel.TryGetValue(chosenLabel, out cube);

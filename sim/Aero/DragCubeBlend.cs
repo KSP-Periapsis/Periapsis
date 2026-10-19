@@ -60,6 +60,38 @@ public static class DragCubeBlend
         return new DragCube(t < 0.5 ? from.Label : to.Label, blendedFaces, blendedCentre, blendedExtent);
     }
 
+    /// <summary>
+    /// A variant's cube with a jettison shroud on its fairing node (plan 396). The shipped data stores the shroud only for the
+    /// default variant: its <c>Fairing</c> cube, beside a <c>Clean</c> cube that equals the default variant's own cube
+    /// (<c>[C]</c> over the 11 parts with both families). For another variant the shroud's contribution is taken as the
+    /// difference <c>Fairing - Clean</c>, added to the variant's cube face by face (areas, coefficients, lengths) and to its
+    /// centre and extent; <c>[H]</c>: no shipped cube holds that combination. For the default variant it returns a cube equal
+    /// to <paramref name="fairing"/>. Areas, coefficients, lengths and extents stay non-negative.
+    /// </summary>
+    public static DragCube WithShroud(DragCube variant, DragCube clean, DragCube fairing)
+    {
+        Guard.ThrowIfNull(variant);
+        Guard.ThrowIfNull(clean);
+        Guard.ThrowIfNull(fairing);
+        var faces = new DragCubeFace[6];
+        for (var i = 0; i < 6; i++)
+        {
+            var v = variant.Faces[i];
+            var c = clean.Faces[i];
+            var f = fairing.Faces[i];
+            faces[i] = new DragCubeFace(
+                System.Math.Max(0, v.Area + f.Area - c.Area),
+                System.Math.Max(0, v.Coefficient + f.Coefficient - c.Coefficient),
+                System.Math.Max(0, v.Length + f.Length - c.Length));
+        }
+        var centre = new Vec3d(variant.Centre.X + fairing.Centre.X - clean.Centre.X,
+            variant.Centre.Y + fairing.Centre.Y - clean.Centre.Y, variant.Centre.Z + fairing.Centre.Z - clean.Centre.Z);
+        var extent = new Vec3d(System.Math.Max(0, variant.Extent.X + fairing.Extent.X - clean.Extent.X),
+            System.Math.Max(0, variant.Extent.Y + fairing.Extent.Y - clean.Extent.Y),
+            System.Math.Max(0, variant.Extent.Z + fairing.Extent.Z - clean.Extent.Z));
+        return new DragCube(fairing.Label, faces, centre, extent);
+    }
+
     /// <summary>Stock chute cube labels (byte-matched data literals from <c>PartDatabase.cfg</c>).</summary>
     public const string PackedLabel = "PACKED", SemiDeployedLabel = "SEMIDEPLOYED", DeployedLabel = "DEPLOYED";
 
