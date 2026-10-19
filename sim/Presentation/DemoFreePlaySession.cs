@@ -2556,6 +2556,7 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, Data.Parts.AblatorEntry>? ablatorsByPartName = null;
         Data.Parts.EvaChuteSpec? evaChuteSpec = null;
         IReadOnlyDictionary<string, Data.Parts.PartLadders>? laddersByPartName = null;
+        IReadOnlyDictionary<string, Data.Parts.PartAirlock>? airlocksByPartName = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2582,6 +2583,15 @@ public sealed partial class DemoFreePlaySession
                 catch (Exception)
                 {
                     laddersByPartName = null;
+                }
+                // Plan 362: the hatch of each crewed part, where a person steps out.
+                try
+                {
+                    airlocksByPartName = Data.Parts.AirlockData.BuildByPartName(catalogue.Parts, ladderInstallRoot);
+                }
+                catch (Exception)
+                {
+                    airlocksByPartName = null;
                 }
             }
 
@@ -2815,6 +2825,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
         session._laddersByPartName = laddersByPartName;
+        session._airlocksByPartName = airlocksByPartName;
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.

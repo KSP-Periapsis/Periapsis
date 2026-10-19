@@ -536,6 +536,16 @@ public partial class Boot : Node3D
         _hud.BoardKeyName = () => _input.Bindings.Label("crew.board");
         if (_hud.Crew is { } crewPanel)
             crewPanel.Message = text => _hud.Messages?.Show(text);
+        // Plan 362: the figures, materials, portraits and shaders the Crew window and the EVA press need are built a few milliseconds a frame once the background prefetch is done.
+        if (_session is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_WARMUP") != "off")
+        {
+            var warmSexes = new List<bool>();
+            foreach (var names in _session.PrimaryCrew.Values)
+                foreach (var name in names)
+                    warmSexes.Add(_session.Roster.Find(name)?.Female == true);
+            if (warmSexes.Count > 0)
+                AddChild(new CrewWarmup(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), warmSexes, () => _hud?.Crew, Log));
+        }
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.
         _picker = new PartPicker(_camera, _vessel);
         AddChild(_picker);
@@ -932,6 +942,9 @@ public partial class Boot : Node3D
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         FollowControlSwitch();
         _flags?.Update(frame);
+        // Plan 362: the primary vessel's layout first, so a craft a person has just left is handed to the other-vessel entry that now draws it instead of being built again.
+        if (frame.Vessels.Count > 0)
+            _vessel?.Prepare(frame.Vessels[0]);
         if (_others is not null && _session is not null)
             _others.Update(frame, _session.World, deltaSeconds);
         // Plan 338: the body the craft is over now (a debug landing or a sphere-of-influence change moves it off the launch body); everything below that

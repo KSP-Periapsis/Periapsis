@@ -23,6 +23,11 @@ public static class CrewFigureLibrary
     private static FacilityTextures? _textures;
     private static string? _textureDirectory;
     private static int _prefetching;
+    // Plan 362: what the background prefetch has finished (model read and textures decoded), and the figures built ahead of the press that needs them (main thread only).
+    // Its own lock: the prefab read holds Gate for a second or more, and the main thread asks Ready every frame.
+    private static readonly object PrefetchedGate = new();
+    private static readonly HashSet<string> Prefetched = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<bool, CrewFigureActor> WalkPool = new();
 
     /// <summary>True while a background prefetch is still reading prefabs and decoding textures (the harness waits for it before measuring frame times).</summary>
     public static bool PrefetchBusy => System.Threading.Volatile.Read(ref _prefetching) > 0;
@@ -32,7 +37,12 @@ public static class CrewFigureLibrary
     {
         lock (Gate)
             Models.Clear();
+        lock (PrefetchedGate)
+            Prefetched.Clear();
         Materials.Clear();
+        foreach (var a in WalkPool.Values)
+            a.QueueFree();
+        WalkPool.Clear();
         _textures = null;
         _textureDirectory = null;
     }
@@ -100,6 +110,8 @@ public static class CrewFigureLibrary
                             foreach (var reference in MainTextureReferences(model, entry))
                                 _textures!.Prepare(reference);
                         }
+                        lock (PrefetchedGate)
+                            Prefetched.Add(dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m"));
                     }
                 }
             }
@@ -113,6 +125,75 @@ public static class CrewFigureLibrary
             }
         });
     }
+
+    /// <summary>
+    /// Plan 362: true when a figure of this sex and variant can be built without waiting for the disk or the decoder: its prefab is read and its textures are decoded. False while the background
+    /// prefetch is still at it (the crew window shows a placeholder meanwhile). True too when no prefetch is running or pending for it (a person who was not in the crew at load: the
+    /// caller then builds, and waits, as it always did).
+    /// </summary>
+    public static bool Ready(string dataDirectory, bool female, bool cockpit)
+    {
+        lock (PrefetchedGate)
+        {
+            if (Prefetched.Contains(dataDirectory + "|" + (cockpit ? "c" : "w") + (female ? "f" : "m")))
+                return true;
+        }
+        return !PrefetchBusy;
+    }
+
+    /// <summary>The seed that varies a person's portrait timings, from their name (the tile and the warm-up must agree).</summary>
+    public static int SeedFor(string personName)
+    {
+        var seed = 17;
+        foreach (var c in personName)
+            seed = seed * 31 + c;
+        return seed;
+    }
+
+    /// <summary>
+    /// Plan 362: the materials (and so the textures, uploaded to the GPU here) a figure of this sex and variant draws, as one unit of work each: the warm-up does one per step, on the main thread,
+    /// so no frame carries them all. Empty when the prefab cannot be read yet.
+    /// </summary>
+    public static List<Action> MaterialSteps(string dataDirectory, bool female, bool cockpit, Action<string> log)
+    {
+        var steps = new List<Action>();
+        var model = Model(dataDirectory, female, log, cockpit);
+        if (model is null)
+            return steps;
+        EnsureTextures(dataDirectory, log);
+        foreach (var entry in DrawnMaterials(model))
+        {
+            var captured = entry;
+            steps.Add(() => MaterialOf(model, captured));
+        }
+        return steps;
+    }
+
+    private static void EnsureTextures(string dataDirectory, Action<string> log)
+    {
+        lock (Gate)
+        {
+            if (_textures is null || _textureDirectory != dataDirectory)
+            {
+                _textures = new FacilityTextures(dataDirectory, log);
+                _textureDirectory = dataDirectory;
+            }
+        }
+    }
+
+    /// <summary>Plan 362: builds the walking figure of a sex ahead of time (once; <see cref="Create"/> takes it). Returns it, or null when it cannot be read; it is not in the tree.</summary>
+    public static CrewFigureActor? Prebuild(string dataDirectory, bool female, Action<string> log)
+    {
+        if (WalkPool.TryGetValue(female, out var held))
+            return held;
+        var actor = CreateNew(dataDirectory, female, log);
+        if (actor is not null)
+            WalkPool[female] = actor;
+        return actor;
+    }
+
+    /// <summary>The prebuilt walking figure of a sex, if one is held (the warm-up draws it once to compile its shaders).</summary>
+    public static CrewFigureActor? Held(bool female) => WalkPool.TryGetValue(female, out var a) ? a : null;
 
     /// <summary>The material entries of the nodes <see cref="CrewFigureActor"/> draws (those not hidden by <see cref="CrewFigureVisibility"/>).</summary>
     private static IEnumerable<SceneMaterialEntry> DrawnMaterials(CrewFigureModel model)
@@ -153,17 +234,18 @@ public static class CrewFigureLibrary
     /// <summary>A new figure for a person, or null when the prefab cannot be read.</summary>
     public static CrewFigureActor? Create(string dataDirectory, bool female, Action<string> log)
     {
+        // Plan 362: a figure built ahead (the warm-up) is handed over as it is; the pool refills only when the warm-up runs again.
+        if (WalkPool.Remove(female, out var ready) && GodotObject.IsInstanceValid(ready) && ready.GetParent() is null)
+            return ready;
+        return CreateNew(dataDirectory, female, log);
+    }
+
+    private static CrewFigureActor? CreateNew(string dataDirectory, bool female, Action<string> log)
+    {
         var model = Model(dataDirectory, female, log);
         if (model is null)
             return null;
-        lock (Gate)
-        {
-            if (_textures is null || _textureDirectory != dataDirectory)
-            {
-                _textures = new FacilityTextures(dataDirectory, log);
-                _textureDirectory = dataDirectory;
-            }
-        }
+        EnsureTextures(dataDirectory, log);
         var started = Time.GetTicksMsec();
         var actor = CrewFigureActor.Build(model, female, entry => MaterialOf(model, entry));
         log($"[Periapsis.Godot] crew figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {actor.Skin?.Count ?? 0} skinned meshes, feet {actor.FeetBelowOrigin:0.###} m below the origin)");
@@ -176,14 +258,7 @@ public static class CrewFigureLibrary
         var model = Model(dataDirectory, female, log, cockpit: true);
         if (model is null)
             return null;
-        lock (Gate)
-        {
-            if (_textures is null || _textureDirectory != dataDirectory)
-            {
-                _textures = new FacilityTextures(dataDirectory, log);
-                _textureDirectory = dataDirectory;
-            }
-        }
+        EnsureTextures(dataDirectory, log);
         var started = Time.GetTicksMsec();
         var actor = CrewFigureActor.BuildPortrait(model, female, entry => MaterialOf(model, entry), seed);
         log($"[Periapsis.Godot] crew portrait figure '{model.Name}' built in {Time.GetTicksMsec() - started} ms ({actor.NodeCount} nodes, {model.Clips.Count} clips)");

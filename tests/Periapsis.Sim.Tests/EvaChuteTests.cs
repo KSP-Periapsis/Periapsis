@@ -248,7 +248,8 @@ public class EvaChuteTests
         Assert.True(-lastAirVertical < EvaMotion.CrashSpeedMetresPerSecond);
         // Armed -> semi -> full, in that order, no skipping.
         Assert.Equal(new[] { ParachutePhase.SemiDeploying, ParachutePhase.SemiDeployed, ParachutePhase.Deploying, ParachutePhase.Deployed }, phases);
-        Assert.InRange(semiAtRadar!.Value, 1_400, 1_500);
+        // The craft is put 1,500 m up; since plan 362 the person steps out of the pod's hatch (a metre above its centre when the pod stands on its tail) instead of beside its sphere.
+        Assert.InRange(semiAtRadar!.Value, 1_400, 1_505);
         // Full opening starts at the deploy altitude (one step of fall of tolerance).
         Assert.InRange(fullAtRadar!.Value, spec.DeployAltitude - 25, spec.DeployAltitude + 1e-6);
 

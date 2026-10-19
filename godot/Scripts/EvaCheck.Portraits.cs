@@ -22,6 +22,7 @@ public sealed partial class EvaCheck
     private readonly List<double> _frameMs = new();
     private ulong _lastFrameUsec;
     private int _redrawsAtHide;
+    private int _evaFiguresBefore;
     private int _hiddenFrames;
     private double _closedMs, _openMs;
     private int _redrawStart;
@@ -39,6 +40,65 @@ public sealed partial class EvaCheck
         var mean = _frameMs.Count == 0 ? 0.0 : _frameMs.Average();
         _frameMs.Clear();
         return Math.Round(mean, 2);
+    }
+
+    // Plan 362: the hitch probe. Armed around a button press, it keeps the wall time between harness frames for ProbeFrames frames: the press itself is the cost of the call, the frames after it
+    // are the cost of whatever the press left to do (builds, uploads, shader compiles).
+    private const int ProbeFrames = 120;
+    private bool _probeOn;
+    private string _probeName = "";
+    private double _probePressMs;
+    private double _probePressLimit = 8.0, _probeStallLimit = 40.0;
+    private ulong _probeLast;
+    private readonly List<double> _probeMs = new();
+    /// <summary>Called once per harness frame.</summary>
+    private void ProbeFrame()
+    {
+        var now = Time.GetTicksUsec();
+        if (_probeOn && _probeLast != 0)
+        {
+            _probeMs.Add((now - _probeLast) / 1000.0);
+        }
+        _probeLast = now;
+        if (_probeOn && _probeMs.Count >= ProbeFrames)
+        {
+            _probeOn = false;
+            var sorted = _probeMs.OrderBy(x => x).ToList();
+            var median = sorted[sorted.Count / 2];
+            var max = sorted[^1];
+            var first = _probeMs.Take(5).Select(x => Math.Round(x, 1));
+            // The stall: what the worst frame cost over a typical frame.
+            Step(_probeName, new Dictionary<string, object?>
+            {
+                ["pressMs"] = Math.Round(_probePressMs, 2),
+                ["pressLimitMs"] = _probePressLimit,
+                ["stallLimitMs"] = _probeStallLimit,
+                ["maxFrameMs"] = Math.Round(max, 1),
+                ["medianFrameMs"] = Math.Round(median, 1),
+                ["stallMs"] = Math.Round(max - median, 1),
+                ["firstFramesMs"] = string.Join("/", first),
+                ["over50msFrames"] = _probeMs.Count(x => x > 50),
+            }, _probePressMs <= _probePressLimit && max - median <= _probeStallLimit);
+        }
+    }
+
+    /// <param name="name">The step's name.</param>
+    /// <param name="button">The button pressed.</param>
+    /// <param name="pressLimitMs">The most the call itself may take on the main thread.</param>
+    /// <param name="stallLimitMs">The most the worst of the next frames may exceed a typical one by.</param>
+    private void Press(string name, BaseButton? button, double pressLimitMs = 8.0, double stallLimitMs = 40.0)
+    {
+        _probePressLimit = pressLimitMs;
+        _probeStallLimit = stallLimitMs;
+        _probeMs.Clear();
+        _probeName = name;
+        _probeOn = true;
+        _probeLast = Time.GetTicksUsec();
+        var started = Time.GetTicksUsec();
+        // PERIAPSIS_PROBE_CONTROL=1: the same window with no press, to tell what the press costs from what the scene does by itself.
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_PROBE_CONTROL") != "1")
+            button?.EmitSignal(BaseButton.SignalName.Pressed);
+        _probePressMs = (Time.GetTicksUsec() - started) / 1000.0;
     }
 
     private bool TakeFrame()
@@ -65,9 +125,16 @@ public sealed partial class EvaCheck
         var panel = _hud.Crew!;
         switch (_stage)
         {
+            case "p_cold":
+                if (!_probeOn)
+                {
+                    _hud.ToggleCrew();
+                    Go("p_pre");
+                }
+                break;
             case "p_pre":
-                // The background decode of the figures' textures takes the cores for some seconds: frame times are measured after it.
-                if (!CrewFigureLibrary.PrefetchBusy && InStage > 3.0 || InStage > 600.0)
+                // The background decode of the figures' textures takes the cores for some seconds, and the warm-up spends a few frames on the rest: frame times are measured after both.
+                if (!CrewFigureLibrary.PrefetchBusy && !CrewWarmup.Busy && InStage > 3.0 || InStage > 600.0)
                 {
                     _frameMs.Clear();
                     Go("p_measure0");
@@ -78,12 +145,12 @@ public sealed partial class EvaCheck
                 {
                     _closedMs = MeanFrameMs();
                     _closedInfo = RenderInfo();
-                    _hud.Rail!.ButtonFor(Ui.ToolRail.CrewId).EmitSignal(BaseButton.SignalName.Pressed);
+                    Press("openHitch", _hud.Rail!.ButtonFor(Ui.ToolRail.CrewId));
                     Go("p_wait");
                 }
                 break;
             case "p_wait":
-                if (PortraitsBuilt() && InStage > 1.0)
+                if (PortraitsBuilt() && InStage > 1.0 && !_probeOn)
                 {
                     var names = _session.PrimaryCrew.Values.SelectMany(n => n).ToList();
                     Step("portraits", new Dictionary<string, object?>
@@ -196,6 +263,27 @@ public sealed partial class EvaCheck
                         ["openMsPerFrame"] = _openMs,
                         ["openCostMs"] = Math.Round(_openMs - (_closedMs + after) / 2.0, 2),
                     }, Redraws() == _redrawsAtHide);
+                    Go("p_evaOpen");
+                }
+                break;
+            case "p_evaOpen":
+                // The owner's second report: after the Crew window, the EVA press froze the game again. Window open, first person selected, the button pressed under the probe.
+                if (!_hud.CrewOpen)
+                    _hud.ToggleCrew();
+                if (PortraitsBuilt() && InStage > 1.0 || InStage > 20.0)
+                {
+                    _evaFiguresBefore = _vessel.CrewFigures.Count();
+                    var first = panel.RowNames.First();
+                    // The press runs the sim's switch of control (GoEva: the hatch and the part boxes, the new vessel, the index shuffle; some 25 ms the first time, JIT included) and the frame after it
+                    // the first step of the new vessel and the window changing over: that is what is left once no figure, texture, shader or craft is built in it.
+                    Press("evaHitch", panel.EvaButtonFor(first)!, 50.0, 100.0);
+                    Go("p_evaWait");
+                }
+                break;
+            case "p_evaWait":
+                if (!_probeOn)
+                {
+                    Step("evaFigure", new Dictionary<string, object?> { ["before"] = _evaFiguresBefore, ["after"] = _vessel.CrewFigures.Count(), ["persons"] = Persons() }, Persons() == 1 && _vessel.CrewFigures.Any());
                     Go("end");
                 }
                 break;

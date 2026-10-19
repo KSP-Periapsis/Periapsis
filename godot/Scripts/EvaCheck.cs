@@ -156,6 +156,7 @@ public sealed partial class EvaCheck
     public void DriveBeforeStep(double t)
     {
         _now = t;
+        ProbeFrame();
         var keys = new FlightKeyState();
         switch (_stage)
         {
@@ -164,7 +165,9 @@ public sealed partial class EvaCheck
                 _vesselsBefore = _session.World.Vessels.Count;
                 if (_site == "portraits")
                 {
-                    Go("p_pre");
+                    // Plan 362: the first press is made at once, while the background prefetch is still reading the figures: the window must open without a stall and show placeholders.
+                    Press("coldOpenHitch", _hud.Rail!.ButtonFor(Ui.ToolRail.CrewId), 60.0, 120.0);
+                    Go("p_cold");
                     break;
                 }
                 Capture();
@@ -231,7 +234,7 @@ public sealed partial class EvaCheck
         }
         _input.Apply(keys, Harness.FixedStepSeconds);
         if (_stage == "went" && InStage < 1e-9)
-            _gapRightAfterKey = (PersonPosition() - _hatchCentre).Magnitude - _hatchRadius - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
+            ReadHatchGap();
     }
 
     // Plan 348: close pictures and clip checks of the install's figure (env PERIAPSIS_EVA_CLOSE=1, set by the harness runs that want them).
@@ -338,6 +341,10 @@ public sealed partial class EvaCheck
         // Plan 350: a scripted run may give the game another agency flag than the default (the planted flag must draw it).
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_AGENCY_FLAG") is { Length: > 0 } agency)
             _session.AgencyFlag = agency;
+        // Plan 362: the scripts that walk, plant and climb on the ground (and the collision walks) start the person where the old rule puts them, beside the part's sphere: the Crater Crawler's
+        // cabin hatch is on its truss 8 m up, where a person steps out onto the vehicle, not the ground. The hatch and orbit scripts and the Crew window ones use the hatch.
+        if (_site is "ground" or "controls" or "collide")
+            _session.AirlocksByPartName = null;
         var crewPart = _session.PrimaryCrew.Keys.FirstOrDefault();
         _crewPart = crewPart ?? "";
         var sphere = _session.GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == crewPart);
@@ -345,6 +352,40 @@ public sealed partial class EvaCheck
         var centre = sphere.RadiusMetres > 0 ? _session.EffectiveAttitude.Rotate(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres)) : Vec3.Zero;
         _hatchCentre = craft + centre;
         _hatchRadius = sphere.RadiusMetres > 0 ? sphere.RadiusMetres : 1.0;
+        // Plan 362: a part with a hatch lets the person out of it: the hatch point and way out, and the part boxes the person is put clear of, as they stand before the key.
+        _hatch = null;
+        _hatchBoxes = _session.PartBoxesOfControlled();
+        _hatchVesselAt = craft;
+        if (crewPart is not null && _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex] is { } entry)
+            _hatch = _session.HatchPoint(entry, crewPart, _session.EffectiveAttitude, craft);
+        if (_hatch is { } h && crewPart is not null)
+        {
+            foreach (var pb in _hatchBoxes)
+            {
+                if (pb.PartInstanceId != crewPart)
+                    continue;
+                var d = h.Position - (craft + pb.Box.Centre);
+                _log($"[Periapsis.Godot] eva airlock debug: hatch in the part box's own axes ({Vec3.Dot(d, pb.Box.AxisX):0.###}, {Vec3.Dot(d, pb.Box.AxisY):0.###}, {Vec3.Dot(d, pb.Box.AxisZ):0.###}) against half extents ({pb.Box.HalfExtents.X:0.###}, {pb.Box.HalfExtents.Y:0.###}, {pb.Box.HalfExtents.Z:0.###})");
+            }
+        }
+    }
+
+    private (Vec3 Position, Vec3 Outward)? _hatch;
+    private IReadOnlyList<Periapsis.Sim.Physics.PartBox> _hatchBoxes = Array.Empty<Periapsis.Sim.Physics.PartBox>();
+    private Vec3 _hatchVesselAt;
+    private double _hatchGapAfterKey = double.NaN, _hatchDistanceAfterKey = double.NaN, _hatchOutDotAfterKey = double.NaN;
+
+    /// <summary>The person against the hatch read before the key: the gap from their sphere to the nearest part box, the distance to the hatch point and the cosine between the way out and the way they stand.</summary>
+    private void ReadHatchGap()
+    {
+        _gapRightAfterKey = (PersonPosition() - _hatchCentre).Magnitude - _hatchRadius - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
+        if (_hatch is not { } hatch)
+            return;
+        var person = PersonPosition();
+        _hatchGapAfterKey = DemoFreePlaySession.DistanceToBoxes(person, _hatchVesselAt, _hatchBoxes) - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
+        var away = person - hatch.Position;
+        _hatchDistanceAfterKey = away.Magnitude;
+        _hatchOutDotAfterKey = away.Magnitude < 1e-6 ? 1.0 : Vec3.Dot(away.Normalized, hatch.Outward);
     }
 
     /// <summary>Reads the state after the step and moves the script on.</summary>
@@ -363,7 +404,7 @@ public sealed partial class EvaCheck
                     Step("landed", new Dictionary<string, object?> { ["seconds"] = Math.Round(InStage, 2), ["clearance"] = Math.Round(_session.LastEvaClearanceMetres ?? double.NaN, 3),
                         ["camPos"] = _camera.GlobalPosition, ["camUpAxis"] = _camera.GlobalBasis.Y, ["orbitUp"] = _camera.Up, ["rootPos"] = _vessel.Root.GlobalPosition, ["drawnUp"] = DrawnUp() }, true);
                     _saveShot(System.IO.Path.Combine(_outDir, "eva-ground.png"));
-                    // The person comes out facing the craft: the A/D keys turn them round before they walk away.
+                    // The person comes out facing the craft: the A/D (turn) keys turn them round before they walk away.
                     _facingAtStart = DrawnFacing();
                     _facingAtStartLocal = BodyLocalDirection(_facingAtStart);
                     Go(Collide ? "cPlace" : Controls ? "k_back" : "away");
@@ -492,7 +533,7 @@ public sealed partial class EvaCheck
             case "cPlace" or "cWalk" or "cPrompt" or "cBoardKey" or "cBrake" or "cOut2" or "cRight" or "cWindow" or "cBoarded":
                 CollideSample();
                 break;
-            case "p_pre" or "p_measure0" or "p_wait" or "p_measure1" or "p_fear" or "p_select" or "p_detailShot" or "p_hidden":
+            case "p_cold" or "p_pre" or "p_measure0" or "p_wait" or "p_measure1" or "p_fear" or "p_select" or "p_detailShot" or "p_hidden" or "p_evaOpen" or "p_evaWait":
                 PortraitSample();
                 break;
             case "chuteKey":
@@ -564,9 +605,19 @@ public sealed partial class EvaCheck
         // The hatch is measured again at this instant: the pad turns with the planet, so the point taken a moment ago is no longer where the pod is.
         Capture();
         button?.EmitSignal(BaseButton.SignalName.Pressed);
-        _gapRightAfterKey = (PersonPosition() - _hatchCentre).Magnitude - _hatchRadius - Periapsis.Sim.Physics.EvaMotion.RadiusMetres;
+        ReadHatchGap();
         Go("went");
     }
+
+    /// <summary>
+    /// Where the person stands against the craft they left. With a hatch (plan 362): clear of every part box by the airlock clearance (the search steps 2 cm, so up to 2 cm over), within
+    /// 3 m of the hatch point (a neighbouring part can stand in the way: the search goes on outward until it is clear) and on the hatch's outward side. Without one: 0.1 to 0.3 m off the part's collision sphere (the old rule).
+    /// </summary>
+    private bool GapHeld(double sphereGapMetres) =>
+        _hatch is null
+            ? sphereGapMetres > 0.1 && sphereGapMetres < 0.3
+            : _hatchGapAfterKey >= DemoFreePlaySession.AirlockClearanceMetres - 1e-6 && _hatchGapAfterKey < DemoFreePlaySession.AirlockClearanceMetres + 0.03
+              && _hatchDistanceAfterKey < 3.0 && _hatchOutDotAfterKey > 0.9;
 
     private void AfterWentOutside()
     {
@@ -586,12 +637,16 @@ public sealed partial class EvaCheck
             ["figureClip"] = _vessel.CrewFigures.FirstOrDefault()?.CurrentClip,
             ["cameraMetres"] = Math.Round(_camera.Distance, 2),
             ["gapToHatchMetres"] = Math.Round(gapMetres, 3),
+            ["hasAirlock"] = _hatch is not null,
+            ["gapToPartBoxesMetres"] = double.IsNaN(_hatchGapAfterKey) ? null : Math.Round(_hatchGapAfterKey, 3),
+            ["distanceToAirlockMetres"] = double.IsNaN(_hatchDistanceAfterKey) ? null : Math.Round(_hatchDistanceAfterKey, 3),
+            ["airlockOutwardCosine"] = double.IsNaN(_hatchOutDotAfterKey) ? null : Math.Round(_hatchOutDotAfterKey, 3),
             ["panelNow"] = _hud.Crew?.HeaderText,
             ["drawnFacingVsSimDegrees"] = Math.Round(Mathf.RadToDeg(DrawnFacing().AngleTo(SimFacing())), 3),
         },
             _session.PrimaryKind == VesselKind.Eva && Persons() == 1 && _session.World.Vessels.Count == _vesselsBefore + 1 && CrewAboardOfCraft() == _aboardBefore - 1
             && drawn >= 4 && Math.Abs(_camera.Distance - CameraSwitchRules.EvaCameraMetres) < 1e-6
-            && gapMetres > 0.1 && gapMetres < 0.3);
+            && GapHeld(gapMetres));
         _hud.Crew?.Refresh();
         if (_orbit)
         {

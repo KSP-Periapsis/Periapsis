@@ -22,7 +22,7 @@ public struct FlightKeyState
     public bool TranslateForwardPositive, TranslateForwardNegative;
     public bool Brake;
 
-    /// <summary>Plan 358: the person's own keys (the original's EVA_* defaults: W/S, A/D, Q/E, Shift/Ctrl, Space), held; read as the craft's flight keys are not while a person is outside.</summary>
+    /// <summary>Plan 358: the person's own keys (the original's EVA_* actions, with the turn and strafe pairs swapped by plan 362: W/S, Q/E strafe, A/D turn, Shift/Ctrl, Space), held; read as the craft's flight keys are not while a person is outside.</summary>
     public bool EvaForward, EvaBack, EvaLeft, EvaRight, EvaYawLeft, EvaYawRight, EvaUp, EvaDown, EvaJump;
 
     // Pressed this frame.

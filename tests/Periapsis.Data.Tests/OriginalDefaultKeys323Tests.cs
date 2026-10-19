@@ -32,12 +32,27 @@ public sealed class OriginalDefaultKeys323Tests
         ("camera.zoom_in", "ZOOM_IN"), ("camera.zoom_out", "ZOOM_OUT"),
         ("crew.board", "EVA_Board"),
         // Plan 358: the person's own keys.
-        ("crew.eva_forward", "EVA_forward"), ("crew.eva_back", "EVA_back"), ("crew.eva_left", "EVA_left"), ("crew.eva_right", "EVA_right"),
-        ("crew.eva_yaw_left", "EVA_yaw_left"), ("crew.eva_yaw_right", "EVA_yaw_right"), ("crew.eva_up", "EVA_Pack_up"), ("crew.eva_down", "EVA_Pack_down"),
+        // Plan 362: the owner swapped the person's turn and strafe pairs (A/D turn, Q/E strafe), so EVA_left/right and EVA_yaw_left/right are no longer compared; see Eva_turn_and_strafe_pairs_are_swapped.
+        ("crew.eva_forward", "EVA_forward"), ("crew.eva_back", "EVA_back"), ("crew.eva_up", "EVA_Pack_up"), ("crew.eva_down", "EVA_Pack_down"),
         ("crew.eva_jump", "EVA_Jump"), ("crew.toggle_jetpack", "EVA_TogglePack"), ("crew.grab_ladder", "EVA_Use"), ("crew.eva_chute", "EVA_ChuteDeploy"),
         ("debug.toggle_force_overlay", "TOGGLE_FLIGHT_FORCES"),
         ("ui.toggle_pause", "PAUSE"),
     };
+
+    [Fact]
+    public void Eva_turn_and_strafe_pairs_are_swapped_against_the_original_on_purpose()
+    {
+        Assert.Equal("A", InputActionCatalog.DefaultKeyNameFor("crew.eva_yaw_left"));
+        Assert.Equal("D", InputActionCatalog.DefaultKeyNameFor("crew.eva_yaw_right"));
+        Assert.Equal("Q", InputActionCatalog.DefaultKeyNameFor("crew.eva_left"));
+        Assert.Equal("E", InputActionCatalog.DefaultKeyNameFor("crew.eva_right"));
+        var original = ReadOriginal();
+        if (original == null)
+            return; // no install on this machine
+        // The swap is a departure from the original's file: its A/D strafe and Q/E turn.
+        Assert.Equal("A", original["EVA_left"]);
+        Assert.Equal("Q", original["EVA_yaw_left"]);
+    }
 
     private static string Neutral(string original) => original switch
     {

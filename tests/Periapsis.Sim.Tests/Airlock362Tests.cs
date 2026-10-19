@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.IO;
+using Periapsis.Data.Content;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Config;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Resources;
+using Periapsis.Sim.World;
+using Xunit;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 362: a person who goes outside steps out of the part's hatch (the model's Airlock-tagged object) facing along the way out, instead of the old spot on the side of the part's
+/// sphere facing the part. Hatches are set by hand here (the data layer's reading of the models is AirlockData362Tests); the expected places are computed from the geometry given.
+/// </summary>
+public class Airlock362Tests
+{
+    private const double Radius = 600_000.0;
+
+    private const string BodyText = """
+        BODY
+        {
+            id = 2
+            name = Earth
+            mu = 3.5316e12
+            radius = 600000
+            soi = 84159286
+            parent = 0
+            rotPeriod = 21600
+        }
+        """;
+
+    private const string PodPart = """
+
+        PART
+        {
+            name = test.pod
+            title = Test Pod
+            category = Pods
+            mass = 0.8
+            CrewCapacity = 1
+        }
+        """;
+
+    private const string CraftText = """
+        ship = Test Pod
+        version = periapsis-test
+        type = VAB
+        description = One-seat pod (not stock), for plan 362.
+
+        PART
+        {
+            part = test.pod_1
+            pos = 0,0,0
+            rot = 0,0,0,1
+        }
+        """;
+
+    /// <summary>The pod on the ground with the given hatch (null: none), its crew member sent outside; returns the person's offset from the craft and the way they face.</summary>
+    private static (Vec3 Offset, Vec3 Facing) GoOut(PartAirlock? hatch)
+    {
+        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
+        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-airlock-" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "pod.craft");
+        File.WriteAllText(craftPath, CraftText);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2,
+            altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres,
+            bodiesConfigText: BodyText,
+            spawnOnPad: false,
+            elevationSampler: null,
+            externalCraftPath: craftPath,
+            externalPartCatalogue: catalogue,
+            externalResourceDensities: densities,
+            physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
+        var position = new Vec3(Radius + 1.5, 0, 0);
+        session.SetPrimaryPhysics(new Periapsis.Sim.Physics.PhysicsState(2, position, BodyFixedFrame.SurfaceVelocity(position, 21600.0),
+            session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
+        for (var i = 0; i < 150; i++)
+            session.Step(0.02);
+        session.TryPrimaryPhys(out var craft, out _);
+        if (hatch is not null)
+            session.AirlocksByPartName = new Dictionary<string, PartAirlock> { ["test_pod"] = hatch };
+        var name = session.PrimaryCrew.Values.Single().Single();
+        Assert.Null(session.GoEva(name));
+        session.TryPrimaryPhys(out var person, out _);
+        var facing = session.EffectiveAttitude.Rotate(Vec3.UnitZ);
+        return (person.Position - craft.Position, facing);
+    }
+
+    private static PartAirlock Hatch(double x) => new("test_pod", "airlock", new LadderVector(x, 0, 0.3), new LadderVector(System.Math.Sign(x), 0, 0));
+
+    private static Vec3 Flat(Vec3 v)
+    {
+        // The test body is a sphere about the origin and the craft sits on +X, so up is +X.
+        var up = Vec3.UnitX;
+        return v - up * Vec3.Dot(v, up);
+    }
+
+    [Fact]
+    public void A_person_steps_out_of_the_hatch_on_its_side_and_faces_away_from_the_craft()
+    {
+        var (left, leftFacing) = GoOut(Hatch(1.0));
+        var (right, _) = GoOut(Hatch(-1.0));
+        // The two hatches are mirror images on the craft: the person comes out on opposite sides of it.
+        Assert.True(Vec3.Dot(Flat(left).Normalized, Flat(right).Normalized) < -0.5, $"offsets {left} and {right}");
+        // With no part boxes in the test craft the person stands on the hatch itself, about a metre from the craft's centre.
+        Assert.InRange(left.Magnitude, 0.8, 1.6);
+        // Facing outward along the hatch's way out: the horizontal facing points the way the person is from the craft.
+        Assert.True(Vec3.Dot(Flat(left).Normalized, Flat(leftFacing).Normalized) > 0.9, $"person at {Flat(left)}, facing {Flat(leftFacing)}");
+    }
+
+    [Fact]
+    public void A_part_without_a_hatch_keeps_the_old_spot_on_the_side_of_its_sphere_facing_the_craft()
+    {
+        var (offset, facing) = GoOut(null);
+        Assert.True(offset.Magnitude > 1.4, $"offset {offset.Magnitude}");
+        Assert.True(Vec3.Dot(Flat(offset).Normalized, Flat(facing).Normalized) < -0.9);
+    }
+}

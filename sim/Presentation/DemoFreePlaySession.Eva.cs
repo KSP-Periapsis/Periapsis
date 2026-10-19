@@ -352,25 +352,39 @@ public sealed partial class DemoFreePlaySession
             return $"'{crewName}' is not aboard";
 
         var attitude = EffectiveAttitude;
-        var sphere = GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == s.Key);
-        // Sphere centres are CoM-relative in the ASSEMBLY frame (stack axis +Y), not the body frame:
-        // convert before applying the attitude, as LowestPointAlong does. Rotating them directly put a
-        // pod that sits ahead of the CoM off to the side, and boarding it failed (reported in testing).
-        var centre = sphere.RadiusMetres > 0
-            ? attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres))
-            : Vec3.Zero;
-        var radius = sphere.RadiusMetres > 0 ? sphere.RadiusMetres : 1.0;
         var up = phys.Position.Normalized;
-        var side = centre - up * Vec3.Dot(centre, up);
-        if (side.SqrMagnitude < 0.01)
+        // Plan 362: out of the part's own hatch when its model has one, facing outward along the hatch's axis.
+        var airlockExit = AirlockExit(entry, s.Key, attitude, phys.Position, PartBoxesOfControlled());
+        Vec3 position;
+        Vec3 faceAway;
+        if (airlockExit is { } hatch)
         {
-            side = attitude.Rotate(Vec3.UnitX);
-            side -= up * Vec3.Dot(side, up);
-            if (side.SqrMagnitude < 1e-6)
-                side = Vec3.Cross(up, Vec3.UnitZ);
+            position = hatch.Position;
+            faceAway = hatch.Outward;
         }
-        side = side.Normalized;
-        var position = phys.Position + centre + side * (radius + EvaMotion.RadiusMetres + 0.2);
+        else
+        {
+            // The fallback: beside the part's collision sphere, on the side away from the craft's middle, facing the part.
+            var sphere = GetVesselCollisionSpheres().FirstOrDefault(c => c.PartInstanceId == s.Key);
+            // Sphere centres are CoM-relative in the ASSEMBLY frame (stack axis +Y), not the body frame:
+            // convert before applying the attitude, as LowestPointAlong does. Rotating them directly put a
+            // pod that sits ahead of the CoM off to the side, and boarding it failed (reported in testing).
+            var centre = sphere.RadiusMetres > 0
+                ? attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres))
+                : Vec3.Zero;
+            var radius = sphere.RadiusMetres > 0 ? sphere.RadiusMetres : 1.0;
+            var side = centre - up * Vec3.Dot(centre, up);
+            if (side.SqrMagnitude < 0.01)
+            {
+                side = attitude.Rotate(Vec3.UnitX);
+                side -= up * Vec3.Dot(side, up);
+                if (side.SqrMagnitude < 1e-6)
+                    side = Vec3.Cross(up, Vec3.UnitZ);
+            }
+            side = side.Normalized;
+            position = phys.Position + centre + side * (radius + EvaMotion.RadiusMetres + 0.2);
+            faceAway = side * -1;
+        }
 
         // Out of the seat.
         var remaining = entry.Crew!.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value.Where(n => n != crewName).ToList());
@@ -380,7 +394,7 @@ public sealed partial class DemoFreePlaySession
         World.Roster.SetStatus(crewName, CrewStatus.Eva);
 
         // Standing up beside the vessel, facing it.
-        var evaAttitude = FacingAttitude(up, side * -1);
+        var evaAttitude = FacingAttitude(up, faceAway);
         var partId = EvaPartName + "_" + System.Math.Abs(crewName.GetHashCode()).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var propellant = new ResourceDefinition(EvaPropellantName, EvaMotion.PropellantKgPerUnit);
         var inventory = new ResourceInventory(EvaMotion.DryMassKg, new[]
@@ -422,6 +436,83 @@ public sealed partial class DemoFreePlaySession
         _controls = _controls with { Attitude = state.Orientation };
         _flight = _flight?.WithAttitude(state);
         _holdAttitude = null;
+    }
+
+    private IReadOnlyDictionary<string, Periapsis.Data.Parts.PartAirlock>? _airlocksByPartName;
+
+    /// <summary>The hatch of every part, by part name (plan 362); the loader fills it from the install's models, a test can set its own. Null means no part has one.</summary>
+    public IReadOnlyDictionary<string, Periapsis.Data.Parts.PartAirlock>? AirlocksByPartName
+    {
+        get => _airlocksByPartName;
+        set => _airlocksByPartName = value;
+    }
+
+    /// <summary>The distance past the hull's face a person's sphere is left at when they step out of a hatch, metres (the sphere's surface is this far from the box).</summary>
+    public const double AirlockClearanceMetres = 0.05;
+
+    /// <summary>
+    /// Plan 362: where a person stepping out of part <paramref name="partId"/> of <paramref name="entry"/> is put, in the inertial frame, and the way they face: the part's hatch carried
+    /// by the part's pose and the vessel's attitude, then moved out along its axis until the person's sphere stands just clear of every part box (<paramref name="boxes"/>, centre-relative
+    /// and world-aligned at the attitude). Null when the part's model has no hatch.
+    /// </summary>
+    private (Vec3 Position, Vec3 Outward)? AirlockExit(WorldVessel entry, string partId, Quat attitude, Vec3 vesselPosition, IReadOnlyList<PartBox> boxes)
+    {
+        if (HatchPoint(entry, partId, attitude, vesselPosition) is not { } hatch)
+            return null;
+        var origin = hatch.Position;
+        var outward = hatch.Outward;
+        var clearance = EvaMotion.RadiusMetres + AirlockClearanceMetres;
+        for (var t = 0.0; t <= 4.0; t += 0.02)
+        {
+            var point = origin + outward * t;
+            if (DistanceToBoxes(point, vesselPosition, boxes) >= clearance)
+                return (point, outward);
+        }
+        return (origin + outward * 4.0, outward);
+    }
+
+    /// <summary>
+    /// Plan 362 (harness too): the hatch of part <paramref name="partId"/> of <paramref name="entry"/> in the inertial frame (its point on the hull and the unit way out), for a vessel at
+    /// <paramref name="vesselPosition"/> with <paramref name="attitude"/>. Null when the part's model has no hatch.
+    /// </summary>
+    public (Vec3 Position, Vec3 Outward)? HatchPoint(WorldVessel entry, string partId, Quat attitude, Vec3 vesselPosition)
+    {
+        if (_airlocksByPartName is not { Count: > 0 } airlocks || entry.AssemblyParts is not { Count: > 0 } parts)
+            return null;
+        var matches = parts.Where(p => p.PartInstanceId == partId).ToList();
+        if (matches.Count == 0)
+            return null;
+        var part = matches[0];
+        if (part.PartName is null || !airlocks.TryGetValue(part.PartName.Replace('.', '_'), out var hatch))
+            return null;
+        var com = CraftAssembly.ComputeCom(parts);
+        var partPosition = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position - com);
+        var partRotation = CraftAssembly.AssemblyToBodyOrientation(part.LocalPose.Rotation);
+        var inVessel = partPosition + partRotation.Rotate(new Vec3(hatch.Position.X, hatch.Position.Y, hatch.Position.Z));
+        var outwardInVessel = partRotation.Rotate(new Vec3(hatch.Outward.X, hatch.Outward.Y, hatch.Outward.Z)).Normalized;
+        return (vesselPosition + attitude.Rotate(inVessel), attitude.Rotate(outwardInVessel).Normalized);
+    }
+
+    /// <summary>The distance from a point to the nearest part box (0 inside one), <paramref name="boxes"/> being centre-relative to <paramref name="vesselPosition"/>.</summary>
+    public static double DistanceToBoxes(Vec3 point, Vec3 vesselPosition, IReadOnlyList<PartBox> boxes)
+    {
+        var nearest = double.PositiveInfinity;
+        foreach (var pb in boxes)
+        {
+            var box = pb.Box.Translated(vesselPosition);
+            var d = point - box.Centre;
+            var local = new[] { Vec3.Dot(d, box.AxisX), Vec3.Dot(d, box.AxisY), Vec3.Dot(d, box.AxisZ) };
+            var half = new[] { box.HalfExtents.X, box.HalfExtents.Y, box.HalfExtents.Z };
+            var outside = 0.0;
+            for (var i = 0; i < 3; i++)
+            {
+                var over = System.Math.Abs(local[i]) - half[i];
+                if (over > 0)
+                    outside += over * over;
+            }
+            nearest = System.Math.Min(nearest, System.Math.Sqrt(outside));
+        }
+        return nearest;
     }
 
     /// <summary>An inertial attitude whose +Y is <paramref name="up"/> and +Z faces along <paramref name="facing"/> (projected).</summary>
@@ -674,6 +765,16 @@ public sealed partial class DemoFreePlaySession
             return Array.Empty<PartBox>();
         var entry = World.Vessels[vesselIndex];
         return VesselCollisionShape.PartBoxes(entry.AssemblyParts, _partExtentsByPartName, entry.Attitude ?? Quat.Identity, CompoundPartIds(entry.AssemblyParts));
+    }
+
+    /// <summary>
+    /// Plan 362: the controlled vessel's part boxes at its attitude now (<see cref="EffectiveAttitude"/>). <see cref="PartBoxesOf"/> reads the world record's attitude, which for the
+    /// controlled vessel is only written when control leaves it.
+    /// </summary>
+    public IReadOnlyList<PartBox> PartBoxesOfControlled()
+    {
+        var entry = World.Vessels[PrimaryVesselIndex];
+        return VesselCollisionShape.PartBoxes(entry.AssemblyParts, _partExtentsByPartName, EffectiveAttitude, CompoundPartIds(entry.AssemblyParts));
     }
 
     private bool FindBoardTarget(int? onlyVessel, string? onlyPart, out (int Vessel, string Part, double Distance) target, out string refused)

@@ -76,6 +76,174 @@ public sealed class VesselNodes
     private readonly Dictionary<string, ModelExtract> _modelExtracts;
     private const string ProbeLayout = "probe";
     private string? _layout;
+    private bool _rebuiltPending;
+    private readonly HandoverStore _handover;
+
+    /// <summary>
+    /// Plan 362: the built parts of a craft that stopped being a vessel's layout (the controlled craft when a person goes outside), kept for a few seconds so the vessel that now draws that same
+    /// craft (the other-vessel entry it became) takes the nodes over instead of building them all again (some 190 ms for 73 parts). Shared by the vessels of one flight.
+    /// </summary>
+    private sealed class HandoverStore
+    {
+        public readonly Dictionary<string, Stash> Items = new(StringComparer.Ordinal);
+    }
+
+    private sealed class Stash
+    {
+        public ulong Frame;
+        public double Lowest;
+        public bool Hidden;
+        public Node3D Holders = null!;
+        public Node3D Plumes = null!;
+        public List<Node3D> PartNodes = null!;
+        public List<string> PartIds = null!;
+        public List<PartPoseNodes?> PartPoses = null!;
+        public List<LaunchClampNodes?> Clamps = null!;
+        public List<PartDefinition?> Definitions = null!;
+        public List<DeployNodes?> Deploys = null!;
+        public List<ChuteNodes?> Chutes = null!;
+        public List<LinkedMeshNodes?> Linked = null!;
+        public List<PartLightNodes?> Lights = null!;
+        public List<PartHeatNodes?> Heat = null!;
+        public List<PartGlowNodes?> Glows = null!;
+        public List<PlumeNodes?> Plumes_ = null!;
+        public List<FlagPaint?> FlagPaints = null!;
+        public HashSet<int> FigureParts = null!;
+    }
+
+    /// <summary>Frames a handed-over layout is kept waiting for its taker.</summary>
+    private const ulong HandoverFrames = 300;
+
+    private void StashOutgoing()
+    {
+        if (_layout is null || _layout == ProbeLayout || _partNodes.Count == 0)
+            return;
+        if (_handover.Items.Remove(_layout, out var older))
+            FreeStash(older);
+        var stash = new Stash
+        {
+            Frame = Engine.GetProcessFrames(),
+            Lowest = LowestPointMetres,
+            Holders = new Node3D { Name = "HandoverParts", ProcessMode = Node.ProcessModeEnum.Disabled },
+            Plumes = new Node3D { Name = "HandoverPlumes", ProcessMode = Node.ProcessModeEnum.Disabled },
+            PartNodes = new List<Node3D>(_partNodes),
+            PartIds = new List<string>(_partIds),
+            PartPoses = new List<PartPoseNodes?>(_partPoses),
+            Clamps = new List<LaunchClampNodes?>(_clamps),
+            Definitions = new List<PartDefinition?>(_definitions),
+            Deploys = new List<DeployNodes?>(_deploys),
+            Chutes = new List<ChuteNodes?>(_chutes),
+            Linked = new List<LinkedMeshNodes?>(_linked),
+            Lights = new List<PartLightNodes?>(_lights),
+            Heat = new List<PartHeatNodes?>(_heat),
+            Glows = new List<PartGlowNodes?>(_glows),
+            Plumes_ = new List<PlumeNodes?>(_plumes),
+            FlagPaints = new List<FlagPaint?>(_flagPaints),
+            FigureParts = new HashSet<int>(_figureParts),
+        };
+        _parent.AddChild(stash.Holders);
+        _parent.AddChild(stash.Plumes);
+        foreach (var child in Root.GetChildren().ToList())
+        {
+            Root.RemoveChild(child);
+            stash.Holders.AddChild(child);
+        }
+        foreach (var child in _plumeContainer.GetChildren().ToList())
+        {
+            _plumeContainer.RemoveChild(child);
+            stash.Plumes.AddChild(child);
+        }
+        ForgetParts();
+        _handover.Items[_layout] = stash;
+    }
+
+    private bool TryAdopt(string layout)
+    {
+        if (!_handover.Items.Remove(layout, out var stash))
+            return false;
+        ClearChildren();
+        LowestPointMetres = stash.Lowest;
+        foreach (var child in stash.Holders.GetChildren().ToList())
+        {
+            stash.Holders.RemoveChild(child);
+            Root.AddChild(child);
+        }
+        foreach (var child in stash.Plumes.GetChildren().ToList())
+        {
+            stash.Plumes.RemoveChild(child);
+            _plumeContainer.AddChild(child);
+        }
+        _partNodes.AddRange(stash.PartNodes);
+        _partIds.AddRange(stash.PartIds);
+        _partPoses.AddRange(stash.PartPoses);
+        _clamps.AddRange(stash.Clamps);
+        _definitions.AddRange(stash.Definitions);
+        _deploys.AddRange(stash.Deploys);
+        _chutes.AddRange(stash.Chutes);
+        _linked.AddRange(stash.Linked);
+        _lights.AddRange(stash.Lights);
+        _heat.AddRange(stash.Heat);
+        _glows.AddRange(stash.Glows);
+        _plumes.AddRange(stash.Plumes_);
+        _flagPaints.AddRange(stash.FlagPaints);
+        foreach (var i in stash.FigureParts)
+            _figureParts.Add(i);
+        stash.Holders.QueueFree();
+        stash.Plumes.QueueFree();
+        return true;
+    }
+
+    private static void FreeStash(Stash stash)
+    {
+        stash.Holders.QueueFree();
+        stash.Plumes.QueueFree();
+    }
+
+    /// <summary>
+    /// Hides the handed-over nodes nobody took in this frame, so they are not drawn (a stash is left visible until then: switching a big tree's visibility twice for nothing costs more than
+    /// the hand-over; a taker moves it back within the frame). The primary vessel's update, last in the frame, calls this.
+    /// </summary>
+    private void HideUnclaimedHandovers()
+    {
+        foreach (var stash in _handover.Items.Values)
+        {
+            if (stash.Hidden)
+                continue;
+            stash.Hidden = true;
+            stash.Holders.Visible = false;
+            stash.Plumes.Visible = false;
+        }
+    }
+
+    private void ExpireHandovers()
+    {
+        if (_handover.Items.Count == 0)
+            return;
+        var now = Engine.GetProcessFrames();
+        foreach (var key in _handover.Items.Where(p => now - p.Value.Frame > HandoverFrames).Select(p => p.Key).ToList())
+        {
+            FreeStash(_handover.Items[key]);
+            _handover.Items.Remove(key);
+        }
+    }
+
+    private void ForgetParts()
+    {
+        _partNodes.Clear();
+        _partIds.Clear();
+        _partPoses.Clear();
+        _clamps.Clear();
+        _definitions.Clear();
+        _deploys.Clear();
+        _chutes.Clear();
+        _linked.Clear();
+        _lights.Clear();
+        _heat.Clear();
+        _glows.Clear();
+        _plumes.Clear();
+        _flagPaints.Clear();
+        _figureParts.Clear();
+    }
 
     /// <summary>The vessel root (body frame origin = centre of mass).</summary>
     public Node3D Root { get; }
@@ -241,7 +409,7 @@ public sealed class VesselNodes
 
     public VesselNodes(Node3D parent, PartCatalogue? catalogue, string? gameDataDirectory, Action<string> log)
         : this(parent, catalogue, gameDataDirectory, log, new ModelBuilder(new TextureCache(log)),
-            new Dictionary<string, Node3D>(StringComparer.Ordinal), new Dictionary<string, ModelExtract>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal))
+            new Dictionary<string, Node3D>(StringComparer.Ordinal), new Dictionary<string, ModelExtract>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), new HandoverStore())
     {
     }
 
@@ -250,13 +418,14 @@ public sealed class VesselNodes
     /// models are shared, so a craft already built for the controlled vessel costs the other one no second parse.
     /// </summary>
     public VesselNodes(Node3D parent, VesselNodes shared)
-        : this(parent, shared._catalogue, shared._gameDataDirectory, shared._log, shared._models, shared._templates, shared._modelExtracts, shared._placeholderLogged)
+        : this(parent, shared._catalogue, shared._gameDataDirectory, shared._log, shared._models, shared._templates, shared._modelExtracts, shared._placeholderLogged, shared._handover)
     {
     }
 
     private VesselNodes(Node3D parent, PartCatalogue? catalogue, string? gameDataDirectory, Action<string> log, ModelBuilder models,
-        Dictionary<string, Node3D> templates, Dictionary<string, ModelExtract> modelExtracts, HashSet<string> placeholderLogged)
+        Dictionary<string, Node3D> templates, Dictionary<string, ModelExtract> modelExtracts, HashSet<string> placeholderLogged, HandoverStore handover)
     {
+        _handover = handover;
         _parent = parent;
         _catalogue = catalogue;
         _gameDataDirectory = gameDataDirectory;
@@ -291,6 +460,40 @@ public sealed class VesselNodes
         _plumeContainer.QueueFree();
     }
 
+    /// <summary>
+    /// Plan 362: brings the built parts up to the vessel's layout now, before the frame's other vessels are updated, so a craft this vessel just stopped drawing is in the handover store when
+    /// the vessel that now draws it looks for it. <see cref="Update"/> does the same when it has not been called.
+    /// </summary>
+    public void Prepare(RenderVesselSnapshot vessel)
+    {
+        if (vessel.Parts is { Count: > 0 } parts)
+            EnsureLayout(parts);
+    }
+
+    private void EnsureLayout(IReadOnlyList<RenderPartSnapshot> parts)
+    {
+        var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
+        if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
+            layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m");
+        if (layout == _layout)
+            return;
+        // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
+        var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
+        {
+            if (_glows[i] is { } oldGlow && _partIds[i].Length > 0)
+                glowCarry[_partIds[i]] = oldGlow.Glow.Positions;
+        }
+        // A craft that is leaving this vessel is kept for whoever draws it next; one that was kept for this layout is taken over whole.
+        StashOutgoing();
+        var adopted = TryAdopt(layout);
+        if (!adopted)
+            Rebuild(parts, glowCarry);
+        _layout = layout;
+        // An adopted craft brings its measured lowest point; walking the faces of every mesh again is tens of milliseconds.
+        _rebuiltPending = !adopted;
+    }
+
     /// <summary>Poses the root and every part for this frame, rebuilding the parts when the layout changes.</summary>
     /// <param name="vessel">The vessel's snapshot.</param>
     /// <param name="deltaSeconds">Frame time, for the sun tracking rate and the canopy smoothing.</param>
@@ -318,16 +521,11 @@ public sealed class VesselNodes
             return;
         }
 
-        var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
-        if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
-            layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m");
-        var rebuilt = false;
-        if (layout != _layout)
-        {
-            Rebuild(parts);
-            _layout = layout;
-            rebuilt = true;
-        }
+        EnsureLayout(parts);
+        var rebuilt = _rebuiltPending;
+        _rebuiltPending = false;
+        ExpireHandovers();
+        HideUnclaimedHandovers();
 
         Root.Transform = new Transform3D(
             GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
@@ -484,15 +682,9 @@ public sealed class VesselNodes
         }
     }
 
-    private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts)
+    private void Rebuild(IReadOnlyList<RenderPartSnapshot> parts, Dictionary<string, double[]> glowCarry)
     {
-        // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
-        var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
-        for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
-        {
-            if (_glows[i] is { } oldGlow && _partIds[i].Length > 0)
-                glowCarry[_partIds[i]] = oldGlow.Glow.Positions;
-        }
+        var rebuildStarted = Time.GetTicksUsec();
         ClearChildren();
 
         foreach (var part in parts)
@@ -555,6 +747,9 @@ public sealed class VesselNodes
                 _glows.Add(null);
             }
         }
+        var rebuildMs = (Time.GetTicksUsec() - rebuildStarted) / 1000.0;
+        if (rebuildMs > 50.0)
+            _log($"[Periapsis.Godot] hitch: vessel nodes rebuilt for {parts.Count} parts in {rebuildMs:0.0} ms");
     }
 
     /// <summary>
@@ -687,6 +882,9 @@ public sealed class VesselNodes
     /// </summary>
     private double MeasureLowestPoint()
     {
+        // Plan 362: a person's feet are where the figure was placed (the sim's person radius below the centre); walking every face of the skinned figure (some 100,000) cost 50 ms.
+        if (_figureParts.Count > 0 && _figureParts.Count == _partNodes.Count && CloneAt(0) is CrewFigureActor)
+            return -CrewFigureRules.FeetBelowCentreMetres;
         var inverse = Root.GlobalTransform.AffineInverse();
         var lowest = double.PositiveInfinity;
         foreach (var mi in AllMeshInstances(Root))

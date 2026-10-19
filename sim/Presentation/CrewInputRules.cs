@@ -24,7 +24,7 @@ public readonly record struct CrewKeyFrame
     /// <summary>Plan 358: switch the person's jetpack on or off (R, the original's <c>EVA_TogglePack</c>), pressed this frame.</summary>
     public bool ToggleJetpackPressed { get; init; }
 
-    // Plan 358: the person's own keys, the original's (Qwerty.cfg EVA_*): W/S walk (or fly) forward and back, A/D strafe, Q/E turn, Shift/Ctrl the jetpack up and down, Space jump.
+    // Plan 358: the person's own keys, the original's (Qwerty.cfg EVA_*): W/S walk (or fly) forward and back, A/D turn, Q/E strafe (plan 362 swapped the original's pairs), Shift/Ctrl the jetpack up and down, Space jump.
     // With a person controlled these replace the flight-axis keys below, which a craft uses.
     public bool EvaForwardHeld { get; init; }
     public bool EvaBackHeld { get; init; }
@@ -124,9 +124,9 @@ public static class CrewInputRules
     }
 
     /// <summary>
-    /// The person's controls from the keys (plan 358, the original's defaults). Holding a ladder: W/S climb, Space jumps off. On the ground: W/S walk, A/D strafe, Q/E turn, Space
-    /// jumps, Shift is the jetpack's lift (it lifts only with the jetpack on and thrust beating gravity). In free flight: W/S and A/D thrust forward and sideways, Shift/Ctrl up and
-    /// down, Q/E turn about the person's up, I/K pitch, J/L roll (the original has no pitch or roll key; these two pairs are our own [H]). The jetpack being off is the session's rule, not the keys'.
+    /// The person's controls from the keys (plan 358, the original's defaults). Holding a ladder: W/S climb, Space jumps off. On the ground: W/S walk, Q/E strafe, A/D turn, Space
+    /// jumps, Shift is the jetpack's lift (it lifts only with the jetpack on and thrust beating gravity). In free flight: W/S and Q/E thrust forward and sideways, Shift/Ctrl up and
+    /// down, A/D turn about the person's up, I/K pitch, J/L roll (the original has no pitch or roll key; these two pairs are our own [H]). The jetpack being off is the session's rule, not the keys'.
     /// </summary>
     public static EvaInput EvaInputFor(in CrewKeyFrame keys, bool holdingLadder, bool onGround)
     {

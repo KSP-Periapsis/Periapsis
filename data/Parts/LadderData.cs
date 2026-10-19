@@ -244,7 +244,7 @@ public static class LadderData
         return true;
     }
 
-    private static string? ModelPathOf(PartDefinition part, string installRoot)
+    internal static string? ModelPathOf(PartDefinition part, string installRoot)
     {
         var model = FirstValue(part.SourceNode, "model");
         if (string.IsNullOrEmpty(model))

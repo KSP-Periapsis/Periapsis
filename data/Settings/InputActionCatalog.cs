@@ -279,10 +279,11 @@ public static class InputActionCatalog
         // Plan 358: the original's person controls (Qwerty.cfg EVA_*), by key position. While a person is outside these replace the craft's flight axes on the same keys.
         list.Add(Action("crew.eva_forward", "Walk forward / thrust forward", "W", ControlState.Eva));
         list.Add(Action("crew.eva_back", "Walk back / thrust back", "S", ControlState.Eva));
-        list.Add(Action("crew.eva_left", "Strafe left / thrust left", "A", ControlState.Eva));
-        list.Add(Action("crew.eva_right", "Strafe right / thrust right", "D", ControlState.Eva));
-        list.Add(Action("crew.eva_yaw_left", "Turn left", "Q", ControlState.Eva));
-        list.Add(Action("crew.eva_yaw_right", "Turn right", "E", ControlState.Eva));
+        // Plan 362 (owner): the turn and strafe pairs are swapped against the original's: A/D turn left and right, Q/E strafe left and right (the actions keep their ids, so a rebinding still works).
+        list.Add(Action("crew.eva_left", "Strafe left / thrust left", "Q", ControlState.Eva));
+        list.Add(Action("crew.eva_right", "Strafe right / thrust right", "E", ControlState.Eva));
+        list.Add(Action("crew.eva_yaw_left", "Turn left", "A", ControlState.Eva));
+        list.Add(Action("crew.eva_yaw_right", "Turn right", "D", ControlState.Eva));
         list.Add(Action("crew.eva_up", "Jetpack up", "LeftShift", ControlState.Eva));
         list.Add(Action("crew.eva_down", "Jetpack down", "LeftCtrl", ControlState.Eva));
         list.Add(Action("crew.eva_jump", "Jump", "Space", ControlState.Eva));

@@ -15,7 +15,7 @@ namespace Periapsis.GodotHead;
 /// The <c>controls</c> script of the <c>eva</c> scenario (plan 358; <c>-site pad -eva-script controls</c>, the Crater Crawler on the pad) and the <c>pk_*</c> stages that follow the jetpack keys in the
 /// orbit script. Every key goes through <see cref="FlightInput"/>; the mouse is pushed events. On the ground: the jetpack starts off (R button dim); a jump (Space, one frame): the height against the
 /// speed the shared rule gives, the jump and landing clips; a real right click on the person opens their menu (Plant flag enabled, Board, jetpack, ladder, parachute) and its Plant flag button plants a flag;
-/// A and D strafe along the drawn side axis; R switches the jetpack on (the RCS button lights, the pack clips play) and off again. In orbit: the pack starts on, R off and a held W changes nothing,
+/// Q and E strafe along the drawn side axis (plan 362 swapped them with A and D, which turn); R switches the jetpack on (the RCS button lights, the pack clips play) and off again. In orbit: the pack starts on, R off and a held W changes nothing,
 /// R on and W accelerates by the configured power, with a picture of the pack in use.
 /// </summary>
 public sealed partial class EvaCheck
@@ -164,7 +164,7 @@ public sealed partial class EvaCheck
             case "k_strafeR":
                 if (InStage >= 1.2)
                 {
-                    StrafeResult("D", 1.0f);
+                    StrafeResult("E", 1.0f);
                     _kStartLocal = PersonLocal();
                     _kClips.Clear();
                     Go("k_strafeL");
@@ -173,7 +173,7 @@ public sealed partial class EvaCheck
             case "k_strafeL":
                 if (InStage >= 1.2)
                 {
-                    StrafeResult("A", -1.0f);
+                    StrafeResult("Q", -1.0f);
                     _kFacing0 = DrawnFacing();
                     _kRight0 = DrawnFacing().Cross(DrawnUp());
                     Go("k_turnR");
@@ -295,7 +295,7 @@ public sealed partial class EvaCheck
     private bool _kShot;
     private Vector3 _kFacing0, _kRight0;
 
-    /// <summary>The right-turn key (E): the drawn facing turns toward the person's right hand as it was.</summary>
+    /// <summary>The right-turn key (D): the drawn facing turns toward the person's right hand as it was.</summary>
     private void TurnResult(string where)
     {
         var facing = DrawnFacing();

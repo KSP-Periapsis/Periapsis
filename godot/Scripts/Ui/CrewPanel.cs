@@ -21,6 +21,9 @@ public sealed partial class CrewPanel : DraggablePanel
 
     private const int Columns = 3;
 
+    /// <summary>Tiles made in one refresh.</summary>
+    private const int TilesPerRefresh = 1;
+
     private readonly DemoFreePlaySession _session;
     private readonly Func<string> _goOutsideKeyName;
     private readonly string _dataDirectory;
@@ -39,6 +42,9 @@ public sealed partial class CrewPanel : DraggablePanel
     private readonly Button _detailEva;
     private Button? _board;
     private string _shown = "";
+    // Plan 362: a tile is a viewport with a world of its own, some ten milliseconds to make: at most one is made per refresh, so a window opened before the warm-up got to it never stops a frame
+    // for all of them (the others are empty slots of the tile's size until their turn).
+    private bool _tilesMissing;
     private string? _selected;
     private int _page;
 
@@ -121,6 +127,17 @@ public sealed partial class CrewPanel : DraggablePanel
     /// <summary>The portraits built (harness).</summary>
     public IReadOnlyCollection<CrewPortraitTile> Tiles => _tiles.Values;
 
+    /// <summary>
+    /// Plan 362: builds the portrait tiles while the panel is hidden (the warm-up calls it), so the first opening has them. A hidden tile does no work; the figures are built by
+    /// <see cref="CrewPortraitTile.Prebuild"/>. Returns false while tiles are still to be made (call again: one is made per call).
+    /// </summary>
+    public bool Prewarm()
+    {
+        if (!Visible)
+            Refresh();
+        return !_tilesMissing;
+    }
+
     /// <summary>Shows a person's details, as a click on their portrait does.</summary>
     public void Select(string name)
     {
@@ -152,7 +169,7 @@ public sealed partial class CrewPanel : DraggablePanel
     public void Refresh()
     {
         var model = CrewPanelModel.Build(_session, _goOutsideKeyName());
-        if (model.Signature != _shown)
+        if (model.Signature != _shown || _tilesMissing)
         {
             _shown = model.Signature;
             _header.Text = model.Header;
@@ -205,10 +222,18 @@ public sealed partial class CrewPanel : DraggablePanel
                         _tiles.Remove(name);
                     }
                 }
+                _tilesMissing = false;
+                var made = 0;
                 foreach (var row in model.Rows)
                 {
                     if (_tiles.ContainsKey(row.Name))
                         continue;
+                    if (made >= TilesPerRefresh)
+                    {
+                        _tilesMissing = true;
+                        continue;
+                    }
+                    made++;
                     var female = _session.Roster.Find(row.Name)?.Female == true;
                     var tile = new CrewPortraitTile(row.Name, row.Role.Length == 0 ? "Crew" : row.Role, female, _dataDirectory, _mood, _log);
                     tile.Clicked += Select;
@@ -239,6 +264,11 @@ public sealed partial class CrewPanel : DraggablePanel
             {
                 _grid.AddChild(tile);
                 tile.SetSelected(_aboard[i] == _selected);
+            }
+            else
+            {
+                // Not made yet: an empty slot the size of a tile (a picture and two lines of text).
+                _grid.AddChild(new Control { Name = "Slot", MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(UiTheme.Px(CrewPortraitTile.DisplayPixels), UiTheme.Px(CrewPortraitTile.DisplayPixels) + UiTheme.Px(40f)) });
             }
         }
         _pager.Visible = PageCount > 1;

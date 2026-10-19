@@ -49,7 +49,9 @@ public sealed partial class CrewPortraitTile : VBoxContainer
     private readonly bool _female;
     private readonly Func<CrewMood> _mood;
     private readonly Action<string> _log;
-    private readonly SubViewport _viewport;
+    // Plan 362: made on first use (the figure's build), not with the tile, so a window opened before its figures are ready costs labels only.
+    private SubViewport? _viewport;
+    private TextureRect? _picture;
     private readonly Node3D _stage = new() { Name = "Stage" };
     private readonly Camera3D _camera = new() { Name = "Camera", Fov = 28f, Near = 0.05f, Far = 6f };
     private readonly PanelContainer _frame;
@@ -71,13 +73,15 @@ public sealed partial class CrewPortraitTile : VBoxContainer
     public CrewFigureActor? Figure => _figure;
 
     /// <summary>The picture (harness).</summary>
-    public SubViewport Viewport => _viewport;
+    public SubViewport Viewport => EnsureView();
 
     /// <summary>CPU and GPU milliseconds of the last render of this portrait's viewport (harness; the GPU part needs timestamp queries and may read 0).</summary>
     public (double Cpu, double Gpu) RenderMs
     {
         get
         {
+            if (_viewport is null)
+                return (0.0, 0.0);
             var rid = _viewport.GetViewportRid();
             return (RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid), RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid));
         }
@@ -101,25 +105,9 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         MouseFilter = MouseFilterEnum.Ignore;
         AddThemeConstantOverride("separation", 2);
 
-        _viewport = new SubViewport
-        {
-            Name = "View",
-            Size = new Vector2I(ViewportPixels, ViewportPixels),
-            OwnWorld3D = true,
-            TransparentBg = false,
-            Msaa3D = Godot.Viewport.Msaa.Msaa4X,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
-            HandleInputLocally = false,
-            AudioListenerEnable3D = false,
-        };
-        BuildStage();
-        RenderingServer.ViewportSetMeasureRenderTime(_viewport.GetViewportRid(), true);
-        AddChild(_viewport);
-
         var size = UiTheme.Px(DisplayPixels);
         var picture = new TextureRect
         {
-            Texture = _viewport.GetTexture(),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             CustomMinimumSize = new Vector2(size, size),
@@ -127,6 +115,7 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         };
         _frame = new PanelContainer { MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(size, size), TooltipText = personName };
         _frame.AddThemeStyleboxOverride("panel", UiKit.TileStyle());
+        _picture = picture;
         _frame.AddChild(picture);
         _frame.GuiInput += e =>
         {
@@ -154,6 +143,29 @@ public sealed partial class CrewPortraitTile : VBoxContainer
 
     public bool Selected => _selected;
 
+    /// <summary>The viewport with its world, made on first use.</summary>
+    private SubViewport EnsureView()
+    {
+        if (_viewport is not null)
+            return _viewport;
+        _viewport = new SubViewport
+        {
+            Name = "View",
+            Size = new Vector2I(ViewportPixels, ViewportPixels),
+            OwnWorld3D = true,
+            TransparentBg = false,
+            Msaa3D = Godot.Viewport.Msaa.Msaa4X,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
+            HandleInputLocally = false,
+            AudioListenerEnable3D = false,
+        };
+        BuildStage();
+        RenderingServer.ViewportSetMeasureRenderTime(_viewport.GetViewportRid(), true);
+        AddChild(_viewport);
+        _picture!.Texture = _viewport.GetTexture();
+        return _viewport;
+    }
+
     private void BuildStage()
     {
         var environment = new Godot.Environment
@@ -164,11 +176,11 @@ public sealed partial class CrewPortraitTile : VBoxContainer
             AmbientLightColor = new Color(0.72f, 0.76f, 0.86f),
             AmbientLightEnergy = 0.75f,
         };
-        _viewport.AddChild(new WorldEnvironment { Environment = environment });
-        _viewport.AddChild(_stage);
+        _viewport!.AddChild(new WorldEnvironment { Environment = environment });
+        _viewport!.AddChild(_stage);
         var light = new DirectionalLight3D { Name = "Key", LightEnergy = 1.15f, ShadowEnabled = false, RotationDegrees = new Vector3(-28f, 32f, 0f) };
-        _viewport.AddChild(light);
-        _viewport.AddChild(_camera);
+        _viewport!.AddChild(light);
+        _viewport!.AddChild(_camera);
         _camera.Current = true;
     }
 
@@ -181,8 +193,9 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         }
         if (_figure is null)
         {
-            // One build per frame across all tiles: a build is some 80 ms.
-            if (_failed || _lastBuildFrame == (long)Engine.GetProcessFrames())
+            // One build per frame across all tiles: a build is some 80 ms. Plan 362: and none while the figure's prefab and textures are still being read in the background (the empty
+            // frame stays as the placeholder, instead of the window stopping for the seconds that takes).
+            if (_failed || _lastBuildFrame == (long)Engine.GetProcessFrames() || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true))
                 return;
             _lastBuildFrame = (long)Engine.GetProcessFrames();
             Build();
@@ -199,16 +212,36 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         var started = Time.GetTicksUsec();
         _figure.PortraitTick((float)Math.Min(_accumulated, 0.25), _mood());
         _accumulated = 0.0;
-        _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        _viewport!.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Redraws++;
         LastUpdateMicroseconds = Time.GetTicksUsec() - started;
     }
 
+    /// <summary>
+    /// Plan 362: builds the figure now and draws the picture once, ahead of the window's first opening (the warm-up calls it while the panel is hidden), so the shaders are compiled and the
+    /// figure is there when the window opens. Returns false while the prefab or its textures are not ready, or when the figure cannot be built.
+    /// </summary>
+    public bool Prebuild()
+    {
+        if (_figure is not null)
+            return true;
+        if (_failed || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true))
+            return false;
+        Build();
+        if (_figure is null)
+            return false;
+        _figure.PortraitTick(0.0166f, _mood());
+        _viewport!.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        return true;
+    }
+
+    /// <summary>True once the figure is built.</summary>
+    public bool HasFigure => _figure is not null;
+
     private void Build()
     {
-        var seed = 17;
-        foreach (var c in PersonName)
-            seed = seed * 31 + c;
+        var seed = CrewFigureLibrary.SeedFor(PersonName);
+        EnsureView();
         _figure = CrewFigureLibrary.CreatePortrait(_dataDirectory, _female, seed, _log);
         if (_figure is null)
         {
