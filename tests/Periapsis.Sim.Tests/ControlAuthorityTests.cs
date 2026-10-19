@@ -254,10 +254,11 @@ public sealed class ControlAuthorityTests
             DirectionalThruster(new Vec3(0, 0, 1), Vec3.UnitX),
         };
 
+        // Plan 376: only the nozzle whose own torque helps fires; the roll sense it helps is -Z (axis (0,1,0) x +X = (0,0,-1)).
         var result = FlightControls.ControlTorque(
-            RollCommand(1.0), AtRest, 1000, default, thrusters, rcsEnabled: true);
+            RollCommand(-1.0), AtRest, 1000, default, thrusters, rcsEnabled: true);
 
-        // Both thrusters push +X, so residual should be along +X.
+        // The one nozzle that fires pushes +X, so the residual is along +X.
         Assert.True(result.ResidualTranslationForce.Magnitude > 0,
             "unbalanced pair should produce residual translation");
     }

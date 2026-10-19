@@ -89,12 +89,11 @@ public sealed class RcsRotationResidual142Tests
     [Fact]
     public void Moving_the_com_along_the_stack_makes_yaw_drift_along_plus_X()
     {
-        // The mirror of the pitch case below (X and Y swap roles): yaw demand +Y, the +/-X nozzles of the two Y blocks
-        // (a = (0, +/-R, zb)) have torque axis y = +zb, so all four fire along +X; likewise the +/-X nozzles of the X
-        // blocks (a x d = (0, zb, 0)): 8 nozzles in all. Sign: tau_y = z*Fx - x*Fz = zb*Fx > 0 for Fx > 0.
-        // capY = T(8 zb + 4 R) = 2000, capX = 2000, capZ = 800: duty 5/12, F = 8 * 100 * 5/12 = +333.33 N along +X.
+        // Plan 376: only the nozzles whose own torque helps the demand fire, each at (torque direction . demand). Yaw demand +Y saturated (fraction 1):
+        // the +X nozzles of the two X blocks have torque axis (0, zb, 0): duty 1; of the two Y blocks (0, zb, -/+R): duty zb / sqrt(zb^2 + R^2) = 2 / sqrt(5).
+        // The +/-Z nozzles that make yaw cancel in force. Net force along +X: T (2 + 4 / sqrt 5).
         var f = Law("yaw", zb: 2.0).ResidualTranslationForce;
-        Assert.Equal(8 * T * 5.0 / 12.0, f.X, 6);
+        Assert.Equal(T * (2.0 + 4.0 / System.Math.Sqrt(5.0)), f.X, 6);
         Assert.True(System.Math.Abs(f.Y) < 1e-9, $"Y {f.Y}");
         Assert.True(System.Math.Abs(f.Z) < 1e-9, $"Z {f.Z}");
     }
@@ -102,26 +101,15 @@ public sealed class RcsRotationResidual142Tests
     [Fact]
     public void Moving_the_com_along_the_stack_makes_pitch_drift_along_minus_Y()
     {
-        // zb = +2 m (blocks forward of the CoM), R = 1 m, T = 100 N, I = 1e6 so the command saturates the RCS.
-        //
-        // Pitch demand is +X. Torque axes a x d for a = (x, y, 2):
-        //   +/-Y nozzles (all four blocks, 8 of them): (-zb, 0, ..)  = -2 each  -> x capacity T*zb
-        //   +/-Z nozzles on the Y blocks (4 of them):  (+/-R, 0, 0)               -> x capacity T*R
-        //   +/-X nozzles: no x component (they feed yaw/roll).
-        //   capX = T(8 zb + 4 R) = 2000 N.m.
-        // The law gives every Y nozzle alignment < 0 (torque axis x = -zb vs demand +X), so each fires along -d: both
-        // +Y and -Y nozzles push -Y. The Z nozzles of the +Y block push +Z, of the -Y block -Z: they cancel.
-        // Net force = 8 * T * duty along -Y. The aggregate duty is |rcs| / (capX + capY + capZ):
-        //   capY = T(8 zb + 4 R) = 2000, capZ = 8 T R = 800  ->  duty = 2000 / 4800 = 5/12.
-        //   F = 8 * 100 * 5/12 = 333.33 N along -Y.
-        // Physical check of the sign: a -Y push at z = +2 m gives tau_x = y*Fz - z*Fy = -2 * (-F) = +2F > 0, the
-        // demanded pitch torque. (Note the applied torque is the full 2000 N.m while the duty is 5/12; the duty is the
-        // law's aggregate across axes. This test pins the force the law reports, not that modelling choice.)
+        // zb = +2 m (blocks forward of the CoM), R = 1 m, T = 100 N, I = 1e6 so the command saturates the RCS. Pitch demand is +X.
+        // Only nozzles whose torque has a +X part fire (plan 376): the -Y nozzle of each block (torque axis (zb, 0, -/+R) or (zb, 0, 0)), at duty
+        // zb / sqrt(zb^2 + R^2) = 2 / sqrt(5) on the two X blocks and 1 on the two Y blocks; the +Y nozzles (torque -X) stay off. The Z nozzles of the Y
+        // blocks that make pitch cancel in force. Net force T (2 + 4 / sqrt 5) along -Y; the physical sign check: a -Y push at z = +2 m gives tau_x > 0.
         var result = Law("pitch", zb: 2.0);
 
         Assert.Equal(2000.0, result.RcsTorque.X, 6);
         var f = result.ResidualTranslationForce;
-        Assert.Equal(-8 * T * 5.0 / 12.0, f.Y, 6);
+        Assert.Equal(-T * (2.0 + 4.0 / System.Math.Sqrt(5.0)), f.Y, 6);
         Assert.True(System.Math.Abs(f.X) < 1e-9, $"X {f.X}");
         Assert.True(System.Math.Abs(f.Z) < 1e-9, $"Z {f.Z}");
     }
@@ -131,13 +119,13 @@ public sealed class RcsRotationResidual142Tests
     {
         // The same ring, CoM moved (zb = 2), in a vacuum orbit, 10 steps of 0.05 s with a pitch command. Compare with an
         // identical run with RCS off: the velocity difference is the RCS drift.
-        //   a = F / m = 333.33 N / ~1200 kg = 0.278 m/s^2 along -Y, over 0.5 s: dv = 0.139 m/s.
+        //   a = F / m = 378.9 N / ~1200 kg = 0.316 m/s^2 along -Y, over 0.5 s: dv = 0.158 m/s.
         // Mass: 1000 kg dry + 50 units x 4 kg = 1200 kg; the propellant burn (~0.4 kg/s) changes it by under 0.1%.
         var withRcs = Fly(rcsEnabled: true);
         var without = Fly(rcsEnabled: false);
 
         var dv = withRcs - without;
-        Assert.InRange(dv.Y, -0.1389 * 1.03, -0.1389 * 0.97);
+        Assert.InRange(dv.Y, -0.1579 * 1.05, -0.1579 * 0.95);
         Assert.True(System.Math.Abs(dv.X) < 0.002, $"dv.X {dv.X}");
         Assert.True(System.Math.Abs(dv.Z) < 0.002, $"dv.Z {dv.Z}");
     }

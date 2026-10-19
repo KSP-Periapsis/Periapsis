@@ -127,6 +127,8 @@ public sealed partial class LookCheck
                 ["lightRange"] = lights.Lights.Count > 0 ? Round(lights.Range(0)) : 0,
                 ["flareDrawn"] = lights.EffectMeshes.Count > 0 && lights.EffectMeshes.All(m => m.Visible),
                 ["flareMeshes"] = lights.EffectMeshes.Count,
+                ["glowSprites"] = lights.GlowSprites.Count(g => g.Visible),
+                ["flareInfo"] = string.Join("; ", lights.EffectMeshes.Select(FlareInfo)),
                 ["lensSurfaces"] = lights.LensSurfaces,
                 ["lensColour"] = lens is { } lc ? $"{F(lc.R)},{F(lc.G)},{F(lc.B)}" : null,
                 ["cabinSurfaces"] = lights.CabinSurfaces,
@@ -146,6 +148,14 @@ public sealed partial class LookCheck
     }
 
     // ---- aeris ---------------------------------------------------------------------------------------------------------
+
+    private static string FlareInfo(MeshInstance3D m)
+    {
+        var box = m.Mesh!.GetAabb();
+        var mat = m.GetSurfaceOverrideMaterial(0) ?? m.Mesh.SurfaceGetMaterial(0);
+        var std = mat as BaseMaterial3D;
+        return $"vis={m.Visible} transp={m.Transparency:F2} size=({box.Size.X:F3},{box.Size.Y:F3},{box.Size.Z:F3}) scale={m.GlobalTransform.Basis.Scale.X:F2} blend={std?.BlendMode} cull={std?.CullMode} albedo={std?.AlbedoColor} tex={(std?.AlbedoTexture is { } t ? $"{t.GetWidth()}x{t.GetHeight()}" : "none")} shading={std?.ShadingMode}";
+    }
 
     private void BuildAerisSteps()
     {
@@ -183,6 +193,18 @@ public sealed partial class LookCheck
         _lightSteps.Add(("shot cockpit on", 0, () => Shot("lights-cockpit-on")));
         _lightSteps.Add(("gear on", 30, () => Gear()));
         _lightSteps.Add(("shot gear on", 0, () => Shot("lights-gear-on")));
+        void GearFar(double metres)
+        {
+            var gear = _vessel.Lights.Select((l, i) => (l, i)).First(p => p.l is { } && p.l.Lights.Count > 0 && _vessel.PartNodes[p.i].Name.ToString().Contains("Gear")).l!;
+            var at = gear.Lights[0].GlobalPosition;
+            var forward = NoseDirection(up);
+            var side = up.Cross(forward).Normalized();
+            _camera.SetFreeView(at + forward * metres + side * (metres * 0.25) + up * 2.0, at, up);
+        }
+        _lightSteps.Add(("gear far 40", 30, () => GearFar(40.0)));
+        _lightSteps.Add(("shot gear far 40", 0, () => Shot("lights-gear-far40-on")));
+        _lightSteps.Add(("gear far 150", 30, () => GearFar(150.0)));
+        _lightSteps.Add(("shot gear far 150", 0, () => { Shot("lights-gear-far150-on"); reads.Add(ReadLights("on, far")); }));
         _lightSteps.Add(("lights off", 0, () => _session.ToggleAllLights()));
         _lightSteps.Add(("settle off", 120, () => { }));
         _lightSteps.Add(("cockpit off", 20, () => Cockpit()));

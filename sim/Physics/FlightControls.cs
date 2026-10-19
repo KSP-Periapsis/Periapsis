@@ -766,59 +766,26 @@ public readonly record struct FlightControls(
             rcs = Vec3.Zero;
         }
 
-        // Aggregate duty cycle across the three axes, for the propellant cost of the RCS share.
-        var capacitySum = rcsCapacity.X + rcsCapacity.Y + rcsCapacity.Z;
-        var usedSum = System.Math.Abs(rcs.X) + System.Math.Abs(rcs.Y) + System.Math.Abs(rcs.Z);
-        var duty = capacitySum > 0 ? System.Math.Min(1.0, usedSum / capacitySum) : 0.0;
-
-        double massFlow = 0;
-        if (duty > 0 && totalRcsThrust > 0)
-        {
-            var meanIsp = ispWeightedThrust / totalRcsThrust;
-            massFlow = duty * totalRcsThrust / (meanIsp * SimpleThruster.StandardGravity);
-        }
-
-        // Rotation→translation coupling and per-thruster firing state (plan 029).
-        // Each RCS thruster fires at the aggregate duty. The force direction depends on whether
-        // the thruster produces positive or negative torque relative to the demand.
+        // Per-nozzle allocation (plan 376): the RCS share of the torque, as a fraction of each axis's capacity, goes to the nozzles whose own torque helps it;
+        // a nozzle whose torque opposes it stays off. Force, propellant and the jets drawn all come from these duties.
         var residualForce = Vec3.Zero;
         double[]? rcsFiringThrusters = null;
-        if (duty > 0 && rcsThrusters is { Count: > 0 })
+        double massFlow = 0;
+        if (rcsEnabled && rcsThrusters is { Count: > 0 } && (System.Math.Abs(rcs.X) + System.Math.Abs(rcs.Y) + System.Math.Abs(rcs.Z)) > 0)
         {
-            rcsFiringThrusters = new double[rcsThrusters.Count];
-            for (var i = 0; i < rcsThrusters.Count; i++)
+            var fraction = new Vec3(
+                rcsCapacity.X > 0 ? rcs.X / rcsCapacity.X : 0.0,
+                rcsCapacity.Y > 0 ? rcs.Y / rcsCapacity.Y : 0.0,
+                rcsCapacity.Z > 0 ? rcs.Z / rcsCapacity.Z : 0.0);
+            var duties = RcsAllocation.Duties(rcsThrusters, Vec3.Zero, fraction);
+            var fired = false;
+            foreach (var d in duties)
+                fired |= d > 0;
+            if (fired)
             {
-                var t = rcsThrusters[i];
-                if (t.ThrustNewtons <= 0)
-                    continue;
-
-                double thrusterDuty;
-                Vec3 forceDir;
-
-                if (t.Direction.SqrMagnitude > 0)
-                {
-                    // Directional: determine firing direction from torque demand.
-                    var torqueAxis = Vec3.Cross(t.ComRelativePosition, t.Direction);
-                    // Fire in the direction that produces torque along the demand.
-                    var alignment = Vec3.Dot(torqueAxis, rcs);
-                    if (System.Math.Abs(alignment) < 1e-12)
-                        continue; // This thruster doesn't contribute to the demanded torque.
-
-                    thrusterDuty = duty;
-                    // Force direction: +Direction if alignment > 0, -Direction if < 0.
-                    forceDir = alignment > 0 ? t.Direction : -t.Direction;
-                }
-                else
-                {
-                    // Fallback: omnidirectional, use the same aggregate duty.
-                    thrusterDuty = duty;
-                    // For omnidirectional, assume it pushes in the direction that helps.
-                    // This is an approximation — the actual direction depends on the axis.
-                    forceDir = Vec3.Zero; // No residual from omnidirectional fallback.
-                }
-
-                rcsFiringThrusters[i] = thrusterDuty;
-                residualForce = residualForce + forceDir * (t.ThrustNewtons * thrusterDuty);
+                rcsFiringThrusters = duties;
+                residualForce = RcsAllocation.Force(rcsThrusters, duties);
+                massFlow = RcsAllocation.MassFlow(rcsThrusters, duties);
             }
         }
 
@@ -942,7 +909,7 @@ public readonly record struct FlightControls(
             {
                 // Directional thruster: fire only if projection onto command is positive.
                 var projection = Vec3.Dot(t.Direction, unit);
-                if (projection <= 0)
+                if (projection < RcsAllocation.MinimumAlignment)
                     continue;
                 thrusterDuty = projection * duty;
                 forceDir = t.Direction;

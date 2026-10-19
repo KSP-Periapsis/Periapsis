@@ -185,7 +185,6 @@ public partial class Hud : CanvasLayer
         Transfer = new TransferPanel(_session);
         root.AddChild(Transfer);
         Inbox = new MessagesWindow(_session.Messages);
-        Inbox.CloseRequested += () => TogglePanel(Inbox, ToolRail.MessagesId);
         root.AddChild(Inbox);
         Rail = new ToolRail(id =>
         {

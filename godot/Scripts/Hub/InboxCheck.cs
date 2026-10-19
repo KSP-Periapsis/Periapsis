@@ -267,8 +267,8 @@ public sealed partial class InboxCheck : Node, IBootFlowCheck
             Session.PostMessage(MessageCategory.Science, MessageSeverity.Info, "Result: surface sample", "Kept for the science hook.");
             Session.PostMessage(MessageCategory.General, MessageSeverity.Warning, "A warning", "");
         });
-        DoThenWait(() => ClickOn(HubUi.Inbox!.CloseButton, "the window's X"), 3);
-        Do(() => Check(HubUi.Inbox is { Visible: false }, "X must close the window"));
+        DoThenWait(() => ClickOn(HubUi.MessageButton, "the hub's message icon (toggles it shut)"), 3);
+        Do(() => Check(HubUi.Inbox is { Visible: false }, "the message icon must close the window"));
 
         // ---- the flight: the rail's button -------------------------------------------------------------------------------------
         DoThenWait(() =>

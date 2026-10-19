@@ -140,6 +140,41 @@ void fragment() {
 ";
 
     /// <summary>
+    /// Light glow sprite (plan 376): a soft additive point at a lit lamp, a camera-facing quad (a unit <c>QuadMesh</c> centred on the light) that grows with the camera's
+    /// distance so a lamp still reads as a bright point from far away, nudged toward the camera so the lamp's own housing does not cut it. Per-instance level and colour.
+    /// </summary>
+    public const string LightGlow = @"
+shader_type spatial;
+render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;
+
+instance uniform float level = 1.0;
+instance uniform vec3 glow_color = vec3(1.0, 0.95, 0.85);
+uniform float base_size = 0.05;
+uniform float distance_gain = 0.008;
+uniform float max_size = 5.0;
+
+varying vec2 v_uv;
+
+void vertex() {
+    vec3 centre = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 to_camera = INV_VIEW_MATRIX[3].xyz - centre;
+    float dist = length(to_camera);
+    float size = min(base_size + dist * distance_gain, max_size);
+    vec3 world = centre + normalize(to_camera) * 0.06 + (INV_VIEW_MATRIX[0].xyz * VERTEX.x + INV_VIEW_MATRIX[1].xyz * VERTEX.y) * size;
+    POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world, 1.0);
+    v_uv = VERTEX.xy * 2.0;
+}
+
+void fragment() {
+    float r = length(v_uv);
+    float core = exp(-r * r * 14.0);
+    float halo = pow(clamp(1.0 - r, 0.0, 1.0), 2.5);
+    ALBEDO = glow_color * (0.7 * core + 0.30 * halo) * level;
+    ALPHA = 1.0;
+}
+";
+
+    /// <summary>
     /// Jet vapour trail (plan 361): a camera-facing ribbon, vertex colour = grey-white vapour with its opacity in alpha, <c>UV.x</c> across (0 to 1) and <c>UV.y</c>
     /// the distance along the trail in noise cells (so the wisps stay fixed in the air). Soft at both edges, slightly lumpy, lit like the smoke.
     /// </summary>

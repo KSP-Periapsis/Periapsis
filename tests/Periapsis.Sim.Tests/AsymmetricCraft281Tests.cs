@@ -205,18 +205,18 @@ public class AsymmetricCraft281Tests
     [Fact]
     public void An_rcs_block_on_the_right_yaws_the_craft_right_by_pushing_backward()
     {
-        // One nozzle pushing the craft along its nose (body +Z), mounted at the craft's right (file +X, 1.5 m, level with the CoM). The law fires a nozzle
-        // either way round (its sign follows the demand), so the sign shows in the net force: a right yaw from a block on the right needs the block to push back.
+        // A block on the craft's right (file +X, 1.5 m, level with the CoM) with a nozzle each way along the nose. Plan 376: a nozzle fires only the way it
+        // pushes, so of the pair exactly the one whose push turns the craft right fires, and the sign shows in the net force.
         var entries = new System.Collections.Generic.Dictionary<string, RcsData.RcsEntry>
         {
-            ["test.rcs"] = new RcsData.RcsEntry("test.rcs", 1000.0, "MonoPropellant", 240.0, Directions: new[] { new Vec3d(0, 0, 1) }),
+            ["test.rcs"] = new RcsData.RcsEntry("test.rcs", 1000.0, "MonoPropellant", 240.0, Directions: new[] { new Vec3d(0, 0, 1), new Vec3d(0, 0, -1) }),
         };
         var parts = new[]
         {
             new CraftAssemblyPart("test.rcs_1", "test.rcs", new Pose(new Vec3(1.5, 0, 0), Quat.Identity), 50.0),
         };
         var thrusters = DemoFreePlaySession.BuildRcsThrusters(parts, Vec3.Zero, entries);
-        Assert.Single(thrusters);
+        Assert.Equal(2, thrusters.Count);
         var controls = new FlightControls(0, Quat.Identity, YawRate: 1.0);
         var result = FlightControls.ControlTorque(
             controls, new AttitudeState(Quat.Identity, Vec3.Zero), 1e5, default, thrusters, rcsEnabled: true);

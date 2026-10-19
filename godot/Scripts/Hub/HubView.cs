@@ -218,7 +218,6 @@ public sealed partial class HubView : CanvasLayer
     private void BuildInbox()
     {
         _inbox = new MessagesWindow(_messages!);
-        _inbox.CloseRequested += () => ToggleInbox(false);
         _root.AddChild(_inbox);
         CallDeferred(nameof(Place));
     }

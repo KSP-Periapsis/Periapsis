@@ -29,14 +29,10 @@ public sealed partial class MessagesWindow : DraggablePanel
     private readonly ScrollContainer _scroll;
     private readonly Button _readAll;
     private readonly Button _clearAll;
-    private readonly Button _close;
     private readonly List<long> _ids = new();
     private readonly Dictionary<long, (Button? Read, Button Delete, Label Title)> _buttons = new();
     private string _shown = "";
     private bool _dirty = true;
-
-    /// <summary>Raised when the close button is pressed (the owner hides the window and lights its button).</summary>
-    public event Action? CloseRequested;
 
     public MessagesWindow(MessageLog log)
     {
@@ -55,10 +51,6 @@ public sealed partial class MessagesWindow : DraggablePanel
         heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         heading.MouseFilter = MouseFilterEnum.Ignore;
         title.AddChild(heading);
-        _close = UiKit.IconButton(null, "X", "Close");
-        _close.Name = "CloseBtn";
-        _close.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight));
-        title.AddChild(_close);
         column.AddChild(title);
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
@@ -84,7 +76,6 @@ public sealed partial class MessagesWindow : DraggablePanel
 
         _readAll.Pressed += () => _log.MarkAllRead();
         _clearAll.Pressed += () => _log.Clear();
-        _close.Pressed += () => CloseRequested?.Invoke();
         VisibilityChanged += () =>
         {
             if (Visible && _dirty)
@@ -138,8 +129,6 @@ public sealed partial class MessagesWindow : DraggablePanel
     /// <summary>The Clear all button.</summary>
     public Button ClearAllButton => _clearAll;
 
-    /// <summary>The close button.</summary>
-    public Button CloseButton => _close;
 
     /// <summary>The line under the title: the number of messages and how many are unread.</summary>
     public static string HeaderFor(int count, int unread) => count == 0

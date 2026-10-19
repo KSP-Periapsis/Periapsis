@@ -56,12 +56,17 @@ public sealed class PartLightNodes
     private readonly List<bool> _real = new();
     private readonly List<MeshInstance3D> _effects = new();
     private readonly List<EmissiveSlot> _lensSlots = new();
+    private readonly List<MeshInstance3D> _glows = new();
     private readonly List<EmissiveSlot> _colourSlots = new();
     private readonly ModuleLightSpec? _module;
     private readonly ColorChangerSpec? _colour;
     private PartGlowNodes? _lensGlow;
     private double _colourLevel;
     private bool _effectsShown;
+    private static ShaderMaterial? _glowMaterial;
+    private static QuadMesh? _glowMesh;
+    /// <summary>How much brighter than its texture a lit lens shines (the stock lens masks are dim: plan 376).</summary>
+    private const float LensEmissionBoost = 3.0f;
 
     private PartLightNodes(List<Light3D> lights, ModuleLightSpec? module, ColorChangerSpec? colour)
     {
@@ -94,6 +99,9 @@ public sealed class PartLightNodes
 
     /// <summary>The flare, glow and cone meshes of the lamp (drawn only while lit).</summary>
     public IReadOnlyList<MeshInstance3D> EffectMeshes => _effects;
+
+    /// <summary>The glow sprites, one at each light node (plan 376; the harness reads them).</summary>
+    public IReadOnlyList<MeshInstance3D> GlowSprites => _glows;
 
     /// <summary>The emissive surfaces the cabin light drives (copies of the part's own materials).</summary>
     public int CabinSurfaces => _colourSlots.Count;
@@ -162,8 +170,28 @@ public sealed class PartLightNodes
                 continue;
             mesh.SetMeta(EffectMeta, true);
             mesh.Visible = false;
+            OpaqueAdditive(mesh);
         }
         MarkLens(clone, module.Value, meshes);
+    }
+
+    /// <summary>
+    /// The stock flare materials carry a tint of alpha 0 (the original's additive shader ignores alpha; Godot's additive blend multiplies by it), so the flare quad drew nothing
+    /// (plan 376). Each surface gets a copy with alpha 1 and the colour (above 1) at 55 %, so flare, glow sprite and lens together do not blow out a close view.
+    /// </summary>
+    private static void OpaqueAdditive(MeshInstance3D mesh)
+    {
+        if (mesh.Mesh is not { } m)
+            return;
+        for (var i = 0; i < m.GetSurfaceCount(); i++)
+        {
+            if ((mesh.GetSurfaceOverrideMaterial(i) ?? m.SurfaceGetMaterial(i)) is not BaseMaterial3D source || source.AlbedoColor.A > 0.99f)
+                continue;
+            var copy = (BaseMaterial3D)source.Duplicate();
+            var c = copy.AlbedoColor;
+            copy.AlbedoColor = new Color(c.R * 0.55f, c.G * 0.55f, c.B * 0.55f, 1f);
+            mesh.SetSurfaceOverrideMaterial(i, copy);
+        }
     }
 
     private static void MarkLens(Node3D clone, ModuleLightSpec module, List<MeshInstance3D> meshes)
@@ -251,6 +279,7 @@ public sealed class PartLightNodes
                 if (mesh.HasMeta(EffectMeta))
                     nodes._effects.Add(mesh);
             }
+            nodes.AddGlowSprites();
             nodes._lensGlow = PartGlowNodes.CaptureLight(clone, definition, model);
             if (nodes._lensGlow is null && module?.LightMeshRendererName is { } lensName && GodotClipTree.Find(clone, lensName) is { } lensNode)
                 CopyEmissive(lensNode, nodes._lensSlots, onlyLens: true);
@@ -259,6 +288,33 @@ public sealed class PartLightNodes
             CopyEmissive(clone, nodes._colourSlots, onlyLens: false);
 
         return lights.Count == 0 && nodes._colourSlots.Count == 0 ? null : nodes;
+    }
+
+    /// <summary>One soft additive sprite at each light node, under the light's parent (so a light the budget switched off keeps its glow).</summary>
+    private void AddGlowSprites()
+    {
+        _glowMesh ??= new QuadMesh { Size = new Vector2(1f, 1f) };
+        _glowMaterial ??= new ShaderMaterial { Shader = new Shader { Code = EffectShaders.LightGlow } };
+        foreach (var light in _lights)
+        {
+            if (light.GetParent() is not Node3D parent)
+                continue;
+            var sprite = new MeshInstance3D
+            {
+                Name = "LightGlow",
+                Mesh = _glowMesh,
+                MaterialOverride = _glowMaterial,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                ExtraCullMargin = 50f,
+                Visible = false,
+                Transform = new Transform3D(Basis.Identity, light.Position),
+            };
+            sprite.SetMeta(EffectMeta, true);
+            var c = light.LightColor;
+            sprite.SetInstanceShaderParameter("glow_color", new Vector3(c.R, c.G, c.B));
+            parent.AddChild(sprite);
+            _glows.Add(sprite);
+        }
     }
 
     private static void Collect(Node node, List<Light3D> lights)
@@ -306,6 +362,8 @@ public sealed class PartLightNodes
                 if ((mesh.GetSurfaceOverrideMaterial(surface) ?? m.SurfaceGetMaterial(surface)) is not StandardMaterial3D { EmissionEnabled: true, EmissionTexture: not null } source)
                     continue;
                 var copy = (StandardMaterial3D)source.Duplicate();
+                if (onlyLens)
+                    copy.EmissionEnergyMultiplier = LensEmissionBoost;
                 mesh.SetSurfaceOverrideMaterial(surface, copy);
                 slots.Add(new EmissiveSlot { Material = copy });
             }
@@ -355,6 +413,14 @@ public sealed class PartLightNodes
                     mesh.Transparency = (float)(1.0 - Math.Min(1.0, Level));
             }
             _effectsShown = lit;
+        }
+
+        foreach (var sprite in _glows)
+        {
+            if (sprite.Visible != lit)
+                sprite.Visible = lit;
+            if (lit)
+                sprite.SetInstanceShaderParameter("level", (float)Level);
         }
 
         _lensGlow?.Apply(deltaSeconds, new GlowInputs(false, 0.0, 0.0, Level));
