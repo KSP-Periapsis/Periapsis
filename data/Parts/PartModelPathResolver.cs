@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Periapsis.Data.Config;
 
 namespace Periapsis.Data.Parts;
@@ -76,6 +77,8 @@ public static class PartModelPathResolver
     public static PartModelResolution? Resolve(ConfigNode partNode, string configDirectory, string gameDataPath)
     {
         var (reference, isMesh) = ModelReference(partNode);
+        if (!isMesh && partNode.GetValues("model").Count == 0)
+            reference = ChooseVariantModel(partNode, gameDataPath) ?? reference;
         if (string.IsNullOrEmpty(reference))
             return null;
 
@@ -126,6 +129,103 @@ public static class PartModelPathResolver
         if (mesh.Count > 0 && !string.IsNullOrEmpty(mesh[0]))
             return (mesh[0], true);
         return (null, false);
+    }
+
+    /// <summary>
+    /// A part with several <c>MODEL</c> blocks and a <c>ModulePartVariants</c> shows, under its base variant, only the objects the
+    /// variant's <c>GAMEOBJECTS</c> turn on (plan 444: the protective nose cones carry a foam cone model and a cover model, and the
+    /// base variant shows the cover's objects only). When the first <c>MODEL</c> holds only objects the base variant hides, returns the
+    /// first later <c>MODEL</c> that holds one it shows; null otherwise (one model, no variants, no object list, or the first model is
+    /// not the hidden one: engine plates keep theirs, the shrouds are later models the variant switches).
+    /// </summary>
+    public static string? ChooseVariantModel(ConfigNode partNode, string gameDataPath)
+    {
+        var models = new List<string>();
+        foreach (var child in partNode.Nodes)
+        {
+            if (child.Name != "MODEL")
+                continue;
+            var inner = child.GetValues("model");
+            if (inner.Count > 0 && !string.IsNullOrEmpty(inner[0]))
+                models.Add(inner[0]);
+        }
+        if (models.Count < 2)
+            return null;
+
+        ConfigNode? module = null;
+        foreach (var child in partNode.Nodes)
+        {
+            if (child.Name != "MODULE")
+                continue;
+            var names = child.GetValues("name");
+            if (names.Count > 0 && names[0] == "ModulePartVariants")
+            {
+                module = child;
+                break;
+            }
+        }
+        if (module is null)
+            return null;
+
+        var baseName = module.GetValues("baseVariant");
+        ConfigNode? variant = null;
+        foreach (var v in module.Nodes)
+        {
+            if (v.Name != "VARIANT")
+                continue;
+            var vn = v.GetValues("name");
+            if (variant is null || (baseName.Count > 0 && vn.Count > 0 && vn[0] == baseName[0]))
+                variant = v;
+            if (baseName.Count > 0 && vn.Count > 0 && vn[0] == baseName[0])
+                break;
+        }
+        var objects = new List<string>();
+        var hidden = new List<string>();
+        foreach (var go in variant?.Nodes ?? Enumerable.Empty<ConfigNode>())
+        {
+            if (go.Name != "GAMEOBJECTS")
+                continue;
+            foreach (var pair in go.Pairs)
+            {
+                if (pair.Value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
+                    objects.Add(pair.Key);
+                else
+                    hidden.Add(pair.Key);
+            }
+        }
+        if (objects.Count == 0)
+            return null;
+
+        byte[]? Load(string model)
+        {
+            var path = Path.Combine(gameDataPath, model.Replace('/', Path.DirectorySeparatorChar) + ".mu");
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+
+        // Only when the first model is the one the variant hides: it holds a hidden object and none shown. A part whose first model
+        // names none of the listed objects (an engine plate, its shrouds being the later models) keeps it.
+        var firstBytes = Load(models[0]);
+        if (firstBytes is null || objects.Any(n => ContainsName(firstBytes, n)) || !hidden.Any(n => ContainsName(firstBytes, n)))
+            return null;
+
+        for (var i = 1; i < models.Count; i++)
+        {
+            var bytes = Load(models[i]);
+            if (bytes is not null && objects.Any(n => ContainsName(bytes, n)))
+                return models[i];
+        }
+        return null;
+    }
+
+    private static bool ContainsName(byte[] bytes, string name)
+    {
+        if (name.Length == 0 || name.Length > 127)
+            return false;
+        var pattern = new byte[name.Length + 1];
+        pattern[0] = (byte)name.Length;
+        for (var i = 0; i < name.Length; i++)
+            pattern[i + 1] = (byte)name[i];
+        return bytes.AsSpan().IndexOf(pattern) >= 0;
     }
 
     /// <summary>The path with <c>_v2</c> appended to the folder and to the file name (before the extension).</summary>

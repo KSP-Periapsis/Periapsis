@@ -292,4 +292,72 @@ public class PartModelPathResolverTests : IDisposable
         Assert.Equal(7, missing.Count);
         Assert.Equal(543, existing);
     }
+
+    // ----- Plan 444: several MODEL blocks and a base variant that shows only one model's objects -----
+
+    private string WriteModel(string name, params string[] objectNames)
+    {
+        var path = Path.Combine(GameData, "Mod", name + ".mu");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bytes = new List<byte>();
+        foreach (var o in objectNames)
+        {
+            bytes.Add((byte)o.Length);
+            bytes.AddRange(System.Text.Encoding.ASCII.GetBytes(o));
+        }
+        File.WriteAllBytes(path, bytes.ToArray());
+        return path;
+    }
+
+    private const string TwoModelsWithVariants =
+        "name = a\nMODEL\n{\nmodel = Mod/foam\n}\nMODEL\n{\nmodel = Mod/cover\n}\n"
+        + "MODULE\n{\nname = ModulePartVariants\nbaseVariant = White\n"
+        + "VARIANT\n{\nname = White\nGAMEOBJECTS\n{\nfoamCone = false\nnose = true\n}\n}\n"
+        + "VARIANT\n{\nname = Orange\nGAMEOBJECTS\n{\nfoamCone = true\nnose = false\n}\n}\n}";
+
+    [Fact]
+    public void Base_variant_objects_in_the_second_MODEL_select_it()
+    {
+        WriteModel("foam", "foamCone", "foamCol");
+        var cover = WriteModel("cover", "nose", "collider");
+
+        var r = PartModelPathResolver.Resolve(Part(TwoModelsWithVariants), Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(cover, r!.Value.Path);
+    }
+
+    [Fact]
+    public void Base_variant_objects_in_the_first_MODEL_keep_the_first()
+    {
+        var first = WriteModel("foam", "nose", "foamCone");
+        WriteModel("cover", "nose", "collider");
+
+        var r = PartModelPathResolver.Resolve(Part(TwoModelsWithVariants), Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(first, r!.Value.Path);
+    }
+
+    [Fact]
+    public void A_first_MODEL_that_names_no_listed_object_is_kept_when_later_models_hold_the_shown_ones()
+    {
+        // An engine plate: the plate is the first model, the shrouds the variants switch are the later ones.
+        var plate = WriteModel("foam", "plateMesh");
+        WriteModel("cover", "nose");
+
+        var r = PartModelPathResolver.Resolve(Part(TwoModelsWithVariants), Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(plate, r!.Value.Path);
+    }
+
+    [Fact]
+    public void Several_MODELs_without_variants_still_use_the_first()
+    {
+        var first = WriteModel("foam", "foamCone");
+        WriteModel("cover", "nose");
+        var part = Part("name = a\nMODEL\n{\nmodel = Mod/foam\n}\nMODEL\n{\nmodel = Mod/cover\n}");
+
+        var r = PartModelPathResolver.Resolve(part, Path.Combine(GameData, "Mod"), GameData);
+
+        Assert.Equal(first, r!.Value.Path);
+    }
 }
