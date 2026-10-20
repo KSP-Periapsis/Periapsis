@@ -86,8 +86,9 @@ public sealed partial class DemoFreePlaySession
         {
             Nozzle(new Vec3(0.0, 0.10, -0.30), new Vec3(0, 0, 1)),   // push forward
             Nozzle(new Vec3(0.0, 0.10, 0.30), new Vec3(0, 0, -1)),   // push back
-            Nozzle(new Vec3(-0.30, 0.10, -0.10), new Vec3(1, 0, 0)), // push right
-            Nozzle(new Vec3(0.30, 0.10, -0.10), new Vec3(-1, 0, 0)), // push left
+            // Plan 438: the body's +X is the person's left (the free-flight step thrusts along -Right), so a push right is along -X and its nozzle sits on the +X (left) side, and the reverse.
+            Nozzle(new Vec3(0.30, 0.10, -0.10), new Vec3(-1, 0, 0)), // push right (key E)
+            Nozzle(new Vec3(-0.30, 0.10, -0.10), new Vec3(1, 0, 0)), // push left (key Q)
             Nozzle(new Vec3(0.0, -0.30, -0.20), new Vec3(0, 1, 0)),  // push up
             Nozzle(new Vec3(0.0, 0.45, -0.20), new Vec3(0, -1, 0)),  // push down
         };
@@ -624,8 +625,8 @@ public sealed partial class DemoFreePlaySession
         var surfaceGravity = body.Mu / posBf.SqrMagnitude;
         // Plan 358: the jetpack is the RCS switch (R); with it off the pack gives no lift, thrust or turning.
         var jetpackOn = RcsEnabled && propellant > 0;
-        // Plan 395: the up key (Shift) is the run key on the ground while the pack is off, as the original binds both to one key.
-        if (!jetpackOn && input.Up > 0)
+        // Plan 395: the up key (Shift) is the run key on the ground, as the original binds both to one key. Plan 438: with the pack on it also lifts (both at once).
+        if (input.Up > 0)
             input = input with { Run = EvaRunRatio };
         var jetpackLift = input.Up > 0 && jetpackOn
             ? EvaMotion.JetpackThrustNewtons * System.Math.Min(input.Up, 1.0) / EvaMotion.MassKg(propellant)

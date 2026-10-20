@@ -92,12 +92,27 @@ public class EvaSuit395Tests
     }
 
     [Fact]
-    public void With_the_pack_on_the_up_key_lifts_and_does_not_run()
+    public void With_the_pack_on_the_up_key_still_runs_on_the_ground_and_lifts()
     {
+        // Plan 438: the original's one key does both: run while on the ground, and thrust up with the pack on.
         var session = Outside(jetpackOn: true);
         Assert.True(session.RcsEnabled);
         Run(session, 0.5, new EvaInput(Forward: 1, Up: 1));
-        Assert.True(GroundSpeed(session) < EvaMotion.WalkSpeedMetresPerSecond * 1.5);
+        Assert.True(GroundSpeed(session) > EvaMotion.WalkSpeedMetresPerSecond * 1.5);
+    }
+
+    [Fact]
+    public void Each_sideways_nozzle_sits_on_the_side_opposite_the_push_it_gives()
+    {
+        // Plan 438: the free-flight step thrusts along -Right in the body frame; the nozzle of a push must sit on the other side of the body from where it pushes.
+        var pack = DemoFreePlaySession.EvaPackThrusters;
+        foreach (var index in new[] { 2, 3 })
+        {
+            var sign = index == 2 ? 1.0 : -1.0; // Right input of the key the entry answers (E, Q)
+            var pushX = -sign;                  // the body-frame X the person is thrust along
+            Assert.True(pack[index].ComRelativePosition.X * pushX < 0, "nozzle " + index + " must sit opposite its push");
+            Assert.Equal(pushX, pack[index].Direction.X);
+        }
     }
 
     // ── The lamp ──────────────────────────────────────────────────────────────────────────────────

@@ -111,7 +111,7 @@ public sealed partial class CrewPanel : DraggablePanel
         _details.AddChild(_detailName);
         _details.AddChild(_detailLines);
         // Plan 412: Crew report beside EVA, for a person whose part carries the crew report experiment (plan 405's dialog opens with the result).
-        _detailReport = UiKit.IconButton(null, "Crew report", "Run the crew report of the part this person is in");
+        _detailReport = UiKit.IconButton(null, "Report", "Run the crew report of the part this person is in");
         _detailReport.Name = "CrewReport";
         _detailReport.Pressed += () => RunCrewReport(_selected);
         var buttons = new HBoxContainer { Name = "DetailButtons", MouseFilter = MouseFilterEnum.Ignore };
@@ -213,6 +213,35 @@ public sealed partial class CrewPanel : DraggablePanel
         return _detailEva;
     }
 
+    private readonly List<(Button Button, Func<string?> Refusal, string Tip)> _evaButtons = new();
+
+    /// <summary>Plan 438: the buttons of the person outside by name (PlantFlag, EvaReport, SurfaceSample); empty otherwise.</summary>
+    public IReadOnlyList<Button> EvaButtons => _evaButtons.ConvertAll(e => e.Button);
+
+    private void AddEvaButton(string name, string text, string tip, Func<string?> refusal, Func<string?> run)
+    {
+        var button = UiKit.ActionButton(text, tip);
+        button.Name = name;
+        button.Pressed += () =>
+        {
+            if (run() is { } failed)
+                Message?.Invoke("Cannot do that: " + failed);
+        };
+        _rows.AddChild(button);
+        _evaButtons.Add((button, refusal, tip));
+        UpdateEvaButtons();
+    }
+
+    private void UpdateEvaButtons()
+    {
+        foreach (var (button, refusal, tip) in _evaButtons)
+        {
+            var why = refusal();
+            button.Disabled = why is not null;
+            button.TooltipText = why is null ? tip : "Not now: " + why;
+        }
+    }
+
     /// <summary>The Board button while a person outside is controlled, or null.</summary>
     public Button? BoardButton => _board;
 
@@ -231,6 +260,7 @@ public sealed partial class CrewPanel : DraggablePanel
             // A container does not shrink on its own when its content does (a person who left): ask for the smallest size again.
             CallDeferred(Control.MethodName.ResetSize);
         }
+        UpdateEvaButtons();
         UpdateDetails();
     }
 
@@ -260,6 +290,14 @@ public sealed partial class CrewPanel : DraggablePanel
                         Message?.Invoke("Cannot board: " + failed);
                 };
                 _rows.AddChild(_board);
+                // Plan 438: the original's kerbal menu entries, here in the crew window: plant a flag, the EVA report, a surface sample.
+                _evaButtons.Clear();
+                AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.PlantFlag(CrewInputRules.NextFlagName(_session)));
+                if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaReportExperimentId))
+                    AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId));
+                if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
+                    AddEvaButton("SurfaceSample", "Take surface sample", "Scoop a sample of the ground here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId));
+                // The EVA science kit item is not modelled (no inventory), so its button is not offered.
                 break;
             case CrewPanelMode.Aboard:
                 var rows = new Dictionary<string, CrewPanelRow>();
@@ -362,9 +400,12 @@ public sealed partial class CrewPanel : DraggablePanel
         if (available)
         {
             var refusal = _session.CrewReportRefusal(name);
-            _detailReport.Text = refusal == "holds a result" ? "Review report" : "Crew report";
+            // Plan 438: short labels that fit the half-width button; the detail is in the tooltip.
+            _detailReport.Text = refusal == "holds a result" ? "Review" : "Report";
+            _detailReport.ClipText = true;
             _detailReport.Disabled = refusal is not (null or "holds a result");
-            _detailReport.TooltipText = _detailReport.Disabled ? "Not now: " + refusal : "Run the crew report of the part this person is in";
+            _detailReport.TooltipText = _detailReport.Disabled ? "Not now: " + refusal
+                : refusal == "holds a result" ? "Review the stored crew report: keep, transmit or reset it" : "Run the crew report of the part this person is in";
         }
     }
 }
