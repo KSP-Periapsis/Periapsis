@@ -90,9 +90,9 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     [JsonProperty("facilityLevels", NullValueHandling = NullValueHandling.Ignore)]
     public Dictionary<string, int>? FacilityLevels { get; set; }
 
-    /// <summary>Strategies in force, by id (step 12).</summary>
-    [JsonProperty("activeStrategies")]
-    public List<string> ActiveStrategies { get; set; } = new();
+    /// <summary>Plan 424: the strategies in force, in the order they were activated (<see cref="StrategyEngine"/>). A strategy that is not in force has no entry. Strategies do not revert with a flight.</summary>
+    [JsonProperty("strategies")]
+    public List<StrategyEntry> Strategies { get; set; } = new();
 
     /// <summary>The state of a game with nothing earned: all zero, no collection filled.</summary>
     public static CareerState Empty() => new();

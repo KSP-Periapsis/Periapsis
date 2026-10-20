@@ -320,6 +320,13 @@ public partial class Boot
                     _hub!.View.ShowNotice("Contracts are a career rule: this game has none.");
                 }
                 break;
+            case HubClickKind.OpenAdministration:
+                // Plan 424: strategies; a game mode without them says so.
+                if (_session!.AdministrationNotice is { } administrationNotice)
+                    _hub!.View.ShowNotice(administrationNotice);
+                else
+                    _hub!.View.OpenAdministration(_session);
+                break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");
                 break;

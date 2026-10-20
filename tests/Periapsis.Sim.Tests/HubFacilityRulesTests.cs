@@ -50,11 +50,13 @@ public sealed class HubFacilityRulesTests
     }
 
     [Fact]
-    public void OtherBuildings_ShowAnUnimplementedNotice_AndTheRestAreNotTargets()
+    public void TheCareerBuildingsOpenTheirWindows_AndTheRestAreNotTargets()
     {
+        // Plan 422: Mission Control opens the contracts screen. Plan 424: the Administration opens the strategies window.
+        Assert.Equal(HubClickKind.OpenMissionControl, HubFacilityRules.Resolve("MissionControl", false).Kind);
         var admin = HubFacilityRules.Resolve("Administration", false);
-        Assert.Equal(HubClickKind.ShowNotice, admin.Kind);
-        Assert.Equal("Administration is not implemented yet.", admin.Notice);
+        Assert.Equal(HubClickKind.OpenAdministration, admin.Kind);
+        Assert.Null(admin.Notice);
         Assert.Equal(HubClickKind.None, HubFacilityRules.Resolve("FlagPole", false).Kind);
         Assert.Equal(HubClickKind.None, HubFacilityRules.Resolve("Crawlerway", false).Kind);
     }

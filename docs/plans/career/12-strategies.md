@@ -1,5 +1,7 @@
 # Career 12: strategies (Administration)
 
+**Done: plan 424** (`docs/plans/424-career-12-strategies.md`, data in `docs/37-strategies.md`). The data section below was written before the file was read: the real field names and counts are in `docs/37`. The notes below stay as the original brief.
+
 **Size:** M. **Depends on:** 02, 06, 08, 03. **Ships:** the Administration building, with strategies that convert between funds, science and reputation at a chosen commitment.
 
 ## Goal

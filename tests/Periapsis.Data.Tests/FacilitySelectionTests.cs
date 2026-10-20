@@ -64,7 +64,7 @@ public class FacilitySelectionTests
     [InlineData("TrackingStation", FacilityAction.TrackingStation)]
     [InlineData("MissionControl", FacilityAction.MissionControl)]
     [InlineData("ResearchAndDevelopment", FacilityAction.ScienceArchive)]
-    [InlineData("Administration", FacilityAction.Notice)]
+    [InlineData("Administration", FacilityAction.Administration)]
     [InlineData("AstronautComplex", FacilityAction.AstronautComplex)]
     [InlineData("Runway", FacilityAction.Notice)]
     [InlineData("FlagPole", FacilityAction.None)]

@@ -167,6 +167,7 @@ public sealed partial class HubController : Node
         HubClickKind.OpenTechTree => "Click to open research and development",
         HubClickKind.OpenAstronautComplex => "Click to open the astronaut complex",
         HubClickKind.OpenMissionControl => "Click to open mission control",
+        HubClickKind.OpenAdministration => "Click to open the administration",
         HubClickKind.OpenVesselEditor => "Vessel editor (not in this head yet)",
         _ => "Not implemented yet",
     };

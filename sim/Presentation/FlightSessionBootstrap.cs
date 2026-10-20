@@ -306,6 +306,19 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] Contract definitions not loaded: " + ex.Message);
         }
 
+        // Plan 424: the strategy definitions (departments, strategies and their effects) and their words.
+        try
+        {
+            session.StrategyCatalogue = Periapsis.Data.Strategies.StrategyCatalogue.FromInstall(root);
+            session.StrategyTexts = new Periapsis.Sim.Career.StrategyTexts(localization);
+            foreach (var problem in session.StrategyCatalogue.Problems)
+                log.Warn("[Periapsis] Strategies: " + problem);
+        }
+        catch (Exception ex)
+        {
+            log.Warn("[Periapsis] Strategy definitions not loaded: " + ex.Message);
+        }
+
         Lap("science, crew, tech tree");
         log.Info("[Periapsis] session bootstrap (ms): " + string.Join(", ", laps));
         log.Info("[Periapsis] session create (ms): " + session.CreateTimings);

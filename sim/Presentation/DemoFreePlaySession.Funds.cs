@@ -73,9 +73,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The sentence refusing a launch that costs <paramref name="cost"/> when the funds are short, or null (always null with no funds).</summary>
     public string? LaunchFundsRefusal(CraftCost? cost)
     {
-        if (!FundsActive || cost is null || _funds!.CanAfford(cost.LaunchCharge))
+        if (!FundsActive || cost is null || _funds!.CanAfford(LaunchChargeOf(cost)))
             return null;
-        return "Cannot launch: the craft costs " + FundsText(cost.LaunchCharge) + " and only " + FundsText(_funds.Balance) + " is in hand.";
+        return "Cannot launch: the craft costs " + FundsText(LaunchChargeOf(cost)) + " and only " + FundsText(_funds.Balance) + " is in hand.";
     }
 
     /// <summary>The same refusal for a craft file (null when the file cannot be read: the spawn reports its own failure).</summary>
@@ -89,13 +89,16 @@ public sealed partial class DemoFreePlaySession
     {
         if (!FundsActive)
             return 0.0;
-        if (CostOfCraftFile(craftPath) is not { } cost || !_funds!.TryCharge(cost.LaunchCharge))
+        if (CostOfCraftFile(craftPath) is not { } cost || !_funds!.TryCharge(LaunchChargeOf(cost)))
         {
             _funds!.MarkLaunchFree();
             return 0.0;
         }
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Info, "Launch cost: " + FundsText(cost.LaunchCharge), "Funds in hand: " + FundsText(_funds.Balance) + ".");
-        return cost.LaunchCharge;
+        var charge = LaunchChargeOf(cost);
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Info, "Launch cost: " + FundsText(charge), "Funds in hand: " + FundsText(_funds.Balance) + ".");
+        // Plan 424: a strategy's discount on the launch has its price in reputation.
+        Strategies?.SettleCharge(StrategyReasons.VesselRollout, cost.LaunchCharge);
+        return charge;
     }
 
     /// <summary>The debug cheat: adds funds (a career game).</summary>
@@ -130,7 +133,7 @@ public sealed partial class DemoFreePlaySession
             return "Nothing to pay for this part.";
         if (PartAvailability.LockOf(part) is { NeedsEntryPurchase: false })
             return "Research its technology first.";
-        var cost = part.EntryCost ?? 0.0;
+        var cost = EntryCostOf(part);
         return _funds!.CanAfford(cost) ? null : "Needs " + FundsText(cost) + "; " + FundsText(_funds.Balance) + " is in hand.";
     }
 
@@ -139,9 +142,10 @@ public sealed partial class DemoFreePlaySession
     {
         if (EntryPurchaseRefusal(part) is { } refusal)
             return refusal;
-        var cost = part.EntryCost ?? 0.0;
+        var cost = EntryCostOf(part);
         if (!_funds!.TrySpend(cost, FundsReason.EntryPurchase))
             return "Not enough funds.";
+        Strategies?.SettleCharge(StrategyReasons.RnDPartPurchase, part.EntryCost ?? 0.0);
         Tech.MarkPurchased(part.Name);
         PostMessage(MessageCategory.Science, MessageSeverity.Good, "Part bought: " + PartDisplayName(part), FundsText(cost) + " spent. Funds in hand: " + FundsText(_funds.Balance) + ".");
         return null;
@@ -175,7 +179,9 @@ public sealed partial class DemoFreePlaySession
             var bodyFixed = BodyFixedFrame.FromInertial(inertial - centre, body.RotationAngleAt(UniversalTime));
             distance = body.Id == PadBodyId ? RecoveryRules.SurfaceDistance(bodyFixed, PadBodyFixedPosition, radius) : RecoveryRules.HalfCircumference(radius);
         }
-        var value = RecoveryRules.Value(cost, distance, radius, _funds!.Rewarded(1.0));
+        // Plan 424: the recovery-transponder strategy raises the far-away share and lowers the share at the centre.
+        var value = RecoveryRules.Value(cost, distance, radius, _funds!.Rewarded(1.0),
+            Strategies?.ValueFactor(StrategyValueIds.RecoveryMaximumDelta) ?? 1.0, Strategies?.ValueFactor(StrategyValueIds.RecoveryMinimumDelta) ?? 1.0);
         return new RecoveryFundsLines(distance, value.Fraction, value.PartsRefund, value.ResourcesRefund);
     }
 

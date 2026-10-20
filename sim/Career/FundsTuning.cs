@@ -41,11 +41,14 @@ public static class FundsTuning
     /// The share of a vessel's value a recovery pays at <paramref name="distanceMetres"/> from the space centre on a body whose half circumference is <paramref name="halfCircumferenceMetres"/>:
     /// <see cref="RecoveryAtCentre"/> at the centre, falling linearly to <see cref="RecoveryFloor"/> at <see cref="RecoveryFarFraction"/> halves, and that beyond. <c>[H]</c>.
     /// </summary>
-    public static double RecoveryFraction(double distanceMetres, double halfCircumferenceMetres)
+    public static double RecoveryFraction(double distanceMetres, double halfCircumferenceMetres, double maximumFactor = 1.0, double minimumFactor = 1.0)
     {
+        // Plan 424: the recovery-transponder strategy scales the share at the centre (the maximum recovery) and the floor (the minimum recovery).
+        var atCentre = RecoveryAtCentre * maximumFactor;
+        var floor = RecoveryFloor * minimumFactor;
         if (halfCircumferenceMetres <= 0.0 || distanceMetres <= 0.0)
-            return RecoveryAtCentre;
+            return atCentre;
         var t = System.Math.Clamp(distanceMetres / (halfCircumferenceMetres * RecoveryFarFraction), 0.0, 1.0);
-        return RecoveryAtCentre + (RecoveryFloor - RecoveryAtCentre) * t;
+        return atCentre + (floor - atCentre) * t;
     }
 }

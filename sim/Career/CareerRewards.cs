@@ -29,6 +29,9 @@ public enum RewardReason
 public sealed record CareerReward(RewardReason Reason, string Label, double Funds = 0.0, double Science = 0.0, double Reputation = 0.0)
 {
     public bool IsEmpty => System.Math.Abs(Funds) < 1e-9 && System.Math.Abs(Science) < 1e-9 && System.Math.Abs(Reputation) < 1e-9;
+
+    /// <summary>Plan 424: what the active strategies did to this reward, one line each ("Fundraising Campaign: ..."); null when none touched it. The log shows them.</summary>
+    public IReadOnlyList<string>? Notes { get; init; }
 }
 
 /// <summary>What was applied: the original request and the three amounts after the multipliers and the reputation range (signed).</summary>

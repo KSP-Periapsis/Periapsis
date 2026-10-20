@@ -35,6 +35,9 @@ public enum HubClickKind
     /// <summary>Mission Control (plan 422): the contracts screen (a game without contracts shows a notice instead).</summary>
     OpenMissionControl,
 
+    /// <summary>The Administration (plan 424): the strategies window (a game mode with no strategies shows a notice instead).</summary>
+    OpenAdministration,
+
     /// <summary>Show <see cref="HubClick.Notice"/>.</summary>
     ShowNotice,
 }
@@ -85,6 +88,8 @@ public static class HubFacilityRules
                 return new HubClick(HubClickKind.OpenAstronautComplex, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.MissionControl:
                 return new HubClick(HubClickKind.OpenMissionControl, CraftFacility.Vab, SpawnSite.Pad, null);
+            case FacilityAction.Administration:
+                return new HubClick(HubClickKind.OpenAdministration, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.Notice:
                 return new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, DisplayName(nodeName) + " is not implemented yet.");
             default:

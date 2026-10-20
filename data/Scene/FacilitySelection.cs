@@ -28,6 +28,9 @@ public enum FacilityAction
 
     /// <summary>Mission Control (plan 422): the contracts screen.</summary>
     MissionControl,
+
+    /// <summary>The Administration building (plan 424): strategies, with a commitment slider and a cancel button.</summary>
+    Administration,
 }
 
 /// <summary>
@@ -48,7 +51,7 @@ public static class FacilitySelection
         ["TrackingStation"] = FacilityAction.TrackingStation,
         ["MissionControl"] = FacilityAction.MissionControl,
         ["ResearchAndDevelopment"] = FacilityAction.ScienceArchive,
-        ["Administration"] = FacilityAction.Notice,
+        ["Administration"] = FacilityAction.Administration,
         ["AstronautComplex"] = FacilityAction.AstronautComplex,
         ["Runway"] = FacilityAction.Notice,
     };

@@ -107,8 +107,12 @@ public sealed class FacilityLevels
         if (!_funds!.TrySpend(cost, FundsReason.Facility))
             return "Not enough funds.";
         SetLevel(building, LevelOf(building) + 1);
+        Upgraded?.Invoke(building, cost);
         return null;
     }
+
+    /// <summary>Plan 424: raised after a paid upgrade with the building and the price taken (a strategy's discount carries its price in reputation).</summary>
+    public event System.Action<string, double>? Upgraded;
 
     /// <summary>Sets a building's level with no payment (the debug cheat and a game's creation). Ignored where levels are not kept.</summary>
     public void SetLevel(string building, int level)

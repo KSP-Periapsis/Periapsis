@@ -38,5 +38,7 @@ public static class CrewCareerLink
             session.Funds = new FundsAccount(state, () => session.Difficulty, CareerFiles.Save);
         // Plan 421: reputation and contracts, for a mode that has them (career), after the funds they pay into.
         session.BindContracts(state, SeedOf(slug), CareerFiles.Save);
+        // Plan 424: strategies, after the reward pipeline they join.
+        session.BindStrategies(state, CareerFiles.Save);
     }
 }

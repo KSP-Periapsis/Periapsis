@@ -30,6 +30,9 @@ public enum ReputationReason
 
     /// <summary>A revert put an earlier value back.</summary>
     Revert,
+
+    /// <summary>A strategy's activation cost, its discount penalty, or reputation it converted (plan 424).</summary>
+    Strategy,
 }
 
 /// <summary>One line of the short reputation log kept in <c>career.json</c> (display only).</summary>

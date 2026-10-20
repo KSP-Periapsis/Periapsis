@@ -367,14 +367,14 @@ public class CareerModes402Tests
 
             var state = new CareerState { Funds = 123.5, Science = 7, Reputation = -2 };
             state.UnlockedTechNodes.Add("start");
-            state.ActiveStrategies.Add("a");
+            state.Strategies.Add(new StrategyEntry { Name = "a", Commitment = 0.25, ActivatedUT = 9 });
             CareerStore.Save(root, state);
             CareerStore.Save(root, state);
             var read = CareerStore.Load(root);
             Assert.Equal(123.5, read.Funds, 6);
             Assert.Equal(-2.0, read.Reputation, 6);
             Assert.Equal(new[] { "start" }, read.UnlockedTechNodes);
-            Assert.Equal(new[] { "a" }, read.ActiveStrategies);
+            Assert.Equal(new[] { "a" }, read.Strategies.Select(e => e.Name).ToArray());
             Assert.False(File.Exists(CareerStore.PathIn(root) + ".tmp"));
 
             File.WriteAllText(CareerStore.PathIn(root), "{ not json");

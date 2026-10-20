@@ -41,6 +41,7 @@ public sealed partial class HubView : CanvasLayer
     private TechTreeWindow? _techTree;
     private AstronautComplexWindow? _complex;
     private MissionControlWindow? _missionControl;
+    private AdministrationWindow? _administration;
     private FacilityInfoPanel? _facilityInfo;
     private readonly PanelContainer _resourcePill;
     private readonly Label _scienceValue = UiKit.Text("0", UiTheme.FontBody);
@@ -385,6 +386,22 @@ public sealed partial class HubView : CanvasLayer
         return _missionControl;
     }
 
+    /// <summary>Plan 424: the Administration window, or null until <see cref="OpenAdministration"/>.</summary>
+    public AdministrationWindow? Administration => _administration;
+
+    /// <summary>Plan 424: shows the Administration of <paramref name="session"/> (built on the first call), or closes it when it is open.</summary>
+    public AdministrationWindow OpenAdministration(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null)
+    {
+        if (_administration is null)
+        {
+            _administration = new AdministrationWindow(session);
+            _root.AddChild(_administration);
+        }
+        _administration.Toggle(open);
+        CallDeferred(nameof(Place));
+        return _administration;
+    }
+
     /// <summary>Plan 417: the building info panel, or null until <see cref="OpenFacilityInfo"/>.</summary>
     public FacilityInfoPanel? FacilityInfo => _facilityInfo;
 
@@ -472,6 +489,8 @@ public sealed partial class HubView : CanvasLayer
             _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), margin);
         if (_complex is { Visible: true })
             _complex.SizeToViewport();
+        if (_administration is { Visible: true })
+            _administration.SizeToViewport();
         if (_techTree is { Visible: true })
             _techTree.SizeToViewport();
         if (_missionControl is { Visible: true })

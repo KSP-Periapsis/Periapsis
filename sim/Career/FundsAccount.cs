@@ -42,6 +42,9 @@ public enum FundsReason
 
     /// <summary>A first-time milestone's reward (plan 421).</summary>
     Milestone,
+
+    /// <summary>A strategy's activation cost, or funds a strategy converted from another currency (plan 424).</summary>
+    Strategy,
 }
 
 /// <summary>One change of the balance: <paramref name="Amount"/> is signed (negative: spent).</summary>

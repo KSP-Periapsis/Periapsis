@@ -249,9 +249,12 @@ public partial class Boot : Node3D
                 GD.PushWarning($"[Periapsis.Godot] facility limits file: {problem}");
             GD.Print($"[Periapsis.Godot] facility limits from {limitsFile}: {FacilityLimitsTable.Current.RecordedCount} figures");
         }
-        var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save, null, () => _session.Difficulty.FundsLossMultiplier);
+        var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save, null,
+            () => _session.Difficulty.FundsLossMultiplier * (_session.Strategies?.ChargeFactor(StrategyReasons.StructureConstruction) ?? 1.0));
         _session.Facilities = levels;
         levels.Changed += OnFacilityLevelChanged;
+        // Plan 424: a strategy's discount on a building's price carries its price in reputation.
+        levels.Upgraded += (_, cost) => _session.Strategies?.SettleCharge(StrategyReasons.StructureConstruction, cost);
     }
 
     private int ReadFacilityTier()

@@ -110,6 +110,9 @@ public sealed class ScienceLedger : IScienceLedger
     /// <summary>How the ledger finds the values of an experiment; null banks nothing.</summary>
     public ScienceSubjectResolver? Resolver { get; set; }
 
+    /// <summary>Plan 424: called with the kind of event and the points about to be banked (reward multiplier included); returns the points to bank. Null banks them as they are.</summary>
+    public Func<ScienceEventKind, double, double>? PointsFilter { get; set; }
+
     /// <summary>Raised after points are banked.</summary>
     public event Action<ScienceGain>? Gained;
 
@@ -223,6 +226,9 @@ public sealed class ScienceLedger : IScienceLedger
 
     private void BankPoints(ScienceEvent e, double points, string? title)
     {
+        // Plan 424: a strategy may turn part of a field gain into another currency; only what is left is banked here (the subject's earned amount is unchanged).
+        if (points > 0.0 && PointsFilter is { } filter)
+            points = filter(e.Kind, points);
         SetBalance(RawBalance + points);
         Changed?.Invoke();
         if (points > 0.0)

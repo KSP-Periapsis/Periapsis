@@ -31,9 +31,9 @@ public static class RecoveryRules
     }
 
     /// <summary>The payout for a vessel costing <paramref name="cost"/>, recovered <paramref name="distanceMetres"/> from the space centre on a body of radius <paramref name="radiusMetres"/>; <paramref name="gainMultiplier"/> is the difficulty's funds rewards.</summary>
-    public static RecoveryValue Value(CraftCost cost, double distanceMetres, double radiusMetres, double gainMultiplier)
+    public static RecoveryValue Value(CraftCost cost, double distanceMetres, double radiusMetres, double gainMultiplier, double maximumFactor = 1.0, double minimumFactor = 1.0)
     {
-        var fraction = FundsTuning.RecoveryFraction(distanceMetres, HalfCircumference(radiusMetres));
+        var fraction = FundsTuning.RecoveryFraction(distanceMetres, HalfCircumference(radiusMetres), maximumFactor, minimumFactor);
         var partsBase = System.Math.Max(0.0, cost.Dry - System.Math.Min(cost.ClampValue, cost.Dry));
         return new RecoveryValue(fraction, partsBase * fraction * gainMultiplier, cost.Resources * fraction * gainMultiplier);
     }

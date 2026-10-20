@@ -272,6 +272,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, MissionControlCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FacilitiesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, LoadingCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, StrategiesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, InboxCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -338,6 +339,8 @@ public partial class BootFlow : Node
             return FundsCheck.Create(this, _args);
         if (string.Equals(harness, FacilitiesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return FacilitiesCheck.Create(this, _args);
+        if (string.Equals(harness, StrategiesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return StrategiesCheck.Create(this, _args);
         if (string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return ModesCheck.Create(this, _args);
         if (string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
