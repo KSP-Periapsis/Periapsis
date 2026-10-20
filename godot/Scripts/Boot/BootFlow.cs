@@ -231,6 +231,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.VariantsScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.StackScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.ToolsScenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, EditorCheck.TechScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -284,6 +285,8 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, stack: true);
         if (string.Equals(harness, EditorCheck.ToolsScenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args, tools: true);
+        if (string.Equals(harness, EditorCheck.TechScenario, StringComparison.OrdinalIgnoreCase))
+            return EditorCheck.Create(this, _args, tech: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return SettingsCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))

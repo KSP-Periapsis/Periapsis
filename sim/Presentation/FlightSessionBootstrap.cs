@@ -303,6 +303,17 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] Science definitions not loaded: " + ex.Message);
         }
 
+        // Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
+        try
+        {
+            session.TechTree = Periapsis.Data.Science.TechTreeCatalogue.FromInstall(root, localization);
+            session.TechParts = partCatalogue;
+        }
+        catch (Exception ex)
+        {
+            log.Warn("[Periapsis] Tech tree not loaded: " + ex.Message);
+        }
+
         // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
         var dragCubeLabelReport = session.DragCubeLabelReport;
         if (dragCubeLabelReport != null)

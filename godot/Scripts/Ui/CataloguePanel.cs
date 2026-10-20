@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Periapsis.Data.Parts;
+using Periapsis.Sim.Career;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -30,13 +31,19 @@ public sealed partial class CataloguePanel : Control
     private LineEdit? _searchField;
     private Label? _count;
     private PanelContainer? _panel;
+    private readonly Func<PartAvailability?>? _availability;
+    private Button? _showLockedButton;
+    private bool _showLocked;
+    private readonly HashSet<string> _lockedShown = new(StringComparer.Ordinal);
 
     /// <param name="parts">The parts to list (the catalogue's listed parts).</param>
     /// <param name="displayName">A part's display name (the localisation is the head's).</param>
     /// <param name="previews">Renders the tiles' pictures (null: the tiles show no picture).</param>
     /// <param name="glyphs">The category glyphs of the icon bar (null: the bar shows each category's initial).</param>
-    public CataloguePanel(IReadOnlyList<PartDefinition> parts, Func<PartDefinition, string> displayName, PartPreviewRenderer? previews = null, CategoryGlyphs? glyphs = null)
+    /// <param name="availability">Plan 407: which parts the game lets the player use (null: all). In a science or career game the grid lists the researched parts and, behind the "Show locked" toggle, the rest greyed with a lock.</param>
+    public CataloguePanel(IReadOnlyList<PartDefinition> parts, Func<PartDefinition, string> displayName, PartPreviewRenderer? previews = null, CategoryGlyphs? glyphs = null, Func<PartAvailability?>? availability = null)
     {
+        _availability = availability;
         _parts = parts;
         _displayName = displayName;
         _previews = previews;
@@ -45,6 +52,9 @@ public sealed partial class CataloguePanel : Control
 
     /// <summary>Raised with the part a click picked.</summary>
     public event Action<PartDefinition>? PartPicked;
+
+    /// <summary>Plan 407: raised with a locked part and the line saying what unlocks it, when its greyed tile is clicked (the part is not picked).</summary>
+    public event Action<PartDefinition, string>? LockedPartPressed;
 
     /// <summary>Raised when a click landed on the panel's empty space (a drop of the part in hand).</summary>
     public event Action? BackgroundPressed;
@@ -82,6 +92,56 @@ public sealed partial class CataloguePanel : Control
     /// <summary>True when the category's icon-bar button shows an install glyph (not the initial).</summary>
     public bool CategoryHasGlyph(string category) => _iconButtons.TryGetValue(category, out var entry) && entry.Icon.Texture is not null;
 
+    /// <summary>Plan 407: true while the grid also lists the parts that are not unlocked yet (greyed, with a lock).</summary>
+    public bool ShowingLocked => _showLocked;
+
+    /// <summary>Plan 407: the names of the greyed (locked) tiles in the grid shown now.</summary>
+    public IReadOnlyCollection<string> LockedPartNames => _lockedShown;
+
+    /// <summary>Plan 407: the "Show locked" toggle (visible only in a game that gates parts).</summary>
+    public Button? ShowLockedButton => _showLockedButton;
+
+    /// <summary>Plan 407: shows or hides the locked parts (what the toggle does).</summary>
+    public void SetShowLocked(bool show)
+    {
+        _showLocked = show;
+        if (_showLockedButton is not null && _showLockedButton.ButtonPressed != show)
+            _showLockedButton.SetPressedNoSignal(show);
+        Rebuild();
+    }
+
+    /// <summary>Plan 407: redraws the grid after what is researched may have changed (the editor calls it when it is entered), moving to a category that has parts when the one shown has none.</summary>
+    public void RefreshAvailability()
+    {
+        if (_grid is null)
+            return;
+        if (ShownIn(_category).Count == 0 && string.IsNullOrWhiteSpace(_search))
+            _category = FirstCategoryWithParts();
+        Rebuild();
+    }
+
+    private IReadOnlyList<PartDefinition> ShownPool()
+    {
+        var availability = _availability?.Invoke();
+        if (availability is null || !availability.Gated || _showLocked)
+            return _parts;
+        var list = new List<PartDefinition>();
+        foreach (var part in _parts)
+            if (availability.IsAvailable(part))
+                list.Add(part);
+        return list;
+    }
+
+    private IReadOnlyList<PartDefinition> ShownIn(string category) => PartCatalogueQuery.Filter(ShownPool(), _displayName, null, category);
+
+    private string FirstCategoryWithParts()
+    {
+        foreach (var category in _categories)
+            if (ShownIn(category).Count > 0)
+                return category;
+        return _categories.Count > 0 ? _categories[0] : "";
+    }
+
     /// <summary>The picture a part's tile shows now (null while the tile has none yet, or when the part is not listed).</summary>
     public Texture2D? TilePicture(string partName) => _tilePictures.TryGetValue(partName, out var rect) ? rect.Texture : null;
 
@@ -107,6 +167,12 @@ public sealed partial class CataloguePanel : Control
             Rebuild();
         };
         column.AddChild(_searchField);
+        // Plan 407: in a science or career game the grid lists only what is unlocked; this toggle adds the rest, greyed with a lock.
+        _showLockedButton = UiKit.ActionButton("Show locked parts", "Also list the parts that are not unlocked yet, greyed out");
+        _showLockedButton.Name = "ShowLocked";
+        _showLockedButton.ToggleMode = true;
+        _showLockedButton.Toggled += on => SetShowLocked(on);
+        column.AddChild(_showLockedButton);
         column.AddChild(UiKit.HorizontalDivider());
 
         _grid = new GridContainer { Columns = UiTheme.EditorTileColumns, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -149,7 +215,7 @@ public sealed partial class CataloguePanel : Control
         };
         AddChild(_panel);
 
-        SelectCategory(_categories.Count > 0 ? _categories[0] : "");
+        SelectCategory(FirstCategoryWithParts());
     }
 
     public override void _ExitTree()
@@ -241,21 +307,36 @@ public sealed partial class CataloguePanel : Control
             }
         }
 
+        var availability = _availability?.Invoke();
+        var gated = availability is { Gated: true };
+        if (_showLockedButton is not null)
+            _showLockedButton.Visible = gated;
+        var pool = ShownPool();
         var shown = searching
-            ? PartCatalogueQuery.Filter(_parts, _displayName, _search)
-            : PartCatalogueQuery.Filter(_parts, _displayName, null, _category);
+            ? PartCatalogueQuery.Filter(pool, _displayName, _search)
+            : PartCatalogueQuery.Filter(pool, _displayName, null, _category);
+        _lockedShown.Clear();
         foreach (var part in shown)
         {
-            var tile = BuildTile(part);
+            var partLock = gated ? availability!.LockOf(part) : null;
+            var tile = BuildTile(part, partLock);
             _partButtons[part.Name] = tile;
+            if (partLock is not null)
+                _lockedShown.Add(part.Name);
             _grid.AddChild(tile);
         }
         _previews?.Request(shown.Select(part => part.Name));
+        // A category with nothing unlocked in it is dimmed in the bar.
+        foreach (var (name, entry) in _iconButtons)
+            entry.Button.Modulate = gated && ShownIn(name).Count == 0 ? new Color(1f, 1f, 1f, 0.4f) : UiTheme.NoModulate;
         if (_count is not null)
-            _count.Text = $"{shown.Count} part{(shown.Count == 1 ? "" : "s")}" + (searching ? " matching" : " in " + _category);
+        {
+            var hidden = gated && !_showLocked ? (searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartCatalogueQuery.Filter(_parts, _displayName, null, _category)).Count - shown.Count : 0;
+            _count.Text = $"{shown.Count} part{(shown.Count == 1 ? "" : "s")}" + (searching ? " matching" : " in " + _category) + (hidden > 0 ? $" ({hidden} locked, hidden)" : "");
+        }
     }
 
-    private Button BuildTile(PartDefinition part)
+    private Button BuildTile(PartDefinition part, PartLock? partLock = null)
     {
         var captionHeight = UiTheme.Px(UiTheme.FontCaption) * 2.6f;
         var label = UiKit.Text(_displayName(part), UiTheme.FontCaption);
@@ -284,13 +365,42 @@ public sealed partial class CataloguePanel : Control
             ClipContents = true,
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorTileWidth), UiTheme.Px(UiTheme.EditorTilePreview) + captionHeight + UiTheme.Px(8)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = _displayName(part),
+            TooltipText = partLock is null ? _displayName(part) : _displayName(part) + "\n" + partLock.Words,
         };
         button.AddChild(stack);
         var picked = part;
-        button.Pressed += () => PartPicked?.Invoke(picked);
+        if (partLock is null)
+            button.Pressed += () => PartPicked?.Invoke(picked);
+        else
+        {
+            // Plan 407: a locked part is greyed with a lock, shows what unlocks it, and cannot be picked.
+            stack.Modulate = new Color(1f, 1f, 1f, 0.4f);
+            var glyph = new LockGlyph { Name = "Lock", MouseFilter = MouseFilterEnum.Ignore };
+            glyph.AnchorLeft = 1f;
+            glyph.AnchorRight = 1f;
+            glyph.OffsetLeft = -UiTheme.Px(22);
+            glyph.OffsetRight = -UiTheme.Px(5);
+            glyph.OffsetTop = UiTheme.Px(5);
+            glyph.OffsetBottom = UiTheme.Px(25);
+            button.AddChild(glyph);
+            var words = partLock.Words;
+            button.Pressed += () => LockedPartPressed?.Invoke(picked, words);
+        }
         _tilePictures[part.Name] = picture;
         return button;
+    }
+
+    /// <summary>A small padlock, drawn so no font has to carry it (plan 407).</summary>
+    private sealed partial class LockGlyph : Control
+    {
+        public override void _Draw()
+        {
+            var w = Size.X;
+            var h = Size.Y;
+            var color = UiTheme.Warning;
+            DrawRect(new Rect2(0, h * 0.42f, w, h * 0.58f), color);
+            DrawArc(new Vector2(w * 0.5f, h * 0.42f), w * 0.30f, Mathf.Pi, Mathf.Pi * 2f, 12, color, Mathf.Max(2f, w * 0.13f), true);
+        }
     }
 
     private void OnPreviewReady(string partName)

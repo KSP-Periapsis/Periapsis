@@ -32,7 +32,25 @@ public sealed class PartDefinition
         SourceNode = sourceNode ?? throw new ArgumentNullException(nameof(sourceNode));
         ScaleKey = ReadFactor(sourceNode, "scale", 1.0);
         RescaleFactor = ReadFactor(sourceNode, "rescaleFactor", AbsentRescaleFactor);
+        TechRequired = FirstOrNull(sourceNode, "TechRequired")?.Trim() is { Length: > 0 } tech ? tech : null;
+        Cost = ReadNumber(sourceNode, "cost");
+        EntryCost = ReadNumber(sourceNode, "entryCost");
     }
+
+    /// <summary>
+    /// The tech node that unlocks this part in a science or career game (<c>TechRequired</c>, plan 407): a node id of <c>TechTree.cfg</c>, <c>Unresearcheable</c> (a part the tree never unlocks) or null
+    /// (the 5 prebuilt parts of the install: flag and the EVA figures, which carry none and are always available).
+    /// </summary>
+    public string? TechRequired { get; }
+
+    /// <summary>The part's <c>cost</c> in funds, or null when the file states none.</summary>
+    public double? Cost { get; }
+
+    /// <summary>The funds a career game charges once to unlock the part inside its node (<c>entryCost</c>), or null when the file states none.</summary>
+    public double? EntryCost { get; }
+
+    private static double? ReadNumber(ConfigNode node, string key) =>
+        FirstOrNull(node, key) is { } text && double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && !double.IsNaN(v) && !double.IsInfinity(v) ? v : null;
 
     /// <summary>The value of an absent <c>rescaleFactor</c> key (docs/01 §7.1 "Units of a node position", docs/09 rule 1).</summary>
     public const double AbsentRescaleFactor = 1.25;

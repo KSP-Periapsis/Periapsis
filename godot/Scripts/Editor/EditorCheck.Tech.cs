@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Godot;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>tech</c> scenario (plan 407, career step 07): the tech tree and part research through the player's input. A sandbox game first (the research building shows a notice and no tree, the editor's grid
+/// lists every part and has no lock toggle, no part is gated). Then the same game as a science game: the research building opens the tree window, which must hold the file's 63 nodes less the two empty ones it hides, with their icons drawn
+/// (a fit view paints every tile) and the start node researched; a click on a tile selects it and the side panel fills with its title, cost and parts (with pictures); Research with no points does nothing and
+/// says so; with the cost in hand it researches the node, spends the points and the header follows; the wheel zooms and a drag pans. In the assembly building only the researched parts are listed (the shared
+/// rule), the toggle adds the locked ones greyed with a lock and a click on one picks nothing; a loaded stock craft is flagged, Launch refuses it with the parts named, and so does the craft picker's launch;
+/// researching everything lets the same craft launch. Pictures <c>tech-*.png</c>. Arguments as for <c>editor</c>. Writes <c>harness-tech.json</c>.
+/// </summary>
+public sealed partial class EditorCheck
+{
+    /// <summary>The tech tree and part research scenario (plan 407, <c>EditorCheck.Tech.cs</c>).</summary>
+    public const string TechScenario = "tech";
+
+    private bool _techMode;
+
+    private DemoFreePlaySession TechSession => Flight!.Session!;
+
+    private TechTreeWindow? TechWindow => Flight?.Hub?.View.TechTree;
+
+    private int ListedInGrid()
+    {
+        var total = 0;
+        foreach (var category in Editor.Catalogue.Categories)
+        {
+            Editor.Catalogue.SelectCategory(category);
+            total += Editor.Catalogue.ListedPartNames.Count;
+        }
+        return total;
+    }
+
+    private void AddTechScript()
+    {
+        // 1. Sandbox: everything is available and the tree is hidden.
+        Do(() =>
+        {
+            var s = TechSession;
+            Check(s.GameMode == "Sandbox", "the harness game starts as a sandbox game");
+            Check(!s.PartAvailability.Gated && !s.TechEnabled, "sandbox gates no part and uses no tree");
+            Check(s.TechTree is { All.Count: 63 }, "the session has loaded the tree's 63 nodes");
+            Check(s.BuildTechTree() is { Enabled: false }, "sandbox: the tree model is disabled");
+            Flight!.ClickFacility("ResearchAndDevelopment");
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() => Check(TechWindow is null || !TechWindow.Visible, "sandbox: the research building opens no tree"));
+        OpenAndWait(CraftFacility.Vab);
+        Do(() =>
+        {
+            Check(Editor.Catalogue.ShowLockedButton is { Visible: false }, "sandbox: the editor has no 'show locked' toggle");
+            var listed = ListedInGrid();
+            _report["sandboxGridParts"] = listed;
+            Check(listed == Editor.PartCatalogue.ListedParts.Count, $"sandbox: the grid lists every part ({listed} of {Editor.PartCatalogue.ListedParts.Count})");
+            Check(Editor.LockedPartsInDraft().Count == 0, "sandbox: no part of a draft is locked");
+            Flight!.CloseEditor();
+        });
+
+        // 2. The same game as a science game: the research building is the tree.
+        Do(() =>
+        {
+            var s = TechSession;
+            s.GameMode = "Science";
+            Check(s.Tech.Nodes.SequenceEqual(new[] { "start" }), "a new science game starts with the start node researched and nothing else");
+            Check(s.TechEnabled && s.PartAvailability.Gated, "science gates parts through the tree");
+            Flight!.ClickFacility("ResearchAndDevelopment");
+        });
+        Add(() => TechWindow is { Visible: true } && TechWindow.Canvas.Model.Nodes.Count > 0 && _stepSeconds > 0.8);
+        Do(() =>
+        {
+            var w = TechWindow!;
+            var model = w.Canvas.Model;
+            _report["treeHeader"] = w.HeaderText;
+            Check(model.Nodes.Count == 61 && model.Edges.Count == 79, $"the tree window holds 61 nodes and 79 links (the file has 63 and 81; two nodes that unlock no part are hidden), got {model.Nodes.Count} and {model.Edges.Count}");
+            Check(model.ResearchedCount == 1 && model.Find("start")!.Status == TechNodeStatus.Researched, "only the start node is researched");
+            Check(model.Find("basicRocketry")!.Status == TechNodeStatus.Researchable && model.Find("heavyRocketry")!.Status == TechNodeStatus.Locked, "a child of start is researchable and a deep node is locked");
+            Check(w.HeaderText.Contains("1 of 61"), "the headline counts the researched nodes: " + w.HeaderText);
+            var view = w.GetViewportRect().Size;
+            Check(w.GlobalPosition.X >= 0 && w.GlobalPosition.Y >= 0 && w.GlobalPosition.X + w.Size.X <= view.X + 1 && w.GlobalPosition.Y + w.Size.Y <= view.Y + 1, $"the window is on screen: {w.GlobalPosition} {w.Size} in {view}");
+            Check(w.Canvas.Size.X > 400 && w.Canvas.Size.Y > 250, $"the canvas has room: {w.Canvas.Size}");
+            _report["windowSize"] = new[] { w.Size.X, w.Size.Y };
+            _report["canvasSize"] = new[] { w.Canvas.Size.X, w.Canvas.Size.Y };
+            Shot("tech-tree-start.png");
+            w.Canvas.FitAll();
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var w = TechWindow!;
+            // The fit view paints every tile, so every icon has been asked for.
+            _report["tilesDrawnInFit"] = w.Canvas.DrawnTiles;
+            Check(w.Canvas.DrawnTiles == 61, $"the fit view paints all 61 tiles, painted {w.Canvas.DrawnTiles}");
+            var icons = Flight!.TechIconsInUse;
+            _report["iconsFound"] = icons?.Found;
+            _report["iconsMissing"] = icons?.Missing;
+            Check(icons is { Found: > 0 }, "the node icons load from the install's textures");
+            Check(icons is { Missing: 0 }, $"every node icon is found in the install, {icons?.Missing} missing");
+            Shot("tech-tree-fit.png");
+            // Zoomed far in, tiles outside the view are not painted.
+            w.Canvas.ZoomAt(w.Canvas.Size * 0.5f, 6f);
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var w = TechWindow!;
+            _report["tilesDrawnZoomedIn"] = w.Canvas.DrawnTiles;
+            Check(w.Canvas.Zoom >= TechTreeCanvas.MaxZoom - 1e-3f && w.Canvas.DrawnTiles < 61, $"zoomed in (x{w.Canvas.Zoom}), only the tiles in view are painted ({w.Canvas.DrawnTiles})");
+            w.Canvas.ShowStart();
+        });
+        Add(() => _stepSeconds > 0.3);
+
+        // 3. A click on a tile selects it.
+        Do(() =>
+        {
+            var w = TechWindow!;
+            var at = w.Canvas.GlobalPosition + w.Canvas.TileCentre("basicRocketry")!.Value;
+            _report["clickAt"] = new[] { at.X, at.Y };
+            FlowCheckInput.Click(View, at);
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var w = TechWindow!;
+            Check(w.SelectedId == "basicRocketry", $"a click on the Basic Rocketry tile selects it, selected {w.SelectedId}");
+            var panel = w.PanelText;
+            _report["panel"] = new[] { panel.Title, panel.Status };
+            Check(panel.Title == "Basic Rocketry", "the panel shows the title: " + panel.Title);
+            Check(panel.Status.Contains("Costs 5") && panel.Status.Contains("not enough"), "the panel shows the cost and that there is not enough science: " + panel.Status);
+            Check(w.ResearchButton.Disabled, "Research is disabled without the science");
+            var expected = TechSession.TechParts!.ListedParts.Count(p => p.TechRequired == "basicRocketry");
+            _report["basicRocketryParts"] = expected;
+            Check(expected > 0 && w.PartRows.Count == expected, $"the panel lists the node's {expected} parts, listed {w.PartRows.Count}");
+        });
+        Add(() => TechWindow!.PartPicturesShown == TechWindow.PartRows.Count || (_stepSeconds > 120 && FailOnce("the part pictures did not render in 120 s")));
+        Do(() =>
+        {
+            Shot("tech-node-details.png");
+            // Research without points: nothing happens, with the reason.
+            var w = TechWindow!;
+            var result = w.ResearchSelected();
+            Check(result == ResearchResult.NotEnoughScience && !TechSession.Tech.Has("basicRocketry"), $"research with no science does nothing, got {result}");
+            Check(w.PanelText.Feedback.Contains("Not enough"), "the panel says why: " + w.PanelText.Feedback);
+            // The cost in hand: the button is live.
+            TechSession.AddSciencePoints(5);
+            w.Refresh();
+            Check(!w.ResearchButton.Disabled, "with the cost in hand Research is enabled");
+            FlowCheckInput.Click(View, w.ResearchButton.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var w = TechWindow!;
+            Check(TechSession.Tech.Has("basicRocketry"), "a click on Research buys the node");
+            Check(Math.Abs(TechSession.ScienceBalance) < 1e-9, $"the cost was spent exactly, balance {TechSession.ScienceBalance}");
+            Check(w.HeaderText.Contains("2 of 61"), "the headline follows: " + w.HeaderText);
+            Check(w.Canvas.Model.Find("basicRocketry")!.Status == TechNodeStatus.Researched && w.Canvas.Model.Find("generalRocketry")!.Status == TechNodeStatus.Researchable, "the node is researched and its child opens");
+            Check(w.ResearchButton.Disabled && w.ResearchButton.Text == "Researched", "the button reads Researched and is off");
+            Check(TechStore.FilePath is { } path && File.Exists(path) && File.ReadAllText(path).Contains("basicRocketry"), "tech.cfg in the game's folder holds the research");
+            Shot("tech-researched.png");
+            // The wheel zooms around the pointer and a drag pans (real events).
+            var centre = w.Canvas.GlobalPosition + w.Canvas.Size * 0.5f;
+            _report["zoomBefore"] = w.Canvas.Zoom;
+            Input.ParseInputEvent(new InputEventMouseMotion { Position = centre, GlobalPosition = centre });
+            Input.ParseInputEvent(new InputEventMouseButton { Position = centre, GlobalPosition = centre, ButtonIndex = MouseButton.WheelUp, Pressed = true });
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var w = TechWindow!;
+            Check(w.Canvas.Zoom > TechTreeCanvas.StartZoom, $"the wheel zooms in, zoom now {w.Canvas.Zoom}");
+            _report["zoomAfter"] = w.Canvas.Zoom;
+            TechWindow!.Toggle(false);
+        });
+
+        // 4. The editor lists what is researched.
+        OpenAndWait(CraftFacility.Vab);
+        Do(() =>
+        {
+            var s = TechSession;
+            var catalogue = Editor.Catalogue;
+            Check(catalogue.ShowLockedButton is { Visible: true }, "science: the editor has the 'show locked' toggle");
+            var available = Editor.PartCatalogue.ListedParts.Count(s.PartAvailability.IsAvailable);
+            var listed = ListedInGrid();
+            _report["scienceGridParts"] = listed;
+            _report["scienceAvailableParts"] = available;
+            Check(listed == available && available < Editor.PartCatalogue.ListedParts.Count, $"the grid lists the {available} researched parts of {Editor.PartCatalogue.ListedParts.Count}, listed {listed}");
+            Check(catalogue.LockedPartNames.Count == 0, "no locked tile is shown by default");
+            catalogue.SelectCategory(catalogue.Categories.First(c => PartCatalogueQuery.GroupByCategory(Editor.PartCatalogue.ListedParts.Where(s.PartAvailability.IsAvailable), p => p.Name).ContainsKey(c) && c != "Other"));
+        });
+        Add(() => _stepSeconds > 1.5);
+        Do(() =>
+        {
+            Shot("tech-editor-available.png");
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            catalogue.SetShowLocked(true);
+            var withLocked = ListedInGrid();
+            Check(withLocked == Editor.PartCatalogue.ListedParts.Count, $"with the toggle on the grid lists every part, listed {withLocked}");
+            // Pick a category that holds both, to see the greyed tiles beside the live ones.
+            var mixed = catalogue.Categories.First(c => { catalogue.SelectCategory(c); return catalogue.LockedPartNames.Count > 0 && catalogue.ListedPartNames.Count > catalogue.LockedPartNames.Count; });
+            catalogue.SelectCategory(mixed);
+            _report["mixedCategory"] = mixed;
+            _report["lockedInMixed"] = catalogue.LockedPartNames.Count;
+            var tile = catalogue.ButtonFor(catalogue.LockedPartNames.First())!;
+            Check(tile.TooltipText.Contains("Research"), "a locked tile's tooltip says what unlocks it: " + tile.TooltipText);
+            Check(tile.FindChild("Lock", true, false) is not null, "a locked tile carries a lock");
+        });
+        Add(() => _stepSeconds > 1.5);
+        Do(() =>
+        {
+            Shot("tech-editor-locked.png");
+            var tile = Editor.Catalogue.ButtonFor(Editor.Catalogue.LockedPartNames.First())!;
+            FlowCheckInput.Click(View, tile.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            Check(!Editor.Placement.Placing && Editor.Draft.Entries.Count == 0, "a click on a locked tile picks nothing");
+            Editor.Catalogue.SetShowLocked(false);
+        });
+
+        // 5. A craft with locked parts is flagged and does not launch.
+        Do(() =>
+        {
+            var path = Path.Combine(_installPath, "Ships", "VAB", "Kerbal X.craft");
+            Check(Editor.LoadFile(path), "the stock craft loads into the editor");
+            var locked = Editor.LockedPartsInDraft();
+            _report["lockedInStockCraft"] = locked.Count;
+            Check(locked.Count > 0, "the stock craft holds parts the new game has not unlocked");
+            var refusal = Editor.LaunchRefusal();
+            _report["refusal"] = refusal;
+            Check(refusal is not null && refusal.StartsWith("Cannot launch:") && locked.All(p => refusal.Contains(Editor.DisplayName(p))), "the refusal names every locked part");
+            Check(Editor.Launch() is null, "Launch refuses a craft with locked parts");
+            Shot("tech-editor-refused.png");
+            Flight!.CloseEditor();
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            // The hub's craft picker refuses it too: the world stays empty and the message log says why.
+            var path = Path.Combine(_installPath, "Ships", "VAB", "Kerbal X.craft");
+            Flight!.LaunchCraft(new CraftListEntry("Kerbal X", path, CraftSource.Install, CraftFacility.Vab, DateTime.UtcNow), SpawnSite.Pad);
+            Check(TechSession.VesselCount == 0 && Flight.HubActive, "the craft picker's launch is refused: no vessel, still at the space centre");
+            Check(TechSession.Messages.NewestFirst().Any(m => m.Title.StartsWith("Launch refused")), "the message log says the launch was refused");
+        });
+        Add(() => _stepSeconds > 0.5);
+        Do(() =>
+        {
+            var path = Path.Combine(_installPath, "Ships", "VAB", "Kerbal X.craft");
+            Shot("tech-launch-refused.png");
+            // Everything researched: the same craft is let through.
+            TechSession.UnlockAllTech();
+            Check(TechSession.LaunchRefusalForCraftFile(path, TechSession.TechParts!) is null, "with every node researched the refusal is gone");
+        });
+        OpenAndWait(CraftFacility.Vab);
+        Do(() =>
+        {
+            Check(Editor.LockedPartsInDraft().Count == 0 && Editor.LaunchRefusal() is null, "with every node researched no part of the draft is locked");
+            var shownNow = Editor.Catalogue.ListedPartNames.Count;
+            var all = ListedInGrid();
+            // Every part but the ones no node unlocks (the tree's Unresearcheable marker: the two space-rock bodies).
+            var researchable = Editor.PartCatalogue.ListedParts.Count(p => p.TechRequired != Periapsis.Data.Science.TechTreeCatalogue.Unresearchable);
+            _report["gridPartsAllResearched"] = all;
+            _report["unresearchableParts"] = Editor.PartCatalogue.ListedParts.Count - researchable;
+            Check(shownNow > 0 && all == researchable && researchable < Editor.PartCatalogue.ListedParts.Count, $"and the grid lists every part a node unlocks: {shownNow} in the category shown, {all} of {researchable} over all");
+            Check(Editor.Launch() is not null, "and the craft launches");
+            _report["techState"] = TechSession.Tech.Nodes.Count;
+        });
+    }
+}

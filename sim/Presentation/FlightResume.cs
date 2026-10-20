@@ -65,6 +65,10 @@ public static class FlightResume
         if (loadedWorld.ScienceArchive is { } archive && session.RealScienceLedger is { } ledger)
             ledger.LoadFrom(archive);
 
+        // Plan 407: and the researched technologies (a save without them leaves the game's own).
+        if (loadedWorld.TechState is { } tech)
+            session.Tech.LoadFrom(tech, session.TechTree);
+
         // Set the mission clock to the save's UT. SetUniversalTime is the right call here precisely because it "does not
         // re-propagate vessels": the loaded vessels already carry the orbital elements they had at the save epoch, so they
         // are correct where they stand.

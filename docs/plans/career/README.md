@@ -27,7 +27,7 @@ Steps are independently shippable: after each, the game runs, sandbox is unchang
 | 04 | [Science definitions, situations and biomes](04-science-definitions.md) **(done: plan 404)** | science, career | M | 01 |
 | 05 | [Experiments: collect, transmit, recover](05-science-collection.md) **(done: plan 405)** | science, career | L | 04 |
 | 06 | [Science points, diminishing returns, R&D archive](06-science-archive.md) **(done: plan 406)** | science, career | M | 05 |
-| 07 | [The tech tree](07-tech-tree.md) | science, career | L | 06 (03 for the R&D level gate) |
+| 07 | [The tech tree](07-tech-tree.md) **(done: plan 407)** | science, career | L | 06 (03 for the R&D level gate) |
 | 08 | [Reputation](08-reputation.md) | career | S | 02 |
 | 09 | [Contracts: offers, parameters, rewards](09-contracts-engine.md) | career | XL | 02, 06, 08 |
 | 10 | [Mission Control UI and contract tracking](10-mission-control-ui.md) | career | L | 09 |

@@ -34,6 +34,7 @@ public sealed partial class HubView : CanvasLayer
     private MessageLog? _messages;
     private MessagesWindow? _inbox;
     private ScienceArchiveWindow? _archive;
+    private TechTreeWindow? _techTree;
 
     public HubView()
     {
@@ -245,6 +246,22 @@ public sealed partial class HubView : CanvasLayer
         return _archive;
     }
 
+    /// <summary>Plan 407: the research building's tech tree window, or null until <see cref="OpenTechTree"/>.</summary>
+    public TechTreeWindow? TechTree => _techTree;
+
+    /// <summary>Plan 407: shows the tech tree of <paramref name="session"/> (built on the first call with the icons and the part previews the host made), or closes it when it is open.</summary>
+    public TechTreeWindow OpenTechTree(Periapsis.Sim.Presentation.DemoFreePlaySession session, TechIcons? icons, PartPreviewRenderer? previews, bool? open = null)
+    {
+        if (_techTree is null)
+        {
+            _techTree = new TechTreeWindow(session, icons, previews, () => OpenScienceArchive(session, true));
+            _root.AddChild(_techTree);
+        }
+        _techTree.Toggle(open);
+        CallDeferred(nameof(Place));
+        return _techTree;
+    }
+
     /// <summary>Opens or closes the message window (the icon's button).</summary>
     public void ToggleInbox(bool? open = null)
     {
@@ -308,6 +325,8 @@ public sealed partial class HubView : CanvasLayer
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)
             _archive.Position = new Vector2(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), margin);
+        if (_techTree is { Visible: true })
+            _techTree.SizeToViewport();
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
         _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin);

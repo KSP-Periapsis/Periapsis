@@ -408,6 +408,8 @@ public partial class Boot : Node3D
             _session.UseMessageLog(MessageStore.Log);
             // Plan 406: so is the science ledger (the points and each subject's progress): read from the game's folder, written at every change.
             ScienceStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.RealScienceLedger);
+            // Plan 407: and the researched technologies (tech.cfg beside it; a game with none begins with the tree's start node).
+            TechStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.Tech, _session.TechTree);
             if (resumeContent is not null)
             {
                 try

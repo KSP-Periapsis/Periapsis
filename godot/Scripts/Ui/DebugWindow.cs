@@ -19,6 +19,7 @@ namespace Periapsis.GodotHead.Ui;
 /// </param>
 /// <param name="Science">Plan 404: the science subject text for an experiment id (null or empty: the situation and biome only). Null: no science section.</param>
 /// <param name="Experiments">Plan 404: the experiments the science section offers (id and title). Null or empty: no section.</param>
+/// <param name="Career">Plan 407: the research cheats (add science, unlock every technology), offered in a science or career game. Null: no section.</param>
 public sealed record DebugActions(
     Func<IReadOnlyList<(int Id, string Name)>> Bodies,
     Func<int, double, bool, (bool Ok, string Message)> SetOrbit,
@@ -27,7 +28,14 @@ public sealed record DebugActions(
     Func<int> CurrentBody,
     Func<IReadOnlyList<(string Label, int BodyId, double Latitude, double Longitude)>>? Sites = null,
     Func<string?, string>? Science = null,
-    Func<IReadOnlyList<(string Id, string Title)>>? Experiments = null);
+    Func<IReadOnlyList<(string Id, string Title)>>? Experiments = null,
+    DebugCareerActions? Career = null);
+
+/// <summary>The research cheats of the debug window (plan 407, career README rule 5): they are also the harness's scenario setup.</summary>
+/// <param name="Enabled">True in a science or career game (the section is shown only then).</param>
+/// <param name="AddScience">Adds science points to the balance.</param>
+/// <param name="UnlockAll">Researches every technology without spending anything.</param>
+public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll);
 
 /// <summary>
 /// The debug window (plan 332): opened with Alt+F12 or from the settings window, a small panel over the flight that moves the active craft without flying there.
@@ -150,6 +158,20 @@ public sealed partial class DebugWindow : DraggablePanel
         if (_science is not null)
             column.AddChild(UiKit.HorizontalDivider());
 
+
+        if (_actions.Career is { } career && career.Enabled())
+        {
+            column.AddChild(UiKit.Section("Research"));
+            var science = UiKit.ActionButton("Add 100 science", "Adds 100 science points to the balance");
+            science.Name = "AddScience";
+            science.Pressed += () => career.AddScience(100.0);
+            column.AddChild(science);
+            var unlock = UiKit.ActionButton("Unlock all technologies", "Researches every technology without spending science");
+            unlock.Name = "UnlockAllTech";
+            unlock.Pressed += () => career.UnlockAll();
+            column.AddChild(unlock);
+            column.AddChild(UiKit.HorizontalDivider());
+        }
 
         var bodies = _actions.Bodies();
         foreach (var body in bodies)

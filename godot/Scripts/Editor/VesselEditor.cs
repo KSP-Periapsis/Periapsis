@@ -162,6 +162,32 @@ public sealed partial class VesselEditor : Node
     /// <summary>The centre of lift the marker was last put at (the shared <see cref="EditorCentreOfLift"/> of the draft), or null for a craft with no lifting surface.</summary>
     public Vec3? CentreOfLift => _centreOfLift;
 
+    /// <summary>
+    /// Plan 407: which parts the game lets the player use (the session's <see cref="Periapsis.Sim.Career.PartAvailability"/>); null or not gated (sandbox) means all. The catalogue panel lists only unlocked
+    /// parts (the locked ones behind a toggle, greyed), a loaded craft that holds locked parts is flagged, and Launch refuses one.
+    /// </summary>
+    public Func<Periapsis.Sim.Career.PartAvailability?>? Availability { get; init; }
+
+    /// <summary>Plan 407: the parts of the draft that are not unlocked, each once, in draft order (none in sandbox).</summary>
+    public IReadOnlyList<PartDefinition> LockedPartsInDraft()
+    {
+        var availability = Availability?.Invoke();
+        if (availability is not { Gated: true })
+            return Array.Empty<PartDefinition>();
+        var names = new List<string>();
+        foreach (var e in _draft.Entries)
+            names.Add(e.PartName);
+        return availability.LockedAmong(_catalogue, names);
+    }
+
+    private int _lockedCount;
+
+    /// <summary>Plan 407: counts the locked parts of the draft again (the status line shows the number; it is not recomputed every frame of a drag).</summary>
+    private void RefreshLockedCount() => _lockedCount = LockedPartsInDraft().Count;
+
+    /// <summary>Plan 407: the text refusing a launch of the draft because of locked parts, or null when it may launch.</summary>
+    public string? LaunchRefusal() => Availability?.Invoke()?.LaunchRefusal(LockedPartsInDraft(), DisplayName);
+
     /// <summary>The install's physics configuration (its lift curves), for the centre-of-lift marker; null until the session has loaded it.</summary>
     public Func<Periapsis.Data.Physics.PhysicsConfig?>? PhysicsConfig { get; init; }
 
@@ -272,7 +298,8 @@ public sealed partial class VesselEditor : Node
 
         _previews = new PartPreviewRenderer(_models);
         AddChild(_previews);
-        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)));
+        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)), () => Availability?.Invoke());
+        _cataloguePanel.LockedPartPressed += (part, words) => Note(DisplayName(part) + " is locked. " + words);
         // Plan 327: with a part in hand, a click on a tile drops (discards) the held part, as a click on the grid's background does; it does not pick the tile's part.
         _cataloguePanel.PartPicked += part =>
         {
@@ -442,6 +469,9 @@ public sealed partial class VesselEditor : Node
         _scene.Camera.MakeCurrent();
         ApplyShadows();
         FrameDraft();
+        // Plan 407: what was researched since the last visit (the research building is in the hub) shows up in the grid.
+        _cataloguePanel.RefreshAvailability();
+        RefreshLockedCount();
         UpdateStatus();
     }
 
@@ -548,7 +578,10 @@ public sealed partial class VesselEditor : Node
         _history.Reset(_draft);
         FrameDraft();
         RefreshCentres();
-        Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : ""));
+        var lockedOnLoad = LockedPartsInDraft();
+        _lockedCount = lockedOnLoad.Count;
+        Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : "")
+            + (lockedOnLoad.Count > 0 ? ". Warning: " + lockedOnLoad.Count + (lockedOnLoad.Count == 1 ? " part is" : " parts are") + " not unlocked yet and the craft cannot launch: " + string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName)) : ""));
         GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
         return true;
     }
@@ -803,6 +836,12 @@ public sealed partial class VesselEditor : Node
             Note("Nothing to launch: the craft is empty.");
             return null;
         }
+        // Plan 407: a craft that holds a part the game has not unlocked does not launch; the status line names the parts and the technology each needs.
+        if (LaunchRefusal() is { } refusal)
+        {
+            Note(refusal);
+            return null;
+        }
         if (_editorDirectory() is not { } directory)
         {
             Note("Nothing launched: no game is active, so there is no Editor folder to write to.");
@@ -935,6 +974,7 @@ public sealed partial class VesselEditor : Node
     private void OnDraftChanged()
     {
         _autosaveDirty = true;
+        RefreshLockedCount();
         UpdateStatus();
         RefreshCentres();
     }
@@ -955,6 +995,8 @@ public sealed partial class VesselEditor : Node
         foreach (var e in _draft.Entries)
             mass += e.MassTonnes ?? (_catalogue.TryGet(e.PartName, out var def) ? def?.MassTonnes ?? 0.0 : 0.0);
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
+        if (_lockedCount > 0)
+            summary += ", " + _lockedCount + " locked";
         var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
     }

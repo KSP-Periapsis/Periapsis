@@ -239,6 +239,23 @@ public sealed class ScienceLedger : IScienceLedger
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Spends <paramref name="points"/> from the balance (plan 407, a tech node's cost). False, and nothing changes, when science is off or the balance is short. The launch mark gives up the same points
+    /// (to at most its own balance), so a revert never refunds what was spent after the launch.
+    /// </summary>
+    public bool TrySpend(double points)
+    {
+        if (!Enabled || points < 0.0 || RawBalance + 1e-9 < points)
+            return false;
+        if (points == 0.0)
+            return true;
+        SetBalance(RawBalance - points);
+        if (_launch is not null)
+            _launch = _launch with { Balance = System.Math.Max(0.0, _launch.Balance - points) };
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>The biome key at the tail of a subject id (<c>experiment@BodyNameSituationBiome</c>), or empty.</summary>
     public static string BiomeOf(string subjectId, string bodyName, ScienceSituation situation)
     {

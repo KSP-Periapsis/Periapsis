@@ -288,6 +288,13 @@ public partial class Boot
                 else
                     _hub!.View.ShowNotice("Sandbox: science points are not earned, so there is no archive.");
                 break;
+            case HubClickKind.OpenTechTree:
+                // Plan 407: the research building is the tech tree; a sandbox game has everything, so the tree is hidden and it says so.
+                if (_session!.TechEnabled)
+                    OpenTechTree();
+                else
+                    _hub!.View.ShowNotice("Sandbox: every part is available, so there is no tree to research.");
+                break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");
                 break;
@@ -301,6 +308,29 @@ public partial class Boot
         var gameRoot = slug is null ? null : GameFolderOrOpen().GameDirectoryPath(slug);
         var folders = CraftFolders.FromRoots(gameRoot, _installRoot);
         return CraftList.ForFacility(CraftList.Compose(folders), facility);
+    }
+
+    private TechIcons? _techIcons;
+    private PartPreviewRenderer? _techPreviews;
+
+    /// <summary>Plan 407: the node icons the research window loaded (the harness counts them), or null until it was opened.</summary>
+    public TechIcons? TechIconsInUse => _techIcons;
+
+    /// <summary>Plan 407: the click on a facility by its node name, as the hub's picking resolves it (the harness presses the research building without aiming at it).</summary>
+    public void ClickFacility(string nodeName) => OnHubClick(nodeName, HubFacilityRules.Resolve(nodeName, _session is { VesselCount: > 0 }));
+
+    /// <summary>Plan 407: opens the research building's tech tree window over the hub (icons from the install's textures, part pictures rendered on demand).</summary>
+    public TechTreeWindow? OpenTechTree(bool? open = null)
+    {
+        if (_hub is null || _session is null)
+            return null;
+        _techIcons ??= new TechIcons(_bodies?.SharedCatalog, message => GD.Print(message));
+        if (_techPreviews is null && _boot?.PartCatalogue is { } catalogue)
+        {
+            _techPreviews = new PartPreviewRenderer(new EditorPartModels(catalogue, Path.Combine(_installRoot, "GameData"), message => GD.Print(message)));
+            AddChild(_techPreviews);
+        }
+        return _hub.View.OpenTechTree(_session, _techIcons, _techPreviews, open);
     }
 
     private void OpenCraftPicker(string nodeName, HubClick click)
@@ -345,6 +375,7 @@ public partial class Boot
                 () => slug is null ? null : folder.ReadSavePointSfs(slug, GameFolder.PersistentName))
             {
                 TextureCatalog = _bodies?.SharedCatalog,
+                Availability = () => _session?.PartAvailability,
                 PhysicsConfig = () => _boot?.PhysicsConfig,
                 ShadowQuality = () => Settings.Graphics.ShadowQuality,
             };
@@ -421,6 +452,13 @@ public partial class Boot
         PerfLog.Event("launch from hub: " + entry.Name + " at " + site);
         using var launchScope = PerfLog.Begin("hub-launch");
         CloseCraftPicker();
+        // Plan 407: a craft with parts the game has not unlocked does not launch; the notice and the message log name them and the technology each needs.
+        if (_session!.LaunchRefusalForCraftFile(entry.Path, _boot!.PartCatalogue!) is { } refusal)
+        {
+            _hub!.View.ShowNotice(refusal);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Science, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, refusal);
+            return false;
+        }
         (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site, place);
         if (!result.Spawned)
