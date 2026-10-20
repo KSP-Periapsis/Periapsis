@@ -41,17 +41,27 @@ public sealed class PartGlow
     /// <summary>The material property the clips drive.</summary>
     public const string EmissiveProperty = "_EmissiveColor";
 
+    /// <summary>The material property whose colour curves a clip may animate instead (plan 448: the Ion engine's glow plane).</summary>
+    public const string ColorProperty = "_Color";
+
     /// <summary>One model object a glow clip drives.</summary>
     public sealed class Target
     {
-        internal Target(string path, HermiteCurve?[] curves)
+        internal Target(string path, HermiteCurve?[] curves, bool drivesBaseColor = false)
         {
             Path = path;
             Curves = curves;
+            DrivesBaseColor = drivesBaseColor;
         }
 
         /// <summary>The curve's target path, relative to the clip's owner object (empty: the owner itself).</summary>
         public string Path { get; }
+
+        /// <summary>
+        /// True when the curves animate the surface's base colour (<c>_Color</c>: the Ion engine's glow plane, plan 448) rather than the emissive colour. The
+        /// surface is an unlit glow plane, so a head writes the colour as its unlit colour and draws it added to what is behind it [H].
+        /// </summary>
+        public bool DrivesBaseColor { get; }
 
         internal HermiteCurve?[] Curves { get; }
     }
@@ -140,32 +150,34 @@ public sealed class PartGlow
 
     private static List<Target> TargetsOf(AnimationClip clip)
     {
-        var byPath = new Dictionary<string, HermiteCurve?[]>(StringComparer.Ordinal);
-        var order = new List<string>();
+        var byPath = new Dictionary<(string, bool), HermiteCurve?[]>();
+        var order = new List<(string, bool)>();
         foreach (var curve in clip.Curves)
         {
             if (curve.Kind != AnimationCurveKind.Material || curve.Keys.Count == 0)
                 continue;
+            var baseColor = curve.Property.StartsWith(ColorProperty + ".", StringComparison.Ordinal);
             var component = curve.Property switch
             {
-                EmissiveProperty + ".r" => 0,
-                EmissiveProperty + ".g" => 1,
-                EmissiveProperty + ".b" => 2,
+                EmissiveProperty + ".r" or ColorProperty + ".r" => 0,
+                EmissiveProperty + ".g" or ColorProperty + ".g" => 1,
+                EmissiveProperty + ".b" or ColorProperty + ".b" => 2,
                 _ => -1,
             };
             if (component < 0)
                 continue;
-            if (!byPath.TryGetValue(curve.TargetPath, out var curves))
+            var key = (curve.TargetPath, baseColor);
+            if (!byPath.TryGetValue(key, out var curves))
             {
                 curves = new HermiteCurve?[3];
-                byPath[curve.TargetPath] = curves;
-                order.Add(curve.TargetPath);
+                byPath[key] = curves;
+                order.Add(key);
             }
             curves[component] = ClipPose.BuildCurve(curve);
         }
         var targets = new List<Target>(order.Count);
-        foreach (var path in order)
-            targets.Add(new Target(path, byPath[path]));
+        foreach (var key in order)
+            targets.Add(new Target(key.Item1, byPath[key], key.Item2));
         return targets;
     }
 

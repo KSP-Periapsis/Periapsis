@@ -32,13 +32,9 @@ Every body now turns with the rotation period stored in its `CelestialBody` obje
 ### Most engine sounds are silent: embedded Vorbis clips cannot be decoded - [found 2026-10-16, plan 315]
 The Vorbis banks in the player files have no setup headers (`docs/08` section 2.2.7), so engage, disengage, flameout, jet, ion and vent clips (130 of 193 engine voices in the census) play nothing; only PCM16 and loose WAVE clips sound, with two stand-ins for the heavy engines' loop. The Unity head's sound player has not been run in the Editor. Backlog `sound-part-b`. [verified]
 
-### Godot editor thrust-centre marker sits at engine part origins, not nozzle transforms - [found 2026-10-16, plan 309]
-Unity's flight CoT marker sits at each engine's thrust-vector transform; the shared `CraftAssembly.ThrustCentre` (and so the Godot editor marker) uses part origins, the sim's own thrust anchor, so the marker can sit a little off the nozzle. Flight physics apply thrust from the same part origins. [verified]
-
 ### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
 
-- The heat-shield char `ModuleColorChanger` (8 modules, `_BurnColor`, driven by the ablator) is not driven and draws black. A plan of its own once the sim has the char.
-- The Ion engine's glow clip animates `_Color` of its glow plane, and the throttle clips of the turbojet, turbofan and ramjet nozzles and fans move transforms and a light: not played. Seven named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`), so those parts never glow.
+- The throttle clips of the turbojet, turbofan and ramjet nozzles and fans move transforms and a light: not played. Seven named clips do not exist in their models (v2 Mainsail, `solidBooster_v2`, two pointy cones and the standard cone, `S2-17Emissive_ESA`), so those parts never glow.
 - The lag unit (`responseSpeed` closes that fraction of the gap per 1/60 s: 16.7 s for the stock 0.001), the heat ramp (the tint's, 0.5 to 1 of the limit) and sampling the clip at position times its length are chosen, not measured. Compare against a reference play of one engine (glow after 5 s and 20 s at full throttle) and adjust `PartGlow`.
 - Unity was compiled offline (C# 9) but not run: `PeriapsisHarness.GlowReport()` is ready for a pad read at throttle 0 and 1.
 

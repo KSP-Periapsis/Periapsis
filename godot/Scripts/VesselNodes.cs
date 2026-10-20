@@ -575,6 +575,14 @@ public sealed class VesselNodes
     /// <summary>The temperature over the limit of each part that has one, by part instance id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
     public Func<IReadOnlyDictionary<string, double>?>? HeatRatios { get; set; }
 
+    /// <summary>Plan 448: the ablator left as a fraction of full of each part that carries ablator, by part instance id (the primary vessel only). Set by <see cref="Boot"/>.</summary>
+    public Func<IReadOnlyDictionary<string, double>?>? AblatorFractions { get; set; }
+
+    /// <summary>Harness: when set, every shield shows the char of this ablator fraction instead of the session's.</summary>
+    public double? ForcedAblatorFraction { get; set; }
+
+    private IReadOnlyDictionary<string, double>? _ablatorFractions;
+
     /// <summary>Harness: false makes the panels seek the sun at the tracking rate instead of turning to the session's facing at once.</summary>
     public bool UseSimFacing { get; set; } = true;
 
@@ -802,6 +810,7 @@ public sealed class VesselNodes
         AirspeedMetresPerSecond = vessel.AirspeedMetresPerSecond;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.root-transform", ref lap);
         var heatRatios = ForcedHeatRatio is null ? HeatRatios?.Invoke() : null;
+        _ablatorFractions = ForcedAblatorFraction is null ? AblatorFractions?.Invoke() : null;
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.heat-ratios", ref lap);
         _plumeTime += deltaSeconds;
         _plumeUsec = 0;
@@ -998,6 +1007,10 @@ public sealed class VesselNodes
             var ratio = ForcedHeatRatio
                 ?? (heatRatios is not null && part.PartInstanceId is { } heatId && heatRatios.TryGetValue(heatId, out var r) ? r : 0.0);
             heat.Apply(ratio);
+            // Plan 448: the shield's char follows the ablator left (full when no figure is known).
+            if (heat.Char is { } charNodes)
+                charNodes.Apply(ForcedAblatorFraction
+                    ?? (_ablatorFractions is not null && part.PartInstanceId is { } charId && _ablatorFractions.TryGetValue(charId, out var fraction) ? fraction : 1.0));
         }
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.heat", ref ppLap);
@@ -1152,7 +1165,9 @@ public sealed class VesselNodes
                     lightNodes.Restore(carriedLight.Level, carriedLight.ColourLevel);
                 _lights.Add(lightNodes);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.lights", ref lapR);
-                _heat.Add(PartHeatNodes.Capture(holder));
+                var heatNodes = PartHeatNodes.Capture(holder);
+                heatNodes.Char = PartCharNodes.Capture(clone, def);
+                _heat.Add(heatNodes);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.heat", ref lapR);
                 var glowNodes = mask.Glow ? PartGlowNodes.Capture(clone, def, model) : null;
                 if (glowNodes is not null && part.PartInstanceId is { } glowCarryId && glowCarry.TryGetValue(glowCarryId, out var carried))

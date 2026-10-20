@@ -149,7 +149,7 @@ public sealed class GlowCheck
                     var col = channel.ColorAt(target, channel.Position);
                     er += col.R; eg += col.G; eb += col.B;
                 }
-                var held = slot.MaterialCopy.Emission;
+                var held = slot.BaseColor ? slot.MaterialCopy.AlbedoColor : slot.MaterialCopy.Emission;
                 var error = Math.Max(Math.Abs(held.R - Math.Min(er, 1f)), Math.Max(Math.Abs(held.G - Math.Min(eg, 1f)), Math.Abs(held.B - Math.Min(eb, 1f))));
                 foreach (var (channel, _) in slot.Sources)
                 {
@@ -238,7 +238,7 @@ public sealed class GlowCheck
                 double? closed = null;
                 if (channel.Spec.Kind != GlowDriverKind.Heat && (track.SegmentFrames - 1) * Harness.FixedStepSeconds >= ClosedFormMinSeconds)
                     closed = track.SegmentTarget + (track.SegmentStart - track.SegmentTarget) * Math.Exp(-track.Speed * 60.0 * (track.SegmentFrames - 1) * Harness.FixedStepSeconds);
-                var slotColors = nodes.Slots.Where(sl => sl.Sources.Any(src => ReferenceEquals(src.Channel, channel))).Select(sl => sl.MaterialCopy.Emission).ToList();
+                var slotColors = nodes.Slots.Where(sl => sl.Sources.Any(src => ReferenceEquals(src.Channel, channel))).Select(sl => sl.BaseColor ? sl.MaterialCopy.AlbedoColor : sl.MaterialCopy.Emission).ToList();
                 var brightest = slotColors.Count == 0 ? new Color(0, 0, 0) : slotColors.OrderByDescending(col => col.R + col.G + col.B).First();
                 maxSlot = Math.Max(maxSlot, Math.Max(brightest.R, Math.Max(brightest.G, brightest.B)));
                 var colourAtPosition = nodes.Glow.Channels[c].Targets.Select(tg => nodes.Glow.Channels[c].ColorAt(tg, channel.Position)).OrderByDescending(col => col.R + col.G + col.B).First();

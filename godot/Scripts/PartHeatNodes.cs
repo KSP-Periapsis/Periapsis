@@ -21,6 +21,9 @@ public sealed class PartHeatNodes
     private bool _highlighted;
     private bool _dirty;
 
+    /// <summary>Plan 448: the char of an ablative shield, carried with the heat tint through a rebuild of the vessel's nodes; null for a part with none.</summary>
+    public PartCharNodes? Char { get; set; }
+
     /// <summary>The colour last written (alpha 0 when cool).</summary>
     public HeatTintColor Applied => _applied;
 

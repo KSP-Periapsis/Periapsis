@@ -142,6 +142,40 @@ public sealed partial class EditorScene : Node3D
             _cotMarker.Position = Frames.ToGodot(t);
     }
 
+    /// <summary>
+    /// Plan 448: the thrust centre at the engines' thrust transforms rather than their part origins: the mean of the nozzle positions as the model has them (read from the
+    /// holders, converted to the assembly frame), each engine's max thrust shared among its shown nozzles. A part whose model shows no thrust transform counts at its origin.
+    /// Null when the draft has no engine.
+    /// </summary>
+    public Vec3? NozzleThrustCentre(EditorAssemblyDraft draft)
+    {
+        var weighted = Vec3.Zero;
+        var total = 0.0;
+        var entries = draft.Entries;
+        for (var i = 0; i < entries.Count && i < _holders.Count; i++)
+        {
+            var entry = entries[i];
+            if (_models.Definition(entry.PartName) is not { } definition)
+                continue;
+            var thrust = DemoEngineModule.TryReadStockEngineThrust(definition);
+            if (thrust <= 0)
+                continue;
+            var origins = PlumeNodes.ThrustOrigins(_holders[i], definition);
+            if (origins.Count == 0)
+            {
+                weighted += entry.AssemblyPose.Position * thrust;
+            }
+            else
+            {
+                var transform = Frames.PartTransform(entry.AssemblyPose);
+                foreach (var origin in origins)
+                    weighted += Frames.ToAssembly(transform * origin) * (thrust / origins.Count);
+            }
+            total += thrust;
+        }
+        return total > 0 ? weighted / total : null;
+    }
+
     /// <summary>The deploy state of the placed parts (plan 332): folded or extended as each part's launch choice says, animated when the choice changes.</summary>
     public EditorDeployPreview Deploy => _deploy;
 

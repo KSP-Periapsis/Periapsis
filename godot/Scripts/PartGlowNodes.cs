@@ -24,6 +24,9 @@ public sealed class PartGlowNodes
         internal StandardMaterial3D Material = null!;
         internal MeshInstance3D Mesh = null!;
         internal int Surface;
+
+        /// <summary>True for a slot whose clip drives the base colour (an unlit glow plane, plan 448) rather than the emission.</summary>
+        public bool BaseColor { get; internal init; }
         internal readonly List<(PartGlow.Channel Channel, PartGlow.Target Target)> Sources = new();
 
         /// <summary>The colour last written (the sum of its sources, clamped at 1 per component).</summary>
@@ -92,16 +95,27 @@ public sealed class PartGlowNodes
                         continue;
                     for (var surface = 0; surface < mesh.GetSurfaceCount(); surface++)
                     {
-                        if ((instance.GetSurfaceOverrideMaterial(surface) ?? mesh.SurfaceGetMaterial(surface)) is not StandardMaterial3D source
-                            || !source.EmissionEnabled || source.EmissionTexture is null)
+                        if ((instance.GetSurfaceOverrideMaterial(surface) ?? mesh.SurfaceGetMaterial(surface)) is not StandardMaterial3D source)
+                            continue;
+                        // Plan 448: a clip on the base colour (the Ion engine's glow plane) colours an unlit plane, which needs no emissive mask.
+                        if (!target.DrivesBaseColor && (!source.EmissionEnabled || source.EmissionTexture is null))
                             continue;
                         masked = true;
                         if (!bySurface.TryGetValue((instance, surface), out var slot))
                         {
                             // The material is shared with every instance of the model: copy it for this part.
                             var copy = (StandardMaterial3D)source.Duplicate();
+                            if (target.DrivesBaseColor)
+                            {
+                                // A glow plane is added to what is behind it, so black at rest draws nothing [H].
+                                copy.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                                copy.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                                copy.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                                copy.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                                copy.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
+                            }
                             instance.SetSurfaceOverrideMaterial(surface, copy);
-                            slot = new Slot { Material = copy, Mesh = instance, Surface = surface };
+                            slot = new Slot { Material = copy, Mesh = instance, Surface = surface, BaseColor = target.DrivesBaseColor };
                             bySurface[(instance, surface)] = slot;
                             nodes._slots.Add(slot);
                         }
@@ -133,7 +147,10 @@ public sealed class PartGlowNodes
             if (color == slot.Applied)
                 continue;
             slot.Applied = color;
-            slot.Material.Emission = color;
+            if (slot.BaseColor)
+                slot.Material.AlbedoColor = color;
+            else
+                slot.Material.Emission = color;
         }
     }
 }

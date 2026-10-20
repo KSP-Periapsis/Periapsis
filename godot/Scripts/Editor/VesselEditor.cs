@@ -926,6 +926,9 @@ public sealed partial class VesselEditor : Node
             return;
         }
         var centres = EditorCentres.Compute(_draft, _catalogue);
+        // Plan 448: the thrust marker sits at the nozzles' thrust transforms, which only the drawn models know.
+        if (centres.CentreOfThrust is not null && _scene.NozzleThrustCentre(_draft) is { } nozzleCentre)
+            centres = centres with { CentreOfThrust = nozzleCentre };
         _centres = centres;
         _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, _showCentres);
         _centreOfLift = PhysicsConfig?.Invoke() is { } physics ? EditorCentreOfLift.Compute(_draft, _catalogue, physics) : null;

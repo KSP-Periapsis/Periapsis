@@ -144,6 +144,34 @@ public sealed class PlumeNodes
     }
 
     /// <summary>
+    /// Plan 448: the origins, in the holder's own frame, of the thrust transforms of an engine part that its current variant shows (the editor's thrust-centre marker sits
+    /// at them); empty when the part is not an engine or its model has none. The same nozzles the plumes are built on, without the flame's own anchor.
+    /// </summary>
+    public static List<Vector3> ThrustOrigins(Node3D holder, PartDefinition definition)
+    {
+        var result = new List<Vector3>();
+        if (!ExhaustRules.HasEngineModule(definition))
+            return result;
+        Node3D? clone = null;
+        foreach (var child in holder.GetChildren())
+        {
+            if (child is Node3D node && node.HasMeta(ModelBuilder.ModelNodeNameMeta))
+            {
+                clone = node;
+                break;
+            }
+        }
+        if (clone is null)
+            return result;
+        var nozzles = FindNozzles(clone, definition, ExhaustRules.ThrustVectorTransformName(definition));
+        if (nozzles.Count == 0)
+            return result;
+        foreach (var nozzle in ActiveNozzles(holder, clone, nozzles))
+            result.Add(RelativeTo(holder, nozzle).Origin);
+        return result;
+    }
+
+    /// <summary>
     /// Builds the plumes of an engine part under <paramref name="container"/>, or returns null when the part is not an engine or the model has
     /// no transform to emit from. <paramref name="holder"/> and <paramref name="clone"/> are the part's nodes (the clone is the model root).
     /// </summary>

@@ -51,13 +51,17 @@ public sealed partial class EditorCheck
         var camera = scene.Camera;
         var frames = scene.Frames;
         var expectedCom = Editor.Draft.Snapshot(Editor.PartCatalogue.ByName).CentreOfMass;
-        var expectedCot = IndependentThrustCentre();
+        // Plan 448: the marker sits at the nozzles' thrust transforms; the part-origin mean worked out above is reported beside it (the offset is the point of the change).
+        var originCot = IndependentThrustCentre();
+        var expectedCot = scene.NozzleThrustCentre(Editor.Draft);
         var report = new Dictionary<string, object?>
         {
             ["shown"] = Editor.CentresShown,
             ["parts"] = Editor.Draft.Entries.Count,
             ["comAssembly"] = new[] { expectedCom.X, expectedCom.Y, expectedCom.Z },
             ["cotAssembly"] = expectedCot is { } c ? new[] { c.X, c.Y, c.Z } : null,
+            ["cotPartOriginsAssembly"] = originCot is { } o ? new[] { o.X, o.Y, o.Z } : null,
+            ["cotNozzleOffsetMetres"] = expectedCot is { } n && originCot is { } p ? (n - p).Magnitude : null,
         };
         Check(Editor.CentresShown, $"{label}: the markers must be shown");
         var image = GetViewport().GetTexture().GetImage();

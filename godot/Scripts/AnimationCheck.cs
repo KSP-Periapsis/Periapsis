@@ -119,6 +119,14 @@ public sealed class AnimationCheck
                         ratio = value;
                 }
                 _vessel.ForcedHeatRatio = ratio;
+                // Plan 448: the shields' ablator runs out as the heat climbs (full at ratio 0, spent at 1).
+                double? left = null;
+                for (var k = 0; k < HeatSchedule.Length; k++)
+                {
+                    if (t >= HeatSchedule[k].From - 1e-9)
+                        left = 1.0 - HeatSchedule[k].Ratio;
+                }
+                _vessel.ForcedAblatorFraction = left;
                 break;
             }
         }
@@ -440,9 +448,38 @@ public sealed class AnimationCheck
         }
         // The last frame of each ratio is the one that stays in the table.
         _heatByRatio[ratio] = Read(ratio);
+        _charByRatio[ratio] = ReadChar();
         // Plan 268: the overheat indicator as the HUD drew it in the frame before (it is refreshed after this sample, so each ratio's last frame is its own).
         if (_hud?.Heat is { } indicator)
             _indicatorByRatio[ratio] = (indicator.Level, indicator.Text, indicator.BarFraction, indicator.Tint);
+    }
+
+    private readonly Dictionary<double, (int Shields, double Fraction, double Expected, double Multiplier, double MaxError)> _charByRatio = new();
+
+    /// <summary>
+    /// Plan 448: every ablative shield's char at the forced ablator fraction (1 minus the forced heat ratio), against the stock curves worked out by hand: the burn colour
+    /// runs 0 to 1 over the position (a smoothstep: two keys, no tangents) with alpha 0.8, so a surface is multiplied by <c>1 - 0.8 (1 - burn)</c>. The drawn albedo must be the original times that.
+    /// </summary>
+    private (int Shields, double Fraction, double Expected, double Multiplier, double MaxError) ReadChar()
+    {
+        var fraction = _vessel.ForcedAblatorFraction ?? 1.0;
+        // The curves have two keys and no tangents: a key without tangents is flat, so the curve between them is the smoothstep.
+        var burn = fraction * fraction * (3.0 - 2.0 * fraction);
+        var expected = 1.0 - 0.8 * (1.0 - burn);
+        var shields = 0;
+        double maxError = 0, multiplier = 0;
+        foreach (var heat in _vessel.HeatTints)
+        {
+            if (heat?.Char is not { FirstAlbedo: { } albedo, FirstOriginal: { } original } shield)
+                continue;
+            shields++;
+            multiplier = shield.AppliedMultiplier.R;
+            maxError = Math.Max(maxError, Math.Abs(shield.AppliedMultiplier.R - expected));
+            maxError = Math.Max(maxError, Math.Abs(albedo.R - original.R * expected));
+            maxError = Math.Max(maxError, Math.Abs(albedo.G - original.G * expected));
+            maxError = Math.Max(maxError, Math.Abs(albedo.B - original.B * expected));
+        }
+        return (shields, fraction, expected, multiplier, maxError);
     }
 
     private (int Emissive, int Glowing, int Additive)? _coolEmission;
@@ -667,9 +704,20 @@ public sealed class AnimationCheck
         var (emissiveMaterials, glowing, additiveSurfaces) = _coolEmission ?? ReadEmission();
         var (_, glowingHot, _) = ReadEmission();
         var emissionWithin = emissiveMaterials > 0 && glowing == 0;
-        var within = tintWithin && indicatorWithin && emissionWithin;
+        // Plan 448: the shields' char follows the ablator left (a craft with no shield has nothing to check).
+        var charRows = _charByRatio.OrderBy(kv => kv.Key).Select(kv => new
+        {
+            ratio = kv.Key,
+            shields = kv.Value.Shields,
+            ablatorFraction = Math.Round(kv.Value.Fraction, 4),
+            expectedMultiplier = Math.Round(kv.Value.Expected, 4),
+            multiplier = Math.Round(kv.Value.Multiplier, 4),
+            maxError = Math.Round(kv.Value.MaxError, 6),
+        }).ToList();
+        var charWithin = _charByRatio.Values.All(v => v.Shields == 0 || v.MaxError < 1e-4);
+        var within = tintWithin && indicatorWithin && emissionWithin && charWithin;
         Failed |= !within;
-        return new { rows, indicator, tintWithin, indicatorWithin, emissiveMaterials, glowingEmissiveMaterials = glowing, glowingEmissiveMaterialsAtRatio1 = glowingHot, additiveSurfaces, emissionWithin, within };
+        return new { rows, indicator, charRows, charWithin, tintWithin, indicatorWithin, emissiveMaterials, glowingEmissiveMaterials = glowing, glowingEmissiveMaterialsAtRatio1 = glowingHot, additiveSurfaces, emissionWithin, within };
     }
 
     /// <summary>Plan 284: counts the vessel's emission-enabled materials, those whose effective emission is not black, and the additive surfaces.</summary>
