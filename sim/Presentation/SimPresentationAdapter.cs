@@ -37,7 +37,8 @@ public static class SimPresentationAdapter
         HashSet<string>? primaryBurningPartIds = null,
         IReadOnlyDictionary<string, double>? primaryControlSurfaceDeflections = null,
         Quat? primaryControlFrame = null,
-        Func<int, IReadOnlyDictionary<string, Pose>?>? servoJointPosesOfVessel = null)
+        Func<int, IReadOnlyDictionary<string, Pose>?>? servoJointPosesOfVessel = null,
+        Func<int, IReadOnlyList<CraftAssemblyPart>?>? renderPartsOfVessel = null)
     {
         Guard.ThrowIfNull(world);
 
@@ -88,8 +89,9 @@ public static class SimPresentationAdapter
             var wheelStates = i == primaryVesselIndex ? primaryWheelStatesByInstanceId : null;
             var airflow = SurfaceAirflow(world, entry.Vessel, origin, out var airspeed);
             var sunDir = CameraLocalSunDirection(world, inertial, origin);
+            // plan 458: the parts as they are drawn: a spinning rotor's blades turned by its spin angle (the sim keeps them where they were built).
             vessels.Add(BuildVesselSnapshot(i, entry.Vessel.Name, local, forward, up, entry.PartNames,
-                entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates,
+                renderPartsOfVessel?.Invoke(i) ?? entry.AssemblyParts, gimbalPitch, gimbalYaw, forceSnapshot, wheelStates,
                 // Plume = burning THIS step, not merely activated: an activated engine whose
                 // section is dry, or one riding away on debris, must not show exhaust.
                 i == primaryVesselIndex ? primaryBurningPartIds : null,

@@ -731,6 +731,9 @@ public sealed class FlightSession
         {
             var found = ControlSurfaces.Find(
                 bodyFrameParts!, liftingSurfacesByPartName, dragOcclusion?.DisabledLiftingSurfaces);
+            // plan 458: a blade on a rotor is pitched by the rotor's own setting, not steered with the control surfaces.
+            if (dragOcclusion?.Rotors is { } rotorBlades && found.Count > 0)
+                found = found.Where(s => !rotorBlades.IsBlade(s.PartInstanceId)).ToList();
             surfaceList = found.Count > 0 ? found : null;
             controlSurfaces.Retain(surfaceList ?? System.Array.Empty<ControlSurface>());
             if (surfaceList is null)

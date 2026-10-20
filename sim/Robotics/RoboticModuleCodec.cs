@@ -30,9 +30,15 @@ public static class RoboticModuleCodec
             && double.TryParse(v[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && !double.IsNaN(d) && !double.IsInfinity(d) ? d : null;
         bool? Flag(string key) => CraftDeployStates.TryReadBool(module, key);
 
-        double? target = Number(RoboticFieldNames.TargetKey(kind));
+        // A rotor reads the names the install's own crafts use (rpmLimit, servoMotorLimit in percent, rotateCounterClockwise), and still reads the names an earlier build wrote (targetRpm, torqueLimit, servoIsInverted).
+        double? target = Number(RoboticFieldNames.TargetKey(kind)) ?? (kind == RoboticKind.Rotor ? Number(RoboticFieldNames.TargetRpm) : null);
         if (target is { } t && spec.IsPositionServo && System.Math.Abs(t - spec.DefaultTarget) < SameAs)
             target = null;
+        // (A full torque share is the part's own: it is not kept as a setting.)
+        var torque = kind == RoboticKind.Rotor && Number(RoboticFieldNames.RotorTorquePercent) is { } percent
+            ? (percent / 100.0 >= 1.0 - SameAs ? (double?)null : percent / 100.0)
+            : Number(RoboticFieldNames.TorqueLimit);
+        var inverted = kind == RoboticKind.Rotor && Flag(RoboticFieldNames.RotorCounterClockwise) is { } counter ? counter || Flag(RoboticFieldNames.Inverted) == true : Flag(RoboticFieldNames.Inverted) == true;
         double? softMin = null, softMax = null;
         if (kind != RoboticKind.Rotor && module.GetValues(RoboticFieldNames.SoftKey(kind)) is { Count: > 0 } soft)
         {
@@ -67,11 +73,12 @@ public static class RoboticModuleCodec
             SoftMax = softMax,
             Locked = Flag(RoboticFieldNames.Locked) == true,
             MotorOn = Flag(RoboticFieldNames.MotorEngaged) != false,
-            Inverted = Flag(RoboticFieldNames.Inverted) == true,
+            Inverted = inverted,
             Spring = DifferingFrom(Number(springKey), spec.SpringMultiplier),
             Damping = DifferingFrom(Number(dampingKey), spec.DampingMultiplier),
             Increment = Number(RoboticFieldNames.Increment),
-            TorqueLimit = Number(RoboticFieldNames.TorqueLimit),
+            TorqueLimit = torque,
+            Pitch = DifferingFrom(Number(RoboticFieldNames.BladePitch), kind == RoboticKind.Rotor ? (double?)RotorConstants.DefaultPitch : null),
             Extra = extra.Count == 0 ? null : ElementsToText(extra),
         };
     }
@@ -105,11 +112,15 @@ public static class RoboticModuleCodec
         if (!settings.MotorOn)
             elements.Add(new ConfigPair(RoboticFieldNames.MotorEngaged, "False"));
         if (settings.Inverted)
-            elements.Add(new ConfigPair(RoboticFieldNames.Inverted, "True"));
+            elements.Add(new ConfigPair(kind == RoboticKind.Rotor ? RoboticFieldNames.RotorCounterClockwise : RoboticFieldNames.Inverted, "True"));
         Number(kind == RoboticKind.Piston ? RoboticFieldNames.PositionSpring : RoboticFieldNames.DriveSpring, settings.Spring);
         Number(kind == RoboticKind.Piston ? RoboticFieldNames.PositionDamping : RoboticFieldNames.DriveDamping, settings.Damping);
         Number(RoboticFieldNames.Increment, settings.Increment);
-        Number(RoboticFieldNames.TorqueLimit, settings.TorqueLimit);
+        if (kind == RoboticKind.Rotor)
+            Number(RoboticFieldNames.RotorTorquePercent, settings.TorqueLimit * 100.0);
+        else
+            Number(RoboticFieldNames.TorqueLimit, settings.TorqueLimit);
+        Number(RoboticFieldNames.BladePitch, settings.Pitch);
         if (!string.IsNullOrEmpty(settings.Extra))
             elements.AddRange(TextToElements(settings.Extra!));
         return new ConfigNode("MODULE", elements);
@@ -197,6 +208,13 @@ public static class RoboticModuleCodec
             Number("damping", s.Damping);
             Number("increment", s.Increment);
             Number("torqueLimit", s.TorqueLimit);
+            Number("pitch", s.Pitch);
+            // plan 458: a rotor's spin (rad/s), its angle (rad) and where its blades' pitch has got to (a share of the range); an older save has none and loads at rest.
+            if (System.Math.Abs(kv.Value.Omega) > 0.0)
+                Number("omega", kv.Value.Omega);
+            if (System.Math.Abs(kv.Value.Angle) > 0.0)
+                Number("angle", kv.Value.Angle);
+            Number("pitchNow", kv.Value.PitchNow);
             if (s.Locked)
                 servo.Add(new ConfigPair("locked", "True"));
             if (!s.MotorOn)
@@ -235,13 +253,15 @@ public static class RoboticModuleCodec
                 Damping = Number("damping"),
                 Increment = Number("increment"),
                 TorqueLimit = Number("torqueLimit"),
+                Pitch = Number("pitch"),
                 Locked = CraftDeployStates.TryReadBool(servo, "locked") == true,
                 MotorOn = CraftDeployStates.TryReadBool(servo, "motorOn") != false,
                 Inverted = CraftDeployStates.TryReadBool(servo, "inverted") == true,
                 Extra = extra is null || extra.Children.Count == 0 ? null : ElementsToText(extra.Children),
             };
             map[ids[0].Trim()] = new ServoState(settings, Number("coordinate") ?? 0.0, CraftDeployStates.TryReadBool(servo, "powerCut") == true, Number("posed"),
-                Number("rate") ?? 0.0, Number("command"), CraftDeployStates.TryReadBool(servo, "overloaded") == true);
+                Number("rate") ?? 0.0, Number("command"), CraftDeployStates.TryReadBool(servo, "overloaded") == true,
+                Number("omega") ?? 0.0, Number("angle") ?? 0.0, Number("pitchNow"));
         }
         return map.Count == 0 ? null : map;
     }

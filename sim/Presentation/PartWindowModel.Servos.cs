@@ -23,6 +23,7 @@ public sealed partial class PartWindowModel
     public const string EditorActionServoDamping = "editor.servo.damping";
     public const string EditorActionServoIncrement = "editor.servo.increment";
     public const string EditorActionServoTorque = "editor.servo.torque";
+    public const string EditorActionServoPitch = "editor.servo.pitch";
     public const string EditorActionServoLock = "editor.servo.lock";
     public const string EditorActionServoMotor = "editor.servo.motor";
     public const string EditorActionServoInvert = "editor.servo.invert";
@@ -47,6 +48,8 @@ public sealed partial class PartWindowModel
             var limit = spec.RpmLimit ?? spec.TraverseMax;
             m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTarget, "RPM target", System.Math.Clamp(s.Target ?? 0.0, 0.0, limit), 0.0, limit, unit));
             m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTorque, "Torque limit", (s.TorqueLimit ?? 1.0) * 100.0, 0.0, 100.0, "%"));
+            // plan 458: the pitch of the blades the rotor carries, as a share of their control range (negative pitches the other way).
+            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoPitch, "Blade pitch", RotorDynamics.CommandedPitch(s) * 100.0, -100.0, 100.0, "%"));
             m.Actions.Add(new PartWindowActionRow(EditorActionServoLock, s.Locked ? "Brake: on" : "Brake: off", true, null));
             m.Actions.Add(new PartWindowActionRow(EditorActionServoMotor, s.MotorOn ? "Motor: on" : "Motor: off", true, null));
             m.Actions.Add(new PartWindowActionRow(EditorActionServoInvert, s.Inverted ? "Direction: reversed" : "Direction: normal", true, null));
@@ -127,6 +130,9 @@ public sealed partial class PartWindowModel
                 break;
             case EditorActionServoTorque:
                 change = s => s with { TorqueLimit = System.Math.Clamp(value / 100.0, 0.0, 1.0) };
+                break;
+            case EditorActionServoPitch:
+                change = s => s with { Pitch = System.Math.Clamp(value / 100.0, -1.0, 1.0) };
                 break;
             case EditorActionServoLock:
                 change = s => s with { Locked = !s.Locked };

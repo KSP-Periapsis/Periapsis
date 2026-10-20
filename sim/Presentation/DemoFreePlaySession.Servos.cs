@@ -128,7 +128,8 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].AssemblyParts is not { } parts)
             return false;
         var entry = World.Vessels[vesselIndex];
-        if (!TryFindPart(entry, partInstanceId, out var asmPart) || !ServoParts.TryGet(asmPart.PartName, out part))
+        // plan 458: a rotor or rotor engine is a servo part for the settings and the actions (its spin lives in the same state record).
+        if (!TryFindPart(entry, partInstanceId, out var asmPart) || (!ServoParts.TryGet(asmPart.PartName, out part) && !ServoParts.TryGetRotor(asmPart.PartName, out part)))
             return false;
         state = entry.ServoStates is { } states && states.TryGetValue(partInstanceId, out var kept) ? kept : ServoMotion.Initial(part.Spec, null);
         return true;
@@ -137,7 +138,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>What a servo's window shows: null for a part that is not a posable servo.</summary>
     public ServoInfo? GetServoInfo(int vesselIndex, string partInstanceId)
     {
-        if (!TryGetServoState(vesselIndex, partInstanceId, out var state, out var part))
+        if (!TryGetServoState(vesselIndex, partInstanceId, out var state, out var part) || part.Spec.Kind == RoboticKind.Rotor)
             return null;
         var entry = World.Vessels[vesselIndex];
         var loopLocked = entry.AssemblyParts is { } parts && RigFor(entry, parts).TryGet(partInstanceId, out var link) && link.Locked;
@@ -191,6 +192,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (!TryGetServoState(vesselIndex, partInstanceId, out var state, out var part))
             return "not a servo";
+        if (part.Spec.Kind == RoboticKind.Rotor)
+            return ExecuteRotorAction(vesselIndex, partInstanceId, actionId, part);
         var spec = part.Spec;
         switch (actionId)
         {
@@ -213,10 +216,16 @@ public sealed partial class DemoFreePlaySession
     }
 
     private static bool IsServoActionId(string actionId) =>
-        actionId is ActionServoMoveToTarget or ActionServoToggleLock or ActionServoToggleMotor or ActionServoIncrement or ActionServoDecrement or ActionServoReverse;
+        actionId is ActionServoMoveToTarget or ActionServoToggleLock or ActionServoToggleMotor or ActionServoIncrement or ActionServoDecrement or ActionServoReverse
+            or ActionRotorPitchUp or ActionRotorPitchDown;
 
     private void AddServoActions(List<PartAction> actions, int vesselIndex, string partInstanceId, string partName, bool isControlled)
     {
+        if (ServoParts.IsRotor(partName))
+        {
+            AddRotorActions(actions, vesselIndex, partInstanceId, isControlled);
+            return;
+        }
         if (!ServoParts.TryGet(partName, out _) || !TryGetServoState(vesselIndex, partInstanceId, out var state, out _))
             return;
         var s = state.Settings;
@@ -344,7 +353,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 432: the pose of every servo's own moving node (the model's <c>TopJoint</c>) relative to its part frame, by part instance id, for the heads' part nodes; cached while the states stand.</summary>
     internal IReadOnlyDictionary<string, Pose>? ServoJointPoses(WorldVessel entry)
     {
-        if (entry.ServoStates is not { Count: > 0 } states || !ServoParts.HasServos || entry.AssemblyParts is not { } parts)
+        if (entry.ServoStates is not { Count: > 0 } states || !(ServoParts.HasServos || ServoParts.HasRotors) || entry.AssemblyParts is not { } parts)
             return null;
         // One answer per states dictionary and part list: the dictionaries are replaced, never edited, when a servo changes.
         var perStates = _servoJointCache.GetValue(states, static _ => new JointPoseCache());
@@ -353,8 +362,17 @@ public sealed partial class DemoFreePlaySession
         var map = new Dictionary<string, Pose>(StringComparer.Ordinal);
         foreach (var p in parts)
         {
-            if (states.TryGetValue(p.PartInstanceId, out var state) && ServoParts.TryGet(p.PartName, out var servo))
+            if (!states.TryGetValue(p.PartInstanceId, out var state))
+                continue;
+            if (ServoParts.TryGet(p.PartName, out var servo))
                 map[p.PartInstanceId] = ServoPose.JointLocal(servo.Spec, servo.Geometry, state.PosedCoordinate);
+            else if (System.Math.Abs(state.Angle) > 0.0 && ServoParts.TryGetRotor(p.PartName, out var rotor))
+                map[p.PartInstanceId] = ServoPose.Carry(
+                    Pose.Identity,
+                    new Vec3(rotor.Geometry.Pivot.X, rotor.Geometry.Pivot.Y, rotor.Geometry.Pivot.Z),
+                    new Vec3(rotor.Geometry.Axis.X, rotor.Geometry.Axis.Y, rotor.Geometry.Axis.Z).Normalized,
+                    linear: false,
+                    state.Angle);
         }
         perStates.Parts = parts;
         perStates.Poses = map.Count == 0 ? null : map;

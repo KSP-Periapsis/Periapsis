@@ -41,7 +41,8 @@ public sealed class ServoNodes
     /// <summary>The nodes of a freshly built part, or null when the part is not a posable servo or its model has no servo transform.</summary>
     public static ServoNodes? Capture(Node3D holder, PartDefinition definition)
     {
-        if (definition.Robotics?.Servo is not { IsPositionServo: true } spec || string.IsNullOrEmpty(spec.ServoTransformName))
+        // plan 458: a rotor's hub (its servo transform) spins about the axis like a hinge turns.
+        if (definition.Robotics?.Servo is not { } spec || (!spec.IsPositionServo && spec.Kind != RoboticKind.Rotor) || string.IsNullOrEmpty(spec.ServoTransformName))
             return null;
         var servo = new List<Node3D>();
         CollectByName(holder, spec.ServoTransformName!, servo);

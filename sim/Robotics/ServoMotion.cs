@@ -12,7 +12,11 @@ namespace Periapsis.Sim.Robotics;
 /// <param name="Rate">Plan 447, robotics step 5: the joint's rate now (degrees or metres per second), 0 for a servo that follows its command kinematically or holds.</param>
 /// <param name="Command">Plan 447: where the rate-limited command to the joint's drive stands (degrees or metres); null when the drive has not run yet (it then starts from <paramref name="Coordinate"/>). The joint follows it through the drive's spring and damper, so under load it lags or sags.</param>
 /// <param name="Overloaded">Plan 447: the joint's load went over its limit and it holds until the load falls; a latch so the overload is reported once.</param>
-public readonly record struct ServoState(RoboticSettings Settings, double Coordinate, bool PowerCut = false, double? Posed = null, double Rate = 0.0, double? Command = null, bool Overloaded = false)
+/// <param name="Omega">plan 458, robotics step 6: a rotor's spin now, rad/s, signed (positive turns right-handed about the rotor's axis). 0 for every other servo.</param>
+/// <param name="Angle">plan 458: a rotor's spin angle, rad in [0, 2 pi): where its blades stand in their turn (the heads draw them there; the aero averages over a revolution and does not read it).</param>
+/// <param name="PitchNow">plan 458: where a rotor's blade pitch has got to, as a share of the blades' control range (-1 to 1); null before it has run (it then starts at the commanded pitch).</param>
+public readonly record struct ServoState(RoboticSettings Settings, double Coordinate, bool PowerCut = false, double? Posed = null, double Rate = 0.0, double? Command = null, bool Overloaded = false,
+    double Omega = 0.0, double Angle = 0.0, double? PitchNow = null)
 {
     /// <summary>The coordinate the part poses stand at.</summary>
     public double PosedCoordinate => Posed ?? Coordinate;

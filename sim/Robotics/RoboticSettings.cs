@@ -44,13 +44,16 @@ public sealed record RoboticSettings
     /// <summary>A rotor's share of its motor output the player allows, 0 to 1 (null: all). Kept and saved; used by robotics step 6.</summary>
     public double? TorqueLimit { get; init; }
 
+    /// <summary>plan 458 (robotics step 6): a rotor's blade pitch as a share of the blades' own control range, -1 to 1 (null: <see cref="RotorConstants.DefaultPitch"/>). <c>[H]</c>: the pitch is the rotor's (every blade it carries), where the step doc puts it on each blade.</summary>
+    public double? Pitch { get; init; }
+
     /// <summary>The module's fields and child nodes this plan does not understand, kept as config text and written back as read (so a craft from the original game loses nothing it did not teach us).</summary>
     public string? Extra { get; init; }
 
     /// <summary>True when nothing differs from the part's own config: no module needs writing.</summary>
     public bool IsDefault =>
         Target is null && Speed is null && SoftMin is null && SoftMax is null && !Locked && MotorOn && !Inverted
-        && Spring is null && Damping is null && Increment is null && TorqueLimit is null && string.IsNullOrEmpty(Extra);
+        && Spring is null && Damping is null && Increment is null && TorqueLimit is null && Pitch is null && string.IsNullOrEmpty(Extra);
 
     /// <summary>The same settings with the target changed.</summary>
     public RoboticSettings WithTarget(double? target) => this with { Target = target };
@@ -72,6 +75,7 @@ public sealed record RoboticSettings
             Spring = Same(Spring, spec.SpringMultiplier) ? null : Spring,
             Damping = Same(Damping, spec.DampingMultiplier) ? null : Damping,
             TorqueLimit = TorqueLimit is >= 1.0 - eps ? null : TorqueLimit,
+            Pitch = Pitch is { } p && System.Math.Abs(p - RotorConstants.DefaultPitch) < eps ? null : Pitch,
         };
     }
 
@@ -93,6 +97,15 @@ public static class RoboticFieldNames
     public const string TargetAngle = "targetAngle";
     public const string TargetExtension = "targetExtension";
     public const string TargetRpm = "targetRpm";
+
+    /// <summary>
+    /// plan 458: the names the install's own crafts use for a rotor (6 crafts, 18 saved <c>ModuleRoboticServoRotor</c> modules, <c>[C]</c>): <c>rpmLimit</c> is the rpm the player set (460 on all 18), <c>servoMotorLimit</c> the torque share
+    /// in percent (100, and 10 on two rotor engines), <c>rotateCounterClockwise</c> the direction; <c>servoIsLocked</c> and <c>servoMotorIsEngaged</c> (ours below were the same guess) are the brake and the motor. A rotor saves under
+    /// these; <c>brakePercentage</c>, <c>servoMotorSize</c>, <c>ratcheted</c>, <c>lockPartOnPowerLoss</c>, <c>launchPosition</c> and the rest are kept as extras.
+    /// </summary>
+    public const string RotorRpm = "rpmLimit";
+    public const string RotorTorquePercent = "servoMotorLimit";
+    public const string RotorCounterClockwise = "rotateCounterClockwise";
     public const string TraverseVelocity = "traverseVelocity";
     public const string SoftAngles = "softMinMaxAngles";
     public const string SoftExtension = "softMinMaxExtension";
@@ -105,6 +118,7 @@ public static class RoboticFieldNames
     public const string PositionDamping = "positionDampingMutliplier";
     public const string Increment = "incrementStep";
     public const string TorqueLimit = "torqueLimit";
+    public const string BladePitch = "bladePitch";
 
     /// <summary>The module's own <c>ACTIONS</c> child belongs to the action groups (plan 375), not to these settings.</summary>
     public const string ActionsNode = "ACTIONS";
@@ -113,7 +127,7 @@ public static class RoboticFieldNames
     public static string TargetKey(RoboticKind kind) => kind switch
     {
         RoboticKind.Piston => TargetExtension,
-        RoboticKind.Rotor => TargetRpm,
+        RoboticKind.Rotor => RotorRpm,
         _ => TargetAngle,
     };
 
@@ -122,7 +136,8 @@ public static class RoboticFieldNames
 
     /// <summary>The keys the reader takes for <paramref name="kind"/>; every other pair and node of a saved module is kept as extra.</summary>
     public static bool IsKnown(RoboticKind kind, string key) =>
-        key is "name" or TraverseVelocity or Locked or MotorEngaged or Inverted or Increment or TorqueLimit
+        key is "name" or TraverseVelocity or Locked or MotorEngaged or Increment or BladePitch
+        || (kind == RoboticKind.Rotor ? key is RotorTorquePercent or RotorCounterClockwise or Inverted or TorqueLimit or TargetRpm : key is Inverted or TorqueLimit)
         || key == TargetKey(kind)
         || (kind != RoboticKind.Rotor && key == SoftKey(kind))
         || (kind == RoboticKind.Piston ? key is PositionSpring or PositionDamping : key is DriveSpring or DriveDamping);

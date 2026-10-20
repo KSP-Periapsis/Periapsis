@@ -258,7 +258,7 @@ public static class PhysicsIntegrator
             // frame first, then Quat.Identity is passed as VesselAeroSampler.Sample's own "orientation" —
             // bodyFrameParts and the rotated velocity now share one frame (body) with no further composition.
             if (!TryAirflowBody(r, v, attitude.Orientation, atmosphere!.Value, rotationPeriodSeconds,
-                    out var velocityBody, out var mach, out var density))
+                    out var velocityBody, out var mach, out var density, allowStill: dragOcclusion?.Rotors is not null))
                 return a;
             var result = VesselAeroSampler.Sample(
                 Quat.Identity, velocityBody, mach, density, bodyFrameParts!, dragCubesByPartName!, physics!,
@@ -315,7 +315,7 @@ public static class PhysicsIntegrator
     /// </summary>
     internal static bool TryAirflowBody(
         Vec3 r, Vec3 v, Quat orientation, AtmosphereSource atmosphere, double? rotationPeriodSeconds,
-        out Vec3 velocityBody, out double mach, out double density)
+        out Vec3 velocityBody, out double mach, out double density, bool allowStill = false)
     {
         velocityBody = Vec3.Zero;
         mach = 0;
@@ -327,7 +327,8 @@ public static class PhysicsIntegrator
         // co-rotating air mass. Apply in WORLD frame first, then rotate into BODY frame.
         var vAtm = v - Frames.BodyFixedFrame.SurfaceVelocity(r, rotationPeriodSeconds);
         var speed = vAtm.Magnitude;
-        if (density <= 0 || speed == 0)
+        // plan 458: a vessel with a spinning rotor has air to work in even at no airspeed (the blades move through it).
+        if (density <= 0 || (speed == 0 && !allowStill))
             return false;
 
         mach = ComputeMach(atmosphere, altitude, speed);

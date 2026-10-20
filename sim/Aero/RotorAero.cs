@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
+using Periapsis.Data.Physics;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+
+namespace Periapsis.Sim.Aero;
+
+/// <summary>
+/// The motion of a moving link of the vessel relative to the vessel (plan 458, robotics step 6): what the aero flow rule adds to the air a part of that link meets. A point at <c>p</c> (the same frame as the
+/// part poses) moves with <c>Velocity + AngularVelocity x (p - Pivot)</c> relative to the vessel, so the air it meets is the vessel's velocity relative to the air plus the vessel's turning speed at the point
+/// (plan 355) plus this. A rotor's blades are the first user; a swinging arm's or a sliding piston's parts are the same term (<c>robotics-aero-on-links</c>).
+/// </summary>
+/// <param name="AngularVelocity">The link's angular velocity relative to the vessel, rad/s, in the vessel frame of the parts.</param>
+/// <param name="Pivot">A point on the link's axis, in the vessel frame of the parts.</param>
+/// <param name="Velocity">The link's translation relative to the vessel (a piston's slide), m/s.</param>
+/// <param name="MachPerSpeed">One over the speed of sound: the local Mach number is this times the local speed. Needed because a hovering vessel has no airspeed to take the ratio from.</param>
+/// <param name="FlowPoint">
+/// The point (the frame of the part poses) at which the link's velocity is read instead of the part's lift point; null reads it at the lift point. A blade's <c>displaceVelocity</c> and <c>velocityOffset</c> (2.0 to 5.8 m
+/// along its own X on the 9 install blades, against a lift point 0.1 to 1.2 m out): the air a blade meets is the one at that displaced point <c>[H]</c> (the file names the keys, not the rule).
+/// </param>
+public readonly record struct LinkMotion(Vec3 AngularVelocity, Vec3 Pivot, Vec3 Velocity, double MachPerSpeed, Vec3? FlowPoint = null)
+{
+    /// <summary>The velocity of the link at <paramref name="point"/> relative to the vessel.</summary>
+    public Vec3 VelocityAt(Vec3 point) => Velocity + Vec3.Cross(AngularVelocity, point - Pivot);
+}
+
+/// <summary>One rotor's blades for the aero sampler (plan 458): the axis and pivot in the body frame of the CoM-relative parts the sampler takes, the spin, the pitch and which parts are the blades.</summary>
+/// <param name="RotorId">The rotor part's instance id.</param>
+/// <param name="Pivot">A point on the spin axis, CoM-relative, body frame.</param>
+/// <param name="Axis">The unit spin axis, body frame; a positive <paramref name="Omega"/> turns right-handed about it.</param>
+/// <param name="Omega">The spin, rad/s (signed).</param>
+/// <param name="PitchFraction">The blades' pitch as a fraction of each blade's own control range, -1 to 1.</param>
+/// <param name="BladeIds">The instance ids of the blade parts the rotor carries.</param>
+/// <param name="ThrustAxis">
+/// The direction a positive pitch pushes the vessel, body frame, unit: the rotor's top (the part's own +Y through the assembly-to-body map, a polar direction). Null: the spin axis. <paramref name="Axis"/> is the spin
+/// axis, an axial vector (the same assembly axis through <c>AssemblyAxialToBody</c>), which the assembly-to-body reflection can point the other way.
+/// </param>
+public sealed record RotorBladeSet(string RotorId, Vec3 Pivot, Vec3 Axis, double Omega, double PitchFraction, IReadOnlyList<string> BladeIds, Vec3? ThrustAxis = null)
+{
+    /// <summary>The direction a positive pitch pushes: <see cref="ThrustAxis"/>, else <see cref="Axis"/>.</summary>
+    public Vec3 Push => ThrustAxis ?? Axis;
+}
+
+/// <summary>The rotors of a vessel for one aero sample (plan 458): the sets and what every set needs in common. Built per step (the spin changes every step) by the session; read-only after.</summary>
+public sealed class RotorAeroSet
+{
+    /// <summary><c>[H]</c> The samples of one revolution a rotor's blade force is averaged over. plan 458 measured 4, 8 and 16 within 1 % of each other on a ring of blades; a one-blade rotor is the case that depends on it most.</summary>
+    public const int DefaultAzimuthSamples = 8;
+
+    /// <summary>A spin under this (rad/s) is a stopped rotor: its blades are sampled where they stand, not averaged over a revolution.</summary>
+    public const double StoppedOmega = 1e-3;
+
+    private readonly Dictionary<string, int> _rotorOfBlade = new(StringComparer.Ordinal);
+
+    public RotorAeroSet(IReadOnlyList<RotorBladeSet> rotors, double machPerSpeed, int azimuthSamples = DefaultAzimuthSamples)
+    {
+        Guard.ThrowIfNull(rotors);
+        Rotors = rotors;
+        MachPerSpeed = machPerSpeed;
+        AzimuthSamples = System.Math.Max(1, azimuthSamples);
+        for (var i = 0; i < rotors.Count; i++)
+        {
+            foreach (var id in rotors[i].BladeIds)
+                _rotorOfBlade.TryAdd(id, i);
+        }
+    }
+
+    public IReadOnlyList<RotorBladeSet> Rotors { get; }
+
+    /// <summary>One over the speed of sound at the vessel's altitude (0 without a stock atmosphere: no Mach effect).</summary>
+    public double MachPerSpeed { get; }
+
+    public int AzimuthSamples { get; }
+
+    /// <summary>True for a part that is a blade of one of the rotors: the ordinary lifting-surface path skips it (the rotor samples it).</summary>
+    public bool IsBlade(string partInstanceId) => _rotorOfBlade.ContainsKey(partInstanceId);
+
+    /// <summary>The index in <see cref="Rotors"/> of the rotor that carries the blade, or -1.</summary>
+    public int RotorOf(string partInstanceId) => _rotorOfBlade.TryGetValue(partInstanceId, out var i) ? i : -1;
+}
+
+/// <summary>What one rotor's blades did in a sample (plan 458).</summary>
+/// <param name="RotorId">The rotor part's id.</param>
+/// <param name="Force">Net aerodynamic force of the blades, N, body frame.</param>
+/// <param name="Torque">Net torque of the blades about the vessel's centre of mass, N m, body frame.</param>
+/// <param name="AxisTorque">The torque about the rotor's own axis through its pivot, N m (negative while the blades resist the spin): what the rotor's rate equation sees.</param>
+/// <param name="Thrust">The force along the rotor's push direction (<see cref="RotorBladeSet.Push"/>), N.</param>
+public readonly record struct RotorBladeReading(string RotorId, Vec3 Force, Vec3 Torque, double AxisTorque, double Thrust);
+
+/// <summary>The blades of every rotor in one sample: the sum and the per-rotor readings.</summary>
+public readonly record struct RotorBladeResult(Vec3 Force, Vec3 Torque, IReadOnlyList<RotorBladeReading> Readings)
+{
+    public static RotorBladeResult Zero => new(Vec3.Zero, Vec3.Zero, System.Array.Empty<RotorBladeReading>());
+}
+
+/// <summary>
+/// plan 458, robotics step 6: the aerodynamic force of a rotor's blades. A blade is a lifting surface (plans 168, 215); at azimuth <c>psi</c> of its revolution it meets the air at the vessel's velocity relative to the air
+/// plus the vessel's turning speed at the blade plus the blade's own speed <c>omega x r</c> about the rotor's axis (<see cref="LinkMotion"/>), at the pitch the rotor commands. No blade is posed per step: the force is the mean over
+/// <see cref="RotorAeroSet.AzimuthSamples"/> evenly spaced azimuths of one revolution, each sample the blade turned rigidly about the axis through the pivot, applied at the blade's own lift point as the ordinary surface path
+/// would. A set of blades that is rotationally symmetric then has no mean side force; a set that is not (one blade, two) averages the same, and the ripple a real rotor has is not simulated. A stopped rotor samples its blades
+/// where they stand, which is what the ordinary path does.
+/// </summary>
+public static class RotorBladeAero
+{
+    /// <summary>
+    /// Samples the blades of <paramref name="set"/> among <paramref name="parts"/> (CoM-relative, body frame: what <see cref="VesselAeroSampler.Sample"/> takes). Works at zero airspeed (a hovering rotor still turns its own blades through the air).
+    /// </summary>
+    /// <param name="velocity">The vessel's velocity relative to the air, body frame (may be zero).</param>
+    /// <param name="density">The air density, kg/m^3; zero gives a zero result.</param>
+    /// <param name="angularVelocityBody">The vessel's angular velocity, body frame.</param>
+    public static RotorBladeResult Sample(
+        RotorAeroSet set,
+        IReadOnlyList<CraftAssemblyPart> parts,
+        Vec3 velocity,
+        double density,
+        PhysicsConfig physics,
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? surfaces,
+        VesselDragOcclusion? occlusion,
+        Vec3 angularVelocityBody)
+    {
+        Guard.ThrowIfNull(set);
+        Guard.ThrowIfNull(parts);
+        Guard.ThrowIfNull(physics);
+        if (density <= 0 || surfaces is null || set.Rotors.Count == 0)
+            return RotorBladeResult.Zero;
+
+        var count = set.Rotors.Count;
+        var force = new Vec3[count];
+        var torque = new Vec3[count];
+        var speed = velocity.Magnitude;
+        var mach = speed * set.MachPerSpeed;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            var r = set.RotorOf(part.PartInstanceId);
+            if (r < 0 || !surfaces.TryGetValue(part.PartName, out var entry)
+                || occlusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) == true
+                || physics.ResolveSurfaceCurveSet(entry) is not { } curveSet)
+                continue;
+            var rotor = set.Rotors[r];
+            Vec3? col = occlusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var offset) ? offset : null;
+            // A positive pitch makes the blades push along the rotor's +axis whichever way a blade's own normal points (a mirrored or flipped blade, plan 380's variants): the sign follows the normal's side of the axis. [H]
+            var normal = part.LocalPose.Rotation.Rotate(CraftAssembly.AssemblyToBodyPosition(entry.NormalAxis switch { 'X' => Vec3.UnitX, 'Y' => Vec3.UnitY, _ => Vec3.UnitZ } * entry.NormalSign));
+            var side = Vec3.Dot(normal, rotor.Push) < 0.0 ? -1.0 : 1.0;
+            var deflection = side * rotor.PitchFraction * (entry.ControlRangeDegrees ?? 0.0) * System.Math.PI / 180.0;
+            var (f, t) = SampleBlade(set, rotor, part, entry, curveSet, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody);
+            force[r] += f;
+            torque[r] += t;
+        }
+
+        var total = Vec3.Zero;
+        var totalTorque = Vec3.Zero;
+        var readings = new RotorBladeReading[count];
+        for (var r = 0; r < count; r++)
+        {
+            var rotor = set.Rotors[r];
+            var axisTorque = Vec3.Dot(rotor.Axis, torque[r] - Vec3.Cross(rotor.Pivot, force[r]));
+            readings[r] = new RotorBladeReading(rotor.RotorId, force[r], torque[r], axisTorque, Vec3.Dot(force[r], rotor.Push));
+            total += force[r];
+            totalTorque += torque[r];
+        }
+        return new RotorBladeResult(total, totalTorque, readings);
+    }
+
+    /// <summary>One blade's mean force and torque about the centre of mass over a revolution (or where it stands when the rotor is stopped).</summary>
+    private static (Vec3 Force, Vec3 Torque) SampleBlade(
+        RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet,
+        Vec3 velocity, double speed, double mach, double density, PhysicsConfig physics, double deflection, Vec3? col, Vec3 angularVelocityBody)
+    {
+        if (System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega)
+            return VesselAeroSampler.SampleLiftingSurface(part, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody);
+
+        var linkBase = new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed);
+        // A blade with a displaced velocity (displaceVelocity and velocityOffset, in its own axes) meets the air at that point, not at its lift point.
+        Vec3? displaced = entry.DisplaceVelocity && entry.VelocityOffset is { Length: 3 } vo ? CraftAssembly.AssemblyToBodyPosition(new Vec3(vo[0], vo[1], vo[2])) : null;
+        var k = set.AzimuthSamples;
+        var force = Vec3.Zero;
+        var torque = Vec3.Zero;
+        for (var s = 0; s < k; s++)
+        {
+            var turn = Quat.FromAxisAngle(rotor.Axis, 2.0 * System.Math.PI * s / k);
+            var posed = part with { LocalPose = new Pose(rotor.Pivot + turn.Rotate(part.LocalPose.Position - rotor.Pivot), (turn * part.LocalPose.Rotation).Normalized) };
+            var link = displaced is { } offset ? linkBase with { FlowPoint = posed.LocalPose.Position + posed.LocalPose.Rotation.Rotate(offset) } : linkBase;
+            var (f, t) = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody, link);
+            force += f;
+            torque += t;
+        }
+        return (force / k, torque / k);
+    }
+}

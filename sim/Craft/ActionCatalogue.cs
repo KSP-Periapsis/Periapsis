@@ -66,6 +66,10 @@ public enum PartActionKind
     ServoDecrement,
     /// <summary>Plan 432: reverse a servo's direction.</summary>
     ServoReverse,
+    /// <summary>plan 458: raise a rotor's blade pitch one step.</summary>
+    RotorPitchUp,
+    /// <summary>plan 458: lower a rotor's blade pitch one step.</summary>
+    RotorPitchDown,
 }
 
 /// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>
@@ -186,6 +190,17 @@ public static class ActionCatalogue
                     list.Add(new CatalogueAction(K("IncrementAction"), "Servo target up", PartActionKind.ServoIncrement, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("DecrementAction"), "Servo target down", PartActionKind.ServoDecrement, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("ReverseAction"), "Reverse servo direction", PartActionKind.ServoReverse, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                // plan 458: a rotor or rotor engine. [H] ids and labels, as the servos': the brake is the lock, the rpm target is the target.
+                case "ModuleRoboticServoRotor" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("MoveToTargetAction"), "Spin up rotor", PartActionKind.ServoMoveToTarget, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleLockAction"), "Toggle rotor brake", PartActionKind.ServoToggleLock, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleMotorAction"), "Toggle rotor motor", PartActionKind.ServoToggleMotor, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("IncrementAction"), "Rotor rpm target up", PartActionKind.ServoIncrement, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("DecrementAction"), "Rotor rpm target down", PartActionKind.ServoDecrement, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ReverseAction"), "Reverse rotor direction", PartActionKind.ServoReverse, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("PitchUpAction"), "Blade pitch up", PartActionKind.RotorPitchUp, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("PitchDownAction"), "Blade pitch down", PartActionKind.RotorPitchDown, DefaultOf(ActionGroupFlags.None)));
                     break;
             }
         }

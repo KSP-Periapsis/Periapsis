@@ -1,6 +1,6 @@
 # Robotics roadmap: servos, rotors, propellers and the KAL controller
 
-**Status:** steps 1 to 4 (the kinematic milestone) DONE in plan 432 (2026-10-20, [`../432-robotics-01-04.md`](../432-robotics-01-04.md), data in [`docs/39`](../../39-robotic-parts.md)); step 5 (articulated dynamics) DONE in plan 449 (2026-10-20, [`../449-robotics-05-articulated-dynamics.md`](../449-robotics-05-articulated-dynamics.md), rules in `docs/39` section 5b); steps 6 to 8 are PLAN (roadmap only). Each remaining step becomes its own numbered plan plus task doc when picked up, per `../how-to-implement-a-plan.md`. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`.
+**Status:** steps 1 to 4 (the kinematic milestone) DONE in plan 432 (2026-10-20, [`../432-robotics-01-04.md`](../432-robotics-01-04.md), data in [`docs/39`](../../39-robotic-parts.md)); step 5 (articulated dynamics) DONE in plan 449 (2026-10-20, [`../449-robotics-05-articulated-dynamics.md`](../449-robotics-05-articulated-dynamics.md), rules in `docs/39` section 5b); step 6 (rotors, rotor engines, propellers and blades) DONE in plan 458 (2026-10-21, [`../458-robotics-06-rotors-propellers.md`](../458-robotics-06-rotors-propellers.md), rules in `docs/39` section 5c); steps 7 and 8 are PLAN (roadmap only). Each remaining step becomes its own numbered plan plus task doc when picked up, per `../how-to-implement-a-plan.md`. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`.
 
 **Corrections from the census of plan 432** (details in `docs/39`): 13 posable servos, not 12 (5 hinges, 4 pistons, 4 rotation servos); the two rotor engines have no `ModuleResourceAutoShiftState` (19 of 21 do); the hinge models are drawn at `modelInitialAngle` (90 on `hinge_03`, `hinge_03_s`, `hinge_04`) and `servoCoMOffset`, `useMultipleDragCubes` and a piston's `slaveTransformNames` are keys of the modules; `hinge_03*`/`hinge_04` give no `mainAxis` (the axis follows from their nodes); four rotation servos name a `COL1` their model lacks. Steps 5 and 6 should read `servoCoMOffset` for the link's own mass.
 **Clean-room:** every number marked `[C]` or `[P]` is read from the install's part configs (Serenity expansion, `Parts/Robotics`, `Parts/Propellers`) and `Physics.cfg`. Where the files do not say how a module behaves, the behaviour is marked `[H]` and listed as an owner observation to collect (section 7). No decompiled source is used or needed.
@@ -23,7 +23,7 @@ Build a craft with hinges, pistons, rotation servos, rotors, rotor engines and b
 
 Common to the servo and rotor parts: `breakingForce = 200` and `breakingTorque = 200` (all 21 files read in this census), `ModuleResourceAutoShiftState` on EC (`resourceShutOffPercent = 0`, `resourceStartUpPercent = 5`: a servo stops with an empty pool and restarts at 5 %), `ModuleCargoPart`, `ModulePartVariants` (colour; the piston's stripes object). `Physics.cfg`: `jointBreakForceFactor = 50`, `jointBreakTorqueFactor = 50`, `rigidJointBreakForceFactor = 1`, `rigidJointBreakTorqueFactor = 1`, `showRigidJointTweakable = Editor`.
 
-**No stock craft in the install uses a robotic part (0 of 220 `.craft`)**, so the saved form of a servo's settings is not in the install's bytes; step 2 takes it from owner observation and marks it `[H]`.
+**No stock craft in the install uses a hinge, piston or rotation servo (0 of 220 `.craft`)**, so the saved form of a servo's settings is not in the install's bytes; step 2 takes it from owner observation and marks it `[H]`. **Corrected by plan 458:** 6 of the 220 crafts use rotors, rotor engines and blades (18 rotors, 76 blades; `docs/39` section 5c), and the 9 blades all carry a `velocityOffset` (2.0 to 5.8 m), not `smallPropeller` alone.
 
 ## 3. The central decision: one rigid body today
 
@@ -53,7 +53,7 @@ The sim treats a vessel as one rigid body: `WorldVessel.AssemblyParts` carries f
 | 3 | [`03-editor.md`](03-editor.md) | Place, preview range of motion, part-window settings (target, speed, lock, motor, damping, invert), node-set choice | steps 1 and 2; plans 380 (row pattern), 375 (assigning servo actions) |
 | 4 | [`04-kinematic-servos.md`](04-kinematic-servos.md) | Locked and slow servos move: pose, mass properties, colliders, per-position drag cubes, EC use | step 3; plans 015, 020, 396 |
 | 5 | [`05-articulated-dynamics.md`](05-articulated-dynamics.md) | **DONE (plan 449).** Reduced-coordinate dynamics: reaction, motor limits, damping, joint loads, wobble, overload event (breaking: backlog [`parts-breaking`](../backlog/parts-breaking.md)) | step 4 |
-| 6 | [`06-rotors-propellers.md`](06-rotors-propellers.md) | Rotor spool, brake, RPM; blade aero through the lift model; torque; EC and fuel; rotor engines | steps 4 and 5; plans 168, 215, 355 |
+| 6 | [`06-rotors-propellers.md`](06-rotors-propellers.md) | **DONE (plan 458).** Rotor spool, brake, RPM; blade aero through the lift model (azimuth-averaged, the link's velocity in the flow rule); torque and gyroscopic reaction; EC and fuel; rotor engines | steps 4 and 5; plans 168, 215, 355 |
 | 7 | [`07-kal-controller.md`](07-kal-controller.md) | KAL timelines, key frames, playback modes, action groups | steps 2 to 4; plan 375 |
 | 8 | [`08-performance-and-verification.md`](08-performance-and-verification.md) | Budgets, caches, determinism, the cross-step test matrix | all |
 
@@ -75,7 +75,7 @@ A servo's `MODULE` keeps the player-set values under field names that are `[H]` 
 
 ## 7. Owner observations needed (clean-room gaps, all `[H]` until supplied)
 
-1. A saved `.craft` and `.sfs` fragment with a hinge, piston, rotation servo, rotor and a KAL with a two-step program, plus the part-window values written down: gives the module field names and the KAL node layout.
+1. A saved `.craft` and `.sfs` fragment with a hinge, piston, rotation servo, rotor and a KAL with a two-step program, plus the part-window values written down: gives the module field names and the KAL node layout. (plan 458: the rotor's module field names are now known from the install's own 6 rotor crafts, `docs/39` 5c; the hinge's, piston's, rotation servo's and the KAL's are still wanted.)
 2. The part window of each servo type: tweakable labels, ranges, units (is `maxMotorOutput` a force or torque, in kN or kN.m?), the lock, motor, invert and engage toggles.
 3. The real mass of a hinge in the editor (does `motorizedMassPerKN` add to the cfg mass?).
 4. EC use of a moving servo and of a held one; a rotor's EC at full RPM and during spool-up.

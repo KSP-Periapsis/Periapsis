@@ -65,6 +65,10 @@ namespace Periapsis.Sim.Aero;
 /// Part instance id → a cube composed at assembly time (plan 396): a robotic servo at its launch position, or a variant with a
 /// shroud on its fairing node. The sampler reads it after <c>CubeOverrides</c> and before the label. Null when none.
 /// </param>
+/// <param name="Rotors">
+/// plan 458 (robotics step 6): the vessel's rotors for this step (spin, axis, pitch and their blade parts). Set per step by the session. The blades are sampled as a set by <see cref="RotorBladeAero"/>, with the air their rotor
+/// moves them through, and skipped by the ordinary lifting-surface and drag-cube path. Null when the vessel has no rotor: nothing changes.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -84,7 +88,8 @@ public sealed record VesselDragOcclusion(
     IReadOnlyList<BayEnclosure>? Bays = null,
     IReadOnlyDictionary<string, Vec3>? CentreOfLiftOffsets = null,
     IReadOnlyCollection<string>? FlowAlignedParts = null,
-    IReadOnlyDictionary<string, DragCube>? StaticCubes = null);
+    IReadOnlyDictionary<string, DragCube>? StaticCubes = null,
+    RotorAeroSet? Rotors = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).

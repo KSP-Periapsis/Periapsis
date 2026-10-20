@@ -336,6 +336,8 @@ public sealed partial class DemoFreePlaySession
         PartActionKind.ServoIncrement => new[] { ActionServoIncrement },
         PartActionKind.ServoDecrement => new[] { ActionServoDecrement },
         PartActionKind.ServoReverse => new[] { ActionServoReverse },
+        PartActionKind.RotorPitchUp => new[] { ActionRotorPitchUp },
+        PartActionKind.RotorPitchDown => new[] { ActionRotorPitchDown },
         _ => Array.Empty<string>(),
     };
 

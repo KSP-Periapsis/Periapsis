@@ -45,8 +45,31 @@ public sealed class ServoCatalogue
         {
             if (definition.Robotics?.Servo is { IsPositionServo: true } spec && geometry.TryGetValue(definition.JoinKey, out var g))
                 _parts[definition.JoinKey] = new ServoPart(definition, spec, g);
+            // plan 458: the rotors and rotor engines, with the geometry of their model (the pivot and axis the blades turn about).
+            else if (definition.Robotics?.Servo is { Kind: RoboticKind.Rotor } rotor && geometry.TryGetValue(definition.JoinKey, out var rg))
+                _rotors[definition.JoinKey] = new ServoPart(definition, rotor, rg);
         }
     }
+
+    private readonly Dictionary<string, ServoPart> _rotors = new(StringComparer.Ordinal);
+
+    /// <summary>True when at least one rotor part type can spin (plan 458).</summary>
+    public bool HasRotors => _rotors.Count > 0;
+
+    /// <summary>The rotor or rotor-engine part type of <paramref name="partName"/>, or false for any other part (plan 458).</summary>
+    public bool TryGetRotor(string? partName, out ServoPart part)
+    {
+        if (partName is not null && _rotors.TryGetValue(partName.Replace('.', '_'), out var found))
+        {
+            part = found;
+            return true;
+        }
+        part = null!;
+        return false;
+    }
+
+    /// <summary>True for a part name that is a rotor or rotor engine (plan 458).</summary>
+    public bool IsRotor(string? partName) => TryGetRotor(partName, out _);
 
     /// <summary>The part definitions the catalogue was built from.</summary>
     public IReadOnlyDictionary<string, PartDefinition> Definitions { get; }

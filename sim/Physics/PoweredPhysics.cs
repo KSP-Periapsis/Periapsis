@@ -795,7 +795,8 @@ public static class PoweredPhysics
             var altitude = atm.Altitude(position.Magnitude);
             var density = atm.SampleAltitude(altitude).Density;
             var speed = vAtm.Magnitude;
-            if (density > 0 && speed > 0)
+            // plan 458: a spinning rotor works in still air too.
+            if (density > 0 && (speed > 0 || dragOcclusion?.Rotors is not null))
             {
                 var mach = PhysicsIntegrator.ComputeMach(atm, altitude, speed);
                 var velocityBody = attitude.Orientation.Inverse.Rotate(vAtm);

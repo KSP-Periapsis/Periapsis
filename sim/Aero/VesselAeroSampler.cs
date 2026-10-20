@@ -120,10 +120,10 @@ public static class VesselAeroSampler
     public static bool InternalDragModelEnabled { get; set; } = true;
 
     /// <summary>
-    /// Plan 239 <c>[H]</c>: body lift per side surface is <c>q · A · (K1·sin a + (K2·sqrt(L/D) + K3)·sin² a) · liftMach(M)/liftMach(M0)</c>,
-    /// times <c>(1 - sin^4 a)</c> (<c>[H]</c> taper to zero when the flow meets a side face head on; under 0.5 % at 15 deg, never measured beyond it), times <c>bodyLiftMultiplier · liftMultiplier</c> (the constants are the fitted ones over the corpus value 0.648, so a changed multiplier still scales them). <c>A</c> is the
+    /// Plan 239 <c>[H]</c>: body lift per side surface is <c>q  x  A  x  (K1 x sin a + (K2 x sqrt(L/D) + K3) x sin^2 a)  x  liftMach(M)/liftMach(M0)</c>,
+    /// times <c>(1 - sin^4 a)</c> (<c>[H]</c> taper to zero when the flow meets a side face head on; under 0.5 % at 15 deg, never measured beyond it), times <c>bodyLiftMultiplier  x  liftMultiplier</c> (the constants are the fitted ones over the corpus value 0.648, so a changed multiplier still scales them). <c>A</c> is the
     /// mean face-pair area of the side axis, <c>L/D</c> the cube's stack-axis extent over the mean of its two side extents. Fitted by
-    /// weighted least squares (weights 1/(lift·15-deg lift), so low angles count too) to <c>OBS-2026-10-14-body-lift-aoa.csv</c> (five parts, AoA 3-15 deg, 100 m/s, 500 m); the fit is a
+    /// weighted least squares (weights 1/(lift x 15-deg lift), so low angles count too) to <c>OBS-2026-10-14-body-lift-aoa.csv</c> (five parts, AoA 3-15 deg, 100 m/s, 500 m); the fit is a
     /// linear term plus a cross-flow term that grows with slenderness (the booster's lift is 21x from 3 to 15 deg, the pod's 12.6x).
     /// Replaces plan 174's single <c>BodyLiftFitScale</c> 2.47 on an area-only curve, which fitted tanks at 7 deg only (nose cone -18 %,
     /// booster -11 %, and 2x too high at 3 deg). No Physics.cfg term was found, so these are fit constants.
@@ -407,11 +407,20 @@ public static class VesselAeroSampler
         // count (never on the threads or the machine), so the result is the same everywhere; it differs from one sequential sum only in the last bits of the additions, and a
         // craft under ParallelPartThreshold parts (every stock craft but the very largest) takes the sequential path and is bit for bit what it was. The breakdown sink is
         // filled in part order as a side effect, so a call with one stays sequential.
-        if (comRelativeParts.Count >= ParallelPartThreshold && breakdown is null && dragOcclusion?.BreakdownSink is null)
-            return SampleParallel(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
-                liftingSurfacesByPartName, dragOcclusion, bodyLift, angularVelocityBody);
-        return SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
-            liftingSurfacesByPartName, dragOcclusion, bodyLift, breakdown, angularVelocityBody);
+        var core = comRelativeParts.Count >= ParallelPartThreshold && breakdown is null && dragOcclusion?.BreakdownSink is null
+            ? SampleParallel(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, angularVelocityBody)
+            : SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, breakdown, angularVelocityBody);
+        // plan 458: the blades of the vessel's rotors were left out of the sample above; they are sampled here, as one set, and they still work with no airspeed.
+        if (dragOcclusion?.Rotors is not { } rotors || physics is null)
+            return core;
+        var blades = RotorBladeAero.Sample(rotors, comRelativeParts, velocityRelativeToAtmosphere, density, physics, liftingSurfacesByPartName, dragOcclusion, angularVelocityBody);
+        if (blades.Readings.Count == 0)
+            return core;
+        // The blade force is lift and induced drag of lifting surfaces, so it goes in the lift sum as the ordinary surface path does.
+        return new VesselAeroResult(
+            core.NetForce + blades.Force, core.NetTorque + blades.Torque, core.DragForce, core.DragTorque, core.LiftForce + blades.Force, core.LiftTorque + blades.Torque);
     }
 
     /// <summary>Crafts of at least this many parts are sampled in parallel chunks.</summary>
@@ -553,7 +562,9 @@ public static class VesselAeroSampler
             // Plan 172: compound parts (fuel lines, struts) make no aerodynamic force at all: 0 N in the reference
             // (OBS-2026-10-11b), where they had been 2 x 897 N on the plane.
             var compoundPart = dragOcclusion?.NoBodyLift?.Contains(part.PartInstanceId) == true;
-            var internalDrag = compoundPart || InternalDragModelEnabled
+            // plan 458: a blade of a rotor takes its lift and drag from the rotor's own sample (RotorBladeAero), whatever the module's drag model says.
+            var rotorBlade = dragOcclusion?.Rotors?.IsBlade(part.PartInstanceId) == true;
+            var internalDrag = compoundPart || rotorBlade || InternalDragModelEnabled
                 && liftingSurfacesByPartName is not null
                 && liftingSurfacesByPartName.TryGetValue(part.PartName, out var internalSurf)
                 && internalSurf.UseInternalDragModel
@@ -678,6 +689,7 @@ public static class VesselAeroSampler
             // sin(Î±) = vÌ‚ Â· nÌ‚; the chord axis is not needed. The angle is negated so that lift
             // opposes the flow's component along the normal (pushes the surface back toward edge-on).
             if (liftingSurfacesByPartName is not null
+                && !rotorBlade
                 && liftingSurfacesByPartName.TryGetValue(part.PartName, out var surfData)
                 && dragOcclusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) != true
                 && physics.ResolveSurfaceCurveSet(surfData) is { } curveSet)
@@ -779,7 +791,8 @@ public static class VesselAeroSampler
         PhysicsConfig physics,
         double deflectionRadians = 0,
         Vec3? centreOfLiftOffset = null,
-        Vec3 angularVelocityBody = default)
+        Vec3 angularVelocityBody = default,
+        LinkMotion? link = null)
     {
         var partToVessel = orientation * part.LocalPose.Rotation;
 
@@ -792,13 +805,17 @@ public static class VesselAeroSampler
         // Plan 355: the air the surface meets is the vessel's velocity plus the surface's own turning speed about the CoM
         // (omega x r) at its centre of lift. This is what damps a pitch, roll or yaw rate: a tail that moves down meets
         // air moving up past it and lifts back.
-        if (angularVelocityBody.SqrMagnitude > 0)
+        // plan 458: a part on a moving link (a rotor's blade) also meets the air its own link moves it through, relative to the vessel
+        // (LinkMotion), and a hovering vessel has no airspeed, so the local Mach number comes from the link's 1 / speed of sound.
+        if (angularVelocityBody.SqrMagnitude > 0 || link is not null)
         {
             var localFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, leverArm);
+            if (link is { } moving)
+                localFlow += moving.VelocityAt(moving.FlowPoint ?? leverArm);
             var localSpeed = localFlow.Magnitude;
-            if (localSpeed > 0 && speed > 0)
+            if (localSpeed > 0 && (speed > 0 || link is not null))
             {
-                mach = mach * localSpeed / speed;
+                mach = link is { } linked ? linked.MachPerSpeed * localSpeed : mach * localSpeed / speed;
                 speed = localSpeed;
                 velocityRelativeToAtmosphere = localFlow;
             }

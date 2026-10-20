@@ -1,6 +1,6 @@
 # Robotics step 6: rotors, rotor engines, propellers and blades
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Needs steps 4 and 5. The lift model is plans 168 (data point), 215 (blade curves) and 355 (flow at a turning part).
+**Status:** DONE (2026-10-21, plan [`458`](../458-robotics-06-rotors-propellers.md); rules in `docs/39` section 5c). Roadmap: [`README.md`](README.md). Needs steps 4 and 5. The lift model is plans 168 (data point), 215 (blade curves) and 355 (flow at a turning part).
 
 ## Goal
 

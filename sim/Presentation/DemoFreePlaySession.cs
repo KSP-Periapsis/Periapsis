@@ -3451,6 +3451,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 432: the servos of the controlled vessel move toward their targets, and pose the parts they carry.
         StepServos(deltaTime * warpRate, TimeWarp.AllowsPhysics(warpRate));
 
+        // plan 458: the rotors spin up or down, draw charge or burn fuel and air, and give the aero sample of this step the spin they now have.
+        StepRotors(deltaTime * warpRate, TimeWarp.AllowsPhysics(warpRate));
+
         // Plan 078: fixtures the active vessel has got far from are dropped.
         RemoveDistantClampFixtures();
 
@@ -4141,7 +4144,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             primaryForceSnapshot, wheelStatesByInstanceId, _burningEnginePartIds,
             _controlSurfaces.DeflectionsRadians,
             ControlFrame,
-            ServoParts.HasServos ? capturedIndex => capturedIndex < World.Vessels.Count ? ServoJointPoses(World.Vessels[capturedIndex]) : null : null);
+            ServoParts.HasServos || ServoParts.HasRotors ? capturedIndex => capturedIndex < World.Vessels.Count ? ServoJointPoses(World.Vessels[capturedIndex]) : null : null,
+            ServoParts.HasRotors ? capturedIndex => capturedIndex == primaryVesselIndex ? SpunPartsForRender(primaryVesselIndex) : null : null);
     }
 
     /// <summary>
@@ -5449,6 +5453,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 : fairingOcclusion;
             if (stepOcclusion is not null && _flowAlignedChutes is { Count: > 0 } alignedChutes)
                 stepOcclusion = stepOcclusion with { FlowAlignedParts = alignedChutes };
+            // plan 458: the vessel's rotors for this step; their blades are sampled as a set (and a vessel with no drag cubes still has them).
+            if (_rotorAero is { } rotorAeroSet)
+                stepOcclusion = (stepOcclusion ?? new Aero.VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>())) with { Rotors = rotorAeroSet };
             if (_captureDragBreakdown && stepOcclusion is not null)
                 stepOcclusion = stepOcclusion with { BreakdownSink = _aeroBreakdown };
 
@@ -9124,6 +9131,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private IReadOnlyDictionary<string, double> EngineThrustFractions(Periapsis.Sim.World.WorldVessel entry)
     {
         _engineThrustFractions.Clear();
+        // plan 458: a running rotor engine's alternator makes its charge while the rotor spins (the rotor engines carry no ModuleEngines, so they are not in the burning set).
+        foreach (var rotorEngine in _rotorEngineFractions)
+            _engineThrustFractions[rotorEngine.Key] = rotorEngine.Value;
         if (_burningEnginePartIds.Count == 0)
             return _engineThrustFractions;
         var throttle = System.Math.Clamp(_controls.Throttle, 0.0, 1.0);

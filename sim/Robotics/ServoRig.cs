@@ -107,6 +107,38 @@ public sealed class ServoRig
     }
 
     /// <summary>
+    /// plan 458 (robotics step 6): the rig of the rotors and rotor engines of <paramref name="parts"/>, found the way a servo's moving side is: what hangs on a rotor's moving side (its blades, surface-mounted on the
+    /// rotor's mesh, and anything stacked on its moving nodes) is what spins with it. A rotor is never re-posed (the blades are averaged over their revolution, not turned), so only <see cref="ServoLink.Moving"/> and
+    /// <see cref="ServoLink.Locked"/> (a loop joins both sides: the rotor is braked) are used. In part order.
+    /// </summary>
+    public static ServoRig BuildRotors(IReadOnlyList<CraftAssemblyPart> parts, ServoCatalogue catalogue)
+    {
+        Guard.ThrowIfNull(parts);
+        Guard.ThrowIfNull(catalogue);
+        if (!catalogue.HasRotors || parts.Count == 0)
+            return Empty;
+        var rotorIndices = new List<int>();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (catalogue.IsRotor(parts[i].PartName))
+                rotorIndices.Add(i);
+        }
+        if (rotorIndices.Count == 0)
+            return Empty;
+        var index = new Dictionary<string, int>(parts.Count, StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            index[parts[i].PartInstanceId] = i;
+        var adjacency = BuildAdjacency(parts, index);
+        var links = new List<ServoLink>(rotorIndices.Count);
+        foreach (var s in rotorIndices)
+        {
+            catalogue.TryGetRotor(parts[s].PartName, out var rotorPart);
+            links.Add(LinkOf(parts, s, adjacency, catalogue, rotorPart, rotorPart.Spec.AuthoredCoordinate));
+        }
+        return new ServoRig(links);
+    }
+
+    /// <summary>
     /// The part list posed at <paramref name="to"/> from the one posed at <paramref name="from"/> (servo part id to coordinate; a servo missing from either is left where it is). Each servo that moved turns or slides its
     /// moving side about its joint as it stands after the servos before it, so nested servos compose. Returns <paramref name="parts"/> itself when no servo moved by more than its pose tolerance, else a new list with the
     /// same parts in the same order (and the same lineage for the caches that do not read poses or masses).
@@ -288,6 +320,11 @@ public sealed class ServoRig
             if (bestDistance < NodeMatchMetres)
                 return bestMoving;
         }
+
+        // 2a. A rotor has no fixed meshes to measure against (its model has no base transform, plan 458): a surface part or a part that matches no node is on the moving side when it stands above the pivot along the axis
+        // (a blade is surface-mounted on the rotor's mesh above its base; what hangs below is the base).
+        if (spec.Kind == RoboticKind.Rotor)
+            return Vec3.Dot(neighbour.LocalPose.Position - pivotWorld, axisWorld) > 0.0;
 
         // 2. A surface part (or one that matches no node): nearer the moving meshes, as they stand now, than the fixed ones.
         var local = servoPose.Inverse.TransformPoint(neighbour.LocalPose.Position);

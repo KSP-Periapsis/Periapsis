@@ -347,6 +347,9 @@ public sealed partial class PartWindowModel
         // Plan 432: a servo's joint, its target and what it draws.
         if (session.GetServoInfo(vi, pid) is { } servoInfo)
             m.Info.Add(new PartWindowInfoRow("Servo", DemoFreePlaySession.ServoLineText(servoInfo)));
+        // plan 458: a rotor's spin, the blades' pitch and thrust, what its motor draws.
+        if (session.GetRotorInfo(vi, pid) is { } rotorInfo)
+            m.Info.Add(new PartWindowInfoRow("Rotor", DemoFreePlaySession.RotorLineText(rotorInfo)));
 
         // Plan 405: experiments, stored data, a transmission under way, a lab.
         foreach (var line in session.GetScienceInfoLines(vi, pid))
