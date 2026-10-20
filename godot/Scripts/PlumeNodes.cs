@@ -52,6 +52,9 @@ public sealed class PlumeNodes
         /// <summary>Maximum thrust this nozzle makes, newtons (the engine's share); the plume length follows thrust times throttle (plan 322).</summary>
         public double MaxThrustNewtons { get; internal set; }
 
+        /// <summary>Plan 414: 0 (sea-level-optimised nozzle) to 1 (vacuum-optimised), from the engine's atmosphereCurve (<see cref="ExhaustRules.NozzleOptimisation"/>); how much the plume over-expands in thin air.</summary>
+        public double NozzleOptimisation { get; internal set; } = ExhaustRules.DefaultNozzleOptimisation;
+
         /// <summary>True when the width is the bell exit measured from the model; false for the thrust-based fallback radius (plan 322).</summary>
         public bool BellMeasured { get; internal set; }
 
@@ -165,6 +168,7 @@ public sealed class PlumeNodes
         var style = ExhaustRules.StyleOf(definition);
         // maxThrust is kilonewtons; a twin-nozzle engine's nozzles each take their share for the sizing (plan 254).
         var perNozzleNewtons = ExhaustRules.MaxThrustKilonewtons(definition) * 1000.0 / nozzles.Count;
+        var optimisation = ExhaustRules.NozzleOptimisation(ExhaustRules.IspRatio(definition));
         var down = DownInHolder(holder, clone);
         var plumes = new PlumeNodes(clone, style) { _flames = flames };
         var vertices = new List<Vector3>();
@@ -227,7 +231,7 @@ public sealed class PlumeNodes
                 ExtraCullMargin = 4096f,
             };
             container.AddChild(tube);
-            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, BellMeasured = measured, IsRing = ring, Profile = profile, ProfileDepthMetres = profileDepth, PoseRest = RelativeTo(clone, gimbalLinked ? thrust : gimbalNode ?? thrust).Basis.Orthonormalized(), PoseNode = gimbalNode is null ? null : gimbalLinked ? thrust : gimbalNode, GimbalLinked = gimbalNode is null ? null : gimbalLinked });
+            plumes._plumes.Add(new Plume { Thrust = thrust, Style = style, Tube = tube, Material = material, NozzleRadiusMetres = radius, ExitOffsetMetres = exitOffset, MaxThrustNewtons = perNozzleNewtons, NozzleOptimisation = optimisation, BellMeasured = measured, IsRing = ring, Profile = profile, ProfileDepthMetres = profileDepth, PoseRest = RelativeTo(clone, gimbalLinked ? thrust : gimbalNode ?? thrust).Basis.Orthonormalized(), PoseNode = gimbalNode is null ? null : gimbalLinked ? thrust : gimbalNode, GimbalLinked = gimbalNode is null ? null : gimbalLinked });
         }
         return plumes;
     }
@@ -264,7 +268,7 @@ public sealed class PlumeNodes
                     ? RingParameters(plume, throttle, firing, ambientPressureAtm)
                     : drawn is PlumeStyle.AfterburnerFlame or PlumeStyle.ShockBlue or PlumeStyle.ShockRed
                     ? ExhaustRules.EvaluateFlame(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm, flame.EmissionAt(throttle))
-                    : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm);
+                    : ExhaustRules.EvaluateFromThrust(drawn, plume.MaxThrustNewtons, throttle, firing, ambientPressureAtm, ExpandOld ? null : plume.NozzleOptimisation);
             plume.Parameters = p;
             plume.Throttle = throttle;
             // Plan 385: the exhaust leaves along the nozzle's own turn (the gimbal), not the part's fixed -Y.
@@ -308,6 +312,7 @@ public sealed class PlumeNodes
 
             var flicker = ExhaustRules.Flicker(timeSeconds);
             plume.Material.SetShaderParameter("spread", (float)p.Spread);
+            plume.Material.SetShaderParameter("expand", (float)p.Expansion);
             plume.Material.SetShaderParameter("intensity", (float)(p.Intensity * flicker));
             plume.Material.SetShaderParameter("diamonds", (float)p.DiamondStrength);
             if (plume.IsRing)
@@ -328,6 +333,9 @@ public sealed class PlumeNodes
     /// </summary>
     /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_PLUME_FIXED_AXIS=1</c> draws the old plume, on the part's fixed axis whatever the gimbal does (for the before pictures).</summary>
     private static readonly bool FixedAxis = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_FIXED_AXIS") == "1";
+
+    /// <summary>Plan 414 diagnostic: <c>PERIAPSIS_PLUME_EXPAND_OLD=1</c> draws the plan 322 plume (a 1.2 bloom in vacuum, whatever the nozzle), for the before pictures.</summary>
+    private static readonly bool ExpandOld = System.Environment.GetEnvironmentVariable("PERIAPSIS_PLUME_EXPAND_OLD") == "1";
 
     private Vector3 ExhaustDirection(Plume plume, Vector3 restDown)
     {

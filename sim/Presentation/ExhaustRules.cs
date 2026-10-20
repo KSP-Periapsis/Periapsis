@@ -56,9 +56,10 @@ public enum PlumeRegime
 /// <param name="Intensity">Brightness multiplier, without flicker.</param>
 /// <param name="DiamondStrength">Shock-diamond strength for the shader (zero for styles without diamonds).</param>
 /// <param name="Regime">Which side of the straight-column pressure holds.</param>
+/// <param name="Expansion">Plan 414: 0..1, how far the plume has over-expanded in thin air (0 for a straight column); the shader softens the fan's edges by it.</param>
 public readonly record struct PlumeParameters(
     bool Visible, double PressureAtm, double Spread, double DiamondPressure, double LengthMetres, double Intensity,
-    double DiamondStrength, PlumeRegime Regime);
+    double DiamondStrength, PlumeRegime Regime, double Expansion = 0.0);
 
 /// <summary>
 /// Which transforms emit, in which direction, and what each plume looks like (plans 241, 251, 254, 255): pure functions from the
@@ -115,12 +116,87 @@ public static class ExhaustRules
     public static double SpreadAt(double ambientPressureAtm) =>
         Lerp(VacuumSpread, 1.0, SmoothStep(SysMath.Clamp(ambientPressureAtm, 0.0, 1.0) / StraightPressureAtm));
 
+    // ---- plan 414: plumes expand in thin air, by how well the nozzle suits vacuum ---------------------------------------------------
+
+    /// <summary>Plan 414: the vacuum-to-sea-level Isp ratio at which a nozzle counts as fully vacuum-optimised (ln scale; the Terrier and Poodle are about 4).</summary>
+    public const double VacuumOptimisedIspRatio = 3.5;
+
+    /// <summary>Plan 414: tail radius over bell radius in vacuum for a sea-level-optimised nozzle (the Reliant, Swivel, Mainsail): a wide fan. Project choice from the owner's reference picture.</summary>
+    public const double SeaLevelNozzleVacuumSpread = 6.0;
+
+    /// <summary>Plan 414: the same for a vacuum-optimised nozzle (the Terrier, Poodle): a modest fan.</summary>
+    public const double VacuumNozzleVacuumSpread = 1.8;
+
+    /// <summary>Plan 414: the exit pressure, atm, of a sea-level-optimised nozzle (matched to sea level); the plume begins to over-expand below it.</summary>
+    public const double SeaLevelNozzleExitAtm = 1.0;
+
+    /// <summary>Plan 414: the exit pressure, atm, of a vacuum-optimised nozzle: it stays straight until the air is this thin.</summary>
+    public const double VacuumNozzleExitAtm = 0.02;
+
+    /// <summary>The optimisation used when the engine's curve is missing: halfway.</summary>
+    public const double DefaultNozzleOptimisation = 0.5;
+
+    /// <summary>
+    /// Plan 414: vacuum Isp over sea-level Isp from the first engine module's <c>atmosphereCurve</c> (the keys at pressure 0 and 1), or 0 when either is missing or not positive.
+    /// </summary>
+    public static double IspRatio(PartDefinition? definition)
+    {
+        if (definition?.SourceNode is null)
+            return 0.0;
+        foreach (var child in definition.SourceNode.Nodes)
+        {
+            if (!IsEngineModule(child))
+                continue;
+            double vacuum = 0.0, sea = 0.0;
+            foreach (var curve in child.Nodes)
+            {
+                if (curve.Name != "atmosphereCurve")
+                    continue;
+                foreach (var key in curve.GetValues("key"))
+                {
+                    var parts = key.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length < 2 || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var isp))
+                        continue;
+                    if (parts[0] == "0")
+                        vacuum = isp;
+                    else if (parts[0] == "1")
+                        sea = isp;
+                }
+                break;
+            }
+            return vacuum > 0.0 && sea > 0.0 ? vacuum / sea : 0.0;
+        }
+        return 0.0;
+    }
+
+    /// <summary>
+    /// Plan 414: how vacuum-suited a nozzle is, 0 (sea-level-optimised: vacuum Isp barely above sea-level Isp) to 1 (vacuum-optimised: a ratio of
+    /// <see cref="VacuumOptimisedIspRatio"/> or more), on a log scale of <see cref="IspRatio"/>. A ratio of 0 (no curve) gives <see cref="DefaultNozzleOptimisation"/>.
+    /// </summary>
+    public static double NozzleOptimisation(double ispRatio) =>
+        ispRatio <= 0.0 ? DefaultNozzleOptimisation : SysMath.Clamp(SysMath.Log(SysMath.Max(1.0, ispRatio)) / SysMath.Log(VacuumOptimisedIspRatio), 0.0, 1.0);
+
+    /// <summary>Plan 414: the nozzle's exit pressure, atm: log-interpolated from the sea-level to the vacuum nozzle's.</summary>
+    public static double NozzleExitPressureAtm(double optimisation) =>
+        SysMath.Exp(Lerp(SysMath.Log(SeaLevelNozzleExitAtm), SysMath.Log(VacuumNozzleExitAtm), optimisation));
+
+    /// <summary>
+    /// Plan 414: how far the plume has over-expanded, 0 (ambient at or above the nozzle's exit pressure: a straight column) to 1 (vacuum): <c>1 - p / exit pressure</c>.
+    /// </summary>
+    public static double Expansion(double ambientPressureAtm, double optimisation) =>
+        SysMath.Clamp(1.0 - SysMath.Clamp(ambientPressureAtm, 0.0, 1.0) / NozzleExitPressureAtm(optimisation), 0.0, 1.0);
+
+    /// <summary>Plan 414: tail radius over bell radius at an ambient pressure for a nozzle of this optimisation: 1 when not expanded, up to the nozzle's vacuum spread.</summary>
+    public static double ExpandedSpread(double ambientPressureAtm, double optimisation) =>
+        1.0 + (Lerp(SeaLevelNozzleVacuumSpread, VacuumNozzleVacuumSpread, optimisation) - 1.0) * Expansion(ambientPressureAtm, optimisation);
+
     /// <summary>
     /// The plume of plan 322: the width is the bell exit (the head draws radius = bell exit, constant; only <see cref="PlumeParameters.Spread"/>
     /// blooms it a little in vacuum), the length comes from the thrust the nozzle makes at this throttle (<see cref="LengthFromThrust"/> of
     /// <paramref name="maxThrustNewtons"/> times <paramref name="throttle"/>). Regime, diamonds and intensity are as <see cref="Evaluate"/>.
+    /// Plan 414: with a <paramref name="nozzleOptimisation"/> (<see cref="NozzleOptimisation"/>) the plume over-expands in thin air by it instead of the mild plan 322 bloom.
     /// </summary>
-    public static PlumeParameters EvaluateFromThrust(PlumeStyle style, double maxThrustNewtons, double throttle, bool firing, double ambientPressureAtm)
+    public static PlumeParameters EvaluateFromThrust(PlumeStyle style, double maxThrustNewtons, double throttle, bool firing, double ambientPressureAtm, double? nozzleOptimisation = null)
     {
         var on = firing && throttle > MinThrottle;
         var p = SysMath.Clamp(ambientPressureAtm, 0.0, 1.0);
@@ -128,6 +204,9 @@ public static class ExhaustRules
         var length = LengthFromThrust(maxThrustNewtons * SysMath.Clamp(throttle, 0.0, 1.0), p);
         var vacuumFade = Lerp(2.2, 1.0, SysMath.Sqrt(p));
         var intensity = BaseIntensity(style) * throttle * vacuumFade;
+        // Plan 414: a nozzle with a known optimisation expands by it; without one (a flame the effects define, the legacy callers) the plan 322 bloom.
+        if (nozzleOptimisation is { } optimisation)
+            return new PlumeParameters(on, p, ExpandedSpread(p, optimisation), diamondPressure, length, intensity, DiamondStrength(style) * diamondPressure, RegimeAt(p), Expansion(p, optimisation));
         return new PlumeParameters(on, p, SpreadAt(p), diamondPressure, length, intensity, DiamondStrength(style) * diamondPressure, RegimeAt(p));
     }
 

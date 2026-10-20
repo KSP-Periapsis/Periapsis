@@ -34,7 +34,7 @@ internal sealed partial class PlumeCensus
     private double _thrustLengthMinRatio = double.MaxValue, _thrustLengthMaxRatio;
 
     /// <summary>True once the measurements and the close-up shots are done.</summary>
-    public bool Finished => _phase == 6 || _phase == 8 || _phase >= 10;
+    public bool Finished => _phase == 6 || _phase == 8 || _phase == 10 || _phase >= 12;
 
     public PlumeCensus(VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
     {
@@ -54,6 +54,11 @@ internal sealed partial class PlumeCensus
         if (_phase == 7)
         {
             StepJetLook();
+            return;
+        }
+        if (_phase == 11)
+        {
+            StepExpansion();
             return;
         }
         if (_phase == 9)
@@ -187,7 +192,7 @@ internal sealed partial class PlumeCensus
 
         _parent.QueueFree();
         // Plan 361: PERIAPSIS_JET_LOOK=1 runs the jet shimmer and trail gallery (phase 7) after the other galleries.
-        _phase = AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" ? 5 : JetLookRequested ? 7 : 6;
+        _phase = ExpansionRequested ? 11 : AerospikeRequested ? 9 : GalleryMode is "1" or "bells" or "gimbal" ? 5 : JetLookRequested ? 7 : 6;
     }
 
     // ---- plan 385: the plume follows the gimbal ------------------------------------------------------------------
@@ -364,6 +369,7 @@ internal sealed partial class PlumeCensus
         gallery = _galleryRows,
         jetLook = _jetLookReport,
         aerospike = _aerospikeRows,
+        expansion = _expansionRows,
         nozzleCounts = _nozzleCounts,
         worstBellRadiusError = Math.Round(_worstBellError, 5),
         worstThrottleWidthChange = Math.Round(_worstThrottleSpread, 7),
