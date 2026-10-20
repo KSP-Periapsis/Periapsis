@@ -1,6 +1,6 @@
 # Robotics step 3: the editor (place, preview, settings)
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Needs steps 1 and 2. Godot editor and `PartWindowModel`.
+**Status:** DONE except four items (plan 432, 2026-10-20). Not done: the rotor node-set switch and ring-node attach (a blade is surface-mounted on the rotor's mesh instead), the mirror inversion of a mirrored servo's angle (`[H]`, the editor's mirror twin is a rotation, what the original does is unknown), the swept-volume toggle with collision marking, the harness picture at 1280x720 beyond the one taken. Done: placement, the part window's rows (sliders for target, speed, both soft limits, spring, damper, increment, preview; toggles for lock, motor, direction; sweep; a rotor's rpm target, torque limit, brake), the draft posed at the effective target, the preview and sweep as views, loop warning, save and load. Roadmap: [`README.md`](README.md). Needs steps 1 and 2. Godot editor and `PartWindowModel`.
 
 ## Goal
 

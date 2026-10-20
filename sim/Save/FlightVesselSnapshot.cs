@@ -60,8 +60,10 @@ public sealed class FlightVesselSnapshot
         ActionGroupStates? actionGroups = null,
         IReadOnlyDictionary<string, string>? scienceStates = null,
         string? target = null,
-        IReadOnlyDictionary<string, bool>? brokenParts = null)
+        IReadOnlyDictionary<string, bool>? brokenParts = null,
+        IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? servoStates = null)
     {
+        ServoStates = servoStates;
         BrokenParts = brokenParts;
         Name = name;
         Sit = sit;
@@ -202,6 +204,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Plan 430: landing legs, wheels and solar panels that are broken, by part instance id (sparse), or null.</summary>
     public IReadOnlyDictionary<string, bool>? BrokenParts { get; }
+
+    /// <summary>Plan 432: the servos' settings and joint coordinates, by part instance id (sparse), or null.</summary>
+    public IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? ServoStates { get; }
 
     /// <summary>Command parts that hibernate by themselves while time is warped, by part instance id (sparse), or null (plan 197).</summary>
     public IReadOnlyDictionary<string, bool>? HibernateOnWarp { get; }

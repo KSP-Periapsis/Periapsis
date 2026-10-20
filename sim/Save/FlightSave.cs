@@ -151,7 +151,9 @@ public static class FlightSave
                 ? ActionGroupStates.FromNode(groupsNode) : null,
             scienceStates: DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SCIENCE")),
             target: FirstPair(vessel, "PERIAPSIS_TARGET"),
-            brokenParts: ExtractPartBools(vessel, "PERIAPSIS_BROKEN_PARTS"));
+            brokenParts: ExtractPartBools(vessel, "PERIAPSIS_BROKEN_PARTS"),
+            servoStates: Periapsis.Sim.Robotics.RoboticModuleCodec.ReadStates(
+                vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, Periapsis.Sim.Robotics.RoboticModuleCodec.StatesNode, StringComparison.Ordinal))));
         return true;
     }
 

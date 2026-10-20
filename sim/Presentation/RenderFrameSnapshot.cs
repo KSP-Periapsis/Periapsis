@@ -86,8 +86,10 @@ public readonly struct RenderPartSnapshot
         bool engineSecondaryMode = false,
         Periapsis.Data.Craft.FairingShell? fairing = null,
         bool fairingDeployed = false,
-        bool broken = false)
+        bool broken = false,
+        Pose? servoJoint = null)
     {
+        ServoJoint = servoJoint;
         Broken = broken;
         Fairing = fairing;
         FairingDeployed = fairingDeployed;
@@ -122,6 +124,12 @@ public readonly struct RenderPartSnapshot
 
     /// <summary>Plan 430: the part is a broken landing leg, wheel or solar panel; the head hides it until an engineer repairs it.</summary>
     public bool Broken { get; }
+
+    /// <summary>
+    /// Plan 432: for a hinge, piston or rotation servo, the pose of its own moving node (the model's servo transform, <c>TopJoint</c>) relative to the part frame, in the part's model axes
+    /// (<see cref="Periapsis.Sim.Robotics.ServoPose.JointLocal"/>): identity at the pose the model is drawn in. Null for any other part.
+    /// </summary>
+    public Pose? ServoJoint { get; }
 
     /// <summary>A payload fairing part's shell profile (plan 378: the craft's cross-sections, panel count and ejection force), or null for any other part. The head draws the panels from it.</summary>
     public Periapsis.Data.Craft.FairingShell? Fairing { get; }

@@ -147,7 +147,8 @@ public static class DragOcclusion
         IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
         string preferredLabel,
         IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName = null,
-        IReadOnlyDictionary<string, string>? selectedVariantByPartId = null)
+        IReadOnlyDictionary<string, string>? selectedVariantByPartId = null,
+        IReadOnlyDictionary<string, double>? servoFractionsByPartId = null)
     {
         Guard.ThrowIfNull(parts);
         Guard.ThrowIfNull(partDefinitionsByName);
@@ -232,9 +233,10 @@ public static class DragOcclusion
                         && !ReferenceEquals(bodyCube, cleanCube))
                         cube = DragCubeBlend.WithShroud(bodyCube, cleanCube, fairingCube);
                 }
-                // A robotic servo flies the cube of its launch position (plan 396).
+                // A robotic servo flies the cube of its position (plan 396): the launch position, or (plan 432) the travel fraction of the coordinate its poses stand at now.
                 if (partDefinitionsByName.TryGetValue(part.PartName, out var servoDef)
-                    && ServoDragCubes.InitialFraction(servoDef) is { } servoFraction
+                    && (servoFractionsByPartId is not null && servoFractionsByPartId.TryGetValue(part.PartInstanceId, out var liveFraction)
+                        ? liveFraction : ServoDragCubes.InitialFraction(servoDef)) is { } servoFraction
                     && ServoDragCubes.ForFraction(partCubes, servoFraction) is { } servoCube)
                     cube = servoCube;
                 if (!ReferenceEquals(cube, partCubes.ByLabel[label]))

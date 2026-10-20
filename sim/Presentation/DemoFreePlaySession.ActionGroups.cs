@@ -330,6 +330,12 @@ public sealed partial class DemoFreePlaySession
         PartActionKind.ExperimentRun => new[] { ActionScienceRunPrefix + a.Key.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         PartActionKind.ExperimentReset => new[] { ActionScienceResetPrefix + a.Key.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         PartActionKind.ContainerCollectAll => new[] { ActionScienceContainerCollect },
+        PartActionKind.ServoMoveToTarget => new[] { ActionServoMoveToTarget },
+        PartActionKind.ServoToggleLock => new[] { ActionServoToggleLock },
+        PartActionKind.ServoToggleMotor => new[] { ActionServoToggleMotor },
+        PartActionKind.ServoIncrement => new[] { ActionServoIncrement },
+        PartActionKind.ServoDecrement => new[] { ActionServoDecrement },
+        PartActionKind.ServoReverse => new[] { ActionServoReverse },
         _ => Array.Empty<string>(),
     };
 

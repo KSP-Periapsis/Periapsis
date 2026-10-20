@@ -42,6 +42,8 @@ public sealed partial class VesselEditor : Node
     private readonly Func<string?> _persistentSave;
     private readonly EditorPartModels _models;
     private readonly string _dataDirectory;
+    private readonly string _gameDataDirectory;
+    private readonly Lazy<Periapsis.Sim.Robotics.ServoCatalogue> _servos;
     private readonly EditorStaging _staging;
     private EditorCrewAssignment _crew;
 
@@ -105,6 +107,10 @@ public sealed partial class VesselEditor : Node
         _editorDirectory = editorDirectory;
         _craftList = craftList;
         _models = new EditorPartModels(catalogue, gameDataDirectory, message => GD.Print(message));
+        _gameDataDirectory = gameDataDirectory;
+        // Plan 432: the joint geometry of the servo models is read once, in the background, while the player picks parts (21 small models).
+        _servos = new Lazy<Periapsis.Sim.Robotics.ServoCatalogue>(BuildServoCatalogue, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+        System.Threading.Tasks.Task.Run(() => _ = _servos.Value);
         // The install's data folder sits beside GameData (the building interiors are read from it).
         _dataDirectory = Path.Combine(Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? gameDataDirectory, "KSP_x64_Data");
         _draft = new EditorAssemblyDraft(facility) { MissionFlag = FlagLibrary.Agency };
@@ -398,7 +404,7 @@ public sealed partial class VesselEditor : Node
 
     public override void _Ready()
     {
-        _scene = new EditorScene(_facility, _models);
+        _scene = new EditorScene(_facility, _models) { ServosSource = () => Servos };
         AddChild(_scene);
         _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
         _placement.DraftChanged += OnDraftChanged;
@@ -459,7 +465,11 @@ public sealed partial class VesselEditor : Node
             UpdateStatus();
         };
         _ui.AddChild(_toolStrip);
-        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine };
+        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine, Servos = () => Servos };
+        _partWindows.ServoChanged += _ => OnServoChanged();
+        _partWindows.PreviewRequested += ShowServoPreview;
+        _partWindows.SweepRequested += StartSweep;
+        _partWindows.WindowClosed += _ => EndPreview();
         _partWindows.VariantChanged += _ =>
         {
             // Plan 380: a variant changes the objects shown, the texture and the nodes (the draft moved what hangs on a moved node): draw the draft again.
@@ -1326,6 +1336,7 @@ public sealed partial class VesselEditor : Node
             else
                 RefreshHoverOutline();
         }
+        TickServoPreview(delta); // plan 432: a sweep plays, a preview ends when the craft changes
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.history-poll"))
             PollHistory();
         if (_gizmo.Dragging)

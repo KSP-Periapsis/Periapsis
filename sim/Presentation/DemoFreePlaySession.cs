@@ -2773,6 +2773,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Data.Parts.EvaChuteSpec? evaChuteSpec = null;
         IReadOnlyDictionary<string, Data.Parts.PartLadders>? laddersByPartName = null;
         IReadOnlyDictionary<string, Data.Parts.PartAirlock>? airlocksByPartName = null;
+        IReadOnlyDictionary<string, Data.Robotics.RoboticJointGeometry>? roboticGeometryByPartName = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -2793,6 +2794,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var models = partModels ?? PartModelData.Build(catalogue.Parts, System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable), ParallelStartup);
             laddersByPartName = models.Ladders;
             airlocksByPartName = models.Airlocks;
+            roboticGeometryByPartName = models.Robotics;
             rcsByPartName = models.Rcs;
             rcsResolutionFailure = models.RcsFailure;
             CreateLap("RCS directions");
@@ -3011,6 +3013,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         session.CreateTimings = string.Join(", ", createLaps) + " ms";
         session._laddersByPartName = laddersByPartName;
         session._airlocksByPartName = airlocksByPartName;
+        session._roboticGeometryByPartName = roboticGeometryByPartName;
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
@@ -3264,6 +3267,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             world.SetSelectedVariants(world.Vessels.Count - 1, craftVariants);
         // Plan 375: the craft's action-group assignments
         ApplyCraftActionAssignments(world, world.Vessels.Count - 1, craft, externalPartCatalogue.ByName);
+        // Plan 432: the servos' and rotors' settings
+        ApplyCraftServoStates(world, world.Vessels.Count - 1, craft, externalPartCatalogue.ByName);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))
@@ -3375,6 +3380,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 232: a resource set or transferred since the last step (harness, transfer, converters) moves the centre of mass.
         RefreshLiveMass();
+
+        // Plan 432: the servos of the controlled vessel move toward their targets, and pose the parts they carry.
+        StepServos(deltaTime * warpRate);
 
         // Plan 078: fixtures the active vessel has got far from are dropped.
         RemoveDistantClampFixtures();
@@ -4056,7 +4064,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _flight?.LastGimbalPitchRadians ?? 0.0, _flight?.LastGimbalYawRadians ?? 0.0,
             primaryForceSnapshot, wheelStatesByInstanceId, _burningEnginePartIds,
             _controlSurfaces.DeflectionsRadians,
-            ControlFrame);
+            ControlFrame,
+            ServoParts.HasServos ? capturedIndex => capturedIndex < World.Vessels.Count ? ServoJointPoses(World.Vessels[capturedIndex]) : null : null);
     }
 
     /// <summary>
@@ -4328,6 +4337,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             World.SetSelectedVariants(PrimaryVesselIndex, craftVariants);
         // Plan 375: the craft's action-group assignments
         ApplyCraftActionAssignments(World, PrimaryVesselIndex, craft, catalogue.ByName);
+        // Plan 432: the servos' and rotors' settings
+        ApplyCraftServoStates(World, PrimaryVesselIndex, craft, catalogue.ByName);
 
         var mass = primary.Inventory?.TotalMassKg ?? 1.0;
         var phys = PhysicsState.FromRails(World.Vessels[PrimaryVesselIndex].Vessel, body.Mu, mass);
@@ -5342,7 +5353,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     ? Aero.DragOcclusion.Compute(
                         assemblyParts, _partCatalogueByName, _dragCubesByPartName,
                         Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName,
-                        World.Vessels[PrimaryVesselIndex].SelectedVariants)
+                        World.Vessels[PrimaryVesselIndex].SelectedVariants,
+                        ServoFractions(World.Vessels[PrimaryVesselIndex], ServoParts))
                     : null;
             }
 
@@ -8271,17 +8283,21 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// Replaces the primary vessel's part list with <paramref name="fresh"/> (the same parts with new masses), keeps the reference-keyed caches on it and moves
     /// the vessel by the centre-of-mass shift so the craft itself does not move (plan 232; plan 378 uses it for a fairing that drops its panels).
     /// </summary>
-    private void CommitFreshPrimaryParts(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
+    private void CommitFreshPrimaryParts(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh, bool posesChanged = false)
     {
         var deltaAssembly = CraftAssembly.ComputeCom(fresh) - CraftAssembly.ComputeCom(old);
         World.ReplaceAssemblyParts(PrimaryVesselIndex, fresh);
 
-        // Caches keyed on the list reference that do not depend on mass follow it, so a refresh does not rebuild them.
-        if (ReferenceEquals(_dragOcclusionParts, old)) _dragOcclusionParts = fresh;
-        if (ReferenceEquals(_ecSnapshotParts, old)) _ecSnapshotParts = fresh;
+        // Caches keyed on the list reference that do not depend on mass follow it, so a refresh does not rebuild them. A servo that moved (plan 432: posesChanged) changed the poses too:
+        // the drag occlusion, the electrical snapshot (panel normals) and the control frame read them and are built again; what reads parts alone follows.
+        if (!posesChanged && ReferenceEquals(_dragOcclusionParts, old)) _dragOcclusionParts = fresh;
+        if (!posesChanged && ReferenceEquals(_ecSnapshotParts, old)) _ecSnapshotParts = fresh;
         if (ReferenceEquals(_intakePartsSnapshot, old)) _intakePartsSnapshot = fresh;
         if (ReferenceEquals(_commandPartsChecked, old)) _commandPartsChecked = fresh;
-        if (ReferenceEquals(_controlFrameParts, old)) _controlFrameParts = fresh;
+        if (!posesChanged && ReferenceEquals(_controlFrameParts, old)) _controlFrameParts = fresh;
+        // A servo moved parts: how far the craft reaches below its centre of mass (held since touchdown) is measured again.
+        if (posesChanged)
+            _groundClearanceMetres = null;
 
         if (deltaAssembly.SqrMagnitude < 1e-18)
             return;
@@ -9173,7 +9189,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             lightDrawRate: LightDrawRate(entry),
             hibernationSavingRate: HibernationSavingRate(entry),
             converterGenerationRate: converters.EcRate,
-            converterDrawRate: converters.EcDrawRate);
+            converterDrawRate: converters.EcDrawRate,
+            servoDrawRate: _servoDrawRate);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;
@@ -9261,7 +9278,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             lightDrawRate: LightDrawRate(entry),
             hibernationSavingRate: HibernationSavingRate(entry),
             converterGenerationRate: converters.EcRate,
-            converterDrawRate: converters.EcDrawRate);
+            converterDrawRate: converters.EcDrawRate,
+            servoDrawRate: _servoDrawRate);
 
         _panelTracking = tracking;
         LastEcSunDirectionBody = sunDir;

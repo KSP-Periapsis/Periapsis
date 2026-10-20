@@ -459,6 +459,9 @@ public static class ElectricalSystem
     /// input), from <see cref="ResourceConverterSystem.Step"/>, already limited by the pool. Added to the constant draw and
     /// not zeroed by <paramref name="drawSuspended"/> (the converter step already paid for it from the pool).
     /// </param>
+    /// <param name="servoDrawRate">
+    /// Plan 432: EC per second drawn by the robotic servos that moved this step (hinges, pistons, rotation servos), from <c>ServoMotion.ElectricChargeRate</c>. Constant draw, zero while clamp-held.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -479,7 +482,8 @@ public static class ElectricalSystem
         double lightDrawRate = 0.0,
         double converterGenerationRate = 0.0,
         double hibernationSavingRate = 0.0,
-        double converterDrawRate = 0.0)
+        double converterDrawRate = 0.0,
+        double servoDrawRate = 0.0)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -563,6 +567,9 @@ public static class ElectricalSystem
             : System.Math.Max(0.0, snapshot.ConstantDrawRate - System.Math.Max(0.0, hibernationSavingRate))
               + System.Math.Max(0.0, lightDrawRate);
         constantDraw += System.Math.Max(0.0, converterDrawRate);
+        // Plan 432: the servos that moved this step draw their rate (zero while the clamps hold the craft, the ground supplies it).
+        if (!drawSuspended)
+            constantDraw += System.Math.Max(0.0, servoDrawRate);
 
         // e. Variable draw: reaction wheels in proportion to use.
         var demand = drawSuspended ? 0.0 : System.Math.Clamp(wheelDemandFraction, 0.0, 1.0);

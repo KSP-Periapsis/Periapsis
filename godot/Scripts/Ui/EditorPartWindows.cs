@@ -40,6 +40,18 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>Raised after a window's control changed a launch setting (the editor redraws a deploy pose and its status).</summary>
     public event Action<string>? SettingChanged;
 
+    /// <summary>Plan 432: the servo parts that can be posed (the editor builds it once from the install's models), or null; the windows pose the draft through it when a target changes.</summary>
+    public Func<Periapsis.Sim.Robotics.ServoCatalogue?>? Servos { get; set; }
+
+    /// <summary>Plan 432: raised after a servo row changed the settings (and so possibly the poses of the parts it carries): the editor draws the draft again.</summary>
+    public event Action<string>? ServoChanged;
+
+    /// <summary>Plan 432: the preview slider moved: the entry id and the coordinate to show (the view only; the draft is not touched).</summary>
+    public event Action<string, double>? PreviewRequested;
+
+    /// <summary>Plan 432: the sweep button was pressed for the entry.</summary>
+    public event Action<string>? SweepRequested;
+
     /// <summary>Raised after a variant was selected in a window (plan 380): the editor draws the symmetry set again, since the objects, the texture and the nodes changed.</summary>
     public event Action<string>? VariantChanged;
 
@@ -122,7 +134,7 @@ public sealed partial class EditorPartWindows : Control
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
         window.CloseRequested += Close;
-        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId)));
+        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke()));
         AddChild(window);
         _windows.Add(window);
         // Plan 363: a window the player has moved before opens where they left it.
@@ -134,6 +146,9 @@ public sealed partial class EditorPartWindows : Control
         return "opened";
     }
 
+    /// <summary>Plan 432: a window closed (the entry id): a range-of-motion preview that window was showing ends.</summary>
+    public event Action<string>? WindowClosed;
+
     /// <summary>Closes a window.</summary>
     public void Close(PartWindow window)
     {
@@ -141,6 +156,7 @@ public sealed partial class EditorPartWindows : Control
             return;
         RemoveChild(window);
         window.QueueFree();
+        WindowClosed?.Invoke(window.PartId);
     }
 
     /// <summary>Closes every window.</summary>
@@ -161,13 +177,26 @@ public sealed partial class EditorPartWindows : Control
                 Close(window);
                 continue;
             }
-            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization, CostLine?.Invoke(window.PartId)));
+            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization, CostLine?.Invoke(window.PartId), Servos?.Invoke()));
         }
     }
 
     private void Run(PartWindow window, PartDefinition part, string actionId, double value)
     {
-        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value);
+        // Plan 432: the preview and the sweep are views, handled by the editor; every other servo row changes the draft.
+        if (actionId == PartWindowModel.EditorActionServoPreview)
+        {
+            PreviewRequested?.Invoke(window.PartId, value);
+            return;
+        }
+        if (actionId == PartWindowModel.EditorActionServoSweep)
+        {
+            SweepRequested?.Invoke(window.PartId);
+            return;
+        }
+        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value, Servos?.Invoke());
+        if (error is null && PartWindowModel.IsEditorServoAction(actionId))
+            ServoChanged?.Invoke(window.PartId);
         if (error is not null)
             GD.PushWarning($"[Periapsis.Godot] editor part window {actionId}: {error}");
         else

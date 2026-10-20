@@ -1,6 +1,8 @@
 # Robotics roadmap: servos, rotors, propellers and the KAL controller
 
-**Status:** PLAN (roadmap only, no code; 2026-10-20). Each step below becomes its own numbered plan plus task doc when picked up, per `../how-to-implement-a-plan.md`. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`.
+**Status:** steps 1 to 4 (the kinematic milestone) DONE in plan 432 (2026-10-20, [`../432-robotics-01-04.md`](../432-robotics-01-04.md), data in [`docs/39`](../../39-robotic-parts.md)); steps 5 to 8 are PLAN (roadmap only). Each remaining step becomes its own numbered plan plus task doc when picked up, per `../how-to-implement-a-plan.md`. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`.
+
+**Corrections from the census of plan 432** (details in `docs/39`): 13 posable servos, not 12 (5 hinges, 4 pistons, 4 rotation servos); the two rotor engines have no `ModuleResourceAutoShiftState` (19 of 21 do); the hinge models are drawn at `modelInitialAngle` (90 on `hinge_03`, `hinge_03_s`, `hinge_04`) and `servoCoMOffset`, `useMultipleDragCubes` and a piston's `slaveTransformNames` are keys of the modules; `hinge_03*`/`hinge_04` give no `mainAxis` (the axis follows from their nodes); four rotation servos name a `COL1` their model lacks. Steps 5 and 6 should read `servoCoMOffset` for the link's own mass.
 **Clean-room:** every number marked `[C]` or `[P]` is read from the install's part configs (Serenity expansion, `Parts/Robotics`, `Parts/Propellers`) and `Physics.cfg`. Where the files do not say how a module behaves, the behaviour is marked `[H]` and listed as an owner observation to collect (section 7). No decompiled source is used or needed.
 
 ## 1. Goal
@@ -80,6 +82,11 @@ A servo's `MODULE` keeps the player-set values under field names that are `[H]` 
 5. A rotor spin-up: time to full RPM (`rotorSpoolTime`), torque on the body at brake release, thrust of a `smallPropeller` ring at 300 rpm, 100 m/s, sea level, with its stated pitch.
 6. A servo's sag under a held load and the first load that breaks a joint (`breakingForce = 200` against the factors above).
 7. Blade pitch control: which input moves `ctrlSurfaceRange` (the rotor, a part-window slider, the pitch axis).
+8. (Added by plan 432.) The sign of a positive angle on `hinge_01`, the rotation servos and a rotation about the stack axis, and whether "Target" in the shipped window is the hinge's angle from straight (0 straight, 90 the L, as here) for `hinge_03`; the default traverse speed a fresh part has; what "Invert" does to a target that is not symmetric about zero; the increment step.
+9. (Added by plan 432.) Whether a part's mass moves with its link (`servoCoMOffset`: the link's own centre), and whether craft files store the moving parts posed at the servo's current angle (this plan stores them posed at the target).
+10. (Added by plan 432.) What the original does for a mirrored servo (the angle inverted, a reflected model) and what a mirror placement of `hinge_03*`/`hinge_04` looks like.
+
+**Left open after plan 432:** ring nodes and the node-set switch of rotors (blades are surface-mounted on the rotor's mesh); mirror inversion; the swept-volume collision highlight of the editor preview; the look-at linkage bars of `hinge_03*`/`hinge_04`; the link's own mass; the KAL program container in the saved module (step 7).
 
 ## 8. Risks
 

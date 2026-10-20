@@ -979,6 +979,8 @@ public sealed class VesselNodes
         {
             wheelPoses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
             wheelPoses.ApplySurface(part.ControlSurfaceDeflectionRadians, part.ControlSurfaceForwardPart);
+            // Plan 432: a servo's own moving node (its children are other parts, posed by the sim's list).
+            wheelPoses.ApplyServo(part.ServoJoint);
         }
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.wheel", ref ppLap);

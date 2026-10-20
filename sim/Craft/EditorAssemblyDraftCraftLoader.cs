@@ -921,6 +921,18 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Servo or rotor (plan 432): the player's values, and the fields of the module this build does not understand, kept to write back
+                if (catalogue.TryGet(part.GetPartName(), out var roboticDefinition) && roboticDefinition?.Robotics?.Servo is { } roboticSpec
+                    && string.Equals(moduleName, roboticSpec.ModuleName, StringComparison.Ordinal))
+                {
+                    var robotic = Periapsis.Sim.Robotics.RoboticModuleCodec.Read(node, roboticSpec);
+                    if (!robotic.IsDefault)
+                    {
+                        settings = settings with { Robotics = robotic };
+                        hasAny = true;
+                    }
+                }
+
                 // Engine thrust limit: ModuleEngines, ModuleEnginesFX
                 if (moduleName is "ModuleEngines" or "ModuleEnginesFX")
                 {

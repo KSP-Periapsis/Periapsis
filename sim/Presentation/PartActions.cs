@@ -402,6 +402,8 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Plan 432: servos (move to target, lock, motor, target steps, direction).
+        AddServoActions(actions, vesselIndex, partInstanceId, partName, isControlled);
         // Plan 405: experiments, containers and labs (a person outside also reaches the parts of other craft).
         AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
         // Plan 408: what a level opens (repacking a used chute).
@@ -488,6 +490,10 @@ public sealed partial class DemoFreePlaySession
 
         if (string.IsNullOrEmpty(partInstanceId))
             return "no part";
+
+        // Servos (plan 432): lock, motor, target steps, direction
+        if (IsServoActionId(actionId))
+            return ExecuteServoAction(vesselIndex, partInstanceId, actionId);
 
         // ThrustLimit
         if (string.Equals(actionId, ActionThrustLimit, StringComparison.Ordinal))

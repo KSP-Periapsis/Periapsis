@@ -482,6 +482,14 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Servo or rotor (plan 432): the values the player set and what a loaded module held that we do not understand; nothing for a part left as its config ---
+            if (def.Robotics?.Servo is { } roboticSpec
+                && Periapsis.Sim.Robotics.RoboticModuleCodec.Write(roboticSpec, settings?.Robotics) is { } roboticModule)
+            {
+                nodes.Add(roboticModule);
+                elements.Add(roboticModule);
+            }
+
             // --- Part variant (plan 209): only a part that has variants, and only a saved choice ---
             if (settings?.SelectedVariant is { } variantName && PartVariantsData.ReadPart(def) is not null)
             {

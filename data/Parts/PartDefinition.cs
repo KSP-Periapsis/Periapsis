@@ -151,6 +151,23 @@ public sealed class PartDefinition
         }
     }
 
+    private Periapsis.Data.Robotics.RoboticPartData? _robotics;
+    private bool _roboticsRead;
+
+    /// <summary>The part's robotic modules (plan 432: hinge, piston, rotation servo, rotor, controller), or null when it has none. Read once and kept.</summary>
+    public Periapsis.Data.Robotics.RoboticPartData? Robotics
+    {
+        get
+        {
+            if (!_roboticsRead)
+            {
+                _robotics = Periapsis.Data.Robotics.RoboticReader.Read(this);
+                _roboticsRead = true;
+            }
+            return _robotics;
+        }
+    }
+
     /// <summary>
     /// The variant this definition is bound to (plan 380): the <c>selectedVariant</c> a craft saved for one placed part, or null for the part's default. It decides
     /// which <c>NODES</c> <see cref="GetAttachmentNodes"/> returns. Bind with <see cref="WithVariant"/>.

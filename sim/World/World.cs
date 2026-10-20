@@ -260,6 +260,14 @@ public sealed class World
         _vessels[index] = _vessels[index] with { BrokenParts = broken };
     }
 
+    /// <summary>Plan 432: set the servo states of a vessel (part instance id to the player's settings and the joint's coordinate, sparse). Null clears them.</summary>
+    public void SetServoStates(int index, IReadOnlyDictionary<string, Robotics.ServoState>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { ServoStates = states };
+    }
+
     /// <summary>Set which command parts are hibernating (plan 197): part instance id to true, sparse. Null clears them.</summary>
     public void SetHibernationStates(int index, IReadOnlyDictionary<string, bool>? states)
     {
@@ -749,6 +757,7 @@ public sealed class World
                 HibernateOnWarp: snap.HibernateOnWarp,
                 ScienceStates: snap.ScienceStates,
                 BrokenParts: snap.BrokenParts,
+                ServoStates: snap.ServoStates,
                 SelectedVariants: snap.SelectedVariants,
                 WheelSteerEnabled: snap.WheelSteerEnabled,
                 WheelSteerInvert: snap.WheelSteerInvert,
@@ -1034,6 +1043,7 @@ public sealed class World
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
             ScienceStates: KeepForParts(MergeById(a.ScienceStates, RenameKeys(b.ScienceStates, renamed)), asmParts),
             BrokenParts: KeepForParts(MergeById(a.BrokenParts, RenameKeys(b.BrokenParts, renamed)), asmParts),
+            ServoStates: KeepForParts(MergeById(a.ServoStates, RenameKeys(b.ServoStates, renamed)), asmParts),
             SelectedVariants: KeepForParts(MergeById(a.SelectedVariants, RenameKeys(b.SelectedVariants, renamed)), asmParts),
             WheelSteerEnabled: KeepForParts(MergeById(a.WheelSteerEnabled, RenameKeys(b.WheelSteerEnabled, renamed)), asmParts),
             WheelSteerInvert: KeepForParts(MergeById(a.WheelSteerInvert, RenameKeys(b.WheelSteerInvert, renamed)), asmParts),
@@ -1840,6 +1850,7 @@ public sealed class World
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
             BrokenParts: KeepForParts(parent.BrokenParts, primaryParts),
+            ServoStates: KeepForParts(parent.ServoStates, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
@@ -1884,6 +1895,7 @@ public sealed class World
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 ScienceStates: KeepForParts(parent.ScienceStates, compParts),
                 BrokenParts: KeepForParts(parent.BrokenParts, compParts),
+                ServoStates: KeepForParts(parent.ServoStates, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
@@ -2407,6 +2419,7 @@ public sealed class World
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
             BrokenParts: KeepForParts(parent.BrokenParts, primaryParts),
+            ServoStates: KeepForParts(parent.ServoStates, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
@@ -2439,6 +2452,7 @@ public sealed class World
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 ScienceStates: KeepForParts(parent.ScienceStates, compParts),
                 BrokenParts: KeepForParts(parent.BrokenParts, compParts),
+                ServoStates: KeepForParts(parent.ServoStates, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
@@ -2609,6 +2623,9 @@ public sealed class World
         // Plan 430: broken legs, wheels and panels.
         if (entry.BrokenParts is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_BROKEN_PARTS", FormatPartBools(entry.BrokenParts)));
+        // Plan 432: servo settings and joint coordinates (a Periapsis-only node; the original's field names are not known).
+        if (Robotics.RoboticModuleCodec.WriteStates(entry.ServoStates) is { } roboticNode)
+            kids.Add(roboticNode);
         // Plan 405: what science keeps in each part (results, deployed experiments, a lab), one escaped partId=text pair each.
         if (entry.ScienceStates is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_SCIENCE", DockedNamesCodec.Format(entry.ScienceStates)));
@@ -3077,7 +3094,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, Craft.ActionAssignments>? ActionAssignmentsByPart = null,
     Craft.ActionGroupStates? ActionGroups = null,
     string? Target = null,
-    IReadOnlyDictionary<string, bool>? BrokenParts = null);
+    IReadOnlyDictionary<string, bool>? BrokenParts = null,
+    IReadOnlyDictionary<string, Robotics.ServoState>? ServoStates = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

@@ -82,6 +82,22 @@ public sealed class LiftingSurfaceData
         text is not null && double.TryParse(text, System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
 
+    private static double[]? ParseVector(string? text)
+    {
+        if (text is null)
+            return null;
+        var parts = text.Split(',');
+        if (parts.Length != 3)
+            return null;
+        var v = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            if (!double.TryParse(parts[i].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i]))
+                return null;
+        }
+        return v;
+    }
+
     private static InlineLiftCurves? ParseInline(Config.ConfigNode module)
     {
         IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? Get(string name)
@@ -185,7 +201,9 @@ public sealed class LiftingSurfaceData
                 IgnoreYaw: isControl && Flag(First(node, "ignoreYaw")),
                 IgnoreRoll: isControl && Flag(First(node, "ignoreRoll")),
                 UseInternalDragModel: Flag(First(node, "useInternalDragModel")),
-                InlineCurves: ParseInline(node));
+                InlineCurves: ParseInline(node),
+                DisplaceVelocity: Flag(First(node, "displaceVelocity")),
+                VelocityOffset: ParseVector(First(node, "velocityOffset")));
             return true;
         }
 
@@ -282,7 +300,11 @@ public readonly record struct LiftingSurfaceEntry(
     /// </summary>
     bool UseInternalDragModel = false,
     /// <summary>Plan 215: curves the module carries inline (child nodes <c>liftCurve</c>, <c>liftMachCurve</c>, <c>dragCurve</c>, <c>dragMachCurve</c>: the same four curves as a <c>Physics.cfg</c> set, under different names), else null.</summary>
-    InlineLiftCurves? InlineCurves = null);
+    InlineLiftCurves? InlineCurves = null,
+    /// <summary>Plan 432 (robotics step 1): the module's <c>displaceVelocity</c> (true on the 9 blade parts; parsed, not used until robotics step 6).</summary>
+    bool DisplaceVelocity = false,
+    /// <summary>Plan 432: the module's <c>velocityOffset</c> (x, y, z; <c>-4.8, 0, 0</c> on <c>smallPropeller</c>), else null. Parsed, not used until robotics step 6.</summary>
+    double[]? VelocityOffset = null);
 
 /// <summary>Plan 215: inline curve nodes of a surface module; each is null when the module does not define it.</summary>
 public sealed record InlineLiftCurves(

@@ -43,7 +43,7 @@ public sealed partial class DemoFreePlaySession
             occlusion = vesselIndex == PrimaryVesselIndex && ReferenceEquals(_dragOcclusionParts, parts) && _dragOcclusion is not null
                 ? _dragOcclusion
                 : DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,
-                    VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName, entry.SelectedVariants);
+                    VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName, entry.SelectedVariants, ServoFractions(entry, ServoParts));
 
         var result = new List<PartVariantReadout>();
         foreach (var part in parts)

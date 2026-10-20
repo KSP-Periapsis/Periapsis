@@ -440,6 +440,8 @@ void fragment() {
         _holders.Clear();
         _linked.Clear();
         _clamps.Clear();
+        _servoNodes.Clear();
+        PreviewActive = false;
         _highlighted.Clear();
         _selected.Clear();
         _hovered.Clear();
@@ -458,6 +460,8 @@ void fragment() {
             _linked.Add(linked);
             // Plan 378: a launch clamp's tower is stretched from its head to the floor, as in flight.
             _clamps.Add(_models.Definition(entry.PartName) is { } clampDefinition ? LaunchClampNodes.Capture(holder, clampDefinition) : null);
+            // Plan 432: a hinge, piston or rotation servo's own moving node.
+            CaptureServo(holder, entry.PartName);
             if (linked is not null && !EditorLinkedMesh.TargetPresent(draft, entry))
                 holder.Visible = false;
             if (!draft.IsConnectedToRoot(entry.EntryId))
@@ -467,6 +471,7 @@ void fragment() {
         }
         // Plan 332: the deploy animations, each part straight in its chosen state.
         _deploy.Rebuild(draft, _holders);
+        RefreshServos(draft); // plan 432: each servo's own node at the draft's coordinate
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
         UnfoldClamps();

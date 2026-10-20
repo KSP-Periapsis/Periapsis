@@ -89,7 +89,8 @@ public sealed partial class PartWindowModel
     /// The editor window of a draft entry: launch settings as rows. A part with none of them (a strut) has no rows. The note counts the other parts of the symmetry
     /// set the settings apply to.
     /// </summary>
-    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null, string? costLine = null)
+    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null, string? costLine = null,
+        Periapsis.Sim.Robotics.ServoCatalogue? servos = null)
     {
         var settings = SettingsOf(draft, entryId);
         var m = new PartWindowModel { Title = title };
@@ -118,6 +119,10 @@ public sealed partial class PartWindowModel
         if (PartStagingEligibility.IsEngine(part))
             m.Thrust = new PartWindowThrustRow(settings.ThrustLimit ?? 1.0);
 
+        // Plan 432: a hinge, piston, rotation servo or rotor: its settings as sliders and toggles, from the part's config.
+        if (part.Robotics?.Servo is { } roboticSpec)
+            AddServoRows(m, draft, entryId, part, roboticSpec, settings.Robotics ?? new Periapsis.Sim.Robotics.RoboticSettings(), servos);
+
         if (WheelPartData.TryParseWheel(part, out var wheel) && WheelSteering.IsSteerable(wheel))
         {
             m.Actions.Add(new PartWindowActionRow(EditorActionSteering, (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled", true, null));
@@ -141,10 +146,12 @@ public sealed partial class PartWindowModel
     /// <see cref="DemoFreePlaySession.ActionThrustLimit"/> and the amount in units for a fill slider; the toggles ignore it. A full thrust limit is stored as no limit, as the file keeps it.
     /// Returns null when it ran, else why not.
     /// </summary>
-    public static string? ApplyEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value = 0.0)
+    public static string? ApplyEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value = 0.0, Periapsis.Sim.Robotics.ServoCatalogue? servos = null)
     {
         if (!draft.TryGetEntry(entryId, out _))
             return "no such part in the draft";
+        if (IsEditorServoAction(actionId))
+            return ApplyServoEditor(draft, entryId, part, actionId, value, servos);
         var settings = SettingsOf(draft, entryId);
         if (actionId.StartsWith(EditorActionVariantPrefix, StringComparison.Ordinal))
             return EditorVariantRules.Select(draft, entryId, part, actionId.Substring(EditorActionVariantPrefix.Length));

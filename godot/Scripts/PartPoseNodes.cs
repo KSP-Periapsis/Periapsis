@@ -76,10 +76,12 @@ public sealed class PartPoseNodes
         var hasWheel = WheelPartData.TryParseWheel(definition, out var wheel);
         var hasSurface = model is not null && LiftingSurfaceData.TryReadEntry(definition, out var entry)
             && ControlSurfaceHinges.TryResolve(entry, model, out var surfaceHinge);
-        if (!hasGimbal && !hasWheel && !hasSurface)
+        // Plan 432: a hinge, piston or rotation servo has a moving node of its own.
+        var servo = ServoNodes.Capture(holder, definition);
+        if (!hasGimbal && !hasWheel && !hasSurface && servo is null)
             return null;
 
-        var poses = new PartPoseNodes(hasGimbal ? gimbals : null, hasWheel ? wheel : null);
+        var poses = new PartPoseNodes(hasGimbal ? gimbals : null, hasWheel ? wheel : null) { _servo = servo };
         if (hasGimbal)
         {
             foreach (var spec in gimbals)
@@ -114,10 +116,18 @@ public sealed class PartPoseNodes
             poses._surface = surfaceNode;
             poses._surfaceHinge = hinge;
         }
-        return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null || poses._surface is not null
+        return poses._gimbalNodes.Count > 0 || poses._steering is not null || poses._spin is not null || poses._suspension is not null || poses._surface is not null || poses._servo is not null
             ? poses
             : null;
     }
+
+    private ServoNodes? _servo;
+
+    /// <summary>Plan 432: the servo's own moving node and sleeves, or null for a part that is not a servo.</summary>
+    public ServoNodes? Servo => _servo;
+
+    /// <summary>Plan 432: puts the servo's joint pose (the snapshot's <see cref="RenderPartSnapshot.ServoJoint"/>; null is the authored pose) on its moving node.</summary>
+    public void ApplyServo(Periapsis.Sim.Math.Pose? joint) => _servo?.Apply(joint);
 
     private static void CollectByName(Node3D node, string name, List<Node3D> into)
     {

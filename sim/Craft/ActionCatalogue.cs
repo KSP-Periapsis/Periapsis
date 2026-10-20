@@ -54,6 +54,18 @@ public enum PartActionKind
     ExperimentReset,
     /// <summary>A science container's collect-all (plan 405; a person outside does it).</summary>
     ContainerCollectAll,
+    /// <summary>Plan 432: engage a servo's motor so it travels to its target.</summary>
+    ServoMoveToTarget,
+    /// <summary>Plan 432: lock or unlock a servo.</summary>
+    ServoToggleLock,
+    /// <summary>Plan 432: a servo's motor on or off.</summary>
+    ServoToggleMotor,
+    /// <summary>Plan 432: a servo's target one step up.</summary>
+    ServoIncrement,
+    /// <summary>Plan 432: a servo's target one step down.</summary>
+    ServoDecrement,
+    /// <summary>Plan 432: reverse a servo's direction.</summary>
+    ServoReverse,
 }
 
 /// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>
@@ -165,6 +177,15 @@ public static class ActionCatalogue
                     break;
                 case "ModuleDockingNode" when ordinal == 0:
                     list.Add(new CatalogueAction(K("UndockAction"), "Undock", PartActionKind.Undock, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                // Plan 432: a hinge, piston or rotation servo. The action ids are [H] (the install has no craft with a servo): ours, in one place.
+                case "ModuleRoboticServoHinge" or "ModuleRoboticServoPiston" or "ModuleRoboticRotationServo" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("MoveToTargetAction"), "Move servo to target", PartActionKind.ServoMoveToTarget, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleLockAction"), "Toggle servo lock", PartActionKind.ServoToggleLock, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleMotorAction"), "Toggle servo motor", PartActionKind.ServoToggleMotor, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("IncrementAction"), "Servo target up", PartActionKind.ServoIncrement, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("DecrementAction"), "Servo target down", PartActionKind.ServoDecrement, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ReverseAction"), "Reverse servo direction", PartActionKind.ServoReverse, DefaultOf(ActionGroupFlags.None)));
                     break;
             }
         }

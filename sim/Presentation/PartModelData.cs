@@ -17,11 +17,13 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="Airlocks">The hatches by part name, or null.</param>
 /// <param name="Rcs">The RCS entries with their directions resolved where the models allow; unresolved entries stay omnidirectional.</param>
 /// <param name="RcsFailure">Why the directions could not be resolved, or null.</param>
+/// <param name="Robotics">Plan 432: the joint geometry (pivot, axis, moving and fixed meshes) of the hinges, pistons, rotation servos and rotors by part name, or null.</param>
 public sealed record PartModelData(
     IReadOnlyDictionary<string, PartLadders>? Ladders,
     IReadOnlyDictionary<string, PartAirlock>? Airlocks,
     IReadOnlyDictionary<string, RcsData.RcsEntry>? Rcs,
-    string? RcsFailure)
+    string? RcsFailure,
+    IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? Robotics = null)
 {
     /// <summary>Reads the part models of <paramref name="parts"/> from the install at <paramref name="installRoot"/> (null or empty: nothing can be resolved, as without the environment variable before).</summary>
     public static PartModelData Build(IReadOnlyList<PartDefinition> parts, string? installRoot, bool parallel)
@@ -30,6 +32,7 @@ public sealed record PartModelData(
         string? failure = null;
         IReadOnlyDictionary<string, PartLadders>? ladders = null;
         IReadOnlyDictionary<string, PartAirlock>? airlocks = null;
+        IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? robotics = null;
         ModelExtractCache.Begin();
         try
         {
@@ -97,11 +100,24 @@ public sealed record PartModelData(
                 ladders = laddersTask.GetAwaiter().GetResult();
                 airlocks = airlocksTask.GetAwaiter().GetResult();
             }
+
+            // Plan 432: the robotic joints (21 servo and rotor models). Read after the others, from the same extraction cache; 21 small models.
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                try
+                {
+                    robotics = Periapsis.Data.Robotics.RoboticJointGeometry.BuildByPartName(parts, installRoot);
+                }
+                catch (Exception)
+                {
+                    robotics = null;
+                }
+            }
         }
         finally
         {
             ModelExtractCache.End();
         }
-        return new PartModelData(ladders, airlocks, rcs, failure);
+        return new PartModelData(ladders, airlocks, rcs, failure, robotics);
     }
 }

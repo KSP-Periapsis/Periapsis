@@ -1,6 +1,6 @@
 # Robotics step 1: the data reader
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). No behaviour; reads the install into typed records and proves it on the whole corpus.
+**Status:** DONE (plan 432, 2026-10-20; the records are one `RoboticServoSpec` for the four servo and rotor modules rather than one per module; the census and the keys the roadmap missed are in `docs/39` section 1). Roadmap: [`README.md`](README.md). No behaviour; reads the install into typed records and proves it on the whole corpus.
 
 ## Goal
 

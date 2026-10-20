@@ -1,6 +1,6 @@
 # Robotics step 4: kinematic servo motion
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). The first physics step: a servo moves, the vessel stays one rigid body. Delivers model (b) of the roadmap.
+**Status:** DONE (plan 432, 2026-10-20; the pose function, the rig and the step are in `sim/Robotics` and `DemoFreePlaySession.Servos.cs`; colliders follow because the collision shapes read the part list; check 5 counts 13 servo types; the moving link's own mass does not move, `servoCoMOffset` is read and unused). Roadmap: [`README.md`](README.md). The first physics step: a servo moves, the vessel stays one rigid body. Delivers model (b) of the roadmap.
 
 ## Goal
 

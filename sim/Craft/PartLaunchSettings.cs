@@ -66,8 +66,12 @@ public readonly record struct PartLaunchSettings
     /// </summary>
     public FairingShell? Fairing { get; init; }
 
+    /// <summary>A servo's or rotor's settings (plan 432, robotics steps 2 and 3): target, speed, soft limits, lock, motor, direction, drive multipliers, and the fields of a saved module this build does not understand. Null (or all default) is the part's own config.</summary>
+    public Periapsis.Sim.Robotics.RoboticSettings? Robotics { get; init; }
+
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
+                           && (Robotics is null || Robotics.IsDefault)
                            && (Actions is null || Actions.IsEmpty)
                            && (ResourceFills is null || ResourceFills.Count == 0)
                            && ThrustLimit is null
@@ -131,6 +135,9 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the fairing shell changed (plan 378; null = the config's default shell).</summary>
     public PartLaunchSettings WithFairing(FairingShell? shell) => this with { Fairing = shell };
 
+    /// <summary>Return settings with the servo or rotor settings replaced (plan 432; null or all default = the part's own).</summary>
+    public PartLaunchSettings WithRobotics(Periapsis.Sim.Robotics.RoboticSettings? settings) => this with { Robotics = settings is { IsDefault: true } ? null : settings };
+
     private static bool SameShell(FairingShell? a, FairingShell? b)
     {
         if (ReferenceEquals(a, b))
@@ -152,7 +159,8 @@ public readonly record struct PartLaunchSettings
             || AutoSteeringAdjust != other.AutoSteeringAdjust || FlagShown != other.FlagShown || FlagMirrored != other.FlagMirrored || ThrustLimit != other.ThrustLimit || ConverterOn != other.ConverterOn
             || HibernationOn != other.HibernationOn || HibernateOnWarp != other.HibernateOnWarp
             || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal) || !SameShell(Fairing, other.Fairing)
-            || !Equals(Actions ?? ActionAssignments.Empty, other.Actions ?? ActionAssignments.Empty))
+            || !Equals(Actions ?? ActionAssignments.Empty, other.Actions ?? ActionAssignments.Empty)
+            || !Equals(Robotics is { IsDefault: true } ? null : Robotics, other.Robotics is { IsDefault: true } ? null : other.Robotics))
             return false;
         var a = ResourceFills;
         var b = other.ResourceFills;
@@ -171,6 +179,7 @@ public readonly record struct PartLaunchSettings
     {
         var hash = HashCode.Combine(Deploy, ThrustLimit, ConverterOn, HibernationOn, HibernateOnWarp, SelectedVariant);
         hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored, Actions?.GetHashCode() ?? 0, Fairing?.Profile.Count);
+        hash ^= Robotics is { IsDefault: false } ? Robotics.GetHashCode() : 0;
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

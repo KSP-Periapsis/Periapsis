@@ -951,6 +951,22 @@ public sealed partial class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Pose the named entries (plan 432: a servo's target moved the parts on its moving side). Each entry takes the pose as its assembly pose and its natural pose, so a later nudge is limited against where it now sits. Parent and
+    /// node keys do not change; an id not in the draft is skipped.
+    /// </summary>
+    public void SetEntryPoses(IReadOnlyDictionary<string, Pose> poses)
+    {
+        Guard.ThrowIfNull(poses);
+        foreach (var kv in poses)
+        {
+            var i = IndexOf(kv.Key);
+            if (i < 0)
+                continue;
+            _entries[i] = _entries[i] with { AssemblyPose = kv.Value, NaturalAssemblyPose = kv.Value };
+        }
+    }
+
+    /// <summary>
     /// Replace the action-group assignments of <paramref name="entryId"/> (plan 375). With <paramref name="wholeSet"/> (the editor's rule: a
     /// symmetry set is always assigned together, owner decision) every member of the group takes them; without it only that entry (a craft
     /// being loaded, whose parts may differ). Throws for an unknown entry id.

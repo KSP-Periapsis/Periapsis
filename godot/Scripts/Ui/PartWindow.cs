@@ -33,6 +33,25 @@ public sealed partial class PartWindow : DraggablePanel
     private Label? _thrustText;
     private bool _thrustDragging;
     private string _structure = string.Empty;
+    private readonly Dictionary<string, (PartWindowSliderRow Row, Label Text, HSlider Slider)> _sliderRows = new(StringComparer.Ordinal);
+    private readonly List<string> _sliderOrder = new();
+    private readonly HashSet<string> _sliderDragging = new(StringComparer.Ordinal);
+
+    /// <summary>A round step for a slider over a range (plan 432): a power of ten with at least 500 notches (180 degrees: 0.1; 1.6 m: 0.001), so 40 degrees can be set exactly.</summary>
+    internal static double SliderStep(double min, double max)
+    {
+        var range = System.Math.Max(1e-9, max - min);
+        return System.Math.Pow(10.0, System.Math.Floor(System.Math.Log10(range / 500.0)));
+    }
+
+    /// <summary>The slider of a servo or rotor row (plan 432) by its action id, or null.</summary>
+    public HSlider? SliderFor(string actionId) => _sliderRows.TryGetValue(actionId, out var row) ? row.Slider : null;
+
+    /// <summary>The slider rows as drawn (plan 432): the action ids in order.</summary>
+    public IReadOnlyList<string> SliderIds => _sliderOrder;
+
+    /// <summary>The text above a slider row (plan 432), or null.</summary>
+    public string? SliderText(string actionId) => _sliderRows.TryGetValue(actionId, out var row) ? row.Text.Text : null;
 
     /// <summary>The vessel the part is on.</summary>
     public int VesselIndex { get; }
@@ -193,6 +212,9 @@ public sealed partial class PartWindow : DraggablePanel
         _thrust = null;
         _thrustText = null;
         _thrustDragging = false;
+        _sliderRows.Clear();
+        _sliderOrder.Clear();
+        _sliderDragging.Clear();
 
         if (m.Variant is { } variant)
         {
@@ -286,6 +308,35 @@ public sealed partial class PartWindow : DraggablePanel
             _body.AddChild(row);
         }
 
+        if (m.Sliders.Count > 0)
+        {
+            // Plan 432: a servo's or rotor's sliders (target, speed, soft limits, drive, increment, preview): each over its own range, a change runs the row's id with the value in the range's unit.
+            Divider();
+            if (m.SlidersTitle is { Length: > 0 } slidersTitle)
+                Section(slidersTitle);
+            foreach (var row in m.Sliders)
+            {
+                var id = row.Id;
+                var text = UiKit.Text(row.Text, UiTheme.FontBody, UiTheme.Text);
+                var slider = UiKit.Slider(row.Value, row.Min, row.Max, SliderStep(row.Min, row.Max));
+                slider.DragStarted += () => _sliderDragging.Add(id);
+                slider.DragEnded += _ => _sliderDragging.Remove(id);
+                slider.ValueChanged += value =>
+                {
+                    var current = _sliderRows[id].Row;
+                    text.Text = (current with { Value = value }).Text;
+                    Execute?.Invoke(id, System.Math.Round(value, 6));
+                };
+                var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
+                box.AddChild(text);
+                box.AddChild(slider);
+                _body.AddChild(box);
+                _sliderRows[id] = (row, text, slider);
+                _sliderOrder.Add(id);
+            }
+        }
+
         if (m.Info.Count > 0)
         {
             Divider();
@@ -351,6 +402,17 @@ public sealed partial class PartWindow : DraggablePanel
         {
             _thrust.SetValueNoSignal(thrust.Limit);
             _thrustText!.Text = thrust.Text;
+        }
+        foreach (var row in m.Sliders)
+        {
+            if (!_sliderRows.TryGetValue(row.Id, out var shown) || _sliderDragging.Contains(row.Id))
+                continue; // the slider is in the hand: its own value stands
+            shown.Slider.MinValue = row.Min;
+            shown.Slider.MaxValue = row.Max;
+            shown.Slider.Step = SliderStep(row.Min, row.Max);
+            shown.Slider.SetValueNoSignal(row.Value);
+            shown.Text.Text = row.Text;
+            _sliderRows[row.Id] = (row, shown.Text, shown.Slider);
         }
         foreach (var info in m.Info)
         {

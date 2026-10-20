@@ -35,6 +35,22 @@ public readonly record struct PartWindowThrustRow(double Limit)
     public string Text => PartWindowModel.PercentText(Limit);
 }
 
+/// <summary>
+/// A labelled slider over a range of real values (plan 432: a servo's target, speed, soft limits, spring and damper): <see cref="Id"/> is the action a change runs with the new value in the range's own unit. A
+/// <see cref="ViewOnly"/> slider (the range-of-motion preview) is handled by the head and never changes the draft.
+/// </summary>
+public readonly record struct PartWindowSliderRow(string Id, string Label, double Value, double Min, double Max, string Unit, bool ViewOnly = false)
+{
+    /// <summary>The slider's position, 0 to 1.</summary>
+    public double Fraction => Max > Min ? System.Math.Clamp((Value - Min) / (Max - Min), 0.0, 1.0) : 0.0;
+
+    /// <summary>The row's text, "Target: 45.0 deg".</summary>
+    public string Text => Label + ": " + Value.ToString("0.0#", CultureInfo.InvariantCulture) + (string.IsNullOrEmpty(Unit) ? "" : " " + Unit);
+
+    /// <summary>The value at a slider position, 0 to 1.</summary>
+    public double ValueAt(double fraction) => Min + System.Math.Clamp(fraction, 0.0, 1.0) * (Max - Min);
+}
+
 /// <summary>A read-only line: a key (its row name) and the text.</summary>
 public readonly record struct PartWindowInfoRow(string Key, string Text);
 
@@ -95,6 +111,12 @@ public sealed partial class PartWindowModel
     /// <summary>The variant selector (plan 380, editor only), or null for a part with no variants.</summary>
     public PartWindowVariantRow? Variant { get; set; }
 
+    /// <summary>Plan 432 (editor only): the sliders of a servo or rotor, in order. Empty for any other part.</summary>
+    public List<PartWindowSliderRow> Sliders { get; } = new();
+
+    /// <summary>The caption above <see cref="Sliders"/>, or null.</summary>
+    public string? SlidersTitle { get; set; }
+
     /// <summary>Read-only lines: temperature, engine, parachute, sun, power, converters, drill, hibernation.</summary>
     public List<PartWindowInfoRow> Info { get; } = new();
 
@@ -114,6 +136,7 @@ public sealed partial class PartWindowModel
         if (Deploy.HasValue) sb.Append("dep|");
         foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append(r.Editable ? ":e" : "").Append('|');
         if (Thrust.HasValue) sb.Append("thr|");
+        foreach (var s in Sliders) sb.Append("S:").Append(s.Id).Append(s.ViewOnly ? ":v" : "").Append('|');
         if (Variant is { } v)
         {
             sb.Append("V:");
@@ -298,6 +321,10 @@ public sealed partial class PartWindowModel
         var hibernation = session.GetHibernationStatus(vi, pid);
         if (hibernation.HasValue)
             m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));
+
+        // Plan 432: a servo's joint, its target and what it draws.
+        if (session.GetServoInfo(vi, pid) is { } servoInfo)
+            m.Info.Add(new PartWindowInfoRow("Servo", DemoFreePlaySession.ServoLineText(servoInfo)));
 
         // Plan 405: experiments, stored data, a transmission under way, a lab.
         foreach (var line in session.GetScienceInfoLines(vi, pid))

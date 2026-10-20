@@ -1,6 +1,6 @@
 # Robotics step 2: save format (`.craft`, `.sfs`, Periapsis flight saves)
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Mostly `[H]`: the install holds no craft or save with a robotic part (0 of 220 `.craft`, and none in the `.sfs` set), so the field names cannot be read from bytes.
+**Status:** DONE (plan 432, 2026-10-20; the field names written are in `sim/Robotics/RoboticSettings.cs` `RoboticFieldNames`, all `[H]`, listed in `docs/39` section 3; the flight node is `PERIAPSIS_ROBOTICS`; the KAL program container is not reserved yet, step 7). Roadmap: [`README.md`](README.md). Mostly `[H]`: the install holds no craft or save with a robotic part (0 of 220 `.craft`, and none in the `.sfs` set), so the field names cannot be read from bytes.
 
 ## Goal
 
