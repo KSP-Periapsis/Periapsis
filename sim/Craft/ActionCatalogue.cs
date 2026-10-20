@@ -93,8 +93,13 @@ public static class ActionCatalogue
             {
                 engineDone = true;
                 list.Add(new CatalogueAction(K("ActivateAction"), "Activate engine", PartActionKind.EngineActivate, DefaultOf(ActionGroupFlags.None)));
-                list.Add(new CatalogueAction(K("ShutdownAction"), "Shutdown engine", PartActionKind.EngineShutdown, DefaultOf(ActionGroupFlags.None)));
-                list.Add(new CatalogueAction(K("OnAction"), "Toggle engine", PartActionKind.EngineToggle, DefaultOf(ActionGroupFlags.None)));
+                // Plan 411: allowShutdown = False (a solid booster) has no Shutdown or Toggle action.
+                if (!(module.GetValues("allowShutdown") is { Count: > 0 } allow
+                    && string.Equals(allow[0].Trim(), "false", StringComparison.OrdinalIgnoreCase)))
+                {
+                    list.Add(new CatalogueAction(K("ShutdownAction"), "Shutdown engine", PartActionKind.EngineShutdown, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("OnAction"), "Toggle engine", PartActionKind.EngineToggle, DefaultOf(ActionGroupFlags.None)));
+                }
                 continue;
             }
             switch (name)

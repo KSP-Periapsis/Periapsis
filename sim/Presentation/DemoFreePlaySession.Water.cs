@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Scene;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
+using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -25,6 +27,49 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 333: the primary vessel has a part in the sea and is floating, sinking or splashing, not resting on anything.</summary>
     public bool IsInWater => _inWater;
+
+    /// <summary>
+    /// Plan 411: the controlled vessel is splashed: a part is in the sea with buoyancy acting, or it rests on the sea-level plane over deep water (the rails and
+    /// warp rest keeps it "landed"). Every consumer (the situation readout, science subjects, Recover, the crew log, the canopy cut) reads this one test.
+    /// </summary>
+    public bool IsSplashed => IsSplashedVessel(PrimaryVesselIndex);
+
+    /// <summary>Plan 411: <see cref="IsSplashed"/> for any vessel: the live water state for the controlled one, else a held vessel whose point lies over deep water.</summary>
+    private bool IsSplashedVessel(int index)
+    {
+        if (index < 0 || index >= World.Vessels.Count)
+            return false;
+        if (index == PrimaryVesselIndex)
+        {
+            if (PrimaryKind == VesselKind.Eva)
+                return _evaSwimming;
+            if (_inWater && _waterSubmergedVolume > 0)
+                return true;
+            if (!IsLanded || _restingSurfaceRadiusMetres > 0)
+                return false;
+        }
+        else if (World.Vessels[index].LandedBodyFixed is null)
+        {
+            return false;
+        }
+        if (ElevationSampler is not { } sampler)
+            return false;
+        var body = FindBody(World, World.Vessels[index].Vessel.DominantBodyId);
+        if (body.EquatorialRadius is not double radius || radius <= 0 || PositionOf(index, body) is not { } state)
+            return false;
+        var bodyFixed = BodyFixedFrame.FromInertial(state.Position, body.RotationAngleAt(World.UniversalTime));
+        return IsDeepWaterBelow(body, sampler, bodyFixed, radius);
+    }
+
+    /// <summary>Plan 411: the seabed under the body-fixed point <paramref name="bodyFixed"/> lies at least <see cref="DeepWaterMetres"/> under the water plane.</summary>
+    private static bool IsDeepWaterBelow(BodyRecord body, BodyElevationSampler sampler, Vec3 bodyFixed, double seaRadius)
+    {
+        var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
+        return SurfaceQuery.DrawnGroundRadius(body, sampler, lat, lon) <= seaRadius - DeepWaterMetres;
+    }
+
+    /// <summary>Plan 411: the controlled person is floating in the sea (set by the person's step).</summary>
+    private bool _evaSwimming;
 
     /// <summary>Plan 333: volume of water the primary vessel displaces now (m3).</summary>
     public double WaterSubmergedVolumeCubicMetres => _waterSubmergedVolume;

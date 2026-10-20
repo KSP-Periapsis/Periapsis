@@ -30,6 +30,8 @@ public sealed partial class EditorStaging
 
     private readonly PartCatalogue _catalogue;
     private readonly HashSet<string> _autoStagedIds = new(StringComparer.Ordinal);
+    /// <summary>Plan 411: the parts this staging placed itself (not a loaded file's), the only ones the booster ordering may move.</summary>
+    private readonly HashSet<string> _autoPlacedIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _decouplerNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _parachuteNames = new(StringComparer.Ordinal);
     private EditorAssemblyDraft? _draft;
@@ -86,6 +88,7 @@ public sealed partial class EditorStaging
         {
             _draft = draft;
             _autoStagedIds.Clear();
+            _autoPlacedIds.Clear();
             foreach (var e in draft.Entries)
                 _autoStagedIds.Add(e.EntryId);
             _lastLinkSignature = LinkSignature(draft); // a loaded craft keeps the staging its file has
@@ -117,6 +120,7 @@ public sealed partial class EditorStaging
             return;
         }
         var stagedAny = false;
+        var fresh = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
             EditorAssemblyDraftEntry? next = null;
@@ -158,18 +162,29 @@ public sealed partial class EditorStaging
 
             draft.AssignStage(entry.EntryId, stage);
             foreach (var member in draft.GetGroupMembers(entry.EntryId))
+            {
                 _autoStagedIds.Add(member.EntryId);
+                fresh.Add(member.EntryId);
+                _autoPlacedIds.Add(member.EntryId);
+            }
             stagedAny = true;
 
             if (partner is { Stage: null } unstagedPartner)
             {
                 draft.AssignStage(unstagedPartner.EntryId, stage);
                 foreach (var member in draft.GetGroupMembers(unstagedPartner.EntryId))
+                {
                     _autoStagedIds.Add(member.EntryId);
+                    fresh.Add(member.EntryId);
+                    _autoPlacedIds.Add(member.EntryId);
+                }
             }
         }
         if (stagedAny)
+        {
+            OrderBoostersAndDecouplers(draft, _autoPlacedIds);
             ApplyFuelLineStaging(draft);
+        }
     }
 
     /// <summary>
@@ -208,7 +223,9 @@ public sealed partial class EditorStaging
         if (!entryIsEngine && !entryIsDecoupler)
             return null;
 
-        if (entry.ParentEntryId is not null && entry.ParentNodeKey is not null
+        // Plan 411: only an engine ABOVE the decoupler (its parent) pairs with it: that engine lights as the stage below is dropped. An engine below a
+        // decoupler is carried by it (a booster on its decoupler) and must light in an earlier stage, so it does not pair.
+        if (entryIsDecoupler && entry.ParentEntryId is not null && entry.ParentNodeKey is not null
             && !AttachmentNode.IsSurfaceKey(entry.ParentNodeKey)
             && draft.TryGetEntry(entry.ParentEntryId, out var parent)
             && _catalogue.TryGet(parent.PartName, out var parentDef) && parentDef is not null
@@ -217,6 +234,8 @@ public sealed partial class EditorStaging
 
         foreach (var candidate in draft.Entries)
         {
+            if (!entryIsEngine)
+                break;
             if (!string.Equals(candidate.ParentEntryId, entry.EntryId, StringComparison.Ordinal))
                 continue;
             if (candidate.ParentNodeKey is null || AttachmentNode.IsSurfaceKey(candidate.ParentNodeKey))

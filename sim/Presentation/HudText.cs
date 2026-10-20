@@ -101,6 +101,7 @@ public static class HudText
         switch (situation)
         {
             case VesselSituation.Landed: text = "Landed"; break;
+            case VesselSituation.Splashed: text = "Splashed"; break;
             case VesselSituation.Flying: text = "Flying"; break;
             case VesselSituation.SubOrbital: text = "Sub-orbital"; break;
             case VesselSituation.Orbiting: text = "Orbiting"; break;
@@ -108,7 +109,7 @@ public static class HudText
         }
         if (string.IsNullOrEmpty(biome))
             return text;
-        return situation == VesselSituation.Landed ? text + ", " + biome : text + " over " + biome;
+        return situation is VesselSituation.Landed or VesselSituation.Splashed ? text + ", " + biome : text + " over " + biome;
     }
 
     /// <summary>The view mode's lower-case name: "surface", "docking", "rover" or "orbit".</summary>

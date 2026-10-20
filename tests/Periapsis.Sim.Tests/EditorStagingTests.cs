@@ -74,7 +74,7 @@ PART { name = panel
     }
 
     [Fact]
-    public void A_decoupler_and_the_engine_it_releases_share_one_stage_and_a_second_chute_joins_the_first()
+    public void An_engine_below_a_decoupler_lights_before_it_and_a_second_chute_joins_the_first()
     {
         var staging = new EditorStaging(Catalogue);
         var draft = new EditorAssemblyDraft();
@@ -85,11 +85,12 @@ PART { name = panel
         draft.Attach(pod, Top, "chute", Bottom);
         Stack(draft, engine, "chute");
         staging.Sync(draft);
-        // The engine and the decoupler: one stage (raw 1); both chutes: the dedicated stage raw 0.
         var rows = draft.GetStages(); // raw-highest first
-        Assert.Equal(2, draft.StageCount);
-        Assert.Equal(new[] { "decoupler", "engine" }, rows[0].Members.Select(m => m.PartName).OrderBy(n => n));
-        Assert.Equal(new[] { "chute", "chute" }, rows[1].Members.Select(m => m.PartName));
+        // Plan 411: the engine below the decoupler is carried by it, so it lights first (raw 2), the decoupler follows (raw 1), both chutes last (raw 0).
+        Assert.Equal(3, draft.StageCount);
+        Assert.Equal(new[] { "engine" }, rows[0].Members.Select(m => m.PartName));
+        Assert.Equal(new[] { "decoupler" }, rows[1].Members.Select(m => m.PartName));
+        Assert.Equal(new[] { "chute", "chute" }, rows[2].Members.Select(m => m.PartName));
     }
 
     [Fact]

@@ -56,7 +56,7 @@ public sealed partial class DemoFreePlaySession
 
     private LandingAidsState ComputeLandingAids()
     {
-        if (IsLanded || IsCrashed || World.Vessels.Count <= PrimaryVesselIndex || !TryGetPrimaryRelativeState(out var state, out var body))
+        if (IsLanded || IsCrashed || IsSplashed || World.Vessels.Count <= PrimaryVesselIndex || !TryGetPrimaryRelativeState(out var state, out var body))
             return LandingAidsState.None;
         if (state.Velocity.SqrMagnitude <= 0 || state.Position.SqrMagnitude <= 0 || body.Mu <= 0)
             return LandingAidsState.None;

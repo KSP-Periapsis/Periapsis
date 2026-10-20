@@ -3501,7 +3501,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // warp a coasting capsule (throttle 0) stayed on the rails path through the air: no drag, no heating, no landing
         // (it flew through a 29.6 km periapsis at 2.2 km/s with its orbit unchanged). StepPowered's AdvancePowered enters
         // physics wherever the density is above zero.
-        else if (_controls.Throttle > 0 || inPhysics || IsLanded || PrimaryInsideAtmosphere() || RcsFiringDemanded())
+        else if (_controls.Throttle > 0 || (HasLockedEngineActive() && !AreEnginesStarved) || inPhysics || IsLanded || PrimaryInsideAtmosphere() || RcsFiringDemanded())
         {
             StepPowered(deltaTime);
         }
@@ -8692,6 +8692,39 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     public double? EngineOutputFraction(string partInstanceId) =>
         _engineSpool.TryGetValue(partInstanceId, out var f) ? f : null;
 
+    private object? _lockedScanActivated;
+    private object? _lockedScanParts;
+    private bool _lockedScanResult;
+
+    /// <summary>
+    /// Plan 411: true while a throttle-locked engine (a solid booster) is lit on the controlled vessel, so the step runs the powered path even
+    /// at zero throttle (the throttle does not move such an engine). Cached on the activated set and the part list.
+    /// </summary>
+    private bool HasLockedEngineActive()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex || _partCatalogueByName is null)
+            return false;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.ActivatedPartIds is not { Count: > 0 } activated || entry.AssemblyParts is not { } parts)
+            return false;
+        if (ReferenceEquals(_lockedScanActivated, activated) && ReferenceEquals(_lockedScanParts, parts))
+            return _lockedScanResult;
+        var found = false;
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !activated.Contains(part.PartInstanceId)
+                || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
+                || !DemoEngineModule.TryParseStockEngine(def, out var spec) || spec is null || !spec.ThrottleLocked)
+                continue;
+            found = true;
+            break;
+        }
+        _lockedScanActivated = activated;
+        _lockedScanParts = parts;
+        _lockedScanResult = found;
+        return found;
+    }
+
     /// <summary>
     /// Advance every spooling engine one step and stamp each affected group with its effective throttle
     /// (plan 092). An engine target is the throttle times its thrust limit, 0 while its group is not live. An engine
@@ -8726,12 +8759,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     || !DemoEngineModule.TryParseStockEngine(
                         def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec)
                     || spec is null
-                    || (spec.AccelerationRate is null && spec.DecelerationRate is null))
+                    || (spec.AccelerationRate is null && spec.DecelerationRate is null && !spec.ThrottleLocked))
                     continue;
 
                 var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l)
                     ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
-                var target = live ? throttle * limit : 0.0;
+                // Plan 411: a throttle-locked engine (a solid booster) ignores the throttle; its thrust limiter is the only dial.
+                var target = live ? (spec.ThrottleLocked ? 1.0 : throttle) * limit : 0.0;
                 double current;
                 if (_engineSpool.TryGetValue(part.PartInstanceId, out var known))
                     current = known;
@@ -10101,6 +10135,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 ambientPressureAtm: pressureAtm,
                 heightAboveGroundMetres: radarM,
                 isLanded: isLanded ?? IsLanded,
+                isSplashed: vesselIndex == PrimaryVesselIndex && isLanded is null && IsSplashed,
                 surfaceSpeedMetresPerSecond: surfaceSpeed,
                 dt: deltaTime,
                 safeToOpen: Thermal.CanopyThermalModel.IsSafeToOpen(recoveryKelvin, module));

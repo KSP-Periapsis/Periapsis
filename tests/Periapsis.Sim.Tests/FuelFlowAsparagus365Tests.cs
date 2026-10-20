@@ -200,8 +200,9 @@ public class FuelFlowAsparagus365Tests
         var boosterTank = d.Attach(dec, bottom, "synthTank", top, childMassTonnes: 0.5);
         var boosterEngine = d.Attach(boosterTank, bottom, "synthEngine", top, childMassTonnes: 0.5);
         a.Staging.Sync(d);
-        // No fuel line: each part keeps the stage of its own (engines are not merged).
-        Assert.NotEqual(StageOf(d, engine), StageOf(d, boosterEngine));
+        // No fuel line (plan 411): engines light together in the first stage and the booster's decoupler follows it.
+        Assert.Equal(StageOf(d, engine), StageOf(d, boosterEngine));
+        Assert.True(StageOf(d, dec) < StageOf(d, boosterEngine));
     }
 
     // ---- flow priority -----------------------------------------------------------------------------------------------------

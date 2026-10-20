@@ -167,6 +167,41 @@ public static class EvaMotion
         return new GroundStep(moved, tangentVelocity, attitude, sliding);
     }
 
+    /// <summary>Plan 411: forward swim speed, m/s. A person in a suit swims slowly. [H]</summary>
+    public const double SwimSpeedMetresPerSecond = 1.0;
+
+    /// <summary>Plan 411: sideways swim speed, m/s. [H]</summary>
+    public const double SwimStrafeMetresPerSecond = 0.6;
+
+    /// <summary>Plan 411: turn rate while swimming, rad/s. [H]</summary>
+    public const double SwimTurnRateRadiansPerSecond = 1.2;
+
+    /// <summary>Plan 411: how far under the water surface the person's centre floats: the water line is at about chest height. [H]</summary>
+    public const double SwimCentreBelowSurfaceMetres = 0.2;
+
+    /// <summary>
+    /// Plan 411: one swimming step in the body-fixed frame: the person floats upright with their centre <see cref="SwimCentreBelowSurfaceMetres"/> under the
+    /// water surface (radius <paramref name="surfaceRadius"/> from the body's centre), turns about the up axis and swims along their facing at
+    /// <see cref="SwimSpeedMetresPerSecond"/> (strafing at <see cref="SwimStrafeMetresPerSecond"/>), the sum never faster than the forward speed.
+    /// </summary>
+    public static GroundStep StepSwim(Vec3 position, Quat attitude, double surfaceRadius, EvaInput input, double deltaTime)
+    {
+        var n = position.Normalized;
+        attitude = AlignUp(attitude, n);
+        if (input.Turn != 0)
+            attitude = (Quat.FromAxisAngle(n, -System.Math.Clamp(input.Turn, -1, 1) * SwimTurnRateRadiansPerSecond * deltaTime) * attitude).Normalized;
+        var facing = attitude.Rotate(Vec3.UnitZ);
+        facing = (facing - n * Vec3.Dot(facing, n)).Normalized;
+        var right = Vec3.Cross(facing, n).Normalized;
+        var velocity = facing * (System.Math.Clamp(input.Forward, -1, 1) * SwimSpeedMetresPerSecond)
+            + right * (System.Math.Clamp(input.Right, -1, 1) * SwimStrafeMetresPerSecond);
+        if (velocity.Magnitude > SwimSpeedMetresPerSecond)
+            velocity = velocity.Normalized * SwimSpeedMetresPerSecond;
+        var moved = position + velocity * deltaTime;
+        moved = moved.Normalized * (surfaceRadius - SwimCentreBelowSurfaceMetres);
+        return new GroundStep(moved, velocity, attitude, false);
+    }
+
     /// <summary>Result of a free-flight step.</summary>
     public readonly record struct FreeStep(Vec3 Position, Vec3 Velocity, Quat Attitude, double PropellantUnits, double PropellantUsedUnits);
 

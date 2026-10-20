@@ -131,6 +131,6 @@ public sealed partial class DemoFreePlaySession
     public VesselSituation PrimarySituation()
     {
         var body = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
-        return ClassifySituation(IsLanded || _evaOnGround, body, PositionOf(PrimaryVesselIndex, body));
+        return ClassifySituation(IsLanded || _evaOnGround, body, PositionOf(PrimaryVesselIndex, body), IsSplashed);
     }
 }

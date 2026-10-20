@@ -273,7 +273,10 @@ public static class DemoEngineModule
                 FirstOrNull(child, "engineID")?.Trim(),
                 TryGetDouble(child, "engineAccelerationSpeed", out var accel) ? accel : null,
                 TryGetDouble(child, "engineDecelerationSpeed", out var decel) ? decel : null,
-                TryGetDouble(child, "flowMultCap", out var flowCap) ? flowCap : null));
+                TryGetDouble(child, "flowMultCap", out var flowCap) ? flowCap : null,
+                ReadBool(child, "throttleLocked"),
+                !(child.GetValues("allowShutdown") is { Count: > 0 } allowVals
+                    && string.Equals(allowVals[0].Trim(), "false", StringComparison.OrdinalIgnoreCase))));
             if (firstOnly)
                 break;
         }

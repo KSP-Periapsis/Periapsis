@@ -53,6 +53,13 @@ public static class TerrainShader
         material.SetShaderParameter("beach_cos", new Vector2(
             (float)Math.Cos(TerrainShadingRules.ShoreSandSteepDegrees * Math.PI / 180.0), (float)Math.Cos(TerrainShadingRules.ShoreSandFlatDegrees * Math.PI / 180.0)));
         var sandColour = TerrainShadingRules.ShoreSandColour;
+        // PERIAPSIS_BEACH_VARY=0 draws the even band of plan 351 (the before picture of plan 411).
+        var vary = System.Environment.GetEnvironmentVariable("PERIAPSIS_BEACH_VARY") != "0";
+        material.SetShaderParameter("beach_var", vary
+            ? new Vector3((float)TerrainShadingRules.ShoreSandWiderBy, (float)TerrainShadingRules.ShoreSandNarrowerBy, (float)TerrainShadingRules.ShoreSandSteepVariation)
+            : new Vector3(0f, 0f, 1f));
+        material.SetShaderParameter("beach_var_cos", new Vector2(
+            (float)Math.Cos(TerrainShadingRules.ShoreSandSteepVaryDegrees * Math.PI / 180.0), (float)Math.Cos(TerrainShadingRules.ShoreSandFlatVaryDegrees * Math.PI / 180.0)));
         material.SetShaderParameter("beach_col", new Vector3((float)sandColour[0], (float)sandColour[1], (float)sandColour[2]));
         material.SetShaderParameter("map_base", TerrainShadingRules.UsesMapAsBase(bodyId) ? 1.0f : 0.0f);
         material.SetShaderParameter("weight_fix", System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_WEIGHTFIX") == "0" ? 0.0f : 1.0f);
@@ -183,6 +190,9 @@ uniform float detail_quality = 2.0;
 uniform vec3 beach_a = vec3(4.0, 8.0, 1.5);
 uniform vec2 beach_cos = vec2(0.8988, 0.9848);
 uniform vec3 beach_col = vec3(0.42, 0.36, 0.24);
+// Plan 411: the band's width varies along the coast: x wider by (at the top of the noise), y narrower by (at the bottom), z the share of the variation left on a steep coast; the cosines of the steep and flat limits of the variation.
+uniform vec3 beach_var = vec3(3.0, 1.0, 0.25);
+uniform vec2 beach_var_cos = vec2(0.9063, 0.9945);
 " + HazeShader.Chunk + GlobeShader.DeOutlineChunk + @"
 " + GlobeShader.Chunk + @"
 uniform vec3 fam_col0 = vec3(0.1, 0.2, 0.04);
@@ -551,7 +561,18 @@ void fragment() {
         float beach = 0.0;
         if (map_base < 0.5) {
             float shift = beach_a.z * clamp(gn.x * 2.0, -1.0, 1.0);
-            beach = (1.0 - smoothstep(beach_a.x + shift, beach_a.y + shift, elev)) * smoothstep(beach_cos.x, beach_cos.y, cos_slope);
+            float width_k = 1.0;
+            if (elev < beach_a.y * (1.0 + beach_var.x) + 2.0) {
+                // Plan 411: width noise of the coast, about 700 m and 200 m cells, stretched so some stretches reach none and some nearly double; less of it on a steep coast.
+                float wide = 0.7 * (vnoise_np(ROT1 * body_pos + vec3(913.0, 2087.0, 311.0), 700.0, 5113u) * 2.0 - 1.0)
+                           + 0.3 * (vnoise_np(ROT2 * body_pos + vec3(77.0, 1409.0, 4241.0), 200.0, 7019u) * 2.0 - 1.0);
+                wide = clamp(wide * 2.6, -1.0, 1.0);
+                float raw_k = wide >= 0.0 ? 1.0 + beach_var.x * wide : 1.0 + beach_var.y * wide;
+                float vary = mix(beach_var.z, 1.0, smoothstep(beach_var_cos.x, beach_var_cos.y, cos_slope));
+                width_k = max(0.02, 1.0 + (raw_k - 1.0) * vary);
+            }
+            shift *= min(width_k, 1.0);
+            beach = (1.0 - smoothstep(beach_a.x * width_k + shift, beach_a.y * width_k + shift, elev)) * smoothstep(beach_cos.x, beach_cos.y, cos_slope);
             wg *= 1.0 - beach;
             rock *= 1.0 - beach;
             wn *= 1.0 - beach;

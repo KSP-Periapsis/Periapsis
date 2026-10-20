@@ -683,6 +683,13 @@ public partial class Boot : Node3D
         _vessel.AmbientPressureProvider = () => _session.PrimaryAmbientPressureAtm;
         _vessel.RadarAltitudeProvider = () => _session.TryGetPrimaryAltitudes(out var radar, out _) ? radar : double.PositiveInfinity;
         _vessel.RadialUpProvider = () => _radialUp;
+        // Plan 411: a floating craft or swimmer bobs with the waves (drawn pose only).
+        _vessel.FloatingProvider = () =>
+        {
+            if (!_session.IsSplashed || _bodies?.NodeFor(_session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.DominantBodyId) is not { } bodyNode)
+                return (false, Vector3.Up, Vector3.Zero);
+            return (true, _radialUp, bodyNode.ToLocal(_vessel!.Root.GlobalPosition));
+        };
         _smoke = new SmokeNodes();
         _jetTrails = new JetTrailNodes();
         _rcsPuffs = new RcsPuffNodes();
@@ -1544,6 +1551,7 @@ public partial class Boot : Node3D
             }
             var radar = _effectsCheck?.RadarOverride ?? (_session.TryGetPrimaryAltitudes(out var r, out _) ? r : double.PositiveInfinity);
             var ambient = _session.PrimaryAmbientPressureAtm;
+            _smoke.SetQuality(EffectBudget.Level);
             _smoke.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, ambient, radar);
             // Plan 361: a jet's continuous shimmer and vapour trail.
             _jetTrails?.Step(bodyRoot, _camera, _plumeScratch, realDelta, warp, paused, ambient,

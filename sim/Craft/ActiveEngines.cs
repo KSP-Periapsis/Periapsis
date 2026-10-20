@@ -352,6 +352,9 @@ public static class ActiveEngines
             if (DemoEngineModule.TryParseStockEngine(def, out var stockSpec) && stockSpec is not null
                 && stockSpec.VacuumIspSeconds > 0)
             {
+                // Plan 411: a throttle-locked engine (a solid booster) never lights by itself; it needs staging or an explicit Activate.
+                if (stockSpec.ThrottleLocked)
+                    continue;
                 ids.Add(part.PartInstanceId);
             }
             else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec)

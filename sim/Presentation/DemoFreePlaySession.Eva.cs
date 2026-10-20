@@ -116,10 +116,19 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
         {
             var planting = _flagPlantedUt is { } at && UniversalTime - at >= 0 && UniversalTime - at < CrewClipTable.FlagPlantSeconds;
-            return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _inWater, HelmetOn = HelmetOnOf(vesselIndex), Lamp = LampOf(vesselIndex) };
+            return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _evaSwimming, HelmetOn = HelmetOnOf(vesselIndex), Lamp = LampOf(vesselIndex) };
         }
         return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null, HelmetOn: HelmetOnOf(vesselIndex), Lamp: LampOf(vesselIndex));
     }
+
+    /// <summary>Plan 411: a person's centre this far above the water plane or less, over deep water, floats instead of falling (m).</summary>
+    public const double EvaSwimEnterHeightMetres = 0.6;
+
+    /// <summary>Plan 411: ground within this far above the water plane over deep water is the water itself (a pier or hull sits higher) (m).</summary>
+    public const double EvaSeaPlaneToleranceMetres = 0.3;
+
+    /// <summary>Plan 411: the controlled person is floating in the sea.</summary>
+    public bool EvaSwimming => PrimaryKind == VesselKind.Eva && _evaSwimming;
 
     /// <summary>The kind of the controlled vessel.</summary>
     public VesselKind PrimaryKind => World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].Kind : VesselKind.Craft;
@@ -551,7 +560,7 @@ public sealed partial class DemoFreePlaySession
         }
         var c = _controls;
         return new EvaInput(
-            Forward: _evaOnGround ? c.PitchRate : c.TranslateForward,
+            Forward: _evaOnGround || _evaSwimming ? c.PitchRate : c.TranslateForward,
             Turn: c.YawRate,
             Right: c.TranslateRight,
             Up: c.TranslateUp,
@@ -604,7 +613,11 @@ public sealed partial class DemoFreePlaySession
         var jetpackLift = input.Up > 0 && jetpackOn
             ? EvaMotion.JetpackThrustNewtons * System.Math.Min(input.Up, 1.0) / EvaMotion.MassKg(propellant)
             : 0.0;
-        var onGround = grounded && height <= EvaMotion.RadiusMetres + 0.05 && jetpackLift <= surfaceGravity
+        // Plan 411: over deep water the ground the probe finds is only the sea-level plane (no pier, deck or hull above it): that is water, not a floor.
+        var overSea = body.EquatorialRadius is double seaRadius && seaRadius > 0 && ElevationSampler is { } seaSampler
+                      && IsDeepWaterBelow(body, seaSampler, posBf, seaRadius)
+                      && (!grounded || hit.Point.Magnitude <= seaRadius + EvaSeaPlaneToleranceMetres);
+        var onGround = grounded && !overSea && height <= EvaMotion.RadiusMetres + 0.05 && jetpackLift <= surfaceGravity
                        && Vec3.Dot(velBf, hit.Normal.Normalized) <= (_evaJumping ? 0.0 : 0.5);
         LastEvaClearanceMetres = grounded ? height : null;
 
@@ -620,7 +633,11 @@ public sealed partial class DemoFreePlaySession
             _evaJumping = true;
         }
 
-        // Plan 196: the chute's phase moves on (armed -> semi -> full, cut on the ground) before the step flies it.
+        // Plan 411: a person over deep water, at the surface and not being lifted by the pack, floats and swims.
+        var swimming = overSea && !onGround && jetpackLift <= surfaceGravity && posBf.Magnitude <= body.EquatorialRadius!.Value + EvaSwimEnterHeightMetres;
+        _evaSwimming = swimming;
+
+        // Plan 196: the chute's phase moves on (armed -> semi -> full, cut on the ground or in the sea) before the step flies it.
         var chuteState = StepEvaChute(entry, phys, body, velBf.Magnitude, deltaTime);
         EnforceHelmet(body, phys.Position.Magnitude);
 
@@ -628,7 +645,18 @@ public sealed partial class DemoFreePlaySession
         Quat attitude;
         Vec3 moveBf = velBf;
         var packFired = EvaInput.None;
-        if (onGround)
+        if (swimming)
+        {
+            var sw = EvaMotion.StepSwim(posBf, attBf, body.EquatorialRadius!.Value, input, deltaTime);
+            position = BodyFixedFrame.ToInertial(sw.Position, theta1);
+            velocity = BodyFixedFrame.ToInertial(sw.Velocity, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * sw.Attitude).Normalized;
+            moveBf = sw.Velocity;
+            _evaOnGround = false;
+            _evaJumping = false;
+            IsLanded = false;
+        }
+        else if (onGround)
         {
             if (!_evaOnGround)
             {
@@ -693,7 +721,7 @@ public sealed partial class DemoFreePlaySession
         facingBf = (facingBf - upBf * Vec3.Dot(facingBf, upBf)).Normalized;
         var rightBf = Vec3.Cross(facingBf, upBf);
         _crewMotion = new CrewMotion(
-            OnGround: _evaOnGround, OnLadder: false, ClimbSpeed: 0, InWater: false, Chute: chuteState.Phase,
+            OnGround: _evaOnGround, OnLadder: false, ClimbSpeed: 0, InWater: swimming, Chute: chuteState.Phase,
             ForwardSpeed: Vec3.Dot(moveBf, facingBf), RightSpeed: Vec3.Dot(moveBf, rightBf), UpSpeed: Vec3.Dot(moveBf, upBf),
             TurnInput: System.Math.Clamp(input.Turn, -1.0, 1.0),
             JetpackThrust: !_evaOnGround && jetpackOn && (input.Forward != 0 || input.Right != 0 || input.Up != 0),

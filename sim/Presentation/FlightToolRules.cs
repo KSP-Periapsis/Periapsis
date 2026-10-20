@@ -81,6 +81,7 @@ public static class VesselsToolModel
     public static string SituationText(VesselSituation situation) => situation switch
     {
         VesselSituation.Landed => "landed",
+        VesselSituation.Splashed => "splashed",
         VesselSituation.Flying => "flying",
         VesselSituation.SubOrbital => "sub-orbital",
         VesselSituation.Orbiting => "orbiting",

@@ -31,7 +31,7 @@ public static class TrackingStationRules
             return "a flag cannot be recovered";
         if (TrackingStationModel.ClassOf(row) == TrackingClass.Debris)
             return "debris cannot be recovered";
-        if (row.Situation != VesselSituation.Landed)
+        if (row.Situation is not (VesselSituation.Landed or VesselSituation.Splashed))
             return "only a vessel landed or splashed down can be recovered";
         if (row.BodyId != homeBodyId)
             return "only a vessel on the home body can be recovered";
@@ -41,6 +41,9 @@ public static class TrackingStationRules
     /// <summary>Plan 363: the fastest a vessel may move over the ground, in metres per second, and still be recovered from the flight's pause menu.</summary>
     public const double RecoverMaxSurfaceSpeedMetresPerSecond = 0.5;
 
+    /// <summary>Plan 411: the same limit for a vessel floating in the sea, which always drifts and rocks a little.</summary>
+    public const double RecoverMaxSplashedSurfaceSpeedMetresPerSecond = 2.0;
+
     /// <summary>
     /// Plan 363: Recover from the pause menu of the flight: <see cref="Recover"/>'s rule plus a surface speed under <see cref="RecoverMaxSurfaceSpeedMetresPerSecond"/>
     /// (a craft sliding down a slope is landed but not at rest). Null when offered, else the sentence for the button's tooltip.
@@ -49,7 +52,9 @@ public static class TrackingStationRules
     {
         if (Recover(row, homeBodyId) is { } refusal)
             return refusal;
-        return surfaceSpeedMetresPerSecond > RecoverMaxSurfaceSpeedMetresPerSecond
+        var limit = row.Situation == VesselSituation.Splashed
+            ? RecoverMaxSplashedSurfaceSpeedMetresPerSecond : RecoverMaxSurfaceSpeedMetresPerSecond;
+        return surfaceSpeedMetresPerSecond > limit
             ? "the vessel is still moving (" + surfaceSpeedMetresPerSecond.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " m/s); wait until it is at rest"
             : null;
     }

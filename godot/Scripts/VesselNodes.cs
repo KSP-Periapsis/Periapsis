@@ -523,6 +523,42 @@ public sealed class VesselNodes
     /// <summary>The world up at the vessel (away from the body centre), for the ground under a plume. Set by <see cref="Boot"/>.</summary>
     public Func<Vector3>? RadialUpProvider { get; set; }
 
+    /// <summary>
+    /// Plan 411: whether the vessel floats in the sea (splashed, or a person swimming), with the radial up (world frame) and its body-local position (the water mesh's tiling frame).
+    /// While it does, the drawn root rises and leans a little with the waves (<see cref="WaveBobRules"/>); the sim state is untouched.
+    /// </summary>
+    public Func<(bool Floating, Vector3 Up, Vector3 BodyLocal)>? FloatingProvider { get; set; }
+
+    private IReadOnlyList<RenderPartSnapshot>? _extentParts;
+    private double _extentMetres;
+
+    /// <summary>The rise and lean of a floating vessel (plan 411) applied to its root transform.</summary>
+    private Transform3D WithWaveBob(Transform3D root, IReadOnlyList<RenderPartSnapshot> parts)
+    {
+        if (FloatingProvider?.Invoke() is not { Floating: true } fl)
+            return root;
+        if (!ReferenceEquals(_extentParts, parts))
+        {
+            var extent = 0.0;
+            foreach (var p in parts)
+                extent = Math.Max(extent, 2.0 * Math.Sqrt(p.VesselBodyLocalPosition.X * p.VesselBodyLocalPosition.X + p.VesselBodyLocalPosition.Y * p.VesselBodyLocalPosition.Y + p.VesselBodyLocalPosition.Z * p.VesselBodyLocalPosition.Z) + 1.0);
+            _extentParts = parts;
+            _extentMetres = extent;
+        }
+        const double period = WaveBobRules.TilePeriodMetres;
+        double Mod(double v) => v - Math.Floor(v / period) * period;
+        var bob = WaveBobRules.At(Mod(fl.BodyLocal.X), Mod(fl.BodyLocal.Y), Mod(fl.BodyLocal.Z), Time.GetTicksMsec() / 1000.0 % 3600.0, _extentMetres);
+        var up = fl.Up.Normalized();
+        var origin = root.Origin + up * (float)bob.HeightMetres;
+        var slope = new Vector3((float)bob.SlopeX, (float)bob.SlopeY, (float)bob.SlopeZ);
+        slope -= up * slope.Dot(up);
+        var angle = slope.Length();
+        var basis = root.Basis;
+        if (angle > 1e-6f)
+            basis = new Basis(up.Cross(slope).Normalized(), angle) * basis;
+        return new Transform3D(basis, origin);
+    }
+
     /// <summary>The part model's clone node under the holder of the part at an index.</summary>
     public Node3D? CloneAt(int index) =>
         index >= 0 && index < _partNodes.Count && _partNodes[index].GetChildCount() > 0 ? _partNodes[index].GetChild(0) as Node3D : null;
@@ -753,6 +789,7 @@ public sealed class VesselNodes
         var rootTransform = new Transform3D(
             GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
             GodotFrames.Position(vessel));
+        rootTransform = WithWaveBob(rootTransform, parts);
         // Plan 391: a write of the same transform still notifies every node under the root and updates the renderer's instance of each; the part holders below do the same.
         if (!_rootPosed || RootMoved(rootTransform, _lastRootTransform))
         {

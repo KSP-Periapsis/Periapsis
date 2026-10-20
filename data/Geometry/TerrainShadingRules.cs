@@ -110,6 +110,24 @@ public static class TerrainShadingRules
     /// </summary>
     public const double ShoreSandFullMetres = 4.0, ShoreSandEndMetres = 8.0, ShoreSandWobbleMetres = 1.5, ShoreSandFlatDegrees = 10.0, ShoreSandSteepDegrees = 26.0;
 
+    /// <summary>
+    /// Plan 411: the band's width is not the same along the coast. A large-scale noise (cells of about 700 m and 200 m, <paramref name="widthNoise"/> about -1 to 1) scales both height limits: up to
+    /// <see cref="ShoreSandWiderBy"/> more at the top of the noise, down to nothing (<see cref="ShoreSandNarrowerBy"/> of 1.0 takes all of it) at the bottom. The variation is
+    /// <see cref="ShoreSandSteepVariation"/> as strong on a steep coast (slope over <see cref="ShoreSandSteepVaryDegrees"/>) and full on ground flatter than <see cref="ShoreSandFlatVaryDegrees"/>. [H] by eye.
+    /// </summary>
+    public const double ShoreSandWiderBy = 3.0, ShoreSandNarrowerBy = 1.0, ShoreSandSteepVariation = 0.25, ShoreSandFlatVaryDegrees = 6.0, ShoreSandSteepVaryDegrees = 25.0;
+
+    /// <summary>The factor the sand's height limits are multiplied by at a width noise and slope (1 for the plain band). The GPU does the same arithmetic.</summary>
+    public static double ShoreSandWidthFactor(double widthNoise, double cosSlope)
+    {
+        var n = Math.Clamp(widthNoise, -1.0, 1.0);
+        var raw = n >= 0.0 ? 1.0 + ShoreSandWiderBy * n : 1.0 + ShoreSandNarrowerBy * n;
+        var cosSteep = Math.Cos(ShoreSandSteepVaryDegrees * Math.PI / 180.0);
+        var cosFlat = Math.Cos(ShoreSandFlatVaryDegrees * Math.PI / 180.0);
+        var amp = ShoreSandSteepVariation + (1.0 - ShoreSandSteepVariation) * SmoothStep(cosSteep, cosFlat, cosSlope);
+        return Math.Max(0.02, 1.0 + (raw - 1.0) * amp);
+    }
+
     /// <summary>The shoreline sand's colour, linear RGB (the same as the "Shores" biome's soil).</summary>
     public static readonly double[] ShoreSandColour = { 0.420, 0.360, 0.240 };
 
@@ -117,10 +135,11 @@ public static class TerrainShadingRules
     /// Plan 351: the share of shoreline sand (0 to 1) at an elevation over sea level and a surface slope (cosine of the angle from the vertical), with <paramref name="wobble"/> (about -1 to 1)
     /// moving the upper edge. The GPU does the same arithmetic.
     /// </summary>
-    public static double ShoreSand(double elevationMetres, double cosSlope, double wobble)
+    public static double ShoreSand(double elevationMetres, double cosSlope, double wobble, double widthNoise = 0.0)
     {
-        var shift = ShoreSandWobbleMetres * wobble;
-        var height = 1.0 - SmoothStep(ShoreSandFullMetres + shift, ShoreSandEndMetres + shift, elevationMetres);
+        var k = ShoreSandWidthFactor(widthNoise, cosSlope);
+        var shift = ShoreSandWobbleMetres * wobble * Math.Min(k, 1.0);
+        var height = 1.0 - SmoothStep(ShoreSandFullMetres * k + shift, ShoreSandEndMetres * k + shift, elevationMetres);
         var cosFlat = Math.Cos(ShoreSandFlatDegrees * Math.PI / 180.0);
         var cosSteep = Math.Cos(ShoreSandSteepDegrees * Math.PI / 180.0);
         var flat = SmoothStep(cosSteep, cosFlat, cosSlope);

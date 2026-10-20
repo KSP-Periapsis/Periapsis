@@ -798,7 +798,7 @@ public sealed class EffectsCheck
             },
             warp = new { emittedInOneSecondAtWarp1 = _warp1Emitted, emittedInOneSecondAtWarp4 = _warp4Emitted, ratio = Round(ratio, 3) },
             afterResume = new { countStart = _afterResumeCountStart, countEnd = _afterResumeCountEnd },
-            cap = SmokeRules.MaxParticles,
+            cap = _smoke.Cap,
             emittedFromEngineTrails = _smoke.EngineEmittedTotal,
             emittedAsLaunchCloud = _smoke.CloudEmittedTotal,
             launchCloudProbe = new { radarForcedMetres = 4.0, puffsEmitted = _cloudProbeEnd - _cloudProbeStart },

@@ -23,6 +23,9 @@ public enum VesselSituation
 
     /// <summary>On an unbound path (eccentricity of 1 or more).</summary>
     Escaping,
+
+    /// <summary>Plan 411: floating in the sea (a part in the water, held up by buoyancy, or at rest on the sea-level plane over deep water).</summary>
+    Splashed,
 }
 
 /// <summary>One row of <see cref="DemoFreePlaySession.VesselList"/> (plan 123).</summary>
@@ -114,6 +117,7 @@ public sealed partial class DemoFreePlaySession
             var landed = controlled
                 ? IsLanded || _evaOnGround
                 : entry.LandedBodyFixed is not null;
+            var splashed = controlled ? IsSplashed : landed && IsSplashedVessel(i);
             var refusal = controlled ? "already controlled" : SwitchRefusal(i);
             rows.Add(new VesselListEntry(
                 i,
@@ -121,7 +125,7 @@ public sealed partial class DemoFreePlaySession
                 entry.Kind,
                 bodyId,
                 body.Name ?? "body " + bodyId,
-                ClassifySituation(landed, body, state),
+                ClassifySituation(landed, body, state, splashed),
                 distance,
                 controlled,
                 TargetVesselIndex == i,
@@ -149,8 +153,10 @@ public sealed partial class DemoFreePlaySession
     /// periapsis clears the atmosphere line (the surface when the body has no atmosphere); otherwise Flying below the
     /// atmosphere line and SubOrbital above it [H].
     /// </summary>
-    private static VesselSituation ClassifySituation(bool landed, BodyRecord body, (Vec3 Position, Vec3 Velocity)? state)
+    private static VesselSituation ClassifySituation(bool landed, BodyRecord body, (Vec3 Position, Vec3 Velocity)? state, bool splashed = false)
     {
+        if (splashed)
+            return VesselSituation.Splashed;
         if (landed)
             return VesselSituation.Landed;
         if (state is not { } s || body.Mu <= 0 || s.Position.SqrMagnitude <= 0)

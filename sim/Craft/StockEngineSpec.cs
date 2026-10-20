@@ -49,7 +49,9 @@ public sealed record StockEngineSpec(
     string? EngineId = null,
     double? AccelerationRate = null,
     double? DecelerationRate = null,
-    double? FlowMultCap = null)
+    double? FlowMultCap = null,
+    bool ThrottleLocked = false,
+    bool AllowShutdown = true)
 {
     /// <summary>Max thrust in newtons.</summary>
     public double MaxThrustNewtons => MaxThrustKiloNewtons * 1000.0;

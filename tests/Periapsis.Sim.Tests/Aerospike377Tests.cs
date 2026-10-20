@@ -94,7 +94,7 @@ public class Aerospike377Tests
         Assert.True(solid.Growth > liquid.Growth);
         Assert.True(solid.Alpha > liquid.Alpha);
         Assert.True(solid.Scatter > liquid.Scatter);
-        // The pool is shared and capped: two boosters at full throttle for a full lifetime fit in it.
-        Assert.True(2.0 * SmokeRules.SolidPuffRate * solid.Lifetime.Max <= SmokeRules.MaxParticles);
+        // The pool is shared and capped (plan 411): one booster at full throttle is within 10 % of the Medium budget; more are thinned to fit it.
+        Assert.InRange(SmokeRules.BudgetScale(SmokeRules.SolidPuffRate * SmokeRules.MeanLifetime(PlumeStyle.Solid), SmokeRules.CapForQuality(1)), 0.9, 1.0);
     }
 }

@@ -166,7 +166,11 @@ public sealed partial class DemoFreePlaySession
         if (isEngine || isParachute || isDecoupler || isFairing)
         {
             var alreadyActivated = entry.ActivatedPartIds?.Contains(partInstanceId) ?? false;
-            if (isEngine && alreadyActivated)
+            if (isEngine && alreadyActivated && !EngineAllowsShutdown(partName))
+            {
+                // Plan 411: allowShutdown = False (a solid booster): once lit it burns to empty, so no Shutdown action is offered.
+            }
+            else if (isEngine && alreadyActivated)
             {
                 // Plan 370: a running engine offers Shutdown (the activated set is the one shared state staging, thrust and effects read).
                 actions.Add(new PartAction(ActionShutdownEngine, "Shutdown engine", isControlled, isControlled ? null : "not controlled"));
@@ -230,8 +234,8 @@ public sealed partial class DemoFreePlaySession
             actions.Add(new PartAction(
                 ActionThrustLimit,
                 $"Thrust limit ({(int)(currentLimit * 100)}%)",
-                isControlled,
-                isControlled ? null : "not controlled"));
+                isControlled && !EngineThrottleLocked(partName),
+                !isControlled ? "not controlled" : EngineThrottleLocked(partName) ? "set in the editor" : null));
         }
 
         // Engine mode (plan 092): only on a part with a MultiModeEngine module and two engine modules.
@@ -738,6 +742,8 @@ public sealed partial class DemoFreePlaySession
             return "not running";
         if (!IsEnginePartByName(PartNameOf(entry, partInstanceId)))
             return "not an engine";
+        if (!EngineAllowsShutdown(PartNameOf(entry, partInstanceId)))
+            return "this engine cannot be shut down";
         var activated = new HashSet<string>(current, StringComparer.Ordinal);
         activated.Remove(partInstanceId);
         World.SetActivatedPartIds(vesselIndex, activated);
@@ -1284,6 +1290,23 @@ public sealed partial class DemoFreePlaySession
                 return true;
         }
         return false;
+    }
+
+    /// <summary>Plan 411: the engine cfg's <c>allowShutdown</c> (default true); false for a solid booster.</summary>
+    private bool EngineAllowsShutdown(string? partName) => !EngineSpecOf(partName, out var spec) || spec.AllowShutdown;
+
+    /// <summary>Plan 411: the engine cfg's <c>throttleLocked</c>; true for a solid booster (the throttle never moves it).</summary>
+    private bool EngineThrottleLocked(string? partName) => EngineSpecOf(partName, out var spec) && spec.ThrottleLocked;
+
+    private bool EngineSpecOf(string? partName, out StockEngineSpec spec)
+    {
+        spec = null!;
+        if (_partCatalogueByName is null || string.IsNullOrEmpty(partName) || !_partCatalogueByName.TryGetValue(partName, out var def))
+            return false;
+        if (!DemoEngineModule.TryParseStockEngine(def, out var parsed) || parsed is null)
+            return false;
+        spec = parsed;
+        return true;
     }
 
     private bool IsEnginePartByName(string partName)

@@ -36,6 +36,7 @@ public static class DisplayApplier
 
         // Plan 345: the 3D render scale (the picture is drawn smaller and upscaled by FSR below 1); the UI is not touched.
         var scale = (float)graphics.RenderScale;
+        EffectBudget.Level = graphics.Quality is >= 0 and <= 2 ? graphics.Quality : scale < 0.7f ? 0 : scale < 0.9f ? 1 : 2; // plan 411: effect budgets follow the preset
         if (!Mathf.IsEqualApprox(window.Scaling3DScale, scale))
             window.Scaling3DScale = scale;
         var scaling = scale < 0.999f ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;

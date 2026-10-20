@@ -113,7 +113,7 @@ public sealed partial class DemoFreePlaySession
         TryGetPrimaryAltitudes(out var radar, out _);
         var next = ParachuteState.Step(state, spec.ToParachuteEntry(), isStaged: true,
             ambientPressureAtm: EvaPressureAtm(body, phys.Position.Magnitude),
-            heightAboveGroundMetres: radar, isLanded: _evaOnGround, surfaceSpeedMetresPerSecond: groundSpeed, dt: deltaTime);
+            heightAboveGroundMetres: radar, isLanded: _evaOnGround, surfaceSpeedMetresPerSecond: groundSpeed, dt: deltaTime, isSplashed: _evaSwimming);
         if (next != state)
             SetEvaChuteState(entry, id, next);
         return next;

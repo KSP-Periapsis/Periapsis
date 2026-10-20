@@ -81,6 +81,7 @@ public sealed partial class DemoFreePlaySession
         switch (situation)
         {
             case VesselSituation.Landed:
+            case VesselSituation.Splashed: // a splashdown logs as a Land (one event for both)
                 yield return FlightEvents.Land;
                 break;
             case VesselSituation.Flying:
@@ -115,7 +116,7 @@ public sealed partial class DemoFreePlaySession
             var body = FindBody(World, entry.Vessel.DominantBodyId);
             if (body.Name is not { Length: > 0 } bodyName)
                 continue;
-            var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body));
+            var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body), IsSplashedVessel(i));
             foreach (var person in aboard.Values.SelectMany(n => n).Distinct(StringComparer.Ordinal))
             {
                 foreach (var ev in EventsFor(situation))

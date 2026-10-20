@@ -33,6 +33,7 @@ public sealed class SmokeNodes
         public float Rotation;
         public float Buoyancy;
         public float Growth;
+        public float FadeHold;
         public Color Colour;
     }
 
@@ -40,6 +41,7 @@ public sealed class SmokeNodes
     private const float TwoPi = 6.2831855f;
     private const int FloatsPerInstance = 20; // 12 transform, 4 colour, 4 custom data
 
+    // Plan 411: the pool is sized for High; the live cap is the preset's (SmokeRules.CapForQuality).
     private readonly Puff[] _puffs = new Puff[SmokeRules.MaxParticles];
     private readonly int[] _order = new int[SmokeRules.MaxParticles];
     private readonly double[] _depth = new double[SmokeRules.MaxParticles];
@@ -50,6 +52,8 @@ public sealed class SmokeNodes
     private readonly MultiMesh _multi;
     private readonly MultiMeshInstance3D _instance;
     private double _launchCarry;
+    private int _cap = SmokeRules.CapForQuality(1);
+    private double _budgetScale = 1.0;
     private int _count;
     private Node3D? _parent;
     private Vector3 _anchor;
@@ -57,6 +61,20 @@ public sealed class SmokeNodes
 
     /// <summary>Live puffs.</summary>
     public int Count => _count;
+
+    /// <summary>Plan 411: the live cap of the pool now (from the graphics preset).</summary>
+    public int Cap => _cap;
+
+    /// <summary>Plan 411: the share of the wanted engine smoke the budget allowed in the last step (1 = all of it; harness).</summary>
+    public double BudgetScaleNow => _budgetScale;
+
+    /// <summary>Plan 411: sets the graphics preset the pool's cap follows (0 Low, 1 Medium, 2 High).</summary>
+    public void SetQuality(int level)
+    {
+        _cap = SmokeRules.CapForQuality(level);
+        if (_count > _cap)
+            _count = _cap;
+    }
 
     /// <summary>Total puffs emitted since the last <see cref="Clear"/> (harness).</summary>
     public long Emitted { get; private set; }
@@ -138,7 +156,7 @@ public sealed class SmokeNodes
         if (dt <= 0.0)
             return;
 
-        EmitEngineSmoke(bodyRoot, plumes, dt, ambientPressureAtm);
+        EmitEngineSmoke(bodyRoot, camera, plumes, dt, ambientPressureAtm);
         EmitLaunchCloud(bodyRoot, plumes, dt, radarAltitudeMetres);
         Advance((float)dt);
         if (camera is not null)
@@ -158,9 +176,27 @@ public sealed class SmokeNodes
 
     // ---- emission --------------------------------------------------------------------------------------------
 
-    private void EmitEngineSmoke(Node3D bodyRoot, IReadOnlyList<PlumeNodes> plumes, double dt, double pressure)
+    private void EmitEngineSmoke(Node3D bodyRoot, Camera3D? camera, IReadOnlyList<PlumeNodes> plumes, double dt, double pressure)
     {
         var inverse = bodyRoot.GlobalBasis.Inverse();
+        // Plan 411: what the wanted rates would settle at in the pool (rate x distance factor x mean life, summed) sets one budget share for every plume.
+        var cameraWorld = camera is not null ? camera.GlobalPosition : Vector3.Zero;
+        var demand = _launchDemand;
+        foreach (var part in plumes)
+        {
+            if (part.IsJet && JetTrailNodes.Enabled)
+                continue;
+            var life = SmokeRules.MeanLifetime(part.Style);
+            foreach (var plume in part.Nozzles)
+            {
+                if (!plume.Visible)
+                    continue;
+                demand += SmokeRules.EmissionRate(part.Style, plume.Throttle, pressure) * life
+                    * (camera is null ? 1.0 : SmokeRules.DistanceFactor(plume.ExitWorld.DistanceTo(cameraWorld)));
+            }
+        }
+        _budgetScale = SmokeRules.BudgetScale(demand, _cap);
+        var sizeScale = (float)SmokeRules.SizeScale(_budgetScale);
         foreach (var part in plumes)
         {
             // Plan 361: a jet's trail is the continuous ribbon of JetTrailNodes, not puffs.
@@ -170,7 +206,8 @@ public sealed class SmokeNodes
             {
                 if (!plume.Visible)
                     continue;
-                var rate = SmokeRules.EmissionRate(part.Style, plume.Throttle, pressure);
+                var rate = SmokeRules.EmissionRate(part.Style, plume.Throttle, pressure) * _budgetScale
+                    * (camera is null ? 1.0 : SmokeRules.DistanceFactor(plume.ExitWorld.DistanceTo(cameraWorld)));
                 _carry.TryGetValue(plume, out var carry);
                 var count = SmokeRules.TakeWhole(ref carry, rate, dt);
                 _carry[plume] = carry;
@@ -183,7 +220,7 @@ public sealed class SmokeNodes
                 {
                     Emit(start + RandomInUnitSphere() * (float)spec.SpawnRadiusMetres,
                         dir * (float)spec.Speed.At(_rng.Randf()) + RandomInUnitSphere() * (float)spec.Scatter,
-                        spec, 0f);
+                        spec, (float)spec.Buoyancy, sizeScale);
                     LastEngineEmitted++;
                     EngineEmittedTotal++;
                 }
@@ -195,6 +232,7 @@ public sealed class SmokeNodes
 
     private void EmitLaunchCloud(Node3D bodyRoot, IReadOnlyList<PlumeNodes> plumes, double dt, double radar)
     {
+        _launchDemand = 0.0;
         if (!double.IsFinite(radar))
             return;
         var reach = 0.0;
@@ -218,6 +256,7 @@ public sealed class SmokeNodes
         anchor /= n;
         var rate = SmokeRules.LaunchCloudRate(radar, reach, strength);
         LastCloud = (radar, reach, strength, rate);
+        _launchDemand = rate * 11.0; // the cloud's puffs live 8 to 14 s: what it adds to the pool for the next frame's budget
         var count = SmokeRules.TakeWhole(ref _launchCarry, rate, dt);
         if (count <= 0)
             return;
@@ -238,7 +277,9 @@ public sealed class SmokeNodes
         }
     }
 
-    private void Emit(Vector3 bodyLocalPosition, Vector3 velocity, SmokePuffSpec spec, float buoyancy)
+    private double _launchDemand;
+
+    private void Emit(Vector3 bodyLocalPosition, Vector3 velocity, SmokePuffSpec spec, float buoyancy, float sizeScale = 1f)
     {
         if (!_anchored)
         {
@@ -250,7 +291,8 @@ public sealed class SmokeNodes
         {
             Position = bodyLocalPosition - _anchor,
             Velocity = velocity,
-            StartSize = (float)spec.StartSize.At(_rng.Randf()),
+            StartSize = (float)spec.StartSize.At(_rng.Randf()) * sizeScale,
+            FadeHold = (float)spec.FadeHold,
             Lifetime = (float)spec.Lifetime.At(_rng.Randf()),
             Rotation = (float)_rng.RandfRange(0f, TwoPi),
             Buoyancy = buoyancy,
@@ -258,7 +300,7 @@ public sealed class SmokeNodes
             Colour = new Color((float)spec.Red, (float)spec.Green, (float)spec.Blue, (float)spec.Alpha),
         };
         Emitted++;
-        if (_count < _puffs.Length)
+        if (_count < _cap)
         {
             _puffs[_count++] = puff;
             return;
@@ -321,7 +363,7 @@ public sealed class SmokeNodes
             var t = p.Age / p.Lifetime;
             // Grow 0.3 -> 1 -> 2.5 of the start size; fade in fast, out slow.
             var grow = t < 0.3f ? Mathf.Lerp(0.3f, 1f, t / 0.3f) : Mathf.Lerp(1f, p.Growth, (t - 0.3f) / 0.7f);
-            var alpha = t < 0.08f ? t / 0.08f : (t < 0.5f ? Mathf.Lerp(1f, 0.6f, (t - 0.08f) / 0.42f) : Mathf.Lerp(0.6f, 0f, (t - 0.5f) / 0.5f));
+            var alpha = (float)SmokeRules.Opacity(t, p.FadeHold);
             var size = p.StartSize * grow;
             var o = k * FloatsPerInstance;
             // Transform3D rows (basis row-major with the origin as the 4th column): the shader keeps only the scale and the origin.

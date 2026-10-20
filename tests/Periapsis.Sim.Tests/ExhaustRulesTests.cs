@@ -175,7 +175,7 @@ public class ExhaustRulesTests
     public void Smoke_emission_is_the_style_rate_times_throttle_times_air()
     {
         Near(25.0, SmokeRules.EmissionRate(PlumeStyle.LiquidFuelOxidizer, 1.0, 1.0));
-        Near(80.0, SmokeRules.EmissionRate(PlumeStyle.Solid, 1.0, 0.3)); // plan 377: a booster's trail is thick
+        Near(140.0, SmokeRules.EmissionRate(PlumeStyle.Solid, 1.0, 0.3)); // plans 377 and 411: a booster trail is thick
         Near(6.25, SmokeRules.EmissionRate(PlumeStyle.LiquidFuelOxidizer, 0.5, 0.15)); // 25 * 0.5 * 0.5
         Near(0.0, SmokeRules.EmissionRate(PlumeStyle.LiquidFuelOxidizer, 1.0, 0.0));   // vacuum
         Near(0.0, SmokeRules.EmissionRate(PlumeStyle.Ion, 1.0, 1.0));                  // an ion engine leaves none

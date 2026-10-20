@@ -77,7 +77,8 @@ public readonly record struct ParachuteState(
         bool isLanded,
         double surfaceSpeedMetresPerSecond,
         double dt,
-        bool safeToOpen = true)
+        bool safeToOpen = true,
+        bool isSplashed = false)
     {
         var s = current;
         var remaining = System.Math.Max(0.0, dt);
@@ -104,7 +105,7 @@ public readonly record struct ParachuteState(
                 case ParachutePhase.SemiDeploying:
                 case ParachutePhase.Deploying:
                 {
-                    if (ShouldCut(module, isLanded, surfaceSpeedMetresPerSecond))
+                    if (ShouldCut(module, isLanded, surfaceSpeedMetresPerSecond, isSplashed))
                         return new ParachuteState(ParachutePhase.Cut, 0.0);
                     var rate = s.Phase == ParachutePhase.SemiDeploying
                         ? module.SemiDeploymentSpeed
@@ -122,7 +123,7 @@ public readonly record struct ParachuteState(
                 }
 
                 case ParachutePhase.SemiDeployed:
-                    if (ShouldCut(module, isLanded, surfaceSpeedMetresPerSecond))
+                    if (ShouldCut(module, isLanded, surfaceSpeedMetresPerSecond, isSplashed))
                         return new ParachuteState(ParachutePhase.Cut, 0.0);
                     if (heightAboveGroundMetres > module.DeployAltitude)
                         return s;
@@ -130,7 +131,7 @@ public readonly record struct ParachuteState(
                     continue;
 
                 case ParachutePhase.Deployed:
-                    return ShouldCut(module, isLanded, surfaceSpeedMetresPerSecond)
+                    return ShouldCut(module, isLanded, surfaceSpeedMetresPerSecond, isSplashed)
                         ? new ParachuteState(ParachutePhase.Cut, 0.0)
                         : s;
 
@@ -147,6 +148,9 @@ public readonly record struct ParachuteState(
 
     // An open chute is cut once the vessel is down and nearly still (autoCutSpeed, [P]). Any open
     // phase, not only Deployed: a chute staged just above the ground can land half-open.
-    private static bool ShouldCut(ParachuteEntry module, bool isLanded, double surfaceSpeed)
-        => isLanded && surfaceSpeed < module.AutoCutSpeed;
+    private static bool ShouldCut(ParachuteEntry module, bool isLanded, double surfaceSpeed, bool isSplashed)
+        => (isLanded && surfaceSpeed < module.AutoCutSpeed) || (isSplashed && surfaceSpeed < SplashedCutSpeedMetresPerSecond);
+
+    /// <summary>Plan 411: a canopy collapses once its vessel floats in the sea and is slower than this (a float always drifts and rocks, so the landed limit is too strict).</summary>
+    public const double SplashedCutSpeedMetresPerSecond = 2.0;
 }
