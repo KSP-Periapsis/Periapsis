@@ -256,8 +256,9 @@ public sealed class FacilityContactProbe
 
     private void NoteTouch(CollisionShape shape)
     {
+        // Plan 443: a building with sub-structures reports the structure touched, not the whole building.
         if (shape.FacilityName is not null)
-            _touched.Add((shape.FacilityRosterIndex, shape.FacilityName));
+            _touched.Add((shape.FacilityRosterIndex, shape.StructureName ?? shape.FacilityName));
     }
 
     /// <summary>

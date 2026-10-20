@@ -110,10 +110,16 @@ public sealed partial class DemoFreePlaySession
         if (_facilityTouchReported && _facilityTouchVessel == PrimaryVesselIndex
             && (Stopwatch.GetTimestamp() - _facilityTouchStamp) * 1000 / Stopwatch.Frequency <= FacilityTouchMaxAgeMilliseconds)
             merged.AddRange(_facilityTouch);
+        // Plan 443: a structure of the assembly building or the hangar counts only at the levels it stands at (the heads build the
+        // current level's prefab, so this only guards a report made before an upgrade or a downgrade reached the world).
+        merged.RemoveAll(n => n is not null && !FacilityStructures.IsAvailable(n, StructureLevelOf));
         if (StandingOnPadDeck)
             merged.Add(FacilityBiomes.LaunchPadName);
         return FacilityBiomes.Pick(merged);
     }
+
+    private int StructureLevelOf(string building) =>
+        Facilities is { Leveled: true } levels ? levels.LevelOf(building) : Periapsis.Sim.Career.FacilityBuildings.MaxLevel;
 
     /// <summary>True while the controlled vessel is landed on the launch pad's deck (the sim-side pad rest).</summary>
     public bool StandingOnPadDeck => SpawnedOnPad && IsLanded && !IsCrashed && _standingOnPadDeck;

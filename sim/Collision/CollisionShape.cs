@@ -27,8 +27,9 @@ public enum CollisionShapeKind
 /// <param name="IsGround">A ground slab (pad, runway, filler), as <c>FacilityCollisionClassification</c> decided.</param>
 /// <param name="FacilityRosterIndex">Build-order index of the tiered facility it belongs to; -1 for a connector piece (it names no facility).</param>
 /// <param name="FacilityName">The facility's roster name; null for a connector piece.</param>
+/// <param name="StructureName">Plan 443: the sub-structure of the facility it belongs to (<see cref="Bodies.FacilityStructures"/>); null when the facility has none.</param>
 public sealed record CollisionShape(
-    int Index, string Name, CollisionShapeKind Kind, bool IsGround, int FacilityRosterIndex, string? FacilityName);
+    int Index, string Name, CollisionShapeKind Kind, bool IsGround, int FacilityRosterIndex, string? FacilityName, string? StructureName = null);
 
 /// <summary>A cast result: how far along the ray or sweep, where, which way the surface faces, and which shape.</summary>
 /// <param name="Distance">Distance along the cast direction (for a sphere sweep, the centre's travel to the contact).</param>

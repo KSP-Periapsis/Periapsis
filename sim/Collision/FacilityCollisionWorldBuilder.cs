@@ -79,7 +79,7 @@ public sealed class FacilityCollisionWorldBuilder
         var index = string.IsNullOrEmpty(facilityName) ? -1 : rosterIndex;
         var name = string.IsNullOrEmpty(facilityName) ? null : facilityName;
         var before = _world.TriangleCount;
-        Walk(root, rootMatrix, true, rootUp, index, name, counts);
+        Walk(root, rootMatrix, true, rootUp, index, name, null, counts);
         counts.Triangles = _world.TriangleCount - before;
         return new FacilityCollisionCounts(counts.Meshes, counts.Boxes, counts.Ground, counts.Spheres, counts.Capsules, counts.DisabledBoxes + counts.DisabledCapsules, counts.Triangles);
     }
@@ -89,7 +89,7 @@ public sealed class FacilityCollisionWorldBuilder
         public int Meshes, Boxes, Ground, Spheres, Capsules, DisabledBoxes, DisabledCapsules, Triangles;
     }
 
-    private void Walk(ObjectNode node, Mat parent, bool isRoot, V rootUp, int facilityIndex, string? facilityName, Tally tally)
+    private void Walk(ObjectNode node, Mat parent, bool isRoot, V rootUp, int facilityIndex, string? facilityName, string? structure, Tally tally)
     {
         if (_skipInactive && !isRoot && !node.IsActive)
             return;
@@ -124,7 +124,7 @@ public sealed class FacilityCollisionWorldBuilder
                 }
                 var ground = collision.GroundByName;
                 var shape = vertices.Count > 0
-                    ? _world.AddMesh($"col_{node.Name}", ground, facilityIndex, facilityName, vertices, indices, TriangleWinding.Clockwise)
+                    ? _world.AddMesh($"col_{node.Name}", ground, facilityIndex, facilityName, vertices, indices, TriangleWinding.Clockwise, structure)
                     : null;
                 if (shape is not null)
                 {
@@ -153,7 +153,7 @@ public sealed class FacilityCollisionWorldBuilder
                     var az = pose.Rotation.Apply(new V(0, 0, 1));
                     _world.AddBox($"col_box_{node.Name}", ground, facilityIndex, facilityName,
                         ToBodyFixed(centre), ToBodyFixedDirection(ax), ToBodyFixedDirection(ay), ToBodyFixedDirection(az),
-                        new Vec3(size.X * pose.Scale.X * 0.5, size.Y * pose.Scale.Y * 0.5, size.Z * pose.Scale.Z * 0.5));
+                        new Vec3(size.X * pose.Scale.X * 0.5, size.Y * pose.Scale.Y * 0.5, size.Z * pose.Scale.Z * 0.5), structure);
                     tally.Boxes++;
                     if (ground)
                         tally.Ground++;
@@ -178,7 +178,7 @@ public sealed class FacilityCollisionWorldBuilder
                 else
                 {
                     _world.AddCapsule($"col_capsule_{node.Name}", collision.GroundByName, facilityIndex, facilityName,
-                        ToBodyFixed(centre), ToBodyFixedDirection(axisLocal), radius, height);
+                        ToBodyFixed(centre), ToBodyFixedDirection(axisLocal), radius, height, structure);
                     tally.Capsules++;
                     if (collision.GroundByName)
                         tally.Ground++;
@@ -187,7 +187,8 @@ public sealed class FacilityCollisionWorldBuilder
         }
 
         foreach (var child in node.Children)
-            Walk(child, world, false, rootUp, facilityIndex, facilityName, tally);
+            Walk(child, world, false, rootUp, facilityIndex, facilityName,
+                isRoot ? Bodies.FacilityStructures.StructureOf(facilityName, child.Name) : structure, tally);
     }
 
     private Vec3 ToBodyFixed(V siteLocal)

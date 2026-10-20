@@ -102,9 +102,10 @@ public sealed class FacilityCollisionWorld
     /// <param name="indices">Triangle list, three indices per triangle.</param>
     public CollisionShape? AddMesh(
         string name, bool isGround, int facilityRosterIndex, string? facilityName,
-        IReadOnlyList<Vec3> vertices, IReadOnlyList<int> indices, TriangleWinding winding = TriangleWinding.CounterClockwise)
+        IReadOnlyList<Vec3> vertices, IReadOnlyList<int> indices, TriangleWinding winding = TriangleWinding.CounterClockwise,
+        string? structureName = null)
     {
-        var shape = new CollisionShape(_shapes.Count, name, CollisionShapeKind.Mesh, isGround, facilityRosterIndex, facilityName);
+        var shape = new CollisionShape(_shapes.Count, name, CollisionShapeKind.Mesh, isGround, facilityRosterIndex, facilityName, structureName);
         var before = _triShape.Count;
         for (var i = 0; i + 2 < indices.Count; i += 3)
         {
@@ -130,9 +131,9 @@ public sealed class FacilityCollisionWorld
     /// <summary>Adds an oriented box: centre, three orthogonal unit axes (handedness does not matter) and half extents along them.</summary>
     public CollisionShape AddBox(
         string name, bool isGround, int facilityRosterIndex, string? facilityName,
-        Vec3 centre, Vec3 axisX, Vec3 axisY, Vec3 axisZ, Vec3 halfExtents)
+        Vec3 centre, Vec3 axisX, Vec3 axisY, Vec3 axisZ, Vec3 halfExtents, string? structureName = null)
     {
-        var shape = new CollisionShape(_shapes.Count, name, CollisionShapeKind.Box, isGround, facilityRosterIndex, facilityName);
+        var shape = new CollisionShape(_shapes.Count, name, CollisionShapeKind.Box, isGround, facilityRosterIndex, facilityName, structureName);
         var axes = new[] { axisX.Normalized, axisY.Normalized, axisZ.Normalized };
         var half = new[] { halfExtents.X, halfExtents.Y, halfExtents.Z };
         for (var k = 0; k < 3; k++)
@@ -166,9 +167,10 @@ public sealed class FacilityCollisionWorld
     /// <param name="radius">Cap and body radius.</param>
     /// <param name="height">Tip to tip along the axis; below 2 * radius it is a sphere.</param>
     public CollisionShape AddCapsule(
-        string name, bool isGround, int facilityRosterIndex, string? facilityName, Vec3 centre, Vec3 axis, double radius, double height)
+        string name, bool isGround, int facilityRosterIndex, string? facilityName, Vec3 centre, Vec3 axis, double radius, double height,
+        string? structureName = null)
     {
-        var shape = new CollisionShape(_shapes.Count, name, CollisionShapeKind.Capsule, isGround, facilityRosterIndex, facilityName);
+        var shape = new CollisionShape(_shapes.Count, name, CollisionShapeKind.Capsule, isGround, facilityRosterIndex, facilityName, structureName);
         var w = axis.Normalized;
         var seed = System.Math.Abs(w.X) < 0.9 ? Vec3.UnitX : Vec3.UnitY;
         var u = Vec3.Cross(w, seed).Normalized;
