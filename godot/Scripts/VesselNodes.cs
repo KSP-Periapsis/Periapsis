@@ -227,6 +227,12 @@ public sealed class VesselNodes
         _handover.Parts.Remove(id);
         stash.Taken.Add(i);
         var holder = stash.PartNodes[i];
+        if (!GodotObject.IsInstanceValid(holder))
+        {
+            // Plan 451: a node freed behind the stash's back is not a part that can be taken; the part is built fresh.
+            stash.Taken.Add(i);
+            return false;
+        }
         if (!ReferenceEquals(holder.GetParent(), Root))
         {
             holder.GetParent()?.RemoveChild(holder);
@@ -260,6 +266,13 @@ public sealed class VesselNodes
     {
         if (!_handover.Items.Remove(layout, out var stash))
             return false;
+        if (stash.Taken.Count > 0 || stash.PartNodes.Any(n => !GodotObject.IsInstanceValid(n)))
+        {
+            // Plan 451: a stash some of whose parts another vessel took (they are drawn under that vessel's root, and freed with it) or whose node was freed cannot be adopted whole: the adopted
+            // lists would hold nodes this vessel does not own. The layout is built fresh (the parts still in the stash are taken one by one; the stash stays until it expires).
+            _handover.Items[layout] = stash;
+            return false;
+        }
         ClearChildren();
         _lowest = stash.Lowest;
         _lowestStale = stash.LowestStale;
@@ -692,6 +705,13 @@ public sealed class VesselNodes
     /// <summary>Frees the root and the plume container (a vessel that is no longer drawn, plan 286).</summary>
     public void Release()
     {
+        // Plan 451: a stash this vessel left (an unsettled one keeps its part nodes under this root) is shared with the other vessels; its nodes move to the stash's own holders first, or
+        // freeing the root frees them at the end of the frame while a taker in the next frame still holds them (an ObjectDisposedException in Update).
+        foreach (var stash in _handover.Items.Values)
+        {
+            if (ReferenceEquals(stash.OwnerRoot, Root))
+                Settle(stash);
+        }
         Root.QueueFree();
         _plumeContainer.QueueFree();
     }
