@@ -281,6 +281,13 @@ public partial class Boot
             case HubClickKind.OpenVesselEditor:
                 OpenEditor(click.Facility);
                 break;
+            case HubClickKind.OpenScienceArchive:
+                // Plan 406: the research building lists what the game has collected; a sandbox game earns no science, so it says so.
+                if (_session!.ScienceEnabled)
+                    _hub!.View.OpenScienceArchive(_session);
+                else
+                    _hub!.View.ShowNotice("Sandbox: science points are not earned, so there is no archive.");
+                break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");
                 break;

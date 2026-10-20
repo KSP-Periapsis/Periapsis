@@ -19,6 +19,9 @@ public enum FacilityAction
 
     /// <summary>Built; click shows a "not implemented yet" notice.</summary>
     Notice,
+
+    /// <summary>The research building (plan 406): opens the science archive.</summary>
+    ScienceArchive,
 }
 
 /// <summary>
@@ -38,7 +41,7 @@ public static class FacilitySelection
         ["LaunchPad"] = FacilityAction.LaunchPad,
         ["TrackingStation"] = FacilityAction.TrackingStation,
         ["MissionControl"] = FacilityAction.Notice,
-        ["ResearchAndDevelopment"] = FacilityAction.Notice,
+        ["ResearchAndDevelopment"] = FacilityAction.ScienceArchive,
         ["Administration"] = FacilityAction.Notice,
         ["AstronautComplex"] = FacilityAction.Notice,
         ["Runway"] = FacilityAction.Notice,

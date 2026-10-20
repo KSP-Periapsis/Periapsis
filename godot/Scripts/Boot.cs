@@ -406,6 +406,8 @@ public partial class Boot : Node3D
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseMessageLog(MessageStore.Log);
+            // Plan 406: so is the science ledger (the points and each subject's progress): read from the game's folder, written at every change.
+            ScienceStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.RealScienceLedger);
             if (resumeContent is not null)
             {
                 try

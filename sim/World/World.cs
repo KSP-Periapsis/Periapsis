@@ -76,6 +76,12 @@ public sealed class World
     /// <summary>What a revert needs (plan 324): the craft as launched, its building and site, the launch UT. Saved with the flight; null when none was recorded (an old save, or a flight not launched from a building).</summary>
     public Save.RevertRecord? Revert { get; private set; }
 
+    /// <summary>
+    /// The science ledger as a config node (plan 406): the balance, the subjects' progress and the launch mark, saved with the flight so a quickload or a resume puts the points back
+    /// with the vessel. The session keeps it current; null when there is none (an old save, a world that never had a ledger).
+    /// </summary>
+    public Periapsis.Data.Config.ConfigNode? ScienceArchive { get; set; }
+
     /// <summary>Sets or clears the revert record (plan 324).</summary>
     public void SetRevert(Save.RevertRecord? revert) => Revert = revert;
 
@@ -730,10 +736,12 @@ public sealed class World
         double? savedUt = null;
         var roster = CrewRoster.Default();
         Save.RevertRecord? revert = null;
+        Periapsis.Data.Config.ConfigNode? scienceArchive = null;
         var parseResult = ConfigParser.Parse(configText);
         if (parseResult.Success && parseResult.File is not null)
         {
             revert = Save.RevertRecord.FromSaveFile(parseResult.File);
+            scienceArchive = parseResult.File.Nodes.FirstOrDefault(n => n.Name == Periapsis.Sim.Science.ScienceLedger.NodeName);
             var rosterNode = TryFindRosterNode(parseResult.File);
             if (rosterNode is not null)
                 roster = CrewRosterConfig.Read(rosterNode);
@@ -749,6 +757,7 @@ public sealed class World
             SkippedUnknownRef = skipped,
             Roster = roster,
             Revert = revert,
+            ScienceArchive = scienceArchive,
             AgencyFlag = agencyFlag,
         };
         foreach (var v in loaded)
@@ -869,6 +878,9 @@ public sealed class World
         // Plan 324: the revert record travels with the save.
         if (Revert is not null)
             elements.Add(Revert.ToNode());
+        // Plan 406: so does the science ledger.
+        if (ScienceArchive is not null)
+            elements.Add(ScienceArchive);
         var file = new ConfigFile(elements);
         return ConfigWriter.WriteToString(file);
     }

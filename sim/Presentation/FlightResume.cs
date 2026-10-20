@@ -61,6 +61,10 @@ public static class FlightResume
         // Plan 324: so does what a revert needs (null for a save written before it).
         session.World.SetRevert(loadedWorld.Revert);
 
+        // Plan 406: so does the science ledger (a save without one leaves the game's own).
+        if (loadedWorld.ScienceArchive is { } archive && session.RealScienceLedger is { } ledger)
+            ledger.LoadFrom(archive);
+
         // Set the mission clock to the save's UT. SetUniversalTime is the right call here precisely because it "does not
         // re-propagate vessels": the loaded vessels already carry the orbital elements they had at the save epoch, so they
         // are correct where they stand.

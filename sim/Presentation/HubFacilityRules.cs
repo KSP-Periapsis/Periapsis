@@ -23,6 +23,9 @@ public enum HubClickKind
     /// <summary>The tracking station (plan 334): the map with no active flight, a list of every vessel, and the actions on them.</summary>
     EnterTrackingStation,
 
+    /// <summary>The research building (plan 406): the science archive window (a sandbox game shows a notice instead).</summary>
+    OpenScienceArchive,
+
     /// <summary>Show <see cref="HubClick.Notice"/>.</summary>
     ShowNotice,
 }
@@ -67,6 +70,8 @@ public static class HubFacilityRules
             case FacilityAction.TrackingStation:
                 // Plan 334: the station is a scene of its own and always opens, with an empty list when nothing is in flight.
                 return new HubClick(HubClickKind.EnterTrackingStation, CraftFacility.Vab, SpawnSite.Pad, null);
+            case FacilityAction.ScienceArchive:
+                return new HubClick(HubClickKind.OpenScienceArchive, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.Notice:
                 return new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, DisplayName(nodeName) + " is not implemented yet.");
             default:

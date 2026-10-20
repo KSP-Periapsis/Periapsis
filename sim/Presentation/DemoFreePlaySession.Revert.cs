@@ -33,6 +33,8 @@ public sealed partial class DemoFreePlaySession
         }
         var record = new RevertRecord(craftName, craftPath, facility, site.ToString(), UniversalTime, craftText, crewManifestByPartIndex, before);
         World.SetRevert(record);
+        // Plan 406: what a revert puts back includes the science points and the subjects' progress as they stand at the launch.
+        RealScienceLedger?.MarkLaunch();
         return record;
     }
 
@@ -43,6 +45,8 @@ public sealed partial class DemoFreePlaySession
     {
         Guard.ThrowIfNull(record);
         World.SetUniversalTime(RevertRule.UtAfterRevert(record));
+        // Plan 406: the points and progress earned in the flight go with it.
+        RealScienceLedger?.RestoreLaunch();
     }
 
     /// <summary>

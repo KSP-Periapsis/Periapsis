@@ -175,7 +175,7 @@ The built model is `[P]` and small (`ScienceLabRules`): a lab with its crew aboa
 
 **Save form.** No stock save or craft in the install carries a result, so the original's `ScienceData` node cannot be censused here. Ours is one `PERIAPSIS_SCIENCE` key per vessel (escaped `partId=text` pairs, `DockedNamesCodec`), the text being `ScienceStateCodec` (experiment module states, stored results, a lab's state); it rides the vessel through splits, dockings and renames as any per-part map, and a revert restores it with the vessel.
 
-## 13. Open items (plan 405)
+## 13. Open items (plan 405 and 406)
 
 | Item | State | Observation that closes it |
 |---|---|---|
@@ -185,3 +185,26 @@ The built model is `[P]` and small (`ScienceLabRules`): a lab with its crew aboa
 | Lab rate and result (section 11) | `[P]` | A lab's science over a few minutes with and without a scientist |
 | Value of a transmitted and a recovered result (section 12) | `[P]` | The first return panel of three experiments, recovered and transmitted |
 | Where a boarding person's data goes | `[H]` | Board a pod after an EVA report |
+| The points curve and the subject cap (section 14) | `[P]` | One experiment at one situation: the value yielded by the first, second and third recovery, and by a transmission then a recovery |
+| Whether a revert restores earned science | `[H]` | Earn science in a flight, revert to launch, read the balance |
+
+## 14. Science points, diminishing returns and the archive (plan 406)
+
+Career step 06 turns the events of section 12 into points. The ledger (`sim/Science/ScienceArchive.cs`, `ScienceLedger`) is the real `IScienceLedger`; the plan 405 stub stays as its event log (`ScienceLedger.Log`). Every row here is in `ScienceTuning.Sources`, none is a measured value.
+
+**What the data states, and nothing more:** `baseValue` ("points at a body multiplier of 1 and no earlier return"), `scienceCap` ("the most one subject can ever yield"), `dataScale`, the body multipliers and the recovery slot (section 3), `xmitDataScalar` (section 9), the lab converter (section 11). **How they combine is the step doc's wording, `[P]`:**
+
+- subject cap `C = scienceCap x multiplier`;
+- a datum of `m` Mits, with the install's own full amount `baseValue x dataScale`, is worth `multiplier x m / dataScale` (a full result `baseValue x multiplier`);
+- times the way home: the body's recovery slot when the vessel brings it home, `xmitDataScalar` plus a lab's boost (to at most 1) when it is transmitted;
+- times what is left of the subject, `1 - earned / C`, and never more than `C - earned`; `earned` grows by what was banked, so a repeat is worth less each time, a subject at its cap nothing, and a transmitted 30 % leaves the other 70 % to recover;
+- the difficulty's reward multiplier scales the points added to the balance and not `earned` (it is 1 until career step 01 supplies one);
+- a lab's stored science (section 11) is banked whole when the vessel is recovered, with no subject.
+
+**Consequence worth knowing, from the data:** the crew report, the EVA report, the thermometer, the barometer and the magnetometer have `baseValue` equal to `scienceCap`, so one full result recovered or transmitted at scalar 1 fills the subject (a crew report on the pad is 5 x 0.3 = 1.5 science, all of it) and repeats earn nothing. The goo (10 of 13), the surface sample (30 of 40) and the seismic scan (20 of 22) have room: a goo recovered over and over on the pad gives 3 x recovery, then 3 x recovery x (1 - earned / 3.9), and so on (`Science406Tests`, hand tables on a made-up experiment and the install's numbers).
+
+**Modes.** A science or career game earns; sandbox does not: it keeps the event log, banks nothing, shows no balance and no archive, and the dialog says so. `ScienceModeGate` is the one place that decides (career step 01's `GameModeRules` takes over when it lands). The balance lives in the ledger, or behind the one-member `IScienceBalance` (step 01's `CareerState.Science`).
+
+**Save and revert.** The ledger is a config node `PERIAPSIS_SCIENCE_LEDGER` (balance, one `SUBJECT` per subject met with `earned`, and a `LAUNCH` copy of both): at file scope in a save point (so a quickload or resume puts the points back with the vessel) and alone in the game's `science.cfg`, written at every change. `RecordLaunch` marks the launch and `RestoreLaunchClock` (revert to launch or to the building) puts the balance and the subjects back (`[H]`, `career/README` rule 3). A save with no node leaves the game's own ledger as it is: old games read as nothing earned, and the data they hold is unbanked until it is transmitted or recovered.
+
+**Archive.** `DemoFreePlaySession.BuildScienceArchive` lists the subjects (listed from the first result, `[H]`) by body, situation, biome and experiment, with earned, cap, remaining and the subject's result text, filtered by body, situation, experiment and "still has science left". The research building opens it (`FacilityAction.ScienceArchive`, `ScienceArchiveWindow`); the flight's status panel shows the balance; the science dialog's value line is the ledger's own preview of what a recovery and a transmission would bank now.

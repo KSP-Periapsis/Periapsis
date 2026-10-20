@@ -154,6 +154,7 @@ public sealed partial class HubController : Node
         HubClickKind.OpenCraftPicker => "Click to pick a craft",
         HubClickKind.ResumeFlight => "Click to go on with the flight",
         HubClickKind.EnterTrackingStation => "Click to open the tracking station",
+        HubClickKind.OpenScienceArchive => "Click to open the science archive",
         HubClickKind.OpenVesselEditor => "Vessel editor (not in this head yet)",
         _ => "Not implemented yet",
     };

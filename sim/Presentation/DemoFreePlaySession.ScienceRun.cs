@@ -47,8 +47,56 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Metres a person outside may be from an experiment whose config states no <c>interactionRange</c> [H].</summary>
     public const double DefaultScienceReachMetres = 1.5;
 
-    /// <summary>Where science events go (plan 405). Step 06 replaces the stub with the real ledger.</summary>
-    public IScienceLedger ScienceLedger { get; set; } = new StubScienceLedger();
+    private IScienceLedger? _scienceLedger;
+
+    /// <summary>
+    /// Where science events go (plan 405) and what banks them (plan 406): the real <see cref="Periapsis.Sim.Science.ScienceLedger"/> unless a test or a head sets another. It earns points in a
+    /// science or career game (<see cref="ScienceModeGate"/>) and only logs in sandbox.
+    /// </summary>
+    public IScienceLedger ScienceLedger
+    {
+        get => _scienceLedger ??= HookLedger(new ScienceLedger());
+        set => _scienceLedger = HookLedger(value);
+    }
+
+    private IScienceLedger HookLedger(IScienceLedger ledger)
+    {
+        if (ledger is ScienceLedger real)
+        {
+            real.Enabled = ScienceModeGate.Enabled(_gameMode);
+            real.Resolver ??= ResolveScienceSubject;
+            real.Gained += OnScienceGained;
+            real.Changed += () => World.ScienceArchive = real.ToNode();
+            World.ScienceArchive = real.ToNode();
+        }
+        return ledger;
+    }
+
+    /// <summary>The real ledger, or null when another one was set.</summary>
+    public ScienceLedger? RealScienceLedger => ScienceLedger as ScienceLedger;
+
+    /// <summary>True when this game earns science points (a science or career game).</summary>
+    public bool ScienceEnabled => ScienceModeGate.Enabled(_gameMode);
+
+    /// <summary>The science points in hand (0 in sandbox).</summary>
+    public double ScienceBalance => RealScienceLedger?.Balance ?? 0.0;
+
+    private ScienceSubjectValue? ResolveScienceSubject(string experimentId, string bodyName, ScienceSituation situation)
+    {
+        if (ScienceExperiments?.Find(experimentId) is not { } def)
+            return null;
+        var multiplier = ScienceBodies?.Multiplier(bodyName, situation) ?? 1.0;
+        var recovery = ScienceBodies?.Find(bodyName)?.Recovery ?? 1.0;
+        return new ScienceSubjectValue(def.Title, def.BaseValue, def.ScienceCap, def.DataScale, multiplier, recovery);
+    }
+
+    private void OnScienceGained(ScienceGain gain)
+    {
+        var what = gain.Kind == ScienceEventKind.Transmitted ? "transmitted" : "recovered";
+        var title = gain.Title.Length > 0 ? gain.Title + " " + what : "Lab science recovered";
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, "Science gained: +" + gain.Points.ToString("0.##", CultureInfo.InvariantCulture),
+            title + ". Balance " + gain.Balance.ToString("0.##", CultureInfo.InvariantCulture) + " science.");
+    }
 
     /// <summary>The path home for transmissions (plan 405); the comm network replaces the always-available default.</summary>
     public IScienceLink ScienceLink { get; set; } = AlwaysLinked.Instance;
@@ -59,8 +107,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public double ScienceExperimentLevel { get; set; } = 1.0;
 
-    /// <summary>The ledger as a <see cref="StubScienceLedger"/> when it is one (harness and tests read its totals), else null.</summary>
-    public StubScienceLedger? StubLedger => ScienceLedger as StubScienceLedger;
+    /// <summary>The event log of the ledger (the stub's events and totals; the real ledger keeps one inside), else null. Harness and tests read it.</summary>
+    public StubScienceLedger? StubLedger => ScienceLedger is ScienceLedger real ? real.Log : ScienceLedger as StubScienceLedger;
 
     /// <summary>Raised for every science event, after it reached the ledger.</summary>
     public event Action<ScienceEvent>? ScienceEventRaised;
@@ -173,7 +221,8 @@ public sealed partial class DemoFreePlaySession
 
     private void RaiseScience(ScienceEventKind kind, string vesselName, string partId, ScienceData d, double value)
     {
-        var ev = new ScienceEvent(kind, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value);
+        var factor = kind == ScienceEventKind.Transmitted ? System.Math.Min(1.0, System.Math.Max(0.0, d.TransmitScalar) + System.Math.Max(0.0, d.LabBoost)) : 1.0;
+        var ev = new ScienceEvent(kind, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value, factor);
         ScienceLedger.Record(ev);
         ScienceEventRaised?.Invoke(ev);
     }
@@ -737,16 +786,35 @@ public sealed partial class DemoFreePlaySession
         var data = d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
         if (d.LabBoost > 1e-9)
             data += ", lab boost " + (d.LabBoost * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%";
-        var value = "";
-        if (def is not null)
-        {
-            var rec = ScienceValueEstimate.Recovered(def, ScienceBodies, d.BodyName, d.Situation);
-            var xmit = ScienceValueEstimate.Transmitted(def, ScienceBodies, d.BodyName, d.Situation, d.TransmitScalar, d.LabBoost);
-            value = "Worth about " + rec.ToString("0.#", CultureInfo.InvariantCulture) + " science recovered, "
-                + xmit.ToString("0.#", CultureInfo.InvariantCulture) + " transmitted";
-        }
+        var value = ScienceValueLine(d, def);
         var text = ScienceText(d.ResultKey, "");
         return new ScienceDialogEntry(module, dataIndex, d.Title, subjectLine, text, data, value, DialogButtons(vi, partId, part, module, dataIndex, d));
+    }
+
+    /// <summary>
+    /// The dialog's line about what a result is worth (plan 406): the ledger's own preview of the points a recovery and a transmission would bank now (the subject's earlier progress and the
+    /// cap counted), the progress so far, or the sandbox note when the game earns none. A session with another ledger set shows the plan 405 estimate.
+    /// </summary>
+    private string ScienceValueLine(ScienceData d, Periapsis.Data.Science.ExperimentDefinition? def)
+    {
+        if (def is null)
+            return "";
+        var inv = CultureInfo.InvariantCulture;
+        if (RealScienceLedger is not { } ledger)
+        {
+            var rec0 = ScienceValueEstimate.Recovered(def, ScienceBodies, d.BodyName, d.Situation);
+            var xmit0 = ScienceValueEstimate.Transmitted(def, ScienceBodies, d.BodyName, d.Situation, d.TransmitScalar, d.LabBoost);
+            return "Worth about " + rec0.ToString("0.#", inv) + " science recovered, " + xmit0.ToString("0.#", inv) + " transmitted";
+        }
+        if (!ledger.Enabled)
+            return "Sandbox: science points are not earned";
+        var factor = System.Math.Min(1.0, System.Math.Max(0.0, d.TransmitScalar) + System.Math.Max(0.0, d.LabBoost));
+        var rec = ledger.Preview(ScienceEventKind.Recovered, d.ExperimentId, d.BodyName, d.Situation, d.SubjectId, d.Amount);
+        var xmit = ledger.Preview(ScienceEventKind.Transmitted, d.ExperimentId, d.BodyName, d.Situation, d.SubjectId, d.Amount, factor);
+        var line = "Worth " + rec.ToString("0.##", inv) + " science recovered, " + xmit.ToString("0.##", inv) + " transmitted";
+        if (ResolveScienceSubject(d.ExperimentId, d.BodyName, d.Situation) is { } sv && sv.Cap > 0.0)
+            line += "; " + ledger.EarnedOf(d.SubjectId).ToString("0.##", inv) + " of " + sv.Cap.ToString("0.##", inv) + " already earned here";
+        return line;
     }
 
     // The biome is the tail of the subject id after the situation token (empty when the subject carries none).

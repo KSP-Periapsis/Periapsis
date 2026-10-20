@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Save;
+using Periapsis.Sim.Science;
 using Periapsis.Sim.World;
 
 namespace Periapsis.Sim.Presentation;
@@ -22,6 +23,8 @@ public sealed partial class DemoFreePlaySession
         {
             _gameMode = string.IsNullOrWhiteSpace(value) ? GameModeRules.Sandbox : value.Trim();
             World.CrewReturnsAtOnce = GameModeRules.CrewReturnsAtOnce(_gameMode);
+            if (_scienceLedger is ScienceLedger real)
+                real.Enabled = ScienceModeGate.Enabled(_gameMode);
         }
     }
 

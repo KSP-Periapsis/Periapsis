@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Globalization;
 using Godot;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
@@ -525,6 +526,8 @@ public partial class Hud : CanvasLayer
         RefreshBoardPrompt();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.crew-board", ref lap);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
+        // Plan 406: the science balance next to the stage and the clock (not in sandbox).
+        Readouts?.SetScience(_session.ScienceEnabled, _session.ScienceBalance.ToString("#,##0.#", CultureInfo.InvariantCulture));
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.readouts", ref lap);
         Stack?.Refresh(snapshot.StageStack);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.stack", ref lap);

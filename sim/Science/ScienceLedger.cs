@@ -35,6 +35,7 @@ public enum ScienceEventKind
 /// <param name="Situation">The situation of the subject.</param>
 /// <param name="DataMits">The data amount in Mits.</param>
 /// <param name="ValueEstimate">The estimated science value for this kind of event (0 for <see cref="ScienceEventKind.Collected"/>).</param>
+/// <param name="Factor">Plan 406: for a transmission, the transmit scalar plus the lab boost (to at most 1), which the ledger scales the datum's value by; 1 elsewhere.</param>
 public sealed record ScienceEvent(
     ScienceEventKind Kind,
     double UniversalTime,
@@ -45,9 +46,10 @@ public sealed record ScienceEvent(
     string BodyName,
     ScienceSituation Situation,
     double DataMits,
-    double ValueEstimate);
+    double ValueEstimate,
+    double Factor = 1.0);
 
-/// <summary>Where science events go (plan 405). Step 06 implements the real ledger (archive, diminishing returns); until then <see cref="StubScienceLedger"/>.</summary>
+/// <summary>Where science events go (plan 405). The real one is <see cref="ScienceLedger"/> (plan 406); <see cref="StubScienceLedger"/> keeps only the events.</summary>
 public interface IScienceLedger
 {
     /// <summary>Records one event.</summary>

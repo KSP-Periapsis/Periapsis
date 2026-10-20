@@ -59,9 +59,11 @@ public sealed class ScienceCheck
         _saveShot = saveShot;
         _outDir = outDir;
         _log = log;
-        _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : "pad";
+        _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : "pad";
         if (_scriptName == "eva")
             BuildEvaScript();
+        else if (_scriptName == "archive")
+            BuildArchiveScript();
         else
             BuildPadScript();
     }
@@ -243,6 +245,77 @@ public sealed class ScienceCheck
         }));
     }
 
+    // ---- the archive script (plan 406) ---------------------------------------------------------------------------------------------------
+
+    private ScienceArchiveWindow? _archive;
+
+    private void BuildArchiveScript()
+    {
+        // The pad script in a science game: the points are banked by the transmission and the recovery, the HUD shows the balance, and the archive window lists the two subjects.
+        BuildPadScript();
+        _script.Insert(0, ("mode", () =>
+        {
+            _session.GameMode = "Science";
+            Check("the game is a science game and earns points", _session.ScienceEnabled && _session.ScienceBalance == 0.0, $"enabled {_session.ScienceEnabled}, balance {_session.ScienceBalance}");
+            return 2;
+        }));
+        var at = _script.FindIndex(x => x.Name == "recover");
+        _script.Insert(at, ("hud science", () =>
+        {
+            var balance = _session.ScienceBalance;
+            var shown = _hud.Readouts?.ScienceText;
+            Check("the transmission banked science and the HUD shows the balance", balance > 0.0 && shown is not null && shown == balance.ToString("#,##0.#", System.Globalization.CultureInfo.InvariantCulture),
+                $"balance {balance}, HUD '{shown}'");
+            Check("a message announced the gain", _session.Messages.NewestFirst().Any(m => m.Title.StartsWith("Science gained", StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
+            Shot("hud");
+            _transmitted = balance;
+            return 1;
+        }));
+        _script.Add(("recovered: balance", () =>
+        {
+            Check("recovery banked more science", _session.ScienceBalance > _transmitted + 1e-9, $"{_transmitted} then {_session.ScienceBalance}");
+            return 1;
+        }));
+        _script.Add(("archive: open", () =>
+        {
+            var host = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
+            host.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            _hud.AddChild(host);
+            _archive = new ScienceArchiveWindow(_session);
+            host.AddChild(_archive);
+            _archive.Position = new Vector2(40, 90);
+            _archive.Toggle(true);
+            return 4;
+        }));
+        _script.Add(("archive: rows", () =>
+        {
+            var a = _archive!;
+            Check("the archive lists the crew report and the goo", a.RowCount == 2 && a.RowTexts.Any(t => t.Contains("Crew Report")) && a.RowTexts.Any(t => t.Contains("Mystery Goo")), string.Join(" || ", a.RowTexts));
+            Check("the header carries the balance and the totals", a.HeaderText.StartsWith("Science ", StringComparison.Ordinal) && a.HeaderText.Contains("remaining"), a.HeaderText);
+            var model = _session.BuildScienceArchive();
+            Check("every row shows earned of cap and what remains", model.Rows.All(r => r.Cap > 0) && model.Rows.Sum(r => r.Earned) > 0.0, string.Join("; ", model.Rows.Select(r => ScienceArchiveModel.RowText(r))));
+            var size = a.Size;
+            var view = a.GetViewportRect().Size;
+            Check("the window is on screen", a.GlobalPosition.X >= 0 && a.GlobalPosition.Y >= 0 && a.GlobalPosition.X + size.X <= view.X + 1 && a.GlobalPosition.Y + size.Y <= view.Y + 1, $"{a.GlobalPosition} {size} in {view}");
+            Shot("archive");
+            // Filter by experiment through the control as a click would.
+            var choice = a.ExperimentChoice;
+            var goo = Enumerable.Range(0, choice.ItemCount).First(i => choice.GetItemText(i).Contains("Mystery Goo"));
+            choice.Select(goo);
+            choice.EmitSignal(OptionButton.SignalName.ItemSelected, goo);
+            return 3;
+        }));
+        _script.Add(("archive: filter", () =>
+        {
+            var a = _archive!;
+            Check("the experiment filter leaves the goo only", a.RowCount == 1 && a.RowTexts[0].Contains("Mystery Goo") && a.Filter.ExperimentId == "mysteryGoo", string.Join(" || ", a.RowTexts));
+            Shot("archive-filtered");
+            return 1;
+        }));
+    }
+
+    private double _transmitted;
+
     // ---- the person script ---------------------------------------------------------------------------------------------------------------
 
     private void BuildEvaScript()
@@ -358,6 +431,7 @@ public sealed class ScienceCheck
         return new Dictionary<string, object?>
         {
             ["script"] = _scriptName,
+            ["scienceBalance"] = _session.ScienceBalance,
             ["finished"] = finished,
             ["events"] = ledger?.Events.Select(e => e.Kind + " " + e.SubjectId + " " + Math.Round(e.DataMits, 2) + " Mits, value " + Math.Round(e.ValueEstimate, 2)).ToList(),
             ["transmittedValue"] = ledger is null ? null : Math.Round(ledger.TransmittedValue, 3),

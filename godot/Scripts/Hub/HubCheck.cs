@@ -39,7 +39,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, Research, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
     }
 
@@ -220,6 +220,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 break;
             case Step.Sweep when _frames >= 5:
                 OnSweep(flight!);
+                break;
+            case Step.Research when _frames >= 5:
+                CheckResearch(flight!);
                 break;
             case Step.ClickPad when _frames >= 2:
                 OnPickerOpen(flight!, "pad", "pad");
@@ -416,6 +419,41 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
             Next(Step.Sweep);
             return;
         }
+        OpenResearch(flight);
+        Next(Step.Research);
+    }
+
+    /// <summary>
+    /// Plan 406: the research building's window in the real hub. The session is made a science game with one subject met, the window opened as the building's click opens it, and a few frames later
+    /// <see cref="CheckResearch"/> reads it; a sandbox game (the check's own) gets the notice instead, which the sim test covers.
+    /// </summary>
+    private void OpenResearch(Boot flight)
+    {
+        var session = flight.Session!;
+        session.GameMode = "Science";
+        var ledger = session.RealScienceLedger!;
+        var e = new Periapsis.Sim.Science.ScienceEvent(Periapsis.Sim.Science.ScienceEventKind.Recovered, session.UniversalTime, "V", "p", "crewReport@KerbinSrfLandedLaunchPad", "crewReport", "Kerbin",
+            Periapsis.Sim.Science.ScienceSituation.Landed, 5.0, 0.0);
+        ledger.Record(e with { Kind = Periapsis.Sim.Science.ScienceEventKind.Collected });
+        ledger.Record(e);
+        flight.Hub!.View.OpenScienceArchive(session, true);
+    }
+
+    private void CheckResearch(Boot flight)
+    {
+        var session = flight.Session!;
+        var window = flight.Hub!.View.Archive;
+        var view = window?.GetViewportRect().Size ?? Vector2.Zero;
+        _report["researchRows"] = window?.RowTexts.ToArray();
+        _report["researchHeader"] = window?.HeaderText;
+        Check(window is { Visible: true, RowCount: 1 }, $"the research building's archive must list the one subject, got {window?.RowCount}");
+        Check(window is not null && window.GlobalPosition.X >= 0 && window.GlobalPosition.Y >= 0 && window.GlobalPosition.X + window.Size.X <= view.X + 1 && window.GlobalPosition.Y + window.Size.Y <= view.Y + 1,
+            "the archive window must be on screen");
+        Shot("hub-research.png");
+        flight.Hub.View.OpenScienceArchive(session, false);
+        session.RealScienceLedger!.LoadFrom(null);
+        session.GameMode = "Sandbox";
+        Check(!flight.Hub.View.Archive!.Visible, "the archive closes");
         Click(_padPoint);
         Next(Step.ClickPad);
     }

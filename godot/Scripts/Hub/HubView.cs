@@ -33,6 +33,7 @@ public sealed partial class HubView : CanvasLayer
     private readonly (PanelContainer Badge, Label Label) _messageBadge;
     private MessageLog? _messages;
     private MessagesWindow? _inbox;
+    private ScienceArchiveWindow? _archive;
 
     public HubView()
     {
@@ -228,6 +229,22 @@ public sealed partial class HubView : CanvasLayer
             UiKit.SetBadge(_messageBadge, _messages.UnreadCount);
     }
 
+    /// <summary>Plan 406: the science archive window the research building opens, or null until <see cref="OpenScienceArchive"/>.</summary>
+    public ScienceArchiveWindow? Archive => _archive;
+
+    /// <summary>Plan 406: shows the science archive of <paramref name="session"/> (built on the first call), or closes it when it is open.</summary>
+    public ScienceArchiveWindow OpenScienceArchive(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null)
+    {
+        if (_archive is null)
+        {
+            _archive = new ScienceArchiveWindow(session);
+            _root.AddChild(_archive);
+        }
+        _archive.Toggle(open);
+        CallDeferred(nameof(Place));
+        return _archive;
+    }
+
     /// <summary>Opens or closes the message window (the icon's button).</summary>
     public void ToggleInbox(bool? open = null)
     {
@@ -289,6 +306,8 @@ public sealed partial class HubView : CanvasLayer
         _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, margin);
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
+        if (_archive is not null && !_archive.Moved)
+            _archive.Position = new Vector2(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), margin);
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
         _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin);
