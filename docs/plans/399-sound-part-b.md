@@ -2,6 +2,8 @@
 
 **Status:** DONE (2026-10-19), see Outcome. From the backlog stub `sound-part-b` (what plan 315 left out); the rest of that stub stays in the backlog. Unity is frozen (ADR-017): shared rules and `data/` only, no `unity/` edits.
 
+**Fixes:** the known-bugs entry "Most engine sounds are silent: embedded Vorbis clips cannot be decoded" (removed 2026-10-21; plan 399 had already decoded 71 of 71 embedded clips and loose `.ogg` through `FsbVorbis`/NVorbis, the entry was left behind).
+
 ## Goal
 
 Plan 315 played only PCM16 and loose WAVE clips. The 73 embedded Vorbis banks were silent: every engine ignition, shutdown and flameout voice, the jet loops, the ion engine, the vents and explosions, the parachutes and all the music but one. Decode them, and use what that opens: other vessels' engines heard by distance, RCS, parachute openings, a crash, the hub and editor music.
