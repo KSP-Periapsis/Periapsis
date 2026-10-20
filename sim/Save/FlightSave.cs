@@ -150,7 +150,8 @@ public static class FlightSave
             vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, ActionGroupStates.NodeName, StringComparison.Ordinal)) is { } groupsNode
                 ? ActionGroupStates.FromNode(groupsNode) : null,
             scienceStates: DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SCIENCE")),
-            target: FirstPair(vessel, "PERIAPSIS_TARGET"));
+            target: FirstPair(vessel, "PERIAPSIS_TARGET"),
+            brokenParts: ExtractPartBools(vessel, "PERIAPSIS_BROKEN_PARTS"));
         return true;
     }
 

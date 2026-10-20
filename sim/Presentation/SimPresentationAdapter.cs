@@ -102,7 +102,8 @@ public static class SimPresentationAdapter
                 controlFrame: i == primaryVesselIndex ? primaryControlFrame : null,
                 cameraLocalPositionExact: inertial - origin,
                 engineModesByInstanceId: entry.EngineModes,
-                deployedPartIds: entry.ActivatedPartIds));
+                deployedPartIds: entry.ActivatedPartIds,
+                brokenPartIds: entry.BrokenParts));
         }
 
         return new RenderFrameSnapshot(world.UniversalTime, origin, bodies, vessels);
@@ -182,12 +183,13 @@ public static class SimPresentationAdapter
         Quat? controlFrame = null,
         Vec3? cameraLocalPositionExact = null,
         IReadOnlyDictionary<string, bool>? engineModesByInstanceId = null,
-        HashSet<string>? deployedPartIds = null)
+        HashSet<string>? deployedPartIds = null,
+        IReadOnlyDictionary<string, bool>? brokenPartIds = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds);
+        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
@@ -307,7 +309,8 @@ public static class SimPresentationAdapter
         IReadOnlyDictionary<string, double>? controlSurfaceDeflectionsByInstanceId = null,
         Quat? controlFrame = null,
         IReadOnlyDictionary<string, bool>? engineModesByInstanceId = null,
-        HashSet<string>? deployedPartIds = null)
+        HashSet<string>? deployedPartIds = null,
+        IReadOnlyDictionary<string, bool>? brokenPartIds = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -383,7 +386,8 @@ public static class SimPresentationAdapter
                 p.Flag, p.FlagShown ?? true, p.FlagMirrored ?? false,
                 engineModesByInstanceId is not null && engineModesByInstanceId.TryGetValue(p.PartInstanceId, out var secondaryMode) && secondaryMode,
                 p.Fairing,
-                p.Fairing is not null && deployedPartIds is not null && deployedPartIds.Contains(p.PartInstanceId)));
+                p.Fairing is not null && deployedPartIds is not null && deployedPartIds.Contains(p.PartInstanceId),
+                brokenPartIds is not null && brokenPartIds.TryGetValue(p.PartInstanceId, out var isBroken) && isBroken));
         }
         return render;
     }

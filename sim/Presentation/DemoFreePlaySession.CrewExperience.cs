@@ -208,6 +208,7 @@ public sealed partial class DemoFreePlaySession
         if (PrimaryKind != VesselKind.Eva || vesselIndex == PrimaryVesselIndex || vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return;
         var entry = World.Vessels[vesselIndex];
+        AddRepairActions(actions, vesselIndex, partInstanceId); // plan 430
         if (entry.ParachuteStates is not { } chutes || !chutes.TryGetValue(partInstanceId, out var state) || state.Phase != ParachutePhase.Cut)
             return;
         actions.Add(new PartAction(ActionRepackChute, "Repack parachute", RepackRefusal(vesselIndex, partInstanceId) is null, RepackRefusal(vesselIndex, partInstanceId)));
@@ -226,6 +227,8 @@ public sealed partial class DemoFreePlaySession
 
     private string? ExecuteCrewSkillAction(int vesselIndex, string partInstanceId, string actionId)
     {
+        if (actionId == ActionRepairPart)
+            return ExecuteRepair(vesselIndex, partInstanceId);
         if (actionId != ActionRepackChute)
             return "unknown action";
         if (RepackRefusal(vesselIndex, partInstanceId) is { } refusal)

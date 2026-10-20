@@ -112,16 +112,33 @@ public sealed partial class DemoFreePlaySession
             return 0;
 
         List<string>? broken = null;
+        List<string>? brokenPanels = null;
         foreach (var part in parts)
         {
             if (DeployableResistance(part.PartName) is not { } resistance
                 || !DeployableBreakage.IsExtended(DeployStateOf(entry, part.PartInstanceId))
                 || !DeployableBreakage.BrokenByAir(resistance, dynamicPressureKPa))
                 continue;
+            // Plan 430: a solar panel stays on the craft, broken, for an engineer to repair; antennas and radiators are still torn off.
+            if (IsDeployablePanelName(part.PartName ?? string.Empty))
+            {
+                (brokenPanels ??= new List<string>()).Add(part.PartInstanceId);
+                continue;
+            }
             (broken ??= new List<string>()).Add(part.PartInstanceId);
         }
+        var panelCount = 0;
+        if (brokenPanels is not null)
+        {
+            foreach (var id in brokenPanels)
+            {
+                if (BreakPart(PrimaryVesselIndex, id, "Torn by the airflow.") is null)
+                    panelCount++;
+            }
+            DeployableBreakCount += panelCount;
+        }
         if (broken is null || broken.Count >= parts.Count)
-            return 0;
+            return panelCount;
 
         var message = FormatImpactMessage(broken.Select(id => new ImpactDestroyedEntry(id, 0, 0)).ToList()) + " torn off by the airflow";
         World.RemoveParts(PrimaryVesselIndex, broken, BuildDryMassByInstanceId());
@@ -137,7 +154,7 @@ public sealed partial class DemoFreePlaySession
         _groundClearanceMetres = null;
         _lastOverheat = (UniversalTime, broken, message);
         DeployableBreakCount += broken.Count;
-        return broken.Count;
+        return broken.Count + panelCount;
     }
 
     /// <summary>How many deployable parts the air has torn off the primary vessel so far this session (plan 332; the harness reads it).</summary>

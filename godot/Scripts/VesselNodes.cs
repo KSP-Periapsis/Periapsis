@@ -954,6 +954,9 @@ public sealed class VesselNodes
     private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel, double deltaSeconds, IReadOnlyDictionary<string, double>? heatRatios)
     {
         var ppLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        // Plan 430: a broken leg, wheel or solar panel is not drawn until an engineer repairs it.
+        if (index < _partNodes.Count && _partNodes[index].Visible == part.Broken)
+            _partNodes[index].Visible = !part.Broken;
         if (index < _partPoses.Count && _partPoses[index] is { } poses)
         {
             // The deflection is vessel-wide, so only engines that are burning swivel (plan 046); the rest get zero, which is the rest pose.

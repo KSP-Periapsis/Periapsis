@@ -224,10 +224,14 @@ public class DeployableBreakage332Tests
         Assert.Equal(0, s.BreakExtendedDeployables(1.5)); // below the 2 kPa tolerance
         Assert.Equal(1, s.BreakExtendedDeployables(2.5));
         var ids = s.World.Vessels.SelectMany(v => v.AssemblyParts ?? System.Array.Empty<CraftAssemblyPart>()).Select(p => p.PartInstanceId).ToList();
-        Assert.DoesNotContain(Panel, ids);
+        // Plan 430: the panel stays on the craft, broken (an engineer can repair it), and is retracted.
+        Assert.Contains(Panel, ids);
+        Assert.True(s.IsPartBroken(P, Panel));
+        Assert.False(DeployableBreakage.IsExtended(s.DeployStateOf(s.World.Vessels[P], Panel)));
         Assert.Contains(Sturdy, ids); // no tolerance in its config: it never breaks
+        Assert.False(s.IsPartBroken(P, Sturdy));
         Assert.Equal(1, s.DeployableBreakCount);
-        Assert.Contains("torn off", s.LastOverheat!.Value.Message);
+        Assert.Equal(0, s.BreakExtendedDeployables(2.5)); // already broken and retracted: nothing more to break
     }
 
     [Fact]

@@ -44,8 +44,23 @@ public sealed record WheelSpec(
     double? FrictionAdherent = null,
     IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? SteeringCurve = null,
     bool AutoSteeringAdjust = true,
-    double? FrictionPeak = null)
+    double? FrictionPeak = null,
+    double? StressTolerance = null,
+    double? ImpactTolerance = null,
+    string? DamagedTransformName = null)
 {
+    /// <summary>
+    /// Plan 430: the sustained load a wheel or leg carries before it breaks, from <c>ModuleWheelDamage.stressTolerance</c> (kilonewtons <c>[H]</c>: the config gives
+    /// the number, not the unit). Null when the module is absent or the value is 10^7 or more (the three stock parts that say 99,999,999 cannot break by load).
+    /// </summary>
+    public double? StressLimitKilonewtons => StressTolerance is { } s && s > 0 && s < UnbreakableThreshold ? s : null;
+
+    /// <summary>Plan 430: the peak load of one touchdown a wheel or leg survives, from <c>ModuleWheelDamage.impactTolerance</c> (kilonewtons <c>[H]</c>), or null.</summary>
+    public double? ImpactLimitKilonewtons => ImpactTolerance is { } i && i > 0 && i < UnbreakableThreshold ? i : null;
+
+    /// <summary>A tolerance at or above this reads as "cannot break" (the stock 99,999,999).</summary>
+    public const double UnbreakableThreshold = 1.0e7;
+
     /// <summary>
     /// Maximum load in newtons.
     /// [H] The config value appears to be in tonnes-force; converted as: tonnes * 1000 kg/t * 9.81 m/s².
@@ -136,6 +151,9 @@ public static class WheelPartData
                 var autoSteeringAdjust = true; // plan 228: a part that states nothing saves True when placed
                 string? suspensionTransformName = null;
                 string? steeringTransformName = null;
+                double? stressTolerance = null;
+                double? impactTolerance = null;
+                string? damagedTransformName = null;
 
                 // Find sibling MODULE nodes with suspension, motor, steering, brake, and deployment data.
                 foreach (var sibling in definition.SourceNode.Nodes)
@@ -186,6 +204,15 @@ public static class WheelPartData
                     {
                         deployable = true;
                     }
+                    else if (string.Equals(siblingModule, "ModuleWheelDamage", StringComparison.Ordinal))
+                    {
+                        // Plan 430: the break limits and the transform that shows the damage.
+                        stressTolerance = FirstOrNull(sibling, "stressTolerance") is { } st
+                            && double.TryParse(st.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var stv) ? stv : null;
+                        impactTolerance = FirstOrNull(sibling, "impactTolerance") is { } it
+                            && double.TryParse(it.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var itv) ? itv : null;
+                        damagedTransformName = FirstOrNull(sibling, "damagedTransformName");
+                    }
                 }
 
                 spec = new WheelSpec(
@@ -209,7 +236,10 @@ public static class WheelPartData
                     frictionAdherent,
                     steeringCurve,
                     autoSteeringAdjust,
-                    frictionPeak);
+                    frictionPeak,
+                    stressTolerance,
+                    impactTolerance,
+                    damagedTransformName);
                 return true;
             }
         }

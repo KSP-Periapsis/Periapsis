@@ -59,8 +59,10 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, ActionAssignments>? actionAssignmentsByPart = null,
         ActionGroupStates? actionGroups = null,
         IReadOnlyDictionary<string, string>? scienceStates = null,
-        string? target = null)
+        string? target = null,
+        IReadOnlyDictionary<string, bool>? brokenParts = null)
     {
+        BrokenParts = brokenParts;
         Name = name;
         Sit = sit;
         Orbit = orbit;
@@ -197,6 +199,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Command parts that are hibernating, by part instance id (sparse), or null (plan 197).</summary>
     public IReadOnlyDictionary<string, bool>? HibernationStates { get; }
+
+    /// <summary>Plan 430: landing legs, wheels and solar panels that are broken, by part instance id (sparse), or null.</summary>
+    public IReadOnlyDictionary<string, bool>? BrokenParts { get; }
 
     /// <summary>Command parts that hibernate by themselves while time is warped, by part instance id (sparse), or null (plan 197).</summary>
     public IReadOnlyDictionary<string, bool>? HibernateOnWarp { get; }

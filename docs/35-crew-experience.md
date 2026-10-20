@@ -75,7 +75,7 @@ From play, by the owner:
 | Parachute level gate (`EVAChuteSkill`), repack action | built |
 | Scientist return on recovered science (`VesselScienceReturn`) | built, **`[H]` level mapping** |
 | Stability assist rule (pilot or SAS part) and greyed buttons | built; advanced-mode level gate **open** |
-| Leg, wheel and solar-panel repair gates | gates and texts built; **nothing can be broken** yet (panels are torn off whole by plan 332; legs and wheels never break), so no repair action is shown: `plans/backlog/part-breakage.md` |
+| Leg, wheel and solar-panel repair gates | built (plan 430): legs and wheels break from overload or a hard landing, a panel torn off by the air stays broken, and a person outside gets a Repair action in range at the gated level; panels at level 4 are an owner design choice, a repaired panel returns retracted; heat and motor burnout have no key in the data and are not built |
 | `GeeForceTolerance`, `RepairSkill`, `FailureRepairSkill`, `ConverterSkill`, `DrillSkill`, `ScienceSkill` ... | listed by the data, not consumed: no g blackout, no failures, no level-gated drill or converter yet |
 
 ## 5. Open owner observations

@@ -85,8 +85,10 @@ public readonly struct RenderPartSnapshot
         bool flagMirrored = false,
         bool engineSecondaryMode = false,
         Periapsis.Data.Craft.FairingShell? fairing = null,
-        bool fairingDeployed = false)
+        bool fairingDeployed = false,
+        bool broken = false)
     {
+        Broken = broken;
         Fairing = fairing;
         FairingDeployed = fairingDeployed;
         EngineSecondaryMode = engineSecondaryMode;
@@ -117,6 +119,9 @@ public readonly struct RenderPartSnapshot
     /// children off to the side, such as radial decouplers, do not count.
     /// </summary>
     public bool HasStackChildBelow { get; }
+
+    /// <summary>Plan 430: the part is a broken landing leg, wheel or solar panel; the head hides it until an engineer repairs it.</summary>
+    public bool Broken { get; }
 
     /// <summary>A payload fairing part's shell profile (plan 378: the craft's cross-sections, panel count and ejection force), or null for any other part. The head draws the panels from it.</summary>
     public Periapsis.Data.Craft.FairingShell? Fairing { get; }

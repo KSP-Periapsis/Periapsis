@@ -6509,7 +6509,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 072c: legs only provide ground contact when their deploy state is Extended.
         // Wheels (non-legs) always provide contact.
         var entry = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex] : default;
-        return SelectWheelParts(parts, _wheelsByPartName, entry.DeployStates);
+        return SelectWheelParts(parts, _wheelsByPartName, entry.DeployStates, entry.BrokenParts);
     }
 
     /// <summary>
@@ -6520,7 +6520,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private static List<CraftAssemblyPart> SelectWheelParts(
         IReadOnlyList<CraftAssemblyPart> parts,
         IReadOnlyDictionary<string, Data.Parts.WheelSpec>? wheelsByPartName,
-        IReadOnlyDictionary<string, DeployState>? deployStates)
+        IReadOnlyDictionary<string, DeployState>? deployStates,
+        IReadOnlyDictionary<string, bool>? brokenParts = null)
     {
         var wheels = new List<CraftAssemblyPart>();
         if (wheelsByPartName is not { Count: > 0 })
@@ -6528,6 +6529,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         foreach (var part in parts)
         {
             if (part.PartName is null || !wheelsByPartName.TryGetValue(part.PartName, out var spec))
+                continue;
+            // Plan 430: a broken leg or wheel gives no suspension, contact or drive.
+            if (brokenParts is not null && brokenParts.TryGetValue(part.PartInstanceId, out var isBroken) && isBroken)
                 continue;
 
             if (spec.Kind == Data.Parts.WheelKind.Leg || spec.Deployable)
@@ -6573,7 +6577,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         if (world.Vessels.Count == 0 || world.Vessels[0].AssemblyParts is not { Count: > 0 } parts)
             return null;
-        var wheelParts = SelectWheelParts(parts, wheelsByPartName, world.Vessels[0].DeployStates);
+        var wheelParts = SelectWheelParts(parts, wheelsByPartName, world.Vessels[0].DeployStates, world.Vessels[0].BrokenParts);
         if (wheelParts.Count == 0 || WheelConsensusDown(wheelParts) is not { } down)
             return null;
         var cosLimit = System.Math.Cos(RunwayWheelOverrideDegrees * System.Math.PI / 180.0);
@@ -7642,6 +7646,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Wheel animation state from the real compression (plan 068 §E).
         UpdateWheelStatesFromContacts(next, dt, command);
+        // Plan 430: a leg or wheel carrying more than its tolerance breaks; it stops being an element from the next step.
+        CheckWheelBreakage(dt);
 
         var position = BodyFixedFrame.ToInertial(next.Position, thetaNow);
         var velocity = BodyFixedFrame.ToInertial(next.Velocity, thetaNow) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);

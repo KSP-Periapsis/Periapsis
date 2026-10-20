@@ -420,6 +420,12 @@ public sealed partial class DemoFreePlaySession
         bool isControlled, string noun, string deployId, string retractId, bool canRetract,
         string? retractBlockedReason = null)
     {
+        // Plan 430: a broken part cannot be moved until it is repaired.
+        if (IsBroken(entry, partInstanceId))
+        {
+            actions.Add(new PartAction(deployId, "Deploy " + noun, false, "broken"));
+            return;
+        }
         var state = DeployStateOf(entry, partInstanceId);
         var deploying = state.Phase is DeployPhase.Extended or DeployPhase.Extending;
         if (!deploying)
@@ -466,7 +472,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 405: science actions carry their own rule for who may act (a person outside reaches another craft's parts).
         if (IsScienceActionId(actionId) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteScienceAction(vesselIndex, partInstanceId, actionId);
-        if (string.Equals(actionId, ActionRepackChute, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+        if ((string.Equals(actionId, ActionRepackChute, StringComparison.Ordinal) || string.Equals(actionId, ActionRepairPart, StringComparison.Ordinal))
+            && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteCrewSkillAction(vesselIndex, partInstanceId, actionId);
         if (vesselIndex != PrimaryVesselIndex)
             return "actions only on controlled vessel";
@@ -1095,6 +1102,9 @@ public sealed partial class DemoFreePlaySession
         if (!HasPart(entry, partInstanceId))
             return "part not found";
 
+        if (IsBroken(entry, partInstanceId))
+            return "broken";
+
         var current = DeployStateOf(entry, partInstanceId);
 
         var next = extending ? current.BeginExtend() : current.BeginRetract();
@@ -1149,6 +1159,13 @@ public sealed partial class DemoFreePlaySession
     private (bool Lowering, string? Refusal) ToggleLegs(int vesselIndex, IReadOnlyList<string> legIds)
     {
         var entry = World.Vessels[vesselIndex];
+        // Plan 430: broken legs and gear stay as they are.
+        if (entry.BrokenParts is { Count: > 0 })
+        {
+            legIds = legIds.Where(id => !IsBroken(entry, id)).ToList();
+            if (legIds.Count == 0)
+                return (true, "gear is broken");
+        }
         var anyUp = false;
         foreach (var id in legIds)
         {
