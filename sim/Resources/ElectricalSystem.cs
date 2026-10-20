@@ -99,7 +99,8 @@ public static class ElectricalSystem
         IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
         IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null,
         IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null,
-        IReadOnlyDictionary<string, double>? electricEngineRatePerSecByPartName = null)
+        IReadOnlyDictionary<string, double>? electricEngineRatePerSecByPartName = null,
+        IReadOnlyDictionary<string, bool>? brokenParts = null)
     {
         return EcPoolSnapshot.Build(
             assemblyParts,
@@ -112,7 +113,8 @@ public static class ElectricalSystem
             sasModuleDataByPartName,
             activeRadiatorEcDataByPartName,
             wheelMotorEcDataByPartName,
-            electricEngineRatePerSecByPartName);
+            electricEngineRatePerSecByPartName,
+            brokenParts);
     }
 
     // ── Sun direction and geometry ────────────────────────────────────────────

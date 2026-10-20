@@ -63,7 +63,7 @@ From play, by the owner:
 2. **Advanced assist modes depend on the pilot's level or the part's `SASServiceLevel`.** Which level opens which mode is **open** (`[OBS]`): the cfg gives the parts' levels (section 1.3), not the table. The level in force is exposed (`SasServiceLevel`) and nothing is gated by it yet.
 3. **All crew of level 1 and up can repack a used parachute** (an action on a cut chute, outside, within reach).
 4. **Engineers of level 2 can repair landing legs, of level 3 wheels.** No further engineer abilities beyond these and what `Traits.cfg` applies to existing systems.
-5. **Owner design choice (not the original's): engineers of level 4 can repair broken solar panels.**
+5. **Owner design choices (not the original's), plan 433:** engineers of **level 4** repair broken deployable **antennas** and deployable **radiators** (cooling panels), and engineers of **level 5** repair broken **solar panels** (level 4 under plan 430). These parts break like solar panels do: they stay on the craft, retracted and broken, and stop working (no antenna power, no radiator draw); the original tears them off whole.
 
 ## 4. What is built, what is not
 
@@ -75,7 +75,7 @@ From play, by the owner:
 | Parachute level gate (`EVAChuteSkill`), repack action | built |
 | Scientist return on recovered science (`VesselScienceReturn`) | built, **`[H]` level mapping** |
 | Stability assist rule (pilot or SAS part) and greyed buttons | built; advanced-mode level gate **open** |
-| Leg, wheel and solar-panel repair gates | built (plan 430): legs and wheels break from overload or a hard landing, a panel torn off by the air stays broken, and a person outside gets a Repair action in range at the gated level; panels at level 4 are an owner design choice, a repaired panel returns retracted; heat and motor burnout have no key in the data and are not built |
+| Leg, wheel, antenna, radiator and solar-panel repair gates | built (plans 430 and 433): legs and wheels break from overload or a hard landing, a panel, antenna or radiator broken by the air stays on the craft, and a person outside gets a Repair action in range at the gated level (legs 2, wheels 3, antennas 4, radiators 4, panels 5; the last three are owner design choices), a repaired part returns retracted; heat and motor burnout have no key in the data and are not built |
 | `GeeForceTolerance`, `RepairSkill`, `FailureRepairSkill`, `ConverterSkill`, `DrillSkill`, `ScienceSkill` ... | listed by the data, not consumed: no g blackout, no failures, no level-gated drill or converter yet |
 
 ## 5. Open owner observations

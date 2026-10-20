@@ -8440,7 +8440,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _sasModulesByPartName,
             _activeRadiatorsByPartName,
             WheelMotorEcByPartName,
-            ElectricEngineRatesByPartName);
+            ElectricEngineRatesByPartName,
+            entry.BrokenParts);
 
         // Keep tracking angles of panels still aboard, so a structure change does not snap them back.
         var previousTracking = _panelTracking;
@@ -9542,7 +9543,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _sasModulesByPartName,
             _activeRadiatorsByPartName,
             WheelMotorEcByPartName,
-            ElectricEngineRatesByPartName);
+            ElectricEngineRatesByPartName,
+            entry.BrokenParts);
     }
 
     /// <summary>

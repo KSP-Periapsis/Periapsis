@@ -29,8 +29,14 @@ public static class CrewTraits
     /// <summary>The level an engineer needs to repair a wheel [P]: owner observation.</summary>
     public const int WheelRepairMinLevel = 3;
 
-    /// <summary>The level an engineer needs to repair a broken solar panel: an owner design choice (a project addition, not the original's), plan 408.</summary>
-    public const int SolarRepairMinLevel = 4;
+    /// <summary>The level an engineer needs to repair a broken solar panel: an owner design choice (a project addition, not the original's); level 4 in plan 408, level 5 from plan 433.</summary>
+    public const int SolarRepairMinLevel = 5;
+
+    /// <summary>The level an engineer needs to repair a broken deployable antenna: an owner design choice (plan 433, an improvement on the original, which tears antennas off whole).</summary>
+    public const int AntennaRepairMinLevel = 4;
+
+    /// <summary>The level an engineer needs to repair a broken deployable radiator (cooling panel): an owner design choice (plan 433).</summary>
+    public const int RadiatorRepairMinLevel = 4;
 
     /// <summary>The trait name of a role as the install spells it.</summary>
     public static string TraitName(CrewRole role) => role switch
@@ -68,7 +74,15 @@ public static class CrewTraits
     public static string? LegRepairRefusal(CrewRole role, int level) =>
         role != CrewRole.Engineer ? "only an engineer can repair" : level >= LegRepairMinLevel ? null : $"needs engineer level {LegRepairMinLevel}";
 
-    /// <summary>Why a person cannot repair a solar panel, or null when they can (an engineer of level 4; an owner design choice).</summary>
+    /// <summary>Why a person cannot repair a deployable antenna, or null when they can (an engineer of level 4; an owner design choice, plan 433).</summary>
+    public static string? AntennaRepairRefusal(CrewRole role, int level) =>
+        role != CrewRole.Engineer ? "only an engineer can repair" : level >= AntennaRepairMinLevel ? null : $"needs engineer level {AntennaRepairMinLevel}";
+
+    /// <summary>Why a person cannot repair a deployable radiator, or null when they can (an engineer of level 4; an owner design choice, plan 433).</summary>
+    public static string? RadiatorRepairRefusal(CrewRole role, int level) =>
+        role != CrewRole.Engineer ? "only an engineer can repair" : level >= RadiatorRepairMinLevel ? null : $"needs engineer level {RadiatorRepairMinLevel}";
+
+    /// <summary>Why a person cannot repair a solar panel, or null when they can (an engineer of level 5; an owner design choice).</summary>
     public static string? SolarRepairRefusal(CrewRole role, int level) =>
         role != CrewRole.Engineer ? "only an engineer can repair" : level >= SolarRepairMinLevel ? null : $"needs engineer level {SolarRepairMinLevel}";
 

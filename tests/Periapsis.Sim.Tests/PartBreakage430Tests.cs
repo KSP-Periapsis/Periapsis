@@ -96,6 +96,35 @@ public class PartBreakage430Tests
                 chargeRate = 1.0
                 impactResistance = 2 }
         }
+        PART
+        {
+            name = test.antenna
+            title = Test Antenna
+            category = Utility
+            mass = 0.02
+            MODULE { name = ModuleDeployableAntenna
+                animationName = deploy
+                impactResistance = 2 }
+            MODULE { name = ModuleDataTransmitter
+                antennaType = DIRECT
+                packetInterval = 0.2
+                packetSize = 2
+                packetResourceCost = 12
+                antennaPower = 500000 }
+        }
+        PART
+        {
+            name = test.radiator
+            title = Test Radiator
+            category = Utility
+            mass = 0.02
+            MODULE { name = ModuleDeployableRadiator
+                animationName = deploy
+                impactResistance = 2 }
+            MODULE { name = ModuleActiveRadiator
+                RESOURCE { name = ElectricCharge
+                    rate = 0.5 } }
+        }
         """;
 
     private const string Craft = """
@@ -111,6 +140,20 @@ public class PartBreakage430Tests
             link = test.leg_2
             link = test.wheel_3
             link = test.panel_4
+            link = test.antenna_5
+            link = test.radiator_6
+        }
+        PART
+        {
+            part = test.antenna_5
+            pos = 0,-0.4,0
+            rot = 0,0,0,1
+        }
+        PART
+        {
+            part = test.radiator_6
+            pos = 0,0,0.4
+            rot = 0,0,0,1
         }
         PART
         {
@@ -133,7 +176,7 @@ public class PartBreakage430Tests
         """;
 
     private const int P = DemoFreePlaySession.PrimaryVesselIndex;
-    private const string Leg = "test.leg_2", Wheel = "test.wheel_3", Panel = "test.panel_4";
+    private const string Leg = "test.leg_2", Wheel = "test.wheel_3", Panel = "test.panel_4", Antenna = "test.antenna_5", Radiator = "test.radiator_6";
 
     private static DemoFreePlaySession CreateSession(string mode = "Sandbox")
     {
@@ -282,6 +325,57 @@ public class PartBreakage430Tests
         Assert.Equal("broken", deploy.DisabledReason);
     }
 
+    // ---- plan 433: antennas and radiators break like panels ----------------------------------------------------------------------------
+
+    [Fact]
+    public void A_broken_antenna_is_retracted_adds_no_antenna_power_and_cannot_be_deployed()
+    {
+        var s = CreateSession();
+        Assert.Null(s.ExecuteAction(P, Antenna, DemoFreePlaySession.ActionDeployAntenna));
+        Run(s, 8.0);
+        var before = s.AntennaSummaryOf(P).Direct.CombinedMetres;
+        Assert.True(before > 0.0, "an extended antenna counts");
+        Assert.Null(s.BreakPart(P, Antenna, "test"));
+        Assert.True(s.IsPartBroken(P, Antenna));
+        Assert.False(DeployableBreakage.IsExtended(s.DeployStateOf(s.World.Vessels[P], Antenna)));
+        Assert.Equal(0.0, s.AntennaSummaryOf(P).Direct.CombinedMetres, 6);
+        Assert.Equal("broken", s.ExecuteAction(P, Antenna, DemoFreePlaySession.ActionDeployAntenna));
+        var deploy = s.GetAvailableActions(P, Antenna).Single(a => a.ActionId == DemoFreePlaySession.ActionDeployAntenna);
+        Assert.False(deploy.Enabled);
+        Assert.Equal("broken", deploy.DisabledReason);
+        Assert.Contains("PERIAPSIS_BROKEN_PARTS", s.World.ToFlightSaveText());
+        Assert.True(SimWorld.FromFlightSave(s.World.ToFlightSaveText(), s.World.Bodies).Vessels[P].BrokenParts![Antenna]);
+    }
+
+    [Fact]
+    public void A_broken_radiator_is_retracted_and_stops_drawing_charge_and_cannot_be_deployed()
+    {
+        var s = CreateSession();
+        Assert.Null(s.ExecuteAction(P, Radiator, DemoFreePlaySession.ActionDeployRadiator));
+        Run(s, 8.0);
+        Assert.Contains(s.GetPartPowerLines(P, Radiator), l => l.Kind == "Radiator");
+        Assert.Null(s.BreakPart(P, Radiator, "test"));
+        Assert.False(DeployableBreakage.IsExtended(s.DeployStateOf(s.World.Vessels[P], Radiator)));
+        Assert.DoesNotContain(s.GetPartPowerLines(P, Radiator), l => l.Kind == "Radiator");
+        Assert.Equal("broken", s.ExecuteAction(P, Radiator, DemoFreePlaySession.ActionDeployRadiator));
+    }
+
+    [Fact]
+    public void Air_over_the_tolerance_leaves_an_extended_antenna_and_radiator_on_the_craft_broken()
+    {
+        var s = CreateSession();
+        Assert.Null(s.ExecuteAction(P, Antenna, DemoFreePlaySession.ActionDeployAntenna));
+        Assert.Null(s.ExecuteAction(P, Radiator, DemoFreePlaySession.ActionDeployRadiator));
+        Run(s, 8.0);
+        Assert.Equal(2, s.BreakExtendedDeployables(2.5));
+        var ids = s.World.Vessels[P].AssemblyParts!.Select(p => p.PartInstanceId).ToList();
+        Assert.Contains(Antenna, ids);
+        Assert.Contains(Radiator, ids);
+        Assert.True(s.IsPartBroken(P, Antenna));
+        Assert.True(s.IsPartBroken(P, Radiator));
+        Assert.Equal(0, s.BreakExtendedDeployables(2.5)); // retracted and broken: nothing more
+    }
+
     // ---- repair on EVA ---------------------------------------------------------------------------------------------------------------
 
     private static (DemoFreePlaySession S, int Craft) Outside(string role, string extraXp)
@@ -293,6 +387,8 @@ public class PartBreakage430Tests
         Assert.Null(s.BreakPart(P, Leg, "test"));
         Assert.Null(s.BreakPart(P, Wheel, "test"));
         Assert.Null(s.BreakPart(P, Panel, "test"));
+        Assert.Null(s.BreakPart(P, Antenna, "test"));
+        Assert.Null(s.BreakPart(P, Radiator, "test"));
         Assert.Null(s.GoEva(name));
         Run(s, 1.0);
         var craft = Enumerable.Range(0, s.World.Vessels.Count).First(i => s.World.Vessels[i].Kind == VesselKind.Craft);
@@ -300,18 +396,21 @@ public class PartBreakage430Tests
     }
 
     [Theory]
-    [InlineData("Engineer", "0", "needs engineer level 2", "needs engineer level 3", "needs engineer level 4")]
-    [InlineData("Engineer", "8", null, "needs engineer level 3", "needs engineer level 4")]
-    [InlineData("Engineer", "16", null, null, "needs engineer level 4")]
-    [InlineData("Engineer", "32", null, null, null)]
-    [InlineData("Pilot", "64", "only an engineer can repair", "only an engineer can repair", "only an engineer can repair")]
-    public void Repair_is_gated_by_the_engineer_level_of_each_kind_of_part(string role, string extraXp, string? leg, string? wheel, string? panel)
+    [InlineData("Engineer", "0", "needs engineer level 2", "needs engineer level 3", "needs engineer level 4", "needs engineer level 5")]
+    [InlineData("Engineer", "8", null, "needs engineer level 3", "needs engineer level 4", "needs engineer level 5")]
+    [InlineData("Engineer", "16", null, null, "needs engineer level 4", "needs engineer level 5")]
+    [InlineData("Engineer", "32", null, null, null, "needs engineer level 5")]
+    [InlineData("Engineer", "64", null, null, null, null)]
+    [InlineData("Pilot", "64", "only an engineer can repair", "only an engineer can repair", "only an engineer can repair", "only an engineer can repair")]
+    public void Repair_is_gated_by_the_engineer_level_of_each_kind_of_part(string role, string extraXp, string? leg, string? wheel, string? antennaAndRadiator, string? panel)
     {
         var (s, craft) = Outside(role, extraXp);
         var gap = s.EvaGapToPart(craft, Leg);
         Assert.True(gap <= DemoFreePlaySession.DefaultScienceReachMetres, "the person stands beside the craft: gap " + gap);
         Assert.Equal(leg, s.RepairRefusal(craft, Leg));
         Assert.Equal(wheel, s.RepairRefusal(craft, Wheel));
+        Assert.Equal(antennaAndRadiator, s.RepairRefusal(craft, Antenna));
+        Assert.Equal(antennaAndRadiator, s.RepairRefusal(craft, Radiator));
         Assert.Equal(panel, s.RepairRefusal(craft, Panel));
         var offered = s.GetAvailableActions(craft, Leg).Single(a => a.ActionId == DemoFreePlaySession.ActionRepairPart);
         Assert.Equal(leg is null, offered.Enabled);
@@ -321,7 +420,11 @@ public class PartBreakage430Tests
     [Fact]
     public void Repair_restores_a_leg_and_a_panel_comes_back_retracted_and_works()
     {
-        var (s, craft) = Outside("Engineer", "32");
+        var (s, craft) = Outside("Engineer", "64");
+        Assert.Null(s.ExecuteAction(craft, Antenna, DemoFreePlaySession.ActionRepairPart));
+        Assert.Null(s.ExecuteAction(craft, Radiator, DemoFreePlaySession.ActionRepairPart));
+        Assert.True(s.DeployStateOf(s.World.Vessels[craft], Antenna).IsRetracted);
+        Assert.True(s.DeployStateOf(s.World.Vessels[craft], Radiator).IsRetracted);
         Assert.Null(s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
         Assert.False(s.IsPartBroken(craft, Leg));
         Assert.True(s.IsPartBroken(craft, Wheel));

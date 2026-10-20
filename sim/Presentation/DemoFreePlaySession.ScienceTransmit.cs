@@ -64,6 +64,11 @@ public sealed partial class DemoFreePlaySession
             var modules = TransmitterModulesOf(part.PartName);
             if (modules.Count == 0)
                 continue;
+            if (IsAntennaName(part.PartName ?? "") && IsBroken(entry, part.PartInstanceId))
+            {
+                why = "the antenna is broken";
+                continue;
+            }
             if (IsAntennaName(part.PartName ?? "") && !DeployStateOf(entry, part.PartInstanceId).IsExtended)
             {
                 why = "the antenna is not extended";

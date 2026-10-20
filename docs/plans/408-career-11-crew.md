@@ -10,7 +10,7 @@ A career game gives each person a level from 0 to 5 that follows from the flight
 
 1. **The install `[C]`.** Searched for a level or experience table: none in any `.cfg`, `.craft`, `.sfs` or the dictionary. What it holds: `Squad/Experience/Traits.cfg` (the trait effects, section 1.1 of `docs/35`), the log format in the saves (`extraXP`, `CAREER_LOG`, `FLIGHT_LOG`, event census), the option and screen words in the dictionary (read at run time), and `ModuleSAS` / `SASServiceLevel` on 16 parts.
 2. **An owner-approved secondary source `[P]`.** The experience rules (points per achievement, the home body's fixed values, the recovery multiplier, once per body, the thresholds, crediting on recovery, the flag) are from the public wiki page `https://wiki.kerbalspaceprogram.com/wiki/Experience`, read by the owner and summarised to the project. It is documentation, not decoded data; each value is `[P]` and carries the page as its source in `CrewExperienceRules.Sources`. Nothing is copied from it; no decompiled code was read.
-3. **Owner observations `[P]`.** No pilot and no SAS part means no assist; level 1 repacks parachutes; engineers repair legs at level 2 and wheels at level 3; solar panels at level 4 is the owner's own design choice (not the original's).
+3. **Owner observations `[P]`.** No pilot and no SAS part means no assist; level 1 repacks parachutes; engineers repair legs at level 2 and wheels at level 3; solar panels at level 4 is the owner's own design choice (not the original's; moved to level 5 by plan 433, which adds antennas and radiators at level 4).
 
 ## Findings
 

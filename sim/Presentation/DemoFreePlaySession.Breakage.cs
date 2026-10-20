@@ -11,8 +11,10 @@ namespace Periapsis.Sim.Presentation;
 
 /// <summary>
 /// Plan 430: landing legs, wheels and solar panels can be broken (a flag per part on the vessel, saved with it), and an engineer outside repairs them
-/// at the level plan 408 gates (legs 2, wheels 3, panels 4). A broken leg or wheel gives no suspension, contact or drive and is not drawn; a broken
+/// at the level plan 408 gates (legs 2, wheels 3). A broken leg or wheel gives no suspension, contact or drive and is not drawn; a broken
 /// panel is retracted, makes no power, cannot be deployed and is not drawn. Repair clears the flag (a panel comes back retracted).
+/// Plan 433 (owner design choices): deployable antennas and radiators break the same way (retracted, broken, stay on the craft: no antenna power, no radiator draw),
+/// and the repair levels become antennas 4, radiators 4, solar panels 5.
 /// </summary>
 public sealed partial class DemoFreePlaySession
 {
@@ -39,7 +41,11 @@ public sealed partial class DemoFreePlaySession
             return BreakableKind.None;
         if (_wheelsByPartName is not null && _wheelsByPartName.TryGetValue(partName, out var wheel))
             return wheel.Kind == WheelKind.Leg ? BreakableKind.Leg : BreakableKind.Wheel;
-        return IsDeployablePanelName(partName) ? BreakableKind.Panel : BreakableKind.None;
+        if (IsDeployablePanelName(partName))
+            return BreakableKind.Panel;
+        if (IsAntennaName(partName))
+            return BreakableKind.Antenna;
+        return IsRadiatorName(partName) ? BreakableKind.Radiator : BreakableKind.None;
     }
 
     private string PartTitleOf(string partName) =>
@@ -67,7 +73,7 @@ public sealed partial class DemoFreePlaySession
             [partInstanceId] = true,
         };
         World.SetBrokenParts(vesselIndex, next);
-        if (kind == BreakableKind.Panel)
+        if (kind is BreakableKind.Panel or BreakableKind.Antenna or BreakableKind.Radiator)
         {
             var states = new Dictionary<string, DeployState>(entry.DeployStates ?? new Dictionary<string, DeployState>(StringComparer.Ordinal), StringComparer.Ordinal)
             {
@@ -77,6 +83,9 @@ public sealed partial class DemoFreePlaySession
         }
         _wheelOverloadSeconds.Remove(partInstanceId);
         PartBreakCount++;
+        // Plan 433: a broken radiator draws nothing (the EC snapshot skips it); a broken antenna is retracted above, so the comm network counts it as unextended.
+        if (kind == BreakableKind.Radiator && vesselIndex == PrimaryVesselIndex)
+            RebuildEcSnapshot();
         PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, PartTitleOf(partName) + " broke", cause);
         return null;
     }
@@ -147,6 +156,8 @@ public sealed partial class DemoFreePlaySession
             BreakableKind.Leg => CrewTraits.LegRepairRefusal(who.Member.Role, who.Level),
             BreakableKind.Wheel => CrewTraits.WheelRepairRefusal(who.Member.Role, who.Level),
             BreakableKind.Panel => CrewTraits.SolarRepairRefusal(who.Member.Role, who.Level),
+            BreakableKind.Antenna => CrewTraits.AntennaRepairRefusal(who.Member.Role, who.Level),
+            BreakableKind.Radiator => CrewTraits.RadiatorRepairRefusal(who.Member.Role, who.Level),
             _ => "not a part that breaks",
         };
         return gate ?? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres);

@@ -269,8 +269,14 @@ public class CrewExperience408Tests
         Assert.Null(CrewTraits.LegRepairRefusal(CrewRole.Engineer, 2));
         Assert.NotNull(CrewTraits.WheelRepairRefusal(CrewRole.Engineer, 2));
         Assert.Null(CrewTraits.WheelRepairRefusal(CrewRole.Engineer, 3));
-        Assert.NotNull(CrewTraits.SolarRepairRefusal(CrewRole.Engineer, 3));
-        Assert.Null(CrewTraits.SolarRepairRefusal(CrewRole.Engineer, 4));
+        // Plan 433 (owner design choices): antennas and radiators at level 4, solar panels at level 5.
+        Assert.NotNull(CrewTraits.AntennaRepairRefusal(CrewRole.Engineer, 3));
+        Assert.Null(CrewTraits.AntennaRepairRefusal(CrewRole.Engineer, 4));
+        Assert.NotNull(CrewTraits.RadiatorRepairRefusal(CrewRole.Engineer, 3));
+        Assert.Null(CrewTraits.RadiatorRepairRefusal(CrewRole.Engineer, 4));
+        Assert.NotNull(CrewTraits.SolarRepairRefusal(CrewRole.Engineer, 4));
+        Assert.Null(CrewTraits.SolarRepairRefusal(CrewRole.Engineer, 5));
+        Assert.Equal("only an engineer can repair", CrewTraits.AntennaRepairRefusal(CrewRole.Pilot, 5));
         Assert.Equal("only an engineer can repair", CrewTraits.LegRepairRefusal(CrewRole.Pilot, 5));
         Assert.Equal("only an engineer can repair", CrewTraits.SolarRepairRefusal(CrewRole.Scientist, 5));
     }

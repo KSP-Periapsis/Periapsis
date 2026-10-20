@@ -16,8 +16,14 @@ public enum BreakableKind
     /// <summary>A wheel or gear (any other wheel module); an engineer of level 3 repairs it.</summary>
     Wheel,
 
-    /// <summary>A deployable solar panel; an engineer of level 4 repairs it (an owner design choice, not the original's).</summary>
+    /// <summary>A deployable solar panel; an engineer of level 5 repairs it (an owner design choice, not the original's; level 4 until plan 433).</summary>
     Panel,
+
+    /// <summary>A deployable antenna; an engineer of level 4 repairs it (an owner design choice, plan 433; the original tears it off whole).</summary>
+    Antenna,
+
+    /// <summary>A deployable radiator (cooling panel); an engineer of level 4 repairs it (an owner design choice, plan 433).</summary>
+    Radiator,
 }
 
 /// <summary>

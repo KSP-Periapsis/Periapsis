@@ -42,7 +42,7 @@ public sealed partial class DemoFreePlaySession
         }
         if (_sasModulesByPartName is not null && _sasModulesByPartName.TryGetValue(name, out var sas) && sas.EcRatePerSecond > 0)
             lines.Add(new PartPowerLine("SAS", sas.EcRatePerSecond, true, clamp));
-        if (_activeRadiatorsByPartName is not null && _activeRadiatorsByPartName.TryGetValue(name, out var radiator) && radiator.EcRatePerSecond > 0)
+        if (_activeRadiatorsByPartName is not null && _activeRadiatorsByPartName.TryGetValue(name, out var radiator) && radiator.EcRatePerSecond > 0 && !IsBroken(entry, partInstanceId))
             lines.Add(new PartPowerLine("Radiator", radiator.EcRatePerSecond, true, clamp));
         if (IsLightPart(name) && LightRateOf(name) > 0.0 && IsLightOn(vesselIndex, partInstanceId))
             lines.Add(new PartPowerLine("Light", LightRateOf(name), true, clamp));

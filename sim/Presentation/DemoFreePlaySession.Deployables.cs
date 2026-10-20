@@ -82,7 +82,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Plan 332: extended panels, antennas and radiators are torn off by the air (<see cref="DeployableBreakage.BrokenByAir"/>). Called every step under physics; rails
+    /// Plan 332: extended panels, antennas and radiators are broken by the air (<see cref="DeployableBreakage.BrokenByAir"/>). Called every step under physics; rails
     /// and a landed craft in still air break nothing.
     /// </summary>
     private void BreakExtendedDeployablesInAir()
@@ -99,62 +99,38 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Tears every extended panel, antenna and radiator of the primary vessel off whose tolerance is below <paramref name="dynamicPressureKPa"/>: the part leaves
-    /// the craft the way a burnt part does and a flight message says so. Returns how many parts went. The air path calls it every step; it is public as the seam
-    /// the tests and the harness use to apply a pressure the craft is not flying at.
+    /// Breaks every extended panel, antenna and radiator of the primary vessel whose tolerance is below <paramref name="dynamicPressureKPa"/>: the part stays on the
+    /// craft, retracted and broken (plans 430 and 433), and a flight message says so. Returns how many parts broke. The air path calls it every step; it is public as
+    /// the seam the tests and the harness use to apply a pressure the craft is not flying at.
     /// </summary>
     public int BreakExtendedDeployables(double dynamicPressureKPa)
     {
-        if (IsCrashed || World.Vessels.Count <= PrimaryVesselIndex || !TryPrimaryPhys(out _, out var body))
+        if (IsCrashed || World.Vessels.Count <= PrimaryVesselIndex || !TryPrimaryPhys(out _, out _))
             return 0;
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { Count: > 1 } parts)
             return 0;
 
         List<string>? broken = null;
-        List<string>? brokenPanels = null;
         foreach (var part in parts)
         {
             if (DeployableResistance(part.PartName) is not { } resistance
                 || !DeployableBreakage.IsExtended(DeployStateOf(entry, part.PartInstanceId))
                 || !DeployableBreakage.BrokenByAir(resistance, dynamicPressureKPa))
                 continue;
-            // Plan 430: a solar panel stays on the craft, broken, for an engineer to repair; antennas and radiators are still torn off.
-            if (IsDeployablePanelName(part.PartName ?? string.Empty))
-            {
-                (brokenPanels ??= new List<string>()).Add(part.PartInstanceId);
-                continue;
-            }
             (broken ??= new List<string>()).Add(part.PartInstanceId);
         }
-        var panelCount = 0;
-        if (brokenPanels is not null)
+        if (broken is null)
+            return 0;
+        // Plans 430 and 433: a panel, antenna or radiator stays on the craft, retracted and broken, for an engineer to repair.
+        var count = 0;
+        foreach (var id in broken)
         {
-            foreach (var id in brokenPanels)
-            {
-                if (BreakPart(PrimaryVesselIndex, id, "Torn by the airflow.") is null)
-                    panelCount++;
-            }
-            DeployableBreakCount += panelCount;
+            if (BreakPart(PrimaryVesselIndex, id, "Torn by the airflow.") is null)
+                count++;
         }
-        if (broken is null || broken.Count >= parts.Count)
-            return panelCount;
-
-        var message = FormatImpactMessage(broken.Select(id => new ImpactDestroyedEntry(id, 0, 0)).ToList()) + " torn off by the airflow";
-        World.RemoveParts(PrimaryVesselIndex, broken, BuildDryMassByInstanceId());
-        RecordCrewLoss(World.LastLostCrew);
-        if (_flight is { Mode: FlightMode.Physics } fs)
-        {
-            var newVessel = World.Vessels[PrimaryVesselIndex].Vessel;
-            var mass = PrimaryInventory?.TotalMassKg ?? 1.0;
-            _flight = FlightSession.FromPhysics(PhysicsState.FromRails(newVessel, body.Mu, mass), fs.Policy, fs.Name)
-                .WithAttitude(fs.Attitude ?? _attitude);
-        }
-        RecomputeThrusterFromActivated();
-        _groundClearanceMetres = null;
-        _lastOverheat = (UniversalTime, broken, message);
-        DeployableBreakCount += broken.Count;
-        return broken.Count + panelCount;
+        DeployableBreakCount += count;
+        return count;
     }
 
     /// <summary>How many deployable parts the air has torn off the primary vessel so far this session (plan 332; the harness reads it).</summary>

@@ -162,6 +162,7 @@ public sealed class EcPoolSnapshot
     /// <param name="sasModuleDataByPartName">SAS module data by part name (plan 076 Block F).</param>
     /// <param name="activeRadiatorEcDataByPartName">Active radiator EC data by part name (plan 076 Block F).</param>
     /// <param name="electricEngineRatePerSecByPartName">EC/s at full thrust by engine part name (plan 082).</param>
+    /// <param name="brokenParts">Broken parts by instance id (plan 433): a broken active radiator draws nothing.</param>
     /// <returns>Precomputed EC pool snapshot.</returns>
     public static EcPoolSnapshot Build(
         IReadOnlyList<CraftAssemblyPart> assemblyParts,
@@ -174,7 +175,8 @@ public sealed class EcPoolSnapshot
         IReadOnlyDictionary<string, SasModuleEntry>? sasModuleDataByPartName = null,
         IReadOnlyDictionary<string, ActiveRadiatorEcEntry>? activeRadiatorEcDataByPartName = null,
         IReadOnlyDictionary<string, WheelMotorEcEntry>? wheelMotorEcDataByPartName = null,
-        IReadOnlyDictionary<string, double>? electricEngineRatePerSecByPartName = null)
+        IReadOnlyDictionary<string, double>? electricEngineRatePerSecByPartName = null,
+        IReadOnlyDictionary<string, bool>? brokenParts = null)
     {
         if (assemblyParts is null)
             throw new ArgumentNullException(nameof(assemblyParts));
@@ -276,6 +278,9 @@ public sealed class EcPoolSnapshot
             foreach (var part in assemblyParts)
             {
                 if (part.PartName is null || !activeRadiatorEcDataByPartName.TryGetValue(part.PartName, out var rad))
+                    continue;
+                // Plan 433: a broken radiator does not work, so it draws nothing.
+                if (brokenParts is not null && brokenParts.TryGetValue(part.PartInstanceId, out var isBroken) && isBroken)
                     continue;
                 constantDraw += rad.EcRatePerSecond;
             }

@@ -402,9 +402,8 @@ public sealed partial class DeployDebugCheck
                 ["toleranceKPa"] = limit, ["message"] = session.LastOverheat?.Message, ["feedMessages"] = messages.ToArray(), ["samples(UT,kPa,speed,parts,landed,throttle)"] = _ascent.Take(80).ToArray(),
             };
             Check(session.DeployableBreakCount > _breaksSeen, "the air must tear an extended panel off in the ascent");
-            Check(partsNow < _partsBeforeAscent, $"the craft must have lost the panel ({_partsBeforeAscent} -> {partsNow} parts)");
-            Check(session.LastOverheat is { } lo && lo.Message.Contains("torn off", StringComparison.Ordinal), $"a flight message must say the panel was torn off, says '{session.LastOverheat?.Message}'");
-            Check(messages.Any(m => m.Contains("torn off", StringComparison.Ordinal)), "the flight message feed must deliver the message");
+            Check(partsNow == _partsBeforeAscent && session.World.Vessels[0].BrokenParts is { Count: > 0 }, $"plans 430 and 433: the panel stays on the craft, broken ({_partsBeforeAscent} -> {partsNow} parts)");
+            Check(session.Messages.NewestFirst().Any(m => m.Title.Contains("broke", StringComparison.Ordinal)), "a flight message must say the panel broke");
             Check(!double.IsNaN(_pressureAtBreak) && _pressureAtBreak < limit + 1.5, $"the panel must go soon after the pressure passes {limit} kPa, went at {_pressureAtBreak:F2} kPa");
             Shot("ascent-after-break.png");
         });

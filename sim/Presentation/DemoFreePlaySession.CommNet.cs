@@ -65,7 +65,7 @@ public sealed partial class DemoFreePlaySession
             if (modules.Count == 0)
                 continue;
             var deployable = IsAntennaName(part.PartName ?? "");
-            antennaParts.Add(new VesselAntennaPart(part.PartInstanceId, part.PartName ?? "", modules, deployable, deployable && DeployStateOf(entry, part.PartInstanceId).IsExtended));
+            antennaParts.Add(new VesselAntennaPart(part.PartInstanceId, part.PartName ?? "", modules, deployable, deployable && DeployStateOf(entry, part.PartInstanceId).IsExtended && !IsBroken(entry, part.PartInstanceId)));
         }
         return VesselAntennas.Summarise(antennaParts);
     }

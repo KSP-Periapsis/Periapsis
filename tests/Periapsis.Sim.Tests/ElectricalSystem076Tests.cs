@@ -776,4 +776,24 @@ public class ElectricalSystem076Tests
         Assert.True(System.Math.Abs(result.State.Ec - expectedRemaining) < 0.01,
             $"Expected {expectedRemaining} EC after 1s, got {result.State.Ec}");
     }
+
+    [Fact]
+    public void BrokenActiveRadiator_DrawsNothing_Plan433()
+    {
+        var parts = new List<CraftAssemblyPart> { MakePart("rad_1", "radiator"), MakePart("rad_2", "radiator") };
+        var inv = MakeInventory(MakeEcTank(100, 100));
+        var radData = new Dictionary<string, ActiveRadiatorEcEntry> { ["radiator"] = new ActiveRadiatorEcEntry(EcRatePerSecond: 0.5) };
+        EcPoolSnapshot Build(IReadOnlyDictionary<string, bool>? broken) => ElectricalSystem.BuildSnapshot(
+            parts, inv,
+            new Dictionary<string, SolarPanelEntry>(),
+            new Dictionary<string, GeneratorEntry>(),
+            new Dictionary<string, CommandModuleEntry>(),
+            new Dictionary<string, ReactionWheelEcEntry>(),
+            activeRadiatorEcDataByPartName: radData,
+            brokenParts: broken);
+
+        Assert.Equal(1.0, Build(null).ConstantDrawRate, 9);
+        Assert.Equal(0.5, Build(new Dictionary<string, bool> { ["rad_1"] = true }).ConstantDrawRate, 9);
+        Assert.Equal(1.0, Build(new Dictionary<string, bool> { ["rad_1"] = false }).ConstantDrawRate, 9);
+    }
 }
