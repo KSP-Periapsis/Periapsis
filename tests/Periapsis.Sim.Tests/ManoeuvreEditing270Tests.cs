@@ -113,12 +113,52 @@ public class ManoeuvreEditing270Tests
     // ---- the drag law and the click steps ------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Drag_rate_is_pull_times_two_times_one_plus_pull_over_150()
+    public void Drag_rate_is_cubic_in_the_pull_with_600_at_150_pixels()
     {
+        // Plan 413: 600 * (|pull| / 150)^3, signed.
         Assert.Equal(0.0, ManoeuvreEditing.DragRate(0.0), 12);
-        Assert.Equal(600.0, ManoeuvreEditing.DragRate(150.0), 9);   // 150 * 2 * (1 + 1)
-        Assert.Equal(-225.0, ManoeuvreEditing.DragRate(-75.0), 9);  // -75 * 2 * (1 + 0.5)
-        Assert.Equal(10.333333333, ManoeuvreEditing.DragRate(5.0), 6);  // 5 * 2 * (1 + 5/150)
+        Assert.Equal(600.0, ManoeuvreEditing.DragRate(150.0), 9);
+        Assert.Equal(-75.0, ManoeuvreEditing.DragRate(-75.0), 9);      // 600 * 0.5^3
+        Assert.Equal(0.6, ManoeuvreEditing.DragRate(15.0), 9);         // 600 * 0.1^3
+        Assert.Equal(4.8, ManoeuvreEditing.DragRate(30.0), 9);         // 600 * 0.2^3
+        Assert.Equal(0.0222222222, ManoeuvreEditing.DragRate(5.0), 9); // 600 * (1/30)^3
+        Assert.Equal(4800.0, ManoeuvreEditing.DragRate(300.0), 9);     // 600 * 2^3
+    }
+
+    [Fact]
+    public void Drag_rate_is_odd_monotonic_and_each_doubling_of_the_pull_is_eight_times_the_rate()
+    {
+        double last = -1;
+        for (var p = 1.0; p <= 400.0; p += 1.0)
+        {
+            var r = ManoeuvreEditing.DragRate(p);
+            Assert.True(r > last, "the rate must grow with the pull");
+            Assert.Equal(-r, ManoeuvreEditing.DragRate(-p), 12);
+            last = r;
+        }
+        foreach (var p in new[] { 8.0, 20.0, 45.0, 100.0 })
+            Assert.Equal(8.0, ManoeuvreEditing.DragRate(2 * p) / ManoeuvreEditing.DragRate(p), 9);
+    }
+
+    [Fact]
+    public void A_small_pull_changes_the_dv_very_little_and_a_long_one_progressively_more()
+    {
+        // Held for one second (60 frames): the Δv gained at each pull. Fine work is possible from 10 px, bulk work from 100 px.
+        double Gained(double pull)
+        {
+            double acc = 0;
+            for (var i = 0; i < 60; i++)
+                acc = ManoeuvreEditing.DragAdvance(acc, pull, +1, 1.0 / 60.0);
+            return acc;
+        }
+        Assert.InRange(Gained(10), 0.15, 0.21);   // 600 * (10/150)^3 = 0.178
+        Assert.InRange(Gained(20), 1.4, 1.5);     // 1.422
+        Assert.InRange(Gained(50), 22, 23);       // 22.2
+        Assert.InRange(Gained(100), 177, 178);    // 177.8
+        Assert.InRange(Gained(150), 599, 601);
+        Assert.True(Gained(10) < 0.25 && Gained(20) < Gained(50) && Gained(50) < Gained(100) && Gained(100) < Gained(150));
+        // Each 5 px step near the bottom is a smaller change than the same step near the top: the response is convex.
+        Assert.True(ManoeuvreEditing.DragRate(15) - ManoeuvreEditing.DragRate(10) < ManoeuvreEditing.DragRate(105) - ManoeuvreEditing.DragRate(100));
     }
 
     [Fact]
@@ -128,7 +168,48 @@ public class ManoeuvreEditing270Tests
         Assert.Equal(70.0, ManoeuvreEditing.DragAdvance(10.0, 150.0, +1, 0.1), 9);
         Assert.Equal(-50.0, ManoeuvreEditing.DragAdvance(10.0, 150.0, -1, 0.1), 9);
         // A pull the other way drives the axis down through zero (retrograde is a valid burn).
-        Assert.Equal(-33.333333333, ManoeuvreEditing.DragAdvance(0.0, -50.0, +1, 0.25), 6); // -50 * 2 * (1 + 50/150) * 0.25
+        Assert.Equal(-5.555555556, ManoeuvreEditing.DragAdvance(0.0, -50.0, +1, 0.25), 6); // -600 * (50/150)^3 * 0.25
+    }
+
+    [Fact]
+    public void Scroll_steps_are_0_1_times_10_with_shift_and_0_1_with_ctrl_and_follow_the_wheel_direction()
+    {
+        Assert.Equal(0.1, ManoeuvreEditing.ScrollDelta(+1, false, false), 12);
+        Assert.Equal(-0.1, ManoeuvreEditing.ScrollDelta(-1, false, false), 12);
+        Assert.Equal(1.0, ManoeuvreEditing.ScrollDelta(+1, true, false), 12);
+        Assert.Equal(0.01, ManoeuvreEditing.ScrollDelta(+1, false, true), 12);
+        Assert.Equal(-1.0, ManoeuvreEditing.ScrollDelta(-1, true, true), 12);
+    }
+
+    [Theory]
+    [InlineData("12.5", 12.5)]
+    [InlineData("-3", -3.0)]
+    [InlineData("+7,25", 7.25)]
+    [InlineData(" 100 m/s ", 100.0)]
+    [InlineData("1e2", 100.0)]
+    public void Typed_values_parse_with_either_decimal_mark(string text, double expected)
+    {
+        Assert.True(ManoeuvreEditing.TryParseValue(text, out var value));
+        Assert.Equal(expected, value, 9);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("1.2.3")]
+    public void Typed_values_that_are_not_numbers_are_refused(string text)
+    {
+        Assert.False(ManoeuvreEditing.TryParseValue(text, out _));
+    }
+
+    [Fact]
+    public void Readout_shows_two_decimals_with_a_sign()
+    {
+        Assert.Equal("+12.50", ManoeuvreEditing.ValueText(12.5));
+        Assert.Equal("-3.01", ManoeuvreEditing.ValueText(-3.01));
+        Assert.Equal("0.00", ManoeuvreEditing.ValueText(0.0));
     }
 
     [Fact]

@@ -26,11 +26,23 @@ public readonly record struct PathHit(double Ut, Vec3 Position, double Miss, dou
 /// </summary>
 public static class ManoeuvreEditing
 {
-    /// <summary>Δv per second added per pixel a handle is pulled, m/s (the handle is a spring-loaded throttle, not a slider).</summary>
-    public const double DragRatePerPixelPerSecond = 2.0;
+    /// <summary>Pixels of pull at which the rate is <see cref="DragRateAtReference"/> (plan 413).</summary>
+    public const double DragReferencePixels = 150.0;
 
-    /// <summary>Pixels of pull at which the rate has doubled.</summary>
-    public const double DragAccelPixels = 150.0;
+    /// <summary>Δv rate, m/s per second, of a handle pulled <see cref="DragReferencePixels"/> (the old law gave the same 600 there; plan 413).</summary>
+    public const double DragRateAtReference = 600.0;
+
+    /// <summary>Exponent of the pull in the drag law: 3 (cubic), so a small pull changes the Δv very little and a long one a great deal (plan 413).</summary>
+    public const double DragExponent = 3.0;
+
+    /// <summary>Δv applied by one wheel notch on a handle or a value, m/s (plan 413).</summary>
+    public const double ScrollStep = 0.1;
+
+    /// <summary>Multiplier of a wheel step with Shift held.</summary>
+    public const double ScrollCoarseMultiplier = 10.0;
+
+    /// <summary>Multiplier of a wheel step with Ctrl held.</summary>
+    public const double ScrollFineMultiplier = 0.1;
 
     /// <summary>Δv applied by one click on a handle, m/s.</summary>
     public const double ClickStep = 5.0;
@@ -56,11 +68,15 @@ public static class ManoeuvreEditing
         component == 0 ? node.DeltaVPrograde : component == 1 ? node.DeltaVNormal : node.DeltaVRadial;
 
     /// <summary>
-    /// The Δv rate, m/s per second, of a handle pulled <paramref name="pullPixels"/> along its own direction: <c>pull * base * (1 + |pull| / accel)</c>, so the far
-    /// end of the gesture winds on much faster than the near end. Negative for a pull the other way (it drives the axis back through zero, which is a valid manoeuvre).
+    /// The Δv rate, m/s per second, of a handle pulled <paramref name="pullPixels"/> along its own direction (plan 413): <c>600 * (|pull| / 150)^3</c>, signed. Cubic, so a few
+    /// pixels of pull is nearly nothing (15 px: 0.6 m/s per second, 30 px: 4.8) and the far end of the gesture winds on fast (75 px: 75, 150 px: 600). Negative for a pull the
+    /// other way (it drives the axis back through zero, which is a valid manoeuvre).
     /// </summary>
-    public static double DragRate(double pullPixels) =>
-        pullPixels * DragRatePerPixelPerSecond * (1.0 + System.Math.Abs(pullPixels) / System.Math.Max(1.0, DragAccelPixels));
+    public static double DragRate(double pullPixels)
+    {
+        var ratio = System.Math.Abs(pullPixels) / DragReferencePixels;
+        return System.Math.Sign(pullPixels) * DragRateAtReference * System.Math.Pow(ratio, DragExponent);
+    }
 
     /// <summary>
     /// One frame of a held handle: the accumulated Δv after <paramref name="dtSeconds"/> more at the current pull. <paramref name="sign"/> is +1 for the
@@ -80,6 +96,34 @@ public static class ManoeuvreEditing
         return step * sign;
     }
 
+    /// <summary>The Δv one wheel notch adds (plan 413): 0.1 m/s, times 10 with Shift, times 0.1 with Ctrl; <paramref name="notches"/> is +1 for wheel up (more), -1 for wheel down.</summary>
+    public static double ScrollDelta(int notches, bool shift, bool ctrl)
+    {
+        var step = ScrollStep;
+        if (shift)
+            step *= ScrollCoarseMultiplier;
+        else if (ctrl)
+            step *= ScrollFineMultiplier;
+        return step * notches;
+    }
+
+    /// <summary>Parses a Δv typed into an axis field: invariant culture, a comma accepted as the decimal mark, a trailing "m/s" and a leading "+" tolerated; false for anything else (and for non-finite values).</summary>
+    public static bool TryParseValue(string? text, out double value)
+    {
+        value = 0.0;
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        var t = text.Trim();
+        if (t.EndsWith("m/s", StringComparison.OrdinalIgnoreCase))
+            t = t.Substring(0, t.Length - 3).Trim();
+        t = t.Replace(',', '.');
+        if (!double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            || double.IsNaN(parsed) || double.IsInfinity(parsed))
+            return false;
+        value = parsed;
+        return true;
+    }
+
     /// <summary>A retimed node's time: never before the present.</summary>
     public static double ClampRetimeUt(double ut, double nowUt) => System.Math.Max(ut, nowUt);
 
@@ -96,9 +140,9 @@ public static class ManoeuvreEditing
     public static string TitleText(int selectedIndex, int count) =>
         string.Format(System.Globalization.CultureInfo.InvariantCulture, "delta-v   node {0}/{1}", selectedIndex + 1, count);
 
-    /// <summary>One axis readout value with its sign: "+12.5", "-3.0", "0.0" (one decimal).</summary>
+    /// <summary>One axis readout value with its sign: "+12.50", "-3.00", "0.00" (two decimals since plan 413, so a fine step shows).</summary>
     public static string ValueText(double metresPerSecond) =>
-        metresPerSecond.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.InvariantCulture);
+        metresPerSecond.ToString("+0.00;-0.00;0.00", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The total line: "total  12.5 m/s".</summary>
     public static string TotalText(double metresPerSecond) =>

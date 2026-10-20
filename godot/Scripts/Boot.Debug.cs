@@ -24,7 +24,7 @@ public partial class Boot
     public DebugWindow? OpenDebugWindow => _debugWindow;
 
     /// <summary>True while a number is being typed in the debug window: the flight keys are not read then.</summary>
-    private bool DebugTyping => _debugWindow is { } window && window.TypingInField;
+    private bool DebugTyping => (_debugWindow is { } window && window.TypingInField) || _hud?.Manoeuvre?.TypingInField == true;
 
     /// <summary>Opens the debug window when it is closed and closes it when it is open (Alt+F12).</summary>
     public void ToggleDebugWindow()

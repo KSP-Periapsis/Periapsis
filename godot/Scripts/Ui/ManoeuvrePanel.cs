@@ -13,7 +13,8 @@ namespace Periapsis.GodotHead.Ui;
 /// as rows (time to burn start, Δv, burn length; a click selects, × deletes) and, for the selected node, three axis rows with a handle at either end and the
 /// value between them, the node's time, the total Δv, previous/next and delete. A handle is a spring-loaded throttle: held out it keeps winding the axis on, further out
 /// faster (<see cref="ManoeuvreEditing.DragRate"/>, integrated each <see cref="Tick"/>, so a held-still handle keeps working); a click steps it
-/// (<see cref="ManoeuvreEditing.ClickDelta"/>, Shift coarse, Ctrl fine). The axes are signed and not clamped: pulling a handle back past zero is a retrograde burn.
+/// (<see cref="ManoeuvreEditing.ClickDelta"/>, Shift coarse, Ctrl fine). The pull law is cubic (plan 413): a little pull barely moves the Δv, a long one winds on fast. A wheel notch over a handle or a value is a fine
+/// step (<see cref="ManoeuvreEditing.ScrollDelta"/>), and a value can be typed (Enter applies it). The axes are signed and not clamped: pulling a handle back past zero is a retrograde burn.
 /// Escape or a right press abandons a drag and restores the Δv it started from. Rules, texts and constants are the shared ones; the Unity panel calls the same code.
 /// </summary>
 public sealed partial class ManoeuvrePanel : DraggablePanel
@@ -31,7 +32,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
     private readonly Label _hint;
     private readonly VBoxContainer _rows;
     private readonly VBoxContainer _editor;
-    private readonly Label[] _values = new Label[3];
+    private readonly LineEdit[] _values = new LineEdit[3];
     private readonly DeltaVHandle[][] _handles = { new DeltaVHandle[2], new DeltaVHandle[2], new DeltaVHandle[2] };
     private readonly Label _time;
     private readonly Label _total;
@@ -95,12 +96,11 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
                 handle.DragEnded += OnDragEnded;
                 handle.DragCancelled += OnDragCancelled;
                 handle.Clicked += OnClicked;
+                handle.Scrolled += OnScrolled;
             }
             var name = UiKit.Text(ManoeuvreEditing.AxisNames[axis], UiTheme.FontBody, colours[axis]);
             name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            _values[axis] = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
-            _values[axis].HorizontalAlignment = HorizontalAlignment.Right;
-            _values[axis].CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvreValueWidth), 0);
+            _values[axis] = ValueField(axis);
             line.AddChild(minus);
             line.AddChild(name);
             line.AddChild(_values[axis]);
@@ -125,6 +125,73 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         column.AddChild(_editor);
         AddChild(column);
     }
+
+    /// <summary>The editable value of an axis (plan 413): type a number and press Enter, or scroll over it for a fine step.</summary>
+    private LineEdit ValueField(int axis)
+    {
+        var field = new LineEdit
+        {
+            Name = "Value" + ManoeuvreEditing.AxisNames[axis],
+            Alignment = HorizontalAlignment.Right,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvreValueWidth), 0),
+            SelectAllOnFocus = true,
+            MaxLength = 14,
+            TooltipText = "Type a delta-v in m/s and press Enter (Esc leaves the field); scroll for 0.1 m/s (Shift 1, Ctrl 0.01)",
+        };
+        field.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        field.TextSubmitted += text =>
+        {
+            SubmitTyped(axis, text);
+            field.ReleaseFocus();
+        };
+        field.GuiInput += @event =>
+        {
+            switch (@event)
+            {
+                case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true } wheel:
+                    ScrollAxis(axis, wheel.ButtonIndex == MouseButton.WheelUp ? +1 : -1, wheel.ShiftPressed, wheel.CtrlPressed);
+                    field.AcceptEvent();
+                    break;
+                case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }:
+                    field.ReleaseFocus();
+                    field.AcceptEvent();
+                    break;
+            }
+        };
+        return field;
+    }
+
+    /// <summary>True while a value field has the keyboard (the flight keys must not be read then).</summary>
+    public bool TypingInField => IsInsideTree() && GetViewport().GuiGetFocusOwner() is LineEdit edit && Array.IndexOf(_values, edit) >= 0;
+
+    /// <summary>Types <paramref name="text"/> into an axis as the field's Enter does (the harness calls it): a number sets that component of the selected node, anything else leaves it.</summary>
+    /// <returns>True when the text was a number and a node was selected.</returns>
+    public bool SubmitTyped(int component, string text)
+    {
+        if (_session.ManoeuvrePlan.SelectedNode is not { } node || !ManoeuvreEditing.TryParseValue(text, out var value))
+            return false;
+        CancelDrag();
+        SetComponent(node, component, value);
+        return true;
+    }
+
+    /// <summary>One wheel step on an axis, as a wheel over a handle or the value does (the harness calls it); a drag in progress owns the value, so none is applied then.</summary>
+    /// <returns>True when a step was applied.</returns>
+    public bool ScrollAxis(int component, int notches, bool shift, bool ctrl)
+    {
+        if (_active is not null || _session.ManoeuvrePlan.SelectedNode is not { } node)
+            return false;
+        SetComponent(node, component, ManoeuvreEditing.Component(node, component) + ManoeuvreEditing.ScrollDelta(notches, shift, ctrl));
+        return true;
+    }
+
+    private void SetComponent(ManoeuvreNode node, int component, double value) =>
+        _session.SetManoeuvreNodeDeltaV(
+            component == 0 ? value : ManoeuvreEditing.Component(node, 0),
+            component == 1 ? value : ManoeuvreEditing.Component(node, 1),
+            component == 2 ? value : ManoeuvreEditing.Component(node, 2));
+
+    private void OnScrolled(DeltaVHandle handle, int notches, bool shift, bool ctrl) => ScrollAxis(handle.Component, notches, shift, ctrl);
 
     /// <summary>True while a handle is being dragged.</summary>
     public bool IsDragging => _active is not null;
@@ -296,7 +363,8 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         }
         _title.Text = ManoeuvreEditing.TitleText(plan.SelectedIndex, plan.Count);
         for (var axis = 0; axis < 3; axis++)
-            _values[axis].Text = ManoeuvreEditing.ValueText(ManoeuvreEditing.Component(sel, axis));
+            if (!_values[axis].HasFocus()) // a number being typed is not overwritten
+                _values[axis].Text = ManoeuvreEditing.ValueText(ManoeuvreEditing.Component(sel, axis));
         _time.Text = "node in " + HudText.FormatSpan(BurnInfo.TimeToNode(sel, ut));
         _total.Text = ManoeuvreEditing.TotalText(ManoeuvreEditing.DeltaVMagnitude(sel));
     }

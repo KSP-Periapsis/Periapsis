@@ -68,6 +68,8 @@ public sealed class ManoeuvreCheck
     private int _dragFrames;
     private double _gainBefore;
     private int _clicks;
+    private int _fineStage;
+    private double _fineBefore;
     private int _clickWait;
     private Burn _burn = Burn.None;
     private double _burnT0, _alignedFor, _cutT, _burnStartUt, _plannedBurnStartUt;
@@ -118,6 +120,16 @@ public sealed class ManoeuvreCheck
 
     private void Motion(Vector2 at, MouseButtonMask mask = 0) =>
         Viewport.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at, ButtonMask = mask });
+
+    /// <summary>One wheel notch with the pointer over <paramref name="at"/> (plan 413).</summary>
+    private void Wheel(Vector2 at, bool up, bool shift = false, bool ctrl = false)
+    {
+        Motion(at);
+        Viewport.PushInput(new InputEventMouseButton
+        {
+            Position = at, GlobalPosition = at, ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = true, ShiftPressed = shift, CtrlPressed = ctrl,
+        });
+    }
 
     private void Button(Vector2 at, bool pressed, MouseButton button = MouseButton.Left, bool shift = false, bool ctrl = false)
     {
@@ -481,6 +493,30 @@ public sealed class ManoeuvreCheck
             return;
         }
         var error = TargetPrograde - shown;
+        if ((Math.Abs(error) <= 0.3 || _clicks > 60) && _fineStage < 2)
+        {
+            // Plan 413: wheel steps over the handles (0.1, Shift 1, Ctrl 0.01 down) and a typed value, read back one frame later.
+            if (_fineStage == 0)
+            {
+                _fineBefore = Plan.Nodes[0].DeltaVPrograde;
+                Wheel(CentreOf(panel.Handle(0, +1)), true);
+                Wheel(CentreOf(panel.Handle(0, -1)), true, shift: true);
+                Wheel(CentreOf(panel.Handle(0, +1)), false, ctrl: true);
+                _fineStage = 1;
+                _clickWait = 3;
+                return;
+            }
+            var scrolled = Plan.Nodes[0].DeltaVPrograde - _fineBefore;
+            if (Math.Abs(scrolled - 1.09) > 1e-9) Fail($"three wheel notches (0.1, Shift 1.0, Ctrl -0.01) changed the prograde Δv by {scrolled:F6}, expected 1.09");
+            var typedOk = panel.SubmitTyped(0, "500");
+            var typed = Plan.Nodes[0].DeltaVPrograde;
+            var refused = !panel.SubmitTyped(0, "abc") && Plan.Nodes[0].DeltaVPrograde == typed;
+            if (!typedOk || typed != 500.0) Fail($"typing 500 left the prograde Δv at {typed}");
+            if (!refused) Fail("typing text that is not a number changed the Δv");
+            _report["fineInput"] = new Dictionary<string, object?> { ["wheelChange"] = scrolled, ["wheelExpected"] = 1.09, ["typed"] = typed, ["textRefused"] = refused };
+            _fineStage = 2;
+            return;
+        }
         if (Math.Abs(error) <= 0.3 || _clicks > 60)
         {
             _report["dvClicks"] = new Dictionary<string, object?> { ["clicks"] = _clicks, ["finalReadout"] = shown, ["target"] = TargetPrograde };
@@ -716,11 +752,11 @@ public sealed class ManoeuvreCheck
     private void ReadDeltaVDrag()
     {
         var gained = Plan.Nodes[0].DeltaVPrograde - _gainBefore;
-        // By hand: 120 px of pull is 120 * 2 * (1 + 120/150) = 432 m/s per second; PullFrames frames of 1/60 s.
-        var expected = PullFrames * 432.0 / 60.0;
+        // By hand (plan 413, cubic law): 120 px of pull is 600 * (120/150)^3 = 307.2 m/s per second; PullFrames frames of 1/60 s.
+        var expected = PullFrames * 307.2 / 60.0;
         var section = new Dictionary<string, object?>
         {
-            ["pullPixels"] = PullPixels, ["frames"] = PullFrames, ["ratePerSecondByHand"] = 432.0, ["gained"] = gained, ["expected"] = expected,
+            ["pullPixels"] = PullPixels, ["frames"] = PullFrames, ["ratePerSecondByHand"] = 307.2, ["gained"] = gained, ["expected"] = expected,
             ["readout"] = _hud.Manoeuvre!.ValueText(0),
         };
         if (Math.Abs(gained - expected) > 1e-6 * Math.Max(1.0, expected)) Fail($"dragged Δv {gained:F6} vs {expected:F6}");
