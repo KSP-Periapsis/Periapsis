@@ -161,6 +161,13 @@ public sealed class SiteCheck
                 _camera.SetFreeView(contact + east * 9.0 + up * 1.2, contact + up * 1.5, up);
                 return;
             }
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "clamp")
+            {
+                // Plan 410: beside the launch clamp towers, mid-height, to see the lattice sections.
+                var contact = vessel - up * _session.PadRestClearanceMetres;
+                _camera.SetFreeView(contact + east * 16.0 + up * 9.0, contact + up * 8.0, up);
+                return;
+            }
             if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "1")
             {
                 // Plan 287: close and high over the deck, the pad's own geometry filling the frame.

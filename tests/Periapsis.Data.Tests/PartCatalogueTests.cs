@@ -107,7 +107,7 @@ public class PartCatalogueTests
             var dead = Path.Combine(root, "zDeprecated", "Parts");
             Directory.CreateDirectory(live);
             Directory.CreateDirectory(dead);
-            File.WriteAllText(Path.Combine(live, "live.cfg"), "PART\n{\n\tname = liveTank\n}\n");
+            File.WriteAllText(Path.Combine(live, "live.cfg"), "PART\n{\n\tname = liveTank\n\tcategory = FuelTank\n}\n");
             File.WriteAllText(Path.Combine(dead, "dead.cfg"), "PART\n{\n\tname = deadTank\n}\n");
 
             var (cat, errors) = PartCatalogue.FromDirectory(root);
@@ -136,7 +136,7 @@ public class PartCatalogueTests
             var dead = Path.Combine(root, "Deprecated", "zDeprecated");
             Directory.CreateDirectory(live);
             Directory.CreateDirectory(dead);
-            File.WriteAllText(Path.Combine(live, "live.cfg"), "PART\n{\n\tname = sharedTank\n\ttitle = Current\n}\n");
+            File.WriteAllText(Path.Combine(live, "live.cfg"), "PART\n{\n\tname = sharedTank\n\ttitle = Current\n\tcategory = Structural\n}\n");
             File.WriteAllText(Path.Combine(dead, "dead.cfg"), "PART\n{\n\tname = sharedTank\n\ttitle = Old\n}\n");
 
             var (cat, errors) = PartCatalogue.FromDirectory(root);

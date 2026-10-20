@@ -31,11 +31,50 @@ public class PartCatalogueQueryTests
     }
 
     [Fact]
+    public void Robotics_is_its_own_category_and_is_not_hidden()
+    {
+        var robot = Part("hinge", "Robotics");
+        Assert.Equal("Robotics", PartCatalogueQuery.CategoryOf(robot));
+        Assert.False(robot.HiddenFromCatalogue);
+    }
+
+    [Fact]
+    public void Parts_the_original_never_lists_are_hidden_from_the_catalogue_but_still_resolve()
+    {
+        Assert.True(Part("a", "none").HiddenFromCatalogue);
+        Assert.True(Part("b", "-1").HiddenFromCatalogue);
+        Assert.True(Part("c", null).HiddenFromCatalogue);
+        Assert.True(PartDefinition.Parse("PART\n{\n name = d\n category = Engine\n TechHidden = True\n}\n").HiddenFromCatalogue);
+        Assert.False(Part("e", "Engine").HiddenFromCatalogue);
+        var cat = new PartCatalogue(new[] { Part("a", "none"), Part("e", "Engine") });
+        Assert.Equal(new[] { "e" }, cat.ListedParts.Select(p => p.Name));
+        Assert.True(cat.TryGet("a", out _));
+    }
+
+    [Fact]
+    public void Install_the_grid_has_no_Other_section_and_hides_what_the_original_hides()
+    {
+        var root = KspCorpus.InstallRoot;
+        if (root == null)
+            return;
+        var (cat, _) = PartCatalogue.FromDirectory(System.IO.Path.Combine(root, "GameData"));
+        Assert.DoesNotContain("Other", PartCatalogueQuery.CategoriesWithParts(cat.ListedParts));
+        Assert.Equal(22, cat.ListedParts.Count(p => PartCatalogueQuery.CategoryOf(p) == "Robotics"));
+        foreach (var hidden in new[] { "kerbalEVA", "flag", "liquidEngine", "liquidEngine2", "spotLight1", "PotatoRoid", "HighGainAntenna5", "mk2LanderCabin" })
+        {
+            Assert.True(cat.TryGet(hidden, out _), hidden + " still resolves by name");
+            Assert.DoesNotContain(cat.ListedParts, p => p.Name == hidden);
+        }
+        // Every node that unlocked a part still lists one (or is a hideEmpty leaf).
+        Assert.DoesNotContain(cat.ListedParts, p => p.HiddenFromCatalogue);
+    }
+
+    [Fact]
     public void Categories_with_parts_come_in_the_fixed_order_with_Other_last()
     {
         var parts = new[] { Part("x", "Control"), Part("y", null), Part("z", "Aero"), Part("w", "Pods"), Part("v", "Engine") };
         Assert.Equal(new[] { "Aero", "Engine", "Pods", "Control", "Other" }, PartCatalogueQuery.CategoriesWithParts(parts));
-        Assert.Equal(15, PartCatalogueQuery.FixedCategories.Count);
+        Assert.Equal(16, PartCatalogueQuery.FixedCategories.Count);
     }
 
     [Fact]

@@ -31,6 +31,17 @@ public static class LaunchClampRule
         double headToGroundMetres, double minScale = MinTowerScale, double meshLengthMetres = TowerMeshLengthMetres) =>
         SysMath.Max(minScale, headToGroundMetres / meshLengthMetres);
 
+    /// <summary>
+    /// Plan 410: how many copies of the lattice section make the tower. The original does not stretch one lattice over the whole drop; the section the model ships (one
+    /// <see cref="TowerMeshLengthMetres"/> girder whose texture repeats) is stacked, so the count is the nearest whole number of sections to the drop, at least one.
+    /// </summary>
+    public static int TowerSectionCount(double headToGroundMetres, double meshLengthMetres = TowerMeshLengthMetres) =>
+        (int)SysMath.Max(1.0, SysMath.Round(headToGroundMetres / meshLengthMetres));
+
+    /// <summary>The small scale along the length each of <paramref name="sectionCount"/> sections takes so the stack reaches the ground exactly (0.5 to 1.5 for one section, 0.75 to 1.25 for two, and so on).</summary>
+    public static double TowerSectionScale(double headToGroundMetres, int sectionCount, double minScale = MinTowerScale, double meshLengthMetres = TowerMeshLengthMetres) =>
+        SysMath.Max(minScale, headToGroundMetres / (SysMath.Max(1, sectionCount) * meshLengthMetres));
+
     /// <summary>Release clip time after <paramref name="deltaSeconds"/>, held at the clip's end.</summary>
     public static double AdvanceReleaseTime(double current, double deltaSeconds, double clipDuration) =>
         SysMath.Min(clipDuration, current + deltaSeconds);

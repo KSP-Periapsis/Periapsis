@@ -35,7 +35,21 @@ public sealed class PartDefinition
         TechRequired = FirstOrNull(sourceNode, "TechRequired")?.Trim() is { Length: > 0 } tech ? tech : null;
         Cost = ReadNumber(sourceNode, "cost");
         EntryCost = ReadNumber(sourceNode, "entryCost");
+        TechHidden = string.Equals(FirstOrNull(sourceNode, "TechHidden")?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The file's <c>TechHidden = true</c> (plan 410): a part the original keeps out of its part lists (a superseded copy of a part).</summary>
+    public bool TechHidden { get; }
+
+    /// <summary>
+    /// True when the original never lists the part in the editor (plan 410): <c>TechHidden</c>, or a category of <c>none</c> or <c>-1</c>, or no category at all (the prebuilt flag and the crew figures).
+    /// Such a part still resolves by name, so a craft file that names it loads.
+    /// </summary>
+    public bool HiddenFromCatalogue =>
+        TechHidden
+        || string.IsNullOrWhiteSpace(Category)
+        || string.Equals(Category.Trim(), "none", StringComparison.OrdinalIgnoreCase)
+        || Category.Trim() == "-1";
 
     /// <summary>
     /// The tech node that unlocks this part in a science or career game (<c>TechRequired</c>, plan 407): a node id of <c>TechTree.cfg</c>, <c>Unresearcheable</c> (a part the tree never unlocks) or null

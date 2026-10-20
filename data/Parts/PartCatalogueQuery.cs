@@ -13,7 +13,7 @@ public static class PartCatalogueQuery
     public static readonly IReadOnlyList<string> FixedCategories = new[]
     {
         "Aero", "FuelTank", "Engine", "Utility", "Structural", "Pods", "Coupling", "Electrical", "Science", "Ground", "Cargo", "Thermal",
-        "Payload", "Communication", "Control",
+        "Payload", "Communication", "Control", "Robotics",
     };
 
     /// <summary>The section for a part with no category or an unknown one.</summary>

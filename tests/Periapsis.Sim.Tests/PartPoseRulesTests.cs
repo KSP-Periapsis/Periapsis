@@ -111,6 +111,22 @@ public class PartPoseRulesTests
         Assert.True(SysMath.Abs(LaunchClampRule.TowerScale(headToGround) - expected) < 1e-12);
     }
 
+    [Theory]
+    [InlineData(0.5, 1)]
+    [InlineData(2.54, 1)]
+    [InlineData(4.44, 2)]
+    [InlineData(5.47, 2)]
+    [InlineData(32.0, 13)]
+    public void Clamp_tower_is_whole_lattice_sections_each_scaled_a_little(double headToGround, int expectedSections)
+    {
+        var count = LaunchClampRule.TowerSectionCount(headToGround);
+        Assert.Equal(expectedSections, count);
+        var scale = LaunchClampRule.TowerSectionScale(headToGround, count);
+        Assert.True(SysMath.Abs(scale * count * LaunchClampRule.TowerMeshLengthMetres - SysMath.Max(headToGround, count * LaunchClampRule.TowerMeshLengthMetres * LaunchClampRule.MinTowerScale)) < 1e-9);
+        if (headToGround > 1.27)
+            Assert.InRange(scale, 0.5 - 1e-9, 1.5 + 1e-9);
+    }
+
     [Fact]
     public void Clamp_release_time_advances_and_holds_at_the_end()
     {

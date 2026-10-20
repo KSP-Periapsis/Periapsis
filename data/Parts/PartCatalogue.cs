@@ -57,7 +57,7 @@ public sealed class PartCatalogue
                 unique.Add(p);
                 if (deprecatedSet.Contains(p))
                     deprecatedKeys.Add(key);
-                else
+                else if (!p.HiddenFromCatalogue)
                     listed.Add(p);
             }
         }
@@ -70,7 +70,7 @@ public sealed class PartCatalogue
 
     private readonly HashSet<string> _deprecatedKeys;
 
-    /// <summary><see cref="Parts"/> minus definitions read from a <c>zDeprecated</c> tree; the editor picker lists these.</summary>
+    /// <summary><see cref="Parts"/> minus definitions read from a <c>zDeprecated</c> tree and minus parts the original never lists (<see cref="PartDefinition.HiddenFromCatalogue"/>, plan 410); the editor picker lists these.</summary>
     public IReadOnlyList<PartDefinition> ListedParts { get; }
 
     /// <summary>True when the definition <see cref="TryGet"/> resolves for <paramref name="name"/> came from a <c>zDeprecated</c> tree.</summary>

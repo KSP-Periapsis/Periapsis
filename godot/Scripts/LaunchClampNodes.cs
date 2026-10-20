@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Presentation;
@@ -22,12 +23,19 @@ namespace Periapsis.GodotHead;
 /// </remarks>
 public sealed class LaunchClampNodes
 {
+    /// <summary>Plan 410 harness switch: <c>PERIAPSIS_CLAMP_STRETCH=1</c> draws the old single stretched lattice, for before and after pictures from one build.</summary>
+    private static readonly bool LegacyStretch = System.Environment.GetEnvironmentVariable("PERIAPSIS_CLAMP_STRETCH") == "1";
+
     private readonly Node3D _anchor;
     private readonly Node3D _truss;
     private readonly string _label;
     private Vector3 _lastHead;
     private Vector3 _lastUp;
     private double? _anchorTop;
+    // Plan 410: the lattice section is the truss node's own mesh children; a tower taller than one section stacks copies of them below.
+    private readonly List<Node3D> _sections = new();
+    private readonly List<Node3D> _copies = new();
+    private int _sectionCount = 1;
 
     /// <summary>Last head, ground and truss scale used by the unfold (for the harness readout). Godot world space.</summary>
     public Vector3 HeadWorld { get; private set; }
@@ -53,7 +61,13 @@ public sealed class LaunchClampNodes
         if (holder.FindChild(entry.AnchorName, true, false) is not Node3D anchor
             || holder.FindChild(entry.TowerStretchName, true, false) is not Node3D truss)
             return null;
-        return new LaunchClampNodes(anchor, truss, definition.Name);
+        var clamp = new LaunchClampNodes(anchor, truss, definition.Name);
+        foreach (var child in truss.GetChildren())
+        {
+            if (child is Node3D section && (section is MeshInstance3D || Meshes(section).Any()))
+                clamp._sections.Add(section);
+        }
+        return clamp;
     }
 
     /// <summary>
@@ -88,7 +102,9 @@ public sealed class LaunchClampNodes
 
         // Truss: turned about its own origin, model Y on radial up, stretched so the mesh hangs from the head down to ground.
         var length = head.DistanceTo(ground);
-        var scale = LaunchClampRule.TowerScale(length);
+        // Plan 410: whole copies of the lattice section, each scaled a little so the stack ends on the ground.
+        var count = LegacyStretch ? 1 : LaunchClampRule.TowerSectionCount(length);
+        var scale = LegacyStretch ? LaunchClampRule.TowerScale(length) : LaunchClampRule.TowerSectionScale(length, count);
         var trussGlobal = _truss.GlobalTransform;
         trussGlobal.Basis = FromTo(ModelUp(_truss), up) * trussGlobal.Basis;
         _truss.GlobalTransform = trussGlobal;
@@ -97,6 +113,7 @@ public sealed class LaunchClampNodes
         var basis = local.Basis;
         basis.Z = basis.Z.Normalized() * scale;
         _truss.Transform = new Transform3D(basis, local.Origin);
+        SetSectionCount(count);
 
         _lastHead = head;
         _lastUp = up;
@@ -105,6 +122,37 @@ public sealed class LaunchClampNodes
         TrussScale = scale;
         HasUnfolded = true;
         return true;
+    }
+
+    /// <summary>The number of lattice sections drawn in the tower (plan 410).</summary>
+    public int SectionCount => _sectionCount;
+
+    /// <summary>Makes the stack <paramref name="count"/> sections tall: the model's own section plus copies of it, one section length below each other along the tower's local down.</summary>
+    private void SetSectionCount(int count)
+    {
+        if (_sections.Count == 0)
+            return;
+        if (count != _sectionCount || _copies.Count != (count - 1) * _sections.Count)
+        {
+            foreach (var copy in _copies)
+                copy.QueueFree();
+            _copies.Clear();
+            for (var k = 1; k < count; k++)
+            {
+                foreach (var section in _sections)
+                {
+                    if (section.Duplicate() is not Node3D copy)
+                        continue;
+                    // The truss hangs along its Unity local -Y, which is the Godot local +Z (ModelBasis maps Y to -Z).
+                    var t = section.Transform;
+                    t.Origin += GodotFrames.ModelBasis * new Vector3(0, (float)(-LaunchClampRule.TowerMeshLengthMetres * k), 0);
+                    copy.Transform = t;
+                    _truss.AddChild(copy);
+                    _copies.Add(copy);
+                }
+            }
+            _sectionCount = count;
+        }
     }
 
     /// <summary>Plan 401: true when the clamp has moved or turned since its last unfold by more than the unfold's tolerance (the ground probe of the redo costs about 3 ms a clamp).</summary>

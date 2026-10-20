@@ -44,6 +44,7 @@ public sealed class CategoryGlyphs
         "Science" => "science",
         "Cargo" => "cargo",
         "Utility" => "utility",
+        "Robotics" => "robotics",
         _ => category.ToLowerInvariant(),
     };
 
