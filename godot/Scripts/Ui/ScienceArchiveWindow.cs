@@ -50,23 +50,16 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
     {
         _session = session;
         WindowKey = "science-archive";
+        CloseOnEscape = true;
         MouseFilter = MouseFilterEnum.Stop;
         Visible = false;
         Name = "ScienceArchiveWindow";
-        AddThemeStyleboxOverride("panel", UiKit.PanelStyle(active: true));
+        AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0);
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Stop };
-        var heading = UiKit.Text("SCIENCE ARCHIVE", UiTheme.FontHeading, UiTheme.Text);
-        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        bar.AddChild(heading);
-        var close = new Button { Text = "X", TooltipText = "Close", FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Pressed += () => Visible = false;
-        bar.AddChild(close);
-        Handle = bar;
-        column.AddChild(bar);
+        column.AddChild(UiKit.TitleBar(this, "SCIENCE ARCHIVE", out _));
 
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";

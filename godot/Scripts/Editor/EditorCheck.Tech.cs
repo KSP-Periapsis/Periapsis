@@ -93,7 +93,7 @@ public sealed partial class EditorCheck
             Check(w.Canvas.Size.X > 400 && w.Canvas.Size.Y > 250, $"the canvas has room: {w.Canvas.Size}");
             // Plan 412: the window fills the screen inside its margin, and the tree opens zoomed to fit (every tile painted at once).
             var margin = UiTheme.Px(TechTreeWindow.ScreenMargin);
-            Check(Math.Abs(w.Size.X - (view.X - 2f * margin)) < 2f && Math.Abs(w.Size.Y - (view.Y - 2f * margin)) < 2f, $"the tree window fills the screen less the margin: {w.Size} in {view}");
+            Check(Math.Abs(w.Size.X - (view.X - 2f * margin)) < 2f && Math.Abs(w.Size.Y - (view.Y - UiTheme.Px(UiTheme.WindowTopInset) - margin)) < 2f, $"the tree window fills the screen less the margin and the career bar's strip on top: {w.Size} in {view}");
             Check(w.Canvas.DrawnTiles == 61 && w.Canvas.DrawnEdges > 0, $"the tree opens zoomed to fit: {w.Canvas.DrawnTiles} tiles and {w.Canvas.DrawnEdges} links painted");
             _report["openZoom"] = w.Canvas.Zoom;
             _report["indexCells"] = new[] { w.Canvas.IndexCells.NodeCells, w.Canvas.IndexCells.EdgeCells };

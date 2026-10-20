@@ -23,11 +23,34 @@ public sealed partial class FlightMessages : Control
         MouseFilter = MouseFilterEnum.Ignore;
         _label = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
         _label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ToastWidth - 2f * UiTheme.PanelPadding), 0);
+        _label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _pill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         _pill.AddThemeStyleboxOverride("panel", UiKit.PanelStyle());
         _pill.AddChild(_label);
         AddChild(_pill);
+        _pill.Resized += PlacePill;
     }
+
+    private bool _growUp;
+
+    /// <summary>
+    /// Plan 427: true when this control's position is the bottom edge of the message instead of its top, so a message of two or three lines (a wrapped toast) grows upward from there and stays on the screen.
+    /// The space centre and the tracking station, whose toasts sit at the bottom, set it.
+    /// </summary>
+    public bool GrowUp
+    {
+        get => _growUp;
+        set
+        {
+            _growUp = value;
+            PlacePill();
+        }
+    }
+
+    private void PlacePill() => _pill.Position = _growUp ? new Vector2(0, -_pill.Size.Y) : Vector2.Zero;
+
+    /// <summary>The message's box in screen coordinates (the harness checks it lies on the screen and clear of the panels).</summary>
+    public Rect2 PillRect => _pill.GetGlobalRect();
 
     /// <summary>The text on screen, or null when no message is shown.</summary>
     public string? Current => _pill.Visible ? _label.Text : null;
@@ -47,6 +70,25 @@ public sealed partial class FlightMessages : Control
         _fade = UiTheme.ToastFadeSeconds;
         _pill.Modulate = UiTheme.NoModulate;
         _pill.Visible = true;
+    }
+
+    /// <summary>
+    /// Plan 427: shows the career toasts of one frame as a single message: one line each, coloured by the worst severity among them (a loss wins over a gain), so a recovery that pays funds and science and a
+    /// contract reads together. Nothing is shown for an empty list.
+    /// </summary>
+    public void ShowToasts(System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Presentation.CareerToast> toasts, double seconds = HudText.MessageSeconds)
+    {
+        if (toasts.Count == 0)
+            return;
+        var worst = Periapsis.Sim.Messages.MessageSeverity.Info;
+        var lines = new string[toasts.Count];
+        for (var i = 0; i < toasts.Count; i++)
+        {
+            lines[i] = toasts[i].Text;
+            if (toasts[i].Severity > worst)
+                worst = toasts[i].Severity;
+        }
+        Show(string.Join("\n", lines), UiTheme.SeverityColor(worst), seconds);
     }
 
     /// <summary>Counts <paramref name="deltaSeconds"/> of time: holds, then fades, then hides.</summary>

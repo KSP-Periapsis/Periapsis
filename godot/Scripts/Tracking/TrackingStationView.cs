@@ -391,6 +391,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _root.AddChild(_bodyPanel);
         _root.AddChild(_bodiesPanel);
         _root.AddChild(_top);
+        _notice.ZIndex = 20; // plan 427: a toast is over the windows
         _root.AddChild(_notice);
         _root.AddChild(_warpBar);
         _back.Pressed += () => BackRequested?.Invoke();
@@ -696,6 +697,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodyPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
 
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
-        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin - bodiesHeight);
+        _notice.GrowUp = true;
+        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin - bodiesHeight + UiTheme.Px(UiTheme.HubNoticeLine));
     }
 }

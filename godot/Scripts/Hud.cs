@@ -92,6 +92,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The science dialog (plan 405); null until the node is in the tree.</summary>
     public ScienceDialog? Science { get; private set; }
 
+    /// <summary>The career bar (plan 427); null until the node is in the tree.</summary>
+    public CareerBar? Career { get; private set; }
+
     /// <summary>The flight messages (plan 268); null until the node is in the tree.</summary>
     public FlightMessages? Messages { get; private set; }
 
@@ -274,6 +277,10 @@ public partial class Hud : CanvasLayer
         root.AddChild(Rail);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
+        // Plan 427: the career bar (funds, science, reputation, the converting marker), the one the space centre and the editor have.
+        Career = new CareerBar();
+        root.AddChild(Career);
+        Career.LayoutChanged += () => CallDeferred(nameof(Place));
         Messages = new FlightMessages();
         root.AddChild(Messages);
         BoardPrompt = UiKit.Text("B  Board", UiTheme.FontHeading, UiTheme.Text);
@@ -448,6 +455,25 @@ public partial class Hud : CanvasLayer
         var stackBottom = WarpBar.Position.Y - gap;
         // Plan 321: the readouts first (the data panel right of the clear centre); a stack that would reach up into the data panel starts under it, its cards closing up to make the room.
         Readouts?.PlacePanels();
+        // Plan 427: the career bar at the top centre. It sits between the altitude box and the data panel when it fits there; a wider bar (or a narrow screen) goes under whichever panel it would touch.
+        if (Career is { Visible: true } career)
+        {
+            career.ResetSize();
+            var left = (size.X - career.Size.X) * 0.5f;
+            double barTop = margin;
+            if (Readouts is not null)
+            {
+                var altitude0 = Readouts.AltitudePanel;
+                var data0 = Readouts.DataPanel;
+                var altitudeEnd = altitude0.Position.X + altitude0.Size.X + gap;
+                var dataStart = data0.Position.X - gap;
+                if (left < altitudeEnd)
+                    barTop = Mathf.Max(barTop, altitude0.Position.Y + altitude0.Size.Y + gap);
+                if (left + career.Size.X > dataStart)
+                    barTop = Mathf.Max(barTop, data0.Position.Y + data0.Size.Y + gap);
+            }
+            career.Position = new Vector2(left, (float)barTop);
+        }
         double stackTop = Mathf.Max(margin, stackBottom - Stack.NaturalHeight);
         if (Readouts is not null)
         {
@@ -490,11 +516,12 @@ public partial class Hud : CanvasLayer
         if (Readouts is not null && heatLeft < Readouts.StatusPanel.Position.X + Readouts.StatusPanel.Size.X + gap)
             heatTop = Mathf.Max(heatTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
         Heat.Position = new Vector2(Mathf.Max(margin, heatLeft), heatTop);
-        // Plan 268: the messages at the top left under the status readout.
-        double toastTop = UiTheme.Px(UiTheme.ToastTop);
-        if (Readouts is not null)
-            toastTop = Mathf.Max(toastTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
-        Messages.Position = new Vector2(margin, toastTop);
+        // Plans 268 and 427: the messages at the top centre under the career bar (or the top edge without one): the strip between the altitude box and the data panel is as wide as a toast, and nothing
+        // else lives there, so a toast of three lines (a launch charge, a strategy's price) no longer lands on the altitude box as it did at the top left.
+        double toastTop = margin;
+        if (Career is { Visible: true } placedBar)
+            toastTop = placedBar.Position.Y + placedBar.Size.Y + gap;
+        Messages.Position = new Vector2((size.X - UiTheme.Px(UiTheme.ToastWidth)) * 0.5f, (float)toastTop);
         // Plan 323: the board prompt, centred above the navball.
         if (BoardPrompt is not null)
             BoardPrompt.Position = new Vector2(Navball.Position.X + (Navball.Size.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
@@ -534,6 +561,7 @@ public partial class Hud : CanvasLayer
     public void Tick(double deltaSeconds)
     {
         Messages?.Tick(deltaSeconds);
+        Career?.Poll(_session.BuildCareerSummary, deltaSeconds);
         Windows?.Tick(deltaSeconds);
         TickScienceDialog(deltaSeconds);
         if (Transfer is { Visible: true })
@@ -603,8 +631,6 @@ public partial class Hud : CanvasLayer
         RefreshBoardPrompt();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.crew-board", ref lap);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
-        // Plan 406: the science balance next to the stage and the clock (not in sandbox).
-        Readouts?.SetScience(_session.ScienceEnabled, _session.ScienceBalance.ToString("#,##0.#", CultureInfo.InvariantCulture));
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.readouts", ref lap);
         Stack?.Refresh(snapshot.StageStack);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.stack", ref lap);

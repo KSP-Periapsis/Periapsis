@@ -33,7 +33,7 @@ Steps are independently shippable: after each, the game runs, sandbox is unchang
 | 10 | [Mission Control UI and contract tracking](10-mission-control-ui.md) **(done: plan 422; plan 426 adds the orbit and waypoint markers in the map, the tracking station and the flight view, the reputation trend arrow and the agency logos)** | career | L | 09 |
 | 11 | [Crew: hiring, experience, traits](11-crew.md) **(done: plan 408)** | career, traits also science | L | 02, 03 |
 | 12 | [Strategies (Administration)](12-strategies.md) **(done: plan 424; the 11 strategies and 4 departments are the install's, the readings of docs/37 section 4 are labelled and await owner observation)** | career | M | 02, 06, 08, 03 |
-| 13 | [Career UI in the hub and in flight](13-career-ui.md) | career | M | final pass, last |
+| 13 | [Career UI in the hub and in flight](13-career-ui.md) **(done: plan 427; the career bar, toasts, the editor strip and cost note, the window pass; not built: hub notification pips, the flight report's launch and net lines, the in-game difficulty page, the debug cheats by mode)** | career | M | final pass, last |
 
 Steps 04-07 are the first complete deliverable: after 07 the science mode is playable end to end. Steps 02, 03 and 08 touch disjoint files from 04-06, so separate agents can run them in parallel (max 3 worktrees, per the standing rule). 09 is the largest risk and is split from its UI (10) so the engine is unit-tested headless first.
 

@@ -263,8 +263,8 @@ public sealed class ScienceCheck
         _script.Insert(at, ("hud science", () =>
         {
             var balance = _session.ScienceBalance;
-            var shown = _hud.Readouts?.ScienceText;
-            Check("the transmission banked science and the HUD shows the balance", balance > 0.0 && shown is not null && shown == balance.ToString("#,##0.#", System.Globalization.CultureInfo.InvariantCulture),
+            var shown = _hud.Career?.ScienceText;
+            Check("the transmission banked science and the HUD shows the balance", balance > 0.0 && shown is not null && shown == balance.ToString("N1", System.Globalization.CultureInfo.InvariantCulture),
                 $"balance {balance}, HUD '{shown}'");
             Check("a message announced the gain", _session.Messages.NewestFirst().Any(m => m.Title.StartsWith("Science gained", StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
             Shot("hud");

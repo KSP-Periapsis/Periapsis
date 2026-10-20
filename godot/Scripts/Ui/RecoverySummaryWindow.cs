@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -54,7 +55,7 @@ public sealed partial class RecoverySummaryWindow : Control
         var inv = CultureInfo.InvariantCulture;
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0) };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(Line("MISSION SUMMARY", UiTheme.FontHeading, UiTheme.Text, "Mission summary: " + _summary.VesselName));
+        column.AddChild(TitleBar());
         column.AddChild(Line(_summary.VesselName, UiTheme.FontBody, UiTheme.TextDim, null));
 
         var body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -62,11 +63,11 @@ public sealed partial class RecoverySummaryWindow : Control
         if (_summary.Funds is { } f)
         {
             body.AddChild(UiKit.Section("Funds"));
-            body.AddChild(Row("Recovered parts", f.PartsRefund.ToString("N0", inv), "Funds from recovered parts: " + f.PartsRefund.ToString("N0", inv)));
-            body.AddChild(Row("Recovered resources", f.ResourcesRefund.ToString("N0", inv), "Funds from recovered resources: " + f.ResourcesRefund.ToString("N0", inv)));
+            body.AddChild(Row("Recovered parts", CareerFormat.Delta(CareerCurrency.Funds, f.PartsRefund), "Funds from recovered parts: " + f.PartsRefund.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.PartsRefund))));
+            body.AddChild(Row("Recovered resources", CareerFormat.Delta(CareerCurrency.Funds, f.ResourcesRefund), "Funds from recovered resources: " + f.ResourcesRefund.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.ResourcesRefund))));
             body.AddChild(Row("Distance from the space centre", (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value",
                 "Distance from the space centre: " + (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value"));
-            body.AddChild(Row("Funds recovered", f.Total.ToString("N0", inv), "Funds recovered: " + f.Total.ToString("N0", inv), UiTheme.Accent));
+            body.AddChild(Row("Funds recovered", CareerFormat.Delta(CareerCurrency.Funds, f.Total), "Funds recovered: " + f.Total.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.Total))));
         }
         if (_summary.ScienceShown)
         {
@@ -74,8 +75,8 @@ public sealed partial class RecoverySummaryWindow : Control
             if (_summary.Science.Count == 0)
                 body.AddChild(Line("No results came home.", UiTheme.FontBody, UiTheme.TextDim, null));
             foreach (var s in _summary.Science)
-                body.AddChild(Row(s.Title, "+" + s.Points.ToString("0.##", inv), "Science: " + s.Title + " +" + s.Points.ToString("0.##", inv)));
-            body.AddChild(Row("Science recovered", _summary.ScienceTotal.ToString("0.##", inv), "Science recovered: " + _summary.ScienceTotal.ToString("0.##", inv), UiTheme.Accent));
+                body.AddChild(Row(s.Title, CareerFormat.Delta(CareerCurrency.Science, s.Points), "Science: " + s.Title + " +" + s.Points.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(s.Points))));
+            body.AddChild(Row("Science recovered", CareerFormat.Delta(CareerCurrency.Science, _summary.ScienceTotal), "Science recovered: " + _summary.ScienceTotal.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(_summary.ScienceTotal))));
         }
         if (_summary.Crew.Count > 0)
         {
@@ -112,7 +113,26 @@ public sealed partial class RecoverySummaryWindow : Control
         _continue.Name = "Continue";
         _continue.Pressed += () => Closed?.Invoke();
         column.AddChild(_continue);
-        centre.AddChild(UiKit.Panel(column, active: true));
+        var summaryPanel = new PanelContainer { MouseFilter = MouseFilterEnum.Pass };
+        summaryPanel.AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
+        summaryPanel.AddChild(column);
+        centre.AddChild(summaryPanel);
+    }
+
+    /// <summary>Plan 427: the title bar of the other windows: the heading at the left and the Close button at the right (it ends the summary like Continue).</summary>
+    private Control TitleBar()
+    {
+        _rowTexts.Add("Mission summary: " + _summary.VesselName);
+        var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "TitleBar" };
+        bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var heading = UiKit.Text("MISSION SUMMARY", UiTheme.FontHeading, UiTheme.Text);
+        heading.Name = "Heading";
+        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        bar.AddChild(heading);
+        var close = new Button { Text = "X", TooltipText = "Close", FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
+        close.Pressed += () => Closed?.Invoke();
+        bar.AddChild(close);
+        return bar;
     }
 
     private Label Line(string text, int size, Color color, string? recorded)

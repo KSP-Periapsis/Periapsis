@@ -38,8 +38,6 @@ public sealed partial class FlightReadouts : Control
     private readonly Label _stage;
     private readonly Label _ut;
     private readonly Label _warp;
-    private readonly Control _scienceRow;
-    private readonly Label _science;
     private Button? _rcsButton;
     private Button? _brakeButton, _gearButton, _lightsButton;
     private readonly PanelContainer _altitudePanel;
@@ -182,13 +180,6 @@ public sealed partial class FlightReadouts : Control
         status.AddChild(stageRow);
         status.AddChild(utRow);
         status.AddChild(warpRow);
-        // Plan 406: the science points in hand, in a science or career game only (sandbox earns none, so the row is not there).
-        var (scienceRow, science) = UiKit.Row("SCIENCE", "0");
-        scienceRow.Name = "ScienceRow";
-        scienceRow.Visible = false;
-        _scienceRow = scienceRow;
-        _science = science;
-        status.AddChild(scienceRow);
         status.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StatusPanelWidth), 0);
         _statusPanel = UiKit.Panel(status);
         AddChild(_statusPanel);
@@ -208,21 +199,6 @@ public sealed partial class FlightReadouts : Control
 
     /// <summary>The coordinates and height-over-terrain texts as drawn (plan 337).</summary>
     public (string Coordinates, string AboveTerrain, bool Visible) CoordinateTexts => (_coordinates.Text, _aboveTerrain.Text, _coordinateRows[0].Visible);
-
-    /// <summary>Plan 406: shows the science balance row (a science or career game) with its text, or hides it (sandbox).</summary>
-    public void SetScience(bool visible, string text)
-    {
-        if (visible)
-            Put(_science, text);
-        if (_scienceRow.Visible == visible)
-            return;
-        _scienceRow.Visible = visible;
-        _statusPanel.ResetSize();
-        CallDeferred(nameof(PlacePanels));
-    }
-
-    /// <summary>The science row as drawn: its text, or null while it is hidden (plan 406).</summary>
-    public string? ScienceText => _scienceRow.Visible ? _science.Text : null;
 
     /// <summary>The biome row's text as drawn (plan 343).</summary>
     public string BiomeText => _biome.Text;

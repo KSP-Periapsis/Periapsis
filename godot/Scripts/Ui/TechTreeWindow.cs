@@ -48,38 +48,26 @@ public sealed partial class TechTreeWindow : DraggablePanel
         _session = session;
         _previews = previews;
         WindowKey = "tech-tree";
+        CloseOnEscape = true;
         MouseFilter = MouseFilterEnum.Stop;
         Visible = false;
         Name = "TechTreeWindow";
-        AddThemeStyleboxOverride("panel", UiKit.PanelStyle(active: true));
+        AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Stop };
-        bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        var heading = UiKit.Text("RESEARCH AND DEVELOPMENT", UiTheme.FontHeading, UiTheme.Text);
-        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        bar.AddChild(heading);
         // Plan 412: find a technology or a part by name; the matches light up, the rest dim, and Enter steps through them.
         _search = new LineEdit { PlaceholderText = "Search technologies and parts", ClearButtonEnabled = true, Name = "Search", CustomMinimumSize = new Vector2(UiTheme.Px(260), 0), TooltipText = "Find a technology or a part; Enter jumps to the next match" };
         _search.TextChanged += OnSearchChanged;
         _search.TextSubmitted += _ => StepSearch();
-        bar.AddChild(_search);
         _searchCount = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _searchCount.Name = "SearchCount";
-        bar.AddChild(_searchCount);
         var fit = new Button { Text = "Fit", TooltipText = "Show the whole tree", FocusMode = FocusModeEnum.None, Name = "Fit" };
         fit.Pressed += () => _canvas!.FitAll(smooth: true);
-        bar.AddChild(fit);
         var archive = new Button { Text = "Archive", TooltipText = "What has been collected and what is left to collect", FocusMode = FocusModeEnum.None, Name = "Archive" };
         archive.Pressed += () => openArchive?.Invoke();
         archive.Visible = openArchive is not null;
-        bar.AddChild(archive);
-        var close = new Button { Text = "X", TooltipText = "Close", FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Pressed += () => Visible = false;
-        bar.AddChild(close);
-        Handle = bar;
-        column.AddChild(bar);
+        column.AddChild(UiKit.TitleBar(this, "RESEARCH AND DEVELOPMENT", out _, _search, _searchCount, fit, archive));
 
         _header = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
         _header.Name = "Header";
@@ -203,11 +191,7 @@ public sealed partial class TechTreeWindow : DraggablePanel
     public void SizeToViewport()
     {
         var view = GetViewport().GetVisibleRect().Size;
-        var margin = UiTheme.Px(ScreenMargin);
-        var size = new Vector2(Mathf.Max(UiTheme.Px(700), view.X - 2f * margin), Mathf.Max(UiTheme.Px(420), view.Y - 2f * margin));
-        CustomMinimumSize = size;
-        Size = size;
-        Position = new Vector2(margin, margin).Round();
+        FitToScreen(view, new Vector2(UiTheme.Px(700), UiTheme.Px(420)), ScreenMargin);
     }
 
     private void OnSearchChanged(string text)

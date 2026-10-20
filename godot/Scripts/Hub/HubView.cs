@@ -44,13 +44,12 @@ public sealed partial class HubView : CanvasLayer
     private MissionControlWindow? _missionControl;
     private AdministrationWindow? _administration;
     private FacilityInfoPanel? _facilityInfo;
-    private readonly PanelContainer _resourcePill;
-    private readonly Label _scienceValue = UiKit.Text("0", UiTheme.FontBody);
-    private readonly Label _fundsValue = UiKit.Text("0", UiTheme.FontBody);
-    private readonly Label _reputationValue = UiKit.Text("0", UiTheme.FontBody);
-    private readonly Control _scienceBox, _fundsBox, _reputationBox;
-    private readonly TrendArrow _reputationTrend = new() { Name = "ReputationTrend" };
+    private readonly CareerBar _resourcePill = new();
     private string? _resourceMode;
+    private double _frameSeconds;
+
+    /// <summary>Plan 427: where the bar reads the strategies in force from (the session's engine; null in a game without strategies).</summary>
+    public Func<Periapsis.Sim.Career.StrategyEngine?>? StrategySource { get; set; }
 
     public HubView()
     {
@@ -115,26 +114,6 @@ public sealed partial class HubView : CanvasLayer
         column.AddChild(_settings);
         _title = UiKit.Panel(column, active: true);
 
-        // Plan 412: what the game holds, top centre: science points in Science and Career, funds and reputation in Career.
-        var resources = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        resources.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        _scienceBox = ResourceCell("Science", _scienceValue, "ScienceValue", "Science points in hand");
-        _fundsBox = ResourceCell("Funds", _fundsValue, "FundsValue", "Funds in hand");
-        var reputationCell = ResourceCell("Reputation", _reputationValue, "ReputationValue", "Reputation");
-        // Plan 426: the value, and beside it an arrow for the way it last moved.
-        reputationCell.RemoveChild(_reputationValue);
-        var reputationRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        reputationRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        reputationRow.AddChild(_reputationValue);
-        reputationRow.AddChild(_reputationTrend);
-        reputationCell.AddChild(reputationRow);
-        _reputationBox = reputationCell;
-        resources.AddChild(_scienceBox);
-        resources.AddChild(_fundsBox);
-        resources.AddChild(_reputationBox);
-        _resourcePill = UiKit.PillPanel(resources, UiTheme.CornerRadius);
-        _resourcePill.Name = "ResourcePill";
-        _resourcePill.Visible = false;
 
         var hoverBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         hoverBox.AddThemeConstantOverride("separation", 0);
@@ -156,75 +135,38 @@ public sealed partial class HubView : CanvasLayer
     /// <summary>Raised with the rate a click on the warp bar's step buttons asks for.</summary>
     public event Action<double>? WarpRequested;
 
-    private static VBoxContainer ResourceCell(string caption, Label value, string name, string tooltip)
-    {
-        var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass, TooltipText = tooltip };
-        box.AddThemeConstantOverride("separation", 0);
-        box.AddChild(UiKit.Text(caption.ToUpperInvariant(), UiTheme.FontCaption, UiTheme.TextDim));
-        value.Name = name;
-        box.AddChild(value);
-        return box;
-    }
-
-    /// <summary>Plan 412: the game's mode for the resource pill (Sandbox shows none, Science the science points, Career all three).</summary>
+    /// <summary>Plan 412 and 427: the game's mode for the career bar (Sandbox shows none, Science the science points, Career all three).</summary>
     public void SetResourceMode(string? mode)
     {
         _resourceMode = mode;
-        SetResources(CareerFiles.State);
+        _resourcePill.Invalidate();
+        _resourcePill.Poll(() => CareerSummary.Build(_resourceMode, CareerFiles.State, StrategySource?.Invoke()), 0.0);
+
     }
 
-    /// <summary>Plan 412: shows the science points (Science and Career) and the funds and reputation (Career) of <paramref name="state"/>; hides the pill in a sandbox game or with no state.</summary>
+    /// <summary>Plan 412 and 427: draws the career bar for <paramref name="state"/> (hidden in a sandbox game or with no state); the change deltas age by the last <see cref="Tick"/>.</summary>
     public void SetResources(CareerState? state)
     {
-        var science = state is not null && GameModeRules.HasScience(_resourceMode);
-        var funds = state is not null && GameModeRules.HasFunds(_resourceMode);
-        var reputation = state is not null && GameModeRules.HasReputation(_resourceMode);
-        _scienceBox.Visible = science;
-        _fundsBox.Visible = funds;
-        _reputationBox.Visible = reputation;
-        var any = science || funds || reputation;
-        if (_resourcePill.Visible != any)
-        {
-            _resourcePill.Visible = any;
-            CallDeferred(nameof(Place));
-        }
-        if (state is null)
-            return;
-        var invariant = CultureInfo.InvariantCulture;
-        var scienceText = state.Science.ToString("N1", invariant);
-        var fundsText = state.Funds.ToString("N0", invariant);
-        var reputationText = state.Reputation.ToString("N0", invariant);
-        // Plan 426: the arrow of the last change and the log in the tooltip (the log is kept short by the account).
-        _reputationTrend.Direction = ReputationTrend.Direction(state.ReputationLog);
-        var reputationTooltip = ReputationTrend.Tooltip(state.Reputation, state.ReputationLog);
-        if (_reputationBox.TooltipText != reputationTooltip)
-            _reputationBox.TooltipText = reputationTooltip;
-        if (_scienceValue.Text != scienceText || _fundsValue.Text != fundsText || _reputationValue.Text != reputationText)
-        {
-            _scienceValue.Text = scienceText;
-            _fundsValue.Text = fundsText;
-            _reputationValue.Text = reputationText;
-            CallDeferred(nameof(Place));
-        }
+        _resourcePill.Poll(() => CareerSummary.Build(_resourceMode, state, StrategySource?.Invoke()), _frameSeconds);
     }
 
-    /// <summary>The resource pill (top centre), for the harness.</summary>
-    public Control ResourcePill => _resourcePill;
+    /// <summary>The career bar (top centre), for the harness.</summary>
+    public CareerBar ResourcePill => _resourcePill;
 
     /// <summary>The science points as drawn, or null while that cell is hidden.</summary>
-    public string? ScienceText => _scienceBox.Visible && _resourcePill.Visible ? _scienceValue.Text : null;
+    public string? ScienceText => _resourcePill.ScienceText;
 
     /// <summary>The funds as drawn, or null while that cell is hidden.</summary>
-    public string? FundsText => _fundsBox.Visible && _resourcePill.Visible ? _fundsValue.Text : null;
+    public string? FundsText => _resourcePill.FundsText;
 
     /// <summary>Plan 426: the reputation arrow's direction (1 up, -1 down, 0 none), or null while that cell is hidden.</summary>
-    public int? ReputationTrendDirection => _reputationBox.Visible && _resourcePill.Visible ? _reputationTrend.Direction : null;
+    public int? ReputationTrendDirection => _resourcePill.ReputationText is null ? null : _resourcePill.TrendDirection;
 
     /// <summary>Plan 426: the reputation cell's tooltip (the log), or null while that cell is hidden.</summary>
-    public string? ReputationTooltip => _reputationBox.Visible && _resourcePill.Visible ? _reputationBox.TooltipText : null;
+    public string? ReputationTooltip => _resourcePill.ReputationText is null ? null : _resourcePill.ReputationTooltip;
 
     /// <summary>The reputation as drawn, or null while that cell is hidden.</summary>
-    public string? ReputationText => _reputationBox.Visible && _resourcePill.Visible ? _reputationValue.Text : null;
+    public string? ReputationText => _resourcePill.ReputationText;
 
     /// <summary>The local solar time text ("06:30").</summary>
     public string ClockText => _clock.Text;
@@ -280,7 +222,9 @@ public sealed partial class HubView : CanvasLayer
         _root.AddChild(_messageRail);
         _root.AddChild(_resourcePill);
         _resourcePill.Resized += Place;
+        _resourcePill.LayoutChanged += () => CallDeferred(nameof(Place));
         _root.AddChild(_hover);
+        _notice.ZIndex = 20; // plan 427: a toast is over the building windows, not under their edge
         _root.AddChild(_notice);
         _root.AddChild(_warpBar);
         _warpBar.Resized += Place;
@@ -495,7 +439,11 @@ public sealed partial class HubView : CanvasLayer
     public const double HubNoticeSeconds = 4.0;
 
     /// <summary>Counts time for the notice.</summary>
-    public void Tick(double deltaSeconds) => _notice.Tick(deltaSeconds);
+    public void Tick(double deltaSeconds)
+    {
+        _frameSeconds = deltaSeconds;
+        _notice.Tick(deltaSeconds);
+    }
 
     private void Place()
     {
@@ -507,7 +455,7 @@ public sealed partial class HubView : CanvasLayer
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)
-            _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), margin);
+            _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), UiTheme.Px(UiTheme.WindowTopInset));
         if (_complex is { Visible: true })
             _complex.SizeToViewport();
         if (_administration is { Visible: true })
@@ -518,6 +466,7 @@ public sealed partial class HubView : CanvasLayer
             _missionControl.SizeToViewport();
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
-        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin);
+        _notice.GrowUp = true;
+        _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin + UiTheme.Px(UiTheme.HubNoticeLine));
     }
 }

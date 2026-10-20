@@ -112,6 +112,7 @@ public partial class Boot
         StepHubClock(delta);
         _tracking!.View.WarpBar.Refresh(_hubSkipTargetUt is not null ? TimeWarp.Steps[^1] : _hubWarp, _hubRefusedRate);
         _tracking.Tick(delta);
+        _tracking.View.Notice.ShowToasts(_session.TakeCareerToasts(), HubView.HubNoticeSeconds);
         _map!.Update();
         CheckShotAndRun();
     }

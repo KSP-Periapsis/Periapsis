@@ -449,7 +449,10 @@ public sealed partial class DemoFreePlaySession
         if (ReputationActive && lost.Count > 0)
         {
             var penalty = ReputationTuning.CrewLossPenalty(ContractCatalogue) * lost.Count;
-            Rewards!.Apply(new CareerReward(RewardReason.CrewLoss, string.Join(", ", lost), Reputation: -penalty));
+            var applied = Rewards!.Apply(new CareerReward(RewardReason.CrewLoss, string.Join(", ", lost), Reputation: -penalty));
+            // Plan 427: the penalty is told on the screen, not only in the reputation log.
+            if (System.Math.Abs(applied.Reputation) > 1e-9)
+                PostMessage(MessageCategory.Crew, MessageSeverity.Warning, "Reputation " + CareerFormat.Delta(CareerCurrency.Reputation, applied.Reputation), "Lost with the vessel: " + string.Join(", ", lost) + ".", toast: true);
         }
         if (ContractsActive)
             Contracts!.OnPersonLost(lost, World.UniversalTime);

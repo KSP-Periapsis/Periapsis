@@ -114,6 +114,17 @@ public static class UiKit
         return box;
     }
 
+    /// <summary>
+    /// Plan 427: the look of a building window (Mission Control, R&amp;D, the archive, Administration, the Astronaut Complex, a facility's panel, the recovery summary): the panel style with the glow, on a nearly
+    /// opaque fill (<see cref="UiTheme.WindowBg"/>), so the space centre's own panels and labels behind a large window do not show through its text.
+    /// </summary>
+    public static StyleBoxFlat WindowStyle()
+    {
+        var box = PanelStyle(active: true);
+        box.BgColor = UiTheme.WindowBg;
+        return box;
+    }
+
     /// <summary>A button's look in one state.</summary>
     public static StyleBoxFlat ButtonStyle(ButtonLook look, bool hover = false)
     {
@@ -554,6 +565,27 @@ public static class UiKit
 
     /// <summary>A section heading in a window: small, dim, upper case.</summary>
     public static Label Section(string text) => Text(text.ToUpperInvariant(), UiTheme.FontCaption, UiTheme.TextDim);
+
+    /// <summary>
+    /// Plan 427: the title bar every building window has: the heading in the heading font at the left (<paramref name="extra"/>, when given, between it and the button: a status line, a search box), the
+    /// Close button ("X", named <c>Close</c>) at the right, and the whole bar the window's drag handle. <paramref name="window"/> is the draggable panel the bar is for; pressing Close hides it.
+    /// </summary>
+    public static HBoxContainer TitleBar(DraggablePanel window, string title, out Button close, params Control[] extra)
+    {
+        var bar = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Stop, Name = "TitleBar" };
+        bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var heading = Text(title, UiTheme.FontHeading, UiTheme.Text);
+        heading.Name = "Heading";
+        heading.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        bar.AddChild(heading);
+        foreach (var control in extra)
+            bar.AddChild(control);
+        close = new Button { Text = "X", TooltipText = "Close", FocusMode = Control.FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
+        close.Pressed += () => window.Visible = false;
+        bar.AddChild(close);
+        window.Handle = bar;
+        return bar;
+    }
 
     private static void SetBorder(StyleBoxFlat box, Color color, float width)
     {

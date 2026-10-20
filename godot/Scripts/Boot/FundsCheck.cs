@@ -193,6 +193,8 @@ public sealed partial class FundsCheck : Node, IBootFlowCheck
             Check(Flight.Session.FundsActive, "a career game must have funds");
             // The new game has only its start node: the stock craft needs the research the cheat gives.
             Flight.Session.UnlockAllTech();
+            // Plan 427: the stock craft has 33 parts and a level 1 building (plan 423's figures) allows 30: the launch below needs the buildings at their top level.
+            Flight.Session.UpgradeAllFacilities();
         });
 
         // B. The editor shows the cost and the funds; a short balance refuses Launch.
@@ -207,7 +209,9 @@ public sealed partial class FundsCheck : Node, IBootFlowCheck
             _chargeExpected = cost?.LaunchCharge ?? 0.0;
             var status = editor.TopBar.StatusText;
             _report["editorStatus"] = status;
-            Check(status.Contains("cost " + cost!.Text(), StringComparison.Ordinal) && status.Contains("funds " + Money(editor.FundsInHand ?? -1), StringComparison.Ordinal), $"the status line must show the craft's cost and the funds (read '{status}')");
+            Check(status.Contains("cost " + cost!.Text(), StringComparison.Ordinal), $"the status line must show the craft's cost (read '{status}')");
+            _report["editorBarFunds"] = editor.TopBar.Career.FundsText;
+            Check(editor.TopBar.Career.FundsText == Money(editor.FundsInHand ?? -1), $"the editor's career bar must show the funds in hand (read '{editor.TopBar.Career.FundsText}')");
             // A part's window and tile say what it costs.
             var entry = editor.Draft.Entries.First(e => e.PartName.StartsWith("fuelTank", StringComparison.Ordinal));
             Check(editor.EntryCostLine(entry.EntryId) is { } line && line.StartsWith("Cost ", StringComparison.Ordinal), "a part in the draft must show its cost");

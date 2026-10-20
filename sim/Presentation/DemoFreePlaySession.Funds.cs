@@ -95,7 +95,7 @@ public sealed partial class DemoFreePlaySession
             return 0.0;
         }
         var charge = LaunchChargeOf(cost);
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Info, "Launch cost: " + FundsText(charge), "Funds in hand: " + FundsText(_funds.Balance) + ".");
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Info, "Launch cost: " + FundsText(charge), "Funds in hand: " + FundsText(_funds.Balance) + ".", toast: true);
         // Plan 424: a strategy's discount on the launch has its price in reputation.
         Strategies?.SettleCharge(StrategyReasons.VesselRollout, cost.LaunchCharge);
         return charge;
@@ -199,7 +199,7 @@ public sealed partial class DemoFreePlaySession
             _pendingRecoveryFunds = lines;
             _funds!.Earn(lines.Total, FundsReason.Recovery);
             PostMessage(MessageCategory.Vessel, MessageSeverity.Good, "Funds recovered: " + FundsText(lines.Total),
-                name + " was worth " + FundsText(lines.PartsRefund + lines.ResourcesRefund) + " at " + (lines.Fraction * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " % (" + (lines.DistanceMetres / 1000.0).ToString("N1", CultureInfo.InvariantCulture) + " km from the space centre).");
+                name + " was worth " + FundsText(lines.PartsRefund + lines.ResourcesRefund) + " at " + (lines.Fraction * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " % (" + (lines.DistanceMetres / 1000.0).ToString("N1", CultureInfo.InvariantCulture) + " km from the space centre).", toast: true);
         }
         LastRecoveredScience = RecoverScience(World.Vessels[index], name);
     }

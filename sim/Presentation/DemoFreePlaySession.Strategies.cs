@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Strategies;
 using Periapsis.Sim.Career;
@@ -49,7 +50,7 @@ public sealed partial class DemoFreePlaySession
             SpendScience = points => RealScienceLedger?.TrySpend(points) ?? false,
             AddScience = points => RealScienceLedger?.Add(points),
         };
-        engine.Noted += note => PostMessage(MessageCategory.General, MessageSeverity.Info, note);
+        engine.Noted += note => PostMessage(MessageCategory.General, MessageSeverity.Info, note, toast: true);
         Strategies = engine;
         if (Rewards is { } rewards)
         {
@@ -77,6 +78,24 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>A part's entry cost with the strategies' discount (plan 424).</summary>
     public double EntryCostOf(PartDefinition part) => (part.EntryCost ?? 0.0) * (Strategies?.ChargeFactor(StrategyReasons.RnDPartPurchase) ?? 1.0);
+
+    /// <summary>
+    /// Plan 427: what the strategies in force do to a charge of <paramref name="funds"/> for <paramref name="reason"/>, in words for the editor's readout and a part's tooltip ("strategy -25 %, costs 3 reputation"),
+    /// or null when none touches it (or no strategy is in force).
+    /// </summary>
+    public string? StrategyChargeNote(string reason, double funds)
+    {
+        if (Strategies is null || funds <= 0.5)
+            return null;
+        var (charged, reputation) = Strategies.QuoteCharge(reason, funds);
+        if (System.Math.Abs(charged - funds) < 0.5 && System.Math.Abs(reputation) < 0.05)
+            return null;
+        var percent = (charged / funds - 1.0) * 100.0;
+        var text = "strategy " + (percent < 0.0 ? "-" : "+") + System.Math.Abs(percent).ToString("0.#", CultureInfo.InvariantCulture) + " %";
+        if (System.Math.Abs(reputation) >= 0.05)
+            text += ", " + (reputation < 0.0 ? "costs " : "gives ") + System.Math.Abs(reputation).ToString("0.#", CultureInfo.InvariantCulture) + " reputation";
+        return text;
+    }
 
     /// <summary>The line the Administration building gives when it has nothing to offer in this game mode, or null when it does.</summary>
     public string? AdministrationNotice => StrategiesActive ? null : GameModeRules.HasStrategies(_gameMode) ? "Strategies could not be read from the install." : "Strategies are a career feature: this game mode has none.";

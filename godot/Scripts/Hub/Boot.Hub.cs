@@ -129,6 +129,7 @@ public partial class Boot
         AddChild(_modalLayer);
         _hub = new HubController(_camera!, () => _siteNodes, () => _session!.VesselCount > 0);
         AddChild(_hub);
+        _hub.View.StrategySource = () => _session?.Strategies;
         _hub.FacilityClicked += OnHubClick;
         // Plan 417: a career game hovers and right-clicks every building to show its level and open its info and upgrade panel.
         _hub.Picker.ExtraTargets = name => FacilityInfoModel.IsInfoTarget(_session!, name);
@@ -860,6 +861,7 @@ public partial class Boot
         var frame = _session.CaptureFrame(HubOrigin());
         PoseHub(frame, delta);
         _hub!.Tick(delta);
+        _hub.View.Notice.ShowToasts(_session.TakeCareerToasts(), HubView.HubNoticeSeconds);
         CheckShotAndRun();
     }
 

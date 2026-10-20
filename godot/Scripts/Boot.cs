@@ -1414,7 +1414,7 @@ public partial class Boot : Node3D
         foreach (var editor in _editors.Values)
             editor.RefreshLimits();
         _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Good,
-            HubFacilityRules.DisplayName(building) + " is now level " + level.ToString(CultureInfo.InvariantCulture), "Funds in hand: " + (_session.Funds is { } funds ? DemoFreePlaySession.FundsText(funds.Balance) : "none") + ".");
+            HubFacilityRules.DisplayName(building) + " is now level " + level.ToString(CultureInfo.InvariantCulture), "Funds in hand: " + (_session.Funds is { } funds ? DemoFreePlaySession.FundsText(funds.Balance) : "none") + ".", toast: true);
         GD.Print($"[Periapsis.Godot] facility {building} is now level {level}");
     }
 
@@ -1944,6 +1944,7 @@ public partial class Boot : Node3D
         _messageFeed.Poll(_session, _messageScratch);
         foreach (var message in _messageScratch)
             _hud.Messages?.Show(message);
+        _hud.Messages?.ShowToasts(_session.TakeCareerToasts());
         var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
         var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.messages-heat-readouts", ref lap);

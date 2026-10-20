@@ -27,6 +27,9 @@ public static class UiTheme
     /// <summary>Panel fill, ~80 % opaque.</summary>
     public static Color PanelBg { get; } = new(0.04f, 0.06f, 0.09f, 0.80f);
 
+    /// <summary>Plan 427: the fill of a building window, ~95 % opaque (see <see cref="UiKit.WindowStyle"/>).</summary>
+    public static Color WindowBg { get; } = new(0.04f, 0.06f, 0.09f, 0.95f);
+
     /// <summary>A button or tile at rest.</summary>
     public static Color ControlBg { get; } = new(0.09f, 0.12f, 0.17f, 0.90f);
 
@@ -91,6 +94,29 @@ public static class UiTheme
     public static Color Warning { get; } = new(1.0f, 0.72f, 0.25f);
     public static Color Danger { get; } = new(1.0f, 0.38f, 0.34f);
 
+    // ---- career (plan 427) ----
+
+    /// <summary>A gain in funds, science or reputation (the same green as <see cref="Good"/>) and a loss (the same red as <see cref="Danger"/>), on every career screen.</summary>
+    public static Color Gain => Good;
+    public static Color Loss => Danger;
+
+    /// <summary>The colour of a change by its tone (plan 427): gains green, losses red, no change dim.</summary>
+    public static Color ToneColor(Periapsis.Sim.Presentation.CareerTone tone) => tone switch
+    {
+        Periapsis.Sim.Presentation.CareerTone.Gain => Gain,
+        Periapsis.Sim.Presentation.CareerTone.Loss => Loss,
+        _ => TextDim,
+    };
+
+    /// <summary>The colour of a toast by its message severity (plan 427): good news green, a warning amber, a critical loss red, plain information the text colour.</summary>
+    public static Color SeverityColor(Periapsis.Sim.Messages.MessageSeverity severity) => severity switch
+    {
+        Periapsis.Sim.Messages.MessageSeverity.Good => Good,
+        Periapsis.Sim.Messages.MessageSeverity.Warning => Warning,
+        Periapsis.Sim.Messages.MessageSeverity.Critical => Danger,
+        _ => Text,
+    };
+
     /// <summary>Stage icon tints by state (the Unity tile builder's states): not fired, burning, fired and idle, dry, chute open.</summary>
     public static Color TintNotFired { get; } = new(0.62f, 0.68f, 0.74f);
     public static Color TintBurning { get; } = new(1.0f, 0.55f, 0.1f);
@@ -131,6 +157,9 @@ public static class UiTheme
     public const float ReticleHalfWidth = 34f;
     public const float MarkerSize = 0.26f; // in ball radii (the symbols are quads in the ball's own space)
     public const float Margin = 18f;
+
+    /// <summary>Plan 427: how far down a building window starts (below the career bar at the top centre: margin, the bar's height, a gap), unscaled pixels.</summary>
+    public const float WindowTopInset = 78f;
     public const float NavballSideWidth = 170f;
     public const float NavballTopSpace = 22f;
     public const float NavballBottomSpace = 26f;
@@ -425,8 +454,8 @@ public static class UiTheme
     public const float EditorCatalogueTop = 62f;
     public const float EditorRowHeight = 28f;
     public const float EditorTopBarTop = 12f;
-    public const float EditorNameFieldWidth = 200f;
-    public const float EditorButtonWidth = 128f;
+    public const float EditorNameFieldWidth = 170f;
+    public const float EditorButtonWidth = 84f;
     public const float EditorSymmetryBottom = 52f;
     public const float EditorStatusBottom = 14f;
     /// <summary>The staging column and the crew window (plan 275): the column on the right edge under the top bar, a chip is one part in a stage card, the crew window sits left of the column.</summary>
@@ -456,6 +485,9 @@ public static class UiTheme
     /// <summary>The hub's title pill, and how far under the cursor the facility label opens.</summary>
     public const float HubLabelOffset = 18f;
     public const float HubNoticeBottom = 56f;
+
+    /// <summary>Plan 427: the height of a one-line notice, unscaled pixels: the notice's bottom edge is where a one-line notice always was, and a longer one grows up from it.</summary>
+    public const float HubNoticeLine = 44f;
     /// <summary>The tint a hovered facility is drawn with: the accent, additive (the part highlight's look).</summary>
     public static Color FacilityHighlight => new(Accent.R, Accent.G, Accent.B, 0.22f);
     /// <summary>The dim behind a modal window.</summary>

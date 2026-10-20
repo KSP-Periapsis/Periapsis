@@ -30,8 +30,31 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>Posts a message stamped with the session's universal time. The hook for contracts and science: <c>PostMessage(MessageCategory.Contract, ...)</c>.</summary>
-    public GameMessage PostMessage(MessageCategory category, MessageSeverity severity, string title, string body = "") =>
-        Messages.Post(World.UniversalTime, category, severity, title, body);
+    public GameMessage PostMessage(MessageCategory category, MessageSeverity severity, string title, string body = "", bool toast = false)
+    {
+        var message = Messages.Post(World.UniversalTime, category, severity, title, body);
+        // Plan 427: a career reward or penalty is also shown on the screen for a moment (the head drains the queue each frame).
+        if (CareerToasts.Qualifies(_gameMode, category, severity, toast))
+        {
+            _careerToasts.Add(CareerToasts.Make(severity, title, body));
+            if (_careerToasts.Count > MaxQueuedCareerToasts)
+                _careerToasts.RemoveAt(0);
+        }
+        return message;
+    }
+
+    private const int MaxQueuedCareerToasts = 8;
+    private readonly List<CareerToast> _careerToasts = new();
+
+    /// <summary>Plan 427: the career toasts posted since the last call, oldest first (the queue is emptied). The head shows them as one toast line, coloured by the worst severity among them.</summary>
+    public IReadOnlyList<CareerToast> TakeCareerToasts()
+    {
+        if (_careerToasts.Count == 0)
+            return Array.Empty<CareerToast>();
+        var taken = _careerToasts.ToArray();
+        _careerToasts.Clear();
+        return taken;
+    }
 
     private string DateText(double universalTime) => TrackingStationModel.FormatUniversalTime(universalTime);
 

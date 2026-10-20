@@ -64,4 +64,4 @@ Costs and other money paths read the engine too: the launch charge (VesselRollou
 
 ## Not built (follow-ups)
 
-The converting marker in the top bar and the strategies strip in flight (step 13); department head portraits and strategy icons (the install has the files, the window uses text); strategy effects in the editor's cost readout; StructureRepair (no building damage in this game).
+The converting marker in the top bar and in flight, and strategy effects in the editor's cost readout (both built by plan 427, step 13); department head portraits and strategy icons (the install has the files, the window uses text); StructureRepair (no building damage in this game).

@@ -68,27 +68,19 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _session = session;
         _model = session.MissionControl;
         WindowKey = "mission-control";
+        CloseOnEscape = true;
         MouseFilter = MouseFilterEnum.Stop;
         Visible = false;
         Name = "MissionControlWindow";
-        AddThemeStyleboxOverride("panel", UiKit.PanelStyle(active: true));
+        AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(MinWidth), 0);
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Stop };
-        var heading = UiKit.Text("MISSION CONTROL", UiTheme.FontHeading, UiTheme.Text);
-        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        bar.AddChild(heading);
         _limit = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _limit.Name = "Limit";
         _limit.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        bar.AddChild(_limit);
-        var close = new Button { Text = "X", TooltipText = "Close", FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Pressed += () => Visible = false;
-        bar.AddChild(close);
-        Handle = bar;
-        column.AddChild(bar);
+        column.AddChild(UiKit.TitleBar(this, "MISSION CONTROL", out _, _limit));
 
         _blocked = UiKit.Text("", UiTheme.FontBody, UiTheme.TextDim);
         _blocked.Name = "Blocked";
@@ -258,15 +250,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
     public void SizeToViewport()
     {
         var view = GetViewport().GetVisibleRect().Size;
-        var size = new Vector2(
-            Mathf.Clamp(view.X * ScreenShare, UiTheme.Px(MinWidth), UiTheme.Px(MaxWidth)),
-            Mathf.Clamp(view.Y * ScreenShare, UiTheme.Px(MinHeight), UiTheme.Px(MaxHeight)));
-        size.X = Mathf.Min(size.X, view.X - UiTheme.Px(UiTheme.Margin));
-        size.Y = Mathf.Min(size.Y, view.Y - UiTheme.Px(UiTheme.Margin));
-        CustomMinimumSize = new Vector2(Mathf.Min(UiTheme.Px(MinWidth), size.X), 0);
-        Size = size;
-        if (!Moved)
-            Position = ((view - size) * 0.5f).Round();
+        FitToScreen(new Vector2(Mathf.Clamp(view.X * ScreenShare, UiTheme.Px(MinWidth), UiTheme.Px(MaxWidth)), Mathf.Clamp(view.Y * ScreenShare, UiTheme.Px(MinHeight), UiTheme.Px(MaxHeight))), new Vector2(UiTheme.Px(MinWidth), UiTheme.Px(MinHeight)));
     }
 
     public override void _Process(double delta)
@@ -493,7 +477,11 @@ public sealed partial class MissionControlWindow : DraggablePanel
             if (r.Reputation != "-")
                 parts.Add(r.Reputation + " reputation");
             Line(_rewards, r.Label, UiTheme.FontCaption, UiTheme.TextDim, "RewardLabel", track: false);
-            Line(_rewards, parts.Count == 0 ? "nothing" : string.Join("\n", parts), UiTheme.FontBody, UiTheme.Text, "RewardValue", track: false);
+            // Plan 427: a gain in the gain colour, a loss in the loss colour, one line per currency (the same colours as the career bar's changes).
+            if (parts.Count == 0)
+                Line(_rewards, "nothing", UiTheme.FontBody, UiTheme.Text, "RewardValue", track: false);
+            foreach (var part in parts)
+                Line(_rewards, part, UiTheme.FontBody, part.StartsWith('-') ? UiTheme.Loss : UiTheme.Gain, "RewardValue", track: false);
             _rewardLines.Add(r.Label + ": " + (parts.Count == 0 ? "nothing" : string.Join(", ", parts)));
         }
         _accept.Visible = detail.State == ContractState.Offered;

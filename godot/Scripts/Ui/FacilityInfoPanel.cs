@@ -37,24 +37,19 @@ public sealed partial class FacilityInfoPanel : DraggablePanel
     {
         _session = session;
         WindowKey = "facility-info";
+        CloseOnEscape = true;
         MouseFilter = MouseFilterEnum.Stop;
         Visible = false;
         Name = "FacilityInfoPanel";
-        AddThemeStyleboxOverride("panel", UiKit.PanelStyle(active: true));
+        AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0);
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Stop };
-        _title = UiKit.Text("", UiTheme.FontHeading, UiTheme.Text);
+        var titleBar = UiKit.TitleBar(this, "", out _);
+        _title = (Label)titleBar.FindChild("Heading", true, false)!;
         _title.Name = "Title";
-        _title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        bar.AddChild(_title);
-        var close = new Button { Text = "X", TooltipText = "Close", FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Pressed += () => Visible = false;
-        bar.AddChild(close);
-        Handle = bar;
-        column.AddChild(bar);
+        column.AddChild(titleBar);
 
         _level = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
         _level.Name = "Level";

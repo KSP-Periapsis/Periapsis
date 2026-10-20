@@ -313,6 +313,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(Session.AcceptContract(science.Id) is null, "a science contract must be accepted");
             Flight.Hub!.View.OpenMissionControl(Session, false);
             Session.UnlockAllTech(); // the stock craft needs the research the cheat gives
+            Session.UpgradeAllFacilities(); // plan 427: and a building at level 1 allows 30 parts, the Science Jr has 33 (plan 423's figures)
         });
         DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");

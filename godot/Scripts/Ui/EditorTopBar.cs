@@ -248,7 +248,7 @@ public sealed partial class EditorTopBar : Control
         SetFlag(FlagLibrary.Agency);
         row.AddChild(_flag);
         _actions = Button("Groups", "", () => ActionGroupsRequested?.Invoke());
-        _actions.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorButtonWidth * 0.7f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        _actions.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight));
         SetActionGroupsMode(false);
         row.AddChild(_actions);
         row.AddChild(_save);
@@ -272,17 +272,64 @@ public sealed partial class EditorTopBar : Control
         pill.GrowVertical = GrowDirection.Begin;
         pill.OffsetBottom = -UiTheme.Px(UiTheme.EditorStatusBottom);
         AddChild(pill);
-        // Plan 417: the facility limits line sits under the tool strip (the bottom of the screen holds the symmetry bar and the status line).
+        // Plans 417 and 427: one summary strip under the tool strip (the bottom of the screen holds the symmetry bar and the status line): the career bar, then the facility limits line wrapped to the
+        // width the panels on both sides leave, so neither reaches over the catalogue or the staging column.
         var (limitsPill, limitsLabel) = UiKit.Pill("", UiTheme.FontChip);
         _limitsPill = limitsPill;
         _limitsLabel = limitsLabel;
         limitsPill.Name = "LimitsPill";
-        limitsPill.SetAnchorsPreset(LayoutPreset.CenterTop);
-        limitsPill.GrowHorizontal = GrowDirection.Both;
-        limitsPill.GrowVertical = GrowDirection.End;
-        limitsPill.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop) + UiTheme.Px(52f);
+        var limitsBox = UiKit.PanelStyle(true, UiTheme.CornerRadius);
+        limitsBox.ContentMarginLeft = limitsBox.ContentMarginRight = UiTheme.Px(UiTheme.Gap * 1.5f);
+        limitsBox.ContentMarginTop = limitsBox.ContentMarginBottom = UiTheme.Px(UiTheme.Gap * 0.8f);
+        limitsPill.AddThemeStyleboxOverride("panel", limitsBox);
+        limitsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         limitsPill.Visible = false;
-        AddChild(limitsPill);
+        limitsPill.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        Career.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        _strip = new VBoxContainer { Name = "SummaryStrip", MouseFilter = MouseFilterEnum.Ignore };
+        _strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _strip.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _strip.GrowHorizontal = GrowDirection.Both;
+        _strip.GrowVertical = GrowDirection.End;
+        _strip.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop) + UiTheme.Px(52f);
+        _strip.AddChild(Career);
+        _strip.AddChild(limitsPill);
+        AddChild(_strip);
+        FitStrip();
+        GetViewport().SizeChanged += FitStrip;
+        TreeExiting += () => GetViewport().SizeChanged -= FitStrip;
+    }
+
+    private VBoxContainer? _strip;
+
+    /// <summary>The career bar in the summary strip (funds, science and reputation of the game, the converting marker); hidden in sandbox.</summary>
+    public CareerBar Career { get; } = new();
+
+    /// <summary>Plan 427: where the career bar reads what it shows from (the editor sets it to the session's summary); null shows nothing.</summary>
+    public Func<Periapsis.Sim.Presentation.CareerSummary>? CareerSource { get; set; }
+
+    public override void _Process(double delta)
+    {
+        if (CareerSource is { } source)
+            Career.Poll(source, delta);
+    }
+
+    /// <summary>The widest the strip is: what the catalogue on the left and the staging column on the right leave, never more than <see cref="StripMaxWidth"/>.</summary>
+    public const float StripMaxWidth = 720f;
+
+    /// <summary>Plan 427: the width of the summary strip's limits line now (the harness checks it stays between the two side panels).</summary>
+    public float StripWidth { get; private set; }
+
+    private void FitStrip()
+    {
+        if (_limitsLabel is null || !IsInsideTree())
+            return;
+        var width = GetViewport().GetVisibleRect().Size.X;
+        var margin = UiTheme.Px(UiTheme.Margin);
+        var side = margin + Mathf.Max(UiTheme.Px(UiTheme.EditorCatalogueWidth), UiTheme.Px(UiTheme.EditorStagingWidth)) + UiTheme.Px(UiTheme.Gap * 2f);
+        StripWidth = (float)Mathf.Clamp(width - 2f * side, UiTheme.Px(220f), UiTheme.Px(StripMaxWidth));
+        _limitsLabel.CustomMinimumSize = new Vector2(StripWidth - UiTheme.Px(UiTheme.Gap * 3f) - 2f * UiTheme.Px(UiTheme.OutlineWidth), 0);
+        _limitsPill?.ResetSize();
     }
 
     private static Button Button(string text, string tooltip, Action pressed)

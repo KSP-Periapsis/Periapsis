@@ -286,8 +286,21 @@ public sealed partial class VesselEditor : Node
     public double? FundsInHand => FundsSession?.Invoke() is { FundsActive: true } s ? s.Funds!.Balance : null;
 
     /// <summary>Plan 415: "Cost 500 (dry 316)" for a part in a catalogue tile's tooltip, or null in a game without funds.</summary>
-    public string? PartCostLine(PartDefinition part) =>
-        FundsSession?.Invoke() is { FundsActive: true } s ? "Cost " + CraftCostRules.OfPart(part, null, null, s.ResourceUnitCosts).Text() + (part.EntryCost is { } entry and > 0 ? "; entry cost " + entry.ToString("N0", CultureInfo.InvariantCulture) : "") : null;
+    public string? PartCostLine(PartDefinition part)
+    {
+        if (FundsSession?.Invoke() is not { FundsActive: true } s)
+            return null;
+        var line = "Cost " + CraftCostRules.OfPart(part, null, null, s.ResourceUnitCosts).Text();
+        if (part.EntryCost is { } entry and > 0)
+        {
+            var charged = s.EntryCostOf(part);
+            line += "; entry cost " + charged.ToString("N0", CultureInfo.InvariantCulture);
+            // Plan 427: a strategy's discount on the entry cost, with the price it carries.
+            if (System.Math.Abs(charged - entry) > 0.5 && s.StrategyChargeNote(Periapsis.Sim.Career.StrategyReasons.RnDPartPurchase, entry) is { } note)
+                line += " (" + note + ")";
+        }
+        return line;
+    }
 
     /// <summary>Plan 415: the cost line of a part in the draft for its window: its variant and what its tanks hold are counted.</summary>
     public string? EntryCostLine(string entryId)
@@ -480,6 +493,7 @@ public sealed partial class VesselEditor : Node
                 LaunchAt(sites[index].Site);
         };
         _topBar.ReturnRequested += Return;
+        _topBar.CareerSource = () => FundsSession?.Invoke()?.BuildCareerSummary() ?? Periapsis.Sim.Presentation.CareerSummary.None;
         _topBar.CrewRequested += () => _crewWindow.Toggle();
         _topBar.FlagRequested += OpenFlagPicker;
         _topBar.ActionGroupsRequested += () => SetActionGroupsMode(!ActionGroupsMode);
@@ -1143,14 +1157,17 @@ public sealed partial class VesselEditor : Node
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
         if (_lockedCount > 0)
             summary += ", " + _lockedCount + " locked";
-        // Plan 415: a career game shows what the craft costs (dry in the bracket once it holds fuel), the launch charge when launch clamps make it differ, and the funds in hand.
+        // Plans 415 and 427: a career game shows what the craft costs (dry in the bracket once it holds fuel) and the launch charge when launch clamps or a strategy make it differ; the funds are the career bar's.
         if (_cost is { } cost)
         {
             summary += ", cost " + cost.Text();
-            if (System.Math.Abs(cost.LaunchCharge - cost.Total) > 0.5)
-                summary += " (launch " + cost.LaunchCharge.ToString("N0", CultureInfo.InvariantCulture) + ")";
-            if (FundsInHand is { } funds)
-                summary += ", funds " + funds.ToString("N0", CultureInfo.InvariantCulture);
+            var session = FundsSession?.Invoke();
+            var charge = session?.LaunchChargeOf(cost) ?? cost.LaunchCharge;
+            if (System.Math.Abs(charge - cost.Total) > 0.5)
+            {
+                var note = session?.StrategyChargeNote(Periapsis.Sim.Career.StrategyReasons.VesselRollout, cost.LaunchCharge);
+                summary += " (launch " + charge.ToString("N0", CultureInfo.InvariantCulture) + (note is null ? "" : ", " + note) + ")";
+            }
         }
         var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);

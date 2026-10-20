@@ -48,23 +48,16 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
         _session = session;
         _dataDirectory = dataDirectory;
         WindowKey = "astronaut-complex";
+        CloseOnEscape = true;
         MouseFilter = MouseFilterEnum.Stop;
         Visible = false;
         Name = "AstronautComplexWindow";
-        AddThemeStyleboxOverride("panel", UiKit.PanelStyle(active: true));
+        AddThemeStyleboxOverride("panel", UiKit.WindowStyle());
         CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0);
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Stop };
-        var heading = UiKit.Text("ASTRONAUT COMPLEX", UiTheme.FontHeading, UiTheme.Text);
-        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        bar.AddChild(heading);
-        var close = new Button { Text = "X", TooltipText = "Close", FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Pressed += () => Visible = false;
-        bar.AddChild(close);
-        Handle = bar;
-        column.AddChild(bar);
+        column.AddChild(UiKit.TitleBar(this, "ASTRONAUT COMPLEX", out _));
 
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
@@ -130,13 +123,7 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
     public void SizeToViewport()
     {
         var view = GetViewport().GetVisibleRect().Size;
-        var size = new Vector2(
-            Mathf.Clamp(view.X * ScreenShare, UiTheme.Px(Width), UiTheme.Px(MaxWidth)),
-            Mathf.Clamp(view.Y * ScreenShare, UiTheme.Px(420f), UiTheme.Px(MaxHeight)));
-        CustomMinimumSize = size;
-        Size = size;
-        if (!Moved)
-            Position = ((view - size) * 0.5f).Round();
+        FitToScreen(new Vector2(Mathf.Clamp(view.X * ScreenShare, UiTheme.Px(Width), UiTheme.Px(MaxWidth)), Mathf.Clamp(view.Y * ScreenShare, UiTheme.Px(420f), UiTheme.Px(MaxHeight))), new Vector2(UiTheme.Px(Width), UiTheme.Px(420f)));
     }
 
     /// <summary>The portraits of the rows (crew and applicants), for the harness.</summary>

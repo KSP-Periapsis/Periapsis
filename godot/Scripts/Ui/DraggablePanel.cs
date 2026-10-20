@@ -72,6 +72,21 @@ public partial class DraggablePanel : PanelContainer
             viewport.SizeChanged -= ApplyAnchor;
     }
 
+    /// <summary>
+    /// Plan 427: true when Escape closes this window while it is shown (the building windows: the key then does not reach the space centre's own Escape, the pause menu). The window takes the key before the
+    /// scene does, so one press closes one window, the topmost first.
+    /// </summary>
+    public bool CloseOnEscape { get; set; }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (CloseOnEscape && Visible && @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        {
+            Visible = false;
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
     public override void _GuiInput(InputEvent @event)
     {
         if (_handle is null)
@@ -110,6 +125,24 @@ public partial class DraggablePanel : PanelContainer
                 MoveTo(target);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Plan 427: sizes a building window the one way every career window is sized: <paramref name="desired"/> (each window's own share of the screen and its largest), held to at least <paramref name="minimum"/>
+    /// unless the screen is smaller, to the screen less a margin on three sides and less <see cref="UiTheme.WindowTopInset"/> on top (the career bar stays clear), and, unless the player has moved it,
+    /// centred on the free area (<paramref name="margin"/> is unscaled pixels). Windows built this way never reach under the bar or off the screen, at 1280x720 and at 3440x1440.
+    /// </summary>
+    public void FitToScreen(Vector2 desired, Vector2 minimum, float margin = UiTheme.Margin)
+    {
+        var view = GetViewport().GetVisibleRect().Size;
+        margin = UiTheme.Px(margin);
+        var top = UiTheme.Px(UiTheme.WindowTopInset);
+        var room = new Vector2(Mathf.Max(100f, view.X - 2f * margin), Mathf.Max(100f, view.Y - top - margin));
+        var size = new Vector2(Mathf.Min(Mathf.Max(desired.X, minimum.X), room.X), Mathf.Min(Mathf.Max(desired.Y, minimum.Y), room.Y));
+        CustomMinimumSize = size;
+        Size = size;
+        if (!Moved)
+            Position = new Vector2((view.X - size.X) * 0.5f, top + (room.Y - size.Y) * 0.5f).Round();
     }
 
     /// <summary>Moves the window so its corner is at <paramref name="position"/>, kept inside the viewport.</summary>
