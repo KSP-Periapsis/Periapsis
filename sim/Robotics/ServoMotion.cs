@@ -9,7 +9,10 @@ namespace Periapsis.Sim.Robotics;
 /// <param name="Coordinate">The joint position now, degrees or metres. The part poses of the moving side are at this coordinate.</param>
 /// <param name="PowerCut">The auto-shift latch (<c>ModuleResourceAutoShiftState</c>): true while the pool ran below the shut-off level and has not yet reached the start-up level.</param>
 /// <param name="Posed">The coordinate the vessel's part poses stand at when it differs from <paramref name="Coordinate"/> (a joint that moved by less than the pose tolerance since the parts were last posed); null when they agree.</param>
-public readonly record struct ServoState(RoboticSettings Settings, double Coordinate, bool PowerCut = false, double? Posed = null)
+/// <param name="Rate">Plan 447, robotics step 5: the joint's rate now (degrees or metres per second), 0 for a servo that follows its command kinematically or holds.</param>
+/// <param name="Command">Plan 447: where the rate-limited command to the joint's drive stands (degrees or metres); null when the drive has not run yet (it then starts from <paramref name="Coordinate"/>). The joint follows it through the drive's spring and damper, so under load it lags or sags.</param>
+/// <param name="Overloaded">Plan 447: the joint's load went over its limit and it holds until the load falls; a latch so the overload is reported once.</param>
+public readonly record struct ServoState(RoboticSettings Settings, double Coordinate, bool PowerCut = false, double? Posed = null, double Rate = 0.0, double? Command = null, bool Overloaded = false)
 {
     /// <summary>The coordinate the part poses stand at.</summary>
     public double PosedCoordinate => Posed ?? Coordinate;

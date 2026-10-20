@@ -268,9 +268,13 @@ public sealed partial class EditorCheck
             var hingeId = entry.AssemblyParts!.First(p => p.PartName == "hinge_03").PartInstanceId;
             var pistonId = entry.AssemblyParts!.First(p => p.PartName == "piston_01").PartInstanceId;
             var info = session.GetServoInfo(0, hingeId);
-            Check(info is { } i && Math.Abs(i.Coordinate - 40.0) < 1e-6 && !i.Moving, "the hinge starts at 40 degrees, at rest");
+            // Plan 449: the joint dynamics are on in a launched game, so the craft's weight on the pad sags a drive by load over spring (a fraction of a degree, millimetres): within 0.5 degrees and 1 cm.
+            Check(info is { } i && Math.Abs(i.Coordinate - 40.0) < 0.5 && !i.Moving, "the hinge starts at 40 degrees, at rest");
+            _roboticsReport["jointDynamicsOn"] = session.ArticulatedServos;
+            _roboticsReport["flightHingeSagDegrees"] = info is { } sag ? sag.Coordinate - 40.0 : null;
+            _roboticsReport["flightHingeLoadPercent"] = info is { } load ? load.LoadRatio * 100.0 : null;
             var pistonInfo = session.GetServoInfo(0, pistonId);
-            Check(pistonInfo is { } p && Math.Abs(p.Coordinate - 1.2) < 1e-6, "the piston starts at 1.2 m");
+            Check(pistonInfo is { } p && Math.Abs(p.Coordinate - 1.2) < 0.01, "the piston starts at 1.2 m");
             _roboticsReport["flightHingeId"] = hingeId;
             _rHinge = hingeId;
             _rPiston = pistonId;
@@ -321,7 +325,7 @@ public sealed partial class EditorCheck
         {
             var session = Flight!.Session!;
             var info = session.GetServoInfo(0, _rHinge)!.Value;
-            Check(!info.Moving && Math.Abs(info.Coordinate - 130.0) < 1e-6, $"the hinge ended on its target 130: {info.Coordinate:F3}");
+            Check(!info.Moving && Math.Abs(info.Coordinate - 130.0) < 0.5, $"the hinge ended on its target 130 (within the drive's sag): {info.Coordinate:F3}");
             var spent = (double)_roboticsReport["flightEcBefore"]! - session.EcState.Ec;
             _roboticsReport["flightEcSpent"] = spent;
             Check(spent > 0.01, $"moving the hinge took charge: {spent:F4} EC");
@@ -338,7 +342,7 @@ public sealed partial class EditorCheck
         Do(() =>
         {
             var info = Flight!.Session!.GetServoInfo(0, _rHinge)!.Value;
-            Check(info.Locked && Math.Abs(info.Coordinate - 130.0) < 1e-6, "locked: the hinge stays at 130");
+            Check(info.Locked && Math.Abs(info.Coordinate - 130.0) < 0.5, "locked: the hinge stays at 130");
             Shot("editor-robotics-flight-locked.png");
             // The piston retracts at its own speed (an action group's key would run the same action): 1.2 m at 0.5 m/s.
             var session = Flight!.Session!;

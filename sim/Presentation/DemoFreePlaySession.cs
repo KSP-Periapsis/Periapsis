@@ -3077,6 +3077,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         session._laddersByPartName = laddersByPartName;
         session._airlocksByPartName = airlocksByPartName;
         session._roboticGeometryByPartName = roboticGeometryByPartName;
+        // Plan 447: a game with the install's servo models runs the joint dynamics (a test fixture that injects its own geometry keeps the kinematic servos unless it asks).
+        session.ArticulatedServos = roboticGeometryByPartName is { Count: > 0 };
 
         // Plan 046 Phase A: set up activated engine ids at spawn.
         // Fallback: if no engine has a valid istg (probe or synthetic test craft), activate all engines.
@@ -3445,7 +3447,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         RefreshLiveMass();
 
         // Plan 432: the servos of the controlled vessel move toward their targets, and pose the parts they carry.
-        StepServos(deltaTime * warpRate);
+        StepServos(deltaTime * warpRate, TimeWarp.AllowsPhysics(warpRate));
 
         // Plan 078: fixtures the active vessel has got far from are dropped.
         RemoveDistantClampFixtures();

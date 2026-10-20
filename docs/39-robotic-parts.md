@@ -67,9 +67,39 @@ The parts a servo carries are found on the attach graph (parent, attach links, r
 
 Everything the config cannot say is a named constant in `sim/Robotics/ServoMotion.cs`, to be swapped by an observation (roadmap section 7): the default speed (half the largest), the increment step (one twelfth of the soft travel), "invert" as the mirror of the target inside the soft travel, "a held servo draws nothing", the pose tolerance (1e-4 rad, 1e-5 m), a craft with no charge storage is not judged for power.
 
+## 5b. Joint dynamics `[H]` (plan 449, robotics step 5)
+
+With `DemoFreePlaySession.ArticulatedServos` (on in a game with the install's servo models, off in a fixture that injects its own geometry) a hinge, piston or rotation servo in a physics step is one joint in reduced coordinates: the vessel stays one body, each joint adds a coordinate and a rate. Everything the install states is read at run time (`maxMotorOutput`, the spring and damper multipliers, `breakingForce`, `breakingTorque`, `jointBreakForceFactor`, `jointBreakTorqueFactor`, the traverse speeds, the hard limits); what a number *means* is `[H]` and lives in `sim/Robotics/JointDynamics.cs` (`JointConstants`), one place for an owner observation (roadmap section 7, items 2 and 6) to change.
+
+| Rule | Value | Label |
+|---|---|---|
+| `maxMotorOutput` unit | kN (piston) or kN m (hinge, rotation servo): times 1000 | `[H]` |
+| Drive spring | multiplier x 1e5 N m/rad (N/m); the install's 100 gives 1e7 (175 kN m per degree) | `[H]` |
+| Drive damper | multiplier x 2e4 N m s/rad (N s/m); the install's 20 gives 4e5, critical for a 4000 kg m^2 link | `[H]` |
+| Fixture multipliers | 100 and 20 when a config gives none | `[H]` (the install's hinges and pistons give exactly these) |
+| `breakingForce`, `breakingTorque` | kN and kN m: times 1000, times the joint factor (50, read from `Physics.cfg`) | `[H]` unit; `[C]` values |
+| Which factor | the joint factors for every servo, locked or not (the rigid factors are named for rigid joints) | `[H]` |
+| Load warning, overload release | from 70 % of the limit a joint is reported; an overload is released under 90 % | `[H]` |
+
+**The joint equation.** The command follows the target at the set speed (the law of step 4); the joint follows the command through the drive: `J q'' = k (command - q) - c q' + load`, the drive force limited to the motor's output (the player's torque limit times `maxMotorOutput`), advanced by its exact solution (under-, critically and over-damped; stable at any stiffness and step, no sub-steps; the motor limit is two phases per step, exact up to the instant it saturates, then constant force) and a rate clamp at the hardest traverse speed. A hard limit is an inelastic stop (position clamped, rate zero, the impulse `J q'` goes to the base). A joint under a load sags by load over spring (a 2 t link 1.5 m out under 1 g on a 175 kN m per degree drive: 0.17 degrees; the pad harness reads 0.17 degrees on `hinge_03`); a motor below the load stalls and the joint drifts at `(load - output) / J`.
+
+**Loads.** The link below a servo (the parts `ServoRig` says it carries) is point masses at their mass points about the pivot (the convention of the vessel's own inertia, plan 020: no part's own spin inertia). The vessel's specific force (the ground's push while it stands, else the last step's thrust and aerodynamic acceleration; gravity needs no term: it accelerates link and base alike) loads the link with `-M f` at its centre of mass; the joint carries `M (f + q'' a x d + q'^2 a x (a x d))` as force and `M d x f + q'' T a + q'^2 (S a) x a` as torque about the pivot (`d` the centre of mass from the pivot, `S` the second moment, `T` the inertia tensor). The ratio is the larger of force over `breakingForce` times the factor and torque over `breakingTorque` times the factor. The aerodynamic and thrust loads are the whole-vessel specific force acting through the link's mass; a link's own engines and wings are not yet loaded at their own points `[H]`.
+
+**Reaction on the base.** With a free base (not landed, not on the pad or clamped) the vessel's angular momentum `I w + sum B_j q'_j` is conserved by the swing: `B_j` is the link's angular momentum about the vessel's centre of mass per unit rate (closed form from the link's mass, centre of mass and second moment, checked against brute-force sums), `I` the vessel's scalar inertia (plan 020), and the new angular velocity solves `I' w' + H' = dq(w')^-1 (I w + H)` through the attitude integrator's own rotation (fixed point, six iterations): the inertial angular momentum is conserved to rounding (a tumbling craft with a swinging hinge, 600 steps: 1e-9 relative; without the rotation term the same test drifts 68 %). The joint's effective inertia against a free base is the reduced `J - |B|^2 / I`. A landed vessel's base is held: the joint carries the weight, nothing turns the craft. The tensor is not carried: a swinging link changes the inertia isotropically in this model (the scalar error is the plan 020 one, and the same for a craft with no servo).
+
+**Overload.** A load over the limit latches the joint (`ServoState.Overloaded`): it holds where it is, posts one warning to the message log ("<part> overloaded"), counts once (`JointOverloadCount`), and is released when the load falls under 90 % of the limit (the same condition then raises it again). `LastJointLoadEvents` lists every joint over 70 % in the last step (`JointLoadEvent(partId, force, torque, ratio)`). No separation: that is the parts-breaking backlog stub (`plans/backlog/parts-breaking.md`), which reads the event.
+
+**Wobble.** Flexibility is the drive spring: a servo's spring and damper set its natural frequency `sqrt(k / J)` and damping ratio `c / (2 sqrt(k J))`, so a long arm on a soft drive rings and settles at those. The closed form is stable at any stiffness; a joint whose frequency is above the physics rate's Nyquist (the energy test runs `omega0` 447 rad/s at a 50 Hz step) is sampled, not integrated, so its oscillation cannot be seen at that rate (the sampled state only ever loses energy). Wobble above about a third of the physics rate is therefore filtered out, never aliased into growth. A chain of joints reads each other's state of the last step (one step of lag, no iteration); three hinges swinging together stay bounded.
+
+**Held joints.** A locked servo, a motor that is off, a cut power supply (the auto-shift latch) and an overloaded joint hold the coordinate like a brake `[H]` (zero rate, the load still reported); a loop-locked joint likewise.
+
+**Rails.** In rails warp the joints settle kinematically at the set speed (step 4's law); the rate and the command are cleared, no load is reported.
+
+**Saved.** `PERIAPSIS_ROBOTICS` gains `rate`, `command` (the drive's command) and `overloaded` per servo (absent in an older save: at rest, the command restarts from the coordinate).
+
 ## 6. Not done, on purpose
 
-- The moving link's own mass does not move with it (`servoCoMOffset` unused) and a servo's mass is its config `mass`; no reaction torque, sag, wobble or breaking (robotics step 5).
+- The moving link's own mass does not move with it (`servoCoMOffset` unused) and a servo's mass is its config `mass`. Step 5 does not run a link's own engines or wings through its joint (see 5b), and the relative velocity of a moving link is not yet in the aerodynamic flow rule.
 - Ring nodes (`N2_1` and the like) are not attach points in the editor and the node-set switch is not offered; a blade is surface-mounted on the rotor's mesh.
 - The bars of the `hinge_03*`/`hinge_04` linkage (a look-at constraint in the original) stay with their plates.
 - Mirror placement does not invert a mirrored servo's angle: the editor's mirror twin is a rotation of the part, and what the original does is unknown.

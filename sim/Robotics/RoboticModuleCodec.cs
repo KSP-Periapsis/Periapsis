@@ -184,6 +184,11 @@ public static class RoboticModuleCodec
                     servo.Add(new ConfigPair(key, v.ToString("R", ci)));
             }
             Number("posed", kv.Value.Posed);
+            if (System.Math.Abs(kv.Value.Rate) > 0.0)
+                Number("rate", kv.Value.Rate);
+            Number("command", kv.Value.Command);
+            if (kv.Value.Overloaded)
+                servo.Add(new ConfigPair("overloaded", "True"));
             Number("target", s.Target);
             Number("speed", s.Speed);
             Number("softMin", s.SoftMin);
@@ -235,7 +240,8 @@ public static class RoboticModuleCodec
                 Inverted = CraftDeployStates.TryReadBool(servo, "inverted") == true,
                 Extra = extra is null || extra.Children.Count == 0 ? null : ElementsToText(extra.Children),
             };
-            map[ids[0].Trim()] = new ServoState(settings, Number("coordinate") ?? 0.0, CraftDeployStates.TryReadBool(servo, "powerCut") == true, Number("posed"));
+            map[ids[0].Trim()] = new ServoState(settings, Number("coordinate") ?? 0.0, CraftDeployStates.TryReadBool(servo, "powerCut") == true, Number("posed"),
+                Number("rate") ?? 0.0, Number("command"), CraftDeployStates.TryReadBool(servo, "overloaded") == true);
         }
         return map.Count == 0 ? null : map;
     }

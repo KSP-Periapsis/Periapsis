@@ -23,7 +23,10 @@ public readonly record struct ServoInfo(
     bool MotorOn,
     bool PowerCut,
     bool LoopLocked,
-    double EcPerSecond)
+    double EcPerSecond,
+    double Rate = 0.0,
+    double LoadRatio = 0.0,
+    bool Overloaded = false)
 {
     /// <summary>The unit of the coordinate: degrees for a hinge or rotation servo, metres for a piston.</summary>
     public string Unit => Kind == RoboticKind.Piston ? "m" : "deg";
@@ -54,6 +57,9 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 432: reverse the direction (the target is mirrored inside the travel).</summary>
     public const string ActionServoReverse = "ServoReverse";
+
+    /// <summary>Plan 447: a joint turning or sliding faster than this (degrees or metres per second) is moving; slower is a joint settling under its load.</summary>
+    private const double MovingRate = 1e-3;
 
     private IReadOnlyDictionary<string, RoboticJointGeometry>? _roboticGeometryByPartName;
     private ServoCatalogue? _servoCatalogue;
@@ -136,11 +142,14 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         var loopLocked = entry.AssemblyParts is { } parts && RigFor(entry, parts).TryGet(partInstanceId, out var link) && link.Locked;
         var target = ServoMotion.EffectiveTarget(part.Spec, state.Settings);
-        var moving = vesselIndex == PrimaryVesselIndex && !state.Settings.Locked && state.Settings.MotorOn && !state.PowerCut && !loopLocked
-            && System.Math.Abs(target - state.Coordinate) > 1e-9;
-        var speed = moving ? ServoMotion.Speed(part.Spec, state.Settings) : 0.0;
+        var free = vesselIndex == PrimaryVesselIndex && !state.Settings.Locked && state.Settings.MotorOn && !state.PowerCut && !loopLocked && !state.Overloaded;
+        // Under the joint dynamics (plan 447) the joint follows its drive command, so a servo that sags under load stands off its target without moving.
+        var reference = state.Command ?? state.Coordinate;
+        var moving = free && (System.Math.Abs(target - reference) > 1e-9 || System.Math.Abs(state.Rate) > MovingRate);
+        var speed = moving ? (state.Command is null ? ServoMotion.Speed(part.Spec, state.Settings) : System.Math.Max(System.Math.Abs(state.Rate), System.Math.Abs(target - reference) > 1e-9 ? ServoMotion.Speed(part.Spec, state.Settings) : 0.0)) : 0.0;
+        var loadRatio = vesselIndex == PrimaryVesselIndex && _jointLoads.TryGetValue(partInstanceId, out var load) ? load.Ratio : 0.0;
         return new ServoInfo(part.Spec.Kind, state.Coordinate, target, speed, moving, state.Settings.Locked, state.Settings.MotorOn, state.PowerCut, loopLocked,
-            ServoMotion.ElectricChargeRate(part.Spec, speed));
+            ServoMotion.ElectricChargeRate(part.Spec, speed), state.Rate, loadRatio, state.Overloaded);
     }
 
     /// <summary>The servo line of a part window: "Servo: 37.2 deg, moving to 90.0 deg at 30 deg/s, 0.45 EC/s".</summary>
@@ -148,13 +157,15 @@ public sealed partial class DemoFreePlaySession
     {
         var ci = CultureInfo.InvariantCulture;
         var unit = info.Unit;
-        var state = info.LoopLocked ? "locked by a loop"
+        var state = info.Overloaded ? string.Format(ci, "OVERLOADED ({0:0} % of its limit), holding", info.LoadRatio * 100.0)
+            : info.LoopLocked ? "locked by a loop"
             : info.Locked ? "locked"
             : !info.MotorOn ? "motor off"
             : info.PowerCut ? "no power"
             : info.Moving ? string.Format(ci, "moving to {0:0.0} {1} at {2:0.#} {1}/s, {3:0.00} EC/s", info.Target, unit, info.Speed, info.EcPerSecond)
             : string.Format(ci, "holding, target {0:0.0} {1}", info.Target, unit);
-        return string.Format(ci, "Servo: {0:0.0} {1}, {2}", info.Coordinate, unit, state);
+        var line = string.Format(ci, "Servo: {0:0.0} {1}, {2}", info.Coordinate, unit, state);
+        return info.LoadRatio >= JointConstants.LoadWarningRatio && !info.Overloaded ? string.Format(ci, "{0}, load {1:0} % of its limit", line, info.LoadRatio * 100.0) : line;
     }
 
     // ── Changing ──────────────────────────────────────────────────────────────────────
@@ -251,7 +262,7 @@ public sealed partial class DemoFreePlaySession
     /// Plan 432: moves every servo of the controlled vessel by <paramref name="seconds"/> of simulated time (the step times the warp rate: on rails a servo reaches its target if the time suffices), poses what its moving side
     /// carries when a joint moved by more than its pose tolerance or came to rest, and records the charge the moving servos draw.
     /// </summary>
-    private void StepServos(double seconds)
+    private void StepServos(double seconds, bool physicsStep)
     {
         _servoDrawRate = 0.0;
         if (seconds <= 0 || World.Vessels.Count <= PrimaryVesselIndex || !ServoParts.HasServos)
@@ -262,6 +273,12 @@ public sealed partial class DemoFreePlaySession
         var lookup = LookupFor(parts);
         if (lookup.Count == 0)
             return;
+        // Plan 447: in a physics step the joints run their dynamics; on rails (warp) they settle kinematically at the set speed.
+        if (ArticulatedServos && physicsStep)
+        {
+            StepServosDynamic(entry, parts, states, seconds);
+            return;
+        }
         var rig = RigFor(entry, parts);
         var pool = ServoPoolFraction(entry);
         Dictionary<string, ServoState>? changed = null;
@@ -278,7 +295,8 @@ public sealed partial class DemoFreePlaySession
                 ? new ServoStepResult(state.Coordinate, false, 0.0, state.PowerCut)
                 : ServoMotion.Step(spec, state, seconds, pool, servo.Definition.Robotics?.AutoShift);
             var posedBefore = state.PosedCoordinate;
-            var next = state with { Coordinate = step.Coordinate, PowerCut = step.PowerCut, Posed = posedBefore };
+            // A kinematic step (rails, or dynamics off) leaves no rate and no drive command: the joint is where the law puts it.
+            var next = state with { Coordinate = step.Coordinate, PowerCut = step.PowerCut, Posed = posedBefore, Rate = 0.0, Command = null };
             if (step.Moving)
                 draw += ServoMotion.ElectricChargeRate(spec, step.Speed);
             var gap = System.Math.Abs(next.Coordinate - posedBefore);

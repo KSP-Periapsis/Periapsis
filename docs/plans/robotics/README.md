@@ -1,6 +1,6 @@
 # Robotics roadmap: servos, rotors, propellers and the KAL controller
 
-**Status:** steps 1 to 4 (the kinematic milestone) DONE in plan 432 (2026-10-20, [`../432-robotics-01-04.md`](../432-robotics-01-04.md), data in [`docs/39`](../../39-robotic-parts.md)); steps 5 to 8 are PLAN (roadmap only). Each remaining step becomes its own numbered plan plus task doc when picked up, per `../how-to-implement-a-plan.md`. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`.
+**Status:** steps 1 to 4 (the kinematic milestone) DONE in plan 432 (2026-10-20, [`../432-robotics-01-04.md`](../432-robotics-01-04.md), data in [`docs/39`](../../39-robotic-parts.md)); step 5 (articulated dynamics) DONE in plan 449 (2026-10-20, [`../449-robotics-05-articulated-dynamics.md`](../449-robotics-05-articulated-dynamics.md), rules in `docs/39` section 5b); steps 6 to 8 are PLAN (roadmap only). Each remaining step becomes its own numbered plan plus task doc when picked up, per `../how-to-implement-a-plan.md`. Godot head only (Unity frozen, ADR-017); shared rules in `sim/` and `data/`.
 
 **Corrections from the census of plan 432** (details in `docs/39`): 13 posable servos, not 12 (5 hinges, 4 pistons, 4 rotation servos); the two rotor engines have no `ModuleResourceAutoShiftState` (19 of 21 do); the hinge models are drawn at `modelInitialAngle` (90 on `hinge_03`, `hinge_03_s`, `hinge_04`) and `servoCoMOffset`, `useMultipleDragCubes` and a piston's `slaveTransformNames` are keys of the modules; `hinge_03*`/`hinge_04` give no `mainAxis` (the axis follows from their nodes); four rotation servos name a `COL1` their model lacks. Steps 5 and 6 should read `servoCoMOffset` for the link's own mass.
 **Clean-room:** every number marked `[C]` or `[P]` is read from the install's part configs (Serenity expansion, `Parts/Robotics`, `Parts/Propellers`) and `Physics.cfg`. Where the files do not say how a module behaves, the behaviour is marked `[H]` and listed as an owner observation to collect (section 7). No decompiled source is used or needed.
@@ -52,7 +52,7 @@ The sim treats a vessel as one rigid body: `WorldVessel.AssemblyParts` carries f
 | 2 | [`02-save-format.md`](02-save-format.md) | Per-module cfg fields in `.craft` and `.sfs`, round trip, the KAL program node | step 1; owner sample of a saved servo |
 | 3 | [`03-editor.md`](03-editor.md) | Place, preview range of motion, part-window settings (target, speed, lock, motor, damping, invert), node-set choice | steps 1 and 2; plans 380 (row pattern), 375 (assigning servo actions) |
 | 4 | [`04-kinematic-servos.md`](04-kinematic-servos.md) | Locked and slow servos move: pose, mass properties, colliders, per-position drag cubes, EC use | step 3; plans 015, 020, 396 |
-| 5 | [`05-articulated-dynamics.md`](05-articulated-dynamics.md) | Reduced-coordinate dynamics: reaction, motor limits, damping, joint loads, wobble, breaking hook | step 4; backlog "parts breaking" |
+| 5 | [`05-articulated-dynamics.md`](05-articulated-dynamics.md) | **DONE (plan 449).** Reduced-coordinate dynamics: reaction, motor limits, damping, joint loads, wobble, overload event (breaking: backlog [`parts-breaking`](../backlog/parts-breaking.md)) | step 4 |
 | 6 | [`06-rotors-propellers.md`](06-rotors-propellers.md) | Rotor spool, brake, RPM; blade aero through the lift model; torque; EC and fuel; rotor engines | steps 4 and 5; plans 168, 215, 355 |
 | 7 | [`07-kal-controller.md`](07-kal-controller.md) | KAL timelines, key frames, playback modes, action groups | steps 2 to 4; plan 375 |
 | 8 | [`08-performance-and-verification.md`](08-performance-and-verification.md) | Budgets, caches, determinism, the cross-step test matrix | all |
@@ -66,7 +66,7 @@ Steps 1 to 4 are a complete, shippable kinematic milestone. Step 6 needs the spi
 - **Multipart vessels and attitude (plans 015, 020).** Part poses are fixed at launch today; step 4 makes the pose of every part below a servo time-varying, so `World.RebaseParts`, split and merge, `CraftAssembly.CentreOfMass` and `MomentOfInertia` read it per step.
 - **Struts (plan 336).** A strut is "satisfied already" in a rigid body. Across a servo it must lock that joint: step 4 disables motion for a strut bridging a servo's two sides and warns in the editor. The only place struts change.
 - **Plan 396 drag cubes.** `ServoDragCubes.ForFraction` already blends by fraction; step 4 feeds it the live coordinate instead of the launch value.
-- **Parts breaking (backlog; no stub exists, step 5 opens one).** Without breaking, "structural limits" can only clamp a servo or report overload. Step 5 produces a joint-load value; the breaking plan decides what separates.
+- **Parts breaking (backlog stub [`parts-breaking`](../backlog/parts-breaking.md), opened by plan 449).** Without breaking, "structural limits" clamp a servo (it holds) and report overload. Step 5 produces a joint-load value and the overload event; the breaking plan decides what separates.
 - **Electric charge (plans 394, `25` section 10).** Servos and rotors consume EC with the auto-shift rule; rotor-engine alternators produce it.
 
 ## 6. Save format (summary; detail in step 2)

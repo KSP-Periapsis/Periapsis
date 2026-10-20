@@ -90,8 +90,12 @@ public sealed class PhysicsConfig
         double analyticLerpRateSkin,
         double machTempLerpStartMach = 2.0,
         double machTempLerpEndMach = 5.0,
-        double machTempLerpExponent = 1.0)
+        double machTempLerpExponent = 1.0,
+        double jointBreakForceFactor = DefaultJointBreakFactor,
+        double jointBreakTorqueFactor = DefaultJointBreakFactor)
     {
+        JointBreakForceFactor = jointBreakForceFactor;
+        JointBreakTorqueFactor = jointBreakTorqueFactor;
         DragMultiplier = dragMultiplier;
         DragCubeMultiplier = dragCubeMultiplier;
         AngularDragMultiplier = angularDragMultiplier;
@@ -131,6 +135,15 @@ public sealed class PhysicsConfig
     /// &gt;1 imply slow start fast finish". Corpus value 3. Absent from a config, 1 (linear) keeps plan 070's blend.
     /// </summary>
     public double MachTempLerpExponent { get; }
+
+    /// <summary>The factor a config without the keys uses (a fixture; the install's own file says 50 for both, plan 447).</summary>
+    public const double DefaultJointBreakFactor = 50.0;
+
+    /// <summary><c>jointBreakForceFactor</c> (plan 447, robotics step 5): scales a servo part's <c>breakingForce</c> to the load its joint carries before it is overloaded. Read from the file; the install has 50.</summary>
+    public double JointBreakForceFactor { get; }
+
+    /// <summary><c>jointBreakTorqueFactor</c>: the same for <c>breakingTorque</c> (install: 50).</summary>
+    public double JointBreakTorqueFactor { get; }
 
     // --- §1.4.1 aerodynamic force scalars ---------------------------------------------------
 
@@ -312,7 +325,9 @@ public sealed class PhysicsConfig
             analyticLerpRateSkin,
             machTempLerpStart,
             machTempLerpEnd,
-            machTempLerpExponent);
+            machTempLerpExponent,
+            ReadDouble(file, "jointBreakForceFactor", DefaultJointBreakFactor),
+            ReadDouble(file, "jointBreakTorqueFactor", DefaultJointBreakFactor));
     }
 
     private static IReadOnlyDictionary<string, LiftingSurfaceCurveSet> ParseLiftingSurfaceCurves(ConfigNode node)
