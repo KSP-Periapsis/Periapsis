@@ -1463,6 +1463,9 @@ public sealed partial class DemoFreePlaySession
                 return ViewMode;
             if (_isDrivable)
                 return FlightViewMode.Rover;
+            // Plan 416: near a vessel target the ball shows the target view (velocity relative to it, the target's markers).
+            if (AutoTargetView())
+                return FlightViewMode.Docking;
             return PrimaryUsesRadialCameraUp() ? FlightViewMode.Surface : FlightViewMode.Orbit;
         }
     }
@@ -1535,6 +1538,8 @@ public sealed partial class DemoFreePlaySession
             PrimaryVesselIndex,
             ManoeuvrePlan.Count > 0 ? ManoeuvrePlan.Nodes.ToArray() : null,
             ManoeuvrePlan.SelectedIndex);
+        // Plan 416: the target goes with the record the same way.
+        CommitTargetToWorld();
     }
 
     /// <summary>
@@ -1614,6 +1619,8 @@ public sealed partial class DemoFreePlaySession
         ManoeuvrePlan.Restore(
             vessel.ManoeuvreNodes ?? System.Array.Empty<Vessel.ManoeuvreNode>(),
             vessel.ManoeuvreSelectedIndex);
+        // Plan 416: the target the vessel had.
+        RestoreTargetFromWorld();
     }
 
 
@@ -2157,8 +2164,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.landing-aids", ref lapH);
         // ControlAttitude (plan 089): the navball shows where the pilot's nose points, which for an SPH plane is
         // body -Y, not body +Z.
         var attitude = ControlAttitude;
+        var targetVelocity = TargetRelativeVelocityOfVessel();
         var navRef = NavReference.Compute(relState.Position, relState.Velocity, attitude, effective,
-            body.RotationPeriod);
+            body.RotationPeriod, targetVelocity);
         if (TryTargetWorldDirection() is { } targetDir)
             navRef = navRef with { TargetDirection = targetDir };
 
@@ -2363,7 +2371,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.flight-analysis", ref lapH);
         // Check if a directional hold is available (any mode except Current can produce a quaternion).
         var orbitalBasisDef = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
         var progradeDef = NavReference.ProgradeDefined(
-            relState.Position, relState.Velocity, effective, body.RotationPeriod);
+            relState.Position, relState.Velocity, effective, body.RotationPeriod, targetRelativeVelocity: targetVelocity);
 
         // Manoeuvre burn direction for stability hold (plan 035).
         var manoeuvreDirection = GetManoeuvreBurnDirection(relState);
@@ -2373,10 +2381,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.flight-analysis", ref lapH);
                                        _holdMode, navRef, orbitalBasisDef, progradeDef, attitude,
                                        navRef.TargetDirection,
                                        manoeuvreBurnDirection: manoeuvreDirection,
-                                       surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effective, body.RotationPeriod),
+                                       surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effective, body.RotationPeriod, targetVelocity),
                                        landingBlend: effective == FlightViewMode.Surface || effective == FlightViewMode.Rover) is not null;
 
         TryTargetRelativeKinematics(out var targetDistance, out var targetRelSpeed, out var targetBodyDir);
+        double? targetClosing = null;
+        TargetApproachInfo? targetApproach = null;
+        if (targetDistance is { } targetDelta && TryGetTargetRelativeMotion(out var deltaPosition, out var deltaVelocity))
+        {
+            targetClosing = targetDelta > 1e-9 ? -Vec3.Dot(deltaPosition, deltaVelocity) / targetDelta : 0.0;
+            targetApproach = NextTargetApproach;
+        }
 
 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.hold-target", ref lapH);
         // Manoeuvre node info (plan 023d, Block 2; burn estimate plan 035).
@@ -2469,7 +2484,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TargetRelativeSpeedMetresPerSecond = targetRelSpeed,
             TargetDistanceMetres = targetDistance,
             TargetDirectionBodyFrame = targetBodyDir,
-            CanDock = targetDistance is { } d
+            TargetKind = targetDistance is null ? TargetKind.None : TargetKind,
+            TargetName = targetDistance is null ? null : TargetName,
+            TargetClosingSpeedMetresPerSecond = targetClosing,
+            TargetClosestApproachMetres = targetApproach?.DistanceMetres,
+            TargetClosestApproachSeconds = targetApproach is { } approach ? approach.UniversalTime - UniversalTime : null,
+            CanDock = TargetVesselIndex is not null
+                && targetDistance is { } d
                 && targetRelSpeed is { } v
                 && d <= DockMaxDistanceMetres
                 && v <= DockMaxRelSpeedMetresPerSecond,
@@ -3680,14 +3701,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             RelativeStateToNavRef(relState, controlOrientation, resolverBody) is { } frame)
         {
             var orbitalBasisDefined = NavReference.OrbitalBasisDefined(relState.Position, relState.Velocity);
-            var progradeDefined = NavReference.ProgradeDefined(
-                relState.Position, relState.Velocity, EffectiveViewMode, resolverBody.RotationPeriod);
             var effectiveView = EffectiveViewMode;
+            var holdTargetVelocity = TargetRelativeVelocityOfVessel();
+            var progradeDefined = NavReference.ProgradeDefined(
+                relState.Position, relState.Velocity, effectiveView, resolverBody.RotationPeriod, targetRelativeVelocity: holdTargetVelocity);
             var controlTarget = StabilityHold.TryResolve(
                 _holdMode, frame, orbitalBasisDefined, progradeDefined, controlOrientation,
                 TryTargetWorldDirection(),
                 manoeuvreBurnDirection: GetManoeuvreBurnDirection(relState),
-                surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effectiveView, resolverBody.RotationPeriod),
+                surfaceSpeed: NavReference.ProgradeSpeed(relState.Position, relState.Velocity, effectiveView, resolverBody.RotationPeriod, holdTargetVelocity),
                 landingBlend: effectiveView == FlightViewMode.Surface || effectiveView == FlightViewMode.Rover);
             resolvedHold = controlTarget is { } target ? (target * k.Inverse).Normalized : null;
         }
@@ -4169,7 +4191,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>
     /// Index of the targeted other vessel, or null. Always a non-primary slot when set.
     /// </summary>
-    public int? TargetVesselIndex { get; private set; }
+    public int? TargetVesselIndex
+    {
+        get => _targetVesselIndex;
+        private set
+        {
+            _targetVesselIndex = value;
+            // Plan 416: one target at a time, a vessel or a body.
+            if (value is not null)
+                TargetBodyId = null;
+        }
+    }
+
+    private int? _targetVesselIndex;
 
     /// <summary>True when vessel <paramref name="index"/> is inside the physics bubble.</summary>
     public bool IsNearbyVesselInPhysics(int index) => _unpacked.ContainsKey(index);
@@ -4315,7 +4349,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         ResetFlightRecord();
         Frozen = false;
         RcsEnabled = true;
-        TargetVesselIndex = null;
+        ClearTarget();
         LastDockFailureReason = null;
         SetViewMode(FlightViewMode.Orbit);
         return true;
@@ -4534,8 +4568,6 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         TargetVesselIndex = null;
     }
 
-    /// <summary>Drop the current target without removing the vessel.</summary>
-    public void ClearTarget() => TargetVesselIndex = null;
 
     /// <summary>
     /// Bookkeeping dock against the current target using <see cref="DockMaxDistanceMetres"/> /
@@ -4546,7 +4578,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         LastDockFailureReason = null;
         if (TargetVesselIndex is not int target || target == PrimaryVesselIndex)
         {
-            LastDockFailureReason = "no target";
+            LastDockFailureReason = TargetBodyId is not null ? "the target is a body, not a vessel" : "no target";
             return false;
         }
 
@@ -4618,10 +4650,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private Vec3? TryTargetWorldDirection()
     {
-        if (!TryGetPrimaryRelativeState(out var self, out _) ||
-            !TryGetTargetRelativeState(out var other, out _))
+        // Plan 416: any target (a vessel, a planet, a moon), whichever body each is about.
+        if (!TryGetTargetRelativeMotion(out var delta, out _))
             return null;
-        var delta = other.Position - self.Position;
         if (delta.SqrMagnitude < 1e-18)
             return null;
         return delta.Normalized;
@@ -4635,13 +4666,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         distanceMetres = null;
         relSpeedMetresPerSecond = null;
         directionBodyFrame = null;
-        if (!TryGetPrimaryRelativeState(out var self, out _) ||
-            !TryGetTargetRelativeState(out var other, out _))
+        if (!TryGetTargetRelativeMotion(out var delta, out var relativeVelocity))
             return false;
 
-        var delta = other.Position - self.Position;
         distanceMetres = delta.Magnitude;
-        relSpeedMetresPerSecond = (other.Velocity - self.Velocity).Magnitude;
+        relSpeedMetresPerSecond = relativeVelocity.Magnitude;
         if (delta.SqrMagnitude > 1e-18)
             directionBodyFrame = ControlAttitude.Inverse.Rotate(delta.Normalized);
         return true;
@@ -4745,7 +4774,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private NavReferenceFrame? RelativeStateToNavRef(StateVector relState, Quat attitude, BodyRecord body)
     {
         var effective = EffectiveViewMode;
-        return NavReference.Compute(relState.Position, relState.Velocity, attitude, effective, body.RotationPeriod);
+        return NavReference.Compute(relState.Position, relState.Velocity, attitude, effective, body.RotationPeriod, TargetRelativeVelocityOfVessel());
     }
 
     /// <summary>

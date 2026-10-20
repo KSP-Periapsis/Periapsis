@@ -172,13 +172,12 @@ public class ManoeuvreEditing270Tests
     }
 
     [Fact]
-    public void Scroll_steps_are_0_1_times_10_with_shift_and_0_1_with_ctrl_and_follow_the_wheel_direction()
+    public void Scroll_steps_are_0_1_and_10_times_that_with_alt_and_follow_the_wheel_direction()
     {
-        Assert.Equal(0.1, ManoeuvreEditing.ScrollDelta(+1, false, false), 12);
-        Assert.Equal(-0.1, ManoeuvreEditing.ScrollDelta(-1, false, false), 12);
-        Assert.Equal(1.0, ManoeuvreEditing.ScrollDelta(+1, true, false), 12);
-        Assert.Equal(0.01, ManoeuvreEditing.ScrollDelta(+1, false, true), 12);
-        Assert.Equal(-1.0, ManoeuvreEditing.ScrollDelta(-1, true, true), 12);
+        Assert.Equal(0.1, ManoeuvreEditing.ScrollDelta(+1, false), 12);
+        Assert.Equal(-0.1, ManoeuvreEditing.ScrollDelta(-1, false), 12);
+        Assert.Equal(1.0, ManoeuvreEditing.ScrollDelta(+1, true), 12);
+        Assert.Equal(-1.0, ManoeuvreEditing.ScrollDelta(-1, true), 12);
     }
 
     [Theory]

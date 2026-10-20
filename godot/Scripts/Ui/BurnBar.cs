@@ -38,22 +38,18 @@ public sealed partial class BurnBar : Control
     /// <summary>The model as of the last <see cref="Refresh"/> (the harness reads the bands and lines).</summary>
     public BurnBarModel Model => _model;
 
-    /// <summary>Plan 385: the stacked strip under the lines, one segment per stage in its own colour (the harness reads the rectangles).</summary>
+    /// <summary>
+    /// Plan 385: the stacked strip under the lines, one segment per stage in its own colour (the harness reads the rectangles). Plan 416: in burn order, the stage that fires next leftmost, the strip
+    /// anchored at its right end (<see cref="BurnBandLayout.Strip"/>).
+    /// </summary>
     public IReadOnlyList<(int Stage, Rect2 Rect)> StripSegments()
     {
         var list = new List<(int, Rect2)>();
         var width = UiTheme.Px(UiTheme.BurnBarTextWidth);
         var top = UiTheme.Px(UiTheme.BurnBarHeight + UiTheme.BurnStripGap);
         var height = UiTheme.Px(UiTheme.BurnStripHeight);
-        var x = 0f;
-        foreach (var band in _model.Bands)
-        {
-            var w = Mathf.Min(width - x, width * (float)band.Fraction);
-            if (w <= 0f)
-                continue;
-            list.Add((band.Stage, new Rect2(x, top, w, height)));
-            x += w;
-        }
+        foreach (var span in BurnBandLayout.Strip(_model.Bands))
+            list.Add((span.Stage, new Rect2(width * (float)span.From, top, width * (float)(span.To - span.From), height)));
         return list;
     }
 

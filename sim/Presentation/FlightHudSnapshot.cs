@@ -61,6 +61,21 @@ public readonly record struct FlightHudSnapshot
     /// <summary>Distance to the target in metres, or null when there is no target.</summary>
     public double? TargetDistanceMetres { get; init; }
 
+    /// <summary>Plan 416: what the target is (none, a vessel, a body).</summary>
+    public TargetKind TargetKind { get; init; }
+
+    /// <summary>Plan 416: the target's name, or null with none.</summary>
+    public string? TargetName { get; init; }
+
+    /// <summary>Plan 416: how fast the distance to the target is closing, m/s (negative while it opens); null with no target.</summary>
+    public double? TargetClosingSpeedMetresPerSecond { get; init; }
+
+    /// <summary>Plan 416: distance of the next closest approach of the current orbit to the target (metres), or null when there is none ahead.</summary>
+    public double? TargetClosestApproachMetres { get; init; }
+
+    /// <summary>Plan 416: seconds until that closest approach, or null.</summary>
+    public double? TargetClosestApproachSeconds { get; init; }
+
     /// <summary>
     /// Unit direction to the target in the vessel body frame (+X right, +Y up, +Z forward),
     /// or null when there is no target.

@@ -288,6 +288,21 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckInfoLanded);
         Do(CheckActions);
 
+        // F2. The target (Plan 416): a vessel's Set as target, Clear target; a body's.
+        DoThenWait(() => Press(T.View.RowButtons[KeyOfName(Debris)]), 5);
+        Do(CheckTargetOffered);
+        DoThenWait(() => Press(T.View.TargetButton), 4);
+        Do(CheckVesselTargeted);
+        Do(() => Shot("tracking-target-vessel"));
+        DoThenWait(() => Press(T.View.TargetButton), 4);
+        Do(CheckTargetCleared);
+        Do(TargetBodyStart);
+        WaitFrames(4);
+        Do(CheckBodyTargeted);
+        Do(() => Shot("tracking-target-body"));
+        DoThenWait(() => Press(T.View.BodyTargetButton), 4);
+        Do(CheckTargetCleared);
+
         // G. Bodies and the cycle keys.
         Do(BodiesStart);
         WaitFrames(3);
@@ -829,6 +844,48 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(!hasLine, "a landed vessel has no orbit line");
         Check(hasDot, "a landed vessel has its dot on the map");
         Check(!map.Markers.Screen.ContainsKey("ap") && !map.Markers.Screen.ContainsKey("pe"), "a landed vessel has no Ap/Pe pills");
+    }
+
+    // ---- F2: the target (Plan 416) --------------------------------------------------------------------------------------------------
+
+    private void CheckTargetOffered()
+    {
+        var row = T.VisibleRows.First(r => r.Name == Debris);
+        var offered = T.View.TargetButton.Text == "Set as target" && !T.View.TargetButton.Disabled && TrackingStationRules.Target(row) is null;
+        // The vessel the player flies cannot target itself: the button is refused with its reason.
+        var controlled = T.VisibleRows.First(r => r.IsControlled);
+        var refusal = TrackingStationRules.Target(controlled);
+        _report["targetOffered"] = new Dictionary<string, object?> { ["button"] = T.View.TargetButton.Text, ["enabled"] = !T.View.TargetButton.Disabled, ["controlledRefusal"] = refusal };
+        Check(offered, "Set as target is offered for another vessel");
+        Check(refusal == "this is the vessel you fly", "the controlled vessel is refused as a target with its reason");
+    }
+
+    private void CheckVesselTargeted()
+    {
+        var index = IndexOf(Debris);
+        var ok = S.TargetVesselIndex == index && S.TargetBodyId is null && T.View.TargetButton.Text == "Clear target";
+        _report["vesselTargeted"] = new Dictionary<string, object?> { ["target"] = S.TargetVesselIndex, ["expected"] = index, ["button"] = T.View.TargetButton.Text };
+        Check(ok, "Set as target on the selected vessel makes it the target and the button reads Clear target");
+    }
+
+    private void CheckTargetCleared()
+    {
+        _report["targetCleared"] = new Dictionary<string, object?> { ["kind"] = S.TargetKind.ToString() };
+        Check(S.TargetKind == TargetKind.None, "Clear target drops the target");
+    }
+
+    private void TargetBodyStart()
+    {
+        T.FocusBody(S.PadBodyId);
+        Press(T.View.BodyTargetButton);
+    }
+
+    private void CheckBodyTargeted()
+    {
+        var name = S.TargetName;
+        _report["bodyTargeted"] = new Dictionary<string, object?> { ["body"] = S.TargetBodyId, ["expected"] = S.PadBodyId, ["panel"] = T.View.BodyPanelTitle, ["button"] = T.View.BodyTargetButton.Text, ["name"] = name };
+        Check(S.TargetBodyId == S.PadBodyId, "Set as target on the focused body makes it the target");
+        Check(T.View.BodyPanelTitle == name && T.View.BodyTargetButton.Text == "Clear target", "the body panel names it and offers Clear target");
     }
 
     private void CheckActions()

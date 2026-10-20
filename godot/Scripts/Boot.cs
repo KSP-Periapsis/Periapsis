@@ -596,7 +596,20 @@ public partial class Boot : Node3D
         _picker.Clicked += (_, partId, position, _) => _hud?.Windows?.HandleWorldClick(DemoFreePlaySession.PrimaryVesselIndex, partId, position);
         // Plan 323: a click on a part of another craft (the one a person left behind) opens that part's window too: its Board button.
         _picker.OtherVessels = () => _others?.Drawn ?? System.Array.Empty<(int, VesselNodes)>();
-        _picker.OtherClicked += (vessel, partId, position, _) => _hud?.Windows?.HandleWorldClick(vessel, partId, position);
+        // Plan 416: a right click on another craft's part opens the vessel's popup (Set as target, Switch to vessel); a left click is the part window as before.
+        _picker.OtherClicked += (vessel, partId, position, right) =>
+        {
+            if (right)
+            {
+                _hud?.Windows?.HandleWorldClick(vessel, null, position);
+                _hud?.OpenVesselMenu(vessel, position);
+            }
+            else
+            {
+                _hud?.TargetPopup?.Close();
+                _hud?.Windows?.HandleWorldClick(vessel, partId, position);
+            }
+        };
         // Plan 269: the map view (M). While it is shown the flight camera, the part picker and the part windows step aside.
         _map = new Map.MapView(_session, _bodies, Log);
         AddChild(_map);

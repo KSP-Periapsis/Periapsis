@@ -41,9 +41,23 @@ public static class SpaceBoundary
     }
 
     /// <summary>
+    /// Plan 416: how many space lines high the surface frame can still be chosen. Above that the vessel is in space whatever its periapsis says.
+    /// </summary>
+    public const double SurfaceFrameCeilingFactor = 4.0;
+
+    /// <summary>The altitude above the equatorial datum beyond which the automatic view is never the surface one (Plan 416).</summary>
+    public static double SurfaceFrameCeilingMetres(BodyRecord body) => AltitudeMetres(body) * SurfaceFrameCeilingFactor;
+
+    /// <summary>
     /// True while the craft is landed/crashed, or while periapsis is still at or
     /// below this body's space line. A radial loft that cannot form Kepler
     /// elements falls back to current sea-level altitude.
+    /// <para>
+    /// <b>Plan 416: not at any height.</b> Periapsis alone chose the frame, so a small retrograde burn on a transfer, halfway to the moon and 6,000 km up, that lowered
+    /// the periapsis through the 70 km line switched the automatic view to Surface. The surface frame subtracts the body's spin (<c>w x r</c>, 1,900 m/s that far out,
+    /// more than the orbital speed), so prograde, retrograde and the hold swung about 96 degrees, and back as the periapsis wavered about the line. The frame is
+    /// the surface one only inside <see cref="SurfaceFrameCeilingMetres"/>.
+    /// </para>
     /// </summary>
     public static bool UseRadialCameraUp(
         BodyRecord body,
@@ -53,6 +67,8 @@ public static class SpaceBoundary
         if (landedOrCrashed)
             return true;
         if (body.EquatorialRadius is not double radius || radius <= 0)
+            return false;
+        if (relative.Position.Magnitude - radius > SurfaceFrameCeilingMetres(body))
             return false;
         if (TryPeriapsisAltitude(body, relative, out var peAlt))
             return peAlt <= AltitudeMetres(body);

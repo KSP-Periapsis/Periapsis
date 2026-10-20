@@ -58,6 +58,16 @@ public sealed class OrbitLineNodes
     /// </summary>
     public int EmphasisedVessel { get; set; } = -1;
 
+    /// <summary>Plan 416: the target vessel (its lines are drawn in the target colour) and the target body (its own orbit line the same); -1 for none.</summary>
+    public int TargetVessel { get; set; } = -1;
+
+    public int TargetBody { get; set; } = -1;
+
+    private bool IsTargetLine(OrbitLine line) =>
+        (line.Kind == OrbitLineKind.Body && TargetBody >= 0 && line.OwnerId == TargetBody)
+        || (TargetVessel >= 0 && line.Kind is OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape && line.OwnerId == TargetVessel)
+        || (TargetVessel >= 0 && line.Kind == OrbitLineKind.PatchLater && line.OwnerId / 8 == TargetVessel);
+
     private bool IsOtherVessel(OrbitLine line) =>
         EmphasisedVessel >= 0 && line.Kind is OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape or OrbitLineKind.PatchLater
         && (line.Kind == OrbitLineKind.PatchLater ? line.OwnerId / 8 : line.OwnerId) != EmphasisedVessel;
@@ -74,6 +84,8 @@ public sealed class OrbitLineNodes
             OrbitLineKind.GhostTransfer => UiTheme.MapGhostTransfer,
             _ => UiTheme.MapEscape,
         };
+        if (IsTargetLine(line))
+            color = UiTheme.MapTargetOrbit;
         if (line.Dimmed)
             color.A *= UiTheme.MapDimmedAlpha;
         color.A *= line.Alpha; // plan 382: a moon orbit too small on screen fades instead of vanishing

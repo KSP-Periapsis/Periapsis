@@ -24,7 +24,7 @@ public sealed record TrackingRowView(string Key, string Title, string Subtitle, 
 /// <param name="RecoverRefusal">Null when Recover is offered, else why not.</param>
 /// <param name="TerminateRefusal">Null when Terminate is offered, else why not.</param>
 /// <param name="CurrentType">The craft's type name (Ship, Probe, ...) when the name and type can be edited (plan 344), else null: the type selector is hidden and the name is not editable.</param>
-public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal, string? CurrentType = null);
+public sealed record TrackingInfoView(string Title, string ClassText, IReadOnlyList<(string Caption, string Value)> Lines, string? FlyRefusal, string? RecoverRefusal, string? TerminateRefusal, string? CurrentType = null, string? TargetRefusal = null, bool IsTarget = false);
 
 /// <summary>
 /// What the tracking station draws over its map (plan 334), built only from <see cref="UiKit"/> and <see cref="UiTheme"/>: a top bar (the station's name, the universal time, Space Centre), a left
@@ -59,6 +59,10 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly Button _fly;
     private readonly Button _recover;
     private readonly Button _terminate;
+    private readonly Button _target;
+    private readonly PanelContainer _bodyPanel;
+    private readonly Label _bodyTitle;
+    private readonly Button _bodyTarget;
     private readonly PanelContainer _bodiesPanel;
     private readonly HFlowContainer _bodies;
     private readonly TimeWarpBar _warpBar;
@@ -201,7 +205,11 @@ public sealed partial class TrackingStationView : CanvasLayer
         _recover.Name = "Recover";
         _terminate = UiKit.ActionButton("Terminate", "Remove the vessel from the game");
         _terminate.Name = "Terminate";
+        // Plan 416: the target, set from here for the vessel the player flies.
+        _target = UiKit.ActionButton("Set as target", "Make this vessel the target of the vessel you fly");
+        _target.Name = "TargetBtn";
         _infoBody.AddChild(_fly);
+        _infoBody.AddChild(_target);
         _infoBody.AddChild(_recover);
         _infoBody.AddChild(_terminate);
         _infoReasons = UiKit.Text("", UiTheme.FontCaption, UiTheme.Warning);
@@ -219,6 +227,19 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoPanel = UiKit.Panel(infoColumn);
         _infoPanel.Name = "InfoPanel";
         _infoBody.Visible = false;
+
+        // Plan 416: a body focused in the station: its name and the one thing to do with it, Set as target.
+        var bodyColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        bodyColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _bodyTitle = UiKit.Text("", UiTheme.FontHeading, UiTheme.MapTarget);
+        _bodyTitle.Name = "BodyTitle";
+        bodyColumn.AddChild(_bodyTitle);
+        _bodyTarget = UiKit.ActionButton("Set as target", "Make this body the target of the vessel you fly");
+        _bodyTarget.Name = "BodyTargetBtn";
+        bodyColumn.AddChild(_bodyTarget);
+        _bodyPanel = UiKit.Panel(bodyColumn);
+        _bodyPanel.Name = "BodyPanel";
+        _bodyPanel.Visible = false;
 
         // Bottom: the bodies and the warp bar.
         _bodies = new HFlowContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -252,6 +273,10 @@ public sealed partial class TrackingStationView : CanvasLayer
     public event Action? RecoverPressed;
     public event Action? TerminatePressed;
 
+    /// <summary>Plan 416: Set as target / Clear target was pressed, for the vessel (<see cref="TargetPressed"/>) or the focused body (<see cref="BodyTargetPressed"/>).</summary>
+    public event Action? TargetPressed;
+    public event Action? BodyTargetPressed;
+
     /// <summary>Raised with the rate a step button of the warp bar asks for.</summary>
     public event Action<double>? WarpRequested;
 
@@ -270,6 +295,26 @@ public sealed partial class TrackingStationView : CanvasLayer
     /// <summary>The type whose button is lit, or null.</summary>
     public string? TypeLit { get; private set; }
     public Button FlyButton => _fly;
+
+    /// <summary>Plan 416: the vessel's target button and the focused body's.</summary>
+    public Button TargetButton => _target;
+
+    public Button BodyTargetButton => _bodyTarget;
+
+    /// <summary>The body panel's title as drawn, or "" while it is hidden.</summary>
+    public string BodyPanelTitle => _bodyPanel.Visible ? _bodyTitle.Text : "";
+
+    /// <summary>Plan 416: shows the focused body's panel (<paramref name="name"/> not null) with its target button, or hides it.</summary>
+    public void SetBodyTarget(string? name, bool isTarget, string? refusal)
+    {
+        _bodyPanel.Visible = name is not null;
+        if (name is null)
+            return;
+        _bodyTitle.Text = name;
+        _bodyTarget.Text = isTarget ? "Clear target" : "Set as target";
+        SetAction(_bodyTarget, "Make this body the target of the vessel you fly", refusal);
+        CallDeferred(nameof(Place));
+    }
     public Button RecoverButton => _recover;
     public Button TerminateButton => _terminate;
     public TimeWarpBar WarpBar => _warpBar;
@@ -343,6 +388,7 @@ public sealed partial class TrackingStationView : CanvasLayer
         AddChild(_root);
         _root.AddChild(_listPanel);
         _root.AddChild(_infoPanel);
+        _root.AddChild(_bodyPanel);
         _root.AddChild(_bodiesPanel);
         _root.AddChild(_top);
         _root.AddChild(_notice);
@@ -351,8 +397,10 @@ public sealed partial class TrackingStationView : CanvasLayer
         _fly.Pressed += () => FlyPressed?.Invoke();
         _recover.Pressed += () => RecoverPressed?.Invoke();
         _terminate.Pressed += () => TerminatePressed?.Invoke();
+        _target.Pressed += () => TargetPressed?.Invoke();
+        _bodyTarget.Pressed += () => BodyTargetPressed?.Invoke();
         _root.Resized += Place;
-        foreach (var control in new Control[] { _top, _infoPanel, _bodiesPanel, _warpBar })
+        foreach (var control in new Control[] { _top, _infoPanel, _bodyPanel, _bodiesPanel, _warpBar })
             control.Resized += Place;
         CallDeferred(nameof(Place));
     }
@@ -586,6 +634,8 @@ public sealed partial class TrackingStationView : CanvasLayer
                     _lineLabels[i].Value.Text = info.Lines[i].Value;
             }
         }
+        _target.Text = info.IsTarget ? "Clear target" : "Set as target";
+        SetAction(_target, "Make this vessel the target of the vessel you fly", info.TargetRefusal);
         SetAction(_fly, "Take control of this vessel and go to the flight", info.FlyRefusal);
         SetAction(_recover, "Take the vessel home: its crew return to the roster", info.RecoverRefusal);
         SetAction(_terminate, "Remove the vessel from the game", info.TerminateRefusal);
@@ -641,6 +691,9 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoPanel.Size = new Vector2(infoWidth, 0);
         _infoPanel.Size = new Vector2(infoWidth, _infoPanel.GetCombinedMinimumSize().Y);
         _infoPanel.Position = new Vector2(size.X - margin - infoWidth, margin);
+        _bodyPanel.Size = new Vector2(infoWidth, 0);
+        _bodyPanel.Size = new Vector2(infoWidth, _bodyPanel.GetCombinedMinimumSize().Y);
+        _bodyPanel.Position = new Vector2(size.X - margin - infoWidth, margin + _infoPanel.Size.Y + gap);
 
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
         _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin - bodiesHeight);

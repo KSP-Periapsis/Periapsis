@@ -232,10 +232,14 @@ public struct OrbitLineQuery
     /// <summary>Plan 270: the manoeuvre plan whose planned orbits, node markers and burn directions are sampled; null for none.</summary>
     public ManoeuvrePlan? Plan;
 
+    /// <summary>Plan 416: another vessel whose own path is drawn as well (the target vessel in a flight's map); -1 for none. Without <see cref="AllVessels"/> only <see cref="VesselIndex"/> was sampled.</summary>
+    public int TargetVessel;
+
     public static OrbitLineQuery Default => new()
     {
         FocusBodyId = -1,
         VesselIndex = -1,
+        TargetVessel = -1,
         CloseMultiplier = OrbitLines.DefaultCloseMultiplier,
         SoiMultiplier = OrbitLines.DefaultSoiMultiplier,
         CraftOrbitHideMetres = OrbitLines.DefaultCraftOrbitHideMetres,
@@ -1129,6 +1133,13 @@ public sealed class OrbitLines
             vesselKeep.Add(index);
             SampleVessel(world, query, tier, index, set, query.VesselLandedOrCrashed);
             SampleManoeuvres(world, query, index, set);
+            // Plan 416: the target vessel's own orbit as well (not on the ground: its elements are bookkeeping there).
+            if (query.TargetVessel >= 0 && query.TargetVessel != index && query.TargetVessel < world.Vessels.Count
+                && world.Vessels[query.TargetVessel].Kind != VesselKind.GroundFixture)
+            {
+                vesselKeep.Add(query.TargetVessel);
+                SampleVessel(world, query, tier, query.TargetVessel, set, world.Vessels[query.TargetVessel].LandedBodyFixed is not null);
+            }
         }
         else
         {

@@ -136,16 +136,25 @@ public static class DockingToolModel
     public static string Badge(int? targetIndex, double? distanceMetres) =>
         targetIndex is null || !distanceMetres.HasValue ? "" : FlightToolText.Distance(distanceMetres.Value);
 
-    /// <summary>The target line for a session now.</summary>
+    /// <summary>
+    /// The target line for a session now. Plan 416: a body target reads "target: Moon (body)  12.1 km  1.2 m/s" and the dock button has nothing to dock with; a vessel target is as before
+    /// (named by index, the Docking tool's own words).
+    /// </summary>
     public static string TargetLine(DemoFreePlaySession session)
     {
-        var hud = session.TargetVesselIndex is null ? null : session.BuildFlightHudSnapshot();
+        if (session.TargetKind == TargetKind.None)
+            return "no target";
+        var hud = session.BuildFlightHudSnapshot();
+        if (session.TargetKind == TargetKind.Body)
+            return "target: " + session.TargetName + " (body)"
+                + (hud?.TargetDistanceMetres is { } distance ? "  " + FlightToolText.Distance(distance) : "")
+                + (hud?.TargetRelativeSpeedMetresPerSecond is { } speed ? "  " + speed.ToString("F1", Inv) + " m/s" : "");
         return TargetLine(session.TargetVesselIndex, hud?.TargetDistanceMetres, hud?.TargetRelativeSpeedMetresPerSecond);
     }
 
-    /// <summary>The rail badge for a session now.</summary>
+    /// <summary>The rail badge for a session now (the distance to the target of either kind).</summary>
     public static string Badge(DemoFreePlaySession session) =>
-        session.TargetVesselIndex is null ? "" : Badge(session.TargetVesselIndex, session.BuildFlightHudSnapshot()?.TargetDistanceMetres);
+        !session.HasTarget ? "" : Badge(1, session.BuildFlightHudSnapshot()?.TargetDistanceMetres);
 
     /// <summary>The last dock refusal, or empty.</summary>
     public static string FailureLine(DemoFreePlaySession session) =>

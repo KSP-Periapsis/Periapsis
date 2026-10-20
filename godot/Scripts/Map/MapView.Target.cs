@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.World;
+
+namespace Periapsis.GodotHead.Map;
+
+/// <summary>
+/// Plan 416: targeting in the flight map. A click on a body (its sphere), on another vessel's dot, or on the orbit line of either, opens <see cref="TargetMenu"/> (Set as target / Clear
+/// target, Focus); the target is drawn in its own colour (dot, name, orbit line) and the closest approaches of the current orbit to it are marked on both orbits with their distance and time.
+/// Every other vessel has a dot with its name in the flight map (the tracking station already had them); only the target's orbit is drawn besides the controlled vessel's.
+/// </summary>
+public sealed partial class MapView
+{
+    private TargetMenu _targetMenu = null!;
+    private (Vector2 Position, TargetPick Pick, ulong DueMs)? _pendingTargetMenu;
+
+    /// <summary>What a click picked: a body or a vessel.</summary>
+    public readonly record struct TargetPick(TargetKind Kind, int Id);
+
+    /// <summary>The popup of a click on a body or another vessel (Plan 416).</summary>
+    public TargetMenu TargetPopup => _targetMenu;
+
+    /// <summary>The marker key of another vessel's dot in the flight map: "ov" and its index.</summary>
+    public static string OtherVesselKey(int index) => "ov" + index.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>The marker key of a closest-approach marker: "ca{n}v" on the vessel's orbit, "ca{n}t" at the target.</summary>
+    public static string ApproachKey(int index, bool vesselSide) => "ca" + index.ToString(CultureInfo.InvariantCulture) + (vesselSide ? "v" : "t");
+
+    private void CreateTargetMenu()
+    {
+        _targetMenu = new TargetMenu();
+        _menuLayer.AddChild(_targetMenu);
+        _editor.MarkerPicker = position => PickTarget(position) is not null;
+        _editor.MarkerUnderPointerIsDotOrSphere = position => PickTarget(position, includeLines: false) is not null;
+        _editor.MarkerClicked += position =>
+        {
+            if (PickTarget(position) is { } pick)
+            {
+                // A second click of a double click focuses it instead (OnLeftPressed): the menu waits out the double-click time.
+                _pendingTargetMenu = (position, pick, Time.GetTicksMsec() + (ulong)(UiTheme.MapDoubleClickSeconds * 1000.0) + 30);
+            }
+        };
+    }
+
+    /// <summary>Opens a menu that was waiting out a double click, once the time has passed (called every frame).</summary>
+    private void UpdatePendingTargetMenu()
+    {
+        if (_pendingTargetMenu is not { } pending || Time.GetTicksMsec() < pending.DueMs)
+            return;
+        _pendingTargetMenu = null;
+        OpenTargetMenu(pending.Position, pending.Pick);
+    }
+
+    /// <summary>Opens the target menu for a body or a vessel at a screen position (the harness and a click call this).</summary>
+    public void OpenTargetMenu(Vector2 position, TargetPick pick)
+    {
+        string name;
+        bool isTarget;
+        Action set;
+        Action focus;
+        if (pick.Kind == TargetKind.Body)
+        {
+            name = BodyName(pick.Id);
+            isTarget = _session.TargetBodyId == pick.Id;
+            set = () => _session.SetTargetBody(pick.Id);
+            focus = () => FocusBody(pick.Id);
+        }
+        else
+        {
+            if (pick.Id < 0 || pick.Id >= _session.World.Vessels.Count)
+                return;
+            name = string.IsNullOrEmpty(_session.World.Vessels[pick.Id].Vessel.Name) ? "Vessel " + pick.Id : _session.World.Vessels[pick.Id].Vessel.Name!;
+            isTarget = _session.TargetVesselIndex == pick.Id;
+            set = () => _session.SetTarget(pick.Id);
+            focus = () => FocusVessel(pick.Id);
+        }
+        _menu.Close();
+        _pathMenu.Close();
+        _targetMenu.OpenAt(position, name, isTarget, set, () => _session.ClearTarget(),
+            new[] { new TargetMenu.Entry("Focus", "Centre the map on this", focus) });
+    }
+
+    private string BodyName(int bodyId)
+    {
+        foreach (var body in _session.World.Bodies)
+        {
+            if (body.Id == bodyId)
+                return DemoFreePlaySession.DebugBodyName(body);
+        }
+        return "Body " + bodyId;
+    }
+
+    // ---- picking ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The body or other vessel under a screen position, or null: another vessel's dot, a body's sphere (a moon over its planet when both are under the pointer), then, further from the
+    /// pointer, the orbit line of a body or of another vessel (within <see cref="UiTheme.MapLinePickPixels"/>).
+    /// </summary>
+    public TargetPick? PickTarget(Vector2 screen, bool includeLines = true)
+    {
+        if (StationMode)
+            return null;
+        var dotLimit = UiTheme.Px(UiTheme.MapNodePickPixels);
+        var best = double.MaxValue;
+        TargetPick? pick = null;
+        foreach (var (key, at) in _markers.Screen)
+        {
+            if (!key.StartsWith("ov", StringComparison.Ordinal) || !int.TryParse(key.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+                continue;
+            var d = at.DistanceTo(screen);
+            if (d <= dotLimit && d < best)
+            {
+                best = d;
+                pick = new TargetPick(TargetKind.Vessel, index);
+            }
+        }
+        if (pick is not null)
+            return pick;
+
+        // Bodies: inside the sphere as drawn, or within the click distance of its centre; the smallest on screen wins (a moon in front of its planet).
+        var pixelsPerRadian = PixelsPerRadian();
+        var smallest = double.MaxValue;
+        foreach (var (bodyId, centre) in _bodyScreen)
+        {
+            if (!_spheres.TryGetValue(bodyId, out var entry))
+                continue;
+            var distanceUnits = (entry.Root.GlobalPosition - _camera.GlobalPosition).Length();
+            var radiusPixels = distanceUnits > 1e-9 ? entry.Root.Basis.Scale.X / distanceUnits * pixelsPerRadian : 0.0;
+            var reach = System.Math.Max(UiTheme.Px(UiTheme.MapFocusClickPixels), radiusPixels);
+            var d = centre.DistanceTo(screen);
+            if (d <= reach && radiusPixels < smallest)
+            {
+                smallest = radiusPixels;
+                pick = new TargetPick(TargetKind.Body, bodyId);
+            }
+        }
+        if (pick is not null || !includeLines)
+            return pick;
+        return PickTargetLine(screen);
+    }
+
+    /// <summary>The body orbit line or other vessel's orbit line nearest to a screen position within the line pick distance, or null.</summary>
+    private TargetPick? PickTargetLine(Vector2 screen)
+    {
+        var limit = UiTheme.Px(UiTheme.MapLinePickPixels);
+        var best = (double)limit;
+        TargetPick? pick = null;
+        var primary = DemoFreePlaySession.PrimaryVesselIndex;
+        foreach (var line in _set.Lines)
+        {
+            TargetPick candidate;
+            switch (line.Kind)
+            {
+                case OrbitLineKind.Body when line.Alpha >= 0.5f:
+                    candidate = new TargetPick(TargetKind.Body, line.OwnerId);
+                    break;
+                case OrbitLineKind.Vessel or OrbitLineKind.Patch or OrbitLineKind.Escape when line.OwnerId != primary:
+                    candidate = new TargetPick(TargetKind.Vessel, line.OwnerId);
+                    break;
+                default:
+                    continue;
+            }
+            var d = DistanceToLine(line, screen, best);
+            if (d < best)
+            {
+                best = d;
+                pick = candidate;
+            }
+        }
+        return pick;
+    }
+
+    private double DistanceToLine(Periapsis.Sim.Presentation.OrbitLine line, Vector2 screen, double stopBelow)
+    {
+        var best = double.MaxValue;
+        Vector2? previous = null;
+        var count = line.Count;
+        for (var i = 0; i <= count; i++)
+        {
+            if (i == count && !line.Closed)
+                break;
+            var world = MapPosition(line.Points[i % count]);
+            if (_camera.IsPositionBehind(world))
+            {
+                previous = null;
+                continue;
+            }
+            var point = _camera.UnprojectPosition(world);
+            if (previous is { } from)
+            {
+                var d = DistanceToSegment(screen, from, point);
+                if (d < best)
+                    best = d;
+                if (best < stopBelow * 0.1)
+                    break;
+            }
+            previous = point;
+        }
+        return best;
+    }
+
+    private static double DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var ab = b - a;
+        var length2 = ab.LengthSquared();
+        if (length2 < 1e-9f)
+            return p.DistanceTo(a);
+        var t = Mathf.Clamp((p - a).Dot(ab) / length2, 0f, 1f);
+        return p.DistanceTo(a + ab * t);
+    }
+
+    // ---- drawn -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Other vessels' dots and the closest-approach markers; called between the markers' begin and end of the flight map.</summary>
+    private void PlaceTargetMarkers(Periapsis.Sim.World.World world)
+    {
+        var primary = DemoFreePlaySession.PrimaryVesselIndex;
+        for (var i = 0; i < world.Vessels.Count; i++)
+        {
+            var entry = world.Vessels[i];
+            if (i == primary || entry.Kind == VesselKind.GroundFixture || !_session.TryVesselInertialPosition(i, out var inertial))
+                continue;
+            var isTarget = _session.TargetVesselIndex == i;
+            var debris = VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris;
+            var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? "Vessel " + i : entry.Vessel.Name!;
+            _markers.Place(OtherVesselKey(i), MapPosition(inertial - _origin), _camera, isTarget ? UiTheme.MapTarget : UiTheme.MapOtherVessel, name,
+                dot: true, pill: false, dotPixels: isTarget ? UiTheme.MapDotSize * 1.4f : null);
+        }
+
+        var approaches = _session.TargetApproaches;
+        for (var n = 0; n < approaches.Count; n++)
+        {
+            var a = approaches[n];
+            if (!world.BodyPositions.TryGetValue(a.ReferenceBodyId, out var centre))
+                continue;
+            var label = "CA " + FlightToolText.Distance(a.DistanceMetres) + "  " + FlightToolText.Countdown(a.UniversalTime - world.UniversalTime);
+            _markers.Place(ApproachKey(n, true), MapPosition(centre + a.VesselPosition - _origin), _camera, UiTheme.MapClosestApproach, label, dot: true, pill: true);
+            _markers.Place(ApproachKey(n, false), MapPosition(centre + a.TargetPosition - _origin), _camera, UiTheme.MapClosestApproach, "", dot: true, pill: false);
+        }
+    }
+}

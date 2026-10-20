@@ -96,6 +96,8 @@ public sealed partial class TrackingStationController : Node
         _view.FilterChosen += SetFilter;
         _view.BodyPressed += FocusBody;
         _view.FlyPressed += Fly;
+        _view.TargetPressed += ToggleVesselTarget;
+        _view.BodyTargetPressed += ToggleBodyTarget;
         _view.RecoverPressed += () => AskToRemove(VesselRemoval.Recover);
         _view.TerminatePressed += () => AskToRemove(VesselRemoval.Terminate);
         _view.WarpRequested += rate => WarpRequested?.Invoke(rate);
@@ -227,8 +229,10 @@ public sealed partial class TrackingStationController : Node
         if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || _session.TrackingInfoFor(row.Index) is not { } info)
         {
             _view.SetInfo(null);
+            UpdateBodyTarget();
             return;
         }
+        UpdateBodyTarget();
         _view.SetInfo(new TrackingInfoView(
             row.Name,
             TrackingStationModel.TypeText(row),
@@ -236,7 +240,51 @@ public sealed partial class TrackingStationController : Node
             TrackingStationRules.Fly(row),
             TrackingStationRules.Recover(row, _session.PadBodyId),
             TrackingStationRules.Terminate(row),
-            TrackingStationRules.Rename(row) is null ? row.TypeName ?? VesselTypes.Ship : null));
+            TrackingStationRules.Rename(row) is null ? row.TypeName ?? VesselTypes.Ship : null,
+            TrackingStationRules.Target(row), row.IsTarget));
+    }
+
+    // ---- the target (Plan 416) -----------------------------------------------------------------------------------------------
+
+    /// <summary>The focused body's panel: its name and Set as target; hidden while a vessel is selected.</summary>
+    private void UpdateBodyTarget()
+    {
+        if (_selectedKey is not null || _focusedBody < 0)
+        {
+            _view.SetBodyTarget(null, false, null);
+            return;
+        }
+        var name = "Body " + _focusedBody;
+        foreach (var body in _session.World.Bodies)
+        {
+            if (body.Id == _focusedBody)
+                name = DemoFreePlaySession.DebugBodyName(body);
+        }
+        _view.SetBodyTarget(name, _session.TargetBodyId == _focusedBody, null);
+    }
+
+    /// <summary>Set as target / Clear target for the selected vessel (the controlled vessel is the one that targets, so it is refused for itself).</summary>
+    public void ToggleVesselTarget()
+    {
+        if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row) || TrackingStationRules.Target(row) is not null)
+            return;
+        if (row.IsTarget)
+            _session.ClearTarget();
+        else
+            _session.SetTarget(row.Index);
+        Refresh(force: true);
+    }
+
+    /// <summary>Set as target / Clear target for the focused body.</summary>
+    public void ToggleBodyTarget()
+    {
+        if (_focusedBody < 0)
+            return;
+        if (_session.TargetBodyId == _focusedBody)
+            _session.ClearTarget();
+        else
+            _session.SetTargetBody(_focusedBody);
+        UpdateBodyTarget();
     }
 
     // ---- selection ----------------------------------------------------------------------------------------------------------------

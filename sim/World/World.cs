@@ -306,6 +306,14 @@ public sealed class World
         _vessels[index] = _vessels[index] with { ActionAssignmentsByPart = assignments is { Count: > 0 } ? assignments : null };
     }
 
+    /// <summary>Set the target a vessel keeps (Plan 416): <c>body:5</c> or <c>vessel:Name#0</c> (see <c>DemoFreePlaySession.TargetKey</c>), null for none.</summary>
+    public void SetTarget(int index, string? key)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { Target = string.IsNullOrEmpty(key) ? null : key };
+    }
+
     /// <summary>Set a vessel's action-group states (plan 375). Null means every group off.</summary>
     public void SetActionGroups(int index, Craft.ActionGroupStates? states)
     {
@@ -742,7 +750,8 @@ public sealed class World
                 DockedNames: snap.DockedNames,
                 PlaqueText: snap.PlaqueText,
                 ActionAssignmentsByPart: snap.ActionAssignmentsByPart,
-                ActionGroups: snap.ActionGroups));
+                ActionGroups: snap.ActionGroups,
+                Target: snap.Target));
             if (!any || snap.Orbit.Epoch > maxEph)
                 maxEph = snap.Orbit.Epoch;
             any = true;
@@ -2634,6 +2643,10 @@ public sealed class World
         if (entry.ActionGroups is { } groupStates)
             kids.Add(groupStates.ToNode());
 
+        // Plan 416: the target this vessel had when it was last flown.
+        if (!string.IsNullOrEmpty(entry.Target))
+            kids.Add(new ConfigPair("PERIAPSIS_TARGET", entry.Target!));
+
         // Serialize last EC advance UT (plan 076 Block E)
         if (entry.LastEcAdvanceUt is double lastEcUt)
             kids.Add(new ConfigPair("PERIAPSIS_LAST_EC_ADVANCE_UT", ConfigWriter.FormatFloat(lastEcUt)));
@@ -3045,7 +3058,8 @@ public readonly record struct WorldVessel(
     string? TypeName = null,
     string? PlaqueText = null,
     IReadOnlyDictionary<string, Craft.ActionAssignments>? ActionAssignmentsByPart = null,
-    Craft.ActionGroupStates? ActionGroups = null);
+    Craft.ActionGroupStates? ActionGroups = null,
+    string? Target = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

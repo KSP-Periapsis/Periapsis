@@ -149,7 +149,8 @@ public static class FlightSave
             ExtractActionAssignments(vessel),
             vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, ActionGroupStates.NodeName, StringComparison.Ordinal)) is { } groupsNode
                 ? ActionGroupStates.FromNode(groupsNode) : null,
-            scienceStates: DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SCIENCE")));
+            scienceStates: DockedNamesCodec.Parse(FirstPair(vessel, "PERIAPSIS_SCIENCE")),
+            target: FirstPair(vessel, "PERIAPSIS_TARGET"));
         return true;
     }
 

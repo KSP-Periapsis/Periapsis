@@ -38,11 +38,8 @@ public static class ManoeuvreEditing
     /// <summary>Δv applied by one wheel notch on a handle or a value, m/s (plan 413).</summary>
     public const double ScrollStep = 0.1;
 
-    /// <summary>Multiplier of a wheel step with Shift held.</summary>
+    /// <summary>Multiplier of a wheel step with Alt held (Shift and Ctrl are throttle up and down in flight, so not used).</summary>
     public const double ScrollCoarseMultiplier = 10.0;
-
-    /// <summary>Multiplier of a wheel step with Ctrl held.</summary>
-    public const double ScrollFineMultiplier = 0.1;
 
     /// <summary>Δv applied by one click on a handle, m/s.</summary>
     public const double ClickStep = 5.0;
@@ -96,14 +93,12 @@ public static class ManoeuvreEditing
         return step * sign;
     }
 
-    /// <summary>The Δv one wheel notch adds (plan 413): 0.1 m/s, times 10 with Shift, times 0.1 with Ctrl; <paramref name="notches"/> is +1 for wheel up (more), -1 for wheel down.</summary>
-    public static double ScrollDelta(int notches, bool shift, bool ctrl)
+    /// <summary>The Δv one wheel notch adds (plan 413): 0.1 m/s, times 10 with Alt (Shift and Ctrl are the throttle keys; finer values are typed); <paramref name="notches"/> is +1 for wheel up (more), -1 for wheel down.</summary>
+    public static double ScrollDelta(int notches, bool alt)
     {
         var step = ScrollStep;
-        if (shift)
+        if (alt)
             step *= ScrollCoarseMultiplier;
-        else if (ctrl)
-            step *= ScrollFineMultiplier;
         return step * notches;
     }
 

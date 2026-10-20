@@ -61,14 +61,26 @@ public static class NavReference
         Vec3 velocityRelative,
         FlightViewMode viewMode,
         double? bodyRotationPeriodSeconds,
-        double minimumSpeedMetresPerSecond = MinimumProgradeSpeedMetresPerSecond) =>
-        ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds)
-            .Magnitude >= minimumSpeedMetresPerSecond;
+        double minimumSpeedMetresPerSecond = MinimumProgradeSpeedMetresPerSecond,
+        Vec3? targetRelativeVelocity = null) =>
+        ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds, targetRelativeVelocity)
+            .Magnitude >= MinimumSpeedFor(viewMode, targetRelativeVelocity, minimumSpeedMetresPerSecond);
+
+    /// <summary>
+    /// Plan 416: the speed under which the target-relative velocity is noise. Closing on a docking port is a fraction of a metre per second, so the 0.1 m/s of the orbit and surface frames
+    /// would hide the markers exactly when they matter.
+    /// </summary>
+    public const double MinimumTargetSpeedMetresPerSecond = 0.005;
+
+    private static double MinimumSpeedFor(FlightViewMode viewMode, Vec3? targetRelativeVelocity, double fallback) =>
+        viewMode == FlightViewMode.Docking && targetRelativeVelocity.HasValue
+            ? System.Math.Min(fallback, MinimumTargetSpeedMetresPerSecond)
+            : fallback;
 
     /// <summary>The speed (m/s) prograde is derived from in this view mode: surface-relative in the surface views, inertial in the orbit views (plan 386).</summary>
     public static double ProgradeSpeed(
-        Vec3 positionRelative, Vec3 velocityRelative, FlightViewMode viewMode, double? bodyRotationPeriodSeconds) =>
-        ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds).Magnitude;
+        Vec3 positionRelative, Vec3 velocityRelative, FlightViewMode viewMode, double? bodyRotationPeriodSeconds, Vec3? targetRelativeVelocity = null) =>
+        ProgradeSourceVelocity(positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds, targetRelativeVelocity).Magnitude;
 
     /// <summary>
     /// The velocity that prograde is derived from for this view mode: surface-relative in the surface
@@ -79,8 +91,12 @@ public static class NavReference
         Vec3 positionRelative,
         Vec3 velocityRelative,
         FlightViewMode viewMode,
-        double? bodyRotationPeriodSeconds)
+        double? bodyRotationPeriodSeconds,
+        Vec3? targetRelativeVelocity = null)
     {
+        // Plan 416: the target view's prograde is the vessel's velocity relative to the target (the target's own velocity subtracted); with no target it is the orbit view's.
+        if (viewMode == FlightViewMode.Docking && targetRelativeVelocity is { } relative)
+            return relative;
         var useOrbitFrame = viewMode == FlightViewMode.Orbit || viewMode == FlightViewMode.Docking;
         if (useOrbitFrame || bodyRotationPeriodSeconds is not { } period)
             return velocityRelative;
@@ -108,6 +124,7 @@ public static class NavReference
     /// already resolves Auto to Surface or Orbit before this method is called, but this method must not
     /// throw if handed Auto directly (e.g. a test, or a caller that forgot to resolve it).
     /// </param>
+    /// <param name="targetRelativeVelocity">Plan 416: the vessel's velocity relative to the target (its own minus the target's, same frame); the Docking (target) view's prograde. Null without a target.</param>
     /// <param name="bodyRotationPeriodSeconds">
     /// Optional body rotation period in seconds. When provided in Surface/Auto view, prograde and retrograde
     /// are calculated from speed-frame velocity (inertial velocity minus the body's surface rotation).
@@ -123,7 +140,8 @@ public static class NavReference
         Vec3 velocityRelative,
         Quat vesselOrientation,
         FlightViewMode viewMode,
-        double? bodyRotationPeriodSeconds = null)
+        double? bodyRotationPeriodSeconds = null,
+        Vec3? targetRelativeVelocity = null)
     {
         var radialOut = SafeRadialOut(positionRelative);
         var vesselForward = vesselOrientation.Rotate(Vec3.UnitZ).Normalized;
@@ -177,9 +195,9 @@ public static class NavReference
                 // orbital prograde there keeps the marker stable rather than letting it chase rounding
                 // error around the ball.
                 var speedFrameVel = ProgradeSourceVelocity(
-                    positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds);
+                    positionRelative, velocityRelative, viewMode, bodyRotationPeriodSeconds, targetRelativeVelocity);
 
-                prograde = speedFrameVel.Magnitude >= MinimumProgradeSpeedMetresPerSecond
+                prograde = speedFrameVel.Magnitude >= MinimumSpeedFor(viewMode, targetRelativeVelocity, MinimumProgradeSpeedMetresPerSecond)
                     ? speedFrameVel.Normalized
                     : basis.Prograde;
             }

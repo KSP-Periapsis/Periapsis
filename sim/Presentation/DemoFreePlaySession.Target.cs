@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Vessel;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>What the target is (Plan 416).</summary>
+public enum TargetKind
+{
+    /// <summary>No target.</summary>
+    None,
+
+    /// <summary>Another vessel.</summary>
+    Vessel,
+
+    /// <summary>A planet, a moon or the star.</summary>
+    Body,
+}
+
+/// <summary>
+/// Plan 416: the target. It was a vessel only (the Docking and Vessels tools); it may now be any vessel, planet or moon, set from the map, the tracking station, the vessel in flight, the transfer
+/// planner or the keys. Its motion relative to the controlled vessel (one source for the navball's target markers, the target view's prograde, the HUD readout, the holds and the docking tool), the
+/// closest approach of the current orbit to it, the automatic switch of the navball to the target view near a vessel target, and how it is saved with the vessel.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>The body that is the target (a planet, a moon or the star), or null. A vessel target and a body target are never both set.</summary>
+    public int? TargetBodyId { get; private set; }
+
+    /// <summary>What kind of target there is.</summary>
+    public TargetKind TargetKind => TargetBodyId is not null ? TargetKind.Body : TargetVesselIndex is not null ? TargetKind.Vessel : TargetKind.None;
+
+    /// <summary>True when there is a target of either kind.</summary>
+    public bool HasTarget => TargetKind != TargetKind.None;
+
+    /// <summary>The target's name (a vessel's own, a body's install name), or null with none.</summary>
+    public string? TargetName
+    {
+        get
+        {
+            if (TargetBodyId is int bodyId)
+            {
+                foreach (var body in World.Bodies)
+                {
+                    if (body.Id == bodyId)
+                        return DebugBodyName(body);
+                }
+                return "body " + bodyId.ToString(CultureInfo.InvariantCulture);
+            }
+            if (TargetVesselIndex is int index && index >= 0 && index < World.Vessels.Count)
+                return string.IsNullOrEmpty(World.Vessels[index].Vessel.Name) ? "vessel " + index.ToString(CultureInfo.InvariantCulture) : World.Vessels[index].Vessel.Name;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Makes body <paramref name="bodyId"/> the target. Returns null, or why not (no such body, no controlled vessel). The vessel target is dropped. The controlled vessel's own body can be
+    /// the target (its distance is the height from the centre).
+    /// </summary>
+    public string? SetTargetBody(int bodyId)
+    {
+        var known = false;
+        foreach (var body in World.Bodies)
+            known |= body.Id == bodyId;
+        if (!known)
+            return "no such body";
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return "no vessel to target from";
+        _targetVesselIndex = null;
+        TargetBodyId = bodyId;
+        ResetTargetApproachCache();
+        return null;
+    }
+
+    /// <summary>Drop the current target (a vessel or a body) without removing it.</summary>
+    public void ClearTarget()
+    {
+        _targetVesselIndex = null;
+        TargetBodyId = null;
+        _targetModeLatched = false;
+        ResetTargetApproachCache();
+    }
+
+    /// <summary>
+    /// Plan 416: the body the transfer planner should start from: the target, when it is one the craft can transfer to from here (<see cref="GetEligibleHohmannTargets"/>). Null with no target, a vessel
+    /// target, or a body the planner cannot reach (the craft's own, a body with no orbit).
+    /// </summary>
+    public int? SuggestedTransferTarget()
+    {
+        if (TargetBodyId is not int id)
+            return null;
+        foreach (var body in GetEligibleHohmannTargets())
+        {
+            if (body.Id == id)
+                return id;
+        }
+        return null;
+    }
+
+    // ---- motion relative to the target ----------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The target's position and velocity <b>relative to the controlled vessel</b> (target minus vessel), inertial, in the frame the vessel's own state is in (axes of the world, centred on the vessel). For
+    /// a vessel about the same body the two body-relative states are subtracted; for a body its position about the common ancestor comes from the ephemerides
+    /// (<see cref="TargetApproach.TryBodyRelative"/>); a vessel about another body goes through the bodies' absolute positions.
+    /// </summary>
+    public bool TryGetTargetRelativeMotion(out Vec3 position, out Vec3 velocity)
+    {
+        position = Vec3.Zero;
+        velocity = Vec3.Zero;
+        if (!TryGetPrimaryRelativeState(out var self, out var selfBody))
+            return false;
+
+        if (TargetBodyId is int bodyId)
+        {
+            if (!TargetApproach.TryBodyRelative(World.Bodies, selfBody.Id, bodyId, UniversalTime, out var bodyPosition, out var bodyVelocity))
+                return false;
+            position = bodyPosition - self.Position;
+            velocity = bodyVelocity - self.Velocity;
+            return true;
+        }
+
+        if (TargetVesselIndex is not int i || i < 0 || i >= World.Vessels.Count || i == PrimaryVesselIndex)
+            return false;
+        var vessel = World.Vessels[i].Vessel;
+        if (vessel.DominantBodyId == selfBody.Id)
+        {
+            var other = PositionOf(i, selfBody) is { } live
+                ? new StateVector(live.Position, live.Velocity)
+                : vessel.RelativeState(selfBody.Mu);
+            position = other.Position - self.Position;
+            velocity = other.Velocity - self.Velocity;
+            return true;
+        }
+
+        // About another body: through the bodies about their common ancestor.
+        var otherBody = FindBody(World, vessel.DominantBodyId);
+        if (!TargetApproach.TryBodyRelative(World.Bodies, selfBody.Id, otherBody.Id, UniversalTime, out var centre, out var centreVelocity))
+            return false;
+        var state = PositionOf(i, otherBody) is { } liveOther
+            ? new StateVector(liveOther.Position, liveOther.Velocity)
+            : vessel.RelativeState(otherBody.Mu);
+        position = centre + state.Position - self.Position;
+        velocity = centreVelocity + state.Velocity - self.Velocity;
+        return true;
+    }
+
+    /// <summary>The vessel's velocity relative to the target (its own minus the target's), the target view's prograde; null with no target or when the target's motion is unknown.</summary>
+    internal Vec3? TargetRelativeVelocityOfVessel() =>
+        TryGetTargetRelativeMotion(out _, out var velocity) ? velocity * -1.0 : null;
+
+    // ---- the navball's target view ----------------------------------------------------------------------------------------------------
+
+    /// <summary>Within this distance of a vessel target the automatic navball view is the target view (the physics bubble's ring: docking range and a good deal more).</summary>
+    public const double TargetModeEnterMetres = 2000.0;
+
+    /// <summary>Beyond this distance the automatic view goes back to orbit or surface (a margin over <see cref="TargetModeEnterMetres"/>, so a drifting distance does not chatter).</summary>
+    public const double TargetModeLeaveMetres = 2500.0;
+
+    private bool _targetModeLatched;
+
+    /// <summary>
+    /// True when the automatic view is the target view: a vessel is the target, it is about the same body and within <see cref="TargetModeEnterMetres"/> (kept until <see cref="TargetModeLeaveMetres"/>),
+    /// and the controlled vessel is not on the ground. A body target never switches the view; the player can lock it with the mode key.
+    /// </summary>
+    private bool AutoTargetView()
+    {
+        if (TargetVesselIndex is not int i || i < 0 || i >= World.Vessels.Count || i == PrimaryVesselIndex || IsLanded || IsCrashed)
+        {
+            _targetModeLatched = false;
+            return false;
+        }
+        if (!TryGetPrimaryRelativeState(out _, out var selfBody) || World.Vessels[i].Vessel.DominantBodyId != selfBody.Id
+            || !TryGetTargetRelativeMotion(out var position, out _))
+        {
+            _targetModeLatched = false;
+            return false;
+        }
+        var distance = position.Magnitude;
+        _targetModeLatched = _targetModeLatched ? distance <= TargetModeLeaveMetres : distance <= TargetModeEnterMetres;
+        return _targetModeLatched;
+    }
+
+    // ---- closest approach ----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A closest approach of the controlled vessel's current orbit to the target: when, how far, and where both are then (inertial, from the centre of the vessel's dominant body).
+    /// </summary>
+    public readonly record struct TargetApproachInfo(double UniversalTime, double DistanceMetres, Vec3 VesselPosition, Vec3 TargetPosition, double RelativeSpeedMetresPerSecond, int ReferenceBodyId);
+
+    private IReadOnlyList<TargetApproachInfo> _approaches = Array.Empty<TargetApproachInfo>();
+    private double _approachesUt = double.NaN;
+    private string _approachesKey = "";
+
+    private void ResetTargetApproachCache()
+    {
+        _approaches = Array.Empty<TargetApproachInfo>();
+        _approachesUt = double.NaN;
+        _approachesKey = "";
+    }
+
+    /// <summary>Seconds the cached closest approaches are served before they are looked for again (the orbit also changes them: a burn, a node).</summary>
+    public const double ApproachRefreshSeconds = 0.5;
+
+    /// <summary>
+    /// The closest approaches of the current orbit to the target (at most two, in time order, all still ahead): empty with no target, when the orbit is open or the target is not about a body the
+    /// walk reaches. Cached for <see cref="ApproachRefreshSeconds"/> and until the orbit or the target changes.
+    /// </summary>
+    public IReadOnlyList<TargetApproachInfo> TargetApproaches
+    {
+        get
+        {
+            if (!HasTarget || World.Vessels.Count <= PrimaryVesselIndex)
+                return Array.Empty<TargetApproachInfo>();
+            var vessel = PrimaryRailsNow();
+            if (vessel is null)
+                return Array.Empty<TargetApproachInfo>();
+            var e = vessel.Elements;
+            var key = string.Join("|", TargetKind, TargetBodyId, TargetVesselIndex, vessel.DominantBodyId,
+                e.SemiMajorAxis.ToString("R", CultureInfo.InvariantCulture), e.Eccentricity.ToString("R", CultureInfo.InvariantCulture),
+                e.MeanAnomaly.ToString("R", CultureInfo.InvariantCulture), e.Epoch.ToString("R", CultureInfo.InvariantCulture));
+            var ut = UniversalTime;
+            if (key == _approachesKey && !double.IsNaN(_approachesUt) && ut >= _approachesUt && ut - _approachesUt < ApproachRefreshSeconds)
+                return _approaches;
+            _approachesKey = key;
+            _approachesUt = ut;
+            _approaches = ComputeApproaches(vessel, ut);
+            return _approaches;
+        }
+    }
+
+    private IReadOnlyList<TargetApproachInfo> ComputeApproaches(RailsVessel vessel, double ut)
+    {
+        IReadOnlyList<TargetApproach.Approach> found;
+        if (TargetBodyId is int bodyId)
+            found = TargetApproach.Find(World.Bodies, vessel, ut, bodyId);
+        else if (TargetVesselIndex is int i && i >= 0 && i < World.Vessels.Count && i != PrimaryVesselIndex)
+            found = TargetApproach.Find(World.Bodies, vessel, ut, World.Vessels[i].Vessel);
+        else
+            return Array.Empty<TargetApproachInfo>();
+        var list = new List<TargetApproachInfo>(found.Count);
+        foreach (var a in found)
+        {
+            if (a.UniversalTime >= ut)
+                list.Add(new TargetApproachInfo(a.UniversalTime, a.DistanceMetres, a.VesselPosition, a.TargetPosition, a.RelativeSpeedMetresPerSecond, vessel.DominantBodyId));
+        }
+        return list;
+    }
+
+    /// <summary>The controlled vessel's orbit now: from the live physics state when one is running (a burn changes it every step), else its record.</summary>
+    private RailsVessel? PrimaryRailsNow()
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        if (TryPrimaryPhys(out var phys, out var body))
+            return RailsFromPhysics(phys, body, null);
+        return World.Vessels[PrimaryVesselIndex].Vessel;
+    }
+
+    /// <summary>The next closest approach (the earliest ahead), or null.</summary>
+    public TargetApproachInfo? NextTargetApproach => TargetApproaches.Count > 0 ? TargetApproaches[0] : null;
+
+    // ---- saved with the vessel ---------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The target as saved: <c>body:5</c>, or <c>vessel:Name#2</c> (the vessel's name and how many vessels of that name come before it, so two copies of a craft are told apart and a vessel list
+    /// that changes order around it does not matter). Null with no target.
+    /// </summary>
+    public string? TargetKey
+    {
+        get
+        {
+            if (TargetBodyId is int bodyId)
+                return "body:" + bodyId.ToString(CultureInfo.InvariantCulture);
+            if (TargetVesselIndex is int i && i >= 0 && i < World.Vessels.Count)
+            {
+                var name = World.Vessels[i].Vessel.Name ?? "";
+                var before = 0;
+                for (var k = 0; k < i; k++)
+                {
+                    if (string.Equals(World.Vessels[k].Vessel.Name ?? "", name, StringComparison.Ordinal))
+                        before++;
+                }
+                return "vessel:" + name + "#" + before.ToString(CultureInfo.InvariantCulture);
+            }
+            return null;
+        }
+    }
+
+    /// <summary>Writes the controlled vessel's target onto its record (a save, a change of control).</summary>
+    private void CommitTargetToWorld()
+    {
+        if (World.Vessels.Count > PrimaryVesselIndex)
+            World.SetTarget(PrimaryVesselIndex, TargetKey);
+    }
+
+    /// <summary>Reads the controlled vessel's target from its record (a load, a change of control). Nothing found, nothing set.</summary>
+    private void RestoreTargetFromWorld()
+    {
+        ClearTarget();
+        if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].Target is not { } key)
+            return;
+        ResolveTargetKey(key);
+    }
+
+    /// <summary>Makes the target of a saved key (see <see cref="TargetKey"/>) current when it still exists. False otherwise.</summary>
+    public bool ResolveTargetKey(string key)
+    {
+        if (key.StartsWith("body:", StringComparison.Ordinal)
+            && int.TryParse(key.AsSpan(5), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bodyId))
+            return SetTargetBody(bodyId) is null;
+        if (!key.StartsWith("vessel:", StringComparison.Ordinal))
+            return false;
+        var rest = key.Substring(7);
+        var hash = rest.LastIndexOf('#');
+        if (hash < 0 || !int.TryParse(rest.AsSpan(hash + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ordinal))
+            return false;
+        var name = rest.Substring(0, hash);
+        var seen = 0;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (!string.Equals(World.Vessels[i].Vessel.Name ?? "", name, StringComparison.Ordinal))
+                continue;
+            if (seen++ == ordinal)
+                return SetTarget(i) is null;
+        }
+        return false;
+    }
+}

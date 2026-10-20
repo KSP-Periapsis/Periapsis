@@ -58,6 +58,15 @@ public sealed class ManoeuvreEditor
     /// <summary>A click on an orbit path (plan 384): the time of the point and the pointer position (the host opens the path menu).</summary>
     public event Action<double, Vector2>? PathClicked;
 
+    /// <summary>Plan 416: true when a body or another vessel (its dot, sphere or orbit line) is under a screen position; such a click is a target click, not a path click.</summary>
+    public Func<Vector2, bool>? MarkerPicker { get; set; }
+
+    /// <summary>Plan 416: a click landed on a body or another vessel (see <see cref="MarkerPicker"/>); the pointer position (the host opens the target menu).</summary>
+    public event Action<Vector2>? MarkerClicked;
+
+    /// <summary>Plan 416: true when what <see cref="MarkerPicker"/> found is a dot or a sphere (not just an orbit line).</summary>
+    public Func<Vector2, bool>? MarkerUnderPointerIsDotOrSphere { get; set; }
+
     /// <summary>A right click on a node's dot: the node's index and the pointer position (the host opens the context menu).</summary>
     public event Action<int, Vector2>? ContextMenuRequested;
 
@@ -261,9 +270,24 @@ public sealed class ManoeuvreEditor
 
     private void Place(Vector2 position)
     {
-        // Plan 384: a click on a path no longer places a node by itself: it asks for the popup (Warp here / Add manoeuvre node).
-        if (!TryFindOnLines(position, -1, out _, out var hit, out _))
+        // Plan 416: a body, another vessel or one of their orbit lines under the click is a target click. The vessel's own path under it comes first for a line, so a node can still be put on
+        // the path where it crosses a body's orbit line, but a dot or a sphere under the pointer is what the player aimed at.
+        var markerPicked = MarkerPicker?.Invoke(position) ?? false;
+        var onOwnPath = TryFindOnLines(position, -1, out _, out var hit, out _);
+        if (markerPicked && !onOwnPath)
+        {
+            MarkerClicked?.Invoke(position);
             return;
+        }
+        if (!onOwnPath)
+            return;
+        // A dot or a sphere under the pointer (a vessel's dot sits on its own path) is a target click even over the path; a line of someone else's is not.
+        if (markerPicked && MarkerUnderPointerIsDotOrSphere?.Invoke(position) == true)
+        {
+            MarkerClicked?.Invoke(position);
+            return;
+        }
+        // Plan 384: a click on a path no longer places a node by itself: it asks for the popup (Warp here / Add manoeuvre node).
         PathClicked?.Invoke(hit.Ut, position);
     }
 
@@ -302,7 +326,7 @@ public sealed class ManoeuvreEditor
     /// <param name="pointerOverUi">True when a UI control is under the pointer.</param>
     public void Update(bool pointerOverUi)
     {
-        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0)
+        if (!_haveMouse || pointerOverUi || Retiming || _leftArmed || PickNode(_mouse) >= 0 || MarkerUnderPointerIsDotOrSphere?.Invoke(_mouse) == true)
         {
             PreviewScreen = null;
             PreviewUt = null;

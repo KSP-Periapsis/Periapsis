@@ -92,6 +92,9 @@ public sealed partial class TransferPanel : DraggablePanel
         }
         var targets = _session.GetEligibleHohmannTargets();
         _empty.Text = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
+        // Plan 416: the planner starts from the target: a body targeted elsewhere (the map, the tracking station) is the one chosen here.
+        if (_session.SuggestedTransferTarget() is int suggested && suggested != _selected)
+            SelectQuietly(suggested);
         if (targets.Count == _shownCount)
             return;
         _shownCount = targets.Count;
@@ -116,6 +119,13 @@ public sealed partial class TransferPanel : DraggablePanel
     }
 
     private void Select(int bodyId)
+    {
+        SelectQuietly(bodyId);
+        // Plan 416: choosing a body here targets it, so the map marks it and shows the closest approach of the planned path to it.
+        _session.SetTargetBody(bodyId);
+    }
+
+    private void SelectQuietly(int bodyId)
     {
         _selected = bodyId;
         foreach (var (id, button) in _buttons)

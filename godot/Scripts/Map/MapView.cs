@@ -192,6 +192,7 @@ public sealed partial class MapView : Node3D
             _pathMenu.OpenAt(position, ut, _session.UniversalTime);
         };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
+        CreateTargetMenu(); // Plan 416
         _canvas.AddChild(_overlay);
         AddChild(_canvas);
         Visible = false;
@@ -232,6 +233,8 @@ public sealed partial class MapView : Node3D
         {
             _editor.CancelRetime();
             _menu.Close();
+            _targetMenu.Close();
+            _pendingTargetMenu = null;
         }
         if (active)
             _camera.MakeCurrent();
@@ -438,6 +441,7 @@ public sealed partial class MapView : Node3D
                 {
                     _menu.Close();
                     _pathMenu.Close();
+                    _targetMenu.Close();
                     _editor.OnLeftPress(button.Position);
                     OnLeftPressed(button.Position);
                 }
@@ -481,7 +485,10 @@ public sealed partial class MapView : Node3D
         {
             // The second click of a double click that focuses something is not also a click on a line.
             if (FocusAt(position))
+            {
                 _editor.SuppressClick();
+                _pendingTargetMenu = null;
+            }
             _lastClickMs = 0;
         }
         else
@@ -585,6 +592,11 @@ public sealed partial class MapView : Node3D
         query.DragBudgetMs = _editor.Retiming && !LegacyNodeDrag ? NodeDragBudgetMs : 0.0;
         query.LegacyNodeMarker = LegacyNodeDrag;
         query.Plan = _session.ManoeuvrePlan;
+        // Plan 416: the target vessel's own orbit is drawn too, and the target lines in the target colour.
+        query.TargetVessel = StationMode ? -1 : _session.TargetVesselIndex ?? -1;
+        _lineNodes.TargetVessel = _session.TargetVesselIndex ?? -1;
+        _lineNodes.TargetBody = _session.TargetBodyId ?? -1;
+        UpdatePendingTargetMenu();
         if (StationMode)
             PrepareStationQuery(ref query, world);
         var t1 = Time.GetTicksUsec();
@@ -682,6 +694,8 @@ public sealed partial class MapView : Node3D
 
         // A name only for a body the view is about: the one the tier is measured on, the focused one, and each body whose orbit is drawn.
         var named = new HashSet<int> { LodBodyId(world), FocusBodyId };
+        if (_session.TargetBodyId is int targetBody)
+            named.Add(targetBody);
         foreach (var line in _set.Lines)
         {
             if (line.Kind == OrbitLineKind.Body && line.Alpha >= 0.99f)
@@ -692,9 +706,11 @@ public sealed partial class MapView : Node3D
             if (!named.Contains(body.Id) || !_spheres.TryGetValue(body.Id, out var entry))
                 continue;
             var focused = body.Id == FocusBodyId;
-            _markers.Place("body" + body.Id, entry.Root.Position, _camera, focused ? UiTheme.Accent : UiTheme.TextDim,
+            var isTarget = _session.TargetBodyId == body.Id;
+            _markers.Place("body" + body.Id, entry.Root.Position, _camera, isTarget ? UiTheme.MapTarget : focused ? UiTheme.Accent : UiTheme.TextDim,
                 body.Name ?? ("Body " + body.Id), dot: false, pill: false);
         }
+        PlaceTargetMarkers(world); // Plan 416: other vessels' dots, the closest approaches
         UpdateManoeuvres();
         _markers.End();
         UpdateLandingCrosses();

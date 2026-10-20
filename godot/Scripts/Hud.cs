@@ -101,6 +101,31 @@ public partial class Hud : CanvasLayer
     /// <summary>Plan 386: the suicide-burn readout (airless bodies with a predicted landing).</summary>
     public LandingReadout? Landing { get; private set; }
 
+    /// <summary>Plan 416: the target on the HUD (name, distance, speed, closing, next closest approach); hidden with no target.</summary>
+    public TargetReadout? TargetInfo { get; private set; }
+
+    /// <summary>Plan 416: the popup of a right click on another vessel in flight (Set as target, Switch to vessel).</summary>
+    public TargetMenu? TargetPopup { get; private set; }
+
+    /// <summary>
+    /// Plan 416: opens the popup for vessel <paramref name="index"/> at a screen position: set or clear it as the target, or take control of it (the Vessels tool's refusals apply).
+    /// </summary>
+    public void OpenVesselMenu(int index, Vector2 screen)
+    {
+        if (TargetPopup is null || index <= DemoFreePlaySession.PrimaryVesselIndex || index >= _session.World.Vessels.Count)
+            return;
+        var name = string.IsNullOrEmpty(_session.World.Vessels[index].Vessel.Name) ? "Vessel " + index : _session.World.Vessels[index].Vessel.Name!;
+        var refusal = _session.SwitchRefusal(index);
+        TargetPopup.OpenAt(screen, name, _session.TargetVesselIndex == index,
+            () =>
+            {
+                if (_session.SetTarget(index) is { } failed)
+                    _log("[Periapsis.Godot] cannot target: " + failed);
+            },
+            () => _session.ClearTarget(),
+            new[] { new TargetMenu.Entry("Switch to vessel", refusal ?? "Take control of this vessel", () => _session.SwitchControlTo(index), refusal is null) });
+    }
+
     /// <summary>The flight menu (plan 273): Space Centre and Settings; null until the node is in the tree.</summary>
 
     /// <summary>Raised when the flight menu's Space Centre button is pressed (the boot node saves and enters the hub).</summary>
@@ -252,9 +277,16 @@ public partial class Hud : CanvasLayer
         Landing = new LandingReadout();
         root.AddChild(Landing);
         Landing.VisibilityChanged += () => CallDeferred(nameof(Place));
+        // Plan 416: the target readout in the same column, above the others.
+        TargetInfo = new TargetReadout();
+        root.AddChild(TargetInfo);
+        TargetInfo.VisibilityChanged += () => CallDeferred(nameof(Place));
         // Last, so the windows are drawn over everything else.
         Windows = new PartWindows(_session, _log);
         root.AddChild(Windows);
+        // Plan 416: the vessel popup is over the part windows.
+        TargetPopup = new TargetMenu();
+        root.AddChild(TargetPopup);
         // Plan 405: the science dialog (an experiment's result, a part's stored data), over the part windows.
         Science = new ScienceDialog(_session);
         root.AddChild(Science);
@@ -454,11 +486,20 @@ public partial class Hud : CanvasLayer
             Navball.Position.X + Navball.BallCentre.X + Navball.OuterRadiusPixels + UiTheme.Px(UiTheme.ReadoutOffset),
             Navball.Position.Y + Navball.BallCentre.Y + Navball.OuterRadiusPixels * UiTheme.ReadoutHeightFraction + gap);
         // Plan 386: the suicide-burn readout takes that place and the burn lines move down under it while both show.
+        // Plan 416: the target readout takes the top of the column; the others move down under it.
+        var columnTop = Burn.Position;
+        if (TargetInfo is not null)
+        {
+            TargetInfo.Position = columnTop;
+            if (TargetInfo.Visible)
+                columnTop += new Vector2(0f, TargetInfo.Size.Y + gap);
+            Burn.Position = columnTop;
+        }
         if (Landing is not null)
         {
-            Landing.Position = Burn.Position;
+            Landing.Position = columnTop;
             if (Landing.Visible)
-                Burn.Position += new Vector2(0f, Landing.Size.Y + gap);
+                Burn.Position = columnTop + new Vector2(0f, Landing.Size.Y + gap);
         }
     }
 
@@ -549,6 +590,7 @@ public partial class Hud : CanvasLayer
         Navball?.SetBurnArc(Burn?.Model.TimerArcFraction, Burn?.Model.Bands);
         // Plan 386: the suicide burn, as a readout and as a tick on the same arc.
         Landing?.Refresh(snapshot);
+        TargetInfo?.Refresh(snapshot);
         Navball?.SetLandingTick(HudText.SuicideBurnTickFraction(snapshot));
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.landing", ref lap);
         if (resources is not null && Resources is { Visible: true })

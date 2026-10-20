@@ -43,8 +43,8 @@ public sealed partial class DeltaVHandle : Button
     /// <summary>A click without a drag; the arguments are Shift and Ctrl at release.</summary>
     public event Action<DeltaVHandle, bool, bool>? Clicked;
 
-    /// <summary>A wheel notch over the handle (plan 413): +1 up, -1 down, then Shift and Ctrl. A fine step of the axis, whichever handle it is over.</summary>
-    public event Action<DeltaVHandle, int, bool, bool>? Scrolled;
+    /// <summary>A wheel notch over the handle (plan 413): +1 up, -1 down, then Alt. A fine step of the axis, whichever handle it is over.</summary>
+    public event Action<DeltaVHandle, int, bool>? Scrolled;
 
     public DeltaVHandle(int component, int sign, string text, Color tint)
     {
@@ -54,7 +54,7 @@ public sealed partial class DeltaVHandle : Button
         Text = text;
         FocusMode = FocusModeEnum.None;
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DeltaVHandleWidth), UiTheme.Px(UiTheme.DeltaVHandleHeight));
-        TooltipText = "Pull out to add " + (sign > 0 ? "" : "negative ") + "delta-v: a little pull is slow, a long pull fast. Click for a step (Shift coarse, Ctrl fine); scroll for 0.1 m/s (Shift 1, Ctrl 0.01)";
+        TooltipText = "Pull out to add " + (sign > 0 ? "" : "negative ") + "delta-v: a little pull is slow, a long pull fast. Click for a step (Shift coarse, Ctrl fine); scroll for 0.1 m/s (Alt 1)";
         AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         AddThemeColorOverride("font_color", tint);
         AddThemeColorOverride("font_hover_color", tint);
@@ -98,7 +98,7 @@ public sealed partial class DeltaVHandle : Button
                 AcceptEvent();
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true } wheel:
-                Scrolled?.Invoke(this, wheel.ButtonIndex == MouseButton.WheelUp ? +1 : -1, wheel.ShiftPressed, wheel.CtrlPressed);
+                Scrolled?.Invoke(this, wheel.ButtonIndex == MouseButton.WheelUp ? +1 : -1, wheel.AltPressed);
                 AcceptEvent();
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } when Dragging:

@@ -234,6 +234,18 @@ public static class UiTheme
     public static Color MapEscapeMarker { get; } = new(0.95f, 0.80f, 0.30f);
     /// <summary>The vessel's own dot.</summary>
     public static Color MapVessel { get; } = new(1.0f, 1.0f, 0.55f);
+
+    /// <summary>Plan 416: the target's dot and name in the map, the target readout's title and the target marker's tint.</summary>
+    public static Color MapTarget { get; } = new(1.0f, 0.45f, 0.90f);
+
+    /// <summary>Plan 416: the closest-approach markers (the vessel's side and the target's side).</summary>
+    public static Color MapClosestApproach { get; } = new(1.0f, 0.70f, 0.95f);
+
+    /// <summary>Plan 416: another vessel's dot in the flight map.</summary>
+    public static Color MapOtherVessel { get; } = new(0.78f, 0.80f, 0.62f);
+
+    /// <summary>Plan 416: the orbit line of the target vessel.</summary>
+    public static Color MapTargetOrbit { get; } = new(1.0f, 0.45f, 0.90f, 0.75f);
     /// <summary>Alpha multiplier of an orbit line dimmed because it is the focused body's own.</summary>
     public const float MapDimmedAlpha = 0.2f;
     /// <summary>Orbit line widths in screen pixels (at scale 1).</summary>
@@ -330,6 +342,9 @@ public static class UiTheme
 
     /// <summary>Plan 384: width of the popup a click on an orbit path opens (Warp here, Add manoeuvre node).</summary>
     public const float PathMenuWidth = 190f;
+
+    /// <summary>Plan 416: the target menu (title and its buttons).</summary>
+    public const float TargetMenuWidth = 210f;
     /// <summary>The width of a Δv axis's value readout, and the half-angle of the burn arrow's head in radians.</summary>
     public const float ManoeuvreValueWidth = 64f;
     public const float MapBurnArrowHeadAngle = 0.45f;

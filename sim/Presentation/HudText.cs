@@ -112,13 +112,13 @@ public static class HudText
         return situation is VesselSituation.Landed or VesselSituation.Splashed ? text + ", " + biome : text + " over " + biome;
     }
 
-    /// <summary>The view mode's lower-case name: "surface", "docking", "rover" or "orbit".</summary>
+    /// <summary>The view mode's lower-case name: "surface", "target" (Plan 416: the docking view, named as the ball's third speed frame), "rover" or "orbit".</summary>
     public static string ModeNameForDisplay(FlightViewMode mode)
     {
         switch (mode)
         {
             case FlightViewMode.Surface: return "surface";
-            case FlightViewMode.Docking: return "docking";
+            case FlightViewMode.Docking: return "target";
             case FlightViewMode.Rover: return "rover";
             default: return "orbit";
         }
@@ -228,6 +228,31 @@ public static class HudText
         var main = burn.Insufficient ? "THRUST UNDER GRAVITY" : burn.Late || burn.SecondsUntilStart <= 0.0 ? "BURN NOW" : "SUICIDE BURN T-" + FormatDuration(burn.SecondsUntilStart);
         var detail = (snapshot.LandingSeconds is { } seconds ? "LANDING T-" + FormatDuration(seconds) + "  " : "LANDING ") + FormatSpeed(burn.ImpactSpeed);
         return (main, detail);
+    }
+
+    /// <summary>The target readout's three lines (Plan 416): the name with its kind, the distance with the speed relative to it and how fast it is closing, and the next closest approach.</summary>
+    public readonly record struct TargetReadoutLines(string Name, string Detail, string? Approach);
+
+    /// <summary>
+    /// Plan 416: the target on the HUD. Null without a target. "TARGET  Name" (a body reads "TARGET  Name (body)"), "12.4 km   rel 123 m/s   closing 120 m/s" (opening shows "opening"), and, with a
+    /// closest approach ahead, "CLOSEST 8.3 km in 12m 03s".
+    /// </summary>
+    public static TargetReadoutLines? TargetReadout(in FlightHudSnapshot snapshot)
+    {
+        if (snapshot.TargetKind == TargetKind.None || snapshot.TargetName is not { } name)
+            return null;
+        var title = "TARGET  " + name + (snapshot.TargetKind == TargetKind.Body ? " (body)" : "");
+        var parts = new List<string>();
+        if (snapshot.TargetDistanceMetres is { } distance)
+            parts.Add(FlightToolText.Distance(distance));
+        if (snapshot.TargetRelativeSpeedMetresPerSecond is { } relative)
+            parts.Add("rel " + FormatSpeed(relative));
+        if (snapshot.TargetClosingSpeedMetresPerSecond is { } closing && System.Math.Abs(closing) >= 0.05)
+            parts.Add((closing >= 0 ? "closing " : "opening ") + FormatSpeed(System.Math.Abs(closing)));
+        string? approach = null;
+        if (snapshot.TargetClosestApproachMetres is { } ca && snapshot.TargetClosestApproachSeconds is { } seconds)
+            approach = "CLOSEST " + FlightToolText.Distance(ca) + " in " + FormatSpan(seconds);
+        return new TargetReadoutLines(title, string.Join("   ", parts), approach);
     }
 
     /// <summary>

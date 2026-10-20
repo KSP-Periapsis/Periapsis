@@ -27,7 +27,7 @@ namespace Periapsis.GodotHead;
 /// vector (a force) or torque axis, with the rules' label; F10 again hides them.</item>
 /// </list>
 /// </summary>
-public sealed class VesselsCheck
+public sealed partial class VesselsCheck
 {
     public const string DockingScenario = "docking";
     public const string VesselsScenario = "vessels";
@@ -44,7 +44,7 @@ public sealed class VesselsCheck
     public const double DirectionToleranceDegrees = 1.0;
 
     public static bool IsScenario(string? scenario) =>
-        scenario is DockingScenario or VesselsScenario or ReportScenario or ForcesScenario;
+        scenario is DockingScenario or VesselsScenario or ReportScenario or ForcesScenario or TargetingScenario or BurnBandsScenario or NavballArcScenario;
 
     private readonly string _scenario;
     private readonly Boot _boot;
@@ -103,6 +103,9 @@ public sealed class VesselsCheck
             DockingScenario => DockingScript(),
             VesselsScenario => VesselsScript(),
             ReportScenario => ReportScript(),
+            TargetingScenario => TargetingScript(),
+            BurnBandsScenario => BurnBandsScript(),
+            NavballArcScenario => NavballArcScript(),
             _ => ForcesScript(),
         };
         if (_wait > 0)

@@ -58,7 +58,8 @@ public sealed class FlightVesselSnapshot
         string? plaqueText = null,
         IReadOnlyDictionary<string, ActionAssignments>? actionAssignmentsByPart = null,
         ActionGroupStates? actionGroups = null,
-        IReadOnlyDictionary<string, string>? scienceStates = null)
+        IReadOnlyDictionary<string, string>? scienceStates = null,
+        string? target = null)
     {
         Name = name;
         Sit = sit;
@@ -100,7 +101,11 @@ public sealed class FlightVesselSnapshot
         PlaqueText = plaqueText;
         ActionAssignmentsByPart = actionAssignmentsByPart;
         ActionGroups = actionGroups;
+        Target = target;
     }
+
+    /// <summary>Plan 416: the target the vessel had (<c>body:5</c>, <c>vessel:Name#0</c>), or null.</summary>
+    public string? Target { get; }
 
     /// <summary>Plan 375: each part's action-group assignments (overrides over the defaults) by part instance id, or null.</summary>
     public IReadOnlyDictionary<string, ActionAssignments>? ActionAssignmentsByPart { get; }

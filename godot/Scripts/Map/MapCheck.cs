@@ -167,6 +167,12 @@ public sealed partial class MapCheck
                 break;
             case 0 when PerfPadOnly:
                 break;
+            case 0 when TargetingOnly && t >= 1.0 - 1e-9:
+                // Plan 416: the targeting phase alone.
+                _step = 100;
+                break;
+            case 0 when TargetingOnly:
+                break;
             case 0 when t >= 0.5 - 1e-9:
                 var home = Home();
                 var radius = home.EquatorialRadius ?? 0;
@@ -215,6 +221,9 @@ public sealed partial class MapCheck
                 break;
             case >= 70 and < 80:
                 EncounterDrive(t);
+                break;
+            case >= 100 and < 120:
+                TargetingDrive(t);
                 break;
         }
     }
@@ -286,6 +295,9 @@ public sealed partial class MapCheck
                 break;
             case >= 70 and < 81:
                 EncounterSample(t);
+                break;
+            case >= 100 and < 120:
+                TargetingSample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();

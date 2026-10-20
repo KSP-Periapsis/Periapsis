@@ -326,6 +326,20 @@ public sealed partial class NavballView : Control
         return true;
     }
 
+    /// <summary>
+    /// Plan 416: where each stage's colour sits on the burn arc, as fractions of the whole arc from its bottom (0) to its top (1) (<see cref="Periapsis.Sim.Presentation.BurnBandLayout.Arc"/>): the stage
+    /// that fires next at the top of the fill, which is the end that drains. Empty with no bands or no fill.
+    /// </summary>
+    public IReadOnlyList<(int Stage, double From, double To)> BurnArcSegments()
+    {
+        var list = new List<(int, double, double)>();
+        if (_burnArc is not { } burn || _burnBands is null)
+            return list;
+        foreach (var span in Periapsis.Sim.Presentation.BurnBandLayout.Arc(_burnBands, burn))
+            list.Add((span.Stage, span.From, span.To));
+        return list;
+    }
+
     /// <summary>Plan 385: the stage bands the burn arc's fill is split into (empty draws it in one colour).</summary>
     public IReadOnlyList<Periapsis.Sim.Presentation.BurnBand> BurnArcBands => _burnBands ?? (IReadOnlyList<Periapsis.Sim.Presentation.BurnBand>)Array.Empty<Periapsis.Sim.Presentation.BurnBand>();
 
@@ -426,14 +440,8 @@ public sealed partial class NavballView : Control
                     DrawArc(_centre, gaugeRadius, burnStart - span * (float)burn, burnStart, 48, UiTheme.BurnArc, UiTheme.Px(UiTheme.ThrottleArcWidth), true);
                 else
                 {
-                    // The first stage to fire at the bottom; each band takes its share of the fill.
-                    var from = 0.0;
-                    foreach (var band in _burnBands!)
-                    {
-                        var to = from + burn * band.Fraction / total;
-                        DrawArc(_centre, gaugeRadius, burnStart - span * (float)to, burnStart - span * (float)from, 24, UiTheme.BurnStageColour(band.Stage), UiTheme.Px(UiTheme.ThrottleArcWidth), true);
-                        from = to;
-                    }
+                    foreach (var (stage, from, to) in BurnArcSegments())
+                        DrawArc(_centre, gaugeRadius, burnStart - span * (float)to, burnStart - span * (float)from, 24, UiTheme.BurnStageColour(stage), UiTheme.Px(UiTheme.ThrottleArcWidth), true);
                 }
             }
         }
@@ -492,7 +500,7 @@ public sealed partial class NavballView : Control
     /// <summary>The big speed value's text.</summary>
     public string SpeedValueText => _speedValue.Text;
 
-    /// <summary>The speed-mode chip's text, "SURFACE", "ORBIT" or "DOCKING".</summary>
+    /// <summary>The speed-mode chip's text, "SURFACE", "ORBIT" or "TARGET" (Plan 416).</summary>
     public string ModeText => _modeLabel.Text;
 
     /// <summary>The ball centre in this control's pixel coordinates.</summary>

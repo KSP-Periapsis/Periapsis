@@ -68,7 +68,7 @@ public class HudTextTests
     {
         Assert.Equal("surface", HudText.ModeNameForDisplay(FlightViewMode.Surface));
         Assert.Equal("rover", HudText.ModeNameForDisplay(FlightViewMode.Rover));
-        Assert.Equal("docking", HudText.ModeNameForDisplay(FlightViewMode.Docking));
+        Assert.Equal("target", HudText.ModeNameForDisplay(FlightViewMode.Docking));
         Assert.Equal("orbit", HudText.ModeNameForDisplay(FlightViewMode.Orbit));
         Assert.Equal("srf", HudText.SpeedTag(FlightViewMode.Rover));
         Assert.Equal("tgt", HudText.SpeedTag(FlightViewMode.Docking));

@@ -136,7 +136,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ManoeuvreValueWidth), 0),
             SelectAllOnFocus = true,
             MaxLength = 14,
-            TooltipText = "Type a delta-v in m/s and press Enter (Esc leaves the field); scroll for 0.1 m/s (Shift 1, Ctrl 0.01)",
+            TooltipText = "Type a delta-v in m/s and press Enter (Esc leaves the field); scroll for 0.1 m/s (Alt 1)",
         };
         field.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         field.TextSubmitted += text =>
@@ -149,7 +149,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             switch (@event)
             {
                 case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown, Pressed: true } wheel:
-                    ScrollAxis(axis, wheel.ButtonIndex == MouseButton.WheelUp ? +1 : -1, wheel.ShiftPressed, wheel.CtrlPressed);
+                    ScrollAxis(axis, wheel.ButtonIndex == MouseButton.WheelUp ? +1 : -1, wheel.AltPressed);
                     field.AcceptEvent();
                     break;
                 case InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }:
@@ -177,11 +177,11 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
 
     /// <summary>One wheel step on an axis, as a wheel over a handle or the value does (the harness calls it); a drag in progress owns the value, so none is applied then.</summary>
     /// <returns>True when a step was applied.</returns>
-    public bool ScrollAxis(int component, int notches, bool shift, bool ctrl)
+    public bool ScrollAxis(int component, int notches, bool alt)
     {
         if (_active is not null || _session.ManoeuvrePlan.SelectedNode is not { } node)
             return false;
-        SetComponent(node, component, ManoeuvreEditing.Component(node, component) + ManoeuvreEditing.ScrollDelta(notches, shift, ctrl));
+        SetComponent(node, component, ManoeuvreEditing.Component(node, component) + ManoeuvreEditing.ScrollDelta(notches, alt));
         return true;
     }
 
@@ -191,7 +191,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             component == 1 ? value : ManoeuvreEditing.Component(node, 1),
             component == 2 ? value : ManoeuvreEditing.Component(node, 2));
 
-    private void OnScrolled(DeltaVHandle handle, int notches, bool shift, bool ctrl) => ScrollAxis(handle.Component, notches, shift, ctrl);
+    private void OnScrolled(DeltaVHandle handle, int notches, bool alt) => ScrollAxis(handle.Component, notches, alt);
 
     /// <summary>True while a handle is being dragged.</summary>
     public bool IsDragging => _active is not null;

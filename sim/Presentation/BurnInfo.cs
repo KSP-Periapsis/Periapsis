@@ -31,6 +31,64 @@ public readonly record struct BurnBand(int Stage, double Fraction, double Second
     public bool IsShortfall => Stage == ShortfallStage;
 }
 
+/// <summary>One band's place on the burn bar's strip or on the navball's timer arc: the stage and its span as fractions of the whole strip or arc (0 at its start end, 1 at the other).</summary>
+public readonly record struct BurnBandSpan(int Stage, double From, double To);
+
+/// <summary>
+/// Plan 416: where each stage's band sits on the strip and on the arc, one rule for both. The bands come in burn order (<see cref="BurnBarModel.Bands"/>: the stage that fires next first). Both drain from
+/// the end that is being burned, so that what disappears as the burn goes on is the share of the stage that is burning: the strip is anchored at its right end and the stage that fires next is
+/// leftmost, the arc's fill is anchored at its bottom and the stage that fires next is at the top of the fill. (Plan 385 drew both anchored at the other end with the next stage there, so the end that
+/// shrank showed the last stage's colour while the first stage was the one burning.)
+/// </summary>
+public static class BurnBandLayout
+{
+    /// <summary>
+    /// The strip: each band's span from the left (0) to the right end (1), in burn order, the whole stack ending at 1 and as long as the bands' shares add up to (they add up to less than 1 once part of the burn is flown).
+    /// </summary>
+    public static IReadOnlyList<BurnBandSpan> Strip(IReadOnlyList<BurnBand> bands)
+    {
+        var list = new List<BurnBandSpan>(bands.Count);
+        var total = 0.0;
+        foreach (var band in bands)
+            total += System.Math.Max(0.0, band.Fraction);
+        total = System.Math.Min(1.0, total);
+        var x = 1.0 - total;
+        foreach (var band in bands)
+        {
+            var w = System.Math.Min(1.0 - x, System.Math.Max(0.0, band.Fraction));
+            if (w <= 0.0)
+                continue;
+            list.Add(new BurnBandSpan(band.Stage, x, x + w));
+            x += w;
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// The arc: the fill (<paramref name="fill"/>, 0 to 1 of the arc, measured from its bottom) shared out over the bands by their shares, the last stage's at the bottom and the stage that fires next
+    /// at the top of the fill, which is the end that drains. Empty with no bands, no shares or no fill.
+    /// </summary>
+    public static IReadOnlyList<BurnBandSpan> Arc(IReadOnlyList<BurnBand> bands, double fill)
+    {
+        var list = new List<BurnBandSpan>(bands.Count);
+        if (fill <= 0.0)
+            return list;
+        var total = 0.0;
+        foreach (var band in bands)
+            total += band.Fraction;
+        if (total <= 1e-9)
+            return list;
+        var from = 0.0;
+        for (var i = bands.Count - 1; i >= 0; i--)
+        {
+            var to = from + fill * bands[i].Fraction / total;
+            list.Add(new BurnBandSpan(bands[i].Stage, from, to));
+            from = to;
+        }
+        return list;
+    }
+}
+
 /// <summary>One text line of the burn bar with its tone.</summary>
 public readonly record struct BurnBarLine(string Text, BurnBarTone Tone);
 

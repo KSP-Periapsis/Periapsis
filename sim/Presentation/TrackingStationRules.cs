@@ -67,6 +67,16 @@ public static class TrackingStationRules
     public static string? Retype(VesselListEntry row) =>
         row.Kind == VesselKind.Craft ? null : "only a craft has a type to change";
 
+    /// <summary>
+    /// Plan 416: Set as target (from the controlled vessel, which the station keeps): any other vessel, a flag too; not the vessel the player flies, not a released clamp.
+    /// </summary>
+    public static string? Target(VesselListEntry row)
+    {
+        if (row.IsControlled)
+            return "this is the vessel you fly";
+        return row.Kind == VesselKind.GroundFixture ? "a released clamp cannot be targeted" : null;
+    }
+
     /// <summary>Terminate: a craft, debris, a person or a flag; not a released clamp.</summary>
     public static string? Terminate(VesselListEntry row) =>
         row.Kind == VesselKind.GroundFixture ? "a released clamp cannot be terminated" : null;

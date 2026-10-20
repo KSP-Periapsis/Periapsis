@@ -47,7 +47,7 @@ Gravity loss is the same with the throttle held (583 against 582 over the burn; 
 The handles of the Δv panel are spring-loaded throttles (`ManoeuvreEditing.DragRate`: pull x 2 x (1 + pull/150) m/s per second, integrated each frame): 5 px of pull wound on 10 m/s every second, so a short drag already moved the Δv by metres. Now:
 
 - **Cubic drag law:** `rate = 600 x (|pull| / 150)^3`, signed. 10 px for a second is 0.18 m/s, 20 px 1.4, 50 px 22, 100 px 178, 150 px 600 (the old value at that pull). Each doubling of the pull is 8 times the rate.
-- **Wheel:** one notch over a handle or a value field is 0.1 m/s on that axis (wheel up adds), Shift x 10, Ctrl x 0.1.
+- **Wheel:** one notch over a handle or a value field is 0.1 m/s on that axis (wheel up adds), Alt x 10 (Plan 416: Shift and Ctrl are the throttle keys, so the modifiers moved to Alt; finer values are typed in the field). A wheel over a handle or a field is accepted there, so it does not also zoom the map.
 - **Typed values:** each axis readout is now an editable field; Enter applies the number (comma or point, "m/s" tolerated), Esc leaves the field, text that is not a number leaves the Δv alone; the flight keys are not read while a field has the keyboard (`Boot.DebugTyping`).
 - The readout shows two decimals so a 0.01 step is visible.
 
