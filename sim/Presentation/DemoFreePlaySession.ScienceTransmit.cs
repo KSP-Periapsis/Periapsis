@@ -390,7 +390,7 @@ public sealed partial class DemoFreePlaySession
         {
             if (!TryLabOf(p.PartName, out _, out _) || p.PartInstanceId == sourcePartId)
                 continue;
-            var why = ContainerCannotTake(vesselIndex, p.PartInstanceId, data);
+            var why = ContainerCannotTake(vesselIndex, p.PartInstanceId, data, null, true);
             if (why is null)
                 return (p.PartInstanceId, null);
             firstWhy ??= why;

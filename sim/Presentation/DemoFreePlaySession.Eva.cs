@@ -895,6 +895,12 @@ public sealed partial class DemoFreePlaySession
                     refused = "moving too fast relative to the vessel";
                     continue;
                 }
+                // Plan 418: a person carrying a result the craft already holds keeps it (store or discard it first).
+                if (BoardingDuplicate(i) is { } carriedDuplicate)
+                {
+                    refused = DuplicateMessage(carriedDuplicate);
+                    continue;
+                }
                 if (best is null || gap < best.Value.Distance)
                     best = (i, partId, gap);
             }

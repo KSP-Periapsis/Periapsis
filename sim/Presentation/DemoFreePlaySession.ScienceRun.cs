@@ -344,7 +344,13 @@ public sealed partial class DemoFreePlaySession
                     return far;
                 break;
         }
-        return SituationRefusal(def, m);
+        if (SituationRefusal(def, m) is { } why)
+            return why;
+        // Plan 418: a vessel holds one result per subject, wherever it sits aboard.
+        var biomeKey = ScienceBiome()?.Key;
+        TryGetPrimaryRelativeState(out _, out var primaryBody);
+        var subjectId = ScienceSubjects.Build(def, primaryBody.Name ?? "", CurrentScienceSituation()!.Value, biomeKey).Id;
+        return HeldSubject(vesselIndex, subjectId) is { } held ? DuplicateMessage(held) : null;
     }
 
     /// <summary>
@@ -398,6 +404,9 @@ public sealed partial class DemoFreePlaySession
             case ScienceActor.Outside:
                 if (!m.ResettableOnEva)
                     return "cannot be reset from outside";
+                // Plan 418 (owner): only resetting a non-rerunnable experiment needs a scientist; taking data and rerunnable experiments need none.
+                if (!m.Rerunnable && !(World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).Any(n => World.Roster.Find(n)?.Role == Crew.CrewRole.Scientist) ?? false))
+                    return "needs a scientist";
                 return ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres);
         }
         return null;
@@ -441,16 +450,51 @@ public sealed partial class DemoFreePlaySession
         return parts[0].PartInstanceId;
     }
 
+    /// <summary>Plan 418: the result of <paramref name="subjectId"/> anywhere on the vessel (every module and container), or null.</summary>
+    private ScienceData? HeldSubject(int vesselIndex, string subjectId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ScienceStates is not { Count: > 0 } map)
+            return null;
+        foreach (var text in map.Values)
+            if (ScienceStateCodec.Parse(text) is { } state)
+                foreach (var d in state.AllData())
+                    if (string.Equals(d.SubjectId, subjectId, StringComparison.Ordinal))
+                        return d;
+        return null;
+    }
+
+    /// <summary>Plan 418: "You already have a crew report from flying low over the Shores aboard".</summary>
+    private static string DuplicateMessage(ScienceData held)
+    {
+        var where = held.Situation.Words();
+        if (SubjectBiomeOf(held) is { Length: > 0 } biome)
+            where += "/" + biome;
+        return "You already have a " + held.Title.ToLowerInvariant() + " from " + where + " aboard";
+    }
+
+    /// <summary>Plan 418: the carried result that the craft <paramref name="craftVessel"/> already holds (so boarding with it is refused), or null.</summary>
+    private ScienceData? BoardingDuplicate(int craftVessel)
+    {
+        if (World.Vessels[PrimaryVesselIndex].ScienceStates is not { Count: > 0 } map)
+            return null;
+        foreach (var text in map.Values)
+            if (ScienceStateCodec.Parse(text) is { } state)
+                foreach (var d in state.AllData())
+                    if (HeldSubject(craftVessel, d.SubjectId) is not null)
+                        return d;
+        return null;
+    }
+
     /// <summary>Null when the container of <paramref name="partId"/> may take <paramref name="data"/> now, else why not (repeated subjects, the lab's storage).</summary>
-    private string? ContainerCannotTake(int vesselIndex, string partId, ScienceData data, IEnumerable<ScienceData>? alsoMoving = null)
+    private string? ContainerCannotTake(int vesselIndex, string partId, ScienceData data, IEnumerable<ScienceData>? alsoMoving = null, bool sameVessel = false)
     {
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partId, out var part) || ContainerModulesOf(part.PartName).Count == 0)
             return "no container";
-        var container = ContainerModulesOf(part.PartName)[0];
         var held = ScienceStateOf(vesselIndex, partId).Stored;
-        if (!container.AllowRepeatedSubjects && held.Any(h => string.Equals(h.SubjectId, data.SubjectId, StringComparison.Ordinal)))
-            return "already holds this subject";
+        // Plan 418: one result per subject on a whole vessel (owner design choice); a move inside one vessel adds no second copy.
+        if (!sameVessel && HeldSubject(vesselIndex, data.SubjectId) is { } dup)
+            return DuplicateMessage(dup);
         if (TryLabOf(part.PartName, out var lab, out _) && lab.DataStorage > 0)
         {
             var total = held.Sum(h => h.Amount) + data.Amount + (alsoMoving?.Sum(d => d.Amount) ?? 0.0);
@@ -487,7 +531,7 @@ public sealed partial class DemoFreePlaySession
             if (ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres) is { } far)
                 return far;
         }
-        if (ContainerCannotTake(selfVessel, selfPart, data) is { } full)
+        if (ContainerCannotTake(selfVessel, selfPart, data, null, vesselIndex == selfVessel) is { } full)
             return full;
         AddToContainer(selfVessel, selfPart, data);
         SetScienceState(vesselIndex, partId, ScienceStateOf(vesselIndex, partId).WithModule(AfterDataLeft(m, module)));
@@ -520,9 +564,11 @@ public sealed partial class DemoFreePlaySession
         var carried = ScienceStateOf(selfVessel, selfPart);
         var kept = new List<ScienceData>();
         var moved = 0;
+        string? firstWhy = null;
         foreach (var d in carried.Stored)
         {
-            if (ContainerCannotTake(vesselIndex, partId, d) is null)
+            var cannot = ContainerCannotTake(vesselIndex, partId, d);
+            if (cannot is null)
             {
                 AddToContainer(vesselIndex, partId, d);
                 moved++;
@@ -530,10 +576,11 @@ public sealed partial class DemoFreePlaySession
             else
             {
                 kept.Add(d);
+                firstWhy ??= cannot;
             }
         }
         SetScienceState(selfVessel, selfPart, ScienceStateOf(selfVessel, selfPart).WithStored(kept));
-        return moved == 0 ? "the container takes none of it" : null;
+        return moved == 0 ? firstWhy ?? "the container takes none of it" : null;
     }
 
     /// <summary>Null when the controlled person can take everything in <paramref name="partId"/>'s container now, else why not.</summary>
@@ -592,7 +639,7 @@ public sealed partial class DemoFreePlaySession
         if (dataIndex < 0 || dataIndex >= from.Stored.Count)
             return "no data";
         var d = from.Stored[dataIndex];
-        if (ContainerCannotTake(vesselIndex, toPartId, d) is { } refusal)
+        if (ContainerCannotTake(vesselIndex, toPartId, d, null, true) is { } refusal)
             return refusal;
         var rest = from.Stored.ToList();
         rest.RemoveAt(dataIndex);
@@ -642,7 +689,7 @@ public sealed partial class DemoFreePlaySession
                 if (actor is ScienceActor.Outside or ScienceActor.Self && m.DataIsCollectable)
                 {
                     var takeWhy = (actor == ScienceActor.Outside ? ReachRefusal(vesselIndex, partInstanceId, m.InteractionRange ?? DefaultScienceReachMetres) : null)
-                        ?? (OwnPersonPartId(out var sv) is { } sp && ms.Data is { } dd ? ContainerCannotTake(sv, sp, dd) : "no container");
+                        ?? (OwnPersonPartId(out var sv) is { } sp && ms.Data is { } dd ? ContainerCannotTake(sv, sp, dd, null, sv == vesselIndex) : "no container");
                     actions.Add(new PartAction(ActionScienceTakePrefix + k.ToString(inv), ScienceText(m.CollectActionName, "Take data"), takeWhy is null, takeWhy));
                 }
             }
@@ -846,7 +893,7 @@ public sealed partial class DemoFreePlaySession
             {
                 var takeWhy = (ExperimentModulesOf(part.PartName) is { } ms && module < ms.Count && !ms[module].DataIsCollectable) ? "cannot be collected"
                     : (actor == ScienceActor.Outside ? ReachRefusal(vi, partId, DefaultScienceReachMetres) : null)
-                      ?? (OwnPersonPartId(out var sv) is { } sp ? ContainerCannotTake(sv, sp, d) : "no container");
+                      ?? (OwnPersonPartId(out var sv) is { } sp ? ContainerCannotTake(sv, sp, d, null, sv == vi) : "no container");
                 buttons.Add(new ScienceDialogButton(ScienceDialogButton.Take, "Take data", takeWhy is null, takeWhy));
             }
         }
@@ -859,7 +906,7 @@ public sealed partial class DemoFreePlaySession
                 {
                     if (other.PartInstanceId == partId || !TransferAllowed(vi, partId, other.PartInstanceId))
                         continue;
-                    var why = ContainerCannotTake(vi, other.PartInstanceId, d);
+                    var why = ContainerCannotTake(vi, other.PartInstanceId, d, null, true);
                     buttons.Add(new ScienceDialogButton(ScienceDialogButton.TransferPrefix + other.PartInstanceId, "Move to " + (GetPartInfo(vi, other.PartInstanceId)?.DisplayName ?? other.PartName), why is null, why));
                 }
             }
@@ -888,6 +935,16 @@ public sealed partial class DemoFreePlaySession
         switch (buttonId)
         {
             case ScienceDialogButton.Keep:
+                // Plan 418: a result run from inside a crewed part moves into that part's own container, freeing the experiment for the next run.
+                if (inModule && d is not null && ActorFor(vi, part.PartName) == ScienceActor.Inside
+                    && World.Vessels[vi].Crew is { } seated && seated.TryGetValue(partId, out var seatedNames) && seatedNames.Count > 0
+                    && ContainerModulesOf(part.PartName).Count > 0
+                    && ContainerCannotTake(vi, partId, d, null, true) is null
+                    && ExperimentModulesOf(part.PartName) is { } mods && module < mods.Count)
+                {
+                    AddToContainer(vi, partId, d);
+                    SetScienceState(vi, partId, ScienceStateOf(vi, partId).WithModule(AfterDataLeft(mods[module], module)));
+                }
                 return null;
             case ScienceDialogButton.Transmit:
                 return StartTransmission(vi, partId, module, d!);
