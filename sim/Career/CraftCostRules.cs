@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Resources;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Career;
+
+/// <summary>
+/// What a part is worth (plan 415, career step 02). The cfg <c>cost</c> includes the part's full resource content <c>[P]</c> (<see cref="FundsTuning"/>), so the dry cost is the cost less the full
+/// content at the install's unit costs, a variant adds its own delta, and the part as it stands is the dry cost plus what it holds. Resource unit costs come from the install's resource
+/// definitions at run time (<see cref="Periapsis.Sim.Config.ResourceDefinitionConfig.UnitCostsFromDirectory"/>).
+/// </summary>
+public static class PartCostRules
+{
+    /// <summary>The value of the part's full resources at <paramref name="unitCosts"/> (a resource with no unit cost is free).</summary>
+    public static double FullResourceValue(PartDefinition part, IReadOnlyDictionary<string, double>? unitCosts)
+    {
+        var sum = 0.0;
+        foreach (var spec in CraftResourceBuilder.ParseResourceNodes(part.SourceNode))
+            sum += spec.MaxAmount * UnitCost(unitCosts, spec.Name);
+        return sum;
+    }
+
+    /// <summary>The cost of a part with empty tanks: its cost less its full content, plus the variant's delta; never below zero.</summary>
+    public static double Dry(PartDefinition part, string? variant, IReadOnlyDictionary<string, double>? unitCosts) =>
+        System.Math.Max(0.0, (part.Cost ?? 0.0) - FullResourceValue(part, unitCosts)) + VariantDelta(part, variant);
+
+    /// <summary>The variant's cost delta (0 for a part with no variants or the default one).</summary>
+    public static double VariantDelta(PartDefinition part, string? variant) => part.Variants is { } entry ? entry.Active(variant).CostDelta : 0.0;
+
+    /// <summary>The value of resource amounts (name to units) at the unit costs.</summary>
+    public static double ResourceValue(IEnumerable<KeyValuePair<string, double>> amounts, IReadOnlyDictionary<string, double>? unitCosts)
+    {
+        var sum = 0.0;
+        foreach (var (name, amount) in amounts)
+            sum += System.Math.Max(0.0, amount) * UnitCost(unitCosts, name);
+        return sum;
+    }
+
+    /// <summary>True for a launch clamp (the part has a <c>LaunchClamp</c> module).</summary>
+    public static bool IsLaunchClamp(PartDefinition part)
+    {
+        foreach (var node in part.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            foreach (var name in node.GetValues("name"))
+                if (string.Equals(name, "LaunchClamp", StringComparison.Ordinal))
+                    return true;
+        }
+        return false;
+    }
+
+    private static double UnitCost(IReadOnlyDictionary<string, double>? unitCosts, string name) =>
+        unitCosts is not null && unitCosts.TryGetValue(name, out var c) ? c : 0.0;
+}
+
+/// <summary>One part of a craft for costing: its name, its variant and what its tanks hold (null: full).</summary>
+public readonly record struct CostedPart(string PartName, string? Variant, IReadOnlyDictionary<string, double>? Amounts);
+
+/// <summary>The cost of a craft (plan 415): what it is without fuel, the fuel and other contents, and the launch clamps' share of the total.</summary>
+/// <param name="Dry">Cost with empty tanks, variants included.</param>
+/// <param name="Resources">Value of what the tanks hold.</param>
+/// <param name="ClampValue">The part of <see cref="Total"/> that is launch clamps (left out of <see cref="LaunchCharge"/>, <c>[H]</c>).</param>
+/// <param name="Unpriced">Parts the catalogue does not know (they cost nothing here).</param>
+public sealed record CraftCost(double Dry, double Resources, double ClampValue, int Unpriced)
+{
+    /// <summary>Dry cost plus the contents: what the editor shows.</summary>
+    public double Total => Dry + Resources;
+
+    /// <summary>What a launch takes: the total without the launch clamps.</summary>
+    public double LaunchCharge => System.Math.Max(0.0, Total - ClampValue);
+
+    /// <summary>"12,345 (dry 8,000)" or just the total when there is no fuel.</summary>
+    public string Text()
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return Resources > 0.5 ? Total.ToString("N0", inv) + " (dry " + Dry.ToString("N0", inv) + ")" : Total.ToString("N0", inv);
+    }
+}
+
+/// <summary>Costing a craft from a list of parts, an editor draft, a craft file's text or a flying vessel (plan 415).</summary>
+public static class CraftCostRules
+{
+    /// <summary>The cost of the parts. <paramref name="lookup"/> finds a part by name (null: unknown, counted in <see cref="CraftCost.Unpriced"/>).</summary>
+    public static CraftCost Compute(IEnumerable<CostedPart> parts, Func<string, PartDefinition?> lookup, IReadOnlyDictionary<string, double>? unitCosts)
+    {
+        double dry = 0.0, resources = 0.0, clamps = 0.0;
+        var unpriced = 0;
+        foreach (var p in parts)
+        {
+            if (lookup(p.PartName) is not { } def)
+            {
+                unpriced++;
+                continue;
+            }
+            var partDry = PartCostRules.Dry(def, p.Variant, unitCosts);
+            var content = p.Amounts is null
+                ? PartCostRules.FullResourceValue(def, unitCosts)
+                : PartCostRules.ResourceValue(p.Amounts, unitCosts);
+            dry += partDry;
+            resources += content;
+            if (PartCostRules.IsLaunchClamp(def))
+                clamps += partDry + content;
+        }
+        return new CraftCost(dry, resources, clamps, unpriced);
+    }
+
+    /// <summary>The cost of one part with the contents in <paramref name="amounts"/> (null: full).</summary>
+    public static CraftCost OfPart(PartDefinition part, string? variant, IReadOnlyDictionary<string, double>? amounts, IReadOnlyDictionary<string, double>? unitCosts) =>
+        Compute(new[] { new CostedPart(part.Name, variant, amounts) }, n => string.Equals(n, part.Name, StringComparison.Ordinal) ? part : null, unitCosts);
+
+    /// <summary>The cost of an editor draft: each entry's variant and fills (a resource the player did not touch is full).</summary>
+    public static CraftCost OfDraft(EditorAssemblyDraft draft, Func<string, PartDefinition?> lookup, IReadOnlyDictionary<string, double>? unitCosts)
+    {
+        var parts = new List<CostedPart>(draft.Entries.Count);
+        foreach (var e in draft.Entries)
+            parts.Add(CostedPartOf(e, lookup(e.PartName)));
+        return Compute(parts, lookup, unitCosts);
+    }
+
+    /// <summary>One draft entry for costing: its variant and, when the player set fills, each resource's amount (one the player did not touch is full).</summary>
+    public static CostedPart CostedPartOf(EditorAssemblyDraftEntry entry, PartDefinition? definition)
+    {
+        IReadOnlyDictionary<string, double>? amounts = null;
+        if (entry.LaunchSettings?.ResourceFills is { } fills && definition is not null)
+        {
+            var map = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var spec in CraftResourceBuilder.ParseResourceNodes(definition.SourceNode))
+                map[spec.Name] = fills.TryGetValue(spec.Name, out var fill) ? System.Math.Max(0.0, System.Math.Min(spec.MaxAmount, fill)) : spec.MaxAmount;
+            amounts = map;
+        }
+        return new CostedPart(entry.PartName, entry.LaunchSettings?.SelectedVariant, amounts);
+    }
+
+    /// <summary>The cost of a craft file's text: each part's own <c>RESOURCE</c> amounts (else the definition's full tanks) and its saved variant.</summary>
+    public static CraftCost OfCraftText(string craftText, Func<string, PartDefinition?> lookup, IReadOnlyDictionary<string, double>? unitCosts)
+    {
+        var document = CraftDocument.Parse(craftText);
+        var parts = new List<CostedPart>(document.Parts.Count);
+        foreach (var p in document.Parts)
+        {
+            var name = p.GetPartName();
+            var def = lookup(name);
+            IReadOnlyDictionary<string, double>? amounts = null;
+            var hasInstance = false;
+            foreach (var child in p.ChildNodes)
+                if (string.Equals(child.Name, CraftResourceBuilder.ResourceNodeName, StringComparison.Ordinal))
+                    hasInstance = true;
+            if (hasInstance)
+            {
+                var map = new Dictionary<string, double>(StringComparer.Ordinal);
+                foreach (var spec in CraftResourceBuilder.ResourcesForInstance(p, def))
+                    map[spec.Name] = spec.Amount;
+                amounts = map;
+            }
+            string? variant = null;
+            foreach (var child in p.ChildNodes)
+            {
+                if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal) || !child.GetValues("name").Contains(PartVariantsData.ModuleName))
+                    continue;
+                var chosen = child.GetValues(PartVariantsData.SelectedVariantKey);
+                if (chosen.Count > 0 && !string.IsNullOrWhiteSpace(chosen[0]))
+                    variant = chosen[0].Trim();
+            }
+            parts.Add(new CostedPart(name, variant, amounts));
+        }
+        return Compute(parts, lookup, unitCosts);
+    }
+
+    /// <summary>The cost of a flying vessel as it stands: its assembly parts, their selected variants and what each part's tanks hold now.</summary>
+    public static CraftCost OfVessel(WorldVessel vessel, Func<string, PartDefinition?> lookup, IReadOnlyDictionary<string, double>? unitCosts)
+    {
+        var parts = new List<CostedPart>();
+        var held = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
+        if (vessel.Inventory is { } inventory)
+        {
+            foreach (var tank in inventory.Tanks)
+            {
+                if (tank.OwnerPartInstanceId is not { } owner)
+                    continue;
+                if (!held.TryGetValue(owner, out var map))
+                    held[owner] = map = new Dictionary<string, double>(StringComparer.Ordinal);
+                map[tank.Definition.Name] = map.TryGetValue(tank.Definition.Name, out var before) ? before + tank.Amount : tank.Amount;
+            }
+        }
+        foreach (var part in vessel.AssemblyParts ?? Array.Empty<CraftAssemblyPart>())
+        {
+            string? variant = null;
+            vessel.SelectedVariants?.TryGetValue(part.PartInstanceId, out variant);
+            // A part whose tanks the inventory does not list holds nothing (a tank the flight emptied and dropped) when the vessel has an inventory at all.
+            IReadOnlyDictionary<string, double>? amounts = held.TryGetValue(part.PartInstanceId, out var m) ? m
+                : vessel.Inventory is not null ? new Dictionary<string, double>() : null;
+            parts.Add(new CostedPart(part.PartName, variant, amounts));
+        }
+        return Compute(parts, lookup, unitCosts);
+    }
+}

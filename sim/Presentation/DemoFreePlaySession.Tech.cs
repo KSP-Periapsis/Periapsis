@@ -70,7 +70,7 @@ public sealed partial class DemoFreePlaySession
     public bool TechEnabled => TechTree is not null && ScienceModeGate.Enabled(_gameMode);
 
     /// <summary>The filter on parts every consumer takes (the editor's grid, the launch check). Sandbox: everything is available.</summary>
-    public PartAvailability PartAvailability => _partAvailability ??= new PartAvailability(() => TechTree, () => Tech, () => ScienceModeGate.Enabled(_gameMode));
+    public PartAvailability PartAvailability => _partAvailability ??= new PartAvailability(() => TechTree, () => Tech, () => ScienceModeGate.Enabled(_gameMode)) { EntryGate = EntryPaid };
 
     /// <summary>The display name of a part (the localisation resolves its title key).</summary>
     public string PartDisplayName(PartDefinition part) => PartNameResolver.ResolveDisplayName(part, Localization);

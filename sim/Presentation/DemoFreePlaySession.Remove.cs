@@ -84,14 +84,14 @@ public sealed partial class DemoFreePlaySession
             else
             {
                 if (how == VesselRemoval.Recover)
-                    LastRecoveredScience = RecoverScience(World.Vessels[index], name);
+                    PrepareRecovery(index, name);
                 RemoveControlledVessel();
                 FinishRemoval(name, how, crew);
                 return null;
             }
         }
         if (how == VesselRemoval.Recover)
-            LastRecoveredScience = RecoverScience(World.Vessels[index], name);
+            PrepareRecovery(index, name);
         RemoveVesselCore(index);
         FinishRemoval(name, how, crew);
         return null;
@@ -116,8 +116,9 @@ public sealed partial class DemoFreePlaySession
     {
         var returnUt = World.MissingReturnUt;
         // Plan 408: a recovered flight goes into each person's career log.
+        // Plan 415: the recovery summary is finished with what the crew gained.
         if (how == VesselRemoval.Recover)
-            CreditRecoveredCrew(crew);
+            FinishRecovery(name, CreditRecoveredCrew(crew));
         foreach (var person in crew)
         {
             if (how == VesselRemoval.Recover || World.CrewReturnsAtOnce)

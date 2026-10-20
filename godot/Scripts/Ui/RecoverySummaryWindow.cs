@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+using Periapsis.Sim.Career;
+
+namespace Periapsis.GodotHead.Ui;
+
+/// <summary>
+/// The recovery summary (plan 415, career step 02): the window every recovery ends in, from the pause menu and from the tracking station. A dim swallows the clicks behind it. Sections follow
+/// the game's mode: the funds from the parts and the resources with the distance share (career), the science each recovered result brought (science and career), and each person's experience
+/// with the level they reached. It decides nothing: the numbers are the session's <see cref="RecoverySummary"/>.
+/// </summary>
+public sealed partial class RecoverySummaryWindow : Control
+{
+    /// <summary>Unscaled width of the panel. [H] our choice.</summary>
+    public const float Width = 520f;
+
+    private readonly RecoverySummary _summary;
+    private readonly List<string> _rowTexts = new();
+    private Button? _continue;
+
+    public RecoverySummaryWindow(RecoverySummary summary)
+    {
+        _summary = summary;
+        Name = "RecoverySummary";
+    }
+
+    /// <summary>Raised when the player presses Continue (or Escape).</summary>
+    public event Action? Closed;
+
+    /// <summary>The Continue button.</summary>
+    public Button? ContinueButton => _continue;
+
+    /// <summary>Every line the window shows, in order (the harness compares them with <see cref="RecoverySummary.Lines"/>).</summary>
+    public IReadOnlyList<string> RowTexts => _rowTexts;
+
+    /// <summary>The summary drawn.</summary>
+    public RecoverySummary Summary => _summary;
+
+    public override void _Ready()
+    {
+        Theme = UiKit.BuildTheme();
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var dim = new ColorRect { Color = UiTheme.ModalDim, MouseFilter = MouseFilterEnum.Stop };
+        dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(dim);
+        var centre = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        centre.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(centre);
+
+        var inv = CultureInfo.InvariantCulture;
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0) };
+        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        column.AddChild(Line("MISSION SUMMARY", UiTheme.FontHeading, UiTheme.Text, "Mission summary: " + _summary.VesselName));
+        column.AddChild(Line(_summary.VesselName, UiTheme.FontBody, UiTheme.TextDim, null));
+
+        var body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        if (_summary.Funds is { } f)
+        {
+            body.AddChild(UiKit.Section("Funds"));
+            body.AddChild(Row("Recovered parts", f.PartsRefund.ToString("N0", inv), "Funds from recovered parts: " + f.PartsRefund.ToString("N0", inv)));
+            body.AddChild(Row("Recovered resources", f.ResourcesRefund.ToString("N0", inv), "Funds from recovered resources: " + f.ResourcesRefund.ToString("N0", inv)));
+            body.AddChild(Row("Distance from the space centre", (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value",
+                "Distance from the space centre: " + (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value"));
+            body.AddChild(Row("Funds recovered", f.Total.ToString("N0", inv), "Funds recovered: " + f.Total.ToString("N0", inv), UiTheme.Accent));
+        }
+        if (_summary.ScienceShown)
+        {
+            body.AddChild(UiKit.Section("Science"));
+            if (_summary.Science.Count == 0)
+                body.AddChild(Line("No results came home.", UiTheme.FontBody, UiTheme.TextDim, null));
+            foreach (var s in _summary.Science)
+                body.AddChild(Row(s.Title, "+" + s.Points.ToString("0.##", inv), "Science: " + s.Title + " +" + s.Points.ToString("0.##", inv)));
+            body.AddChild(Row("Science recovered", _summary.ScienceTotal.ToString("0.##", inv), "Science recovered: " + _summary.ScienceTotal.ToString("0.##", inv), UiTheme.Accent));
+        }
+        if (_summary.Crew.Count > 0)
+        {
+            body.AddChild(UiKit.Section("Crew"));
+            foreach (var c in _summary.Crew)
+            {
+                var text = c.Name + " (" + c.Role + ")";
+                string value;
+                if (_summary.ExperienceShown)
+                {
+                    value = "+" + c.PointsGained.ToString("0.##", inv) + " experience, " + (c.LevelledUp ? "level " + c.LevelBefore.ToString(inv) + " to " + c.LevelAfter.ToString(inv) : "level " + c.LevelAfter.ToString(inv));
+                    text += ": " + value;
+                }
+                else
+                {
+                    value = "back at the space centre";
+                    text += " is " + value;
+                }
+                body.AddChild(Row(c.Name + " (" + c.Role + ")", value, text, c.LevelledUp ? UiTheme.Accent : null));
+            }
+        }
+        // A long list scrolls; the window never grows past the screen.
+        var scroll = UiKit.Scroll(body);
+        scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(60f));
+        scroll.SizeFlagsVertical = SizeFlags.ExpandFill;
+        var screen = GetViewport().GetVisibleRect().Size;
+        var maxList = Mathf.Max(UiTheme.Px(120f), screen.Y * 0.55f);
+        var wanted = body.GetCombinedMinimumSize().Y;
+        scroll.CustomMinimumSize = new Vector2(0, Mathf.Min(maxList, wanted + UiTheme.Px(4f)));
+        column.AddChild(scroll);
+
+        column.AddChild(UiKit.HorizontalDivider());
+        _continue = UiKit.ActionButton("Continue");
+        _continue.Name = "Continue";
+        _continue.Pressed += () => Closed?.Invoke();
+        column.AddChild(_continue);
+        centre.AddChild(UiKit.Panel(column, active: true));
+    }
+
+    private Label Line(string text, int size, Color color, string? recorded)
+    {
+        var label = UiKit.Text(text, size, color);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        if (recorded is not null)
+            _rowTexts.Add(recorded);
+        return label;
+    }
+
+    private Control Row(string caption, string value, string recorded, Color? valueColor = null)
+    {
+        var (row, label) = UiKit.Row(caption, value);
+        if (valueColor is { } color)
+            label.AddThemeColorOverride("font_color", color);
+        _rowTexts.Add(recorded);
+        return row;
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape or Key.Enter or Key.KpEnter })
+        {
+            GetViewport().SetInputAsHandled();
+            Closed?.Invoke();
+        }
+    }
+}

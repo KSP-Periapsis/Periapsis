@@ -47,6 +47,9 @@ public sealed partial class DemoFreePlaySession
         World.SetUniversalTime(RevertRule.UtAfterRevert(record));
         // Plan 406: the points and progress earned in the flight go with it.
         RealScienceLedger?.RestoreLaunch();
+        // Plan 415: so do the funds: back to the balance right after the launch charge (a revert to launch pays nothing again).
+        if (FundsActive)
+            _funds!.RestoreLaunch();
     }
 
     /// <summary>
@@ -69,6 +72,9 @@ public sealed partial class DemoFreePlaySession
         while (World.Vessels.Count > 0)
             World.RemoveVessel(World.Vessels.Count - 1);
         RestoreLaunchClock(record);
+        // Plan 415: leaving for the building gives the launch charge back.
+        if (FundsActive)
+            _funds!.RefundLaunch();
         if (record.RosterBefore is not null)
             World.SetRoster(record.RosterBefore.Clone());
         World.SetRevert(null);

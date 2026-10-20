@@ -57,7 +57,7 @@ public partial class Boot
             () => session.ScienceExperiments is { } catalogue
                 ? catalogue.All.Select(e => (e.Id, e.Title)).ToList()
                 : new List<(string Id, string Title)>(),
-            new DebugCareerActions(() => session.TechEnabled, points => session.AddSciencePoints(points), () => session.UnlockAllTech())));
+            new DebugCareerActions(() => session.TechEnabled, points => session.AddSciencePoints(points), () => session.UnlockAllTech(), session.FundsActive ? amount => session.AddFunds(amount) : null)));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
         if (_debugWindow.Moved)

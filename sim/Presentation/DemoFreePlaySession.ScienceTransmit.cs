@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Science;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Resources;
@@ -278,19 +279,37 @@ public sealed partial class DemoFreePlaySession
         var savedMultiplier = realLedger?.RewardMultiplier ?? 1.0;
         if (realLedger is not null)
             realLedger.RewardMultiplier = savedMultiplier * scientistFactor;
+        // Plan 415: the points each result brought (the ledger's own amounts) go into the recovery summary, in the order the results were recorded.
+        var gains = new Queue<ScienceGain>();
+        void OnGain(ScienceGain g) => gains.Enqueue(g);
+        if (realLedger is not null)
+            realLedger.Gained += OnGain;
+        var lines = new List<RecoveredScienceLine>();
         try
         {
             foreach (var ev in events)
             {
+                var before = gains.Count;
                 ScienceLedger.Record(ev);
                 ScienceEventRaised?.Invoke(ev);
+                if (ev.Kind is ScienceEventKind.Recovered or ScienceEventKind.LabRecovered)
+                {
+                    var points = gains.Count > before && gains.Peek().SubjectId == ev.SubjectId ? gains.Dequeue().Points : 0.0;
+                    gains.Clear();
+                    var title = ev.Kind == ScienceEventKind.LabRecovered ? "Lab science" : ScienceExperiments?.Find(ev.ExperimentId)?.Title ?? ev.ExperimentId;
+                    lines.Add(new RecoveredScienceLine(title, points));
+                }
             }
         }
         finally
         {
             if (realLedger is not null)
+            {
+                realLedger.Gained -= OnGain;
                 realLedger.RewardMultiplier = savedMultiplier;
+            }
         }
+        _pendingRecoveryScience = lines;
         if (events.Count > 0)
         {
             var mits = events.Where(e => e.Kind == ScienceEventKind.Recovered).Sum(e => e.DataMits);

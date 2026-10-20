@@ -351,6 +351,20 @@ public sealed partial class TechTreeWindow : DraggablePanel
         var line = UiKit.Text(string.Join("  |  ", facts), UiTheme.FontCaption, UiTheme.TextDim);
         box.AddChild(line);
         row.AddChild(box);
+        // Plan 415: a researched part whose entry cost is unpaid (career, the difficulty not bypassing it) has a Buy button that pays it.
+        if (_session.PartDefinitionByName(part.Name) is { } definition && _session.FundsActive && _session.PartAvailability.LockOf(definition) is { NeedsEntryPurchase: true })
+        {
+            var buy = UiKit.ActionButton("Buy (" + (definition.EntryCost ?? 0.0).ToString("N0", CultureInfo.InvariantCulture) + ")", "Pay the entry cost to use this part");
+            buy.Name = "Buy_" + part.Name;
+            buy.Disabled = _session.EntryPurchaseRefusal(definition) is not null;
+            buy.TooltipText = _session.EntryPurchaseRefusal(definition) ?? "Pay the entry cost to use this part";
+            buy.Pressed += () =>
+            {
+                var refusal = _session.TryPurchaseEntry(definition);
+                _feedback.Text = refusal ?? _session.PartDisplayName(definition) + " bought.";
+            };
+            row.AddChild(buy);
+        }
         row.TooltipText = part.Title + " (" + part.Category + ")";
         _partRows.Add(part.Title + " | " + string.Join(" | ", facts));
         return row;

@@ -34,6 +34,9 @@ public sealed partial class EditorPartWindows : Control
         SetAnchorsPreset(LayoutPreset.FullRect);
     }
 
+    /// <summary>Plan 415: the cost line of a draft entry (career only), or null; set by the editor.</summary>
+    public Func<string, string?>? CostLine { get; set; }
+
     /// <summary>Raised after a window's control changed a launch setting (the editor redraws a deploy pose and its status).</summary>
     public event Action<string>? SettingChanged;
 
@@ -119,7 +122,7 @@ public sealed partial class EditorPartWindows : Control
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
         window.CloseRequested += Close;
-        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization));
+        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId)));
         AddChild(window);
         _windows.Add(window);
         // Plan 363: a window the player has moved before opens where they left it.
@@ -158,7 +161,7 @@ public sealed partial class EditorPartWindows : Control
                 Close(window);
                 continue;
             }
-            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization));
+            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization, CostLine?.Invoke(window.PartId)));
         }
     }
 

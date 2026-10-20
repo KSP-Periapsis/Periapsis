@@ -381,6 +381,7 @@ public partial class Boot
             {
                 TextureCatalog = _bodies?.SharedCatalog,
                 Availability = () => _session?.PartAvailability,
+                FundsSession = () => _session,
                 PhysicsConfig = () => _boot?.PhysicsConfig,
                 ShadowQuality = () => Settings.Graphics.ShadowQuality,
                 CrewStars = member => _session is { } s ? s.ExperienceOf(member).Stars : "",
@@ -465,6 +466,13 @@ public partial class Boot
             _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Science, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, refusal);
             return false;
         }
+        // Plan 415: in a career game the craft's cost is charged at launch; short funds refuse it with the amounts (a revert to launch charges nothing again).
+        if (revertOf is null && _session.LaunchFundsRefusalForCraftFile(entry.Path) is { } fundsRefusal)
+        {
+            _hub!.View.ShowNotice(fundsRefusal);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, fundsRefusal);
+            return false;
+        }
         (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site, place);
         if (!result.Spawned)
@@ -476,6 +484,9 @@ public partial class Boot
         if (result.RunwayFellBack)
             GD.PushWarning("[Periapsis.Godot] hub launch: the runway could not be resolved; launched from the pad");
         LastLaunchedCraft = entry.Path;
+        // Plan 415: the charge (after the spawn, so a craft that fails to spawn costs nothing).
+        if (revertOf is null)
+            _session.ChargeLaunch(entry.Path);
         // The craft's seats are filled from the active game's roster, by the editor's manifest when one was chosen (the shared rule, plan 260).
         var slug = ActiveGameSlug;
         string? saveText = null;
@@ -683,7 +694,7 @@ public partial class Boot
                 name = row.Name;
         }
         var crew = _session.TrackingInfoFor(DemoFreePlaySession.PrimaryVesselIndex)?.Crew.Count ?? 0;
-        _recoverConfirm = new ConfirmDialog(TrackingStationModel.RecoverTitle(name), TrackingStationModel.RecoverText(crew), "Recover");
+        _recoverConfirm = new ConfirmDialog(TrackingStationModel.RecoverTitle(name), TrackingStationModel.RecoverText(crew, _session.RecoveryPreview(DemoFreePlaySession.PrimaryVesselIndex)), "Recover");
         _recoverConfirm.Confirmed += RecoverFromPause;
         _recoverConfirm.Cancelled += CloseRecoverConfirm;
         _modalLayer.AddChild(_recoverConfirm);
@@ -711,6 +722,34 @@ public partial class Boot
         GD.Print("[Periapsis.Godot] recovered: " + _session.LastRemoval?.Name);
         ClosePauseMenu();
         ReturnToHub();
+        ShowRecoverySummary();
+    }
+
+    private RecoverySummaryWindow? _recoverySummary;
+
+    /// <summary>Plan 415: the recovery summary window that is open, or null.</summary>
+    public RecoverySummaryWindow? RecoverySummaryView => _recoverySummary;
+
+    /// <summary>Plan 415: opens the summary of the session's last recovery (a modal window with Continue); nothing when there is none.</summary>
+    public void ShowRecoverySummary()
+    {
+        if (_modalLayer is null || _session?.LastRecovery is not { } summary)
+            return;
+        CloseRecoverySummary();
+        _recoverySummary = new RecoverySummaryWindow(summary);
+        _recoverySummary.Closed += CloseRecoverySummary;
+        _modalLayer.AddChild(_recoverySummary);
+        GD.Print("[Periapsis.Godot] recovery summary: " + string.Join(" | ", summary.Lines()));
+    }
+
+    /// <summary>Plan 415: closes the recovery summary.</summary>
+    public void CloseRecoverySummary()
+    {
+        if (_recoverySummary is null)
+            return;
+        _modalLayer!.RemoveChild(_recoverySummary);
+        _recoverySummary.QueueFree();
+        _recoverySummary = null;
     }
 
     private void PauseToHub()

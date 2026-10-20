@@ -108,6 +108,50 @@ public static class ResourceDefinitionConfig
         return map;
     }
 
+    /// <summary>
+    /// Plan 415: the <c>unitCost</c> (funds per unit) of every <c>RESOURCE_DEFINITION</c> under a directory, by resource name (first definition per name wins; a definition with no
+    /// <c>unitCost</c> costs 0). Per-file errors are isolated like <see cref="DensitiesKgPerUnitFromDirectory"/>.
+    /// </summary>
+    public static IReadOnlyDictionary<string, double> UnitCostsFromDirectory(string directory)
+    {
+        Guard.ThrowIfNull(directory);
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (!Directory.Exists(directory))
+            return map;
+        foreach (var path in Directory.EnumerateFiles(directory, "*.cfg", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var result = ConfigParser.ParseFile(path);
+                if (!result.Success || result.File is null)
+                    continue;
+                CollectUnitCosts(result.File.Nodes, map);
+            }
+            catch
+            {
+                // Isolate per-file errors
+            }
+        }
+        return map;
+    }
+
+    private static void CollectUnitCosts(IEnumerable<ConfigNode> nodes, Dictionary<string, double> map)
+    {
+        foreach (var n in nodes)
+        {
+            if (string.Equals(n.Name, NodeName, StringComparison.Ordinal))
+            {
+                var names = n.GetValues("name");
+                if (names.Count > 0 && !string.IsNullOrWhiteSpace(names[0]) && !map.ContainsKey(names[0].Trim()))
+                {
+                    var costs = n.GetValues("unitCost");
+                    map[names[0].Trim()] = costs.Count > 0 && double.TryParse(costs[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var c) && c >= 0 ? c : 0.0;
+                }
+            }
+            CollectUnitCosts(n.Nodes, map);
+        }
+    }
+
     private static void Collect(IEnumerable<ConfigNode> nodes, List<ResourceDefinition> list)
     {
         foreach (var n in nodes)

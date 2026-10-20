@@ -89,10 +89,13 @@ public sealed partial class PartWindowModel
     /// The editor window of a draft entry: launch settings as rows. A part with none of them (a strut) has no rows. The note counts the other parts of the symmetry
     /// set the settings apply to.
     /// </summary>
-    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null)
+    public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null, string? costLine = null)
     {
         var settings = SettingsOf(draft, entryId);
         var m = new PartWindowModel { Title = title };
+        // Plan 415: in a career game the part's cost (dry, and with what its tanks hold) is the first line.
+        if (!string.IsNullOrEmpty(costLine))
+            m.Info.Add(new PartWindowInfoRow("Cost", costLine!));
 
         if (part.Variants is { } variants)
         {

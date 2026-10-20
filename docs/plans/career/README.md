@@ -22,7 +22,7 @@ Steps are independently shippable: after each, the game runs, sandbox is unchang
 | # | Step | Matters in | Size | Depends on |
 |---|---|---|---|---|
 | 01 | [Game modes and difficulty options](01-modes-and-difficulty.md) **(done: plan 402)** | all | M | none |
-| 02 | [Funds: costs, launch, recovery](02-funds.md) | career | L | 01 |
+| 02 | [Funds: costs, launch, recovery](02-funds.md) **(done: plan 415)** | career | L | 01 |
 | 03 | [Facility upgrades and their limits](03-facilities.md) | career | L | 01, 02 |
 | 04 | [Science definitions, situations and biomes](04-science-definitions.md) **(done: plan 404)** | science, career | M | 01 |
 | 05 | [Experiments: collect, transmit, recover](05-science-collection.md) **(done: plan 405)** | science, career | L | 04 |

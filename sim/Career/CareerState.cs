@@ -23,6 +23,14 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     [JsonProperty("funds")]
     public double Funds { get; set; }
 
+    /// <summary>Plan 415: the balance right after the current flight's launch charge, put back by a revert to launch; null outside a flight.</summary>
+    [JsonProperty("launchFundsAfter", NullValueHandling = NullValueHandling.Ignore)]
+    public double? LaunchFundsAfter { get; set; }
+
+    /// <summary>Plan 415: what the current flight's launch charged, given back by a revert to the building.</summary>
+    [JsonProperty("launchCharge")]
+    public double LaunchCharge { get; set; }
+
     /// <summary>Science points in hand (science and career; the starting science at creation). Steps 05-07 earn and spend it.</summary>
     [JsonProperty("science")]
     public double Science { get; set; }

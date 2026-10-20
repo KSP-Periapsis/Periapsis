@@ -19,6 +19,7 @@ public sealed partial class CataloguePanel : Control
 {
     private readonly IReadOnlyList<PartDefinition> _parts;
     private readonly Func<PartDefinition, string> _displayName;
+    private readonly Func<PartDefinition, string?>? _costLine;
     private readonly PartPreviewRenderer? _previews;
     private readonly CategoryGlyphs? _glyphs;
     private readonly Dictionary<string, (Button Button, TextureRect Icon)> _iconButtons = new(StringComparer.Ordinal);
@@ -44,11 +45,12 @@ public sealed partial class CataloguePanel : Control
     /// <param name="previews">Renders the tiles' pictures (null: the tiles show no picture).</param>
     /// <param name="glyphs">The category glyphs of the icon bar (null: the bar shows each category's initial).</param>
     /// <param name="availability">Plan 407: which parts the game lets the player use (null: all). In a science or career game the grid lists the researched parts and, behind the "Show locked" toggle, the rest greyed with a lock.</param>
-    public CataloguePanel(IReadOnlyList<PartDefinition> parts, Func<PartDefinition, string> displayName, PartPreviewRenderer? previews = null, CategoryGlyphs? glyphs = null, Func<PartAvailability?>? availability = null)
+    public CataloguePanel(IReadOnlyList<PartDefinition> parts, Func<PartDefinition, string> displayName, PartPreviewRenderer? previews = null, CategoryGlyphs? glyphs = null, Func<PartAvailability?>? availability = null, Func<PartDefinition, string?>? costLine = null)
     {
         _availability = availability;
         _parts = parts;
         _displayName = displayName;
+        _costLine = costLine;
         _previews = previews;
         _glyphs = glyphs;
     }
@@ -437,7 +439,7 @@ public sealed partial class CataloguePanel : Control
             ClipContents = true,
             CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorTileWidth), UiTheme.Px(UiTheme.EditorTilePreview) + captionHeight + UiTheme.Px(8)),
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            TooltipText = partLock is null ? _displayName(part) : _displayName(part) + "\n" + partLock.Words,
+            TooltipText = (partLock is null ? _displayName(part) : _displayName(part) + "\n" + partLock.Words) + (_costLine?.Invoke(part) is { } cost ? "\n" + cost : ""),
         };
         button.AddChild(stack);
         var picked = part;

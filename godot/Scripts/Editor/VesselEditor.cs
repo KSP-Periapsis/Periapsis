@@ -11,6 +11,7 @@ using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Crew;
@@ -191,6 +192,37 @@ public sealed partial class VesselEditor : Node
     /// <summary>Plan 407: the text refusing a launch of the draft because of locked parts, or null when it may launch.</summary>
     public string? LaunchRefusal() => Availability?.Invoke()?.LaunchRefusal(LockedPartsInDraft(), DisplayName);
 
+    /// <summary>Plan 415: the session whose funds and resource unit costs the editor shows (set by the host); no funds there, no money is shown.</summary>
+    public Func<DemoFreePlaySession?>? FundsSession { get; init; }
+
+    private CraftCost? _cost;
+
+    /// <summary>Plan 415: the cost of the draft (career only), kept up to date when the draft or a fill changes; null when the game has no funds.</summary>
+    public CraftCost? Cost => _cost;
+
+    private PartDefinition? LookupPart(string name) => _catalogue.TryGet(name, out var def) ? def : null;
+
+    private void RefreshCost()
+    {
+        var session = FundsSession?.Invoke();
+        _cost = session is { FundsActive: true } ? CraftCostRules.OfDraft(_draft, LookupPart, session.ResourceUnitCosts) : null;
+    }
+
+    /// <summary>Plan 415: the funds in hand, or null when the game has none.</summary>
+    public double? FundsInHand => FundsSession?.Invoke() is { FundsActive: true } s ? s.Funds!.Balance : null;
+
+    /// <summary>Plan 415: "Cost 500 (dry 316)" for a part in a catalogue tile's tooltip, or null in a game without funds.</summary>
+    public string? PartCostLine(PartDefinition part) =>
+        FundsSession?.Invoke() is { FundsActive: true } s ? "Cost " + CraftCostRules.OfPart(part, null, null, s.ResourceUnitCosts).Text() + (part.EntryCost is { } entry and > 0 ? "; entry cost " + entry.ToString("N0", CultureInfo.InvariantCulture) : "") : null;
+
+    /// <summary>Plan 415: the cost line of a part in the draft for its window: its variant and what its tanks hold are counted.</summary>
+    public string? EntryCostLine(string entryId)
+    {
+        if (FundsSession?.Invoke() is not { FundsActive: true } s || !_draft.TryGetEntry(entryId, out var entry) || LookupPart(entry.PartName) is not { } part)
+            return null;
+        return "Cost " + CraftCostRules.Compute(new[] { CraftCostRules.CostedPartOf(entry, part) }, LookupPart, s.ResourceUnitCosts).Text();
+    }
+
     /// <summary>The install's physics configuration (its lift curves), for the centre-of-lift marker; null until the session has loaded it.</summary>
     public Func<Periapsis.Data.Physics.PhysicsConfig?>? PhysicsConfig { get; init; }
 
@@ -301,7 +333,7 @@ public sealed partial class VesselEditor : Node
 
         _previews = new PartPreviewRenderer(_models);
         AddChild(_previews);
-        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)), () => Availability?.Invoke());
+        _cataloguePanel = new CataloguePanel(_catalogue.ListedParts, DisplayName, _previews, new CategoryGlyphs(TextureCatalog, message => GD.Print(message)), () => Availability?.Invoke(), PartCostLine);
         _cataloguePanel.LockedPartPressed += (part, words) => Note(DisplayName(part) + " is locked. " + words);
         // Plan 327: with a part in hand, a click on a tile drops (discards) the held part, as a click on the grid's background does; it does not pick the tile's part.
         _cataloguePanel.PartPicked += part =>
@@ -334,7 +366,7 @@ public sealed partial class VesselEditor : Node
             UpdateStatus();
         };
         _ui.AddChild(_toolStrip);
-        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization);
+        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine };
         _partWindows.VariantChanged += _ =>
         {
             // Plan 380: a variant changes the objects shown, the texture and the nodes (the draft moved what hangs on a moved node): draw the draft again.
@@ -346,6 +378,7 @@ public sealed partial class VesselEditor : Node
         {
             _scene.RefreshDeploy(_draft); // plan 332: a changed start state plays its animation
             _scene.RefreshFlags(_draft, CraftFlag); // plan 350: a flag decal shown, hidden or mirrored
+            RefreshCost(); // plan 415: a fill or a variant changes the cost
             UpdateStatus();
             RefreshCentres(); // a fuel amount moves the centre of mass
         };
@@ -475,6 +508,7 @@ public sealed partial class VesselEditor : Node
         // Plan 407: what was researched since the last visit (the research building is in the hub) shows up in the grid.
         _cataloguePanel.RefreshAvailability();
         RefreshLockedCount();
+        RefreshCost();
         UpdateStatus();
     }
 
@@ -583,6 +617,7 @@ public sealed partial class VesselEditor : Node
         RefreshCentres();
         var lockedOnLoad = LockedPartsInDraft();
         _lockedCount = lockedOnLoad.Count;
+        RefreshCost(); // plan 415
         Note($"Loaded {Path.GetFileName(path)}" + (warnings.Count > 0 ? $" ({warnings.Count} warning(s))" : "")
             + (lockedOnLoad.Count > 0 ? ". Warning: " + lockedOnLoad.Count + (lockedOnLoad.Count == 1 ? " part is" : " parts are") + " not unlocked yet and the craft cannot launch: " + string.Join(", ", System.Linq.Enumerable.Select(lockedOnLoad, DisplayName)) : ""));
         GD.Print($"[Periapsis.Godot] editor loaded {path}: {_draft.Entries.Count} part(s)");
@@ -605,6 +640,7 @@ public sealed partial class VesselEditor : Node
         _topBar.SetFlag(CraftFlag);
         RefreshCentres();
         CommitHistory();
+        RefreshCost(); // plan 415
         Note("Cleared.");
     }
 
@@ -845,6 +881,13 @@ public sealed partial class VesselEditor : Node
             Note(refusal);
             return null;
         }
+        // Plan 415: in a career game the craft's cost is charged at launch; short funds refuse it here as in the hub, with the amounts.
+        RefreshCost();
+        if (FundsSession?.Invoke() is { } fundsSession && fundsSession.LaunchFundsRefusal(_cost) is { } fundsRefusal)
+        {
+            Note(fundsRefusal);
+            return null;
+        }
         if (_editorDirectory() is not { } directory)
         {
             Note("Nothing launched: no game is active, so there is no Editor folder to write to.");
@@ -978,6 +1021,7 @@ public sealed partial class VesselEditor : Node
     {
         _autosaveDirty = true;
         RefreshLockedCount();
+        RefreshCost();
         UpdateStatus();
         RefreshCentres();
     }
@@ -1001,6 +1045,15 @@ public sealed partial class VesselEditor : Node
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
         if (_lockedCount > 0)
             summary += ", " + _lockedCount + " locked";
+        // Plan 415: a career game shows what the craft costs (dry in the bracket once it holds fuel), the launch charge when launch clamps make it differ, and the funds in hand.
+        if (_cost is { } cost)
+        {
+            summary += ", cost " + cost.Text();
+            if (System.Math.Abs(cost.LaunchCharge - cost.Total) > 0.5)
+                summary += " (launch " + cost.LaunchCharge.ToString("N0", CultureInfo.InvariantCulture) + ")";
+            if (FundsInHand is { } funds)
+                summary += ", funds " + funds.ToString("N0", CultureInfo.InvariantCulture);
+        }
         var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
     }

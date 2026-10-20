@@ -35,7 +35,8 @@ public sealed record DebugActions(
 /// <param name="Enabled">True in a science or career game (the section is shown only then).</param>
 /// <param name="AddScience">Adds science points to the balance.</param>
 /// <param name="UnlockAll">Researches every technology without spending anything.</param>
-public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll);
+/// <param name="AddFunds">Plan 415: adds funds to the balance (a career game); null: no such button.</param>
+public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll, Action<double>? AddFunds = null);
 
 /// <summary>
 /// The debug window (plan 332): opened with Alt+F12 or from the settings window, a small panel over the flight that moves the active craft without flying there.
@@ -170,6 +171,13 @@ public sealed partial class DebugWindow : DraggablePanel
             unlock.Name = "UnlockAllTech";
             unlock.Pressed += () => career.UnlockAll();
             column.AddChild(unlock);
+            if (career.AddFunds is { } addFunds)
+            {
+                var funds = UiKit.ActionButton("Add 10,000 funds", "Adds 10,000 funds to the balance (a career game)");
+                funds.Name = "AddFunds";
+                funds.Pressed += () => addFunds(10000.0);
+                column.AddChild(funds);
+            }
             column.AddChild(UiKit.HorizontalDivider());
         }
 

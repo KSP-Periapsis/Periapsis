@@ -313,6 +313,11 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] Crew traits not loaded: " + ex.Message);
         }
 
+        // Plan 415: the costs of a craft come from the part catalogue and the resource definitions' unit costs.
+        session.TechParts ??= partCatalogue;
+        if (Directory.Exists(gameData))
+            session.ResourceUnitCosts = ResourceDefinitionConfig.UnitCostsFromDirectory(gameData);
+
         // Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
         try
         {

@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Crew;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Messages;
@@ -40,12 +41,15 @@ public sealed partial class DemoFreePlaySession
     // ---- level ------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The experience of a member: from their career log (plus the flight in progress when levels come at once), or the top level when this game has no experience.</summary>
-    public CrewExperienceSummary ExperienceOf(CrewMember member)
+    public CrewExperienceSummary ExperienceOf(CrewMember member) => ExperienceOf(member, _difficulty.KerbalsLevelUpImmediately);
+
+    /// <summary>The experience of a member, counting the flight in progress only when <paramref name="includeCurrentFlight"/> (plan 415: the recovery summary compares the career log before and after).</summary>
+    private CrewExperienceSummary ExperienceOf(CrewMember member, bool includeCurrentFlight)
     {
         if (!CrewExperienceEnabled)
             return CrewExperienceRules.Maximum;
         var log = new List<FlightLogEntry>(CrewFlightLog.Career(member));
-        if (_difficulty.KerbalsLevelUpImmediately)
+        if (includeCurrentFlight)
             log.AddRange(CrewFlightLog.Current(member));
         var home = HomeBodyName;
         var points = CrewExperienceRules.PointsFor(log, body => string.Equals(body, home, StringComparison.Ordinal),
@@ -152,16 +156,25 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>Recovery: every person's flight goes into their career log (a flight with a <c>Recover</c> line) and the next one starts.</summary>
-    private void CreditRecoveredCrew(IEnumerable<string> people)
+    private IReadOnlyList<RecoveredCrewLine> CreditRecoveredCrew(IEnumerable<string> people)
     {
+        var lines = new List<RecoveredCrewLine>();
         foreach (var person in people)
         {
-            var before = Roster.Find(person) is { } m ? ExperienceOf(m).Level : 0;
+            // Plan 415: the summary compares the career log before and after the flight is committed to it.
+            var beforeSummary = Roster.Find(person) is { } m ? ExperienceOf(m, includeCurrentFlight: false) : default;
+            var before = beforeSummary.Level;
+            var levelBeforeAtOnce = Roster.Find(person) is { } m2 ? ExperienceOf(m2).Level : 0;
             World.Roster.Update(person, m => CrewFlightLog.Commit(m));
-            if (CrewExperienceEnabled && Roster.Find(person) is { } after && ExperienceOf(after).Level > before)
+            if (Roster.Find(person) is not { } after)
+                continue;
+            var afterSummary = ExperienceOf(after, includeCurrentFlight: false);
+            lines.Add(new RecoveredCrewLine(person, after.Role.ToString(), System.Math.Max(0.0, afterSummary.Points - beforeSummary.Points), afterSummary.Points, before, afterSummary.Level));
+            if (CrewExperienceEnabled && ExperienceOf(after).Level > levelBeforeAtOnce)
                 PostMessage(MessageCategory.Crew, MessageSeverity.Good, person + " reached level " + ExperienceOf(after).Level.ToString(CultureInfo.InvariantCulture),
                     person + " is now " + LevelText(after) + ".");
         }
+        return lines;
     }
 
     // ---- what a level opens -----------------------------------------------------------------------------------------------------------

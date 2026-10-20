@@ -1,31 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-using System;
-using Periapsis.Sim.Crew;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// Plan 408: connects the session's hiring to the game's <c>career.json</c>: the hired count and applicant round are read at the start and written at every hire, and a hire is paid from
-/// <see cref="Periapsis.Sim.Career.CareerState.Funds"/> (career step 02 owns spending and earning; this only takes the price).
+/// Plans 408 and 415: connects the session's hiring and funds to the game's <c>career.json</c>: the hired count and applicant round are read at the start and written at every hire, and in a
+/// career game the session gets its <see cref="FundsAccount"/> over <see cref="CareerState.Funds"/> (a hire, a launch, a recovery and an entry purchase all go through it, and each change saves).
 /// </summary>
 public static class CrewCareerLink
 {
-    private sealed class Purse : ICrewFunds
-    {
-        public double Balance => CareerFiles.State?.Funds ?? 0.0;
-
-        public bool TrySpend(double amount)
-        {
-            if (CareerFiles.State is not { } state || state.Funds + 1e-9 < amount)
-                return false;
-            state.Funds -= amount;
-            CareerFiles.Save();
-            return true;
-        }
-    }
-
     /// <summary>A stable seed from the game's folder name, so a reload shows the same applicants.</summary>
     public static int SeedOf(string? slug)
     {
@@ -50,6 +35,6 @@ public static class CrewCareerLink
             CareerFiles.Save();
         };
         if (session.GameMode == Periapsis.Sim.Save.GameModeRules.Career)
-            session.CrewFunds = new Purse();
+            session.Funds = new FundsAccount(state, () => session.Difficulty, CareerFiles.Save);
     }
 }

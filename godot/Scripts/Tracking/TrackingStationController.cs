@@ -446,12 +446,27 @@ public sealed partial class TrackingStationController : Node
         }
         var crew = _session.TrackingInfoFor(row.Index)?.Crew.Count ?? 0;
         var title = how == VesselRemoval.Recover ? TrackingStationModel.RecoverTitle(row.Name) : TrackingStationModel.TerminateTitle(row.Name);
-        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew) : TrackingStationModel.TerminateText(crew, _session.CrewReturnsAtOnce, _session.CrewRespawnHours);
+        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew, _session.RecoveryPreview(row.Index)) : TrackingStationModel.TerminateText(crew, _session.CrewReturnsAtOnce, _session.CrewRespawnHours);
         _confirming = how;
         _confirm = new ConfirmDialog(title, text, how == VesselRemoval.Recover ? "Recover" : "Terminate");
         _confirm.Confirmed += ConfirmRemoval;
         _confirm.Cancelled += CloseConfirm;
         _modalLayer.AddChild(_confirm);
+    }
+
+    private RecoverySummaryWindow? _recoverySummary;
+
+    /// <summary>Plan 415: the recovery summary window that is open, or null.</summary>
+    public RecoverySummaryWindow? OpenSummary => _recoverySummary;
+
+    /// <summary>Plan 415: closes the recovery summary.</summary>
+    public void CloseSummary()
+    {
+        if (_recoverySummary is null)
+            return;
+        _modalLayer.RemoveChild(_recoverySummary);
+        _recoverySummary.QueueFree();
+        _recoverySummary = null;
     }
 
     /// <summary>Closes the confirm without doing anything.</summary>
@@ -478,6 +493,13 @@ public sealed partial class TrackingStationController : Node
             return;
         }
         _view.ShowNotice(_session.LastRemoval is { } record ? TrackingStationModel.RemovalMessage(record) : "Removed");
+        // Plan 415: a recovery ends in the summary window.
+        if (how == VesselRemoval.Recover && _session.LastRecovery is { } summary)
+        {
+            _recoverySummary = new RecoverySummaryWindow(summary);
+            _recoverySummary.Closed += CloseSummary;
+            _modalLayer.AddChild(_recoverySummary);
+        }
         _selectedKey = null;
         if (!_autosave("tracking station"))
             GD.Print("[Periapsis.Godot] tracking station: nothing saved (the flight belongs to no game)");

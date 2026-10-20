@@ -229,9 +229,13 @@ public static class TrackingStationModel
     public static string RecoverTitle(string name) => "Recover " + name + "?";
 
     /// <summary>The recover confirm's text.</summary>
-    public static string RecoverText(int crewCount) => crewCount <= 0
-        ? "The vessel is taken back to the space centre."
-        : "The vessel is taken back to the space centre. Crew return to the roster.";
+    public static string RecoverText(int crewCount, Periapsis.Sim.Career.RecoveryFundsLines? payout = null) =>
+        (crewCount <= 0
+            ? "The vessel is taken back to the space centre."
+            : "The vessel is taken back to the space centre. Crew return to the roster.")
+        + (payout is { } p
+            ? " Expected payout: " + p.Total.ToString("N0", Inv) + " funds (" + (p.DistanceMetres / 1000.0).ToString("N1", Inv) + " km from the space centre, " + (p.Fraction * 100.0).ToString("0.#", Inv) + " % of the value)."
+            : "");
 
     /// <summary>The line shown once a vessel has been removed.</summary>
     public static string RemovalMessage(VesselRemovalRecord record) => record.How == VesselRemoval.Recover
