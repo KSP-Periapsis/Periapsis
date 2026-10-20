@@ -150,7 +150,7 @@ public class Science404Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", "Kerbal 1.craft"),
-            ElevationCatalog = BodyElevationCatalog.Load(root), SpawnOnPad = true,
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = true,
         });
         return result.Session;
     }

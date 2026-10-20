@@ -30,7 +30,7 @@ public class DvAudit387Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craftPath,
             RequestRunway = false,
             SpawnOnPad = true,
@@ -159,7 +159,7 @@ public class DvAudit387Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craftPath,
             RequestRunway = false,
             SpawnOnPad = false,
@@ -191,7 +191,7 @@ public class DvAudit387Tests
             var result = FlightSessionBootstrap.Create(new FlightSessionRequest
             {
                 InstallRoot = root,
-                ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+                Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
                 CraftPath = craftPath,
                 RequestRunway = false,
                 SpawnOnPad = false,
@@ -241,7 +241,7 @@ public class DvAudit387Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craftPath,
             RequestRunway = false,
             SpawnOnPad = false,

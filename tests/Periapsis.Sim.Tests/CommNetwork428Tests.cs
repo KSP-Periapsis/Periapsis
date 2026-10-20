@@ -433,7 +433,7 @@ public class CommNetwork428Tests
         return FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", craft),
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root), SpawnOnPad = true,
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = true,
         }).Session;
     }
 

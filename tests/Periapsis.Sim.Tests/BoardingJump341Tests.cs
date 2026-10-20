@@ -26,7 +26,7 @@ public class BoardingJump341Tests
         var path = Path.Combine(root, "Ships", craftFile);
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = path, ElevationCatalog = BodyElevationCatalog.Load(root), AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = path, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
         });
         var session = result.Session;
         var target = moon ? session.DebugBodies().First(b => b.ParentId == result.BodyId).Id : result.BodyId;

@@ -23,7 +23,7 @@ public class MoonTopple397Tests
             return null;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", craft + ".craft"), ElevationCatalog = BodyElevationCatalog.Load(root), AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", craft + ".craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
         });
         var session = result.Session;
         var target = session.DebugBodies().First(b => b.ParentId == result.BodyId).Id;

@@ -20,7 +20,7 @@ public class MunLeg437Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craft,
             RequestRunway = false,
             SpawnOnPad = false,

@@ -236,7 +236,7 @@ public sealed class LandingPrediction386Tests
         var catalogue = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(bodiesText);
         var moonId = StockBodyConfigGenerator.GetBodyId("Mun");
         var moon = catalogue[moonId];
-        var elevation = BodyElevationCatalog.Load(root);
+        var elevation = SharedElevation.Get(root);
         if (elevation?.Sampler is not { } sampler) { _out.WriteLine("no elevation"); return; }
 
         var mu = moon.Mu;

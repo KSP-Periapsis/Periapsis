@@ -293,7 +293,7 @@ public class Science406Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", "Science Jr.craft"),
-            ElevationCatalog = BodyElevationCatalog.Load(root), SpawnOnPad = true,
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = true,
         });
         result.Session.GameMode = mode;
         return result.Session;

@@ -56,7 +56,7 @@ public class SurfaceSites346Tests
     [Fact]
     public void TheFlattens_AreTheIslandTheSecondCentreAndTheFourMobilePads_AndTheIslandIsPinnedToItsDeck()
     {
-        if (KspCorpus.InstallRoot is not { } root || BodyElevationCatalog.Load(root) is not { } catalogue)
+        if (KspCorpus.InstallRoot is not { } root || SharedElevation.Get(root) is not { } catalogue)
             return;
         var records = SurfaceObjectCatalogue.ReadInstall(root)!;
         var flattens = SurfaceSites.Flattens(records, catalogue.Sampler, 5, 600000);
@@ -72,7 +72,7 @@ public class SurfaceSites346Tests
     [Fact]
     public void WithTheFlattensOn_TheGroundUnderTheIslandDeckIsTheDeckPlane_AndFarAwayItIsUntouched()
     {
-        if (KspCorpus.InstallRoot is not { } root || BodyElevationCatalog.Load(root) is not { } catalogue)
+        if (KspCorpus.InstallRoot is not { } root || SharedElevation.Get(root) is not { } catalogue)
             return;
         var sampler = catalogue.Sampler;
         var records = SurfaceObjectCatalogue.ReadInstall(root)!;

@@ -30,7 +30,7 @@ public class Science418Tests
         return FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", runway ? "SPH" : "VAB", craft),
-            ElevationCatalog = BodyElevationCatalog.Load(root), SpawnOnPad = true, RequestRunway = runway,
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = true, RequestRunway = runway,
         }).Session;
     }
 

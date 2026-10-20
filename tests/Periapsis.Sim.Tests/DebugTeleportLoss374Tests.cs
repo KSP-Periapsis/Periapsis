@@ -66,7 +66,7 @@ public class DebugTeleportLoss374Tests
             return null;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", craftFile), ElevationCatalog = BodyElevationCatalog.Load(root), SpawnOnPad = true,
+            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", craftFile), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = true,
         });
         return result.Session;
     }

@@ -32,7 +32,7 @@ public class CommNetSession429Tests
         return FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", craft),
-            ElevationCatalog = BodyElevationCatalog.Load(root), SpawnOnPad = true,
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = true,
         }).Session;
     }
 

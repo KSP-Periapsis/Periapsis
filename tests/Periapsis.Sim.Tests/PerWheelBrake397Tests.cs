@@ -38,7 +38,7 @@ public sealed class PerWheelBrakeSession397Tests
             return;
         var result = Periapsis.Sim.Presentation.FlightSessionBootstrap.Create(new Periapsis.Sim.Presentation.FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Crater Crawler.craft"), ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root), AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Crater Crawler.craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
         });
         var s = result.Session;
         const int p = Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex;

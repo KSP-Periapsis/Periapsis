@@ -20,7 +20,7 @@ public class TerrainTerraces337Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, ElevationCatalog = BodyElevationCatalog.Load(root) });
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var s = result.Session.ElevationSampler!;
         const double R = 600000.0;
         var f = s.SiteFlattens[0];

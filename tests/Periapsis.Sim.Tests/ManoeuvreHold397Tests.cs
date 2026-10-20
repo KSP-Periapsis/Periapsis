@@ -23,7 +23,7 @@ public class ManoeuvreHold397Tests
             return;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft"), ElevationCatalog = BodyElevationCatalog.Load(root), AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
         });
         var s = result.Session;
         Assert.True(s.TryAddManoeuvreNode(300, 0, 0, out var reason), reason);

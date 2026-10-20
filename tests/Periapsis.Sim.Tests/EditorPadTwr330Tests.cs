@@ -41,7 +41,7 @@ public class EditorPadTwr330Tests
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craftPath,
             RequestRunway = false,
             SpawnOnPad = true,

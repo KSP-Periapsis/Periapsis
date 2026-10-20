@@ -27,7 +27,7 @@ public class RoverSuspension341Tests
         var craft = Path.Combine(root, "Ships", "SPH", "Prospector Rover.craft");
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = craft, ElevationCatalog = BodyElevationCatalog.Load(root), SpawnOnPad = false, AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = craft, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), SpawnOnPad = false, AltitudeMetres = 100_000,
         });
         var session = result.Session;
         var home = result.BodyId;
@@ -121,7 +121,7 @@ public class RoverSuspension341Tests
             return;
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Prospector Rover.craft"), ElevationCatalog = BodyElevationCatalog.Load(root), AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = Path.Combine(root, "Ships", "SPH", "Prospector Rover.craft"), Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
         });
         var session = result.Session;
         var target = moon ? session.DebugBodies().First(b => b.ParentId == result.BodyId).Id : result.BodyId;

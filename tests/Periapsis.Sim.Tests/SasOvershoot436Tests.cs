@@ -27,7 +27,7 @@ public sealed class SasOvershoot436Tests
         var path = Path.Combine(root, "Ships", craft.StartsWith("SPH/", StringComparison.Ordinal) ? "SPH" : "VAB", craft.Replace("SPH/", "") + ".craft");
         var result = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
-            InstallRoot = root, CraftPath = path, ElevationCatalog = BodyElevationCatalog.Load(root), AltitudeMetres = 100_000,
+            InstallRoot = root, CraftPath = path, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root), AltitudeMetres = 100_000,
         });
         var s = result.Session;
         s.StabilityAssistEnabled = true;

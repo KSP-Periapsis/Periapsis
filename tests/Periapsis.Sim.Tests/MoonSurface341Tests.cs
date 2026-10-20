@@ -22,7 +22,7 @@ public class MoonSurface341Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, ElevationCatalog = BodyElevationCatalog.Load(root) });
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var session = result.Session;
         var sampler = session.ElevationSampler!;
         foreach (var body in session.DebugBodies().Where(b => b.ParentId == result.BodyId))
@@ -57,7 +57,7 @@ public class MoonSurface341Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, ElevationCatalog = BodyElevationCatalog.Load(root) });
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var sampler = result.Session.ElevationSampler!;
         var ids = new[] { result.BodyId }.Concat(result.Session.DebugBodies().Where(b => b.ParentId == result.BodyId).Select(b => b.Id)).ToArray();
         foreach (var id in ids)

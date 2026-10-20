@@ -38,7 +38,7 @@ public class AscentDrag413Tests
         var res = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craftPath,
             RequestRunway = false,
             SpawnOnPad = true,
@@ -224,7 +224,7 @@ public class AscentDrag413Tests
         var res = FlightSessionBootstrap.Create(new FlightSessionRequest
         {
             InstallRoot = root,
-            ElevationCatalog = Periapsis.Data.Scene.BodyElevationCatalog.Load(root),
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
             CraftPath = craftPath,
             RequestRunway = false,
             SpawnOnPad = true,

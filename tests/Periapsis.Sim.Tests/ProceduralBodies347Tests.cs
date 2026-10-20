@@ -47,7 +47,7 @@ public class ProceduralBodies347Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, ElevationCatalog = BodyElevationCatalog.Load(root) });
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var sampler = result.Session.ElevationSampler!;
         var bodies = result.Session.DebugBodies().ToDictionary(b => b.Id);
         double deepestAnywhere = 0;
@@ -82,7 +82,7 @@ public class ProceduralBodies347Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return;
-        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, ElevationCatalog = BodyElevationCatalog.Load(root) });
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root) });
         var bodies = result.Session.DebugBodies().ToDictionary(b => b.Id);
         var sf = SerializedFile.Parse(System.IO.File.ReadAllBytes(System.IO.Path.Combine(root, "KSP_x64_Data", "sharedassets9.assets")));
         var stored = BodyRotationReader.ReadStoredPeriods(sf);
