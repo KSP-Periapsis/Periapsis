@@ -1,6 +1,6 @@
 # Inventory step 1: data reader and census
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md).
+**Status:** DONE (plan 446). Roadmap: [`README.md`](README.md). Tests: `InventoryData446Tests` (reader on hand-written cfg text; the install census prints every denominator: 33 of 33, 371, 244 storable, 127 not storable, no unread keys).
 
 ## Goal
 

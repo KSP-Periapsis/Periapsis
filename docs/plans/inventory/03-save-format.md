@@ -1,6 +1,6 @@
 # Inventory step 3: save format (`.craft`, `.sfs`, Periapsis flight saves)
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on step 2. Mostly `[C]`: the install's saves hold 3,700 `STOREDPART` nodes.
+**Status:** DONE (plan 446). Roadmap: [`README.md`](README.md). Depends on step 2. Mostly `[C]`: the install's saves hold 3,700 `STOREDPART` nodes. Tests: `StoredParts446Tests` (data layer, over all 295 install craft and save files), `ItemInventory446Tests` (flight save, split, dock). Corrections to "What is known": the items are in the roster's `KERBAL` > `INVENTORY` node (1,850 of them, `inventory = evaChute,evaJetpack` plus `STOREDPARTS`), not in a `ModuleInventoryPart`; the 136 modules in the files all hold an empty `STOREDPARTS`. Checks 1 and 2 are met at the data layer (92 of 92 files with a container, 45 of them with items, 3,700 of 3,700 nodes, 0 unknown fields, 0 mismatches; the 84 in section 2 counts files containing the word, empty containers included); the Periapsis flight save carries each part's module as escaped text under `PERIAPSIS_INVENTORY_STATES` (checks 4 and 5, per part id, through `KeepForParts` and the dock merge). Check 3 is `[H]` as planned (`Changed_quantity_is_written_in_place...`). The editor draft's `.craft` write does not keep the module yet (step 4).
 
 ## Goal
 

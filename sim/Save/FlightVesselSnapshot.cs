@@ -61,8 +61,10 @@ public sealed class FlightVesselSnapshot
         IReadOnlyDictionary<string, string>? scienceStates = null,
         string? target = null,
         IReadOnlyDictionary<string, bool>? brokenParts = null,
-        IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? servoStates = null)
+        IReadOnlyDictionary<string, Periapsis.Sim.Robotics.ServoState>? servoStates = null,
+        IReadOnlyDictionary<string, string>? inventoryStates = null)
     {
+        InventoryStates = inventoryStates;
         ServoStates = servoStates;
         BrokenParts = brokenParts;
         Name = name;
@@ -107,6 +109,9 @@ public sealed class FlightVesselSnapshot
         ActionGroups = actionGroups;
         Target = target;
     }
+
+    /// <summary>Plan 446: each part's inventory as the text of its <c>ModuleInventoryPart</c> node (<c>InventoryStateCodec</c>), by part instance id, or null.</summary>
+    public IReadOnlyDictionary<string, string>? InventoryStates { get; }
 
     /// <summary>Plan 416: the target the vessel had (<c>body:5</c>, <c>vessel:Name#0</c>), or null.</summary>
     public string? Target { get; }

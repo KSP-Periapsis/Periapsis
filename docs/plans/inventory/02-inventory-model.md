@@ -1,6 +1,6 @@
 # Inventory step 2: the inventory model in `sim/`
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on step 1.
+**Status:** DONE (plan 446). Roadmap: [`README.md`](README.md). Depends on step 1. Class `ItemInventory` (named so it is not taken for `ResourceInventory`), namespace `Periapsis.Sim.Inventory`. Tests: `ItemInventory446Tests`. Refusal order chosen `[H]`: not storable, volume, mass, then slots, which is what makes the worked examples below read as written (a full two-slot person refuses a third item by volume, not by slots). Over-asking a slot (`TryRemove` of more than it holds) answers `Empty`; a bad slot number answers `NoSuchSlot` (added to the list). A container loaded from a save grows rather than drop an item when it holds more than its slot count.
 
 ## Goal
 

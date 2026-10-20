@@ -286,6 +286,17 @@ public sealed class World
         _vessels[index] = _vessels[index] with { ScienceStates = states };
     }
 
+    /// <summary>
+    /// Set what each part's inventory holds (plan 446): part instance id to the text of its <c>ModuleInventoryPart</c> node (<c>InventoryStateCodec</c>), sparse.
+    /// Null clears them. Text, so splits, docks and saves treat it like any per-part map.
+    /// </summary>
+    public void SetInventoryStates(int index, IReadOnlyDictionary<string, string>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { InventoryStates = states };
+    }
+
     /// <summary>Set the variant each variant part was built in (plan 209): part instance id to variant name, sparse. Null clears them.</summary>
     public void SetSelectedVariants(int index, IReadOnlyDictionary<string, string>? variants)
     {
@@ -758,6 +769,7 @@ public sealed class World
                 ScienceStates: snap.ScienceStates,
                 BrokenParts: snap.BrokenParts,
                 ServoStates: snap.ServoStates,
+                InventoryStates: snap.InventoryStates,
                 SelectedVariants: snap.SelectedVariants,
                 WheelSteerEnabled: snap.WheelSteerEnabled,
                 WheelSteerInvert: snap.WheelSteerInvert,
@@ -1044,6 +1056,7 @@ public sealed class World
             ScienceStates: KeepForParts(MergeById(a.ScienceStates, RenameKeys(b.ScienceStates, renamed)), asmParts),
             BrokenParts: KeepForParts(MergeById(a.BrokenParts, RenameKeys(b.BrokenParts, renamed)), asmParts),
             ServoStates: KeepForParts(MergeById(a.ServoStates, RenameKeys(b.ServoStates, renamed)), asmParts),
+            InventoryStates: KeepForParts(MergeById(a.InventoryStates, RenameKeys(b.InventoryStates, renamed)), asmParts),
             SelectedVariants: KeepForParts(MergeById(a.SelectedVariants, RenameKeys(b.SelectedVariants, renamed)), asmParts),
             WheelSteerEnabled: KeepForParts(MergeById(a.WheelSteerEnabled, RenameKeys(b.WheelSteerEnabled, renamed)), asmParts),
             WheelSteerInvert: KeepForParts(MergeById(a.WheelSteerInvert, RenameKeys(b.WheelSteerInvert, renamed)), asmParts),
@@ -1851,6 +1864,7 @@ public sealed class World
             ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
             BrokenParts: KeepForParts(parent.BrokenParts, primaryParts),
             ServoStates: KeepForParts(parent.ServoStates, primaryParts),
+            InventoryStates: KeepForParts(parent.InventoryStates, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
@@ -1896,6 +1910,7 @@ public sealed class World
                 ScienceStates: KeepForParts(parent.ScienceStates, compParts),
                 BrokenParts: KeepForParts(parent.BrokenParts, compParts),
                 ServoStates: KeepForParts(parent.ServoStates, compParts),
+                InventoryStates: KeepForParts(parent.InventoryStates, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
@@ -2420,6 +2435,7 @@ public sealed class World
             ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
             BrokenParts: KeepForParts(parent.BrokenParts, primaryParts),
             ServoStates: KeepForParts(parent.ServoStates, primaryParts),
+            InventoryStates: KeepForParts(parent.InventoryStates, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
@@ -2453,6 +2469,7 @@ public sealed class World
                 ScienceStates: KeepForParts(parent.ScienceStates, compParts),
                 BrokenParts: KeepForParts(parent.BrokenParts, compParts),
                 ServoStates: KeepForParts(parent.ServoStates, compParts),
+                InventoryStates: KeepForParts(parent.InventoryStates, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
@@ -2623,6 +2640,9 @@ public sealed class World
         // Plan 430: broken legs, wheels and panels.
         if (entry.BrokenParts is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_BROKEN_PARTS", FormatPartBools(entry.BrokenParts)));
+        // Plan 446: what each part's inventory holds (the text of its saved ModuleInventoryPart node), one escaped partId=text pair each.
+        if (entry.InventoryStates is { Count: > 0 })
+            kids.Add(new ConfigPair(Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey, Periapsis.Sim.Inventory.InventoryStateCodec.Format(entry.InventoryStates)));
         // Plan 432: servo settings and joint coordinates (a Periapsis-only node; the original's field names are not known).
         if (Robotics.RoboticModuleCodec.WriteStates(entry.ServoStates) is { } roboticNode)
             kids.Add(roboticNode);
@@ -3095,7 +3115,8 @@ public readonly record struct WorldVessel(
     Craft.ActionGroupStates? ActionGroups = null,
     string? Target = null,
     IReadOnlyDictionary<string, bool>? BrokenParts = null,
-    IReadOnlyDictionary<string, Robotics.ServoState>? ServoStates = null);
+    IReadOnlyDictionary<string, Robotics.ServoState>? ServoStates = null,
+    IReadOnlyDictionary<string, string>? InventoryStates = null);
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason)

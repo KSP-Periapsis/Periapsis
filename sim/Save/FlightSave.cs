@@ -153,7 +153,8 @@ public static class FlightSave
             target: FirstPair(vessel, "PERIAPSIS_TARGET"),
             brokenParts: ExtractPartBools(vessel, "PERIAPSIS_BROKEN_PARTS"),
             servoStates: Periapsis.Sim.Robotics.RoboticModuleCodec.ReadStates(
-                vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, Periapsis.Sim.Robotics.RoboticModuleCodec.StatesNode, StringComparison.Ordinal))));
+                vessel.Nodes.FirstOrDefault(n => string.Equals(n.Name, Periapsis.Sim.Robotics.RoboticModuleCodec.StatesNode, StringComparison.Ordinal))),
+            inventoryStates: Periapsis.Sim.Inventory.InventoryStateCodec.Parse(FirstPair(vessel, Periapsis.Sim.Inventory.InventoryStateCodec.SaveKey)));
         return true;
     }
 
