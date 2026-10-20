@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
@@ -52,7 +53,7 @@ public sealed class HudLayoutCheck
         }
     }
 
-    private static Rect2 RectOf(Control c) => new(c.GlobalPosition, c.Size);
+    private static Rect2 RectOf(Control c) => new(c.GlobalPosition, c.Size * c.Scale);
 
     /// <summary>Measures once, after the HUD was refreshed for this step.</summary>
     public void Sample(double t)
@@ -117,13 +118,18 @@ public sealed class HudLayoutCheck
 
         // The navball: left of the screen centre by the theme's shift, the centre point clear, bottom-anchored on the screen.
         var navball = _hud.Navball!;
-        var navCentre = navball.GlobalPosition + navball.BallCentre;
+        var navCentre = navball.GlobalPosition + navball.ScaledBallCentre;
         // Left of the centre by the shift; on a screen too small for that the whole instrument is kept on the screen instead.
         var unclamped = view.X * 0.5 - UiTheme.Px(UiTheme.NavballShiftLeft);
-        var clamped = unclamped < navball.BallCentre.X;
-        var expectedX = Math.Max(unclamped, navball.BallCentre.X);
-        var navOk = Math.Abs(navCentre.X - expectedX) < 1.5f && navCentre.X < view.X * 0.5f;
-        var discClear = navCentre.DistanceTo(view * 0.5f) > navball.OuterRadiusPixels;
+        var clamped = unclamped < navball.ScaledBallCentre.X;
+        var expectedX = Math.Max(unclamped, navball.ScaledBallCentre.X);
+        // Plan 436: a player-set position (settings or PERIAPSIS_NAVBALL_PREFS) puts the footprint where the shared rule says; the left-of-centre rule is plan 321's default place only.
+        var prefs = _hud.NavballPrefs?.Invoke();
+        var custom = prefs is { X: not null };
+        if (custom)
+            expectedX = NavballRules.Left(view.X, navball.FootprintSize.X, prefs!.Value.X, UiTheme.Px(UiTheme.NavballShiftLeft)) + navball.ScaledBallCentre.X;
+        var navOk = Math.Abs(navCentre.X - expectedX) < 1.5f && (custom || navCentre.X < view.X * 0.5f);
+        var discClear = navCentre.DistanceTo(view * 0.5f) > navball.ScaledOuterRadius;
         var navRect = RectOf(navball);
         var anchored = navRect.End.Y <= view.Y + Epsilon;
         _report["navball"] = new Dictionary<string, object?>
@@ -136,7 +142,7 @@ public sealed class HudLayoutCheck
         if (!navOk)
             Fail($"the navball centre x {navCentre.X:F1} is not {expectedX:F1} (left of the screen centre)");
         // A navball wider than the room left of the centre (clamped to the screen edge) cannot keep the centre point clear: the screen is too small for this UI scale, and the run reports it.
-        if (!discClear && !clamped)
+        if (!discClear && !clamped && !custom)
             Fail("the navball's disc covers the screen centre point");
         if (!anchored)
             Fail("the navball runs past the bottom edge");

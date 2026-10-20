@@ -57,7 +57,9 @@ public sealed partial class TimeWarpBar : VBoxContainer
     public bool ShowsRefusal { get; private set; }
 
     /// <summary>The label text for a rate in force.</summary>
-    public static string RateLabel(double rate) => "WARP " + rate.ToString("0", CultureInfo.InvariantCulture) + "x";
+    public static string RateLabel(double rate) =>
+        // Plan 436: physics warp (2x to 5x, the Alt keys) reads PHYS, apart from on-rails WARP.
+        (rate > 1.0 + 1e-9 && TimeWarp.AllowsPhysics(rate) ? "PHYS " : "WARP ") + rate.ToString("0", CultureInfo.InvariantCulture) + "x";
 
     /// <summary>Shows <paramref name="rate"/> as in force; <paramref name="refused"/> is a rate the session just refused, or null.</summary>
     public void Refresh(double rate, double? refused)

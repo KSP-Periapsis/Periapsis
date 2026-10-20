@@ -122,7 +122,13 @@ public static class ExhaustRules
     public const double VacuumOptimisedIspRatio = 3.5;
 
     /// <summary>Plan 414: tail radius over bell radius in vacuum for a sea-level-optimised nozzle (the Reliant, Swivel, Mainsail): a wide fan. Project choice from the owner's reference picture.</summary>
-    public const double SeaLevelNozzleVacuumSpread = 6.0;
+    public const double SeaLevelNozzleVacuumSpread = 8.0;
+
+    /// <summary>Plan 436: the ambient pressure, atm, at which the fan is fully open (about 48 km); the opening follows the logarithm of the pressure from the nozzle's exit pressure down to here.</summary>
+    public const double FullExpansionPressureAtm = 0.001;
+
+    /// <summary>Plan 436: shapes the log-pressure fraction so the plume stays narrow through the lower atmosphere and opens fast above about 20-30 km (owner, tuned by eye).</summary>
+    public const double ExpansionCurveExponent = 1.5;
 
     /// <summary>Plan 414: the same for a vacuum-optimised nozzle (the Terrier, Poodle): a modest fan.</summary>
     public const double VacuumNozzleVacuumSpread = 1.8;
@@ -183,8 +189,16 @@ public static class ExhaustRules
     /// <summary>
     /// Plan 414: how far the plume has over-expanded, 0 (ambient at or above the nozzle's exit pressure: a straight column) to 1 (vacuum): <c>1 - p / exit pressure</c>.
     /// </summary>
-    public static double Expansion(double ambientPressureAtm, double optimisation) =>
-        SysMath.Clamp(1.0 - SysMath.Clamp(ambientPressureAtm, 0.0, 1.0) / NozzleExitPressureAtm(optimisation), 0.0, 1.0);
+    public static double Expansion(double ambientPressureAtm, double optimisation)
+    {
+        // Plan 436: the fraction of the way, in log pressure, from the nozzle's exit pressure down to FullExpansionPressureAtm, then curved.
+        var exit = NozzleExitPressureAtm(optimisation);
+        var p = SysMath.Max(ambientPressureAtm, FullExpansionPressureAtm);
+        if (p >= exit)
+            return 0.0;
+        var t = SysMath.Log(exit / p) / SysMath.Log(exit / FullExpansionPressureAtm);
+        return SysMath.Pow(SysMath.Clamp(t, 0.0, 1.0), ExpansionCurveExponent);
+    }
 
     /// <summary>Plan 414: tail radius over bell radius at an ambient pressure for a nozzle of this optimisation: 1 when not expanded, up to the nozzle's vacuum spread.</summary>
     public static double ExpandedSpread(double ambientPressureAtm, double optimisation) =>

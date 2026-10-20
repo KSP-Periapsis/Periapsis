@@ -10,6 +10,7 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Time;
 
 namespace Periapsis.GodotHead;
 
@@ -361,6 +362,8 @@ public sealed class AscentCheck
             return;
         }
         var current = _input.Warp;
+        // Plan 436: the physics rates are walked with the Alt modifier, the on-rails ones with the plain keys.
+        keys.WarpPhysics = target <= TimeWarp.PhysicsMaxRate;
         if (target > current + 1e-9)
         {
             keys.WarpFaster = true;

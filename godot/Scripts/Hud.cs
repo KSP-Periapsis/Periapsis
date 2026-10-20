@@ -24,6 +24,18 @@ public partial class Hud : CanvasLayer
     private readonly Action<double> _requestWarp;
     private readonly DemoFreePlaySession _session;
 
+    /// <summary>Plan 436: reads the player's navball position (0..1 along the bottom, null = plan 321's place) and size factor from the settings.</summary>
+    public Func<(double? X, double Size)>? NavballPrefs { get; set; }
+
+    private (double? X, double Size) _appliedNavballPrefs = (null, 1.0);
+
+    /// <summary>Plan 436: lays the HUD out again when the navball settings changed (polled each refresh).</summary>
+    public void ApplyNavballPrefs()
+    {
+        if (NavballPrefs?.Invoke() is { } now && (now.X != _appliedNavballPrefs.X || Math.Abs(NavballRules.ClampSize(now.Size) - _appliedNavballPrefs.Size) > 1e-4))
+            Place();
+    }
+
     /// <summary>The navball instrument; null until the node is in the tree.</summary>
     public NavballView? Navball { get; private set; }
 
@@ -446,7 +458,17 @@ public partial class Hud : CanvasLayer
         var margin = UiTheme.Px(UiTheme.Margin);
         var gap = UiTheme.Px(UiTheme.Gap);
         // Plan 321: the navball sits a little left of the screen centre, which stays clear.
-        Navball.Position = new Vector2(Mathf.Max(0f, (size.X - Navball.Size.X) * 0.5f - UiTheme.Px(UiTheme.NavballShiftLeft)), size.Y - Navball.Size.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
+        // Plan 436: the player's position and size (settings) move and scale the whole instrument, its readouts and the boxes beside it.
+        var (prefX, prefSize) = NavballPrefs?.Invoke() ?? (null, 1.0);
+        var navScale = (float)NavballRules.ClampSize(prefSize);
+        if (Mathf.Abs(Navball.UserScale - navScale) > 1e-4f)
+            Navball.SetUserScale(navScale);
+        _appliedNavballPrefs = (prefX, navScale);
+        var footprint = Navball.FootprintSize;
+        Navball.Position = new Vector2((float)NavballRules.Left(size.X, footprint.X, prefX, UiTheme.Px(UiTheme.NavballShiftLeft)), size.Y - footprint.Y - UiTheme.Px(UiTheme.Margin * 0.5f));
+        foreach (var box in new Control?[] { Burn, TargetInfo, Landing })
+            if (box is not null)
+                box.Scale = new Vector2(navScale, navScale);
         // Right-hand column: the tool rail at the top right, the warp bar at the bottom right, the stage stack on the bottom left of the rail
         // and above the bar (it grows upward), the resources panel left of the stack, below the altitude readout (so it covers no card).
         Rail.Position = new Vector2(size.X - margin - Rail.Size.X, margin);
@@ -545,7 +567,7 @@ public partial class Hud : CanvasLayer
         }
         // Plan 323: the board prompt, centred above the navball.
         if (BoardPrompt is not null)
-            BoardPrompt.Position = new Vector2(Navball.Position.X + (Navball.Size.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
+            BoardPrompt.Position = new Vector2(Navball.Position.X + (footprint.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
         // Plan 286: the force overlay's note, bottom left.
         if (ForceNote is not null)
             ForceNote.Position = new Vector2(margin, size.Y - margin - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
@@ -558,8 +580,8 @@ public partial class Hud : CanvasLayer
         SetPlace(Manoeuvre, new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop));
         // Plan 321: the burn lines sit right of the navball under the vertical-velocity readout, next to the burn-timer arc.
         Burn.Position = new Vector2(
-            Navball.Position.X + Navball.BallCentre.X + Navball.OuterRadiusPixels + UiTheme.Px(UiTheme.ReadoutOffset),
-            Navball.Position.Y + Navball.BallCentre.Y + Navball.OuterRadiusPixels * UiTheme.ReadoutHeightFraction + gap);
+            Navball.Position.X + Navball.ScaledBallCentre.X + Navball.ScaledOuterRadius + UiTheme.Px(UiTheme.ReadoutOffset) * navScale,
+            Navball.Position.Y + Navball.ScaledBallCentre.Y + Navball.ScaledOuterRadius * UiTheme.ReadoutHeightFraction + gap);
         // Plan 386: the suicide-burn readout takes that place and the burn lines move down under it while both show.
         // Plan 416: the target readout takes the top of the column; the others move down under it.
         var columnTop = Burn.Position;
@@ -567,14 +589,14 @@ public partial class Hud : CanvasLayer
         {
             TargetInfo.Position = columnTop;
             if (TargetInfo.Visible)
-                columnTop += new Vector2(0f, TargetInfo.Size.Y + gap);
+                columnTop += new Vector2(0f, TargetInfo.Size.Y * navScale + gap);
             Burn.Position = columnTop;
         }
         if (Landing is not null)
         {
             Landing.Position = columnTop;
             if (Landing.Visible)
-                Burn.Position = columnTop + new Vector2(0f, Landing.Size.Y + gap);
+                Burn.Position = columnTop + new Vector2(0f, Landing.Size.Y * navScale + gap);
         }
     }
 
@@ -647,6 +669,7 @@ public partial class Hud : CanvasLayer
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp, ResourceSummary? resources = null, double? refusedWarp = null)
     {
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        ApplyNavballPrefs();
         Navball?.Refresh(snapshot);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.navball", ref lap);
         _crewMood = CrewMoodOverride ?? CrewPortraitRules.NextMood(_crewMood, _session.CrewGLoad, _session.CrewSpinRate);

@@ -1498,7 +1498,8 @@ public sealed partial class DemoFreePlaySession
             // Plan 416: near a vessel target the ball shows the target view (velocity relative to it, the target's markers).
             if (AutoTargetView())
                 return FlightViewMode.Docking;
-            return PrimaryUsesRadialCameraUp() ? FlightViewMode.Surface : FlightViewMode.Orbit;
+            // Plan 436: a vessel on a landing trajectory low enough gets the surface frame, even where the altitude rule alone says Orbit.
+            return PrimaryUsesRadialCameraUp() || AutoLandingView() ? FlightViewMode.Surface : FlightViewMode.Orbit;
         }
     }
 

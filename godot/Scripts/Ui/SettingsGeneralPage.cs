@@ -3,6 +3,7 @@
 using System;
 using Godot;
 using Periapsis.Data.Settings;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -86,6 +87,16 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         _scale.DragEnded += _ => ApplyScale();
         AddChild(UiKit.Text("Applies to the HUD and every window. The other heads read the same setting.", UiTheme.FontCaption, UiTheme.TextDim));
 
+        // Plan 436: the navball's place along the bottom and its size; its readouts, burn arc and boxes follow.
+        _navballX = NavballSlider("NavballX", 0.0, 1.0, 0.01, _settings.NavballX ?? NavballRules.FractionOf(NavballRules.Left(1600.0, 282.0, null, UiTheme.NavballShiftLeft), 1600.0, 282.0), out var navXText, v => Mathf.RoundToInt((float)(v * 100.0)) + " %");
+        _navballSize = NavballSlider("NavballSize", NavballRules.MinSize, NavballRules.MaxSize, 0.05, _settings.NavballSize, out var navSizeText, v => Mathf.RoundToInt((float)(v * 100.0)) + " %");
+        AddChild(UiKit.FormRow("Navball position", NavballRow(_navballX, navXText)));
+        AddChild(UiKit.FormRow("Navball size", NavballRow(_navballSize, navSizeText)));
+        var fine = new CheckBox { Text = "Fine low throttle", ButtonPressed = _settings.FineLowThrottle, Name = "FineLowThrottle", FocusMode = FocusModeEnum.None };
+        fine.Toggled += on => _settings.SetFineLowThrottle(on);
+        AddChild(UiKit.FormRow("Throttle keys", fine));
+        AddChild(UiKit.Text("Shift and Ctrl change the throttle in small steps near 0 % and larger ones higher up, for precise low thrust. Z and X are unchanged.", UiTheme.FontCaption, UiTheme.TextDim));
+
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section("Sound"));
         var audio = _settings.Sound;
@@ -118,6 +129,38 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         var path = new LineEdit { Text = _settings.Path, Editable = false, SelectingEnabled = true, Name = "SettingsPath" };
         AddChild(UiKit.FormRow("Stored in", path));
     }
+
+    private HSlider _navballX = null!, _navballSize = null!;
+
+    /// <summary>The navball position slider (the harness moves it).</summary>
+    public HSlider NavballXSlider => _navballX;
+
+    /// <summary>The navball size slider.</summary>
+    public HSlider NavballSizeSlider => _navballSize;
+
+    /// <summary>Stores the navball position and size the sliders show (what letting a handle go does).</summary>
+    public void ApplyNavball() => _settings.SetNavball(_navballX.Value, _navballSize.Value);
+
+    private HSlider NavballSlider(string name, double min, double max, double step, double value, out Label text, Func<double, string> format)
+    {
+        var slider = new HSlider
+        {
+            MinValue = min, MaxValue = max, Step = step,
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SliderHeight)),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            FocusMode = FocusModeEnum.None, Name = name,
+        };
+        slider.SetValueNoSignal(value);
+        var label = UiKit.Text(format(value), UiTheme.FontBody);
+        label.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SliderValueWidth + 12), 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        text = label;
+        slider.ValueChanged += v => label.Text = format(v);
+        slider.DragEnded += _ => ApplyNavball();
+        return slider;
+    }
+
+    private static HBoxContainer NavballRow(HSlider slider, Label text) => VolumeRow(slider, text);
 
     private HSlider VolumeSlider(string name, double value, out Label text)
     {

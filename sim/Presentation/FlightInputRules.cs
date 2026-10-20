@@ -13,7 +13,13 @@ public readonly record struct FlightInputFrame
 {
     public bool ThrottleUpHeld { get; init; }
     public bool ThrottleDownHeld { get; init; }
+    /// <summary>Plan 436: the held throttle keys change the throttle in small steps near 0 and large ones high up (the "Fine low throttle" setting); false is the plain linear ramp.</summary>
+    public bool FineLowThrottle { get; init; }
     public bool ThrottleMaxPressed { get; init; }
+    /// <summary>Plan 436: the warp keys use the modal rule (physics warp needs the Alt modifier); false keeps the old ladder walk for callers that predate it.</summary>
+    public bool ModalWarp { get; init; }
+    /// <summary>Plan 436: the physics-warp modifier (Alt) is down with the warp keys.</summary>
+    public bool WarpPhysicsModifierHeld { get; init; }
     public bool ThrottleCutPressed { get; init; }
 
     public bool PitchNoseDownHeld { get; init; }
@@ -69,6 +75,13 @@ public static class FlightInputRules
     /// <summary>Throttle change per second while up or down is held.</summary>
     public const double DefaultThrottleRampPerSecond = 1.0;
 
+    /// <summary>Plan 436 (owner design choice, improves on the original): the fraction of the full ramp rate that applies at zero throttle with fine low throttle on; it grows linearly to 1 at full throttle.</summary>
+    public const double FineThrottleMinimumRateFraction = 0.1;
+
+    /// <summary>Plan 436: the ramp-rate factor at a throttle: 1 when fine low throttle is off, else <see cref="FineThrottleMinimumRateFraction"/> + (1 - it) * throttle (small steps near 0, full rate at 100 %).</summary>
+    public static double ThrottleRampFactor(double throttle, bool fineLowThrottle) =>
+        fineLowThrottle ? FineThrottleMinimumRateFraction + (1.0 - FineThrottleMinimumRateFraction) * System.Math.Clamp(throttle, 0.0, 1.0) : 1.0;
+
     /// <summary>
     /// Applies one frame. Throttle order: ramp up, ramp down, then max, then cut, then clamp to [0, 1], so max and cut win
     /// over a held ramp key in the same frame. Opposite keys on one axis cancel to zero.
@@ -81,10 +94,11 @@ public static class FlightInputRules
         double throttleRampPerSecond = DefaultThrottleRampPerSecond)
     {
         var throttle = frame.PreviousThrottle;
+        var ramp = throttleRampPerSecond * ThrottleRampFactor(frame.PreviousThrottle, frame.FineLowThrottle);
         if (frame.ThrottleUpHeld)
-            throttle += throttleRampPerSecond * frame.DeltaTime;
+            throttle += ramp * frame.DeltaTime;
         if (frame.ThrottleDownHeld)
-            throttle -= throttleRampPerSecond * frame.DeltaTime;
+            throttle -= ramp * frame.DeltaTime;
         if (frame.ThrottleMaxPressed)
             throttle = 1.0;
         if (frame.ThrottleCutPressed)
@@ -99,7 +113,9 @@ public static class FlightInputRules
             Axis(frame.TranslateRightPositiveHeld, frame.TranslateRightNegativeHeld),
             Axis(frame.TranslateUpPositiveHeld, frame.TranslateUpNegativeHeld),
             Axis(frame.TranslateForwardPositiveHeld, frame.TranslateForwardNegativeHeld),
-            NextWarp(frame.CurrentWarp, frame.WarpFasterPressed, frame.WarpSlowerPressed, frame.WarpResetPressed));
+            frame.ModalWarp
+                ? NextWarp(frame.CurrentWarp, frame.WarpFasterPressed, frame.WarpSlowerPressed, frame.WarpResetPressed, frame.WarpPhysicsModifierHeld)
+                : NextWarp(frame.CurrentWarp, frame.WarpFasterPressed, frame.WarpSlowerPressed, frame.WarpResetPressed));
     }
 
     /// <summary>
@@ -120,6 +136,46 @@ public static class FlightInputRules
         if (slower)
             index = System.Math.Max(0, index - 1);
         return TimeWarp.Steps[index];
+    }
+
+    /// <summary>The first on-rails step of <see cref="TimeWarp.Steps"/> (the first one over <see cref="TimeWarp.PhysicsMaxRate"/>).</summary>
+    public static double FirstRailsRate
+    {
+        get
+        {
+            foreach (var step in TimeWarp.Steps)
+                if (step > TimeWarp.PhysicsMaxRate)
+                    return step;
+            return TimeWarp.Steps[^1];
+        }
+    }
+
+    /// <summary>
+    /// Plan 436 (as the original): the warp rate after this frame's keys, with physics warp on its own modifier. The plain keys (<paramref name="physicsModifier"/> false) walk the
+    /// on-rails rates only: faster from 1x or any physics rate goes to <see cref="FirstRailsRate"/>, slower from the first rails rate or any physics rate goes to 1x. With the
+    /// modifier (Alt) they walk the physics rates 1x to <see cref="TimeWarp.PhysicsMaxRate"/> only: faster stops at the top, slower from a rails rate drops to the top physics rate.
+    /// Reset wins. A rails rate the session then refuses (in the atmosphere, under thrust) is shown as refused and the rate stays, never silently a physics rate.
+    /// </summary>
+    public static double NextWarp(double current, bool faster, bool slower, bool reset, bool physicsModifier)
+    {
+        if (reset)
+            return TimeWarp.DefaultRate;
+        if (faster == slower)
+            return current;
+        var rails = current > TimeWarp.PhysicsMaxRate;
+        if (physicsModifier)
+        {
+            if (faster)
+                return rails ? current : TimeWarp.Steps[System.Math.Min(TimeWarp.StepIndex(TimeWarp.PhysicsMaxRate), TimeWarp.StepIndex(current) + 1)];
+            if (rails)
+                return TimeWarp.PhysicsMaxRate;
+            return TimeWarp.Steps[System.Math.Max(0, TimeWarp.StepIndex(current) - 1)];
+        }
+        if (faster)
+            return rails ? TimeWarp.Steps[System.Math.Min(TimeWarp.Steps.Length - 1, TimeWarp.StepIndex(current) + 1)] : FirstRailsRate;
+        if (!rails)
+            return TimeWarp.DefaultRate;
+        return current <= FirstRailsRate + 1e-9 ? TimeWarp.DefaultRate : TimeWarp.Steps[TimeWarp.StepIndex(current) - 1];
     }
 
     private static double Axis(bool positive, bool negative) => (positive ? 1.0 : 0.0) - (negative ? 1.0 : 0.0);

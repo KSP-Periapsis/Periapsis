@@ -749,6 +749,14 @@ public partial class Boot : Node3D
                 _session.StabilityHoldMode = mode;
         }, Log, _bodies.SharedCatalog, rate => _input?.RequestWarp(rate), _session);
         AddChild(_hud);
+        // Plan 436: PERIAPSIS_NAVBALL_PREFS="<x 0..1>,<size>" sets the navball's place and size for a harness run (the settings sliders are the player's way).
+        var navballEnv = System.Environment.GetEnvironmentVariable("PERIAPSIS_NAVBALL_PREFS")?.Split(',');
+        if (navballEnv is { Length: 2 } && double.TryParse(navballEnv[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var envX)
+            && double.TryParse(navballEnv[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var envSize))
+            _hud.NavballPrefs = () => (envX, envSize);
+        else
+            _hud.NavballPrefs = () => (SettingsOrOpen().NavballX, SettingsOrOpen().NavballSize);
+        _hud.ApplyNavballPrefs();
         // Plan 386: the box above the navball (radar altitude, sea level or heading) is remembered in the settings.
         if (_hud.Navball is { } headingNavball)
         {
@@ -756,7 +764,7 @@ public partial class Boot : Node3D
             headingNavball.HeadingModeChanged += mode => SettingsOrOpen().SetGraphics(SettingsOrOpen().Graphics.WithHeadingBoxMode((int)mode));
         }
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_HUD") == "off") _hud.Visible = false; // plan 287: a clean screenshot of the scene
-        _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text) };
+        _input = new FlightInput(_session, Log, SettingsOrOpen().Bindings()) { Message = text => _hud?.Messages?.Show(text), FineLowThrottle = () => SettingsOrOpen().FineLowThrottle };
         _input.SwapRollYaw = () => PlaneLayoutActive();
         _input.ForceOverlayToggle = ToggleForceOverlay;
         _input.CameraKeysBlocked = () => _map is { Active: true };

@@ -331,6 +331,9 @@ public readonly record struct FlightControls(
     /// </remarks>
     public const double AttitudeHoldCivilityCeilingRadPerSec = 0.7854;
 
+    /// <summary>Plan 436: the share of the craft's braking torque the hold counts on when it plans its stop (the rest absorbs lag, axis sharing and saturation).</summary>
+    public const double AttitudeHoldBrakingMargin = 0.6;
+
     /// <summary>
     /// Real-capacity control torque: converts the commanded body-rate error into the torque actually
     /// needed to null it, then bounds that by what the craft can physically produce — reaction wheels
@@ -614,7 +617,13 @@ public readonly record struct FlightControls(
                 var alphaMax = axisTorqueCapacity / momentOfInertia;
 
                 var rate = angle / AttitudeHoldTimeConstantSeconds;
-                var brakingRate = System.Math.Sqrt(2.0 * alphaMax * angle);
+                // Plan 436: the stopping distance of a rate v is v^2 / (2 a) plus the distance covered while the rate loop catches up (v times the response time),
+                // with only AttitudeHoldBrakingMargin of the torque counted on (the capacity is shared across axes and the wheels saturate). Solving
+                // v^2 / (2 a) + v * tau = angle for v gives the fastest rate from which the craft still stops on the target, so it begins to brake early
+                // enough not to overshoot and swing back.
+                var usable = alphaMax * AttitudeHoldBrakingMargin;
+                var lagDistance = usable * responseTimeSeconds;
+                var brakingRate = usable <= 0.0 ? 0.0 : -lagDistance + System.Math.Sqrt(lagDistance * lagDistance + 2.0 * usable * angle);
                 if (brakingRate < rate)
                     rate = brakingRate;
                 if (rate > AttitudeHoldCivilityCeilingRadPerSec)

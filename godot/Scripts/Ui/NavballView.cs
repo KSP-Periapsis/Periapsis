@@ -271,7 +271,8 @@ public sealed partial class NavballView : Control
         _speedValue.Text = HudText.FormatSpeed(HudText.SpeedForMode(snapshot));
         _verticalValue.Text = HudText.FormatSpeed(snapshot.VerticalSpeedMetresPerSecond);
         _throttle = Math.Clamp(snapshot.Throttle, 0.0, 1.0);
-        _throttleLabel.Text = "THROTTLE " + Math.Round(_throttle * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%";
+        // Plan 436: the precise throttle, one decimal (fine low throttle holds values like 7.4 %).
+        _throttleLabel.Text = "THROTTLE " + (Math.Round(_throttle * 1000.0) / 10.0).ToString("0.0", CultureInfo.InvariantCulture) + "%";
         _overlay.QueueRedraw();
         QueueRedraw();
     }
@@ -502,6 +503,26 @@ public sealed partial class NavballView : Control
 
     /// <summary>The speed-mode chip's text, "SURFACE", "ORBIT" or "TARGET" (Plan 416).</summary>
     public string ModeText => _modeLabel.Text;
+
+    /// <summary>Plan 436: the player's size factor for the whole instrument (ball, bezel and its readouts), applied as the control's scale about its top-left corner.</summary>
+    public float UserScale { get; private set; } = 1f;
+
+    /// <summary>Plan 436: sets <see cref="UserScale"/>.</summary>
+    public void SetUserScale(float scale)
+    {
+        UserScale = scale;
+        PivotOffset = Vector2.Zero;
+        Scale = new Vector2(scale, scale);
+    }
+
+    /// <summary>Plan 436: the size the instrument takes on screen (its size times <see cref="UserScale"/>).</summary>
+    public Vector2 FootprintSize => Size * UserScale;
+
+    /// <summary>Plan 436: the ball centre in the parent's coordinates relative to the instrument's position (scaled).</summary>
+    public Vector2 ScaledBallCentre => _centre * UserScale;
+
+    /// <summary>Plan 436: the bezel's outer radius on screen.</summary>
+    public float ScaledOuterRadius => _outerRadiusPx * UserScale;
 
     /// <summary>The ball centre in this control's pixel coordinates.</summary>
     public Vector2 BallCentre => _centre;

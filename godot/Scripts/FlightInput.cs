@@ -36,6 +36,9 @@ public struct FlightKeyState
     // Pressed this frame.
     public bool ThrottleMax, ThrottleCut, Stage, ToggleRcs, ToggleStabilityAssist, Gear, Lights, WarpFaster, WarpSlower, WarpReset;
 
+    /// <summary>Plan 436 (as the original): Alt is down with the warp keys, so they walk the physics rates; without it they walk the on-rails rates only.</summary>
+    public bool WarpPhysics;
+
     /// <summary>Plan 285: the crew keys (go outside, board, plant a flag, take control, the person's parachute, grab or let go of a ladder), pressed this frame.</summary>
     public bool GoOutside, Board, PlantFlag, TakeControl, EvaChute, GrabLadder;
 
@@ -102,6 +105,9 @@ public sealed class FlightInput
         _bindings = bindings ?? new KeyBindings(null);
         _throttle = session.CurrentControls.Throttle;
     }
+
+    /// <summary>Plan 436: reads the "Fine low throttle" setting each frame (default on when not wired).</summary>
+    public Func<bool>? FineLowThrottle { get; set; }
 
     /// <summary>The keys read from now on (the settings changed). Held-key memory is kept, so a key already down does not read as pressed again.</summary>
     public KeyBindings Bindings
@@ -232,6 +238,33 @@ public sealed class FlightInput
     /// <summary>Where a message for the player goes (the gear key's refusal); null drops it.</summary>
     public Action<string>? Message { get; set; }
 
+    /// <summary>Plan 436: the warp keys of a frame with no craft control (a crew member, another vessel in focus).</summary>
+    private void StepWarpKeys(in FlightKeyState keys) =>
+        WarpRequest(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset, keys.WarpPhysics), keys);
+
+    /// <summary>
+    /// Plan 436: applies the rate the keys asked for. A key press goes through <see cref="RequestWarp"/> (a rate the session refuses, such as on-rails warp in the atmosphere, is
+    /// shown as refused and the rate falls to what is allowed, never silently to a physics rate); with no key the held rate is only clamped.
+    /// </summary>
+    private void WarpRequest(double requested, in FlightKeyState keys)
+    {
+        if (keys.WarpFaster || keys.WarpSlower || keys.WarpReset)
+        {
+            var before = _warp;
+            // A plain faster key that asks for an on-rails rate the session will not give keeps the present rate instead of dropping.
+            if (requested > TimeWarp.PhysicsMaxRate && _session.ClampWarpRate(requested) < requested - 1e-9 && before <= requested)
+            {
+                RefusedRate = requested;
+                _refusedAge = 0;
+                _warp = _session.ClampWarpRate(before);
+                return;
+            }
+            RequestWarp(requested);
+            return;
+        }
+        _warp = _session.ClampWarpRate(requested);
+    }
+
     /// <summary>Reads the keyboard this frame and sets the session's controls and warp. Call once per frame before the step.</summary>
     /// <param name="dt">Wall-clock frame time in seconds (ramp rate).</param>
     public void Apply(double dt) => Apply(ReadKeyboard(), dt);
@@ -266,6 +299,7 @@ public sealed class FlightInput
         WarpFaster = Edge("flight.warp_faster") | Edge("flight.warp_faster_alt"),
         WarpSlower = Edge("flight.warp_slower"),
         WarpReset = Edge("flight.warp_reset") | Edge("flight.warp_reset_alt"),
+        WarpPhysics = Input.IsPhysicalKeyPressed(Key.Alt),
         ToggleRcs = Edge("flight.toggle_rcs"),
         ToggleStabilityAssist = Edge("flight.toggle_stability_assist"),
         Gear = Edge("flight.gear"),
@@ -403,7 +437,7 @@ public sealed class FlightInput
         if (crew.BlockCraftControls)
         {
             _brakeDown = false;
-            _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
+            StepWarpKeys(keys);
             return;
         }
 
@@ -411,7 +445,7 @@ public sealed class FlightInput
         if (FocusIndex != DemoFreePlaySession.PrimaryVesselIndex)
         {
             _brakeDown = false;
-            _warp = _session.ClampWarpRate(FlightInputRules.NextWarp(_warp, keys.WarpFaster, keys.WarpSlower, keys.WarpReset));
+            StepWarpKeys(keys);
             _throttle = 0.0;
             _session.SetControls(new FlightControls(0, _session.CurrentControls.Attitude));
             return;
@@ -440,6 +474,7 @@ public sealed class FlightInput
         {
             ThrottleUpHeld = keys.ThrottleUp,
             ThrottleDownHeld = keys.ThrottleDown,
+            FineLowThrottle = FineLowThrottle?.Invoke() ?? true,
             ThrottleMaxPressed = keys.ThrottleMax,
             ThrottleCutPressed = keys.ThrottleCut,
             PitchNoseDownHeld = keys.PitchNoseDown,
@@ -457,6 +492,8 @@ public sealed class FlightInput
             WarpFasterPressed = keys.WarpFaster,
             WarpSlowerPressed = keys.WarpSlower,
             WarpResetPressed = keys.WarpReset,
+            ModalWarp = true,
+            WarpPhysicsModifierHeld = keys.WarpPhysics,
             DeltaTime = dt,
             PreviousThrottle = _throttle,
             CurrentWarp = _warp,
@@ -465,7 +502,7 @@ public sealed class FlightInput
         ApplyNetworkGate(keys);
         if (keys.WarpSlower || keys.WarpReset)
             _session.CancelWarpTarget();
-        _warp = _session.ClampWarpRate(input.Warp);
+        WarpRequest(input.Warp, keys);
 
         var previous = _session.CurrentControls;
 

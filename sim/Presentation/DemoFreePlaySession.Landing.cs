@@ -60,6 +60,35 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    /// <summary>Plan 436: Auto takes the surface frame when the path comes down on this body within this many seconds, whatever the altitude rule says.</summary>
+    public const double LandingViewEnterSeconds = 240.0;
+
+    /// <summary>Plan 436: and keeps it until the landing is further off than this (hysteresis, so the frame does not flicker).</summary>
+    public const double LandingViewLeaveSeconds = 360.0;
+
+    private bool _landingViewLatched;
+
+    /// <summary>
+    /// Plan 436 (owner rule): true while the vessel is on a landing trajectory (the plan 386 prediction of its present path meets this airless body)
+    /// and low enough (reads the last <see cref="LandingAids"/> the HUD computed, never computing one itself, so it cannot freeze a stale prediction in the throttled cache): under the surface-frame ceiling or within <see cref="LandingViewEnterSeconds"/> of impact. Latched with <see cref="LandingViewLeaveSeconds"/>.
+    /// </summary>
+    private bool AutoLandingView()
+    {
+        if (IsLanded || IsCrashed || !TryGetPrimaryRelativeState(out var state, out var body)
+            || _landingAids.Current is not { InPatch: false } spot || spot.BodyId != body.Id)
+        {
+            _landingViewLatched = false;
+            return false;
+        }
+        var seconds = spot.UniversalTime - UniversalTime;
+        var altitude = body.EquatorialRadius is double radius ? state.Position.Magnitude - radius : double.MaxValue;
+        var ceiling = SpaceBoundary.SurfaceFrameCeilingMetres(body);
+        _landingViewLatched = _landingViewLatched
+            ? seconds <= LandingViewLeaveSeconds || altitude <= ceiling
+            : seconds <= LandingViewEnterSeconds || altitude <= ceiling;
+        return _landingViewLatched;
+    }
+
     private LandingAidsState ComputeLandingAids()
     {
         if (IsLanded || IsCrashed || IsSplashed || World.Vessels.Count <= PrimaryVesselIndex || !TryGetPrimaryRelativeState(out var state, out var body))

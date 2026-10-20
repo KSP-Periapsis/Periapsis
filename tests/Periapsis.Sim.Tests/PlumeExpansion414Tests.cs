@@ -68,11 +68,15 @@ public class PlumeExpansion414Tests
         }
         Assert.Equal(ExhaustRules.SeaLevelNozzleVacuumSpread, ExhaustRules.ExpandedSpread(0.0, 0.0), 9);
         Assert.Equal(ExhaustRules.VacuumNozzleVacuumSpread, ExhaustRules.ExpandedSpread(0.0, 1.0), 9);
-        // At 30 km (0.0125 atm) the sea-level nozzle is already near its vacuum fan, the vacuum nozzle only part way.
-        var sea30 = ExhaustRules.Expansion(0.0125, 0.1);
-        var vac30 = ExhaustRules.Expansion(0.0125, 1.0);
-        Assert.True(sea30 > 0.98);
-        Assert.Equal(1.0 - 0.0125 / 0.02, vac30, 9);
+        // Plan 436: the opening follows the log of the pressure: narrow through the lower atmosphere, fast above 20-30 km.
+        var swivel = 0.2;
+        var s6 = ExhaustRules.Expansion(0.47, swivel);
+        var s20 = ExhaustRules.Expansion(0.055, swivel);
+        var s40 = ExhaustRules.Expansion(0.0029, swivel);
+        Assert.True(s6 < 0.01 && s20 < 0.25 && s40 > 0.6 && s40 < 1.0);
+        Assert.Equal(1.0, ExhaustRules.Expansion(0.0, swivel), 9);
+        // Hand value for a vacuum nozzle at 0.0125 atm: t = ln(0.02/0.0125) / ln(0.02/0.001), curved by 1.5.
+        Assert.Equal(SysMath.Pow(SysMath.Log(0.02 / 0.0125) / SysMath.Log(20.0), 1.5), ExhaustRules.Expansion(0.0125, 1.0), 9);
         // A vacuum nozzle at 10 km is still a straight column.
         Assert.Equal(0.0, ExhaustRules.Expansion(0.26, 1.0), 9);
     }
@@ -82,7 +86,7 @@ public class PlumeExpansion414Tests
     {
         var sea = ExhaustRules.EvaluateFromThrust(PlumeStyle.LiquidFuelOxidizer, 200_000, 1.0, true, 0.0, 0.0);
         var vac = ExhaustRules.EvaluateFromThrust(PlumeStyle.LiquidFuelOxidizer, 200_000, 1.0, true, 0.0, 1.0);
-        Assert.Equal(6.0, sea.Spread, 9);
+        Assert.Equal(ExhaustRules.SeaLevelNozzleVacuumSpread, sea.Spread, 9);
         Assert.Equal(1.8, vac.Spread, 9);
         Assert.Equal(1.0, sea.Expansion, 9);
         var legacy = ExhaustRules.EvaluateFromThrust(PlumeStyle.LiquidFuelOxidizer, 200_000, 1.0, true, 0.0);

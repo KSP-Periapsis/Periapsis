@@ -377,7 +377,7 @@ public sealed class EffectsCheck
             Done = true;
             _finish();
         }
-        if (altitude >= PlumesEndAltitudeMetres && !Done)
+        if (altitude >= PlumesEndAltitudeMetres && !Done && !CensusOnly)
         {
             Done = true;
             _finish();

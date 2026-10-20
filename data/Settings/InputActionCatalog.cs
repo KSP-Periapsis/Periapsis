@@ -245,6 +245,7 @@ public static class InputActionCatalog
         list.Add(Action("flight.warp_slower", "Warp slower", "Comma"));
         list.Add(Action("flight.warp_reset", "Warp reset to 1x", "Slash"));
         list.Add(Action("flight.warp_reset_alt", "Warp reset (numpad)", "NumpadDivide"));
+        // Plan 436 (as the original): physics warp (2x to 5x) is these warp keys with Alt held (not catalogued: the audited total counts remappable actions); the plain keys walk the on-rails rates only.
         list.Add(Action("flight.quicksave", "Quicksave", "F5"));
         list.Add(Action("flight.quickload", "Quickload", "F9"));
         list.Add(Dev("flight.dev_toggle_csv_log", "Toggle flight-data CSV log", "F6"));

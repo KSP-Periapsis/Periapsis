@@ -13,13 +13,21 @@ namespace Periapsis.GodotHead;
 /// </summary>
 internal sealed partial class PlumeCensus
 {
-    private static bool ExpansionRequested => System.Environment.GetEnvironmentVariable("PERIAPSIS_EXPANSION") == "1";
+    private static bool ExpansionRequested => System.Environment.GetEnvironmentVariable("PERIAPSIS_EXPANSION") is "1" or "2";
 
-    private static readonly (string Label, string Part)[] ExpansionEngines =
+    // PERIAPSIS_EXPANSION=2 (plan 436): the Swivel alone at 6, 20, 40 km and in vacuum (Earth-like pressures).
+    private static bool SwivelSet => System.Environment.GetEnvironmentVariable("PERIAPSIS_EXPANSION") == "2";
+
+    private static readonly (string Label, string Part)[] AllExpansionEngines =
     {
         ("reliant", "liquidEngine_v2"), ("swivel", "liquidEngine2_v2"), ("terrier", "liquidEngine3_v2"), ("poodle", "liquidEngine2-2_v2"),
     };
-    private static readonly (string Label, double Pressure)[] ExpansionAir = { ("pad", 1.0), ("10km", 0.26), ("30km", 0.0125), ("vacuum", 0.0) };
+    private static readonly (string Label, string Part)[] SwivelEngine = { ("swivel", "liquidEngine2_v2") };
+    private static readonly (string Label, double Pressure)[] AllExpansionAir = { ("pad", 1.0), ("10km", 0.26), ("30km", 0.0125), ("vacuum", 0.0) };
+    private static readonly (string Label, double Pressure)[] SwivelAir = { ("6km", 0.47), ("20km", 0.055), ("40km", 0.0029), ("vacuum", 0.0) };
+
+    private static (string Label, string Part)[] ExpansionEngines => SwivelSet ? SwivelEngine : AllExpansionEngines;
+    private static (string Label, double Pressure)[] ExpansionAir => SwivelSet ? SwivelAir : AllExpansionAir;
 
     private readonly List<object> _expansionRows = new();
     private Node3D? _exParent;

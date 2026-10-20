@@ -24,6 +24,9 @@ uniform float noise_speed = 3.0;
 uniform float spread = 1.5;
 // Plan 414: how far the plume has over-expanded in thin air (0..1): the fan fades toward its rim and its tail, so a wide plume stays soft.
 uniform float expand = 0.0;
+// Plan 436 (owner, by eye): how fast the vacuum fan thins toward its rim, and the pale white its edges fade to.
+const float FAN_RIM_EXPONENT = 4.2;
+const vec3 FAN_EDGE_WHITE = vec3(0.92, 0.95, 1.0);
 // Plan 377: a plug nozzle's silhouette (AerospikeRules.RadiusFactor): eased in to a waist, then a column.
 uniform float ring_shape = 0.0;
 uniform float waist_t = 0.15;
@@ -73,13 +76,15 @@ void fragment() {
     float core = pow(clamp(v_facing, 0.0, 1.0), ring_shape > 0.5 ? 2.4 : 0.6);
     float fade = pow(clamp(1.0 - along, 0.0, 1.0), 1.6 + 0.9 * expand);
     // Plan 414: the over-expanded fan thins toward the rim (the core near the nozzle keeps its brightness).
-    float rim = mix(1.0, pow(clamp(v_facing, 0.0, 1.0), 2.2), expand * smoothstep(0.0, 0.4, along));
+    // Plan 436: the vacuum fan is fainter toward its rim and its edges go pale white.
+    float rim = mix(1.0, pow(clamp(v_facing, 0.0, 1.0), FAN_RIM_EXPONENT), expand * smoothstep(0.0, 0.4, along));
     float hot = exp(-along * 10.0);
     vec2 p = vec2(v_uv.x * 6.0, along * 4.0 - TIME * noise_speed);
     float n = 0.65 + 0.35 * (0.6 * value_noise(p) + 0.4 * value_noise(p * 2.3 + 7.1));
     float bands = 0.5 + 0.5 * cos(along * diamond_count * 6.2831853);
     float dia = 1.0 + diamonds * pow(clamp(bands, 0.0, 1.0), 6.0) * (1.0 - along);
     vec3 colour = mix(edge_color, core_color, clamp(core + hot, 0.0, 1.0));
+    colour = mix(colour, FAN_EDGE_WHITE, expand * smoothstep(0.0, 0.4, along) * sqrt(1.0 - clamp(v_facing, 0.0, 1.0)) * (1.0 - hot));
     float edge = smoothstep(0.0, 0.45, clamp(v_facing, 0.0, 1.0));
     float brightness = intensity * edge * (fade * (0.35 + 0.65 * core) * rim * n * dia + hot * 1.5 * core);
     ALBEDO = max(colour * brightness, vec3(0.0));

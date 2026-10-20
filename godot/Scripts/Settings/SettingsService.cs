@@ -3,6 +3,7 @@
 using System;
 using System.IO;
 using Periapsis.Data.Settings;
+using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead;
 
@@ -94,6 +95,33 @@ public sealed class SettingsService
             OpenFlightToolId = file.Ui?.OpenFlightToolId,
             UiScale = scale,
         }));
+
+    private const string FineLowThrottleKey = "fineLowThrottle";
+    private const string NavballXKey = "navballX";
+    private const string NavballSizeKey = "navballSize";
+
+    /// <summary>Plan 436: the held throttle keys move the throttle in small steps near 0 (default on).</summary>
+    public bool FineLowThrottle => Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(FineLowThrottleKey) != "0";
+
+    /// <summary>Stores the fine low throttle switch.</summary>
+    public void SetFineLowThrottle(bool on) =>
+        Update(file => file.WithHead(GodotGraphicsSettings.HeadName, (file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty).With(FineLowThrottleKey, on ? "1" : "0")));
+
+    /// <summary>Plan 436: the navball's horizontal position, 0 (left) to 1 (right) of the room along the bottom; null when never set (plan 321's place).</summary>
+    public double? NavballX =>
+        double.TryParse(Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(NavballXKey), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && !double.IsNaN(v) ? v : null;
+
+    /// <summary>Plan 436: the navball's size factor, <see cref="NavballRules.MinSize"/> to <see cref="NavballRules.MaxSize"/> (1 as designed).</summary>
+    public double NavballSize => NavballRules.ClampSize(ReadUnit(NavballSizeKey, 1.0));
+
+    private double ReadUnit(string key, double fallback) =>
+        double.TryParse(Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && !double.IsNaN(v) ? v : fallback;
+
+    /// <summary>Stores the navball's position and size.</summary>
+    public void SetNavball(double x, double size) =>
+        Update(file => file.WithHead(GodotGraphicsSettings.HeadName, (file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty)
+            .With(NavballXKey, Math.Clamp(x, 0.0, 1.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
+            .With(NavballSizeKey, NavballRules.ClampSize(size).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))));
 
     private const string NetworkOverlayKey = "networkOverlay";
 
