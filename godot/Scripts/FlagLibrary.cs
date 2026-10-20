@@ -36,6 +36,9 @@ public static class FlagLibrary
     private static string? _gameData;
     private static string? _userFolder;
 
+    /// <summary>The install's <c>GameData</c> folder this library was configured with (plan 426: the agency logos live in it too), or null.</summary>
+    public static string? GameDataDirectory => _gameData;
+
     /// <summary>Points the library at the install's <c>GameData</c> folder and the user flags folder (either may be null) and forgets every cached texture.</summary>
     public static void Configure(string? gameDataDirectory, string? userFolder, Action<string>? log = null)
     {

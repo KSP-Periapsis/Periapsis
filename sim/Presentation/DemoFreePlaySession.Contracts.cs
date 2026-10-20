@@ -94,6 +94,7 @@ public sealed partial class DemoFreePlaySession
         if (!double.IsNaN(_contractsLastUt) && System.Math.Abs(ut - _contractsLastUt) < ContractStepSeconds)
             return;
         _contractsLastUt = ut;
+        SweepTourists();
         Contracts!.HomeBody = HomeBodyName;
         Contracts.Tick(ut);
         if (World.Vessels.Count > 0)
@@ -127,6 +128,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Turns what happens to a contract into a message in the Contract category (the toast and the badge follow the log). Offers are gathered and posted once per tick.</summary>
     private void OnContractNotice(ContractNotice n)
     {
+        InvalidateContractTargets();
         var t = ContractTexts;
         var c = n.Contract;
         var title = MissionControl.TitleOf(c);
@@ -204,12 +206,32 @@ public sealed partial class DemoFreePlaySession
         var list = new List<VesselObservation>();
         for (var i = 0; i < World.Vessels.Count; i++)
         {
+            if (ContractObservationOf(i) is { } observation)
+                list.Add(observation);
+        }
+        return list;
+    }
+
+    /// <summary>What the engine sees of the vessel named <paramref name="name"/> (plan 426: the vessel an experiment ran on), or null when there is none or it is not one that counts.</summary>
+    private VesselObservation? ContractObservationByName(string name)
+    {
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (string.Equals(World.Vessels[i].Vessel.Name, name, StringComparison.Ordinal))
+                return ContractObservationOf(i);
+        }
+        return null;
+    }
+
+    private VesselObservation? ContractObservationOf(int i)
+    {
+        {
             var entry = World.Vessels[i];
             if (entry.Kind is VesselKind.Flag or VesselKind.GroundFixture)
-                continue;
+                return null;
             var body = FindBody(World, entry.Vessel.DominantBodyId);
             if (body.Name is not { Length: > 0 } bodyName)
-                continue;
+                return null;
             var landed = IsVesselLanded(i);
             var state = PositionOf(i, body);
             var situation = ClassifySituation(landed, body, state, IsSplashedVessel(i));
@@ -246,7 +268,18 @@ public sealed partial class DemoFreePlaySession
                         activated.Add(reference);
                 }
             }
-            list.Add(new VesselObservation(
+            // Plan 426: what a station, an outpost, a request row and a survey waypoint ask about.
+            var traits = crew.Select(n => Roster.Find(n) is { } member ? CrewTraits.TraitName(member.Role) : "Pilot").ToList();
+            var (capacity, capabilities) = ContractBuildInfoOf(entry);
+            Dictionary<string, double>? resources = null;
+            if (entry.Inventory is { } inventory)
+            {
+                resources = new Dictionary<string, double>(StringComparer.Ordinal);
+                foreach (var tank in inventory.Tanks)
+                    resources[tank.Definition.Name] = (resources.TryGetValue(tank.Definition.Name, out var held) ? held : 0.0) + tank.Amount;
+            }
+            Vec3? bodyFixed = state is { } fixedState ? BodyFixedFrame.FromInertial(fixedState.Position, body.RotationAngleAt(World.UniversalTime)) : null;
+            return new VesselObservation(
                 string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i : entry.Vessel.Name!,
                 bodyName,
                 ContractSituationOf(situation, i == PrimaryVesselIndex && StandingOnPadDeck),
@@ -259,9 +292,39 @@ public sealed partial class DemoFreePlaySession
                 entry.Kind == VesselKind.Eva,
                 crew,
                 parts,
-                activated));
+                activated,
+                VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName),
+                capacity,
+                traits,
+                resources,
+                capabilities,
+                bodyFixed);
         }
-        return list;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Tuple<int, IReadOnlyList<string>>> _contractBuildInfo = new();
+
+    /// <summary>The seats of a vessel and what its parts let it do (antenna, docking port, power), kept per parts list: the list is replaced when the craft changes.</summary>
+    private (int Capacity, IReadOnlyList<string> Capabilities) ContractBuildInfoOf(WorldVessel entry)
+    {
+        if (entry.AssemblyParts is not { } assembly)
+            return (0, Array.Empty<string>());
+        if (_contractBuildInfo.TryGetValue(assembly, out var cached))
+            return (cached.Item1, cached.Item2);
+        var capacity = 0;
+        var caps = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in assembly)
+        {
+            capacity += CrewCapacityOf(part.PartName);
+            if (PartDefinitionByName(part.PartName) is { } definition)
+            {
+                foreach (var capability in ContractModules.CapabilitiesOf(definition))
+                    caps.Add(capability);
+            }
+        }
+        var list = caps.OrderBy(c => c, StringComparer.Ordinal).ToList();
+        _contractBuildInfo.Add(assembly, Tuple.Create<int, IReadOnlyList<string>>(capacity, list));
+        return (capacity, list);
     }
 
     private static ContractSituation ContractSituationOf(VesselSituation situation, bool onPad) => situation switch
@@ -287,7 +350,8 @@ public sealed partial class DemoFreePlaySession
             var top = b.AtmosphereTopAltitude ?? 0.0;
             var home = b.Id == PadBodyId;
             // Only the home body's air is breathable: nothing in the data says otherwise (docs/36 section 4.4).
-            bodies.Add(new ContractBodyInfo(name, home, b.ParentId is null, top > 0.0, home && top > 0.0, b.EquatorialRadius ?? 0.0, top, b.SphereOfInfluenceRadius, ScienceBodies?.Find(name)?.Recovery ?? 1.0));
+            bodies.Add(new ContractBodyInfo(name, home, b.ParentId is null, top > 0.0, home && top > 0.0, b.EquatorialRadius ?? 0.0, top, b.SphereOfInfluenceRadius, ScienceBodies?.Find(name)?.Recovery ?? 1.0,
+                home ? (StockPadLatitudeDegrees, StockPadLongitudeDegrees) : null));
         }
         var parts = ContractTestPartsOf();
         return new ContractWorldInfo(
@@ -295,7 +359,41 @@ public sealed partial class DemoFreePlaySession
             parts,
             name => PartDefinitionByName(name) is { } d && PartAvailability.IsAvailable(d),
             name => PartDefinitionByName(name) is { } d ? PartDisplayName(d) : name,
-            seed => CrewNames.Generate(unchecked(ApplicantSeed * 31 + seed), 12).First(n => Roster.Find(n) is null));
+            seed => CrewNames.Generate(unchecked(ApplicantSeed * 31 + seed), 12).First(n => Roster.Find(n) is null),
+            IsLandPoint,
+            (part, module) => PartDefinitionByName(part) is { } d && ContractModules.Has(d, module),
+            UnlockedPartHasModule);
+    }
+
+    /// <summary>True when the point (latitude and longitude in degrees, body-fixed) is dry land of <paramref name="bodyName"/>: above the datum, or on a body that has no sea (plan 426: a survey waypoint is never in the water).</summary>
+    private bool IsLandPoint(string bodyName, double latitudeDegrees, double longitudeDegrees)
+    {
+        if (ElevationSampler is not { } sampler)
+            return true;
+        BodyRecord? found = null;
+        foreach (var b in World.Bodies)
+        {
+            if (string.Equals(b.Name, bodyName, StringComparison.Ordinal))
+                found = b;
+        }
+        if (found is not { } body || body.EquatorialRadius is not double radius || radius <= 0.0)
+            return true;
+        var direction = BodyFixedFrame.ToCartesian(latitudeDegrees * System.Math.PI / 180.0, longitudeDegrees * System.Math.PI / 180.0, 1.0);
+        var (elevationLatitude, elevationLongitude, _) = BodyFixedFrame.ToElevationSpherical(direction);
+        return SurfaceQuery.GroundRadius(body, sampler, elevationLatitude, elevationLongitude) > radius + 2.0 || !sampler.FloorsContactAtDatum(body.Id);
+    }
+
+    /// <summary>True when a part the player has unlocked has the module (a resource request is asked for when the player could meet it).</summary>
+    private bool UnlockedPartHasModule(string module)
+    {
+        if (TechParts is not { } catalogue)
+            return false;
+        foreach (var part in catalogue.Parts)
+        {
+            if (!part.HiddenFromCatalogue && PartAvailability.IsAvailable(part) && ContractModules.Has(part, module))
+                return true;
+        }
+        return false;
     }
 
     private IReadOnlyList<ContractTestPart> ContractTestPartsOf()
@@ -324,6 +422,9 @@ public sealed partial class DemoFreePlaySession
 
     private void OnScienceForContracts(ScienceEvent ev)
     {
+        // Plan 426: an experiment that ran is a survey waypoint's moment (where the vessel is, now).
+        if (ContractsActive && ev.Kind == ScienceEventKind.Collected && !string.IsNullOrEmpty(ev.ExperimentId))
+            Contracts!.OnExperiment(ev.ExperimentId, ContractObservationByName(ev.VesselName), World.UniversalTime);
         if (!ContractsActive || ev.Kind is not (ScienceEventKind.Transmitted or ScienceEventKind.Recovered or ScienceEventKind.LabRecovered))
             return;
         ScienceScope? scope = ev.Situation switch
@@ -423,6 +524,62 @@ public sealed partial class DemoFreePlaySession
         public bool SpawnStranded(string person, string body, double altitudeMetres) => _session.SpawnStrandedPerson(person, body, altitudeMetres);
 
         public void RemoveStranded(string person) => _session.RemoveStrandedPerson(person);
+
+        public bool AddTourists(IReadOnlyList<string> names) => _session.AddTourists(names);
+
+        public void RemoveTourists(IReadOnlyList<string> names) => _session.RemoveTourists(names);
+    }
+
+    /// <summary>Puts a tour's tourists in the roster, available for a seat (plan 426); a name that is already there stays as it is. False when a name belongs to someone who is not a tourist.</summary>
+    public bool AddTourists(IReadOnlyList<string> names)
+    {
+        foreach (var name in names)
+        {
+            if (Roster.Find(name) is { } existing && existing.Role != CrewRole.Tourist)
+                return false;
+        }
+        foreach (var name in names)
+        {
+            if (Roster.Find(name) is null)
+                World.Roster.Add(new CrewMember(name, CrewRole.Tourist, CrewStatus.Available, SaveType: "Tourist"));
+        }
+        return true;
+    }
+
+    private readonly HashSet<string> _touristsToRemove = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Takes tourists out of the roster again when their tour has ended (plan 426): the ones in the roster as tourists and not outside or aboard something go at once; those aboard (a recovery tells the
+    /// contract before it frees the seats) go as soon as they are back, which <see cref="SweepTourists"/> sees.
+    /// </summary>
+    public void RemoveTourists(IReadOnlyList<string> names)
+    {
+        foreach (var name in names)
+        {
+            if (Roster.Find(name) is not { Role: CrewRole.Tourist } member)
+                continue;
+            if (member.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
+                World.Roster.Remove(name);
+            else
+                _touristsToRemove.Add(name);
+        }
+    }
+
+    /// <summary>Takes the tourists whose tour ended and who have since got back out of the roster.</summary>
+    private void SweepTourists()
+    {
+        if (_touristsToRemove.Count == 0)
+            return;
+        foreach (var name in _touristsToRemove.ToList())
+        {
+            if (Roster.Find(name) is not { Role: CrewRole.Tourist } member)
+                _touristsToRemove.Remove(name);
+            else if (member.Status is CrewStatus.Available or CrewStatus.Lost or CrewStatus.Missing)
+            {
+                World.Roster.Remove(name);
+                _touristsToRemove.Remove(name);
+            }
+        }
     }
 
     /// <summary>Puts <paramref name="person"/> outside a vessel in a circular orbit of <paramref name="bodyName"/> at <paramref name="altitudeMetres"/>, on rails, in the roster as outside. False when the body is unknown.</summary>

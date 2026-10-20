@@ -22,6 +22,18 @@ public sealed partial class MissionControlWindow : DraggablePanel
     /// <summary>Unscaled width of the list and of the reward panel; the detail takes the rest. [H] our choice.</summary>
     private const float ListWidth = 330f, RewardWidth = 290f;
 
+    /// <summary>Unscaled size of an agency logo in a list row (the widest it may be) and in the detail header. [H] our choice.</summary>
+    private const float LogoRowPixels = 56f, LogoDetailWidth = 128f, LogoDetailHeight = 64f;
+
+    private int _rowLogos;
+    private bool _detailLogo;
+
+    /// <summary>Plan 426: how many rows of the list show an agency logo (for the harness).</summary>
+    public int RowLogoCount => _rowLogos;
+
+    /// <summary>Plan 426: true when the detail pane shows the issuing agency's logo (for the harness).</summary>
+    public bool DetailShowsLogo => _detailLogo;
+
     private readonly DemoFreePlaySession _session;
     private readonly MissionControlModel _model;
     private readonly Label _limit;
@@ -368,6 +380,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
     private void BuildList(IReadOnlyList<MissionControlRow> rows)
     {
         Clear(_list);
+        _rowLogos = 0;
         _rowButtons.Clear();
         _rowPrefix.Clear();
         _rowTexts.Clear();
@@ -394,6 +407,14 @@ public sealed partial class MissionControlWindow : DraggablePanel
                 TooltipText = row.Agent,
             };
             button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+            // Plan 426: the issuing agency's logo from the install, small, at the row's left.
+            if (AgencyLogos.Texture(row.LogoUrl) is { } logo)
+            {
+                button.Icon = logo;
+                button.ExpandIcon = true;
+                button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(LogoRowPixels));
+                _rowLogos++;
+            }
             var prefix = row.Title + "\n" + row.Type + (row.Prestige == ContractPrestige.Trivial || row.IsMilestone ? "" : ", " + row.Prestige) + "  -  ";
             var text = prefix + row.Chip;
             button.Text = text;
@@ -425,8 +446,30 @@ public sealed partial class MissionControlWindow : DraggablePanel
             _acceptNote.Text = _declineNote.Text = _cancelNote.Text = "";
             return;
         }
-        Line(_detail, detail.Title, UiTheme.FontHeading, UiTheme.Text, "Title");
-        Line(_detail, detail.Agent + "  -  " + detail.Type + (detail.Prestige == "Trivial" || detail.Type == "Milestone" ? "" : "  -  " + detail.Prestige), UiTheme.FontCaption, UiTheme.TextDim, "Agent");
+        // Plan 426: the agency's logo beside the title and the issuer.
+        var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Header" };
+        header.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
+        _detailLogo = false;
+        if (AgencyLogos.Texture(detail.LogoUrl) is { } logo)
+        {
+            header.AddChild(new TextureRect
+            {
+                Name = "AgencyLogo",
+                Texture = logo,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = new Vector2(UiTheme.Px(LogoDetailWidth), UiTheme.Px(LogoDetailHeight)),
+                SizeFlagsVertical = SizeFlags.ShrinkBegin,
+                MouseFilter = MouseFilterEnum.Ignore,
+            });
+            _detailLogo = true;
+        }
+        var titles = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        titles.AddThemeConstantOverride("separation", 0);
+        Line(titles, detail.Title, UiTheme.FontHeading, UiTheme.Text, "Title");
+        Line(titles, detail.Agent + "  -  " + detail.Type + (detail.Prestige == "Trivial" || detail.Type == "Milestone" ? "" : "  -  " + detail.Prestige), UiTheme.FontCaption, UiTheme.TextDim, "Agent");
+        header.AddChild(titles);
+        _detail.AddChild(header);
         Line(_detail, _session.ContractTexts.Render(ContractTextKeys.Briefing), UiTheme.FontCaption, UiTheme.TextDim, null);
         Line(_detail, detail.Briefing, UiTheme.FontBody, UiTheme.Text, "Briefing");
         if (detail.Outcome is { Length: > 0 } outcome)

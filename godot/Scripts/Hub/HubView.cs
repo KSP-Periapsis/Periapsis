@@ -6,6 +6,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Messages;
+using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
@@ -48,6 +49,7 @@ public sealed partial class HubView : CanvasLayer
     private readonly Label _fundsValue = UiKit.Text("0", UiTheme.FontBody);
     private readonly Label _reputationValue = UiKit.Text("0", UiTheme.FontBody);
     private readonly Control _scienceBox, _fundsBox, _reputationBox;
+    private readonly TrendArrow _reputationTrend = new() { Name = "ReputationTrend" };
     private string? _resourceMode;
 
     public HubView()
@@ -118,7 +120,15 @@ public sealed partial class HubView : CanvasLayer
         resources.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
         _scienceBox = ResourceCell("Science", _scienceValue, "ScienceValue", "Science points in hand");
         _fundsBox = ResourceCell("Funds", _fundsValue, "FundsValue", "Funds in hand");
-        _reputationBox = ResourceCell("Reputation", _reputationValue, "ReputationValue", "Reputation");
+        var reputationCell = ResourceCell("Reputation", _reputationValue, "ReputationValue", "Reputation");
+        // Plan 426: the value, and beside it an arrow for the way it last moved.
+        reputationCell.RemoveChild(_reputationValue);
+        var reputationRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        reputationRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        reputationRow.AddChild(_reputationValue);
+        reputationRow.AddChild(_reputationTrend);
+        reputationCell.AddChild(reputationRow);
+        _reputationBox = reputationCell;
         resources.AddChild(_scienceBox);
         resources.AddChild(_fundsBox);
         resources.AddChild(_reputationBox);
@@ -184,6 +194,11 @@ public sealed partial class HubView : CanvasLayer
         var scienceText = state.Science.ToString("N1", invariant);
         var fundsText = state.Funds.ToString("N0", invariant);
         var reputationText = state.Reputation.ToString("N0", invariant);
+        // Plan 426: the arrow of the last change and the log in the tooltip (the log is kept short by the account).
+        _reputationTrend.Direction = ReputationTrend.Direction(state.ReputationLog);
+        var reputationTooltip = ReputationTrend.Tooltip(state.Reputation, state.ReputationLog);
+        if (_reputationBox.TooltipText != reputationTooltip)
+            _reputationBox.TooltipText = reputationTooltip;
         if (_scienceValue.Text != scienceText || _fundsValue.Text != fundsText || _reputationValue.Text != reputationText)
         {
             _scienceValue.Text = scienceText;
@@ -201,6 +216,12 @@ public sealed partial class HubView : CanvasLayer
 
     /// <summary>The funds as drawn, or null while that cell is hidden.</summary>
     public string? FundsText => _fundsBox.Visible && _resourcePill.Visible ? _fundsValue.Text : null;
+
+    /// <summary>Plan 426: the reputation arrow's direction (1 up, -1 down, 0 none), or null while that cell is hidden.</summary>
+    public int? ReputationTrendDirection => _reputationBox.Visible && _resourcePill.Visible ? _reputationTrend.Direction : null;
+
+    /// <summary>Plan 426: the reputation cell's tooltip (the log), or null while that cell is hidden.</summary>
+    public string? ReputationTooltip => _reputationBox.Visible && _resourcePill.Visible ? _reputationBox.TooltipText : null;
 
     /// <summary>The reputation as drawn, or null while that cell is hidden.</summary>
     public string? ReputationText => _reputationBox.Visible && _resourcePill.Visible ? _reputationValue.Text : null;

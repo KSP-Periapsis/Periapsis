@@ -10,7 +10,7 @@ namespace Periapsis.Sim.Contracts;
 /// a seeded random source and a type, it returns a new offer or null when that type has nothing eligible. The install supplies every base number (<see cref="ContractsCatalogue"/>); what it does not
 /// (prestige choice, body scaling, where a satellite goes) is in <see cref="ContractTuning"/> or stated in <c>docs/36</c> section 6 as a labelled stand-in.
 /// </summary>
-public sealed class ContractGenerator
+public sealed partial class ContractGenerator
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -86,6 +86,10 @@ public sealed class ContractGenerator
             ContractTypes.Test => MakeTest(book, world, def, allowed, rng, reputationFraction),
             ContractTypes.Satellite => MakeSatellite(book, world, def, allowed, rng, reputationFraction),
             ContractTypes.Recovery => MakeRescue(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Survey => MakeSurvey(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Station => MakeBuild(book, world, def, allowed, rng, reputationFraction, station: true),
+            ContractTypes.Base => MakeBuild(book, world, def, allowed, rng, reputationFraction, station: false),
+            ContractTypes.Tour => MakeTour(book, world, def, allowed, rng, reputationFraction),
             _ => null,
         };
         if (contract is null)

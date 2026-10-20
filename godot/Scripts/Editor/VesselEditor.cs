@@ -70,6 +70,9 @@ public sealed partial class VesselEditor : Node
     private bool _showLift;
     private Vec3? _centreOfLift;
     private string _lastNote = "";
+
+    /// <summary>The editor's last status note (a refusal to launch says why here); for the harness.</summary>
+    public string LastNote => _lastNote;
     private bool _wasPlacing;
     private readonly EditorDraftHistory _history = new();
     private string? _savedPath;

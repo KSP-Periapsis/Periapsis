@@ -51,6 +51,9 @@ public enum OrbitLineKind
 
     /// <summary>Plan 384: the same for a planned orbit: node index * 8 + the patch index.</summary>
     GhostPatchLater,
+
+    /// <summary>Plan 426: the ghost orbit of a contract's orbit target. <see cref="OrbitLine.OwnerId"/> is <see cref="ContractOrbitTarget.OwnerId"/>; <see cref="OrbitLine.Matched"/> is true while the controlled vessel meets it.</summary>
+    Contract,
 }
 
 /// <summary>Periapsis or apoapsis.</summary>
@@ -98,7 +101,24 @@ public sealed class OrbitLine
 
     /// <summary>Plan 382: strength 0..1 of a body orbit (a moon orbit too small on screen is faint rather than hidden).</summary>
     public float Alpha { get; internal set; } = 1f;
+
+    /// <summary>Plan 426: for a <see cref="OrbitLineKind.Contract"/> line, true while the controlled vessel meets the orbit.</summary>
+    public bool Matched { get; internal set; }
 }
+
+/// <summary>Which limit of a contract's orbit a ghost orbit's marker stands for (plan 426).</summary>
+public enum ContractMarkerKind
+{
+    Periapsis,
+
+    Apoapsis,
+
+    /// <summary>The inclination: marked at the orbit's highest point.</summary>
+    Inclination,
+}
+
+/// <summary>Plan 426: a marker of a contract's ghost orbit: inertial metres from the set's origin, its text, the limit it stands for and whether the orbit is matched.</summary>
+public readonly record struct ContractOrbitMarker(string Key, Vec3 Position, string Label, bool Matched, ContractMarkerKind Kind);
 
 /// <summary>A periapsis or apoapsis marker: its position (inertial metres from the set's origin), its height above the attractor's equatorial radius and its label.</summary>
 /// <remarks>Plan 331: <see cref="NodeIndex"/> is the manoeuvre node whose planned orbit the marker is on, -1 for the vessel's own orbit.</remarks>
@@ -128,6 +148,9 @@ public sealed class OrbitLineSet
 
     /// <summary>Plan 270: the sampled paths a node can be placed on or retimed along, for <see cref="ManoeuvreEditing.TryClosestOnPath"/>.</summary>
     public List<PickPath> PickPaths { get; } = new();
+
+    /// <summary>Plan 426: the markers of the contract ghost orbits drawn (two for each: periapsis, apoapsis).</summary>
+    public List<ContractOrbitMarker> ContractMarkers { get; } = new();
 }
 
 /// <summary>
@@ -237,6 +260,9 @@ public struct OrbitLineQuery
 
     /// <summary>Plan 416: another vessel whose own path is drawn as well (the target vessel in a flight's map); -1 for none. Without <see cref="AllVessels"/> only <see cref="VesselIndex"/> was sampled.</summary>
     public int TargetVessel;
+
+    /// <summary>Plan 426: the orbits the contracts ask for, drawn as ghost orbits about their bodies with a marker at periapsis and apoapsis; null for none.</summary>
+    public IReadOnlyList<ContractOrbitTarget>? ContractOrbits;
 
     public static OrbitLineQuery Default => new()
     {
@@ -1083,6 +1109,7 @@ public sealed class OrbitLines
         set.PatchMarkers.Clear();
         set.NodeMarkers.Clear();
         set.PickPaths.Clear();
+        set.ContractMarkers.Clear();
         set.Origin = query.Origin;
         var closeMultiple = query.CloseMultiplier > 0 ? query.CloseMultiplier : DefaultCloseMultiplier;
         var soiMultiple = query.SoiMultiplier > 0 ? query.SoiMultiplier : DefaultSoiMultiplier;
@@ -1149,7 +1176,47 @@ public sealed class OrbitLines
             ResetGhost();
         }
         RemoveVesselPathsExcept(vesselKeep);
+        if (query.ContractOrbits is { Count: > 0 } contractOrbits)
+            SampleContractOrbits(world, query, contractOrbits, set);
         return set;
+    }
+
+    /// <summary>Plan 426: the points of each contract ghost orbit, kept while its elements stay the same (the shape does not change; only the body it goes round moves).</summary>
+    private readonly Dictionary<int, (OrbitalElements Elements, double Mu, Vec3[] Points, int Count)> _contractOrbitCache = new();
+
+    /// <summary>Samples per ghost orbit.</summary>
+    public const int ContractOrbitSamples = 180;
+
+    private void SampleContractOrbits(SimWorld world, in OrbitLineQuery query, IReadOnlyList<ContractOrbitTarget> targets, OrbitLineSet set)
+    {
+        foreach (var target in targets)
+        {
+            if (Find(world.Bodies, target.BodyId) is not BodyRecord body || body.Mu <= 0.0 || !world.BodyPositions.TryGetValue(target.BodyId, out var centre))
+                continue;
+            var key = target.OwnerId;
+            if (!_contractOrbitCache.TryGetValue(key, out var cached) || cached.Elements != target.Elements || cached.Mu != body.Mu)
+            {
+                if (!TryBuildBodyOrbit(body.Mu, target.Elements, ContractOrbitSamples, null, out var points, out var loop) || !loop)
+                    continue;
+                cached = (target.Elements, body.Mu, points, points.Length);
+                _contractOrbitCache[key] = cached;
+            }
+            var line = Line(OrbitLineKind.Contract, key);
+            Fill(line, cached.Points, cached.Count, centre, query.Origin, true, target.BodyId);
+            line.Matched = target.Matched;
+            set.Lines.Add(line);
+            var shift = centre - query.Origin;
+            var periapsis = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, 0.0).Position;
+            var apoapsis = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, System.Math.PI).Position;
+            set.ContractMarkers.Add(new ContractOrbitMarker("cp" + key, shift + periapsis, target.PeriapsisLabel, target.Matched, ContractMarkerKind.Periapsis));
+            set.ContractMarkers.Add(new ContractOrbitMarker("ca" + key, shift + apoapsis, target.ApoapsisLabel, target.Matched, ContractMarkerKind.Apoapsis));
+            if (target.InclinationLabel.Length > 0)
+            {
+                // A quarter of an orbit after the node (the argument of periapsis is zero): the point farthest from the equator.
+                var top = TwoBody.StateFromTrueAnomaly(body.Mu, target.Elements, System.Math.PI / 2.0).Position;
+                set.ContractMarkers.Add(new ContractOrbitMarker("ci" + key, shift + top, target.InclinationLabel, target.Matched, ContractMarkerKind.Inclination));
+            }
+        }
     }
 
     private void SampleVessel(SimWorld world, in OrbitLineQuery query, OrbitLodTier tier, int index, OrbitLineSet set, bool landedOrCrashed)

@@ -173,6 +173,12 @@ public sealed partial class MapCheck
                 break;
             case 0 when TargetingOnly:
                 break;
+            case 0 when ContractsOnly && t >= 1.0 - 1e-9:
+                // Plan 426: the contract orbit target alone.
+                _step = 120;
+                break;
+            case 0 when ContractsOnly:
+                break;
             case 0 when t >= 0.5 - 1e-9:
                 var home = Home();
                 var radius = home.EquatorialRadius ?? 0;
@@ -224,6 +230,9 @@ public sealed partial class MapCheck
                 break;
             case >= 100 and < 120:
                 TargetingDrive(t);
+                break;
+            case >= 120 and < 140:
+                ContractsDrive(t);
                 break;
         }
     }

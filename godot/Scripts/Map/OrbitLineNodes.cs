@@ -82,6 +82,7 @@ public sealed class OrbitLineNodes
             OrbitLineKind.GhostCurrent => UiTheme.MapGhost,
             OrbitLineKind.GhostPatch or OrbitLineKind.GhostPatchLater => UiTheme.MapGhostPatch,
             OrbitLineKind.GhostTransfer => UiTheme.MapGhostTransfer,
+            OrbitLineKind.Contract => line.Matched ? UiTheme.MapContractMatched : UiTheme.MapContractOrbit,
             _ => UiTheme.MapEscape,
         };
         if (IsTargetLine(line))

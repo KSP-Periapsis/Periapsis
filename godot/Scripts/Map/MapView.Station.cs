@@ -140,14 +140,18 @@ public sealed partial class MapView
             if (line.Kind == OrbitLineKind.Body && line.Alpha >= 0.99f)
                 named.Add(line.OwnerId);
         }
+        foreach (var contractBody in _contractTargets.BodyIds)
+            named.Add(contractBody); // plan 426
         foreach (var body in world.Bodies)
         {
             if (!named.Contains(body.Id) || !_spheres.TryGetValue(body.Id, out var entry))
                 continue;
             var focused = body.Id == FocusBodyId;
-            _markers.Place("body" + body.Id, entry.Root.Position, _camera, focused ? UiTheme.Accent : UiTheme.TextDim,
-                body.Name ?? ("Body " + body.Id), dot: false, pill: false);
+            var isContract = _contractTargets.BodyIds.Contains(body.Id);
+            _markers.Place("body" + body.Id, entry.Root.Position, _camera, isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim,
+                body.Name ?? ("Body " + body.Id), dot: false, pill: isContract);
         }
+        PlaceContractMarkers(world); // plan 426: the ghost orbits and waypoints, offered contracts' too
         _markers.End();
     }
 }

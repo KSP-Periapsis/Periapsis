@@ -211,6 +211,9 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(window.LimitText.Contains("Active contracts: 0", StringComparison.Ordinal), $"the limit line must say none are active (read '{window.LimitText}')");
             Check(Fits(window), "the window must fit on screen");
             Check(window.RowTexts.All(t => !t.Contains("<<", StringComparison.Ordinal) && !t.Contains("#autoLOC", StringComparison.Ordinal)), "row texts must be the install's words with no placeholder left");
+            // Plan 426: the issuing agencies' logos from the install.
+            _report["rowLogos"] = window.RowLogoCount;
+            Check(window.RowLogoCount == window.RowTexts.Count - Session.Contracts!.Offered.Count(c => c.IsMilestone || string.IsNullOrEmpty(c.Agent)), $"every row of an offer must show its agency's logo (read {window.RowLogoCount} of {window.RowTexts.Count})");
             Shot("mc-offers.png");
             var first = window.RowIds.First();
             _firstId = first;
@@ -223,6 +226,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             _report["detail"] = window.DetailLines.ToArray();
             _report["rewards"] = window.RewardLines.ToArray();
             Check(window.SelectedId == _firstId && window.DetailLines.Count >= 5, "selecting a row must show its detail");
+            Check(window.DetailShowsLogo, "the detail header must show the agency's logo");
             Check(window.RewardLines.Count >= 3 && window.RewardLines.Any(l => l.Contains("funds", StringComparison.Ordinal)), "the reward panel must list funds");
             Check(window.AcceptButton.Visible && !window.AcceptButton.Disabled && window.DeclineButton.Visible && !window.CancelButton.Visible, "an offer must show Accept and Decline");
             Shot("mc-detail.png");
@@ -292,7 +296,13 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(window.RowTexts.Any(t => t.Contains("Completed", StringComparison.Ordinal)), "the archive must say what became of it");
             Shot("mc-archive.png");
             Check(Flight.Hub!.View.ReputationText is { } rep && rep != "0", $"the hub's pill must show the reputation the contract and the milestones earned (read {Flight.Hub.View.ReputationText})");
+            // Plan 426: the arrow of the last change, the log in the tooltip, and the agency logos.
+            _report["reputationTrend"] = Flight.Hub.View.ReputationTrendDirection;
+            _report["reputationTooltip"] = Flight.Hub.View.ReputationTooltip;
+            Check(Flight.Hub.View.ReputationTrendDirection == 1, $"the arrow must point up after the gains (read {Flight.Hub.View.ReputationTrendDirection})");
+            Check(Flight.Hub.View.ReputationTooltip is { } tip && tip.Contains("Contract completed", StringComparison.Ordinal), "the tooltip must list the contract's reward");
         });
+        BuildStationSteps();
 
         // E. A contract left active through a launch: the tracker.
         Do(() =>
@@ -310,7 +320,11 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         Do(() =>
         {
             Session.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
-            Check(Flight.ActiveEditor!.Launch() is not null, "Launch must go ahead");
+            // Plan 426: the stock craft is over the part limit of the first level of the assembly building (plan 417's limits), so the buildings are upgraded first.
+            Session.UpgradeAllFacilities();
+            var editor = Flight.ActiveEditor!;
+            var launched = editor.Launch();
+            Check(launched is not null, "Launch must go ahead (" + editor.LastNote + ")");
         });
         WaitUntil(() => Flight is { HubActive: false, Session.VesselCount: 1 } && Flight.FlightHud is not null, 60, "the launch");
         WaitSeconds(3.0);
@@ -336,6 +350,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             Check(Flight.FlightHud.Rail!.MessageBadgeText is not null, "the completion must raise the unread badge");
             Shot("mc-tracker-done.png");
         });
+        BuildFlightMarkerSteps();
     }
 
     private void Fail(string what)

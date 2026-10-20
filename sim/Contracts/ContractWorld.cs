@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Contracts;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Contracts;
 
@@ -25,7 +26,29 @@ public sealed record VesselObservation(
     bool IsPerson,
     IReadOnlyList<string> Crew,
     IReadOnlyList<PartRef> Parts,
-    IReadOnlyList<PartRef> ActivatedParts);
+    IReadOnlyList<PartRef> ActivatedParts,
+    string VesselType = "Ship",
+    int CrewCapacity = 0,
+    IReadOnlyList<string>? CrewTraits = null,
+    IReadOnlyDictionary<string, double>? Resources = null,
+    IReadOnlyList<string>? Capabilities = null,
+    Vec3? BodyFixed = null)
+{
+    /// <summary>The crew traits aboard (plan 426); empty when the game did not say.</summary>
+    public IReadOnlyList<string> TraitsAboard => CrewTraits ?? System.Array.Empty<string>();
+
+    /// <summary>How much of <paramref name="resource"/> the vessel holds (plan 426); 0 when the game did not say or it has none.</summary>
+    public double ResourceAmount(string resource) => Resources is not null && Resources.TryGetValue(resource, out var amount) ? amount : 0.0;
+
+    /// <summary>True when the vessel can do <paramref name="capability"/> (<see cref="ContractCapabilities"/>).</summary>
+    public bool Can(string capability) => Capabilities is not null && Capabilities.Contains(capability);
+}
+
+/// <summary>How near a vessel is to a satellite contract's orbit (plan 426): each of the three limits met or not, and by how much it is off (periapsis and apoapsis in metres, inclination in degrees).</summary>
+public readonly record struct OrbitMatch(bool PeriapsisOk, bool ApoapsisOk, bool InclinationOk, double PeriapsisError, double ApoapsisError, double InclinationError)
+{
+    public bool Met => PeriapsisOk && ApoapsisOk && InclinationOk;
+}
 
 /// <summary>What the generator needs to know of a body.</summary>
 public sealed record ContractBodyInfo(
@@ -37,7 +60,8 @@ public sealed record ContractBodyInfo(
     double Radius,
     double AtmosphereTop,
     double SphereOfInfluence,
-    double RewardFactor);
+    double RewardFactor,
+    (double LatitudeDegrees, double LongitudeDegrees)? Site = null);
 
 /// <summary>A part that a test contract can ask for.</summary>
 public sealed record ContractTestPart(string PartName, string Title, TestSubjectModule Module);
@@ -51,7 +75,10 @@ public sealed record ContractWorldInfo(
     IReadOnlyList<ContractTestPart> TestParts,
     Func<string, bool> PartUnlocked,
     Func<string, string> PartTitle,
-    Func<int, string>? NewPersonName)
+    Func<int, string>? NewPersonName,
+    Func<string, double, double, bool>? IsLand = null,
+    Func<string, string, bool>? PartHasModule = null,
+    Func<string, bool>? UnlockedPartHasModule = null)
 {
     /// <summary>True when the game can put a stranded person in space (it can name one).</summary>
     public bool CanSpawnRescue => NewPersonName is not null;
@@ -69,6 +96,14 @@ public interface IContractHost
 
     /// <summary>Removes the stranded person's vessel (the rescue did not finish).</summary>
     void RemoveStranded(string person);
+
+    /// <summary>Plan 426: puts tourists in the roster, available for a seat (a tour); false when it cannot.</summary>
+    bool AddTourists(IReadOnlyList<string> names) => false;
+
+    /// <summary>Plan 426: takes the tour's tourists out of the roster again (the tour ended).</summary>
+    void RemoveTourists(IReadOnlyList<string> names)
+    {
+    }
 }
 
 /// <summary>What happened to a contract, for messages and screens (plan 421).</summary>

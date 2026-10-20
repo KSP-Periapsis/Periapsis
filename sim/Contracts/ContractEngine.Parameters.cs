@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Contracts;
 using Periapsis.Sim.Career;
+using Periapsis.Sim.Math;
 
 namespace Periapsis.Sim.Contracts;
 
@@ -44,45 +45,55 @@ public sealed partial class ContractEngine
     private bool EvaluateVessels(Contract c, double ut, IReadOnlyList<VesselObservation> vessels)
     {
         var changed = false;
-        var orbit = c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.ReachOrbit && p.State == ParameterState.Incomplete);
-        var part = c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.HasPart && p.State == ParameterState.Incomplete);
-        if (orbit is not null)
+        // The vessel-bound parameters (plan 426 adds the build, the resource and the crew trait to the satellite's orbit and part): one vessel has to meet the anchor and every companion.
+        var anchor = c.Parameters.FirstOrDefault(p => p.Kind is ParameterKind.ReachOrbit or ParameterKind.BuildVessel && p.State == ParameterState.Incomplete);
+        var companions = c.Parameters.Where(p => p.Kind is ParameterKind.HasPart or ParameterKind.HasResource or ParameterKind.HasCrewTrait && p.State == ParameterState.Incomplete).ToList();
+        if (anchor is not null)
         {
-            // A satellite is one vessel that is both in the orbit and carrying the part.
             VesselObservation? winner = null;
             string? detail = null;
-            foreach (var v in vessels.Where(v => !orbit.Excluded.Contains(v.Name)))
+            foreach (var v in vessels.Where(v => !anchor.Excluded.Contains(v.Name)))
             {
-                var inOrbit = OrbitMet(orbit, v, out var note);
+                string? note;
+                var anchored = anchor.Kind == ParameterKind.ReachOrbit ? OrbitMet(anchor, v, out note) : BuildMet(anchor, v, out note);
                 detail = note ?? detail;
-                var hasPart = part is null || v.Parts.Any(r => r.Name == part.PartName);
-                if (inOrbit && hasPart)
+                var all = true;
+                foreach (var companion in companions)
+                {
+                    if (CompanionMet(companion, v))
+                        continue;
+                    all = false;
+                    if (anchored)
+                        companion.Detail = companion.Kind == ParameterKind.HasPart ? "the vessel in orbit lacks it" : v.Name + " lacks it";
+                }
+                if (anchored && all)
                 {
                     winner = v;
                     break;
                 }
-                if (inOrbit && part is not null)
-                    part.Detail = "the vessel in orbit lacks it";
             }
-            if (orbit.Detail != detail)
+            if (anchor.Detail != detail)
             {
-                orbit.Detail = detail;
+                anchor.Detail = detail;
                 changed = true;
             }
             if (winner is not null)
             {
-                MarkComplete(c, orbit, winner.Name, ut);
-                if (part is not null)
-                    MarkComplete(c, part, winner.Name, ut);
+                MarkComplete(c, anchor, winner.Name, ut);
+                foreach (var companion in companions)
+                    MarkComplete(c, companion, winner.Name, ut);
                 changed = true;
             }
         }
-        else if (part is not null)
+        else
         {
-            if (vessels.FirstOrDefault(v => !part.Excluded.Contains(v.Name) && v.Parts.Any(r => r.Name == part.PartName)) is { } holder)
+            foreach (var companion in companions)
             {
-                MarkComplete(c, part, holder.Name, ut);
-                changed = true;
+                if (vessels.FirstOrDefault(v => !companion.Excluded.Contains(v.Name) && CompanionMet(companion, v)) is { } holder)
+                {
+                    MarkComplete(c, companion, holder.Name, ut);
+                    changed = true;
+                }
             }
         }
         foreach (var p in c.Parameters.Where(p => p.State == ParameterState.Incomplete && c.State == ContractState.Active).ToList())
@@ -109,6 +120,8 @@ public sealed partial class ContractEngine
     {
         if (p.Body is not null && !string.Equals(p.Body, v.Body, StringComparison.Ordinal))
             return false;
+        if (p.People.Count > 0 && !p.People.All(name => v.Crew.Contains(name)))
+            return false;
         return p.Goal switch
         {
             SituationGoal.Flyby => true,
@@ -121,20 +134,126 @@ public sealed partial class ContractEngine
         };
     }
 
+    /// <summary>True when the vessel meets a part, resource or crew-trait parameter that rides with a vessel-bound parameter.</summary>
+    private static bool CompanionMet(ContractParameter p, VesselObservation v) => p.Kind switch
+    {
+        ParameterKind.HasPart => v.Parts.Any(r => r.Name == p.PartName),
+        ParameterKind.HasResource => p.ResourceName is { } resource && v.ResourceAmount(resource) >= (p.Amount ?? 0.0),
+        ParameterKind.HasCrewTrait => v.TraitsAboard.Count(t => string.Equals(t, p.Trait, StringComparison.OrdinalIgnoreCase)) >= (p.Count ?? 1),
+        _ => false,
+    };
+
+    /// <summary>
+    /// True when the vessel is a new vessel of the build's type at its body in its situation with the crew capacity and the capabilities asked for (plan 426). <paramref name="note"/> says which of them is missing, for the tracker.
+    /// </summary>
+    public static bool BuildMet(ContractParameter p, VesselObservation v, out string? note)
+    {
+        note = null;
+        if (!string.Equals(p.Body, v.Body, StringComparison.Ordinal))
+            return false;
+        var inPlace = p.Goal == SituationGoal.Landed ? v.Situation == ContractSituation.Landed : v.Situation == ContractSituation.Orbiting;
+        if (!inPlace)
+            return false;
+        var typeOk = string.Equals(v.VesselType, p.VesselType, StringComparison.OrdinalIgnoreCase);
+        var crewOk = v.CrewCapacity >= (p.Count ?? 0);
+        var missing = p.Capabilities.Where(cap => !v.Can(cap)).ToList();
+        var parts = new List<string>();
+        if (!typeOk)
+            parts.Add("its type is " + v.VesselType + ", not " + p.VesselType);
+        if (!crewOk)
+            parts.Add("it seats " + v.CrewCapacity.ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv));
+        if (missing.Count > 0)
+            parts.Add("it cannot yet: " + string.Join(", ", missing));
+        note = parts.Count == 0 ? null : v.Name + ": " + string.Join("; ", parts);
+        return parts.Count == 0;
+    }
+
+    /// <summary>The surface distance in metres from the vessel to a waypoint along the body (plan 426), or null when the vessel's body-fixed position or the waypoint's place is unknown.</summary>
+    public static double? WaypointDistance(ContractParameter p, VesselObservation v)
+    {
+        if (v.BodyFixed is not { } position || p.Latitude is not double lat || p.Longitude is not double lon || position.Magnitude <= 0.0)
+            return null;
+        var target = Periapsis.Sim.Frames.BodyFixedFrame.ToCartesian(lat * System.Math.PI / 180.0, lon * System.Math.PI / 180.0, 1.0);
+        var cosine = System.Math.Clamp(Vec3.Dot(position, target) / position.Magnitude, -1.0, 1.0);
+        return System.Math.Acos(cosine) * position.Magnitude;
+    }
+
+    /// <summary>True when the vessel is in the waypoint's altitude band (plan 426): on the ground, in the air or below the threshold, or above the threshold.</summary>
+    public static bool InBand(ContractParameter p, VesselObservation v)
+    {
+        var threshold = p.BandThreshold ?? double.MaxValue;
+        var onGround = v.Situation is ContractSituation.Landed or ContractSituation.PreLaunch;
+        switch (p.Band)
+        {
+            case WaypointBand.Ground:
+                return onGround;
+            case WaypointBand.Low:
+                return !onGround && v.Situation != ContractSituation.Splashed && v.AltitudeMetres < threshold;
+            default:
+                return v.AltitudeMetres >= threshold;
+        }
+    }
+
+    /// <summary>True when a waypoint's experiment run on <paramref name="v"/> counts: the body, the range, the band, and a person outside or crew aboard where the waypoint needs one.</summary>
+    public static bool WaypointMet(ContractParameter p, VesselObservation v, out string? why)
+    {
+        why = null;
+        if (!string.Equals(p.Body, v.Body, StringComparison.Ordinal))
+            return false;
+        if (p.NeedsEva && !v.IsPerson)
+        {
+            why = "the experiment has to be run on EVA";
+            return false;
+        }
+        if (p.NeedsCrew && v.Crew.Count == 0)
+        {
+            why = "the vessel needs crew";
+            return false;
+        }
+        if (!InBand(p, v))
+        {
+            why = "not " + (p.Band == WaypointBand.Ground ? "on the ground" : p.Band == WaypointBand.Low ? "low enough" : "high enough");
+            return false;
+        }
+        if (WaypointDistance(p, v) is not double distance)
+        {
+            why = "position unknown";
+            return false;
+        }
+        if (distance > (p.RangeMetres ?? 0.0))
+        {
+            why = (distance / 1000.0).ToString("0.#", Inv) + " km from the site";
+            return false;
+        }
+        return true;
+    }
+
     private bool OrbitMet(ContractParameter p, VesselObservation v, out string? note)
     {
         note = null;
-        if (!string.Equals(p.Body, v.Body, StringComparison.Ordinal) || v.Situation != ContractSituation.Orbiting || v.PeriapsisAltitude is not double pe || v.ApoapsisAltitude is not double ap)
+        if (OrbitMatchOf(p, v) is not { } match)
             return false;
+        note = v.Name + ": periapsis " + (match.PeriapsisOk ? "ok" : "off") + ", apoapsis " + (match.ApoapsisOk ? "ok" : "off") + ", inclination " + (match.InclinationOk ? "ok" : "off");
+        return match.Met;
+    }
+
+    /// <summary>
+    /// How near <paramref name="v"/> is to the orbit of a satellite parameter (plan 426: the map's match indicator reads the same numbers the check does), or null when the vessel is not in a bound orbit of its body.
+    /// The tolerances are the contract's percent of each altitude (at least the data's minimum window) and its angle.
+    /// </summary>
+    public OrbitMatch? OrbitMatchOf(ContractParameter p, VesselObservation v)
+    {
+        if (!string.Equals(p.Body, v.Body, StringComparison.Ordinal) || v.Situation != ContractSituation.Orbiting || v.PeriapsisAltitude is not double pe || v.ApoapsisAltitude is not double ap)
+            return null;
         var window = _tuning.Catalogue.Find(ContractTypes.Satellite)?.Number("MinimumDeviationWindow", 750.0) ?? 750.0;
         var percent = (p.AltitudeTolerance ?? 5.0) / 100.0;
         var peTolerance = System.Math.Max(window, (p.PeriapsisAltitude ?? 0.0) * percent);
         var apTolerance = System.Math.Max(window, (p.ApoapsisAltitude ?? 0.0) * percent);
-        var peOk = System.Math.Abs(pe - (p.PeriapsisAltitude ?? pe)) <= peTolerance;
-        var apOk = System.Math.Abs(ap - (p.ApoapsisAltitude ?? ap)) <= apTolerance;
-        var incOk = p.InclinationDegrees is not double wantInc || (v.InclinationDegrees is double inc && System.Math.Abs(inc - wantInc) <= (p.AngleTolerance ?? 10.0));
-        note = v.Name + ": periapsis " + (peOk ? "ok" : "off") + ", apoapsis " + (apOk ? "ok" : "off") + ", inclination " + (incOk ? "ok" : "off");
-        return peOk && apOk && incOk;
+        var peError = pe - (p.PeriapsisAltitude ?? pe);
+        var apError = ap - (p.ApoapsisAltitude ?? ap);
+        var incError = p.InclinationDegrees is double wantInc && v.InclinationDegrees is double inc ? inc - wantInc : 0.0;
+        var incOk = p.InclinationDegrees is not double || (v.InclinationDegrees is not null && System.Math.Abs(incError) <= (p.AngleTolerance ?? 10.0));
+        return new OrbitMatch(System.Math.Abs(peError) <= peTolerance, System.Math.Abs(apError) <= apTolerance, incOk, peError, apError, incError);
     }
 
     private bool EvaluateTest(Contract c, ContractParameter p, double ut, IReadOnlyList<VesselObservation> vessels)
@@ -254,15 +373,50 @@ public sealed partial class ContractEngine
         _save?.Invoke();
     }
 
-    /// <summary>A vessel was recovered with <paramref name="crew"/> aboard: a rescue whose person is among them is complete.</summary>
+    /// <summary>A vessel was recovered with <paramref name="crew"/> aboard: a rescue whose person is among them is complete, and so is a tour whose tourists all are.</summary>
     public void OnRecovered(IReadOnlyList<string> crew, string vessel, double ut)
     {
         foreach (var c in _book.ActiveContracts.ToList())
         {
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RescuePerson && p.State == ParameterState.Incomplete && p.PersonName is { } who && crew.Contains(who)).ToList())
                 MarkComplete(c, p, vessel, ut);
+            // The tour comes home last: every visit has to be done first.
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople && p.State == ParameterState.Incomplete && p.People.Count > 0 && p.People.All(crew.Contains)).ToList())
+            {
+                if (c.Parameters.Where(q => q != p && q.Kind != ParameterKind.ReturnPeople).All(q => q.State == ParameterState.Complete))
+                    MarkComplete(c, p, vessel, ut);
+            }
         }
         _save?.Invoke();
+    }
+
+    /// <summary>
+    /// An experiment was run on <paramref name="vessel"/> (plan 426): a survey waypoint that asks for it and that the vessel is at, in its band, is complete. <paramref name="vessel"/> is null when the game cannot
+    /// say where the vessel is, and nothing counts then.
+    /// </summary>
+    public void OnExperiment(string experimentId, VesselObservation? vessel, double ut)
+    {
+        if (vessel is null || string.IsNullOrEmpty(experimentId))
+            return;
+        var changed = false;
+        foreach (var c in _book.ActiveContracts.ToList())
+        {
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.SurveyPoint && p.State == ParameterState.Incomplete && string.Equals(p.ExperimentId, experimentId, StringComparison.Ordinal)).ToList())
+            {
+                if (WaypointMet(p, vessel, out var why))
+                {
+                    MarkComplete(c, p, vessel.Name, ut);
+                    changed = true;
+                }
+                else if (why is not null && p.Detail != why && string.Equals(p.Body, vessel.Body, StringComparison.Ordinal))
+                {
+                    p.Detail = why;
+                    changed = true;
+                }
+            }
+        }
+        if (changed)
+            _save?.Invoke();
     }
 
     /// <summary>People were lost (died with their vessel, or their vessel was terminated): a rescue of one of them fails.</summary>
@@ -272,6 +426,8 @@ public sealed partial class ContractEngine
         {
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RescuePerson && p.State == ParameterState.Incomplete && p.PersonName is { } who && names.Contains(who)).ToList())
                 MarkFailed(c, p, ut, p.PersonName + " was lost");
+            foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople && p.State == ParameterState.Incomplete && p.People.Any(names.Contains)).ToList())
+                MarkFailed(c, p, ut, p.People.First(names.Contains) + " was lost");
         }
         _save?.Invoke();
     }

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Contracts;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// An orbit a contract asks for, as the map draws it (plan 426): a closed ghost orbit about the body with its periapsis and apoapsis marked, and, while the controlled vessel is in a bound orbit of that body,
+/// how near it is. The ghost has the contract's periapsis, apoapsis and inclination; its other angles are free in the contract and drawn as zero.
+/// </summary>
+public sealed record ContractOrbitTarget(
+    int ContractId,
+    int ParameterId,
+    int BodyId,
+    string Body,
+    OrbitalElements Elements,
+    double PeriapsisAltitude,
+    double ApoapsisAltitude,
+    double InclinationDegrees,
+    bool Offered,
+    string Title,
+    OrbitMatch? Match,
+    string PeriapsisLabel,
+    string ApoapsisLabel,
+    string InclinationLabel = "")
+{
+    /// <summary>The key of the line and the markers: the contract and the parameter.</summary>
+    public int OwnerId => (ContractId * 16) + ParameterId;
+
+    /// <summary>True while the controlled vessel meets all three limits.</summary>
+    public bool Matched => Match is { Met: true };
+}
+
+/// <summary>A survey waypoint as the map and the flight view draw it (plan 426): a place on a body's surface with a name, the experiment asked for and the trigger range.</summary>
+public sealed record ContractWaypointTarget(
+    int ContractId,
+    int ParameterId,
+    int BodyId,
+    string Body,
+    double LatitudeDegrees,
+    double LongitudeDegrees,
+    string Name,
+    string Experiment,
+    string Description,
+    double RangeMetres,
+    WaypointBand Band,
+    double BandThreshold,
+    bool Offered,
+    string Title)
+{
+    /// <summary>The unit vector from the body's centre to the waypoint, in the body-fixed frame.</summary>
+    public Vec3 BodyFixedUnit => BodyFixedFrame.ToCartesian(LatitudeDegrees * OrbitalMath.DegToRad, LongitudeDegrees * OrbitalMath.DegToRad, 1.0);
+}
+
+/// <summary>What the contracts want of the map (plan 426): orbit targets, waypoints, and the bodies an active contract is about.</summary>
+public sealed class ContractTargetSet
+{
+    public static readonly ContractTargetSet Empty = new(Array.Empty<ContractOrbitTarget>(), Array.Empty<ContractWaypointTarget>(), new HashSet<int>());
+
+    public ContractTargetSet(IReadOnlyList<ContractOrbitTarget> orbits, IReadOnlyList<ContractWaypointTarget> waypoints, ISet<int> bodyIds)
+    {
+        Orbits = orbits;
+        Waypoints = waypoints;
+        BodyIds = bodyIds;
+    }
+
+    public IReadOnlyList<ContractOrbitTarget> Orbits { get; }
+
+    public IReadOnlyList<ContractWaypointTarget> Waypoints { get; }
+
+    /// <summary>The bodies an accepted contract is about (to highlight in the map).</summary>
+    public ISet<int> BodyIds { get; }
+
+    public bool IsEmpty => Orbits.Count == 0 && Waypoints.Count == 0 && BodyIds.Count == 0;
+}

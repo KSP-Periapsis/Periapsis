@@ -1950,6 +1950,9 @@ public partial class Boot : Node3D
         _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
         _hud.Tick(deltaSeconds);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.tick", ref lap);
+        // Plan 426: the survey waypoints near the vessel, over the ground.
+        if (_hud.Waypoints is { } waypoints && _camera is not null && _focusFrame is { } waypointFrame && _map is not { Active: true })
+            waypoints.Update(_camera, waypointFrame);
         PollFlightEnd();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.poll-end", ref lap);
     }

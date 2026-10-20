@@ -10,7 +10,7 @@ Derived from the bytes of the install's `GameData/Squad/Contracts/Contracts.cfg`
 | Agencies and their mentalities | `Agents.cfg` | `[C]` |
 | Parts the construction contract asks for | `constructionContractParts.cfg` | `[C]` |
 | Which parts can be tested, where, within which limits | `ModuleTestSubject` of 66 part files | `[C]`, meaning of the environment limits `[H]` |
-| Contract, parameter, completion and failure texts | `dictionary.cfg`, by key | `[C]` (89 keys used, 89 resolve) |
+| Contract, parameter, completion and failure texts | `dictionary.cfg`, by key | `[C]` (146 keys listed, 146 resolve; plan 426 added 57) |
 | Reputation range and curve, per-body reward scaling, offer rules, prestige choice, milestones, crew death penalty | nowhere | `[H]` or `[OBS]` (section 6) |
 | Rescue craft | nowhere: the prebuilt craft folders hold only construction (11), repair (11) and rover (26) craft | negative result, stands |
 
@@ -98,7 +98,7 @@ The full table with sources is `ContractTuning.Rows` and `ReputationTuning.Rows`
 
 ## 7. Texts
 
-89 dictionary keys are used (`ContractTextKeys`); all resolve in the install's dictionary. Placeholders are `<<n>>`; a number tag, a possessive and the pronoun tags are read as the argument or as "them", "they", "their". The situation phrases of a part test (at the launch site, in flight over, landed at, orbiting, splashed down at, on a sub-orbital trajectory, on an escape trajectory) are separate keys with the body as argument.
+146 dictionary keys are listed in `ContractTextKeys` (89 of plan 421 and 57 of plan 426, a key may be listed twice); all resolve in the install's dictionary. Placeholders are `<<n>>`; a number tag, a possessive and the pronoun tags are read as the argument or as "them", "they", "their". The situation phrases of a part test (at the launch site, in flight over, landed at, orbiting, splashed down at, on a sub-orbital trajectory, on an escape trajectory) are separate keys with the body as argument.
 
 ## 8. Owner observations needed
 
@@ -110,3 +110,60 @@ The full table with sources is `ContractTuning.Rows` and `ReputationTuning.Rows`
 6. The cancel and decline penalties.
 7. Whether a revert restores contract progress and reputation.
 8. How a rescue is set up (what the stranded vessel is, where).
+
+## 9. Plan 426: survey, station, base and tour; where the rest stand
+
+Derived the same way (`Contracts.cfg`, the dictionary), read through `ContractsCatalogue`; `ContractsInstall426Tests` asserts the counts and writes every new text with the install's dictionary. No game code was consulted. Labels as above.
+
+### 9.1 What each of the 13 types plan 421 did not generate holds, and what was done
+
+| Type | Data | Needs | Done |
+|---|---|---|---|
+| Survey | 5 `SURVEY_DEFINITION` rows, 8 `PARAM` experiments (3 need no part: EVA report, crew report, surface sample; 5 name the sensor part that has to be unlocked) | waypoint, position, experiment event | generated; data `[C]`, placement `[H]` |
+| Station | 3 part, 5 resource, 4 crew requests (per-prestige weight and multipliers) | vessel type, seats, parts, resources, crew traits | generated (new station only) |
+| Base | the same 3, 5 and 4 rows | the same, landed | generated (new outpost only) |
+| Tour | fare 13,000 per destination, 20 reputation, deadline; texts | tourists, visits, home | generated (not the high-gee variant) |
+| ISRU | 1 resource row (ore), delivery chance by prestige, forbidden bodies | extraction accounting | not built |
+| Grand | rarity 5, rewards | an itinerary: none in the data | not built `[OBS]` |
+| ARM, Sentinel, CometDetection, CometSample | asteroid counts, prestige tables | asteroids and comets (the game has none) | not built |
+| RoverConstruction, VesselRepair, OrbitalConstruction | 48 prebuilt craft, 17 parts, tech gates, 50 m trigger | a host that spawns a prebuilt craft, a repair model, docking detection | not built |
+| Recovery (part, compound) | `AllowPartRecovery`, `AllowCompoundRecovery` | a spawned part or craft to recover | not built (the rescue variant exists) |
+
+### 9.2 Survey
+
+A definition names its data (`DataName`, `AnomalyName`, `ResultName` as dictionary keys: observational, seismic, temperature, atmospheric, gravimetric) and lists experiments. Each experiment states where it can be asked for as five flags: ground, low, high, water (false for all 8) and vacuum (false for the two atmospheric ones: they need air). Trigger range: 500 m on the ground and 15,000 m high up (`MinimumTriggerRange`, `MaximumTriggerRange`) `[C]` as limits; the band between and the low range (5,000 m) `[H]`. A body without air has a threshold between low and high altitude between 1,400 and 30,000 m (`MinimumThreshold`, `MaximumThreshold`, `ThresholdDeviancy` 10) `[C]`; the share of the radius that picks it, and the air's top as the threshold of a body with air, `[H]`. Rewards: the definition's own (53,000 funds, 0 science, 9 reputation, failure 9 reputation) plus 8,000 funds, 3 science and 3 reputation for each waypoint (`Waypoint*Reward`) `[C]`; that the two add up `[H]`. Waypoints: 1, 2 or 3 by prestige `[H]`; near the space centre (12 km) for an easy survey at home, anywhere on dry land elsewhere `[H]`; the band must be reachable by what the player has done (ground needs a landing, high needs space or an orbit) `[H]`. A waypoint completes when the experiment is run (`ScienceEventKind.Collected`) by a vessel inside the range and band, on EVA where the experiment needs it and with crew where it needs that `[P]`. Texts: `#autoLOC_281262` and `281264` (title, one waypoint or several), `281275` and `281280` (briefings), `281285` (completion), `285739` (the waypoint's name, "(data name) Site"), and each experiment's own description key.
+
+### 9.3 Station and base
+
+`Station` and `Base` carry the same request rows. A new station asks for a crew capacity and some of three capabilities, the install's three phrases ("has an antenna", "has a docking port", "can generate power", `#autoLOC_7001075` to `7001077`, joined by `7001081` to `7001083`); the counts by prestige (2, 4, 6 seats; 1, 2, 3 capabilities) are `[H]`. The parts that give the capabilities (the data transmitter and relay antenna modules, the docking node, generators and solar panels) are a reading `[H]` (`ContractModules`). A request row is a part (`#autoLOC_7001088`), a resource amount (`284677`) or crew of a trait (`6001095`); a row is asked for when the player has the part or a part with the module that triggers it, chosen by the row's weight for the prestige, multiplying the rewards by the row's three multipliers `[C]`; whether the listed parts and modules are requirements or only encourage the row is `[H]` (here: requirements, except that a command module is always there). The vessel has to be a new vessel of type Station or Base (the type the player gives it in the tracking station) in an orbit of the body or landed on it, and one vessel has to meet all of it, as the satellite's orbit and part already did. Texts: `7001020` with `7001022` as the title (two keys joined by a plus), `7001072` and `7001074` (station briefing and completion), `7001080`, `278438` and `278446` (outpost), `7001085` (the build parameter).
+
+### 9.4 Tour
+
+Tourists come from the install's tourist role (a crew member of type Tourist). A tour puts one to three tourists in the roster when accepted (they can be given a seat like any crew) and takes them out when it ends `[H]`; its itinerary is one or two places the player has been (an orbit, a fly-by or a landing, harder for higher prestige), each a parameter that needs the tourists aboard, and a last parameter that brings them all home together, met by the recovery event and failed by a tourist's death. The fare is paid per destination and tourist `[H]` (the data says "for each itinerary destination"). Texts: `283467` (title), `7000001` (briefing), `7000004` (the return parameter), `7000006` (success), `7000007` and `7000008` (lost, expired). The briefing's number tags need two additions to the text rendering, read from the texts: `<<n:K[a/b/c]>>` picks the first form for one or none and the last for two or more (`has/has/have`, `destination/destinations/destinations`, `a VIP/tourists`, `/%d`), and `<<a:K>>` writes the argument with `a` or `an`.
+
+### 9.5 What the map shows
+
+An orbit target is drawn as a closed ghost orbit about its body (periapsis, apoapsis and inclination as in the contract; the node and the argument of periapsis are free in the contract and drawn as zero), marked and labelled at periapsis and apoapsis; while the controlled vessel is in a bound orbit of that body each limit is marked ok or off by how many metres (the same tolerances the check uses: the contract's percent of each altitude, at least the data's 750 m window, and its angle). A survey waypoint is a marker with its name on its body; in flight, one within 25 km of the vessel is a marker over the ground with its name and distance. The body an accepted contract is about is named in the contract colour. `DisplayOfferedOrbits` and `DisplayOfferedWaypoints` are true in the data `[C]`, so the tracking station shows offered contracts' orbits and waypoints too; a flight's map shows only accepted ones `[H]`.
+
+### 9.6 Stand-ins added by plan 426
+
+| Value | Stand-in | Label |
+|---|---|---|
+| Waypoints per survey | 1, 2, 3 by prestige | `[H]` |
+| Home survey radius | 12 km round the space centre for the easy ones | `[H]` |
+| Low-altitude trigger range | 5,000 m | `[H]` |
+| Threshold of a body without air | 5 % of the radius, within the data's limits, 10 % deviancy | `[H]` |
+| Station and outpost seats and capabilities | 2, 4, 6 seats; 1, 2, 3 of three capabilities | `[H]` |
+| Chance of a request row | 0.6 | `[H]` |
+| Tourists and destinations | 1, 2, 3 tourists; 1, 1, 2 destinations | `[H]` |
+| Fare | `DefaultFare` for each tourist and destination | `[H]` |
+| What counts as a capability | modules named in 9.3 | `[H]` |
+| Reputation arrow | up or down from the last log entry, kept until the next change | `[H]` |
+
+### 9.7 Owner observations added
+
+1. How survey waypoints are placed and how close the player must be; the total a survey pays.
+2. The crew capacity and capabilities of a station and an outpost at each prestige; whether the request rows appear at every prestige.
+3. How many tourists and destinations a tour has at each prestige; when the fare is paid; whether tourists show in the crew selection only while the tour is active.
+4. How the original shows the last change of reputation (colour, how long) and how its Mission Control draws an agency's logo.
+5. Whether an offered orbit shows in a flight's map as well as in the tracking station.

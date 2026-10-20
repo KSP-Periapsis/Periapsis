@@ -115,6 +115,47 @@ public static class ContractTextKeys
     public const string RescueLost = "#autoLOC_274433";
     public const string RescueExpired = "#autoLOC_274459";
 
+    // ---- plan 426: survey, station, base and tour -------------------------------------------------------------------------------------
+
+    public const string SurveyTitleOne = "#autoLOC_281262";
+    public const string SurveyTitleMany = "#autoLOC_281264";
+    public const string SurveySynopsisOne = "#autoLOC_281275";
+    public const string SurveySynopsisMany = "#autoLOC_281280";
+    public const string SurveyComplete = "#autoLOC_281285";
+    public const string SurveySite = "#autoLOC_285739";
+
+    /// <summary>A title made of two keys joined by a plus: "Build a new orbital station" and "around &lt;&lt;1&gt;&gt;.".</summary>
+    public const string StationTitle = "#autoLOC_7001020+#autoLOC_7001022";
+    public const string StationSynopsis = "#autoLOC_7001072";
+    public const string StationComplete = "#autoLOC_7001074";
+    public const string StationWord = "#autoLOC_7001017";
+    public const string BuildParameter = "#autoLOC_7001085";
+    public const string CapabilityAntenna = "#autoLOC_7001075";
+    public const string CapabilityDock = "#autoLOC_7001076";
+    public const string CapabilityPower = "#autoLOC_7001077";
+    public const string JoinOne = "#autoLOC_7001081";
+    public const string JoinTwo = "#autoLOC_7001082";
+    public const string JoinThree = "#autoLOC_7001083";
+
+    public const string BaseTitle = "#autoLOC_7001080";
+    public const string BaseSynopsis = "#autoLOC_278438";
+    public const string BaseComplete = "#autoLOC_278446";
+    public const string OutpostWord = "#autoLOC_7001078";
+
+    public const string ResourceParameter = "#autoLOC_284677";
+    public const string CrewParameter = "#autoLOC_6001095";
+
+    public const string TourTitle = "#autoLOC_283467";
+    public const string TourSynopsis = "#autoLOC_7000001";
+    public const string TourReturnParameter = "#autoLOC_7000004";
+    public const string TourComplete = "#autoLOC_7000006";
+    public const string TourLost = "#autoLOC_7000007";
+    public const string TourExpired = "#autoLOC_7000008";
+    public const string LandOn = "#autoLOC_269752";
+    public const string FlybyOf = "#autoLOC_284217";
+    public const string OrbitOf = "#autoLOC_284225";
+    public const string TourSights = "#autoLOC_282101";
+
     // ---- screens and messages (plan 422) ----------------------------------------------------------------------------------------------
 
     public const string ContractComplete = "#autoLOC_267072";
@@ -163,7 +204,11 @@ public static class ContractTextKeys
         foreach (var field in typeof(ContractTextKeys).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
         {
             if (field.IsLiteral && field.GetRawConstantValue() is string key)
-                yield return key;
+            {
+                // A title of two keys joined by a plus (plan 426) is two keys.
+                foreach (var part in key.Split('+'))
+                    yield return part;
+            }
         }
     }
 }
@@ -178,6 +223,9 @@ public sealed class ContractTexts
     private static readonly Regex ObjectPronoun = new(@"<<P:\d+>>", RegexOptions.Compiled);
     private static readonly Regex SubjectPronoun = new(@"<<p:\d+>>", RegexOptions.Compiled);
     private static readonly Regex PossessivePronoun = new(@"<<o:\d+>>", RegexOptions.Compiled);
+    private static readonly Regex Choice = new(@"<<n:(\d+)\[([^\]]*)\]>>", RegexOptions.Compiled);
+    private static readonly Regex ArticleTag = new(@"<<a:(\d+)>>", RegexOptions.Compiled);
+    private static readonly Regex Spaces = new(@" {2,}", RegexOptions.Compiled);
 
     private readonly LocalizationDictionary? _dictionary;
     private readonly HashSet<string> _missing = new(StringComparer.Ordinal);
@@ -195,6 +243,9 @@ public sealed class ContractTexts
     /// An argument that is itself a dictionary key (a request's part description) is looked up; one written <c>@key|a,b</c> is the text of <c>key</c> with the arguments <c>a</c> and <c>b</c> (a situation phrase
     /// with its body); anything else is used as it is.
     /// </summary>
+    /// <summary>The text of an argument as stored in a contract (<see cref="Argument"/>): a plain string as it is, an <c>@key|args</c> token or a dictionary key rendered (plan 426: screens show a waypoint's name this way).</summary>
+    public string Text(string argument) => Argument(argument);
+
     private string Argument(string a)
     {
         if (a.Length > 1 && a[0] == '@')
@@ -204,7 +255,13 @@ public sealed class ContractTexts
             var rest = bar < 0 ? "" : a.Substring(bar + 1);
             return Render(key, rest.Length == 0 ? null : rest.Split(','));
         }
-        return _dictionary is not null && LocalizationDictionary.IsAutoLocReference(a) ? Render(a.Trim(), null) : a;
+        if (_dictionary is not null && LocalizationDictionary.IsAutoLocReference(a))
+        {
+            // A key written with a leading space keeps it ("these<<1>>" reads "these observational").
+            var rendered = Render(a.Trim(), null);
+            return a[0] == ' ' ? " " + rendered : rendered;
+        }
+        return a;
     }
 
     /// <summary>The text of <paramref name="key"/> with <paramref name="args"/> filled in (<c>&lt;&lt;1&gt;&gt;</c> is the first).</summary>
@@ -212,6 +269,8 @@ public sealed class ContractTexts
     {
         if (string.IsNullOrEmpty(key))
             return "";
+        if (key.IndexOf('+') > 0 && key[0] == '#')
+            return string.Join(" ", key.Split('+').Select(part => Render(part, args)));
         var list = args is null ? Array.Empty<string>() : args.Select(Argument).ToArray();
         if (_dictionary is null || !_dictionary.TryLookup(Language, key, out var template))
         {
@@ -219,11 +278,26 @@ public sealed class ContractTexts
                 _missing.Add(key);
             return list.Length == 0 ? key : key + " (" + string.Join(", ", list) + ")";
         }
+        template = Choice.Replace(template, m =>
+        {
+            var index = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - 1;
+            var options = m.Groups[2].Value.Split('/');
+            var n = index >= 0 && index < list.Length && int.TryParse(list[index], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 1;
+            // One (or none) is the first form, two or more the last: "has/has/have", "destination/destinations/destinations", "a VIP/tourists" all read right under this rule.
+            var pick = n <= 1 ? 0 : options.Length - 1;
+            return options[pick].Replace("%d", n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
+        template = ArticleTag.Replace(template, m =>
+        {
+            var index = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - 1;
+            var word = index >= 0 && index < list.Length ? list[index] : "";
+            return word.Length > 0 && "aeiouAEIOU".IndexOf(word[0]) >= 0 ? "an " + word : "a " + word;
+        });
         template = Possessive.Replace(template, "<<$1>>");
         template = Counted.Replace(template, "<<$1>>");
         template = ObjectPronoun.Replace(template, "them");
         template = SubjectPronoun.Replace(template, "they");
         template = PossessivePronoun.Replace(template, "their");
-        return LocalizationDictionary.Format(template, list);
+        return Spaces.Replace(LocalizationDictionary.Format(template, list), " ");
     }
 }

@@ -95,6 +95,32 @@ public sealed class ContractTuning
     /// <summary>The stranded person's orbit above the atmosphere (or the surface, with none), as a share of the body's radius (<c>[H]</c>).</summary>
     public double RescueAltitudeRadiusFraction { get; set; } = 0.15;
 
+    // ---- plan 426: survey, station, base and tour ----------------------------------------------------------------------------------
+
+    /// <summary>How many waypoints a survey has, by prestige (<c>[H]</c>: the data has no count).</summary>
+    public Dictionary<ContractPrestige, int> SurveyWaypoints { get; } = new() { [ContractPrestige.Trivial] = 1, [ContractPrestige.Significant] = 2, [ContractPrestige.Exceptional] = 3 };
+
+    /// <summary>How far from the space centre an easy survey's waypoints can be, metres (<c>[H]</c>: the data says home surveys stay near the space centre while progress is low, not how near).</summary>
+    public double SurveyHomeNearbyMetres { get; set; } = 12_000.0;
+
+    /// <summary>The trigger range of a waypoint in the air below its threshold, metres (<c>[H]</c>: between the data's ground and high ranges).</summary>
+    public double SurveyLowRangeMetres { get; set; } = 5_000.0;
+
+    /// <summary>The crew capacity a new station or outpost has to have, by prestige (<c>[H]</c>).</summary>
+    public Dictionary<ContractPrestige, int> BuildCrew { get; } = new() { [ContractPrestige.Trivial] = 2, [ContractPrestige.Significant] = 4, [ContractPrestige.Exceptional] = 6 };
+
+    /// <summary>How many of the three capabilities (antenna, docking port, power) a new station or outpost has to have, by prestige (<c>[H]</c>).</summary>
+    public Dictionary<ContractPrestige, int> BuildCapabilities { get; } = new() { [ContractPrestige.Trivial] = 1, [ContractPrestige.Significant] = 2, [ContractPrestige.Exceptional] = 3 };
+
+    /// <summary>The chance that a station or outpost contract carries one request row (a part, a resource or crew) (<c>[H]</c>).</summary>
+    public double BuildRequestChance { get; set; } = 0.6;
+
+    /// <summary>How many tourists a tour carries, by prestige (<c>[H]</c>).</summary>
+    public Dictionary<ContractPrestige, int> TourTourists { get; } = new() { [ContractPrestige.Trivial] = 1, [ContractPrestige.Significant] = 2, [ContractPrestige.Exceptional] = 3 };
+
+    /// <summary>How many destinations a tour visits, by prestige (<c>[H]</c>).</summary>
+    public Dictionary<ContractPrestige, int> TourDestinations { get; } = new() { [ContractPrestige.Trivial] = 1, [ContractPrestige.Significant] = 1, [ContractPrestige.Exceptional] = 2 };
+
     /// <summary>Seconds in a day: the home body's day, as the date display counts it.</summary>
     public double DaySeconds { get; set; } = TrackingStationModel.DaySeconds;
 
@@ -112,6 +138,14 @@ public sealed class ContractTuning
         new ContractTuningRow("cancelPenaltyFraction", CancelPenaltyFraction, "[H]", "Cancelling costs the failure penalties in full. Owner observation: the cancel penalty shown."),
         new ContractTuningRow("declineReputationFraction", DeclineReputationFraction, "[H]", "Declining costs no reputation by default; the difficulty page has a decline penalty multiplier, its base size is unknown. Owner observation."),
         new ContractTuningRow("satellitePartChance", SatellitePartChance, "[H]", "How often a satellite contract asks for an extra part."),
+        new ContractTuningRow("surveyWaypoints", SurveyWaypoints[ContractPrestige.Exceptional], "[H]", "A survey has 1, 2 or 3 waypoints by prestige. The data has no count; the reward per waypoint and the trigger ranges are read. Owner observation."),
+        new ContractTuningRow("surveyHomeNearbyMetres", SurveyHomeNearbyMetres, "[H]", "Easy home surveys put waypoints this near the space centre (the data only says they stay near while progress is low)."),
+        new ContractTuningRow("surveyLowRangeMetres", SurveyLowRangeMetres, "[H]", "Trigger range of a waypoint in the air or below a body's threshold; the data's ground and high ranges (500 and 15,000 m) are read."),
+        new ContractTuningRow("buildCrew", BuildCrew[ContractPrestige.Exceptional], "[H]", "Crew capacity of a new station or outpost: 2, 4 or 6 by prestige. The data names the request kinds, not the numbers. Owner observation."),
+        new ContractTuningRow("buildCapabilities", BuildCapabilities[ContractPrestige.Exceptional], "[H]", "How many of antenna, docking port and power a new station or outpost needs: 1, 2 or 3 by prestige."),
+        new ContractTuningRow("buildRequestChance", BuildRequestChance, "[H]", "How often a station or outpost contract carries one part, resource or crew request row (the rows and their weights are read)."),
+        new ContractTuningRow("tourTourists", TourTourists[ContractPrestige.Exceptional], "[H]", "Tourists on a tour: 1, 2 or 3 by prestige."),
+        new ContractTuningRow("tourDestinations", TourDestinations[ContractPrestige.Exceptional], "[H]", "Destinations on a tour: 1, 1 or 2 by prestige; the fare per destination (DefaultFare) is read, paid for each tourist."),
         new ContractTuningRow("rescueAltitudeRadiusFraction", RescueAltitudeRadiusFraction, "[H]", "Where the stranded person is put, as a share of the body radius above the atmosphere."),
     };
 }

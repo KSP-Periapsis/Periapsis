@@ -122,7 +122,8 @@ public class ContractsInstall421Tests
             }
         }
         _out.WriteLine(rendered + " offers rendered; by type: " + string.Join(", ", seen.OrderBy(kv => kv.Key).Select(kv => kv.Key + " " + kv.Value)));
-        Assert.True(seen.Keys.Count == 5, "all five generated types appear: " + string.Join(",", seen.Keys));
+        // Plan 426 added the survey, station, base and tour to the five of plan 421.
+        Assert.True(seen.Keys.Count == ContractTypes.Generated.Length, "every generated type appears: " + string.Join(",", seen.Keys));
         Assert.Empty(texts.Missing);
         Assert.NotNull(rewards);
     }

@@ -246,6 +246,18 @@ public static class UiTheme
 
     /// <summary>Plan 416: the orbit line of the target vessel.</summary>
     public static Color MapTargetOrbit { get; } = new(1.0f, 0.45f, 0.90f, 0.75f);
+
+    /// <summary>Plan 426: the ghost orbit a contract asks for, its markers, a survey waypoint and the body an accepted contract is about (amber, apart from the vessel, target and manoeuvre colours).</summary>
+    public static Color MapContract { get; } = new(1.0f, 0.78f, 0.25f);
+
+    /// <summary>Plan 426: the ghost orbit's line, a little transparent.</summary>
+    public static Color MapContractOrbit { get; } = new(1.0f, 0.78f, 0.25f, 0.85f);
+
+    /// <summary>Plan 426: the ghost orbit and its markers while the vessel meets the orbit.</summary>
+    public static Color MapContractMatched { get; } = new(0.40f, 0.92f, 0.52f, 0.95f);
+
+    /// <summary>Plan 426: the reputation arrow after a loss.</summary>
+    public static Color Bad { get; } = new(1.0f, 0.42f, 0.38f);
     /// <summary>Alpha multiplier of an orbit line dimmed because it is the focused body's own.</summary>
     public const float MapDimmedAlpha = 0.2f;
     /// <summary>Orbit line widths in screen pixels (at scale 1).</summary>

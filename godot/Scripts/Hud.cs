@@ -65,6 +65,9 @@ public partial class Hud : CanvasLayer
     /// <summary>Plan 422: the contract tracker the rail's Contracts button opens (career games only; null elsewhere).</summary>
     public ContractsWindow? ContractTracker { get; private set; }
 
+    /// <summary>Plan 426: the survey waypoints of the accepted contracts that are near, over the ground (career games with contracts only).</summary>
+    public FlightWaypointMarkers? Waypoints { get; private set; }
+
     /// <summary>The message window the rail's Messages button opens (plan 364); null until the node is in the tree. (<see cref="Messages"/> is the toast line.)</summary>
     public MessagesWindow? Inbox { get; private set; }
 
@@ -243,6 +246,9 @@ public partial class Hud : CanvasLayer
         root.AddChild(Inbox);
         if (_session.ContractsActive)
         {
+            Waypoints = new FlightWaypointMarkers(_session);
+            root.AddChild(Waypoints);
+            root.MoveChild(Waypoints, 0); // under every panel
             ContractTracker = new ContractsWindow(_session);
             root.AddChild(ContractTracker);
         }

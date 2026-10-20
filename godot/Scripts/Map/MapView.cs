@@ -599,6 +599,7 @@ public sealed partial class MapView : Node3D
         _lineNodes.TargetVessel = _session.TargetVesselIndex ?? -1;
         _lineNodes.TargetBody = _session.TargetBodyId ?? -1;
         UpdatePendingTargetMenu();
+        PrepareContractQuery(ref query); // Plan 426
         if (StationMode)
             PrepareStationQuery(ref query, world);
         var t1 = Time.GetTicksUsec();
@@ -703,15 +704,20 @@ public sealed partial class MapView : Node3D
             if (line.Kind == OrbitLineKind.Body && line.Alpha >= 0.99f)
                 named.Add(line.OwnerId);
         }
+        // Plan 426: the body an accepted contract is about is named in the contract colour, whatever the view is about.
+        foreach (var contractBody in _contractTargets.BodyIds)
+            named.Add(contractBody);
         foreach (var body in world.Bodies)
         {
             if (!named.Contains(body.Id) || !_spheres.TryGetValue(body.Id, out var entry))
                 continue;
             var focused = body.Id == FocusBodyId;
             var isTarget = _session.TargetBodyId == body.Id;
-            _markers.Place("body" + body.Id, entry.Root.Position, _camera, isTarget ? UiTheme.MapTarget : focused ? UiTheme.Accent : UiTheme.TextDim,
-                body.Name ?? ("Body " + body.Id), dot: false, pill: false);
+            var isContract = _contractTargets.BodyIds.Contains(body.Id);
+            _markers.Place("body" + body.Id, entry.Root.Position, _camera, isTarget ? UiTheme.MapTarget : isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim,
+                body.Name ?? ("Body " + body.Id), dot: false, pill: isContract);
         }
+        PlaceContractMarkers(world);
         PlaceTargetMarkers(world); // Plan 416: other vessels' dots, the closest approaches
         UpdateManoeuvres();
         _markers.End();

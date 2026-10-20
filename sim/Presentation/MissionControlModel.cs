@@ -17,7 +17,7 @@ public enum MissionControlTab
 }
 
 /// <summary>One line of a list: the title, the issuer, the type, a chip with the deadline or the outcome.</summary>
-public sealed record MissionControlRow(int Id, string Title, string Agent, string Type, ContractState State, ContractPrestige Prestige, string Chip, bool IsMilestone);
+public sealed record MissionControlRow(int Id, string Title, string Agent, string Type, ContractState State, ContractPrestige Prestige, string Chip, bool IsMilestone, string LogoUrl = "");
 
 /// <summary>One parameter of a contract as the screens write it: a mark ("[x]", "[ ]", "[!]"), the line, and the lines under it (orbit values, limits, the live note).</summary>
 public sealed record MissionControlParameter(ParameterState State, string Mark, string Text, IReadOnlyList<string> Lines);
@@ -43,7 +43,8 @@ public sealed record MissionControlDetail(
     bool CanDecline,
     string DeclineNote,
     bool CanCancel,
-    string CancelNote);
+    string CancelNote,
+    string LogoUrl = "");
 
 /// <summary>
 /// The view model of Mission Control and the in-flight tracker (plan 422): lists with sorting and a type filter, the detail of one contract with its parameters, deadlines and reward panel, the penalty
@@ -105,6 +106,7 @@ public sealed class MissionControlModel
     {
         ContractTypes.Recovery => "Rescue",
         ContractTypes.Progression => "Milestone",
+        ContractTypes.Base => "Outpost",
         _ => type,
     };
 
@@ -143,7 +145,16 @@ public sealed class MissionControlModel
         return list.Select(RowOf).ToList();
     }
 
-    private MissionControlRow RowOf(Contract c) => new(c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.State, c.Prestige, ChipOf(c), c.IsMilestone);
+    private MissionControlRow RowOf(Contract c) => new(c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.State, c.Prestige, ChipOf(c), c.IsMilestone, LogoOf(c));
+
+    /// <summary>The issuing agency's logo as the install names it (a path under <c>GameData</c> without the extension), or empty for a milestone or an agency with none (plan 426).</summary>
+    public string LogoOf(Contract c)
+    {
+        if (c.IsMilestone || string.IsNullOrEmpty(c.Agent))
+            return "";
+        var url = _session.ContractCatalogue?.FindAgent(c.Agent)?.LogoUrl ?? "";
+        return string.Equals(url, "none", StringComparison.OrdinalIgnoreCase) ? "" : url;
+    }
 
     /// <summary>The offer list marks every row it shows as seen (the weights read it).</summary>
     public void MarkListed()
@@ -219,6 +230,24 @@ public sealed class MissionControlModel
                 if (p.InclinationDegrees is double inc)
                     lines.Add("Inclination: " + inc.ToString("0.#", Inv) + " degrees (within " + (p.AngleTolerance ?? 0.0).ToString("0.#", Inv) + ")");
                 break;
+            case ParameterKind.SurveyPoint:
+                if (p.SiteName is { } site)
+                    lines.Add(Texts.Text(site) + " (" + (p.Latitude ?? 0.0).ToString("0.000", Inv) + ", " + (p.Longitude ?? 0.0).ToString("0.000", Inv) + ")");
+                lines.Add("Within " + Metres(p.RangeMetres ?? 0.0) + " m, " + BandWords(p));
+                if (p.NeedsEva)
+                    lines.Add("Run it on EVA");
+                else if (p.NeedsCrew)
+                    lines.Add("Needs crew aboard");
+                break;
+            case ParameterKind.BuildVessel:
+                lines.Add("A new " + (p.VesselType ?? "vessel").ToLowerInvariant() + " that seats " + (p.Count ?? 0).ToString(Inv));
+                foreach (var capability in p.Capabilities)
+                    lines.Add(Texts.Render(CapabilityKey(capability)));
+                break;
+            case ParameterKind.ReachSituation when p.People.Count > 0:
+            case ParameterKind.ReturnPeople:
+                lines.Add("Aboard: " + string.Join(", ", p.People));
+                break;
             case ParameterKind.TestPart:
                 var altitude = Range(p.Constraints, "ALTITUDE");
                 if (altitude is { } a)
@@ -235,6 +264,20 @@ public sealed class MissionControlModel
             lines.Add(p.Detail!);
         return new MissionControlParameter(p.State, Mark(p.State), Texts.Render(p.TitleKey, p.TitleArgs), lines);
     }
+
+    private static string CapabilityKey(string capability) => capability switch
+    {
+        ContractCapabilities.Antenna => ContractTextKeys.CapabilityAntenna,
+        ContractCapabilities.DockingPort => ContractTextKeys.CapabilityDock,
+        _ => ContractTextKeys.CapabilityPower,
+    };
+
+    private static string BandWords(ContractParameter p) => p.Band switch
+    {
+        WaypointBand.Ground => "on the ground",
+        WaypointBand.Low => "below " + Metres(p.BandThreshold ?? 0.0) + " m",
+        _ => "above " + Metres(p.BandThreshold ?? 0.0) + " m",
+    };
 
     private string? Range(IReadOnlyList<ParamConstraint> constraints, string family)
     {
@@ -295,7 +338,7 @@ public sealed class MissionControlModel
             c.Parameters.Select(ParameterOf).ToList(), deadlines, rows,
             c.State == ContractState.Offered && acceptRefusal is null, acceptRefusal,
             c.State == ContractState.Offered, PenaltyNote("Declining", preview.Decline),
-            c.State == ContractState.Active, PenaltyNote("Cancelling", preview.Cancel));
+            c.State == ContractState.Active, PenaltyNote("Cancelling", preview.Cancel), LogoOf(c));
     }
 
     private static MissionControlRewardRow RewardRow(string label, AppliedReward r) =>

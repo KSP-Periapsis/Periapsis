@@ -123,6 +123,8 @@ public sealed partial class ContractEngine
             return "Mission Control runs " + max.ToString(Inv) + (max == 1 ? " contract" : " contracts") + " at a time; finish or cancel one, or upgrade Mission Control.";
         if (c.Parameters.Any(p => p.Kind == ParameterKind.RescuePerson) && Host is null)
             return "A stranded person cannot be placed in this game.";
+        if (c.Parameters.Any(p => p.Kind == ParameterKind.ReturnPeople) && Host is null)
+            return "Tourists cannot join the roster in this game.";
         return null;
     }
 
@@ -168,6 +170,12 @@ public sealed partial class ContractEngine
             if (info is null || body is null || !Host!.SpawnStranded(rescue.PersonName ?? "", body.Name, _generator.RescueAltitude(body)))
                 return "The stranded person cannot be placed.";
             c.SpawnedPerson = rescue.PersonName;
+        }
+        if (c.Parameters.FirstOrDefault(p => p.Kind == ParameterKind.ReturnPeople) is { } tour)
+        {
+            if (!Host!.AddTourists(tour.People))
+                return "The tourists cannot join the roster.";
+            c.SpawnedPeople = new List<string>(tour.People);
         }
         c.State = ContractState.Active;
         c.AcceptedUt = ut;
@@ -221,6 +229,17 @@ public sealed partial class ContractEngine
             Host?.RemoveStranded(person);
             c.SpawnedPerson = null;
         }
+        RemoveTourists(c);
+    }
+
+    /// <summary>Takes the tour's tourists out of the roster (the tour ended, whichever way).</summary>
+    private void RemoveTourists(Contract c)
+    {
+        if (c.SpawnedPeople.Count > 0)
+        {
+            Host?.RemoveTourists(c.SpawnedPeople);
+            c.SpawnedPeople = new List<string>();
+        }
     }
 
     private void SnapshotExclusions(Contract c, IReadOnlyList<VesselObservation>? current)
@@ -234,6 +253,9 @@ public sealed partial class ContractEngine
             {
                 case ParameterKind.ReachOrbit:
                 case ParameterKind.HasPart:
+                case ParameterKind.BuildVessel:
+                case ParameterKind.HasResource:
+                case ParameterKind.HasCrewTrait:
                 case ParameterKind.ReachSituation:
                     p.Excluded.AddRange(current.Select(v => v.Name).Distinct(StringComparer.Ordinal));
                     break;
@@ -260,6 +282,7 @@ public sealed partial class ContractEngine
         var r = c.Rewards;
         var reward = _rewards.Apply(new CareerReward(RewardReason.ContractReward, c.TitleKey, r.RewardFunds, r.RewardScience, r.RewardReputation));
         c.SpawnedPerson = null;
+        RemoveTourists(c);
         Trim();
         _save?.Invoke();
         Raise(ContractNoticeKind.Completed, c, reward: reward);

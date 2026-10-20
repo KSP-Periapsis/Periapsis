@@ -66,6 +66,34 @@ public enum ParameterKind
 
     /// <summary>Bring a stranded person home alive.</summary>
     RescuePerson,
+
+    /// <summary>Plan 426: run an experiment at a place on a body (a survey waypoint), within its trigger range and altitude band.</summary>
+    SurveyPoint,
+
+    /// <summary>Plan 426: have a new vessel of a type (station, base) in an orbit of a body or landed on it, with a crew capacity and capabilities.</summary>
+    BuildVessel,
+
+    /// <summary>Plan 426: have an amount of a resource aboard the vessel.</summary>
+    HasResource,
+
+    /// <summary>Plan 426: have crew of a trait aboard the vessel.</summary>
+    HasCrewTrait,
+
+    /// <summary>Plan 426: bring named people (a tour's tourists) home alive.</summary>
+    ReturnPeople,
+}
+
+/// <summary>Where a survey waypoint's experiment has to be run (plan 426; the install's <c>AllowGround</c>, <c>AllowLow</c> and <c>AllowHigh</c>).</summary>
+public enum WaypointBand
+{
+    /// <summary>On the ground.</summary>
+    Ground,
+
+    /// <summary>Above the ground, below the band's threshold (inside the air, or below the threshold of a body without).</summary>
+    Low,
+
+    /// <summary>Above the threshold, up to and including orbit.</summary>
+    High,
 }
 
 public enum ParameterState
@@ -207,6 +235,75 @@ public sealed class ContractParameter
     [JsonProperty("person", NullValueHandling = NullValueHandling.Ignore)]
     public string? PersonName { get; set; }
 
+    // ---- plan 426: survey waypoints --------------------------------------------------------------------------------------------
+
+    /// <summary>A survey waypoint's latitude in degrees (body-fixed, <c>BodyFixedFrame.ToCartesian</c>'s convention).</summary>
+    [JsonProperty("lat", NullValueHandling = NullValueHandling.Ignore)]
+    public double? Latitude { get; set; }
+
+    [JsonProperty("lon", NullValueHandling = NullValueHandling.Ignore)]
+    public double? Longitude { get; set; }
+
+    /// <summary>How close along the surface the vessel must be, metres.</summary>
+    [JsonProperty("range", NullValueHandling = NullValueHandling.Ignore)]
+    public double? RangeMetres { get; set; }
+
+    [JsonProperty("band", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonConverter(typeof(StringEnumConverter))]
+    public WaypointBand? Band { get; set; }
+
+    /// <summary>The altitude (above sea level) that divides low from high, metres.</summary>
+    [JsonProperty("threshold", NullValueHandling = NullValueHandling.Ignore)]
+    public double? BandThreshold { get; set; }
+
+    /// <summary>The experiment id the waypoint asks for (<c>temperatureScan</c>, <c>evaReport</c>, ...).</summary>
+    [JsonProperty("experiment", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ExperimentId { get; set; }
+
+    /// <summary>The experiment has to be run by a person outside (an EVA report, a surface sample).</summary>
+    [JsonProperty("needsEva")]
+    public bool NeedsEva { get; set; }
+
+    /// <summary>The vessel must carry crew (a crew report).</summary>
+    [JsonProperty("needsCrew")]
+    public bool NeedsCrew { get; set; }
+
+    /// <summary>The waypoint's name for the markers and the lines of the screens.</summary>
+    [JsonProperty("site", NullValueHandling = NullValueHandling.Ignore)]
+    public string? SiteName { get; set; }
+
+    /// <summary>The title of the experiment, for the tracker's line (a dictionary key or text).</summary>
+    [JsonProperty("experimentTitle", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ExperimentTitle { get; set; }
+
+    // ---- plan 426: stations, bases, requests and tours ------------------------------------------------------------------------
+
+    /// <summary>The vessel type a build asks for (<c>Station</c> or <c>Base</c>, <c>VesselTypes</c>).</summary>
+    [JsonProperty("vesselType", NullValueHandling = NullValueHandling.Ignore)]
+    public string? VesselType { get; set; }
+
+    /// <summary>The crew capacity a build asks for, or the number of crew of a trait.</summary>
+    [JsonProperty("count", NullValueHandling = NullValueHandling.Ignore)]
+    public int? Count { get; set; }
+
+    /// <summary>What the built vessel has to be able to do: <c>antenna</c>, <c>dock</c>, <c>power</c> (see <see cref="ContractCapabilities"/>).</summary>
+    [JsonProperty("capabilities")]
+    public List<string> Capabilities { get; set; } = new();
+
+    [JsonProperty("resource", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ResourceName { get; set; }
+
+    [JsonProperty("amount", NullValueHandling = NullValueHandling.Ignore)]
+    public double? Amount { get; set; }
+
+    /// <summary>The crew trait a <see cref="ParameterKind.HasCrewTrait"/> asks for (<c>Pilot</c>, <c>Engineer</c>, <c>Scientist</c>, <c>Tourist</c>).</summary>
+    [JsonProperty("trait", NullValueHandling = NullValueHandling.Ignore)]
+    public string? Trait { get; set; }
+
+    /// <summary>The people a <see cref="ParameterKind.ReturnPeople"/> brings home, or who have to be aboard for a <see cref="ParameterKind.ReachSituation"/> of a tour.</summary>
+    [JsonProperty("people")]
+    public List<string> People { get; set; } = new();
+
     /// <summary>Vessels (and, for a test, activated parts as <c>vessel|part id</c>) that existed when the contract was accepted and so do not count; an entry is dropped when it is no longer seen.</summary>
     [JsonProperty("excluded")]
     public List<string> Excluded { get; set; } = new();
@@ -332,6 +429,10 @@ public sealed class Contract
     [JsonProperty("spawned", NullValueHandling = NullValueHandling.Ignore)]
     public string? SpawnedPerson { get; set; }
 
+    /// <summary>Plan 426: the tourists a tour put in the roster (the host takes them out again when the contract ends).</summary>
+    [JsonProperty("spawnedPeople")]
+    public List<string> SpawnedPeople { get; set; } = new();
+
     [JsonIgnore]
     public bool IsMilestone => string.Equals(TypeName, ContractTypes.Progression, StringComparison.Ordinal);
 
@@ -354,8 +455,32 @@ public static class ContractTypes
 
     public const string Recovery = "Recovery";
 
-    /// <summary>The types the generator offers (the others are read and counted but not offered yet).</summary>
-    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery };
+    /// <summary>Plan 426: survey waypoints.</summary>
+    public const string Survey = "Survey";
+
+    /// <summary>Plan 426: a new orbital station.</summary>
+    public const string Station = "Station";
+
+    /// <summary>Plan 426: a new surface outpost.</summary>
+    public const string Base = "Base";
+
+    /// <summary>Plan 426: a tour for tourists.</summary>
+    public const string Tour = "Tour";
+
+    /// <summary>The types the generator offers (the others are read and counted but not offered yet; <c>docs/36</c> section 9).</summary>
+    public static readonly string[] Generated = { Flag, Test, Satellite, Science, Recovery, Survey, Station, Base, Tour };
+}
+
+/// <summary>What a station or an outpost can be asked to be able to do (plan 426; the install's three phrases: has an antenna, has a docking port, can generate power).</summary>
+public static class ContractCapabilities
+{
+    public const string Antenna = "antenna";
+
+    public const string DockingPort = "dock";
+
+    public const string Power = "power";
+
+    public static readonly string[] All = { Antenna, DockingPort, Power };
 }
 
 /// <summary>
