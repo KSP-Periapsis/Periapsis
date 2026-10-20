@@ -1,6 +1,6 @@
 # 417-career-03-facilities.md - Facility levels, upgrades and the limits each level imposes (career step 03)
 
-**Status:** IMPLEMENTED (2026-10-20), branch `417-career-03`. Shared `sim/` and `data/` plus the Godot head (Unity frozen, ADR-017). Step doc: [`career/03-facilities.md`](career/03-facilities.md); roadmap [`career/README.md`](career/README.md). Builds on plans 310 (the one global tier and the game folder), 402 (modes, difficulty, `CareerState`), 407 and 412 (tech tree, hub), 408 (Astronaut Complex), 415 (funds account), 252, 262, 275, 289 and 346 (facility models per level, the editor, the runway).
+**Status:** IMPLEMENTED (2026-10-20), branch `417-career-03`; figures filled by plan 423 ([`423-facility-limit-values.md`](423-facility-limit-values.md)); where this text says no figure is recorded, plan 423 supersedes it. Shared `sim/` and `data/` plus the Godot head (Unity frozen, ADR-017). Step doc: [`career/03-facilities.md`](career/03-facilities.md); roadmap [`career/README.md`](career/README.md). Builds on plans 310 (the one global tier and the game folder), 402 (modes, difficulty, `CareerState`), 407 and 412 (tech tree, hub), 408 (Astronaut Complex), 415 (funds account), 252, 262, 275, 289 and 346 (facility models per level, the editor, the runway).
 
 ## Goal
 
@@ -57,15 +57,15 @@ In a career game each of the nine buildings has its own level (1 to 3), starts a
 
 ## Owner observations needed (all listed here and nowhere else)
 
-1. **The 75 limit figures**: for each of the nine buildings and each level, the number on the upgrade tooltip of every stat the building lists (the keys above). A screenshot of each building's panel at each level is enough; each goes in one `docs/observations/` record, and the rows get that record as their source.
-2. **Starting levels in career**: all nine at level 1 is `[H]` (the step doc's reading of the original's start).
-3. **Upgrade prices**: level 2 and 3 as the install's floats `[P]`; confirm the in-game cost of one upgrade, and whether the difficulty scales it.
-4. **Which building gates the manoeuvre tool and flight planning** (the crossed tags and refusals, above).
-5. **Which building gates surface samples on foot** (research building by the tag, astronaut complex by the refusal).
-6. **What the craft limits count**: whether launch clamps count in the part count and the mass `[H]: they do`; whether the mass is the launch mass with the tanks as filled `[H]: it is`; how the size is measured (the box round the part meshes `[H]`, clamp towers left out) and the axes of "height and diameter" at the pad `[H]: height, and the larger horizontal extent`.
-7. **Which building the crawlerway and the flag pole follow** `[H]`: the launch pad.
-8. **The panel's layout** (hover and right click) is the owner's design here, built as the step doc says (a click opens an info panel); the original's panel differs.
-9. **What the undecoded per-level counts after each tooltip mean** (0 to 8 by building, the constant 2; the list is in docs/17 section 5.4).
+Plan 423 (2026-10-20) filled `FacilityLimitsTable.Default` from the wiki as `[P]` and answered the old items 1 (figures, except DSN power and the unowned-object class), 3 (the prices: the install's floats are the Normal-difficulty prices, times the funds-penalties multiplier), 4 (nodes: mission control), 5 (surface samples: the research building) and 7 (the crawlerway follows the pad). What is left:
+
+1. **Starting levels in career**: all nine at level 1 is `[H]`.
+2. **EVA at level 1**: the wiki says unavailable; the original may allow EVA on the home body's surface or the pad at level 1. Level 1 refuses it everywhere until observed.
+3. **DSN power and the unowned-object class** per tracking-station level (no figure in the wiki notes), and a reading of the in-game tooltips to turn any `[P]` row into `[OBS]`.
+4. **What the craft limits count**: whether launch clamps count in the part count and the mass `[H]: they do`; whether the mass is the launch mass with the tanks as filled `[H]: it is`; how the size is measured (the box round the part meshes `[H]`, clamp towers left out) and the axes of "height and diameter" at the pad `[H]: height, and the larger horizontal extent`.
+5. **The panel's layout** (hover and right click) is the owner's design here; the original's panel differs.
+6. **What the undecoded per-level counts after each tooltip mean** (0 to 8 by building, the constant 2; the list is in docs/17 section 5.4).
+7. **Structure biomes by level** (plan 423 follow-up): the biome system has no per-level availability.
 
 ## Not done on purpose
 

@@ -36,9 +36,9 @@ public sealed partial class DemoFreePlaySession
     public string? SurfaceSampleFacilityRefusal() =>
         LimitsOf(FacilityBuildings.ResearchAndDevelopment).EvaSurfaceSamples == false ? NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, "Surface samples cannot be collected on foot yet") : null;
 
-    /// <summary>Why a manoeuvre node cannot be placed now, or null (the tracking station's level).</summary>
+    /// <summary>Why a manoeuvre node cannot be placed now, or null (mission control's level: flight planning, plan 423; the tracking station gates patched conics and unowned objects).</summary>
     public string? ManeuverFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.TrackingStation).ManeuverNodes == false ? NeedsUpgrade(FacilityBuildings.TrackingStation, "Manoeuvre nodes are not available yet") : null;
+        LimitsOf(FacilityBuildings.MissionControl).FlightPlanning == false ? NeedsUpgrade(FacilityBuildings.MissionControl, "Manoeuvre nodes are not available yet") : null;
 
     /// <summary>False when the map shows only the current orbit (the tracking station's level does not draw patched conics yet).</summary>
     public bool PatchedConicsAllowed => LimitsOf(FacilityBuildings.TrackingStation).PatchedConics != false;
@@ -46,8 +46,11 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The line the map shows when it draws no patched conics, or null when it draws them.</summary>
     public string? PatchedConicsNote => PatchedConicsAllowed ? null : NeedsUpgrade(FacilityBuildings.TrackingStation, "The map shows only the current orbit");
 
-    /// <summary>Whether custom action groups are available (the vessel assembly building's level); false only when the level says no.</summary>
+    /// <summary>Whether actions can be assigned to the basic groups (the vessel assembly building's level); false only when the level says no. The groups' default actions work at every level.</summary>
     public bool ActionGroupsAllowed(CraftFacility facility) => LimitsOf(FacilityLimitRules.EditorBuildingOf(facility)).ActionGroups != false;
+
+    /// <summary>Whether the ten custom groups can be used (the level that allows them, plan 423); false only when the level says no.</summary>
+    public bool CustomActionGroupsAllowed(CraftFacility facility) => LimitsOf(FacilityLimitRules.EditorBuildingOf(facility)).CustomActionGroups != false;
 
     /// <summary>The crew the astronaut complex's level holds, or null for no limit: the smaller of that and an explicit <see cref="CrewCapacity"/>.</summary>
     public int? EffectiveCrewCapacity

@@ -268,10 +268,10 @@ Procedures for N-* to be expanded when first flight observation is scheduled (ne
 
 | | |
 |---|---|
-| **Question** | The install holds each building's three levels, the price float of each and the list of stats a level's tooltip shows (`17` §5.4), but not the number behind a stat. `FacilityLimitsTable.Default` has the 75 rows (25 stats x 3 levels) with no figure; a stat with no figure is not limited. |
+| **Question** | The install holds each building's three levels, the price float of each and the list of stats a level's tooltip shows (`17` §5.4), but not the number behind a stat. Plan 423 filled `FacilityLimitsTable.Default` from the wiki (`[P]`, secondary source); still open: DSN power and the unowned-object class per tracking-station level, EVA at level 1 (the original may allow it on the home body's surface or the pad), the starting levels, and an in-game reading to turn any `[P]` row into `[OBS]`. A stat with no figure is not limited. |
 | **Procedure** | In a Career game, open each of the nine buildings (right click or its screen) at each level and copy every tooltip line: vessel assembly and hangar (max parts, custom action groups); launch pad (max mass, height and diameter); runway (max mass, size); tracking station (orbits or patched conics in the map, max DSN power, unowned object class, manoeuvre tool); research (science limit, surface samples on foot, resource transfer); astronaut complex (capacity, EVA, flags); mission control (active contracts, flight planning); administration (strategies, commitment). One screenshot of each panel per level is enough. Also: the funds an upgrade takes (one level 1 to 2 and 2 to 3, to confirm the install's floats are the prices and whether difficulty scales them); the starting levels of a new Career game; whether launch clamps count in the part count and mass; how the craft size is measured; which building gates the manoeuvre tool and flight planning, and which gates surface samples on foot. |
 | **Promote to** | one record under `docs/observations/` and a figure file (`FacilityLimitsTable.Parse`: `building level key value`) or rows in `FacilityLimitsTable.Default`, each citing the record; `17` §5.4; the open items of `docs/plans/417-career-03-facilities.md`. |
-| **Priority** | **P1** — until it is done a career game has real levels, prices and buildings and no limits. |
+| **Priority** | **P2** — plan 423 filled the limits from the wiki; this record upgrades them to `[OBS]` and fills the gaps. |
 
 ---
 

@@ -249,7 +249,7 @@ public partial class Boot : Node3D
                 GD.PushWarning($"[Periapsis.Godot] facility limits file: {problem}");
             GD.Print($"[Periapsis.Godot] facility limits from {limitsFile}: {FacilityLimitsTable.Current.RecordedCount} figures");
         }
-        var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save);
+        var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save, null, () => _session.Difficulty.FundsLossMultiplier);
         _session.Facilities = levels;
         levels.Changed += OnFacilityLevelChanged;
     }

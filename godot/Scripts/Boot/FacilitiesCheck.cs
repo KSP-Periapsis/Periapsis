@@ -18,7 +18,7 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// The <c>facilities</c> scenario (plan 417, career step 03): a new Career game, played through the controls. Every building starts at level 1 and the hub draws each at its own level (the
-/// level-1 prefab of each: the picture <c>facilities-hub-L1</c>). The limits are a harness fixture (its own figures, written in the report as such: the real ones are not recorded), and with
+/// level-1 prefab of each: the picture <c>facilities-hub-L1</c>). The limits are a harness fixture (its own figures, written in the report as such: the wiki's real limits (plan 423) are far above the craft it loads, so the over-limit refusals need figures the craft exceeds), and with
 /// them the assembly building shows its limits line, a launch over the pad's mass is refused with the reason, a placement past the part limit is a hard stop, custom action groups are
 /// refused. A right click on a building opens its info panel; with the funds short the Upgrade button is off and says why; with the price in hand it upgrades, takes exactly the price, saves
 /// the level in <c>career.json</c> and draws that one building at level 2 (<c>facilities-hub-vab2</c>). Every building at level 2 and then at level 3 are drawn again (<c>facilities-hub-L2</c>,
@@ -260,7 +260,7 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
                 $"VehicleAssemblyBuilding 2 actionGroups yes",
                 $"LaunchPad 1 maxMassTonnes {(stats.MassTonnes - 0.05).ToString("R", CultureInfo.InvariantCulture)}",
                 $"LaunchPad 2 maxMassTonnes {(stats.MassTonnes + 5.0).ToString("R", CultureInfo.InvariantCulture)}",
-                "TrackingStation 1 patchedConics no", "TrackingStation 2 patchedConics yes", "TrackingStation 1 maneuverNodes no", "TrackingStation 2 maneuverNodes yes",
+                "TrackingStation 1 patchedConics no", "TrackingStation 2 patchedConics yes", "MissionControl 1 flightPlanning no", "MissionControl 2 flightPlanning yes",
                 "AstronautComplex 1 eva no", "AstronautComplex 2 eva yes", "AstronautComplex 1 evaFlags no", "AstronautComplex 2 evaFlags yes", "AstronautComplex 1 maxCrew 1", "AstronautComplex 2 maxCrew 5",
                 "ResearchAndDevelopment 1 scienceLimit 45", "ResearchAndDevelopment 2 scienceLimit 300");
             File.WriteAllText(Path.Combine(_outDir, "facility-limits-fixture.txt"), "# harness fixture: invented figures, not the original's\n" + text + "\n");
@@ -301,7 +301,7 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             editor.Placement.Cancel();
             // Custom action groups are the building's level too.
             editor.SetActionGroupsMode(true);
-            Check(!editor.ActionGroupsMode && editor.TopBar.StatusText.Contains("action groups need an upgrade", StringComparison.OrdinalIgnoreCase), $"action groups must be refused at level 1 (read '{editor.TopBar.StatusText}')");
+            Check(!editor.ActionGroupsMode && editor.TopBar.StatusText.Contains("actions to groups needs an upgrade", StringComparison.OrdinalIgnoreCase), $"action groups must be refused at level 1 (read '{editor.TopBar.StatusText}')");
         });
 
         // C. What the other buildings gate, at level 1.
@@ -341,7 +341,7 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             _report["panelPoor"] = panel!.ShownText;
             Check(panel.LevelText == "Level 1 of 3", "the panel must say the level: " + panel.LevelText);
             Check(panel.CostText == "Upgrade cost: " + Money(_vabPrice) + " funds", $"the panel must show the install's price (read '{panel.CostText}')");
-            Check(panel.NowLines.Count == 2 && panel.NextLines.Count == 2, "the panel lists this level's limits and the next one's");
+            Check(panel.NowLines.Count == 3 && panel.NextLines.Count == 3, "the panel lists this level's limits and the next one's");
             Check(panel.UpgradeButton.Disabled && panel.StatusText.StartsWith("Not enough funds to upgrade Vehicle Assembly Building", StringComparison.Ordinal), $"with the funds short the button is off and says why (read '{panel.StatusText}')");
             Shot("facilities-panel-poor.png");
         });

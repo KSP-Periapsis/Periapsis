@@ -84,6 +84,12 @@ public sealed partial class EditorActionGroupsPanel : Control
     public IReadOnlyList<(CatalogueAction Action, ActionGroupFlags Groups)> ActionsOfSelection =>
         _partIds.Count == 0 ? Array.Empty<(CatalogueAction, ActionGroupFlags)>() : EditorActionGroups.ActionsOf(_draft(), _catalogue, _partIds[0]);
 
+    /// <summary>Plan 423: why a group cannot be picked (the custom groups need the building's top level), or null; set by the editor.</summary>
+    public Func<ActionGroupFlags, string?>? GroupGate { get; set; }
+
+    /// <summary>Raised with the reason when a click on a gated group is refused.</summary>
+    public event Action<string>? GateRefused;
+
     /// <summary>Chooses the group the buttons act on.</summary>
     public void SelectGroup(ActionGroupFlags group)
     {
@@ -150,7 +156,15 @@ public sealed partial class EditorActionGroupsPanel : Control
             button.Name = "Group" + group;
             button.ClipText = false;
             var captured = group;
-            button.Pressed += () => SelectGroup(captured);
+            button.Pressed += () =>
+            {
+                if (GroupGate?.Invoke(captured) is { } why)
+                {
+                    GateRefused?.Invoke(why);
+                    return;
+                }
+                SelectGroup(captured);
+            };
             _groupButtons[group] = button;
             grid.AddChild(button);
         }

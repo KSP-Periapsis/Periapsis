@@ -515,6 +515,11 @@ The tooltip string is the same at all three levels of a building and names the s
 **Negative result, with the search.** The number behind a stat (how many parts, how many tonnes, which level draws patched conics) is not in the component: after each tooltip come a count that differs per building (8 assembly building, 7 hangar, 5 runway, 6 tracking station, 4 research, 1 astronaut complex, 3 mission control, 2 pad, 0 administration; not decoded), the constant 2 and prefab references. It is not in any cfg, not in the dictionary (labels only), and a scan of every `.assets` file for the `int32` and `float32` pairs a part-count or mass table would be (looked for as an oracle, not typed into any table) found none. The figures are an owner observation (`docs/plans/417-career-03-facilities.md`).
 
 ---
+### 5.5 The limit figures (plan 423) **[P]: the wiki, an owner-approved secondary source; none is from the install**
+
+The figures behind the stats of §5.4 are in `FacilityLimitsTable.Default`, one row per stat and level, each labelled `[P]` with its wiki page (`wiki.kerbalspaceprogram.com/wiki/` `Launch_Pad`, `Vehicle_Assembly_Building`, `Spaceplane_Hangar`, `Kerbal_Space_Center`); the table is listed in `docs/plans/423-facility-limit-values.md`. The price floats of §5.4 equal the overview page's Normal-difficulty costs (vessel assembly building 225,000 and 845,000 at levels 2 and 3); the VAB page's 337,500 and 1,267,500 are exactly 1.5 times those, the funds-penalties difficulty multiplier above Normal. Not given and left unrecorded: DSN power and the unowned-object class.
+
+---
 
 ## 6. Building geometry is scene-baked `Mesh`, not the `.mu` container — **[C], and it is a negative result**
 

@@ -22,6 +22,7 @@ public sealed class FacilityLevels
     private readonly FacilityLimitsTable? _limits;
     private readonly FundsAccount? _funds;
     private readonly System.Action? _save;
+    private readonly System.Func<double>? _priceMultiplier;
 
     /// <param name="mode">The game's mode (<see cref="GameModeRules"/>).</param>
     /// <param name="state">The game's career state (levels are saved in it); null in sandbox and science.</param>
@@ -30,7 +31,8 @@ public sealed class FacilityLevels
     /// <param name="funds">The account upgrades are paid from; null: upgrades are refused.</param>
     /// <param name="save">Called after each change so the head writes <c>career.json</c>.</param>
     /// <param name="limits">The limit figures; null reads <see cref="FacilityLimitsTable.Current"/> at each use.</param>
-    public FacilityLevels(string? mode, CareerState? state, int fixedTier, FacilityPrices prices, FundsAccount? funds = null, System.Action? save = null, FacilityLimitsTable? limits = null)
+    /// <param name="priceMultiplier">The difficulty's funds-penalties multiplier (<see cref="GameDifficulty.FundsLossMultiplier"/>, read at each use); null is 1. Prices are shown and charged times it (plan 423).</param>
+    public FacilityLevels(string? mode, CareerState? state, int fixedTier, FacilityPrices prices, FundsAccount? funds = null, System.Action? save = null, FacilityLimitsTable? limits = null, System.Func<double>? priceMultiplier = null)
     {
         _mode = mode;
         _state = state;
@@ -39,6 +41,7 @@ public sealed class FacilityLevels
         _funds = funds;
         _save = save;
         _limits = limits;
+        _priceMultiplier = priceMultiplier;
     }
 
     /// <summary>Raised after a building's level changed: the building and its new level.</summary>
@@ -71,7 +74,10 @@ public sealed class FacilityLevels
     public bool IsMaxLevel(string building) => LevelOf(building) >= FacilityBuildings.MaxLevel;
 
     /// <summary>What an upgrade of the building costs now, or null at the top level, where levels are not kept, or where the install gave no price.</summary>
-    public double? UpgradeCost(string building) => Leveled && !IsMaxLevel(building) ? _prices.UpgradeCost(building, LevelOf(building) + 1) : null;
+    public double? UpgradeCost(string building) => UpgradeBasePrice(building) is { } b ? b * (_priceMultiplier?.Invoke() ?? 1.0) : null;
+
+    /// <summary>The install's price of the next level before the funds-penalties multiplier (the Normal-difficulty price), or null as for <see cref="UpgradeCost"/>.</summary>
+    public double? UpgradeBasePrice(string building) => Leveled && !IsMaxLevel(building) ? _prices.UpgradeCost(building, LevelOf(building) + 1) : null;
 
     /// <summary>Why the building cannot be upgraded now, or null when it can.</summary>
     public string? UpgradeRefusal(string building)

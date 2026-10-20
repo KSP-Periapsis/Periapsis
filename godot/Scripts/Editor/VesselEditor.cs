@@ -484,6 +484,11 @@ public sealed partial class VesselEditor : Node
 
         // Plan 375: the Action Groups mode's panels (hidden until the top bar's button switches to them).
         _actionGroups = new EditorActionGroupsPanel(() => _draft, _catalogue, name => _models.Definition(name) is { } def ? DisplayName(def) : name) { Visible = false };
+        _actionGroups.GroupGate = group =>
+            group >= ActionGroupFlags.Custom01 && FundsSession?.Invoke() is { } gateSession && !gateSession.CustomActionGroupsAllowed(_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab)
+                ? "Custom action groups need the " + HubFacilityRules.DisplayName(EditorBuilding) + " at level 3 (it is at level " + (gateSession.Facilities?.LevelOf(EditorBuilding) ?? 1).ToString(CultureInfo.InvariantCulture) + ")."
+                : null;
+        _actionGroups.GateRefused += Note;
         _actionGroups.Hovered += ids => _scene.SetHighlight(IndicesOf(ids));
         _actionGroups.SelectionChanged += () => _scene.SetSelection(IndicesOf(_actionGroups.SelectedEntries));
         _actionGroups.Changed += () => { UpdateStatus(); };
@@ -547,7 +552,7 @@ public sealed partial class VesselEditor : Node
         // Plan 417: custom action groups come with the building's level.
         if (on && FundsSession?.Invoke() is { } facilitySession && !facilitySession.ActionGroupsAllowed(_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab))
         {
-            Note("Custom action groups need an upgrade of the " + HubFacilityRules.DisplayName(EditorBuilding) + " (it is at level " + (facilitySession.Facilities?.LevelOf(EditorBuilding) ?? 1).ToString(CultureInfo.InvariantCulture) + ").");
+            Note("Assigning actions to groups needs an upgrade of the " + HubFacilityRules.DisplayName(EditorBuilding) + " (it is at level " + (facilitySession.Facilities?.LevelOf(EditorBuilding) ?? 1).ToString(CultureInfo.InvariantCulture) + ").");
             return;
         }
         _placement.Cancel();

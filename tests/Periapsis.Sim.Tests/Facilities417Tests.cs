@@ -27,6 +27,9 @@ public class Facilities417Tests : IDisposable
         VehicleAssemblyBuilding 1 actionGroups no
         VehicleAssemblyBuilding 2 actionGroups yes
         VehicleAssemblyBuilding 3 actionGroups yes
+        VehicleAssemblyBuilding 1 customActionGroups no
+        VehicleAssemblyBuilding 2 customActionGroups no
+        VehicleAssemblyBuilding 3 customActionGroups yes
         LaunchPad 1 maxMassTonnes 2.8
         LaunchPad 2 maxMassTonnes 12
         LaunchPad 1 maxHeightMetres 10
@@ -35,8 +38,8 @@ public class Facilities417Tests : IDisposable
         Runway 1 maxLengthMetres 15
         TrackingStation 1 patchedConics no
         TrackingStation 2 patchedConics yes
-        TrackingStation 1 maneuverNodes no
-        TrackingStation 2 maneuverNodes yes
+        MissionControl 1 flightPlanning no
+        MissionControl 2 flightPlanning yes
         TrackingStation 1 dsnPower 2000000
         AstronautComplex 1 eva no
         AstronautComplex 2 eva yes
@@ -82,20 +85,62 @@ public class Facilities417Tests : IDisposable
     // ---- the table ----------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void The_default_table_has_a_row_for_every_stat_of_every_level_and_no_figure_in_any()
+    public void The_default_table_has_a_row_for_every_stat_of_every_level_and_the_wiki_figures_are_labelled_P()
     {
-        // Stats per building (from the install's tooltip tags): 2 + 2 + 3 + 4 + 4 + 3 + 3 + 2 + 2 = 25, three levels each.
+        // Stats per building: 3 + 3 + 3 + 4 + 4 + 3 + 3 + 2 + 2 = 27 (the install's tags plus the custom-groups level), three levels each.
         var table = FacilityLimitsTable.Default;
-        Assert.Equal(25 * 3, table.Rows.Count);
-        Assert.Equal(0, table.RecordedCount);
-        Assert.All(table.Rows, r => Assert.Equal("[none]", r.Source));
-        Assert.All(table.Rows, r => Assert.Contains("Owner observation needed", r.Note));
-        // With no figure there is no limit: every level of every building reads as unrestricted.
-        foreach (var building in FacilityBuildings.All)
-        {
-            for (var level = 1; level <= 3; level++)
-                Assert.Equal(FacilityLimits.None, table.For(building, level));
-        }
+        Assert.Equal(27 * 3, table.Rows.Count);
+        Assert.All(table.Rows, r => Assert.True(r.Source == "[none]" || r.Source.StartsWith("[P] https://wiki.kerbalspaceprogram.com/wiki/", System.StringComparison.Ordinal), r.Source));
+        // The stats the wiki does not give stay unrecorded: DSN power, tracked object class, the tracking station's own node stat.
+        Assert.All(table.Rows.Where(r => r.Key is FacilityLimitKeys.DsnPower or FacilityLimitKeys.TrackedObjectClass or FacilityLimitKeys.ManeuverNodes), r => Assert.Equal("[none]", r.Source));
+        Assert.Equal(30, table.For(FacilityBuildings.Vab, 1).MaxParts);
+        Assert.Equal(255, table.For(FacilityBuildings.Sph, 2).MaxParts);
+        Assert.Null(table.For(FacilityBuildings.Vab, 3).MaxParts);
+        Assert.Equal(false, table.For(FacilityBuildings.Vab, 1).ActionGroups);
+        Assert.Equal(true, table.For(FacilityBuildings.Vab, 2).ActionGroups);
+        Assert.Equal(false, table.For(FacilityBuildings.Vab, 2).CustomActionGroups);
+        Assert.Equal(true, table.For(FacilityBuildings.Sph, 3).CustomActionGroups);
+        var pad = table.For(FacilityBuildings.LaunchPad, 1);
+        Assert.Equal((18.0, 20.0, 21.2), (pad.MaxMassTonnes!.Value, pad.MaxHeightMetres!.Value, pad.MaxWidthMetres!.Value));
+        Assert.Equal(39.6, table.For(FacilityBuildings.LaunchPad, 2).MaxWidthMetres);
+        var runway = table.For(FacilityBuildings.Runway, 2);
+        Assert.Equal((140.0, 36.0, 28.0, 28.0), (runway.MaxMassTonnes!.Value, runway.MaxLengthMetres!.Value, runway.MaxHeightMetres!.Value, runway.MaxWidthMetres!.Value));
+        Assert.Equal(false, table.For(FacilityBuildings.TrackingStation, 1).PatchedConics);
+        Assert.Equal(true, table.For(FacilityBuildings.TrackingStation, 2).PatchedConics);
+        Assert.Equal(false, table.For(FacilityBuildings.MissionControl, 1).FlightPlanning);
+        Assert.Equal(true, table.For(FacilityBuildings.MissionControl, 2).FlightPlanning);
+        Assert.Equal(2, table.For(FacilityBuildings.MissionControl, 1).MaxContracts);
+        Assert.Equal(7, table.For(FacilityBuildings.MissionControl, 2).MaxContracts);
+        Assert.Null(table.For(FacilityBuildings.MissionControl, 3).MaxContracts);
+        Assert.Equal(5, table.For(FacilityBuildings.AstronautComplex, 1).MaxCrew);
+        Assert.Equal(12, table.For(FacilityBuildings.AstronautComplex, 2).MaxCrew);
+        Assert.Equal(false, table.For(FacilityBuildings.AstronautComplex, 1).Eva);
+        Assert.Equal(true, table.For(FacilityBuildings.AstronautComplex, 2).EvaFlags);
+        Assert.Equal(100.0, table.For(FacilityBuildings.ResearchAndDevelopment, 1).ScienceLimit);
+        Assert.Equal(500.0, table.For(FacilityBuildings.ResearchAndDevelopment, 2).ScienceLimit);
+        Assert.Equal(false, table.For(FacilityBuildings.ResearchAndDevelopment, 1).EvaSurfaceSamples);
+        Assert.Equal(true, table.For(FacilityBuildings.ResearchAndDevelopment, 2).ResourceTransfer);
+        Assert.Equal(new int?[] { 1, 3, 5 }, new[] { 1, 2, 3 }.Select(l => table.For(FacilityBuildings.Administration, l).MaxStrategies).ToArray());
+        Assert.Equal(new double?[] { 25.0, 60.0, 100.0 }, new[] { 1, 2, 3 }.Select(l => table.For(FacilityBuildings.Administration, l).MaxCommitmentPercent).ToArray());
+        // The crawlerway follows the pad.
+        Assert.Equal(FacilityBuildings.LaunchPad, FacilityBuildings.LevelSourceOf(FacilityBuildings.Crawlerway));
+    }
+
+    [Fact]
+    public void An_upgrade_price_is_the_installs_float_times_the_funds_penalties_multiplier()
+    {
+        var multiplier = 1.0;
+        var prices = FacilityPrices.Of(new Dictionary<string, double[]> { [FacilityBuildings.Vab] = new[] { 59_911.0, 225_000.0, 845_000.0 } });
+        var (_, state, funds) = Career(0.0);
+        var levels = new FacilityLevels("Career", state, 3, prices, funds, null, Table, () => multiplier);
+        levels.SetLevel(FacilityBuildings.Vab, 1);
+        Assert.Equal(225_000.0, levels.UpgradeBasePrice(FacilityBuildings.Vab));
+        Assert.Equal(225_000.0, levels.UpgradeCost(FacilityBuildings.Vab));
+        multiplier = 1.5;
+        Assert.Equal(225_000.0, levels.UpgradeBasePrice(FacilityBuildings.Vab));
+        Assert.Equal(337_500.0, levels.UpgradeCost(FacilityBuildings.Vab));
+        levels.SetLevel(FacilityBuildings.Vab, 2);
+        Assert.Equal(1_267_500.0, levels.UpgradeCost(FacilityBuildings.Vab));
     }
 
     [Fact]
@@ -104,12 +149,12 @@ public class Facilities417Tests : IDisposable
         var table = FacilityLimitsTable.Parse("VehicleAssemblyBuilding 1 maxParts 30\nLaunchPad 2 maxMassTonnes 12.5\nTrackingStation 3 patchedConics yes\nTrackingStation 1 patchedConics no\nRunway 1 maxLengthMetres unlimited\n", "[owner record]", out var problems);
         Assert.Empty(problems);
         Assert.Equal(30, table.For(FacilityBuildings.Vab, 1).MaxParts);
-        Assert.Null(table.For(FacilityBuildings.Vab, 2).MaxParts);
+        Assert.Equal(255, table.For(FacilityBuildings.Vab, 2).MaxParts); // what the text does not give is the default table's (plan 423)
         Assert.Equal(12.5, table.For(FacilityBuildings.LaunchPad, 2).MaxMassTonnes);
         Assert.True(table.For(FacilityBuildings.TrackingStation, 3).PatchedConics);
         Assert.False(table.For(FacilityBuildings.TrackingStation, 1).PatchedConics);
         Assert.Null(table.For(FacilityBuildings.Runway, 1).MaxLengthMetres);
-        Assert.Equal(4, table.RecordedCount);
+        Assert.Equal(FacilityLimitsTable.Default.RecordedCount - 1, table.RecordedCount); // four figures replaced, one opened (unlimited)
         Assert.Equal("[owner record]", table.Rows.Single(r => r.Building == FacilityBuildings.LaunchPad && r.Level == 2 && r.Key == FacilityLimitKeys.MaxMassTonnes).Source);
         // A level out of range is clamped; an unknown building is unlimited.
         Assert.Equal(30, table.For(FacilityBuildings.Vab, 0).MaxParts);
@@ -299,7 +344,7 @@ public class Facilities417Tests : IDisposable
         // A stat the table does not give at a level is not limited there.
         Assert.Equal(10.0, levels.LimitsOf(FacilityBuildings.LaunchPad).MaxHeightMetres);
         Assert.Null(levels.LimitsOf(FacilityBuildings.LaunchPad).MaxLengthMetres);
-        Assert.Equal(new[] { "Max parts: 40", "Custom action groups: yes" }, levels.LimitsOf(FacilityBuildings.Vab).Lines(FacilityBuildings.Vab));
+        Assert.Equal(new[] { "Max parts: 40", "Assigning actions to groups: yes", "Custom action groups: yes" }, levels.LimitsOf(FacilityBuildings.Vab).Lines(FacilityBuildings.Vab));
     }
 
     [Fact]
@@ -456,8 +501,8 @@ public class Facilities417Tests : IDisposable
         var info = FacilityInfoModel.Build(session, FacilityBuildings.Vab)!;
         Assert.Equal("Vehicle Assembly Building", info.Title);
         Assert.Equal("Level 1 of 3", info.LevelLine);
-        Assert.Equal(new[] { "Max parts: 2", "Custom action groups: no" }, info.NowLines);
-        Assert.Equal(new[] { "Max parts: 20", "Custom action groups: yes" }, info.NextLines);
+        Assert.Equal(new[] { "Max parts: 2", "Assigning actions to groups: no", "Custom action groups: no" }, info.NowLines);
+        Assert.Equal(new[] { "Max parts: 20", "Assigning actions to groups: yes", "Custom action groups: no" }, info.NextLines);
         Assert.Equal("Upgrade cost: 225,000 funds", info.CostLine);
         Assert.True(info.CanUpgrade);
         Assert.True(info.ShowsUpgrade);
@@ -532,11 +577,12 @@ public class Facilities417Tests : IDisposable
     }
 
     [Fact]
-    public void The_tracking_station_gates_manoeuvre_nodes_and_patched_conics()
+    public void The_tracking_station_gates_patched_conics_and_mission_control_gates_manoeuvre_nodes()
     {
         var (levels, _, _) = Career(10_000_000.0, null, null, FacilityPrices.Of(new Dictionary<string, double[]>
         {
             [FacilityBuildings.TrackingStation] = new[] { 1.0, 100.0, 200.0 },
+            [FacilityBuildings.MissionControl] = new[] { 1.0, 100.0, 200.0 },
         }));
         var session = TestCraftHelper.CreateSession();
         session.GameMode = "Career";
@@ -544,7 +590,7 @@ public class Facilities417Tests : IDisposable
 
         Assert.False(session.PatchedConicsAllowed);
         Assert.Equal("The map shows only the current orbit: upgrade the Tracking Station (it is at level 1).", session.PatchedConicsNote);
-        Assert.Equal("Manoeuvre nodes are not available yet: upgrade the Tracking Station (it is at level 1).", session.ManeuverFacilityRefusal());
+        Assert.Equal("Manoeuvre nodes are not available yet: upgrade the Mission Control (it is at level 1).", session.ManeuverFacilityRefusal());
         Assert.False(session.TryAddManoeuvreNodeAtUt(session.UniversalTime + 100.0, out var why));
         Assert.Equal(session.ManeuverFacilityRefusal(), why);
         Assert.False(session.TryAddManoeuvreNode(10.0, 0.0, 0.0, out var why2));
@@ -552,6 +598,8 @@ public class Facilities417Tests : IDisposable
         Assert.Equal(2_000_000.0, session.DsnPower);
 
         Assert.Null(levels.TryUpgrade(FacilityBuildings.TrackingStation));
+        Assert.False(session.ManeuverFacilityRefusal() is null, "the tracking station does not gate nodes");
+        Assert.Null(levels.TryUpgrade(FacilityBuildings.MissionControl));
         Assert.True(session.PatchedConicsAllowed);
         Assert.Null(session.PatchedConicsNote);
         Assert.Null(session.ManeuverFacilityRefusal());
@@ -591,7 +639,7 @@ public class Facilities417Tests : IDisposable
         Assert.Equal(45.0, session.ScienceLimit);
         Assert.Equal("Surface samples cannot be collected on foot yet: upgrade the Research and Development (it is at level 1).", session.SurfaceSampleFacilityRefusal());
         Assert.False(session.ActionGroupsAllowed(CraftFacility.Vab));
-        Assert.True(session.ActionGroupsAllowed(CraftFacility.Sph)); // the hangar's action groups are not limited in the fixture
+        Assert.False(session.ActionGroupsAllowed(CraftFacility.Sph)); // the hangar's level 1 is the default table's: no assigning
         Assert.True(session.TechOverResearchLimit(46.0));
         Assert.False(session.TechOverResearchLimit(45.0));
         session.UpgradeAllFacilities();

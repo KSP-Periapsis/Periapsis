@@ -62,8 +62,11 @@ public static class FacilityLimitKeys
     /// <summary>Vessel assembly buildings: how many parts a craft may hold (tag <c>CraftParts</c>).</summary>
     public const string MaxParts = "maxParts";
 
-    /// <summary>Vessel assembly buildings: whether custom action groups are available (tag <c>ActionGroups</c>); 1 yes, 0 no.</summary>
+    /// <summary>Vessel assembly buildings: whether actions can be assigned to the basic groups (tag <c>ActionGroups</c>); 1 yes, 0 no. The basic groups' default actions always work (plan 423).</summary>
     public const string ActionGroups = "actionGroups";
+
+    /// <summary>Vessel assembly buildings: whether the ten custom groups are available (the same tag, third level; plan 423); 1 yes, 0 no.</summary>
+    public const string CustomActionGroups = "customActionGroups";
 
     /// <summary>Launch pad and runway: the heaviest craft, tonnes (tag <c>CraftMass</c>).</summary>
     public const string MaxMassTonnes = "maxMassTonnes";
@@ -122,7 +125,7 @@ public static class FacilityLimitKeys
     /// <summary>The keys a building has (the stat tags the install lists for it), in tooltip order.</summary>
     public static IReadOnlyList<string> For(string building) => building switch
     {
-        FacilityBuildings.Vab or FacilityBuildings.Sph => new[] { MaxParts, ActionGroups },
+        FacilityBuildings.Vab or FacilityBuildings.Sph => new[] { MaxParts, ActionGroups, CustomActionGroups },
         FacilityBuildings.LaunchPad => new[] { MaxMassTonnes, MaxHeightMetres, MaxWidthMetres },
         FacilityBuildings.Runway => new[] { MaxMassTonnes, MaxHeightMetres, MaxWidthMetres, MaxLengthMetres },
         FacilityBuildings.TrackingStation => new[] { PatchedConics, DsnPower, TrackedObjectClass, ManeuverNodes },
@@ -134,13 +137,14 @@ public static class FacilityLimitKeys
     };
 
     /// <summary>True for a key that holds a yes or a no.</summary>
-    public static bool IsFlag(string key) => key is ActionGroups or PatchedConics or ManeuverNodes or FlightPlanning or Eva or EvaFlags or EvaSurfaceSamples or ResourceTransfer;
+    public static bool IsFlag(string key) => key is ActionGroups or CustomActionGroups or PatchedConics or ManeuverNodes or FlightPlanning or Eva or EvaFlags or EvaSurfaceSamples or ResourceTransfer;
 
     /// <summary>The label of a key (the project's own words; the head may show the install's text for the same stat instead).</summary>
     public static string Label(string key) => key switch
     {
         MaxParts => "Max parts",
-        ActionGroups => "Custom action groups",
+        ActionGroups => "Assigning actions to groups",
+        CustomActionGroups => "Custom action groups",
         MaxMassTonnes => "Max mass",
         MaxHeightMetres => "Max height",
         MaxWidthMetres => "Max width",
@@ -184,6 +188,7 @@ public sealed record FacilityLimits
 
     public int? MaxParts { get; init; }
     public bool? ActionGroups { get; init; }
+    public bool? CustomActionGroups { get; init; }
     public double? MaxMassTonnes { get; init; }
     public double? MaxHeightMetres { get; init; }
     public double? MaxWidthMetres { get; init; }
@@ -208,6 +213,7 @@ public sealed record FacilityLimits
     {
         FacilityLimitKeys.MaxParts => MaxParts,
         FacilityLimitKeys.ActionGroups => Flag(ActionGroups),
+        FacilityLimitKeys.CustomActionGroups => Flag(CustomActionGroups),
         FacilityLimitKeys.MaxMassTonnes => MaxMassTonnes,
         FacilityLimitKeys.MaxHeightMetres => MaxHeightMetres,
         FacilityLimitKeys.MaxWidthMetres => MaxWidthMetres,
@@ -236,6 +242,7 @@ public sealed record FacilityLimits
     {
         FacilityLimitKeys.MaxParts => this with { MaxParts = (int)System.Math.Round(value) },
         FacilityLimitKeys.ActionGroups => this with { ActionGroups = value != 0.0 },
+        FacilityLimitKeys.CustomActionGroups => this with { CustomActionGroups = value != 0.0 },
         FacilityLimitKeys.MaxMassTonnes => this with { MaxMassTonnes = value },
         FacilityLimitKeys.MaxHeightMetres => this with { MaxHeightMetres = value },
         FacilityLimitKeys.MaxWidthMetres => this with { MaxWidthMetres = value },

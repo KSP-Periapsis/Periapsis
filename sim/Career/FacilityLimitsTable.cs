@@ -18,7 +18,7 @@ public sealed record FacilityLimitRow(string Building, int Level, string Key, do
 /// <summary>
 /// The limit figures of every building level (plan 417, career step 03), in one table with a source column so an owner observation fills a row and the code never changes. The install
 /// names the stats each building's levels show (<c>FacilityLevelInfo.StatKeys</c>, docs/17 section 5.4) and the price of each level, but not the numbers behind the stats: the facility
-/// component holds none and no other file was found to (docs/17 section 5.4 lists the searches). So <see cref="Default"/> holds every row with no value, and a stat with no value
+/// component holds none and no other file was found to (docs/17 section 5.4 lists the searches). Plan 423 fills <see cref="Default"/> from the wiki (<c>[P]</c>, secondary source); a stat with no value
 /// is not limited. A figure is entered as a limits text line (<see cref="Parse"/>: <c>building level key value</c>) or as a row here, citing the observation record.
 /// </summary>
 public sealed class FacilityLimitsTable
@@ -65,7 +65,7 @@ public sealed class FacilityLimitsTable
     }
 
     /// <summary>
-    /// The table the game ships: a row for every stat of every level of every building (the keys are the install's own stat tags), every one with no value and the source
+    /// The table the game ships: a row for every stat of every level of every building (the keys are the install's own stat tags), a row carries its figure and the wiki page, or no value and the source
     /// <c>[none]</c>. Each note names the observation that fills it: the number on that level's upgrade tooltip.
     /// </summary>
     public static FacilityLimitsTable Default { get; } = BuildDefault();
@@ -73,8 +73,46 @@ public sealed class FacilityLimitsTable
     /// <summary>The table the running game uses; the head replaces it when a limits file is given (the harness uses a fixture to show the enforcement), and a test sets it back.</summary>
     public static FacilityLimitsTable Current { get; set; } = Default;
 
+    private const string WikiBase = "https://wiki.kerbalspaceprogram.com/wiki/";
+
+    /// <summary>
+    /// The figures of plan 423 <c>[P]</c>: the wiki's building pages (owner-approved secondary source, 2026-10-20), by building then stat: the value at levels 1, 2 and 3, null at a level being
+    /// "unlimited" (no limit, flag true). A stat missing here has no figure (its row stays <c>[none]</c>): DSN power, the tracked object class and the tracking station's own manoeuvre-node
+    /// stat (the wiki gates nodes by mission control's flight planning).
+    /// </summary>
+    private static (string Building, string Key, double?[] Levels, string Page)[] Wiki => new (string Building, string Key, double?[] Levels, string Page)[]
+    {
+        (FacilityBuildings.Vab, FacilityLimitKeys.MaxParts, new double?[] { 30, 255, null }, "Vehicle_Assembly_Building"),
+        (FacilityBuildings.Vab, FacilityLimitKeys.ActionGroups, new double?[] { 0, 1, 1 }, "Vehicle_Assembly_Building"),
+        (FacilityBuildings.Vab, FacilityLimitKeys.CustomActionGroups, new double?[] { 0, 0, 1 }, "Vehicle_Assembly_Building"),
+        (FacilityBuildings.Sph, FacilityLimitKeys.MaxParts, new double?[] { 30, 255, null }, "Spaceplane_Hangar"),
+        (FacilityBuildings.Sph, FacilityLimitKeys.ActionGroups, new double?[] { 0, 1, 1 }, "Spaceplane_Hangar"),
+        (FacilityBuildings.Sph, FacilityLimitKeys.CustomActionGroups, new double?[] { 0, 0, 1 }, "Spaceplane_Hangar"),
+        (FacilityBuildings.LaunchPad, FacilityLimitKeys.MaxMassTonnes, new double?[] { 18, 140, null }, "Launch_Pad"),
+        (FacilityBuildings.LaunchPad, FacilityLimitKeys.MaxHeightMetres, new double?[] { 20, 36, null }, "Launch_Pad"),
+        (FacilityBuildings.LaunchPad, FacilityLimitKeys.MaxWidthMetres, new double?[] { 21.2, 39.6, null }, "Launch_Pad"),
+        (FacilityBuildings.Runway, FacilityLimitKeys.MaxMassTonnes, new double?[] { 18, 140, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.Runway, FacilityLimitKeys.MaxHeightMetres, new double?[] { 15, 28, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.Runway, FacilityLimitKeys.MaxWidthMetres, new double?[] { 15, 28, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.Runway, FacilityLimitKeys.MaxLengthMetres, new double?[] { 20, 36, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.TrackingStation, FacilityLimitKeys.PatchedConics, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.ScienceLimit, new double?[] { 100, 500, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.EvaSurfaceSamples, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.ResourceTransfer, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.AstronautComplex, FacilityLimitKeys.MaxCrew, new double?[] { 5, 12, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.AstronautComplex, FacilityLimitKeys.Eva, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.AstronautComplex, FacilityLimitKeys.EvaFlags, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.MissionControl, FacilityLimitKeys.MaxContracts, new double?[] { 2, 7, null }, "Kerbal_Space_Center"),
+        (FacilityBuildings.MissionControl, FacilityLimitKeys.FlightPlanning, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.Administration, FacilityLimitKeys.MaxStrategies, new double?[] { 1, 3, 5 }, "Kerbal_Space_Center"),
+        (FacilityBuildings.Administration, FacilityLimitKeys.MaxCommitmentPercent, new double?[] { 25, 60, 100 }, "Kerbal_Space_Center"),
+    };
+
     private static FacilityLimitsTable BuildDefault()
     {
+        var wiki = new Dictionary<(string, string), (double?[] Levels, string Page)>();
+        foreach (var (building, key, levels, page) in Wiki)
+            wiki[(building, key)] = (levels, page);
         var rows = new List<FacilityLimitRow>();
         foreach (var building in FacilityBuildings.All)
         {
@@ -82,9 +120,18 @@ public sealed class FacilityLimitsTable
             {
                 for (var level = FacilityBuildings.MinLevel; level <= FacilityBuildings.MaxLevel; level++)
                 {
-                    rows.Add(new FacilityLimitRow(
-                        building, level, key, null, "[none]",
-                        "Owner observation needed: the " + FacilityLimitKeys.Label(key) + " line on the upgrade tooltip of " + Periapsis.Sim.Presentation.HubFacilityRules.DisplayName(building) + " level " + level.ToString(CultureInfo.InvariantCulture) + "."));
+                    var label = FacilityLimitKeys.Label(key) + " of " + Periapsis.Sim.Presentation.HubFacilityRules.DisplayName(building) + " level " + level.ToString(CultureInfo.InvariantCulture);
+                    if (wiki.TryGetValue((building, key), out var entry))
+                    {
+                        // A null level is "unlimited": no figure, the stat is open at that level (a flag reads as allowed).
+                        rows.Add(new FacilityLimitRow(building, level, key, entry.Levels[level - 1], "[P] " + WikiBase + entry.Page,
+                            entry.Levels[level - 1] is null ? label + ": unlimited (wiki)." : label + " (wiki, secondary source; an in-game tooltip reading would make it [OBS])."));
+                    }
+                    else
+                    {
+                        rows.Add(new FacilityLimitRow(building, level, key, null, "[none]",
+                            "Not recorded: the " + label + " (no figure in the wiki notes; the stat limits nothing)."));
+                    }
                 }
             }
         }
@@ -93,13 +140,13 @@ public sealed class FacilityLimitsTable
 
     /// <summary>
     /// Reads a limits text: one figure per line, <c>building level key value</c> separated by blanks (<c>#</c> starts a comment, a building is its roster node name or its display name without
-    /// spaces, a flag's value is yes, no, 1 or 0, and <c>unlimited</c> is the same as leaving the line out). The source of every row read this way is <paramref name="source"/>.
-    /// A line that cannot be read is listed in <paramref name="problems"/> and skipped. The result holds the default's rows for everything the text does not give.
+    /// spaces, a flag's value is yes, no, 1 or 0, and <c>unlimited</c> is no limit at that level, over the default table's figure). The source of every row read this way is <paramref name="source"/>.
+    /// A line that cannot be read is listed in <paramref name="problems"/> and skipped. The result holds the default's rows (the wiki figures, plan 423) for everything the text does not give.
     /// </summary>
     public static FacilityLimitsTable Parse(string text, string source, out IReadOnlyList<string> problems)
     {
         var issues = new List<string>();
-        var given = new Dictionary<(string, int, string), double>();
+        var given = new Dictionary<(string, int, string), double?>();
         var lineNumber = 0;
         foreach (var raw in text.Split('\n'))
         {
@@ -129,6 +176,7 @@ public sealed class FacilityLimitsTable
             }
             else if (parts[3].Equals("unlimited", System.StringComparison.OrdinalIgnoreCase))
             {
+                given[(building, level, parts[2])] = null;
                 continue;
             }
             else if (!double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out value))
