@@ -60,14 +60,14 @@ public class CommNet425Tests
     }
 
     [Fact]
-    public void A_mixed_set_takes_the_strongest_exponent_and_the_sum_of_the_combinable_ones()
+    public void A_mixed_set_takes_the_power_weighted_exponent_and_the_sum_of_the_combinable_ones()
     {
-        // 100 (e 0.5), 50 (e 1) and 10 (e 1): P = 100, S = 160, e of the strongest = 0.5, so 100 x 1.6^0.5.
+        // 100 (e 0.5), 50 (e 1) and 10 (e 1): P = 100, S = 160, e = (100 x 0.5 + 50 + 10) / 160 = 0.6875 (plan 444, the wiki's rule), so 100 x 1.6^0.6875.
         var group = AntennaCombination.Combine(new[]
         {
             Antenna(AntennaType.Direct, 10, exponent: 1.0), Antenna(AntennaType.Direct, 100, exponent: 0.5), Antenna(AntennaType.Direct, 50, exponent: 1.0),
         });
-        Assert.Equal(100.0 * System.Math.Sqrt(1.6), group.CombinedMetres, 9);
+        Assert.Equal(100.0 * System.Math.Pow(1.6, 0.6875), group.CombinedMetres, 9);
         Assert.Equal(100.0, group.StrongestMetres, 9);
     }
 
@@ -91,20 +91,20 @@ public class CommNet425Tests
         var absent = AntennaDefinition.From(Module("RELAY", 1000))!;
         Assert.False(absent.Combinable);
         Assert.False(absent.CombinableStated);
-        Assert.Equal(1.0, absent.CombinableExponent);
+        Assert.Equal(0.75, absent.CombinableExponent); // plan 444: the wiki's default [P]
         Assert.False(absent.ExponentStated);
         var stated = AntennaDefinition.From(Module("RELAY", 1000, combinable: true, exponent: 0.5))!;
         Assert.True(stated.Combinable && stated.CombinableStated && stated.ExponentStated);
         Assert.Equal(0.5, stated.CombinableExponent);
         var tuning = new CommNetTuning(new[]
         {
-            new CommNetTuningRow(CommNetTuning.DefaultCombinableKey, 1.0, "[OBS] test", ""), new CommNetTuningRow(CommNetTuning.DefaultCombinableExponentKey, 0.75, "[OBS] test", ""),
+            new CommNetTuningRow(CommNetTuning.DefaultCombinableKey, 1.0, "[OBS] test", ""), new CommNetTuningRow(CommNetTuning.DefaultCombinableExponentKey, 0.5, "[OBS] test", ""),
         });
         var tuned = AntennaDefinition.From(Module("RELAY", 1000), tuning)!;
         Assert.True(tuned.Combinable);
-        Assert.Equal(0.75, tuned.CombinableExponent);
+        Assert.Equal(0.5, tuned.CombinableExponent);
         Assert.Equal(10, CommNetTuning.Default.Rows.Count);
-        Assert.All(CommNetTuning.Default.Rows, r => Assert.Equal("[H]", r.Source));
+        Assert.All(CommNetTuning.Default.Rows, r => Assert.True(r.Source == "[H]" || r.Source == "[P] " + CommNetTuning.WikiCommNetUrl, r.Key + " " + r.Source));
         Assert.Null(AntennaDefinition.From(Module("SATELLITE", 1000)));
     }
 
@@ -121,12 +121,13 @@ public class CommNet425Tests
             Part("a", "INTERNAL", 5_000, combinable: null), Part("b", "DIRECT", 500_000), Part("c", "DIRECT", 500_000), Part("d", "RELAY", 2_000_000_000),
         });
         Assert.Equal(5_000, s.Internal.CombinedMetres, 9);
-        Assert.Equal(1_000_000, s.Direct.CombinedMetres, 3);
+        Assert.Equal(500_000 * System.Math.Pow(2.0, 0.75), s.Direct.CombinedMetres, 3); // no stated exponent: the default 0.75 (plan 444)
         Assert.Equal(2_000_000_000, s.Relay.CombinedMetres, 3);
         Assert.True(s.HasRelay);
-        Assert.Equal(2_000_000_000, s.BestCombinedMetres, 3);
+        // The vessel's own link combines its direct and relay antennas (plan 444): 2 Gm and two 500 km, e = 0.75.
+        Assert.Equal(2e9 * System.Math.Pow(1.0 + 1e6 / 2e9, 0.75), s.BestCombinedMetres, 3);
         Assert.Equal(4, s.Antennas.Count);
-        Assert.Equal("direct 1 Mm (2 antennas, 2 combine) | relay 2 Gm | internal 5 km", s.DebugLine);
+        Assert.Equal("direct 841 km (2 antennas, 2 combine) | relay 2 Gm | internal 5 km", s.DebugLine);
     }
 
     [Fact]
@@ -258,9 +259,11 @@ public class CommNet425Tests
     }
 
     [Fact]
-    public void The_default_table_records_no_dsn_power_and_a_figure_file_gives_each_level()
+    public void The_default_table_records_the_wikis_dsn_powers_and_a_figure_file_gives_each_level()
     {
-        Assert.All(DsnPowerRules.ByLevel(FacilityLimitsTable.Default), p => Assert.Null(p));
+        // Plan 444 [P]: 2 Gm, 50 Gm and 250 Gm by tracking station level.
+        Assert.Equal(new double?[] { 2e9, 5e10, 2.5e11 }, DsnPowerRules.ByLevel(FacilityLimitsTable.Default));
+        Assert.All(FacilityLimitsTable.Default.Rows.Where(r => r.Key == FacilityLimitKeys.DsnPower), r => Assert.StartsWith("[P] " + CommNetTuning.WikiCommNetUrl, r.Source));
         Assert.Null(DsnPowerRules.StationPower(null));
         var figures = TestFigures();
         Assert.Equal(new double?[] { 1000, 20000, 300000 }, DsnPowerRules.ByLevel(figures));
@@ -274,7 +277,7 @@ public class CommNet425Tests
     {
         var figures = TestFigures();
         var session = TestCraftHelper.CreateSession();
-        Assert.Null(session.DsnPowerNow); // no limits table recorded: not known
+        Assert.Equal(2.5e11, session.DsnPowerNow); // no career facilities: the top level of the shipped table
         foreach (var (level, expected) in new[] { (1, 1000.0), (2, 20000.0), (3, 300000.0) })
         {
             var state = CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career"));
@@ -292,7 +295,7 @@ public class CommNet425Tests
     }
 
     [Fact]
-    public void Without_facility_levels_the_top_level_applies_and_the_readout_says_when_no_figure_is_recorded()
+    public void Without_facility_levels_the_top_level_applies_and_the_readout_says_the_power()
     {
         var session = TestCraftHelper.CreateSession();
         Assert.Equal(FacilityBuildings.MaxLevel, session.DsnLevel);
@@ -301,7 +304,7 @@ public class CommNet425Tests
         foreach (var line in lines)
             _out.WriteLine(line);
         Assert.StartsWith("Antennas: ", lines[0]);
-        Assert.Contains(lines, l => l == "DSN power (tracking station level 3): not recorded");
+        Assert.Contains(lines, l => l == "DSN power (tracking station level 3): 250 Gm");
         Assert.Contains(lines, l => l.StartsWith("Ground stations: ", StringComparison.Ordinal));
     }
 
@@ -342,7 +345,7 @@ public class CommNet425Tests
         Assert.All(before.Antennas, a => Assert.True(a.Active));
         Assert.Equal(5_000, before.Internal.CombinedMetres, 6);
         Assert.Equal(1_000_000, before.Direct.CombinedMetres, 3);                 // two 500 km, exponent 1 stated: 1 Mm
-        Assert.Equal(100e9 + 2 * 5e6, before.Relay.CombinedMetres, 0);           // one 100 Gm and two 5 Mm, no stated exponent: the default 1, a plain sum
+        Assert.Equal(100e9 * System.Math.Pow(1.0 + 2 * 5e6 / 100e9, 0.75), before.Relay.CombinedMetres, 0); // one 100 Gm and two 5 Mm, no stated exponent: the default 0.75 (plan 444)
         Assert.Equal(3, before.Relay.CombinableCount);
         Assert.True(before.HasRelay);
         // Retract the two HG-type relays: only the big one is left, 100 Gm. Retract the two direct antennas: none works.

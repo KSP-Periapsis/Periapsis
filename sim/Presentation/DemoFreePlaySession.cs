@@ -1828,7 +1828,12 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>Remove the selected manoeuvre node from the plan.</summary>
-    public void RemoveSelectedManoeuvre() => ManoeuvrePlan.RemoveSelected();
+    public void RemoveSelectedManoeuvre()
+    {
+        if (ManeuverControlRefusal() is not null)
+            return; // plan 444: without control (or a pilot, when crewed and unconnected) a node cannot be deleted either
+        ManoeuvrePlan.RemoveSelected();
+    }
 
     /// <summary>
     /// Execute the selected manoeuvre node (apply the burn to the live vessel).

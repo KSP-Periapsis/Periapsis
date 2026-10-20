@@ -41,19 +41,35 @@ public static class DifficultyPresets
         "[P] modal value of each option across the 16 shipped mission/scenario parameter blocks (respawn 16/16, starting science and reputation 0 16/16, quick save 16/16, " +
         "quick load, restart and leave-to-editor 15/16, missing crews respawn 15/16, entry purchase bypass 15/16, stock vessels off 15/16, multipliers 1 in 12/16, heat 1 in 13/16, " +
         "starting funds 25000 in 12/16, decline penalty 1 in 12/16; plan 429's network block: require signal and plasma blackout false 16/16, extra stations true 16/16, DSN modifier 1 16/16, " +
-        "range modifier 1 in 10/16, occlusion 0.9 and 0.75 in 12/16, and the network itself off in every mode by owner decision); a mission's values, not a preset definition";
+        "range modifier 1 in 10/16, occlusion 0.9 and 0.75 in 12/16, and the network on from plan 444, below); a mission's values, not a preset definition";
 
     private const string UnknownSource = "[H] not known: no install file defines the preset; Normal's values stand in until an owner observation (docs/plans/career/01)";
 
     private static readonly DifficultyPreset[] Table =
     {
-        new(EasyName, false, UnknownSource, Normal(EasyName)),
-        new(NormalName, true, NormalSource, Normal(NormalName)),
-        new(ModerateName, false, UnknownSource, Normal(ModerateName)),
-        new(HardName, false, UnknownSource, Normal(HardName)),
+        // Plan 444: the network block of every preset is the wiki's table [P]: off for Easy (its other network rows read as Normal's), on for Normal, Moderate and Hard with range 1, 0.8 and
+        // 0.65, vacuum occlusion 0.9, 1 and 1, atmosphere occlusion 0.75, 0.85 and 1; require signal, plasma blackout off and the DSN modifier 1 in all. The non-network rows of Easy,
+        // Moderate and Hard stay Normal's (not known).
+        new(EasyName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(EasyName, false, 1.0, 0.9, 0.75)),
+        new(NormalName, true, NormalSource + "; network " + CommNetPresetSource, WithNetwork(NormalName, true, 1.0, 0.9, 0.75)),
+        new(ModerateName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(ModerateName, true, 0.8, 1.0, 0.85)),
+        new(HardName, false, UnknownSource + "; network " + CommNetPresetSource, WithNetwork(HardName, true, 0.65, 1.0, 1.0)),
     };
 
+    /// <summary>The wiki page the network's per-preset values come from (plan 444, <c>[P]</c>, owner-approved secondary source).</summary>
+    public const string CommNetPresetSource = "[P] " + Periapsis.Sim.CommNet.CommNetTuning.WikiCommNetUrl;
+
     private static GameDifficulty Normal(string name) => new() { Preset = name };
+
+    private static GameDifficulty WithNetwork(string name, bool enabled, double range, double occlusionVacuum, double occlusionAtmosphere)
+    {
+        var d = Normal(name);
+        d.CommNet.Enabled = enabled;
+        d.CommNet.RangeMultiplier = range;
+        d.CommNet.OcclusionVacuum = occlusionVacuum;
+        d.CommNet.OcclusionAtmosphere = occlusionAtmosphere;
+        return d;
+    }
 
     /// <summary>The presets in the order the original's dictionary lists them (Easy, Normal, Moderate, Hard); Custom is not a row.</summary>
     public static IReadOnlyList<DifficultyPreset> Rows => Table;
@@ -82,6 +98,15 @@ public static class DifficultyPresets
         return copy;
     }
 
-    /// <summary>The difficulty of a game of <paramref name="mode"/> that has none stored: Normal's values (sandbox keeps every permission on, so it reads as the same row).</summary>
-    public static GameDifficulty ForMode(string? mode) => Create(NormalName);
+    /// <summary>
+    /// The difficulty of a game of <paramref name="mode"/> that has none stored: Normal's values (sandbox keeps every permission on, so it reads as the same row), with the network
+    /// <b>off</b>: a game saved before the network existed, and a session nobody gave a difficulty, play exactly as they did. A new game takes <see cref="Create"/>, whose Normal, Moderate
+    /// and Hard rows have the network on (plan 444).
+    /// </summary>
+    public static GameDifficulty ForMode(string? mode)
+    {
+        var d = Create(NormalName);
+        d.CommNet.Enabled = false;
+        return d;
+    }
 }

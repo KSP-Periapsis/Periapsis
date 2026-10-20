@@ -99,8 +99,8 @@ public sealed class GroundStationSet
 
 /// <summary>
 /// The deep space network's power (commnet step 02). The install holds no figure for it: the tracking station's three levels each list a "Max DSN Power" stat whose number is not in any
-/// file (<c>docs/17</c> section 5.4), so the figures are the limits table's <c>dsnPower</c> rows (<see cref="FacilityLimitsTable"/>), empty until the owner records them, and nothing here
-/// types one. A station's power is the level's figure times the game's DSN multiplier (step 08; 1 here).
+/// file (<c>docs/17</c> section 5.4), so the figures are the limits table's <c>dsnPower</c> rows (<see cref="FacilityLimitsTable"/>): since plan 444 the wiki's 2 Gm, 50 Gm and 250 Gm
+/// (<c>[P]</c>, <see cref="CommNetTuning.WikiCommNetUrl"/>), replaced by any limits file the owner gives. A station's power is the level's figure times the game's DSN multiplier.
 /// </summary>
 public static class DsnPowerRules
 {

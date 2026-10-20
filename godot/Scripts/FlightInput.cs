@@ -535,9 +535,12 @@ public sealed class FlightInput
         var state = _session.PrimaryControlState;
         if (state == Periapsis.Sim.CommNet.ControlState.Full)
             return;
-        var throttleKey = keys.ThrottleUp || keys.ThrottleDown || keys.ThrottleMax || keys.ThrottleCut;
-        _throttle = _session.CurrentControls.Throttle;
-        if (!throttleKey && !keys.Stage)
+        // Plan 444: partial control takes full throttle and cut (the session snaps the value); the up and down keys do nothing.
+        var partial = state == Periapsis.Sim.CommNet.ControlState.Partial;
+        var rampKey = keys.ThrottleUp || keys.ThrottleDown;
+        var throttleKey = rampKey || keys.ThrottleMax || keys.ThrottleCut;
+        _throttle = partial && keys.ThrottleMax ? 1.0 : partial && keys.ThrottleCut ? 0.0 : _session.CurrentControls.Throttle;
+        if (partial ? !rampKey && !keys.Stage : !throttleKey && !keys.Stage)
             return;
         var now = Time.GetTicksMsec();
         if (now - _networkRefusalMs < 1000)

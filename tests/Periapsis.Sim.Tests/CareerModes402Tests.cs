@@ -311,7 +311,7 @@ public class CareerModes402Tests
             var slug = folder.CreateGame("Defaults", "Career");
             var read = folder.ReadDifficulty(slug);
             Assert.Equal("Normal", read.Preset);
-            Assert.True(read.SameValues(DifficultyPresets.Create("Normal")));
+            Assert.True(read.SameValues(DifficultyPresets.ForMode("Career"))); // Normal's values with the network off (plan 444: only a chosen preset turns it on)
             Assert.Equal(25000.0, folder.ReadCareer(slug).Funds, 6);
         }
         finally
@@ -336,7 +336,7 @@ public class CareerModes402Tests
             File.Delete(Path.Combine(root, slug, "career.json"));
 
             Assert.Equal("Career", folder.ReadMode(slug));
-            Assert.True(folder.ReadDifficulty(slug).SameValues(DifficultyPresets.Create("Normal")));
+            Assert.True(folder.ReadDifficulty(slug).SameValues(DifficultyPresets.ForMode("Career")));
             Assert.Equal(0.0, folder.ReadCareer(slug).Funds, 6);
         }
         finally

@@ -15,6 +15,9 @@ public sealed record CommNetTuningRow(string Key, double Value, string Source, s
 /// </summary>
 public sealed class CommNetTuning
 {
+    /// <summary>The wiki page plan 444 took the combination exponent, the signal curve, the DSN powers and the control rules from (owner-approved secondary source, <c>[P]</c>).</summary>
+    public const string WikiCommNetUrl = "https://wiki.kerbalspaceprogram.com/wiki/CommNet";
+
     /// <summary>Key of <see cref="DefaultCombinable"/>.</summary>
     public const string DefaultCombinableKey = "defaultCombinable";
 
@@ -31,8 +34,8 @@ public sealed class CommNetTuning
     public bool DefaultCombinable => Get(DefaultCombinableKey) > 0.5;
 
     /// <summary>
-    /// The exponent of an antenna whose config does not state <c>antennaCombinableExponent</c>. <c>[H]</c> 1 (plain sum): the install states the key on one block of 49, with the value 1; the
-    /// other ten combinable antennas state none <c>[VERIFY: the in-game combined range for 2 and 3 identical antennas]</c>.
+    /// The exponent of an antenna whose config does not state <c>antennaCombinableExponent</c>. <c>[P]</c> 0.75 (plan 444: the wiki's CommNet page, owner-approved secondary source,
+    /// <see cref="WikiCommNetUrl"/>; the install states the key on one block of 49, with the value 1, and the other ten combinable antennas state none).
     /// </summary>
     public double DefaultCombinableExponent => Get(DefaultCombinableExponentKey);
 
@@ -46,7 +49,8 @@ public sealed class CommNetTuning
     public const string OcclusionMarginKey = "occlusionMarginMetres";
 
     /// <summary>
-    /// How a link's signal falls with distance (commnet step 03). <c>[H]</c> linear <c>[VERIFY: the displayed signal at half the range, and at the range edge]</c>.
+    /// How a link's signal falls with distance (commnet step 03). <c>[P]</c> the eased curve <c>s = (3 - 2x) x^2</c>, <c>x = 1 - d / range</c> (plan 444, the wiki's CommNet page,
+    /// <see cref="WikiCommNetUrl"/>).
     /// </summary>
     public SignalCurve StrengthCurve => Get(StrengthCurveKey) > 0.5 ? SignalCurve.Smooth : SignalCurve.Linear;
 
@@ -110,8 +114,8 @@ public sealed class CommNetTuning
     public static CommNetTuning Default { get; } = new(new[]
     {
         new CommNetTuningRow(DefaultCombinableKey, 0.0, "[H]", "an absent antennaCombinable reads as false (38 internal antennas state none); VERIFY with two identical antennas that state no key"),
-        new CommNetTuningRow(DefaultCombinableExponentKey, 1.0, "[H]", "an absent antennaCombinableExponent reads as 1, the one value the install states (1 of 49 blocks); VERIFY the in-game combined range for 2 and 3 identical antennas"),
-        new CommNetTuningRow(StrengthCurveKey, 0.0, "[H]", "0 linear s = 1 - d/range, 1 the eased 3x^2 - 2x^3; VERIFY the displayed signal at half the range and at the range edge"),
+        new CommNetTuningRow(DefaultCombinableExponentKey, 0.75, "[P] " + WikiCommNetUrl, "an absent antennaCombinableExponent reads as 0.75 (wiki, secondary source); the install states the key on 1 of 49 blocks, with the value 1"),
+        new CommNetTuningRow(StrengthCurveKey, 1.0, "[P] " + WikiCommNetUrl, "1 the eased s = (3 - 2x) x^2 with x = 1 - d/range (wiki, secondary source), 0 linear s = x"),
         new CommNetTuningRow(PathRuleKey, 0.0, "[H]", "0 the product of the link strengths, 1 the weakest link; VERIFY the signal of a vessel reaching a station through one relay"),
         new CommNetTuningRow(OcclusionMarginKey, 0.0, "[H]", "metres added to a body's radius in the line-of-sight test; none recorded; VERIFY how far above the limb a vessel loses a station"),
         new CommNetTuningRow(ConnectionHoldKey, 2.0, "[H]", "solves a connected or not-connected state must hold before control and messages follow; VERIFY the original's flicker behaviour at the range edge"),

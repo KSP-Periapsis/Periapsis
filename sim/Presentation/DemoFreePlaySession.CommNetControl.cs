@@ -91,6 +91,13 @@ public sealed partial class DemoFreePlaySession
         if (_controls.StageRequested)
             PostControlMessage(ControlRules.Refusal(state, ControlAction.Stage)!);
         var held = _commNetHeldThrottle ?? 0.0;
+        if (state == ControlState.Partial)
+        {
+            // Plan 444: partial control takes a throttle of zero or full only. An unchanged throttle stays where the last full-control step left it (a burn at 60 % keeps 60 % until the
+            // pilot asks for full or cut); any other value is snapped.
+            held = System.Math.Abs(_controls.Throttle - held) < 1e-9 ? held : ControlRules.PartialThrottle(_controls.Throttle);
+            _commNetHeldThrottle = held;
+        }
         var keepAttitude = ControlRules.Allows(state, ControlAction.Attitude);
         _controls = _controls with
         {
@@ -107,8 +114,30 @@ public sealed partial class DemoFreePlaySession
         };
     }
 
-    /// <summary>Null when the active vessel can plan and execute manoeuvre nodes, else why not: a vessel with no control cannot burn (plan 429, partial control can still plan).</summary>
-    public string? ManeuverControlRefusal() => ControlRefusal(ControlAction.ManoeuvreNode);
+    /// <summary>
+    /// Null when the active vessel can create and delete manoeuvre nodes, else why not (plan 444, the wiki's rules): partial control and none take every node, and a crewed vessel with
+    /// no connection needs a pilot aboard.
+    /// </summary>
+    public string? ManeuverControlRefusal()
+    {
+        if (!CommNetEnabled || World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].Kind != VesselKind.Craft)
+            return null;
+        var index = PrimaryVesselIndex;
+        var crewed = IsCrewedForControl(index);
+        var connected = _commNetWatcher.IsConnected(CommNetNodeId(index));
+        return ControlRules.NodeRefusal(ControlStateOf(index), true, crewed, connected, crewed && HasPilotAboard(index));
+    }
+
+    private bool HasPilotAboard(int vesselIndex)
+    {
+        if (World.Vessels[vesselIndex].Crew is not { } aboard)
+            return false;
+        foreach (var names in aboard.Values)
+            foreach (var name in names)
+                if (Roster.Find(name) is { Role: Periapsis.Sim.Crew.CrewRole.Pilot })
+                    return true;
+        return false;
+    }
 
     private void PostConnectionChanges(IReadOnlyList<ConnectionChange> changes)
     {

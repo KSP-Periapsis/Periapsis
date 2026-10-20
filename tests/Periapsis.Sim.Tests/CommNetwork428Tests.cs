@@ -27,8 +27,11 @@ public class CommNetwork428Tests
     private static CommNode Vessel(string id, double x, double y = 0, double z = 0, double best = 1e6, double relay = 0) =>
         CommNode.Vessel(id, id, new Vec3(x, y, z), best, relay);
 
+    // The hand-solved geometry below is written for the linear curve; the shipped default is the wiki's eased one (plan 444), tested by name in CommNetDsn444Tests.
+    private static readonly CommNetTuning LinearTuning = new(CommNetTuning.Default.Rows.Select(r => r.Key == CommNetTuning.StrengthCurveKey ? r with { Value = 0.0 } : r));
+
     private static CommNetSolution Solve(CommNode[] nodes, CommOccluder[]? bodies = null, OcclusionMemory? memory = null) =>
-        CommNetwork.Solve(nodes, bodies ?? Array.Empty<CommOccluder>(), CommNetTuning.Default, memory);
+        CommNetwork.Solve(nodes, bodies ?? Array.Empty<CommOccluder>(), LinearTuning, memory);
 
     // ---- link range and signal strength ------------------------------------------------------------------------------------------
 
@@ -78,15 +81,15 @@ public class CommNetwork428Tests
     public void The_tuning_table_labels_the_new_rows_as_hypotheses_and_picks_the_candidates()
     {
         var t = CommNetTuning.Default;
-        Assert.Equal(SignalCurve.Linear, t.StrengthCurve);
+        Assert.Equal(SignalCurve.Smooth, t.StrengthCurve); // plan 444 [P]
         Assert.Equal(PathStrengthRule.Product, t.PathRule);
         Assert.Equal(0.0, t.OcclusionMarginMetres);
         var other = new CommNetTuning(new[]
         {
-            new CommNetTuningRow(CommNetTuning.StrengthCurveKey, 1, "[OBS] test", ""), new CommNetTuningRow(CommNetTuning.PathRuleKey, 1, "[OBS] test", ""),
+            new CommNetTuningRow(CommNetTuning.StrengthCurveKey, 0, "[OBS] test", ""), new CommNetTuningRow(CommNetTuning.PathRuleKey, 1, "[OBS] test", ""),
             new CommNetTuningRow(CommNetTuning.OcclusionMarginKey, 250, "[OBS] test", ""),
         });
-        Assert.Equal(SignalCurve.Smooth, other.StrengthCurve);
+        Assert.Equal(SignalCurve.Linear, other.StrengthCurve);
         Assert.Equal(PathStrengthRule.Minimum, other.PathRule);
         Assert.Equal(250.0, other.OcclusionMarginMetres);
     }
@@ -442,10 +445,12 @@ public class CommNetwork428Tests
             return;
         for (var i = 0; i < 50; i++)
             s.Step(0.02);
-        // No DSN power recorded: nothing can reach a station, and the readout says so.
+        // A deep space network of zero power: nothing can reach a station (the shipped table's figures are the wiki's since plan 444).
+        var zero = FacilityLimitsTable.Parse("TrackingStation 1 dsnPower 0\nTrackingStation 2 dsnPower 0\nTrackingStation 3 dsnPower 0\n", "[OBS] test fixture", out var zeroProblems);
+        Assert.Empty(zeroProblems);
+        s.Facilities = new FacilityLevels("Career", CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career")), 3, FacilityPrices.None, null, null, zero);
         var none = s.CommNetReadout(0);
         Assert.Contains(none, l => l.StartsWith("Link: ", StringComparison.Ordinal) && l.Contains("no connection", StringComparison.Ordinal));
-        Assert.Contains(none, l => l.Contains("no DSN power is recorded", StringComparison.Ordinal));
         // With a fixture figure the craft on the pad, a few metres from the space centre's node, is connected at nearly full strength over one hop.
         var state = CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career"));
         s.Facilities = new FacilityLevels("Career", state, 3, FacilityPrices.None, null, null, Figures());

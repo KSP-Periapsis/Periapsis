@@ -12,8 +12,8 @@ namespace Periapsis.Sim.CommNet;
 /// <para>
 /// <b>Values.</b> The defaults are the modal value over the 16 shipped mission and scenario blocks that carry <c>CommNetParams</c> <c>[P]</c> (a mission's own values, not a preset's):
 /// require signal false 16 of 16, plasma blackout false 16 of 16, extra ground stations true 16 of 16, DSN modifier 1 in 16 of 16, range modifier 1 in 10 of 16 (1.5 in 3, 10 in 2, 0.65 in 1),
-/// occlusion vacuum 0.9 and atmosphere 0.75 in 12 of 16 (0 in 3, 1 in 1). <b>Enabled is false by default in every mode</b> (owner, 2026-10-20): the deep space network's powers are not
-/// recorded yet (<c>docs/38</c> section 4), so with the network on no craft would reach a station.
+/// occlusion vacuum 0.9 and atmosphere 0.75 in 12 of 16 (0 in 3, 1 in 1). <b>The class's own Enabled is false</b> (a game saved before the network reads as off); the new-game presets set the options from the wiki's table (plan 444, <c>[P]</c>,
+/// <see cref="CommNetTuning.WikiCommNetUrl"/>, <see cref="Periapsis.Sim.Career.DifficultyPresets"/>), the deep space network's powers being recorded now (<c>docs/38</c> section 4).
 /// </para>
 /// </summary>
 public sealed class CommNetOptions
@@ -30,7 +30,7 @@ public sealed class CommNetOptions
     /// <summary>The occlusion multiplier for a body with an atmosphere: 0.75 in 12 of 16 shipped blocks <c>[P]</c>.</summary>
     public const double DefaultOcclusionAtmosphere = 0.75;
 
-    /// <summary>The network is on: links are solved, probes need a connection, science needs one. Off by default everywhere (the DSN powers are not recorded).</summary>
+    /// <summary>The network is on: links are solved, probes need a connection, science needs one. A stored game without the block reads as off; a new game takes its preset's value (plan 444: on for Normal, Moderate and Hard).</summary>
     [JsonProperty("enabled")]
     public bool Enabled { get; set; }
 

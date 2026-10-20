@@ -109,8 +109,8 @@ public sealed class GameDifficulty
     // ---- communication network (plan 429, commnet step 08) -----------------------------------------------------------------------
 
     /// <summary>
-    /// The network's options (<c>difficulty.commNet</c> in <c>game.json</c>). A stored file without the object reads as off (existing games are unchanged); the network is off in every new
-    /// game too until the deep space network's powers are recorded.
+    /// The network's options (<c>difficulty.commNet</c> in <c>game.json</c>). A stored file without the object reads as off (existing games are unchanged); a new game takes its preset's
+    /// block (plan 444: on for Normal, Moderate and Hard, off for Easy).
     /// </summary>
     [JsonProperty("commNet")]
     public Periapsis.Sim.CommNet.CommNetOptions CommNet

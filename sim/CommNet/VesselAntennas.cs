@@ -17,10 +17,10 @@ public readonly record struct AntennaGroupPower(int Count, int CombinableCount, 
 }
 
 /// <summary>
-/// The combination of antennas of one type (commnet step 01). <b>The rule is <c>[VERIFY]</c></b> and kept in this one function so the owner's readout can replace it:
-/// the combinable antennas of a group form one set with the strongest P and the sum S of their powers, the set's power is <c>P x (S / P)^e</c> with e the strongest one's
-/// <c>antennaCombinableExponent</c> (a plain sum when e is 1); a non-combinable antenna never adds and stands alone; the group's power is the best of the set and the single
-/// non-combinable antennas.
+/// The combination of antennas (commnet step 01; plan 444 took the rule from the wiki's CommNet page, <c>[P]</c>, <see cref="CommNetTuning.WikiCommNetUrl"/>): the combinable antennas
+/// form one set with the strongest P and the sum S of their powers, the set's power is <c>P x (S / P)^e</c> with e the power-weighted mean of their
+/// <c>antennaCombinableExponent</c> (a plain sum when e is 1; two identical antennas of exponent 0.75 give 2^0.75, about 1.68 times one); a non-combinable antenna never adds and
+/// stands alone; the group's power is the best of the set and the single non-combinable antennas.
 /// </summary>
 public static class AntennaCombination
 {
@@ -33,7 +33,7 @@ public static class AntennaCombination
         var strongest = 0.0;
         var setStrongest = 0.0;
         var setSum = 0.0;
-        var setExponent = 1.0;
+        var setExponentWeighted = 0.0;
         var set = 0;
         var loneBest = 0.0;
         foreach (var a in antennas)
@@ -45,18 +45,15 @@ public static class AntennaCombination
             {
                 set++;
                 setSum += a.PowerMetres;
-                if (a.PowerMetres > setStrongest)
-                {
-                    setStrongest = a.PowerMetres;
-                    setExponent = a.CombinableExponent;
-                }
+                setExponentWeighted += a.PowerMetres * a.CombinableExponent;
+                setStrongest = System.Math.Max(setStrongest, a.PowerMetres);
             }
             else
             {
                 loneBest = System.Math.Max(loneBest, a.PowerMetres);
             }
         }
-        var combinedSet = set == 0 ? 0.0 : setStrongest * System.Math.Pow(setSum / setStrongest, setExponent);
+        var combinedSet = set == 0 ? 0.0 : setStrongest * System.Math.Pow(setSum / setStrongest, setExponentWeighted / setSum);
         return new AntennaGroupPower(antennas.Count, set, strongest, System.Math.Max(combinedSet, loneBest));
     }
 }
@@ -95,13 +92,17 @@ public sealed class VesselAntennaSummary
     /// <summary>The relay antennas, combined.</summary>
     public AntennaGroupPower Relay { get; }
 
-    internal VesselAntennaSummary(IReadOnlyList<VesselAntenna> antennas, int unrecognised, AntennaGroupPower internalPower, AntennaGroupPower direct, AntennaGroupPower relay)
+    /// <summary>The direct and relay antennas combined as one set: the power of the vessel's own link (plan 444: a vessel relaying for others counts only its relay antennas, its own link counts both).</summary>
+    public AntennaGroupPower Own { get; }
+
+    internal VesselAntennaSummary(IReadOnlyList<VesselAntenna> antennas, int unrecognised, AntennaGroupPower internalPower, AntennaGroupPower direct, AntennaGroupPower relay, AntennaGroupPower own)
     {
         Antennas = antennas;
         Unrecognised = unrecognised;
         Internal = internalPower;
         Direct = direct;
         Relay = relay;
+        Own = own;
     }
 
     /// <summary>True when at least one relay antenna works: the vessel can carry other vessels' signals (step 03).</summary>
@@ -115,8 +116,8 @@ public sealed class VesselAntennaSummary
         _ => Internal,
     };
 
-    /// <summary>The strongest combined power over the three groups (a readout figure; which group a link uses is step 03's).</summary>
-    public double BestCombinedMetres => System.Math.Max(Internal.CombinedMetres, System.Math.Max(Direct.CombinedMetres, Relay.CombinedMetres));
+    /// <summary>The power of the vessel's own link: the direct and relay antennas combined, or the built-in antenna when that is stronger.</summary>
+    public double BestCombinedMetres => System.Math.Max(Internal.CombinedMetres, Own.CombinedMetres);
 
     /// <summary>One line for the debug readout: <c>direct 500 km (2 antennas, 2 combine) | relay 2 Gm | internal 5 km</c>, <c>none</c> for an empty group.</summary>
     public string DebugLine => string.Join(" | ", new[] { Describe(AntennaType.Direct), Describe(AntennaType.Relay), Describe(AntennaType.Internal) });
@@ -163,6 +164,9 @@ public static class VesselAntennas
                 (definition.Type switch { AntennaType.Direct => directSet, AntennaType.Relay => relaySet, _ => internalSet }).Add(definition);
             }
         }
-        return new VesselAntennaSummary(all, unrecognised, AntennaCombination.Combine(internalSet), AntennaCombination.Combine(directSet), AntennaCombination.Combine(relaySet));
+        var ownSet = new List<AntennaDefinition>(directSet);
+        ownSet.AddRange(relaySet);
+        return new VesselAntennaSummary(all, unrecognised, AntennaCombination.Combine(internalSet), AntennaCombination.Combine(directSet), AntennaCombination.Combine(relaySet),
+            AntennaCombination.Combine(ownSet));
     }
 }

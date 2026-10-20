@@ -77,7 +77,7 @@ public sealed class FacilityLimitsTable
 
     /// <summary>
     /// The figures of plan 423 <c>[P]</c>: the wiki's building pages (owner-approved secondary source, 2026-10-20), by building then stat: the value at levels 1, 2 and 3, null at a level being
-    /// "unlimited" (no limit, flag true). A stat missing here has no figure (its row stays <c>[none]</c>): DSN power, the tracked object class and the tracking station's own manoeuvre-node
+    /// "unlimited" (no limit, flag true). A stat missing here has no figure (its row stays <c>[none]</c>): the tracked object class and the tracking station's own manoeuvre-node
     /// stat (the wiki gates nodes by mission control's flight planning).
     /// </summary>
     private static (string Building, string Key, double?[] Levels, string Page)[] Wiki => new (string Building, string Key, double?[] Levels, string Page)[]
@@ -96,6 +96,8 @@ public sealed class FacilityLimitsTable
         (FacilityBuildings.Runway, FacilityLimitKeys.MaxWidthMetres, new double?[] { 15, 28, null }, "Kerbal_Space_Center"),
         (FacilityBuildings.Runway, FacilityLimitKeys.MaxLengthMetres, new double?[] { 20, 36, null }, "Kerbal_Space_Center"),
         (FacilityBuildings.TrackingStation, FacilityLimitKeys.PatchedConics, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
+        // Plan 444: the deep space network's range in metres, 2 Gm, 50 Gm and 250 Gm (the wiki's CommNet page, [P]).
+        (FacilityBuildings.TrackingStation, FacilityLimitKeys.DsnPower, new double?[] { 2e9, 5e10, 2.5e11 }, "CommNet"),
         (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.ScienceLimit, new double?[] { 100, 500, null }, "Kerbal_Space_Center"),
         (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.EvaSurfaceSamples, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),
         (FacilityBuildings.ResearchAndDevelopment, FacilityLimitKeys.ResourceTransfer, new double?[] { 0, 1, 1 }, "Kerbal_Space_Center"),

@@ -51,16 +51,11 @@ public class CommNetSession429Tests
         return table;
     }
 
-    /// <summary>Career facilities with the fixture figures, or with none recorded (the table of the shipped game).</summary>
+    /// <summary>Career facilities with the fixture figures, or with a deep space network of zero power (no station links with anything: the old "none recorded" state).</summary>
     private static void Dsn(DemoFreePlaySession s, bool recorded, FacilityLimitsTable? table = null)
     {
-        if (!recorded)
-        {
-            s.Facilities = null;
-            return;
-        }
         var state = CareerState.ForNewGame("Career", DifficultyPresets.ForMode("Career"));
-        s.Facilities = new FacilityLevels("Career", state, 3, FacilityPrices.None, null, null, table ?? Figures());
+        s.Facilities = new FacilityLevels("Career", state, 3, FacilityPrices.None, null, null, recorded ? table ?? Figures() : Figures(0, 0, 0));
     }
 
     private static GameDifficulty On(bool require = false, Action<CommNetOptions>? tune = null)
@@ -94,19 +89,26 @@ public class CommNetSession429Tests
         Assert.Equal(0.6, s.CurrentControls.Throttle, 6);
         Assert.Equal(0.3, s.CurrentControls.PitchRate, 6);
 
-        // The network goes away: after the hold (two solves) the probe has partial control: attitude yes, throttle, translation and staging no, the throttle holds where it was.
+        // The network goes away: after the hold (two solves) the probe has partial control (plan 444, the wiki): the assist's lock and a throttle of zero or full; no steering, translation or
+        // staging. An unchanged throttle holds where it was; any other is snapped to zero or full.
         Dsn(s, false);
         Run(s, 0.5);
         Assert.Equal(ControlState.Full, s.PrimaryControlState); // not yet: the state holds for two solves
         Run(s, 3);
         Assert.Equal(ControlState.Partial, s.PrimaryControlState);
-        Steer(s, 1.0, pitch: 0.5, translate: 1.0, stage: true);
+        Steer(s, 0.6, pitch: 0.0);
         s.Step(0.02);
         Assert.Equal(0.6, s.CurrentControls.Throttle, 6);
-        Assert.Equal(0.5, s.CurrentControls.PitchRate, 6);
+        Steer(s, 1.0, pitch: 0.5, translate: 1.0, stage: true);
+        s.Step(0.02);
+        Assert.Equal(1.0, s.CurrentControls.Throttle, 6);
+        Assert.Equal(0.0, s.CurrentControls.PitchRate, 6);
         Assert.Equal(0.0, s.CurrentControls.TranslateRight, 6);
         Assert.False(s.CurrentControls.StageRequested);
         Assert.Contains("partial control", s.LastControlMessage!.Value.Message);
+        Steer(s, 0.3);
+        s.Step(0.02);
+        Assert.Equal(0.0, s.CurrentControls.Throttle, 6);
 
         // Signal required: none at all.
         s.Difficulty = On(require: true);
@@ -233,12 +235,15 @@ public class CommNetSession429Tests
         Run(s, 3);
         Assert.Null(s.ManeuverFacilityRefusal());
         Dsn(s, false);
+        s.UpgradeAllFacilities(); // the zero-power table starts at level 1 again
         Run(s, 4);
         Assert.Equal(ControlState.Partial, s.PrimaryControlState);
         Assert.Contains("partial control", s.TriggerActionGroup(ActionGroupFlags.Light).Message);
         Assert.DoesNotContain("partial control", s.TriggerActionGroup(ActionGroupFlags.SAS).Message ?? "");
-        Assert.Null(s.ManeuverFacilityRefusal()); // planning is allowed in partial control
+        Assert.Contains("partial control", s.ManeuverControlRefusal()); // plan 444: no nodes in partial control
+        Assert.NotNull(s.ManeuverFacilityRefusal());
         Assert.Contains("partial control", s.ControlRefusal(ControlAction.Throttle));
+        Assert.Null(s.ControlRefusal(ControlAction.ThrottleFullOrCut));
         Assert.Null(s.ExecuteSelectedManoeuvre()); // a burn needs the throttle
         s.Difficulty = On(require: true);
         Run(s, 3);
@@ -346,13 +351,13 @@ public class CommNetSession429Tests
         if (s == null)
             return;
         s.Difficulty = On();
-        // The shipped table has an empty, labelled row: nothing is recorded, nothing connects.
-        Assert.All(FacilityLimitsTable.Default.Rows.Where(r => r.Key == FacilityLimitKeys.DsnPower), r => Assert.Equal("[none]", r.Source));
-        Assert.Null(s.DsnPowerNow);
+        // The shipped table has the wiki's figures (plan 444 [P]): a game without facility levels reads the top level and connects.
+        Assert.All(FacilityLimitsTable.Default.Rows.Where(r => r.Key == FacilityLimitKeys.DsnPower), r => Assert.StartsWith("[P] ", r.Source));
+        Assert.Equal(2.5e11, s.DsnPowerNow!.Value, 3);
         Run(s, 2);
-        Assert.False(s.CommNetConnectionOf(0)!.Connected);
-        Assert.Contains(s.CommNetReadout(0), l => l.Contains("no DSN power is recorded", StringComparison.Ordinal));
-        // A filled row is used at once, and the level's own figure applies after an upgrade.
+        Assert.True(s.CommNetConnectionOf(0)!.Connected);
+        Assert.DoesNotContain(s.CommNetReadout(0), l => l.Contains("no DSN power is recorded", StringComparison.Ordinal));
+        // A filled row replaces it at once, and the level's own figure applies after an upgrade.
         Dsn(s, true, Figures(1_000_000, 2_000_000, 4_000_000));
         Assert.Equal(1_000_000.0, s.DsnPowerNow!.Value, 6);
         s.UpgradeAllFacilities();

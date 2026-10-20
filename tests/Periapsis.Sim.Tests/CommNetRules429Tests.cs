@@ -29,7 +29,7 @@ public class CommNetRules429Tests
         Assert.Equal(expected, ControlRules.Evaluate(on, crewed, connected, require));
 
     [Fact]
-    public void What_each_state_allows_is_the_roadmaps_candidate_matrix()
+    public void What_each_state_allows_is_the_wikis_matrix()
     {
         foreach (var action in Enum.GetValues<ControlAction>())
         {
@@ -38,12 +38,30 @@ public class CommNetRules429Tests
             Assert.Null(ControlRules.Refusal(ControlState.Full, action));
             Assert.Contains("cannot be commanded", ControlRules.Refusal(ControlState.None, action));
         }
-        // Partial keeps attitude, the assist and planning; it takes the throttle, staging, translation and every other group.
-        var kept = new[] { ControlAction.Attitude, ControlAction.Assist, ControlAction.ManoeuvreNode };
+        // Plan 444 [P]: partial control is the assist's lock and the throttle at zero or full; no manoeuvre nodes, no free throttle, staging, translation or other group.
+        var kept = new[] { ControlAction.Assist, ControlAction.ThrottleFullOrCut };
         foreach (var action in Enum.GetValues<ControlAction>())
             Assert.Equal(kept.Contains(action), ControlRules.Allows(ControlState.Partial, action));
         Assert.Contains("partial control", ControlRules.Refusal(ControlState.Partial, ControlAction.Throttle));
+        Assert.Contains("partial control", ControlRules.Refusal(ControlState.Partial, ControlAction.ManoeuvreNode));
     }
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.49, 0.0)]
+    [InlineData(0.5, 1.0)]
+    [InlineData(1.0, 1.0)]
+    public void Partial_control_snaps_the_throttle_to_zero_or_full(double asked, double given) => Assert.Equal(given, ControlRules.PartialThrottle(asked), 9);
+
+    [Theory]
+    [InlineData(ControlState.Full, true, true, true, false)] // connected crew: nodes fine
+    [InlineData(ControlState.Full, true, false, false, true)] // a crew without a connection and without a pilot cannot create or delete nodes
+    [InlineData(ControlState.Full, true, false, true, false)] // with a pilot aboard it can
+    [InlineData(ControlState.Full, false, true, false, false)] // the network off or a connected vessel
+    [InlineData(ControlState.Partial, false, false, false, true)] // a probe in partial control: no nodes
+    [InlineData(ControlState.None, false, false, false, true)]
+    public void Node_creation_needs_control_and_a_pilot_when_a_crewed_vessel_has_no_connection(ControlState state, bool crewed, bool connected, bool pilot, bool refused) =>
+        Assert.Equal(refused, ControlRules.NodeRefusal(state, true, crewed, connected, pilot) is not null);
 
     // ---- connection hysteresis -----------------------------------------------------------------------------------------------------
 
@@ -135,8 +153,11 @@ public class CommNetRules429Tests
         Assert.Equal(4, t.SignalBars);
         Assert.Equal(1.0 / 3.0, t.WeakSignalBelow, 9);
         Assert.Equal(2.0 / 3.0, t.StrongSignalFrom, 9);
-        Assert.All(t.Rows, r => Assert.Equal("[H]", r.Source));
+        Assert.All(t.Rows.Where(r => r.Key is not (CommNetTuning.StrengthCurveKey or CommNetTuning.DefaultCombinableExponentKey)), r => Assert.Equal("[H]", r.Source));
     }
+
+    // The hand-solved figures below are written for the linear curve; the shipped default is the wiki's eased one (plan 444).
+    private static readonly CommNetTuning Linear = new(CommNetTuning.Default.Rows.Select(r => r.Key == CommNetTuning.StrengthCurveKey ? r with { Value = 0.0 } : r));
 
     // ---- the overlay model ---------------------------------------------------------------------------------------------------------
 
@@ -152,7 +173,7 @@ public class CommNetRules429Tests
             CommNode.Vessel("R2", "Relay 4", new Vec3(0, 100_000, 0), 1e6, 1e6),
             CommNode.Vessel("Q", "Other", new Vec3(0, 180_000, 0), 1e6, 0.0),
         };
-        return CommNetwork.Solve(nodes, Array.Empty<CommOccluder>(), CommNetTuning.Default);
+        return CommNetwork.Solve(nodes, Array.Empty<CommOccluder>(), Linear);
     }
 
     [Fact]
@@ -207,7 +228,7 @@ public class CommNetRules429Tests
             CommNode.Station("S", "Home", true, new Vec3(-700_000, 0, 0), 1e7),
             CommNode.Vessel("V", "Probe", new Vec3(700_000, 0, 0), 1e7, 0.0),
         };
-        var blocked = CommNetwork.Solve(nodes, new[] { new CommOccluder(1, "Planet", Vec3.Zero, 600_000) }, CommNetTuning.Default);
+        var blocked = CommNetwork.Solve(nodes, new[] { new CommOccluder(1, "Planet", Vec3.Zero, 600_000) }, Linear);
         var model = NetworkOverlayModel.Build(blocked, "V", NetworkOverlayMode.ActiveVessel);
         var link = Assert.Single(model.Links);
         Assert.True(link.Blocked);
@@ -235,7 +256,7 @@ public class CommNetRules429Tests
         {
             CommNode.Vessel("a", "A", new Vec3(0, 0, 0), 1e6 * factor, 1e6 * factor),
             CommNode.Vessel("b", "B", new Vec3(400_000, 0, 0), 2e6 * factor, 2e6 * factor),
-        }, Array.Empty<CommOccluder>(), CommNetTuning.Default);
+        }, Array.Empty<CommOccluder>(), Linear);
         var one = At(1.0).Links.Single();
         var two = At(2.0).Links.Single();
         Assert.Equal(System.Math.Sqrt(1e6 * 2e6), one.RangeMetres, 3);
@@ -257,7 +278,7 @@ public class CommNetRules429Tests
         var recorded = FacilityLimitsTable.Parse("TrackingStation 2 dsnPower 2000000000\n", "[OBS] fixture", out var problems).For(FacilityBuildings.TrackingStation, 2);
         Assert.Empty(problems);
         Assert.Contains("DSN power: 2 Gm", recorded.Lines(FacilityBuildings.TrackingStation));
-        Assert.Contains("DSN power: not recorded", FacilityLimitsTable.Default.For(FacilityBuildings.TrackingStation, 3).Lines(FacilityBuildings.TrackingStation));
+        Assert.Contains("DSN power: 250 Gm", FacilityLimitsTable.Default.For(FacilityBuildings.TrackingStation, 3).Lines(FacilityBuildings.TrackingStation)); // plan 444 [P]
     }
 
     [Fact]
@@ -299,12 +320,34 @@ public class CommNetRules429Tests
     [InlineData("Sandbox")]
     [InlineData("Science")]
     [InlineData("Career")]
-    public void Every_mode_and_every_preset_starts_with_the_network_off(string mode)
+    public void A_game_without_a_stored_difficulty_has_the_network_off(string mode) => Assert.False(DifficultyPresets.ForMode(mode).CommNet.Enabled);
+
+    [Theory]
+    [InlineData("Easy", false, 1.0, 0.9, 0.75)]
+    [InlineData("Normal", true, 1.0, 0.9, 0.75)]
+    [InlineData("Moderate", true, 0.8, 1.0, 0.85)]
+    [InlineData("Hard", true, 0.65, 1.0, 1.0)]
+    [InlineData("Custom", true, 1.0, 0.9, 0.75)] // a custom game starts from Normal
+    public void The_presets_carry_the_wikis_network_block(string preset, bool enabled, double range, double vacuum, double atmosphere)
     {
-        Assert.False(DifficultyPresets.ForMode(mode).CommNet.Enabled);
-        foreach (var row in DifficultyPresets.Rows)
-            Assert.False(row.Values.CommNet.Enabled);
-        Assert.False(DifficultyPresets.Create(DifficultyPresets.CustomName).CommNet.Enabled);
+        // Plan 444 [P] (https://wiki.kerbalspaceprogram.com/wiki/CommNet): off for Easy, on for the others; require signal and plasma blackout off, DSN modifier 1, extra stations on in all.
+        var o = DifficultyPresets.Create(preset).CommNet;
+        Assert.Equal(enabled, o.Enabled);
+        Assert.Equal(range, o.RangeMultiplier, 9);
+        Assert.Equal(vacuum, o.OcclusionVacuum, 9);
+        Assert.Equal(atmosphere, o.OcclusionAtmosphere, 9);
+        Assert.False(o.RequireSignalForControl);
+        Assert.False(o.PlasmaBlackout);
+        Assert.Equal(1.0, o.DsnMultiplier, 9);
+        Assert.True(o.ExtraGroundStations);
+    }
+
+    [Fact]
+    public void The_presets_are_told_apart_by_their_network_block_and_say_where_it_comes_from()
+    {
+        foreach (var name in new[] { "Easy", "Normal", "Moderate", "Hard" })
+            Assert.Equal(name, DifficultyPresets.Create(name).DetectedPreset());
+        Assert.All(DifficultyPresets.Rows, r => Assert.Contains(CommNetTuning.WikiCommNetUrl, r.Source));
     }
 
     [Fact]
