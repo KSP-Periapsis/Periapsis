@@ -35,16 +35,32 @@ public sealed class SpaceCentreNodes
     private readonly FacilityTextures _textures;
     private readonly Action<string> _log;
     private readonly Queue<FacilityNode> _pending;
-    private readonly int _tier;
+    private readonly Func<string, int> _levelOf;
     private readonly Dictionary<string, Node3D> _holders = new(StringComparer.Ordinal);
     private FacilityTreeBuild? _tree;
     private FacilityNode? _current;
     private readonly MeshRayCast _rayCast = new();
-    private readonly FacilityCollisionWorldBuilder _collisionBuilder;
+    private FacilityCollisionWorldBuilder _collisionBuilder;
     private int _collisionIndex;
+    // Plan 417: after the first full build the collision world is only rebuilt as a whole (BeginCollisionRebuild), never added to.
+    private bool _collisionFrozen;
+    private Queue<FacilityNode>? _collisionPending;
+    private FacilityCollisionWorld? _collisionNext;
+    private FacilityCollisionWorldBuilder? _collisionNextBuilder;
+    private int _collisionNextIndex;
+    private bool _collisionDirty;
 
-    /// <summary>The facility collision world built from the extracted trees (complete once <see cref="Done"/>).</summary>
-    public FacilityCollisionWorld CollisionWorld { get; } = new();
+    /// <summary>The facility collision world built from the extracted trees (complete once <see cref="Done"/> and not <see cref="CollisionStale"/>).</summary>
+    public FacilityCollisionWorld CollisionWorld { get; private set; } = new();
+
+    /// <summary>Plan 417: true after a building was rebuilt at another level or the site was moved: <see cref="CollisionWorld"/> still holds the earlier shapes until <see cref="BeginCollisionRebuild"/> has run through.</summary>
+    public bool CollisionStale { get; private set; }
+
+    /// <summary>True while the collision rebuild is working through the roster.</summary>
+    public bool CollisionRebuilding => _collisionPending is not null;
+
+    /// <summary>Raised when a collision rebuild has finished and <see cref="CollisionWorld"/> is the new world.</summary>
+    public event Action? CollisionRebuilt;
 
     /// <summary>Distinct facility textures that could not be given to the engine (plan 280: the crunched ones are transcoded, so none should be).</summary>
     public int TexturesUnavailable => _textures.Unavailable;
@@ -58,8 +74,11 @@ public sealed class SpaceCentreNodes
     /// <summary>True once every roster node has been built or skipped.</summary>
     public bool Done { get; private set; }
 
-    /// <summary>The tier the roster is built at.</summary>
-    public int Tier => _tier;
+    /// <summary>The level the launch pad is built at (the whole roster is at one tier in sandbox and science; plan 417: each building has its own level in career, see <see cref="LevelOf"/>).</summary>
+    public int Tier => _levelOf(FacilitySelection.LaunchPadNodeName);
+
+    /// <summary>The level a roster node is (or will be) built at.</summary>
+    public int LevelOf(string nodeName) => _levelOf(nodeName);
 
     /// <summary>Built tiered facilities (the ones with a tier array) by name, with the tier prefab reference chosen for each (plan 310).</summary>
     public IReadOnlyDictionary<string, (int FileId, long PathId)> ChosenTierPrefabs => _chosenTierPrefabs;
@@ -76,12 +95,18 @@ public sealed class SpaceCentreNodes
     public int FacilityCount { get; }
 
     /// <summary>The frame the site is posed by.</summary>
-    public SpaceCentreSiteFrame Frame { get; }
+    public SpaceCentreSiteFrame Frame { get; private set; }
 
     public SpaceCentreNodes(Node3D bodyRoot, FacilitySiteSource source, SpaceCentreSiteFrame frame, int tier, Action<string> log)
+        : this(bodyRoot, source, frame, _ => tier, log)
+    {
+    }
+
+    /// <summary>Plan 417: every roster node is built at the level <paramref name="levelOf"/> gives for its name (read again whenever a building is rebuilt).</summary>
+    public SpaceCentreNodes(Node3D bodyRoot, FacilitySiteSource source, SpaceCentreSiteFrame frame, Func<string, int> levelOf, Action<string> log)
     {
         _source = source;
-        _tier = tier;
+        _levelOf = levelOf;
         _log = log;
         Frame = frame;
         _collisionBuilder = new FacilityCollisionWorldBuilder(CollisionWorld, frame);
@@ -204,7 +229,118 @@ public sealed class SpaceCentreNodes
     public void Step()
     {
         StepBuild();
+        if (Done)
+            StepCollisionRebuild();
         UpdatePoleFlag();
+    }
+
+    // ---- plan 417: a building is rebuilt at another level ---------------------------------------------------------------------------
+
+    /// <summary>
+    /// Plan 417: draws the named roster node again at the level <c>levelOf</c> gives now (a building was upgraded): the old drawn building is freed at once and the new one is built
+    /// by <see cref="Step"/> like the first. A node that has no level (a connector) or is not built yet is left alone. The collision world is not touched; it is marked stale
+    /// (<see cref="CollisionStale"/>) for <see cref="BeginCollisionRebuild"/>.
+    /// </summary>
+    public bool Refresh(string nodeName)
+    {
+        FacilityNode? node = null;
+        foreach (var candidate in _source.Catalogue.Nodes)
+        {
+            if (candidate.Name == nodeName && candidate.Tiers is not null)
+            {
+                node = candidate;
+                break;
+            }
+        }
+        if (node is null)
+            return false;
+        // A node still waiting for its first build will pick the new level up when it comes to the front.
+        if (!_holders.TryGetValue(nodeName, out var old))
+            return _pending.Any(p => p.Name == nodeName);
+        if (_current?.Name == nodeName)
+            return false; // being built right now: the caller asks again once it is done
+        _holders.Remove(nodeName);
+        _centres.Remove(nodeName);
+        old.GetParent()?.RemoveChild(old);
+        old.QueueFree();
+        if (nodeName == "FlagPole")
+            PoleFlagShown = null; // the new pole's cloth has the stand-in material until it is painted again
+        _pending.Enqueue(node);
+        FacilitiesBuilt = Math.Max(0, FacilitiesBuilt - 1);
+        Done = false;
+        CollisionStale = true;
+        _collisionDirty = _collisionPending is not null;
+        return true;
+    }
+
+    /// <summary>
+    /// Plan 417: moves the site to a new frame: the pad's marker, which anchors the site on the pad, stands at another place for another pad level, so every building moves with it.
+    /// The collision world is marked stale.
+    /// </summary>
+    public void Reanchor(SpaceCentreSiteFrame frame)
+    {
+        Frame = frame;
+        var origin = frame.OriginBodyFixed;
+        SiteRoot.Position = new Vector3(origin.X, origin.Z, -origin.Y);
+        SiteRoot.Basis = SiteBasis(frame);
+        CollisionStale = true;
+        _collisionDirty = _collisionPending is not null;
+    }
+
+    /// <summary>
+    /// Plan 417: starts building a fresh collision world from every roster node at the levels now (<see cref="Step"/> does one node a frame, after the drawn buildings are done); the old world
+    /// stays <see cref="CollisionWorld"/> until the new one is complete, then <see cref="CollisionRebuilt"/> is raised. Extraction is the cost (tens to a few hundred milliseconds a node).
+    /// </summary>
+    public void BeginCollisionRebuild()
+    {
+        if (_collisionPending is not null)
+            return;
+        _collisionNext = new FacilityCollisionWorld();
+        _collisionNextBuilder = new FacilityCollisionWorldBuilder(_collisionNext, Frame);
+        _collisionNextIndex = 0;
+        _collisionPending = new Queue<FacilityNode>(FacilitySelection.PadFirstOrder(_source.Catalogue.Nodes));
+    }
+
+    private void StepCollisionRebuild()
+    {
+        if (_collisionPending is null)
+            return;
+        if (_collisionPending.Count == 0)
+        {
+            // A building changed again while this world was being built: it is out of date, so it is dropped and the next one is begun.
+            if (_collisionDirty)
+            {
+                _collisionDirty = false;
+                _collisionPending = null;
+                _collisionNext = null;
+                _collisionNextBuilder = null;
+                BeginCollisionRebuild();
+                return;
+            }
+            CollisionWorld = _collisionNext!;
+            _collisionBuilder = _collisionNextBuilder!;
+            _collisionNext = null;
+            _collisionNextBuilder = null;
+            _collisionPending = null;
+            CollisionStale = false;
+            _log($"[Periapsis.Godot] collision rebuilt for the current building levels: {CollisionWorld.Shapes.Count} shapes, {CollisionWorld.TriangleCount} triangles");
+            CollisionRebuilt?.Invoke();
+            return;
+        }
+        var node = _collisionPending.Dequeue();
+        try
+        {
+            (int FileId, long PathId)? prefab = node.Tiers is not null ? FacilitySelection.ChosenTierRef(node, _levelOf(node.Name)) : node.PlacedConnectorRef;
+            if (prefab is null)
+                return;
+            var result = _source.Extract(prefab.Value);
+            if (result.RootNode is not null)
+                _collisionNextBuilder!.AddRosterNode(node, _collisionNextIndex++, result.RootNode);
+        }
+        catch (Exception ex)
+        {
+            _log($"[Periapsis.Godot] collision rebuild: '{node.Name}' skipped ({ex.GetType().Name}: {ex.Message})");
+        }
     }
 
     private void StepBuild()
@@ -219,6 +355,7 @@ public sealed class SpaceCentreNodes
                 if (_pending.Count == 0)
                 {
                     Done = true;
+                    _collisionFrozen = true;
                     _log($"[Periapsis.Godot] space centre built: {FacilitiesBuilt} of {FacilityCount} roster nodes, "
                         + $"{_textures.Unavailable} textures without a Godot loader");
                     break;
@@ -254,7 +391,7 @@ public sealed class SpaceCentreNodes
             Transform3D placement;
             if (node.Tiers is not null)
             {
-                prefab = FacilitySelection.ChosenTierRef(node, _tier);
+                prefab = FacilitySelection.ChosenTierRef(node, _levelOf(node.Name));
                 _chosenTierPrefabs[node.Name] = prefab;
                 if (prefab != FacilitySelection.ChosenTierRef(node, 3))
                     TieredFacilitiesBelowTier3++;
@@ -287,10 +424,13 @@ public sealed class SpaceCentreNodes
             }
 
             var name = node.Tiers is null ? $"{node.Name}_{result.RootNode.Name}" : node.Name;
-            var collision = _collisionBuilder.AddRosterNode(node, _collisionIndex++, result.RootNode);
-            if (collision.Authored > 0)
-                _log($"[Periapsis.Godot] collision for '{name}': {collision.Authored} authored "
-                    + $"({collision.Meshes} mesh, {collision.Boxes} box, {collision.Capsules} capsule), {collision.GroundShapes} ground, {collision.Triangles} triangles");
+            if (!_collisionFrozen)
+            {
+                var collision = _collisionBuilder.AddRosterNode(node, _collisionIndex++, result.RootNode);
+                if (collision.Authored > 0)
+                    _log($"[Periapsis.Godot] collision for '{name}': {collision.Authored} authored "
+                        + $"({collision.Meshes} mesh, {collision.Boxes} box, {collision.Capsules} capsule), {collision.GroundShapes} ground, {collision.Triangles} triangles");
+            }
             var holder = new Node3D { Name = name, Transform = placement };
             SiteRoot.AddChild(holder);
             _holders[name] = holder;

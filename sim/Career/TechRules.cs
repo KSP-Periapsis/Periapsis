@@ -39,6 +39,9 @@ public enum ResearchResult
 
     /// <summary>The game earns no science (sandbox): there is nothing to buy.</summary>
     NotInThisMode,
+
+    /// <summary>The node costs more than the research building's level allows (plan 417); upgrade the building.</summary>
+    OverResearchLimit,
 }
 
 /// <summary>
@@ -97,6 +100,7 @@ public static class TechRules
         ResearchResult.UnknownNode => "No such technology.",
         ResearchResult.ParentsNotResearched => (node?.Title ?? "Node") + " needs " + (node is { AnyToUnlock: true } ? "one of the technologies before it" : "every technology before it") + " researched first.",
         ResearchResult.NotEnoughScience => "Not enough science for " + (node?.Title ?? "this node") + ".",
+        ResearchResult.OverResearchLimit => (node?.Title ?? "This node") + " costs more than the Research and Development building can research at its level: upgrade it.",
         _ => "Sandbox: everything is available, so there is nothing to research.",
     };
 

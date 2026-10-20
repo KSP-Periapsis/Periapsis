@@ -7,13 +7,13 @@ Default stance: **follow the original game's behaviour.** Data comes from the in
 ## What exists today
 
 - `GameInfo.Mode` (`game.json`, "Sandbox" default), `GameFolder.CreateGame(name, mode)`, `GameModeRules` (one rule: crew of a gone vessel return at once in sandbox, go missing for `CrewRoster.RespawnDelaySeconds` otherwise; plan 344). New-game UI exists (plan 310 added the facility tier, plan 350 the flag).
-- `GameInfo.FacilityTier`: one tier for every building (1-3, default 3). `docs/17` has the facility prefabs per tier; plan 252 built the tier switch.
+- `GameInfo.FacilityTier`: one tier for every building (1-3, default 3). `docs/17` has the facility prefabs per tier; plan 252 built the tier switch. Plan 417 gives each building its own level in career (`CareerState.FacilityLevels`); sandbox and science keep this tier.
 - `CrewRoster` / `CrewMember` (roles Pilot, Engineer, Scientist, Tourist; statuses incl. Available and Missing), `LaunchCrew`, `EditorCrewAssignment`, crew portraits (plan 352).
 - Part catalogue (`data/Parts`, `PartDefinition`) and variants with a cost delta (`PartVariantsData`). Part cfgs carry `cost`, `entryCost`, `TechRequired`, `category`. **First task of steps 02 and 07: confirm each is parsed and exposed by `PartDefinition`.**
 - `DemoFreePlaySession.Biome` (`BiomeLookup`, refreshed every 250 ms; `docs/14` section 7.22 decodes the biome map) and `OrbitSituation`.
 - Install files under `GameData/Squad/Resources`: `ScienceDefs.cfg`, `TechTree.cfg`, `StoryDefs.cfg` (listed in `docs/25` section 5), `GameData/Squad/Contracts` (prebuilt craft, `docs/01`). `ModuleScienceExperiment` (40 parts, 64 instances, no EC cost, `docs/22` section 4), `ModuleScienceConverter` and `ModuleScienceLab` on the lab part (`docs/22` section 3.6).
 - **Not yet decoded:** tech tree nodes, contract definitions, strategy definitions, facility upgrade tables, crew trait data, difficulty presets. Each step names what it decodes and where the bytes are expected. **Locate before assuming** (the `docs/05` method). Some of these may live in compiled assets rather than cfgs; then the step records what it found as `[C]` and the rest as `[OBS]` or `[H]`.
-- Known gaps from `known-bugs.md` that touch this work: tier 1 and 2 runway stand-off (the sim uses the tier-3 strip). Step 03 either fixes it or keeps it explicit.
+- Known gaps from `known-bugs.md` that touch this work: tier 1 and 2 runway stand-off (the sim uses the tier-3 strip). Fixed by plan 417 (step 03): a runway launch starts on the strip of the levels the pad and runway stand at.
 
 ## Ordering
 
@@ -23,7 +23,7 @@ Steps are independently shippable: after each, the game runs, sandbox is unchang
 |---|---|---|---|---|
 | 01 | [Game modes and difficulty options](01-modes-and-difficulty.md) **(done: plan 402)** | all | M | none |
 | 02 | [Funds: costs, launch, recovery](02-funds.md) **(done: plan 415)** | career | L | 01 |
-| 03 | [Facility upgrades and their limits](03-facilities.md) | career | L | 01, 02 |
+| 03 | [Facility upgrades and their limits](03-facilities.md) **(done: plan 417; the limit figures are an owner observation, none recorded)** | career | L | 01, 02 |
 | 04 | [Science definitions, situations and biomes](04-science-definitions.md) **(done: plan 404)** | science, career | M | 01 |
 | 05 | [Experiments: collect, transmit, recover](05-science-collection.md) **(done: plan 405)** | science, career | L | 04 |
 | 06 | [Science points, diminishing returns, R&D archive](06-science-archive.md) **(done: plan 406)** | science, career | M | 05 |

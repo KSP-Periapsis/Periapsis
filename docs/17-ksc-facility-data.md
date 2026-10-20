@@ -498,6 +498,22 @@ so a stored camera pose; `monolith00` at (320.407, 15.21554, 2088.94) with scale
 above whatever datum the frame's origin sits on, and it means facility placement is a two-dimensional problem
 in this frame, not a three-dimensional one.
 
+### 5.4 The facility component's per-level records: a price and a tooltip each, and no limit figure (plan 417) **[C for the layout and the prices; [P] for what a price means; the limits are not here]**
+
+Found by dumping the `842C23C1` component's bytes (the one §5.1 reads the tier prefabs from) after the MonoBehaviour header and reading them as aligned `int32` words and length-prefixed strings. The layout, for each of the nine upgradable buildings (the connectors and the flag pole have none of it):
+
+| Part | Content |
+|---|---|
+| id | an aligned string, `SpaceCenter/<node name>` |
+| two `int32` | 1, then the level count (3 on all nine) |
+| per level, in order | a `float32`; three zero `int32`; an aligned tooltip string; then a tail of fixed words and prefab references whose length varies (the next record is found by the same shape: three zeros, then a string that opens with `[` or `#`) |
+
+The `float32` of level 1, 2, 3 on each building, read from the install (the unit test `FacilityLevels417Tests` prints them): assembly building and hangar 59911, 225000, 845000; launch pad 8865, 50000, 282000; runway, astronaut complex, mission control 19947, 75000, 282000; tracking station, administration 39964, 150000, 563000; research 120356, 451000, 1690000. **[P]**: the level-2 and level-3 floats are the prices of an upgrade to that level (they rise at every building, and the level-1 float is below them, as a base value the building is repaired from); no file states it, an in-game readout of one upgrade price makes it `[C]`.
+
+The tooltip string is the same at all three levels of a building and names the stats the building lists, as bracketed tags (with a `#autoLOC_` key before some): assembly buildings `CraftParts` `ActionGroups`; pad `CraftSizeHgtDiam` `CraftMass`; runway `CraftSize` `CraftMass`; tracking station `MapMode` `DSNRange` `UnownedObjects` `ManeuverTool`; research `ScienceCost` `EVASrfSample` `FuelTransfer`; astronaut complex `CrewCount` `EVA` `EVAFlags`; mission control `ContractCount` `FlightPlanning`; administration `StrategyCount` `StrategyRange`. The dictionary gives each a label (`Max Parts Supported:`, `Max Vessel Weight:`, `Orbits visible in Map` and `Patched Conics visible in Map` for the two map modes, `Max DSN Power:`, `Kerbals can perform EVAs`, `Kerbals on EVA can place Flags`, `Research Science Limit:` and so on). The dictionary's refusals cross two of them: `Tracking Station Upgrade required for Flight Planning` against the tag `ManeuverTool` on the station, `Mission Control Upgrade required for Maneuver Tool` against `FlightPlanning` on mission control; and `Astronaut Complex Upgrade required for offworld EVA Surface Samples` against the tag `EVASrfSample` on the research building. Which building gates which is an owner observation.
+
+**Negative result, with the search.** The number behind a stat (how many parts, how many tonnes, which level draws patched conics) is not in the component: after each tooltip come a count that differs per building (8 assembly building, 7 hangar, 5 runway, 6 tracking station, 4 research, 1 astronaut complex, 3 mission control, 2 pad, 0 administration; not decoded), the constant 2 and prefab references. It is not in any cfg, not in the dictionary (labels only), and a scan of every `.assets` file for the `int32` and `float32` pairs a part-count or mass table would be (looked for as an oracle, not typed into any table) found none. The figures are an owner observation (`docs/plans/417-career-03-facilities.md`).
+
 ---
 
 ## 6. Building geometry is scene-baked `Mesh`, not the `.mu` container — **[C], and it is a negative result**

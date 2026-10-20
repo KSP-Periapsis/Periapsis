@@ -54,6 +54,12 @@ public readonly record struct SiteSpawnResult(bool Spawned, SpawnSite Site, bool
 public sealed partial class DemoFreePlaySession
 {
     /// <summary>
+    /// Plan 417: where the pad's and the runway's markers stand at the levels the buildings are built at (set by the head once the space centre is built, and again when a building is upgraded).
+    /// A runway launch starts on that strip; null falls back to the measured level-3 strip (<see cref="StockRunwayLatitudeDegrees"/>).
+    /// </summary>
+    public RunwaySiteMarkers? RunwayMarkers { get; set; }
+
+    /// <summary>
     /// Runway spawn position and nose for the pad body, resolved with the same functions the bootstrap uses for a first
     /// launch (<see cref="ResolveRunwayBodyFixedPosition"/>, <see cref="ResolveRunwayNoseBodyFixed"/>). False when the body is
     /// not in <paramref name="bodies"/> or has no equatorial radius.
@@ -111,7 +117,14 @@ public sealed partial class DemoFreePlaySession
         var fellBack = false;
         if (requested == SpawnSite.Runway)
         {
-            if (TryResolveRunwaySpawn(World.Bodies, PadBodyId, ElevationSampler, out var runwayPos, out var runwayNose))
+            // Plan 417: the strip of the levels the buildings stand at, when the head gave their markers; else the measured level-3 strip.
+            if (RunwayMarkers is { } markers)
+            {
+                var (markerSpawn, markerNose) = RunwayStripRules.SpawnOf(RunwayStripRules.Resolve(PadBodyFixedPosition, markers), RunwaySpawnClearanceMetres);
+                surface = markerSpawn;
+                nose = markerNose;
+            }
+            else if (TryResolveRunwaySpawn(World.Bodies, PadBodyId, ElevationSampler, out var runwayPos, out var runwayNose))
             {
                 surface = runwayPos;
                 nose = runwayNose;

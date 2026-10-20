@@ -644,15 +644,32 @@ public sealed partial class EditorPlacementController : Node
             Changed();
             return new EditorCommitResult(rootId, Array.Empty<string>(), Array.Empty<string>());
         }
+        var beforeState = GrowthGuard is null ? null : draft.CaptureState();
+        var before = draft.Entries.Count + (_restoreOnCancel?.Length ?? 0);
         var result = EditorPlacement.Commit(
             draft, _models.Definition, new EditorInHand(hand, _subtree, _wasRoot), _wasRoot ? null : _candidate, _ghostPose,
             drawnParentPose: null, _scene.Frames.Up, PoseOf);
         foreach (var warning in result.Warnings)
             GD.PushWarning("[Periapsis.Godot] editor placement: " + warning);
+        // Plan 417: the building's part limit is a hard stop on a placement that makes the craft bigger.
+        if (beforeState is not null && GrowthGuard!(before, draft.Entries.Count) is { } refusal)
+        {
+            draft.RestoreState(beforeState);
+            Clear();
+            Changed();
+            Refused?.Invoke(refusal);
+            return null;
+        }
         Clear();
         Changed();
         return result;
     }
+
+    /// <summary>Plan 417: asked after a commit with the part count before and after; a note refuses it (the draft is put back and the part is dropped). Null: no limit.</summary>
+    public Func<int, int, string?>? GrowthGuard { get; set; }
+
+    /// <summary>Plan 417: raised with the note when <see cref="GrowthGuard"/> refused a placement.</summary>
+    public event Action<string>? Refused;
 
     // ---- picking a placed part off the craft ---------------------------------------------------------------------------------
 

@@ -66,7 +66,7 @@ public sealed record AstronautComplexModel(string Header, bool Hires, IReadOnlyL
             applicants.Add(new ComplexApplicantRow(i, a.Name, a.Role.ToString(), traits, session.HireRefusal(i)));
         }
         var hires = session.CrewHiringAllowed;
-        var header = "Crew " + rows.Count.ToString(Inv)
+        var header = "Crew " + rows.Count.ToString(Inv) + (session.EffectiveCrewCapacity is { } capacity ? " of " + capacity.ToString(Inv) : "")
             + (hires ? "  |  next hire " + session.Hiring.NextCost.ToString("#,##0", Inv) + " funds" + (session.CrewFunds is { } funds ? "  |  funds " + funds.Balance.ToString("#,##0", Inv) : "") : "  |  no hiring in this game")
             + (session.CrewExperienceEnabled ? "" : "  |  everyone is top level");
         var signature = string.Join(";", rows.Select(r => r.Name + r.Level + r.Status)) + "|" + string.Join(";", applicants.Select(a => a.Name + a.HireRefusal)) + "|" + header;

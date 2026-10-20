@@ -13,11 +13,49 @@ public sealed class FacilityTierArray
 }
 
 /// <summary>
+/// One upgrade level of a facility as the facility component stores it (plan 417, docs/17 §5.4): a price and the list of stat keys the level's tooltip shows. The keys are
+/// the bracketed tags of the stored tooltip text (<c>[CraftParts]</c>, <c>[CrewCount]</c>, ...); the numbers behind them are not in the component.
+/// </summary>
+/// <param name="Cost">The float stored with the level. <c>[P]</c>: the funds an upgrade to this level costs (level 1's is the base value, never charged).</param>
+/// <param name="StatTags">The tooltip text as stored (tags and localisation keys, newline separated).</param>
+public sealed record FacilityLevelInfo(double Cost, string StatTags)
+{
+    /// <summary>The bracketed keys of <see cref="StatTags"/> that are plain stat names (a <c>[#autoLOC_...]</c> label is not one), in order, e.g. <c>CraftParts</c>, <c>ActionGroups</c>.</summary>
+    public IReadOnlyList<string> StatKeys
+    {
+        get
+        {
+            var keys = new List<string>();
+            var text = StatTags;
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (text[i] != '[')
+                    continue;
+                var end = text.IndexOf(']', i + 1);
+                if (end < 0)
+                    break;
+                var key = text.Substring(i + 1, end - i - 1);
+                if (key.Length > 0 && key[0] != '#')
+                    keys.Add(key);
+                i = end;
+            }
+            return keys;
+        }
+    }
+}
+
+/// <summary>
 /// A facility node in the space-centre roster (docs/17 §5.3).
 /// </summary>
 public sealed class FacilityNode
 {
     public string Name { get; init; } = "";
+
+    /// <summary>
+    /// Plan 417 (docs/17 §5.4): the upgrade levels the facility component stores after its id, one per tier (three for each of the nine buildings), or null for a node that has none
+    /// (the connectors, and the flag pole and crawlerway, whose component has no price list).
+    /// </summary>
+    public IReadOnlyList<FacilityLevelInfo>? Levels { get; init; }
     public (float X, float Y, float Z) LocalPosition { get; init; }
     public SceneQuaternion LocalRotation { get; init; }
     public (float X, float Y, float Z) LocalScale { get; init; }
@@ -145,6 +183,7 @@ public sealed class FacilityCatalogue
                 LocalRotation = ownerTransform.LocalRotation,
                 LocalScale = ownerTransform.LocalScale,
                 Tiers = tierArray,
+                Levels = isUpgrade ? ReadLevels(sf, obj) : null,
                 IsUpgradable = isUpgrade,
                 ConnectorRefs = connectorRefs,
             });
@@ -271,6 +310,76 @@ public sealed class FacilityCatalogue
         return found.Count == 3
             ? new FacilityTierArray { Tier1 = found[0], Tier2 = found[1], Tier3 = found[2] }
             : null;
+    }
+
+    /// <summary>
+    /// Plan 417 (docs/17 §5.4): the per-level records of a facility component. The custom data is an aligned id string (<c>SpaceCenter/AstronautComplex</c>), the int32s 1 and the level
+    /// count (3), then one record per level: a float32, three zero int32s, an aligned tooltip string, and a tail of fixed words and prefab references of varying length. The tail is not
+    /// decoded; the next record is found by the same shape (three zeros, then a string that opens with a bracket). Null when the data does not have that shape or does not hold the
+    /// stated number of levels, so a damaged component reads as "no levels" and not as wrong prices.
+    /// </summary>
+    internal static IReadOnlyList<FacilityLevelInfo>? ReadLevels(SerializedFile sf, ObjectEntry obj)
+    {
+        var bytes = sf.ReadObjectBytes(obj);
+        var mb = CelestialBodyReader.ParseMonoBehaviourBase(bytes, 0, bytes.Length);
+        if (mb == null)
+            return null;
+        var pos = mb.Value.CustomDataStart;
+        if (!TryReadString(bytes, ref pos, out var id) || !id.StartsWith("SpaceCenter/", StringComparison.Ordinal))
+            return null;
+        if (pos + 8 > bytes.Length)
+            return null;
+        var count = BitConverter.ToInt32(bytes, pos + 4);
+        pos += 8;
+        if (count < 1 || count > 8)
+            return null;
+        var levels = new List<FacilityLevelInfo>(count);
+        for (var level = 0; level < count; level++)
+        {
+            if (pos + 20 > bytes.Length)
+                return null;
+            var cost = BitConverter.ToSingle(bytes, pos);
+            if (BitConverter.ToInt32(bytes, pos + 4) != 0 || BitConverter.ToInt32(bytes, pos + 8) != 0 || BitConverter.ToInt32(bytes, pos + 12) != 0)
+                return null;
+            var textPos = pos + 16;
+            if (!TryReadString(bytes, ref textPos, out var tags))
+                return null;
+            levels.Add(new FacilityLevelInfo(cost, tags));
+            if (level == count - 1)
+                break;
+            // The next record: scan forward for the same opening shape.
+            var next = -1;
+            for (var p = textPos + 8; p + 24 <= bytes.Length && p < textPos + 8 + 200; p += 4)
+            {
+                if (BitConverter.ToInt32(bytes, p + 4) != 0 || BitConverter.ToInt32(bytes, p + 8) != 0 || BitConverter.ToInt32(bytes, p + 12) != 0)
+                    continue;
+                var length = BitConverter.ToInt32(bytes, p + 16);
+                if (length < 3 || length > 400 || p + 20 + length > bytes.Length)
+                    continue;
+                if (bytes[p + 20] == (byte)'[' || bytes[p + 20] == (byte)'#')
+                {
+                    next = p;
+                    break;
+                }
+            }
+            if (next < 0)
+                return null;
+            pos = next;
+        }
+        return levels;
+    }
+
+    private static bool TryReadString(byte[] bytes, ref int pos, out string text)
+    {
+        text = "";
+        if (pos + 4 > bytes.Length)
+            return false;
+        var length = BitConverter.ToInt32(bytes, pos);
+        if (length < 0 || length > 1024 || pos + 4 + length > bytes.Length)
+            return false;
+        text = System.Text.Encoding.ASCII.GetString(bytes, pos + 4, length);
+        pos += 4 + ((length + 3) & ~3);
+        return true;
     }
 
     /// <summary>Compose a node's transform with its ancestors, excluding the root-most one (the prefab root, identity).</summary>

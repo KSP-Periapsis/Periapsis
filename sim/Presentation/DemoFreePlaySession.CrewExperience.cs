@@ -323,7 +323,7 @@ public sealed partial class DemoFreePlaySession
         var applicants = Applicants();
         if (index < 0 || index >= applicants.Count)
             return "no such applicant";
-        if (CrewCapacity is int cap && Roster.Members.Count(m => m.IsPlayerCrew) >= cap)
+        if (EffectiveCrewCapacity is int cap && Roster.Members.Count(m => m.IsPlayerCrew) >= cap)
             return "Astronaut Complex capacity reached";
         if (CrewFunds is { } funds && funds.Balance + 1e-9 < Hiring.NextCost)
             return "not enough funds";

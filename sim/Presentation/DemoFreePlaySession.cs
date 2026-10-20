@@ -1636,6 +1636,12 @@ public sealed partial class DemoFreePlaySession
         out string? reason)
     {
         reason = null;
+        // Plan 417: manoeuvre nodes come with the tracking station's level.
+        if (ManeuverFacilityRefusal() is { } facilityRefusal)
+        {
+            reason = facilityRefusal;
+            return false;
+        }
         if (World.Vessels.Count <= PrimaryVesselIndex)
         {
             reason = "No primary vessel.";
@@ -1670,6 +1676,12 @@ public sealed partial class DemoFreePlaySession
         out string? reason)
     {
         reason = null;
+        // Plan 417: manoeuvre nodes come with the tracking station's level.
+        if (ManeuverFacilityRefusal() is { } facilityRefusal)
+        {
+            reason = facilityRefusal;
+            return false;
+        }
         if (World.Vessels.Count <= PrimaryVesselIndex)
         {
             reason = "No primary vessel.";

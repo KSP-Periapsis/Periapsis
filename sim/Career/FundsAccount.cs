@@ -27,6 +27,9 @@ public enum FundsReason
 
     /// <summary>A revert to launch put an earlier balance back.</summary>
     Revert,
+
+    /// <summary>A building was upgraded (plan 417).</summary>
+    Facility,
 }
 
 /// <summary>One change of the balance: <paramref name="Amount"/> is signed (negative: spent).</summary>

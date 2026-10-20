@@ -493,6 +493,23 @@ void fragment() {
         return false;
     }
 
+    /// <summary>
+    /// Plan 417: the box round the placed parts' meshes in metres (Godot world: x across, y up, z along), the craft's size for the launch pad's and the runway's limits. A clamp's tower and
+    /// anchor reach to the floor and are left out (<c>[H]</c>: the original's measure is not known). Null with no placed part.
+    /// </summary>
+    public Aabb? CraftBounds()
+    {
+        Aabb? total = null;
+        foreach (var mesh in PlacedMeshes())
+        {
+            if (IsClampPiece(mesh))
+                continue;
+            var box = mesh.GlobalTransform * mesh.Mesh.GetAabb();
+            total = total is { } t ? t.Merge(box) : box;
+        }
+        return total;
+    }
+
     /// <summary>Every visible mesh of every placed part (what a ray can hit), in the draft's order.</summary>
     public IEnumerable<MeshInstance3D> PlacedMeshes()
     {

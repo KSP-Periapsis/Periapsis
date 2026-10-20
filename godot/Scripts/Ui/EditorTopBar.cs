@@ -180,6 +180,25 @@ public sealed partial class EditorTopBar : Control
             _status.Text = text;
     }
 
+    private PanelContainer? _limitsPill;
+    private Label? _limitsLabel;
+
+    /// <summary>Plan 417: the facility limits line ("Vehicle Assembly Building level 1: parts 12 of 30, mass 4.2 of 18 t"), drawn in the danger colour while a limit is exceeded; empty hides it.</summary>
+    public void SetLimits(string text, bool over)
+    {
+        if (_limitsPill is null || _limitsLabel is null)
+            return;
+        _limitsLabel.Text = text;
+        _limitsPill.Visible = text.Length > 0;
+        _limitsLabel.AddThemeColorOverride("font_color", over ? UiTheme.Danger : UiTheme.Text);
+    }
+
+    /// <summary>The facility limits line as drawn ("" when hidden).</summary>
+    public string LimitsText => _limitsPill is { Visible: true } && _limitsLabel is not null ? _limitsLabel.Text : "";
+
+    /// <summary>True while the limits line is drawn in the danger colour.</summary>
+    public bool LimitsOver => _limitsLabel is not null && _limitsPill is { Visible: true } && _limitsLabel.GetThemeColor("font_color") == UiTheme.Danger;
+
     public override void _Ready()
     {
         Theme = UiKit.BuildTheme();
@@ -253,6 +272,17 @@ public sealed partial class EditorTopBar : Control
         pill.GrowVertical = GrowDirection.Begin;
         pill.OffsetBottom = -UiTheme.Px(UiTheme.EditorStatusBottom);
         AddChild(pill);
+        // Plan 417: the facility limits line sits under the tool strip (the bottom of the screen holds the symmetry bar and the status line).
+        var (limitsPill, limitsLabel) = UiKit.Pill("", UiTheme.FontChip);
+        _limitsPill = limitsPill;
+        _limitsLabel = limitsLabel;
+        limitsPill.Name = "LimitsPill";
+        limitsPill.SetAnchorsPreset(LayoutPreset.CenterTop);
+        limitsPill.GrowHorizontal = GrowDirection.Both;
+        limitsPill.GrowVertical = GrowDirection.End;
+        limitsPill.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop) + UiTheme.Px(52f);
+        limitsPill.Visible = false;
+        AddChild(limitsPill);
     }
 
     private static Button Button(string text, string tooltip, Action pressed)

@@ -58,10 +58,13 @@ public sealed partial class PathContextMenu : PanelContainer
     /// <param name="screen">The pointer position.</param>
     /// <param name="ut">The time of the clicked point.</param>
     /// <param name="nowUt">The present universal time: a point not far enough ahead cannot be warped to.</param>
-    public void OpenAt(Vector2 screen, double ut, double nowUt)
+    /// <param name="nodeRefusal">Plan 417: why a manoeuvre node cannot be added here (the tracking station's level), or null; the button is then disabled and says so.</param>
+    public void OpenAt(Vector2 screen, double ut, double nowUt, string? nodeRefusal = null)
     {
         Ut = ut;
         WarpButton.Disabled = ut - nowUt <= DemoFreePlaySession.WarpStopLeadSeconds;
+        AddNodeButton.Disabled = nodeRefusal is not null;
+        AddNodeButton.TooltipText = nodeRefusal ?? "Place a manoeuvre node at this point";
         Visible = true;
         ResetSize();
         var viewport = GetViewportRect().Size;

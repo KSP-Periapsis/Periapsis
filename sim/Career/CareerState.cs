@@ -67,6 +67,13 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     [JsonProperty("applicantRound")]
     public int ApplicantRound { get; set; }
 
+    /// <summary>
+    /// Plan 417: each building's level (1 to 3) by its roster node name (<see cref="FacilityBuildings"/>). Null in a game written before the field existed: <see cref="FacilityLevels"/> then reads
+    /// the game's stored tier for every building. A new career game is written with every building at level 1. Facility levels do not revert with a flight.
+    /// </summary>
+    [JsonProperty("facilityLevels", NullValueHandling = NullValueHandling.Ignore)]
+    public Dictionary<string, int>? FacilityLevels { get; set; }
+
     /// <summary>Strategies in force, by id (step 12).</summary>
     [JsonProperty("activeStrategies")]
     public List<string> ActiveStrategies { get; set; } = new();
@@ -81,11 +88,19 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     public static CareerState ForNewGame(string? mode, GameDifficulty difficulty)
     {
         var flags = GameModeRules.Flags(mode);
-        return new CareerState
+        var state = new CareerState
         {
             Funds = flags.Funds ? difficulty.StartingFunds : 0,
             Science = flags.Science ? difficulty.StartingScience : 0,
             Reputation = flags.Reputation ? difficulty.StartingReputation : 0,
         };
+        // Plan 417: a career game starts with every building at level 1 (the original's start); the other modes keep no levels.
+        if (flags.FacilityLevels)
+        {
+            state.FacilityLevels = new Dictionary<string, int>();
+            foreach (var building in FacilityBuildings.All)
+                state.FacilityLevels[building] = FacilityBuildings.MinLevel;
+        }
+        return state;
     }
 }

@@ -360,6 +360,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (PrimaryKind != VesselKind.Craft || IsCrashed)
             return "only from a crewed craft";
+        // Plan 417: the astronaut complex's level decides whether crew may leave a vessel at all.
+        if (EvaFacilityRefusal() is { } facilityRefusal)
+            return facilityRefusal;
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         var entry = World.Vessels[PrimaryVesselIndex];
@@ -961,6 +964,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (PrimaryKind != VesselKind.Eva || !_evaOnGround)
             return "only while standing outside";
+        // Plan 417: planting a flag is a level of the astronaut complex.
+        if (FlagFacilityRefusal() is { } facilityRefusal)
+            return facilityRefusal;
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         var planter = World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).FirstOrDefault();

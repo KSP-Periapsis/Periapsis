@@ -189,7 +189,7 @@ public sealed partial class MapView : Node3D
         _editor.PathClicked += (ut, position) =>
         {
             _menu.Close();
-            _pathMenu.OpenAt(position, ut, _session.UniversalTime);
+            _pathMenu.OpenAt(position, ut, _session.UniversalTime, _session.ManeuverFacilityRefusal());
         };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
         CreateTargetMenu(); // Plan 416
@@ -592,6 +592,8 @@ public sealed partial class MapView : Node3D
         query.DragBudgetMs = _editor.Retiming && !LegacyNodeDrag ? NodeDragBudgetMs : 0.0;
         query.LegacyNodeMarker = LegacyNodeDrag;
         query.Plan = _session.ManoeuvrePlan;
+        // Plan 417: a tracking station that does not draw patched conics yet shows the current orbit only.
+        query.NoPatchedConics = !_session.PatchedConicsAllowed;
         // Plan 416: the target vessel's own orbit is drawn too, and the target lines in the target colour.
         query.TargetVessel = StationMode ? -1 : _session.TargetVesselIndex ?? -1;
         _lineNodes.TargetVessel = _session.TargetVesselIndex ?? -1;
@@ -716,6 +718,11 @@ public sealed partial class MapView : Node3D
         UpdateLandingCrosses();
 
         var caption = "MAP   " + FocusName(world);
+        // Plan 417: what the tracking station's level leaves out of the map says so, naming the building.
+        if (_session.PatchedConicsNote is { } conicsNote)
+            caption += "   |   " + conicsNote;
+        if (_session.ManeuverFacilityRefusal() is { } nodeNote)
+            caption += "   |   " + nodeNote;
         if (caption != _captionText || viewportSize != _captionViewport)
         {
             // Plan 331: laid out when the text or the window changes, not every frame.

@@ -195,6 +195,64 @@ public sealed partial class VesselEditor : Node
     /// <summary>Plan 415: the session whose funds and resource unit costs the editor shows (set by the host); no funds there, no money is shown.</summary>
     public Func<DemoFreePlaySession?>? FundsSession { get; init; }
 
+    // ---- plan 417: facility limits ----------------------------------------------------------------------------------------------------
+
+    /// <summary>The roster name of the building this editor is in (the vessel assembly building or the spaceplane hangar).</summary>
+    public string EditorBuilding => _facility == EditorFacility.SPH ? Periapsis.Sim.Career.FacilityBuildings.Sph : Periapsis.Sim.Career.FacilityBuildings.Vab;
+
+    /// <summary>The building the chosen launch site belongs to: the runway or the launch pad.</summary>
+    public string SiteBuilding => FacilityLimitRules.SiteBuildingOf(LaunchSite);
+
+    /// <summary>
+    /// What the limits look at on the draft: its parts, its launch mass and the size of the box round the placed parts (metres: the width is the larger horizontal extent on a pad, the
+    /// across extent on a runway, the length the along extent). The size is null with no placed part.
+    /// </summary>
+    public CraftLimitStats LimitStats()
+    {
+        var session = FundsSession?.Invoke();
+        var stats = FacilityLimitRules.OfDraft(_draft, LookupPart, session?.ResourceDensitiesKgPerUnit ?? _densities());
+        if (_scene.CraftBounds() is { } box)
+        {
+            var runway = LaunchSite.IsRunway();
+            stats = stats with { Size = (runway ? box.Size.X : System.Math.Max(box.Size.X, box.Size.Z), box.Size.Y, box.Size.Z) };
+        }
+        return stats;
+    }
+
+    /// <summary>The limits the draft is over at this building and launch site (empty outside career or when it is inside them all).</summary>
+    public IReadOnlyList<FacilityViolation> LimitViolations() =>
+        FundsSession?.Invoke()?.Facilities is { Leveled: true } levels ? FacilityLimitRules.Violations(levels, EditorBuilding, SiteBuilding, LimitStats()) : Array.Empty<FacilityViolation>();
+
+    /// <summary>
+    /// The limits line (career only): the buildings and their levels, what the draft has against each recorded limit, and the reason a launch would be refused. Empty in sandbox and science.
+    /// A figure that is not recorded is not shown as a limit.
+    /// </summary>
+    public (string Text, bool Over) LimitsLine()
+    {
+        if (FundsSession?.Invoke()?.Facilities is not { Leveled: true } levels)
+            return ("", false);
+        var stats = LimitStats();
+        var editorLimits = levels.LimitsOf(EditorBuilding);
+        var siteLimits = levels.LimitsOf(SiteBuilding);
+        var ci = CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        parts.Add("parts " + stats.Parts.ToString(ci) + (editorLimits.MaxParts is { } maxParts ? " of " + maxParts.ToString(ci) : ""));
+        parts.Add("mass " + stats.MassTonnes.ToString("0.##", ci) + (siteLimits.MaxMassTonnes is { } maxMass ? " of " + maxMass.ToString("0.##", ci) : "") + " t");
+        if (stats.Size is { } size && (siteLimits.MaxHeightMetres is not null || siteLimits.MaxWidthMetres is not null || siteLimits.MaxLengthMetres is not null))
+        {
+            var runway = LaunchSite.IsRunway();
+            string Dim(string label, double value, double? max) => label + " " + value.ToString("0.#", ci) + (max is { } m ? " of " + m.ToString("0.#", ci) : "");
+            parts.Add(Dim("height", size.Height, siteLimits.MaxHeightMetres) + ", " + Dim("width", size.Width, siteLimits.MaxWidthMetres) + (runway ? ", " + Dim("length", size.Length, siteLimits.MaxLengthMetres) : "") + " m");
+        }
+        var head = Periapsis.Sim.Presentation.HubFacilityRules.DisplayName(EditorBuilding) + " " + levels.LevelOf(EditorBuilding).ToString(ci) + ", "
+            + Periapsis.Sim.Presentation.HubFacilityRules.DisplayName(SiteBuilding) + " " + levels.LevelOf(SiteBuilding).ToString(ci) + ": ";
+        var violations = LimitViolations();
+        var text = head + string.Join(", ", parts);
+        if (violations.Count > 0)
+            text += "  |  over: " + string.Join(" ", violations.Select(v => v.Text()));
+        return (text, violations.Count > 0);
+    }
+
     private CraftCost? _cost;
 
     /// <summary>Plan 415: the cost of the draft (career only), kept up to date when the draft or a fill changes; null when the game has no funds.</summary>
@@ -206,7 +264,20 @@ public sealed partial class VesselEditor : Node
     {
         var session = FundsSession?.Invoke();
         _cost = session is { FundsActive: true } ? CraftCostRules.OfDraft(_draft, LookupPart, session.ResourceUnitCosts) : null;
+        _limits = LimitsLine(); // plan 417: the parts, mass and size against the buildings' limits, kept with the cost
     }
+
+    /// <summary>Plan 417: a building's level changed while this editor exists (an upgrade at the hub): the limits line is worked out again.</summary>
+    public void RefreshLimits()
+    {
+        RefreshCost();
+        UpdateStatus();
+    }
+
+    private (string Text, bool Over) _limits = ("", false);
+
+    /// <summary>Plan 417: the facility limits line as last worked out (career only; the editor's bar shows it above the status line).</summary>
+    public (string Text, bool Over) Limits => _limits;
 
     /// <summary>Plan 415: the funds in hand, or null when the game has none.</summary>
     public double? FundsInHand => FundsSession?.Invoke() is { FundsActive: true } s ? s.Funds!.Balance : null;
@@ -315,6 +386,12 @@ public sealed partial class VesselEditor : Node
         AddChild(_scene);
         _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
         _placement.DraftChanged += OnDraftChanged;
+        // Plan 417: the building's part limit stops a placement that makes the craft bigger; a craft already over it (loaded, or built when the building was higher) can still be edited and shrunk.
+        _placement.GrowthGuard = (before, after) =>
+            FundsSession?.Invoke()?.Facilities is { Leveled: true } levels && FacilityLimitRules.RefusesGrowth(levels, EditorBuilding, before, after)
+                ? FacilityLimitRules.PartLimitNote(levels, EditorBuilding)
+                : null;
+        _placement.Refused += Note;
         _placement.ReRootClicked += id => ReRootOn(id);
         AddChild(_placement);
         _gizmo = new EditorGizmo(_scene, () => _draft);
@@ -467,6 +544,12 @@ public sealed partial class VesselEditor : Node
     {
         if (on == ActionGroupsMode)
             return;
+        // Plan 417: custom action groups come with the building's level.
+        if (on && FundsSession?.Invoke() is { } facilitySession && !facilitySession.ActionGroupsAllowed(_facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab))
+        {
+            Note("Custom action groups need an upgrade of the " + HubFacilityRules.DisplayName(EditorBuilding) + " (it is at level " + (facilitySession.Facilities?.LevelOf(EditorBuilding) ?? 1).ToString(CultureInfo.InvariantCulture) + ").");
+            return;
+        }
         _placement.Cancel();
         _gizmo.ClearSelection();
         _partWindows.CloseAll();
@@ -881,6 +964,13 @@ public sealed partial class VesselEditor : Node
             Note(refusal);
             return null;
         }
+        // Plan 417: in a career game the buildings' levels limit the craft: parts (this building), mass and size (the pad or runway it launches from). The note lists every limit it is over.
+        if (FundsSession?.Invoke() is { } facilitySession
+            && facilitySession.LaunchFacilityRefusal(LimitStats(), _facility == EditorFacility.SPH ? CraftFacility.Sph : CraftFacility.Vab, LaunchSite) is { } facilityRefusal)
+        {
+            Note(facilityRefusal);
+            return null;
+        }
         // Plan 415: in a career game the craft's cost is charged at launch; short funds refuse it here as in the hub, with the amounts.
         RefreshCost();
         if (FundsSession?.Invoke() is { } fundsSession && fundsSession.LaunchFundsRefusal(_cost) is { } fundsRefusal)
@@ -1056,6 +1146,7 @@ public sealed partial class VesselEditor : Node
         }
         var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
         _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
+        _topBar.SetLimits(_limits.Text, _limits.Over);
     }
 
     /// <summary>One line on the offset gizmo: the selected part, and the drag in progress with its amount.</summary>

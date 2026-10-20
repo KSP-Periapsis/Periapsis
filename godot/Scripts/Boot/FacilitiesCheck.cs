@@ -1,0 +1,451 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Scene;
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>facilities</c> scenario (plan 417, career step 03): a new Career game, played through the controls. Every building starts at level 1 and the hub draws each at its own level (the
+/// level-1 prefab of each: the picture <c>facilities-hub-L1</c>). The limits are a harness fixture (its own figures, written in the report as such: the real ones are not recorded), and with
+/// them the assembly building shows its limits line, a launch over the pad's mass is refused with the reason, a placement past the part limit is a hard stop, custom action groups are
+/// refused. A right click on a building opens its info panel; with the funds short the Upgrade button is off and says why; with the price in hand it upgrades, takes exactly the price, saves
+/// the level in <c>career.json</c> and draws that one building at level 2 (<c>facilities-hub-vab2</c>). Every building at level 2 and then at level 3 are drawn again (<c>facilities-hub-L2</c>,
+/// <c>facilities-hub-L3</c>) with the prefab each level chooses and the pad's marker moving the site. Last, everything back at level 1, a craft launched from the runway starts on the
+/// level-1 strip (the tier 1 and 2 stand-off of known-bugs). Writes <c>harness-facilities.json</c>. Arguments: <c>-install</c>, <c>-saves</c> and <c>-content-settings</c> are required
+/// (never the player's own), <c>-out</c>. Run it at 1600x900 and 1280x720.
+/// </summary>
+public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
+{
+    public const string Scenario = "facilities";
+
+    private const string GameName = "Facilities harness career";
+    private const double Timeout = 1500.0;
+
+    private readonly List<Func<bool>> _steps = new();
+    private readonly Dictionary<string, object?> _report = new();
+    private readonly List<string> _failures = new();
+    private BootFlow _flow = null!;
+    private string _outDir = "";
+    private StartMenu? _menu;
+    private int _index;
+    private int _frames;
+    private double _stepSeconds;
+    private double _seconds;
+    private bool _done;
+    private bool _stepStarted;
+    private GameFolder _folder = null!;
+    private string _slug = "";
+    private string _sizeTag = "";
+    private FacilityCatalogue _catalogue = null!;
+    private int _partsAtStart;
+    private double _vabPrice;
+
+    private Boot Flight => _flow.Flight!;
+
+    public static FacilitiesCheck? Create(BootFlow flow, string[] args)
+    {
+        var install = FlowCheckInput.Arg(args, "-install");
+        var settings = FlowCheckInput.Arg(args, "-content-settings");
+        var saves = FlowCheckInput.Arg(args, "-saves");
+        if (string.IsNullOrWhiteSpace(install) || string.IsNullOrWhiteSpace(settings) || string.IsNullOrWhiteSpace(saves))
+        {
+            GD.PushError("-harness facilities needs -install <dir>, -saves <dir> and -content-settings <file>: it never runs against the player's own settings or games.");
+            return null;
+        }
+        if (!InstallValidator.Validate(install).IsValid)
+        {
+            GD.PushError($"-install '{install}' is not a valid install folder.");
+            return null;
+        }
+        var check = new FacilitiesCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
+        Directory.CreateDirectory(check._outDir);
+        Directory.CreateDirectory(saves);
+        ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
+        check._report["savesRoot"] = Path.GetFullPath(saves);
+        check._report["contentSettingsFile"] = Path.GetFullPath(settings);
+        check.BuildSteps();
+        return check;
+    }
+
+    public void OnScreen(Control screen)
+    {
+        if (screen is StartMenu menu)
+            _menu = menu;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_done)
+            return;
+        _frames++;
+        _seconds += delta;
+        _stepSeconds += delta;
+        try
+        {
+            if (_seconds > Timeout)
+            {
+                Fail($"the scenario timed out at step {_index}");
+                return;
+            }
+            if (_index >= _steps.Count)
+            {
+                Finish();
+                return;
+            }
+            if (_steps[_index]())
+            {
+                _index++;
+                _frames = 0;
+                _stepSeconds = 0;
+                _stepStarted = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[Periapsis.Godot] facilities scenario step {_index} failed: {ex}");
+            Fail($"step {_index} threw {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void Do(Action action) => _steps.Add(() =>
+    {
+        action();
+        return true;
+    });
+
+    private void DoThenWait(Action action, int frames = 3) => _steps.Add(() =>
+    {
+        if (!_stepStarted)
+        {
+            _stepStarted = true;
+            action();
+            return false;
+        }
+        return _frames >= frames;
+    });
+
+    private void WaitSeconds(double seconds) => _steps.Add(() => _stepSeconds >= seconds);
+
+    private void WaitUntil(Func<bool> ready, double timeoutSeconds, string what) => _steps.Add(() =>
+    {
+        if (ready())
+            return true;
+        if (_stepSeconds > timeoutSeconds)
+        {
+            Fail($"timed out waiting for {what}");
+            return true;
+        }
+        return false;
+    });
+
+    private void Check(bool ok, string what)
+    {
+        if (!ok)
+            _failures.Add(what);
+    }
+
+    private void Shot(string name) => _flow.SaveShot(Path.Combine(_outDir, name.Replace(".png", "-" + _sizeTag + ".png")));
+
+    private static void Press(BaseButton? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
+
+    private static string Money(double amount) => amount.ToString("N0", CultureInfo.InvariantCulture);
+
+    private string InstallCraft(string folder, string name) => Path.Combine(_flow.InstallRoot, "Ships", folder, name + ".craft");
+
+    private FacilityLevels Levels => Flight.Session!.Facilities!;
+
+    private static (int FileId, long PathId) TierRef(FacilityNode node, int level) =>
+        level == 1 ? node.Tiers!.Tier1 : level == 2 ? node.Tiers!.Tier2 : node.Tiers!.Tier3;
+
+    /// <summary>Checks that every building is drawn at <paramref name="level"/> (the level's prefab, by the roster's own tier array) and reports the prefab names.</summary>
+    private void CheckBuiltAt(int level, string label)
+    {
+        var site = Flight.Site!;
+        var built = new List<string>();
+        foreach (var node in _catalogue.Nodes.Where(n => n.Tiers is not null))
+        {
+            var drawnLevel = FacilityBuildings.LevelSourceOf(node.Name) is { } source ? Levels.LevelOf(source) : level;
+            if (!site.ChosenTierPrefabs.TryGetValue(node.Name, out var chosen))
+            {
+                Check(false, $"{label}: {node.Name} was not drawn");
+                continue;
+            }
+            Check(chosen == TierRef(node, drawnLevel), $"{label}: {node.Name} must be drawn with its level-{drawnLevel} prefab");
+            built.Add(node.Name + "@" + drawnLevel);
+        }
+        _report[label + "Built"] = built.ToArray();
+    }
+
+    private void SetEveryLevel(int level)
+    {
+        foreach (var building in FacilityBuildings.All)
+            Levels.SetLevel(building, level);
+    }
+
+    private void FrameShot()
+    {
+        // Close enough that a building's level shows in the picture.
+        Flight.FlightCamera!.Distance = 420.0;
+    }
+
+    private void BuildSteps()
+    {
+        // A. A new Career game: every building at level 1.
+        Do(() => { });
+        _steps.Add(() => _menu is not null && _frames >= 6);
+        DoThenWait(() =>
+        {
+            _folder = new GameFolder(_flow.SavesRoot);
+            var size = _menu!.GetViewport().GetVisibleRect().Size;
+            _sizeTag = ((int)size.X) + "x" + ((int)size.Y);
+            _report["windowSize"] = _sizeTag;
+            _menu.OpenNewGame();
+            Press(_menu.ModeButton("Career"));
+        }, 3);
+        DoThenWait(() => _menu!.Proceed(GameName), 3);
+        DoThenWait(() => _menu!.CreateGame(GameName), 2);
+        WaitUntil(() => _flow.Flight is { HubActive: true, Site.Done: true, TerrainSettled: true }, 420, "the hub");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            _slug = _folder.FindGameByName(GameName)?.Slug ?? "";
+            _catalogue = FacilitySiteSource.Open(_flow.InstallRoot)!.Catalogue;
+            var saved = CareerStore.Load(_folder.GameDirectoryPath(_slug));
+            Check(saved.FacilityLevels is { Count: 9 } && saved.FacilityLevels.Values.All(v => v == 1), "a new career game must be written with every building at level 1");
+            Check(Flight.Session!.Facilities is { Leveled: true }, "a career game must have levelled buildings");
+            foreach (var building in FacilityBuildings.All)
+                Check(Levels.LevelOf(building) == 1, $"{building} must start at level 1");
+            CheckBuiltAt(1, "level1");
+            _report["levelOneRunwayEnds"] = Flight.RunwayEndsSiteOffset;
+            Check(Flight.RunwayEndsSiteOffset is { } ends && Math.Abs(ends.End09.X - -1153.096) < 0.5, "the level-1 site has the level-1 runway markers (End09 at x = -1153)");
+            Check(Flight.Session.RunwayMarkers is not null, "a game below level 3 launches from the strip its levels have");
+            Check(Flight.Hub!.LevelLineOf?.Invoke(FacilityBuildings.TrackingStation) == "Level 1 of 3", "the hover of a building says its level");
+            Flight.Session.UnlockAllTech();
+            Flight.Session.Funds!.SetBalance(1000.0, FundsReason.Cheat);
+            FrameShot();
+        });
+        WaitSeconds(1.0);
+        Do(() => Shot("facilities-hub-L1.png"));
+
+        // B. The limits, with the harness's own figures, in the assembly building at level 1.
+        DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);
+        WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            var editor = Flight.ActiveEditor!;
+            _partsAtStart = editor.Draft.Entries.Count;
+            var stats = editor.LimitStats();
+            _report["craftParts"] = stats.Parts;
+            _report["craftMassTonnes"] = stats.MassTonnes;
+            _report["craftSize"] = stats.Size is { } s ? new[] { s.Width, s.Height, s.Length } : null;
+            Check(stats.Parts == _partsAtStart && stats.MassTonnes > 0.5 && stats.Size is not null, "the editor must measure the craft: parts, mass and size");
+            // The fixture: level 1 holds exactly this many parts and a little less mass than the craft has; level 2 holds more of both.
+            var text = string.Join("\n",
+                $"VehicleAssemblyBuilding 1 maxParts {_partsAtStart}",
+                $"VehicleAssemblyBuilding 2 maxParts {_partsAtStart + 10}",
+                $"VehicleAssemblyBuilding 1 actionGroups no",
+                $"VehicleAssemblyBuilding 2 actionGroups yes",
+                $"LaunchPad 1 maxMassTonnes {(stats.MassTonnes - 0.05).ToString("R", CultureInfo.InvariantCulture)}",
+                $"LaunchPad 2 maxMassTonnes {(stats.MassTonnes + 5.0).ToString("R", CultureInfo.InvariantCulture)}",
+                "TrackingStation 1 patchedConics no", "TrackingStation 2 patchedConics yes", "TrackingStation 1 maneuverNodes no", "TrackingStation 2 maneuverNodes yes",
+                "AstronautComplex 1 eva no", "AstronautComplex 2 eva yes", "AstronautComplex 1 evaFlags no", "AstronautComplex 2 evaFlags yes", "AstronautComplex 1 maxCrew 1", "AstronautComplex 2 maxCrew 5",
+                "ResearchAndDevelopment 1 scienceLimit 45", "ResearchAndDevelopment 2 scienceLimit 300");
+            File.WriteAllText(Path.Combine(_outDir, "facility-limits-fixture.txt"), "# harness fixture: invented figures, not the original's\n" + text + "\n");
+            FacilityLimitsTable.Current = FacilityLimitsTable.Parse(text, "[harness fixture]", out var problems);
+            Check(problems.Count == 0, "the fixture must parse: " + string.Join("; ", problems));
+            _report["limitsSource"] = "[harness fixture] facility-limits-fixture.txt (invented figures; the real ones need an owner observation)";
+            editor.RefreshLimits();
+            var line = editor.TopBar.LimitsText;
+            _report["limitsLineLevel1"] = line;
+            Check(line.Contains($"parts {_partsAtStart} of {_partsAtStart}", StringComparison.Ordinal) && line.Contains("Vehicle Assembly Building 1", StringComparison.Ordinal), $"the limits line must show the part count against the limit (read '{line}')");
+            Check(editor.TopBar.LimitsOver && line.Contains("over:", StringComparison.Ordinal) && line.Contains("Launch Pad (level 1)", StringComparison.Ordinal), $"the mass over the pad's limit must show red with the reason (read '{line}')");
+        });
+        WaitSeconds(0.4);
+        Do(() => Shot("facilities-editor-over.png"));
+        Do(() =>
+        {
+            var editor = Flight.ActiveEditor!;
+            var stats = editor.LimitStats();
+            // Launch is refused with the reason and nothing spawns.
+            Check(editor.Launch() is null, "Launch must be refused over the pad's mass limit");
+            var refusal = editor.TopBar.StatusText;
+            _report["editorRefusal"] = refusal;
+            Check(refusal.Contains("Cannot launch: mass ", StringComparison.Ordinal) && refusal.Contains("the Launch Pad (level 1)", StringComparison.Ordinal), $"the refusal must name the mass and the building (read '{refusal}')");
+            Check(Flight.Session!.VesselCount == 0, "a refused launch must spawn nothing");
+            // The hub's own launch refuses the same craft (parts and mass are what a file shows).
+            var hubRefusal = Flight.Session.LaunchFacilityRefusalForCraftFile(InstallCraft("VAB", "Science Jr"), CraftFacility.Vab, SpawnSite.Pad);
+            _report["hubRefusal"] = hubRefusal;
+            Check(hubRefusal is not null && hubRefusal.Contains("mass ", StringComparison.Ordinal), "the hub's launch must refuse the craft over the pad's mass as well");
+            // Hard stop on a placement that makes the craft bigger.
+            var part = editor.Models.Definition("fuelTankSmall") ?? editor.Models.Definition("fuelTank");
+            Check(part is not null, "a tank must be in the catalogue");
+            editor.Catalogue.SelectCategory(Periapsis.Data.Parts.PartCatalogueQuery.CategoryOf(part!));
+            Check(editor.Catalogue.Pick(part!.Name), "the tank must be pickable");
+            var committed = editor.Placement.Commit();
+            _report["placementAtLimit"] = committed is null ? "refused" : "placed";
+            Check(committed is null && editor.Draft.Entries.Count == _partsAtStart, $"a placement past the part limit must be refused and leave the craft as it was ({editor.Draft.Entries.Count} parts)");
+            Check(editor.TopBar.StatusText.Contains($"supports {_partsAtStart} parts", StringComparison.Ordinal), $"the refusal must say the limit (read '{editor.TopBar.StatusText}')");
+            editor.Placement.Cancel();
+            // Custom action groups are the building's level too.
+            editor.SetActionGroupsMode(true);
+            Check(!editor.ActionGroupsMode && editor.TopBar.StatusText.Contains("action groups need an upgrade", StringComparison.OrdinalIgnoreCase), $"action groups must be refused at level 1 (read '{editor.TopBar.StatusText}')");
+        });
+
+        // C. What the other buildings gate, at level 1.
+        Do(() =>
+        {
+            var s = Flight.Session!;
+            _report["gatesLevel1"] = new Dictionary<string, object?>
+            {
+                ["maneuver"] = s.ManeuverFacilityRefusal(), ["patchedConics"] = s.PatchedConicsAllowed, ["eva"] = s.EvaFacilityRefusal(), ["flags"] = s.FlagFacilityRefusal(),
+                ["crewCapacity"] = s.EffectiveCrewCapacity, ["scienceLimit"] = s.ScienceLimit, ["contractLimit"] = s.ActiveContractLimit, ["dsn"] = s.DsnPower,
+            };
+            Check(s.ManeuverFacilityRefusal() is not null && !s.PatchedConicsAllowed && s.EvaFacilityRefusal() is not null && s.FlagFacilityRefusal() is not null, "level 1 of the fixture gates nodes, patched conics, EVA and flags");
+            Check(s.EffectiveCrewCapacity == 1 && s.TechOverResearchLimit(46.0) && !s.TechOverResearchLimit(45.0), "the complex's capacity and the research limit follow the fixture");
+        });
+        DoThenWait(() => Flight.CloseEditor(), 3);
+
+        // D. The info panel: with the funds short the button is off and says why.
+        DoThenWait(() =>
+        {
+            var centre = Flight.Site!.FacilityCentre("VehicleAssemblyBuilding");
+            Check(centre is not null, "the assembly building must be drawn");
+            var screen = Flight.FlightCamera!.UnprojectPosition(centre!.Value);
+            _report["rightClickAt"] = new[] { screen.X, screen.Y };
+            Flight.Hub!.Picker.RightClickAt(screen);
+        }, 3);
+        Do(() =>
+        {
+            var panel = Flight.Hub!.View.FacilityInfo;
+            _report["rightClickOpenedPanelFor"] = panel?.Building;
+            if (panel is not { Visible: true, Building: "VehicleAssemblyBuilding" })
+            {
+                // Something stood in front of it: ask for the same panel by name (the report says the right click did not land).
+                panel = Flight.OpenFacilityInfo("VehicleAssemblyBuilding");
+            }
+            _vabPrice = Levels.UpgradeCost(FacilityBuildings.Vab) ?? -1;
+            Check(panel is not null && _vabPrice > 0, "the info panel must open with a price from the install");
+            _report["panelPoor"] = panel!.ShownText;
+            Check(panel.LevelText == "Level 1 of 3", "the panel must say the level: " + panel.LevelText);
+            Check(panel.CostText == "Upgrade cost: " + Money(_vabPrice) + " funds", $"the panel must show the install's price (read '{panel.CostText}')");
+            Check(panel.NowLines.Count == 2 && panel.NextLines.Count == 2, "the panel lists this level's limits and the next one's");
+            Check(panel.UpgradeButton.Disabled && panel.StatusText.StartsWith("Not enough funds to upgrade Vehicle Assembly Building", StringComparison.Ordinal), $"with the funds short the button is off and says why (read '{panel.StatusText}')");
+            Shot("facilities-panel-poor.png");
+        });
+
+        // E. Enough funds: Upgrade takes exactly the price, saves the level and draws the building at level 2.
+        Do(() => Flight.Session!.Funds!.SetBalance(_vabPrice + 123.0, FundsReason.Cheat));
+        DoThenWait(() => Press(Flight.Hub!.View.FacilityInfo!.UpgradeButton), 3);
+        Do(() =>
+        {
+            var panel = Flight.Hub!.View.FacilityInfo!;
+            Check(Levels.LevelOf(FacilityBuildings.Vab) == 2, "the upgrade must raise the assembly building to level 2");
+            Check(Math.Abs(Flight.Session!.Funds!.Balance - 123.0) < 1e-6, $"the upgrade must take exactly the price (balance {Flight.Session.Funds.Balance})");
+            Check(panel.LevelText == "Level 2 of 3" && panel.StatusText == "Upgraded to level 2.", $"the panel must follow (read '{panel.LevelText}' and '{panel.StatusText}')");
+            Check(Flight.Hub.View.FundsText == "123", $"the hub's pill must show the new balance (read {Flight.Hub.View.FundsText})");
+            var saved = CareerStore.Load(_folder.GameDirectoryPath(_slug));
+            Check(saved.FacilityLevels![FacilityBuildings.Vab] == 2 && saved.FacilityLevels[FacilityBuildings.Runway] == 1 && Math.Abs(saved.Funds - 123.0) < 1e-6, "career.json must hold the new level and the balance");
+            _report["panelAfterUpgrade"] = panel.ShownText;
+            // The editor's limits line follows at once (the editor was open before the upgrade).
+            Check(Flight.ActiveEditor is null, "the editor is closed");
+        });
+        WaitUntil(() => Flight.Site is { Done: true }, 120, "the assembly building rebuilt at level 2");
+        WaitSeconds(0.5);
+        Do(() =>
+        {
+            var site = Flight.Site!;
+            var vab = _catalogue.Nodes.First(n => n.Name == FacilityBuildings.Vab && n.Tiers is not null);
+            Check(site.ChosenTierPrefabs[FacilityBuildings.Vab] == vab.Tiers!.Tier2, "the assembly building is drawn with its level-2 prefab");
+            var runway = _catalogue.Nodes.First(n => n.Name == FacilityBuildings.Runway && n.Tiers is not null);
+            Check(site.ChosenTierPrefabs[FacilityBuildings.Runway] == runway.Tiers!.Tier1, "the other buildings stay at level 1");
+            Flight.Hub!.View.FacilityInfo!.Visible = false;
+            Shot("facilities-hub-vab2.png");
+        });
+
+        // F. Every building at level 2, then at level 3.
+        Do(() => SetEveryLevel(2));
+        WaitUntil(() => Flight.Site is { Done: true }, 180, "every building rebuilt at level 2");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            CheckBuiltAt(2, "level2");
+            _report["levelTwoRunwayEnds"] = Flight.RunwayEndsSiteOffset;
+            _report["levelTwoPadMarker"] = Flight.PadSpawnMarker;
+            Check(Flight.RunwayEndsSiteOffset is { } ends && Math.Abs(ends.End09.X - -1184.5734) < 0.5, "the level-2 runway markers");
+            Shot("facilities-hub-L2.png");
+        });
+        Do(() => Flight.Session!.UpgradeAllFacilities());
+        WaitUntil(() => Flight.Site is { Done: true }, 180, "every building rebuilt at level 3");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            CheckBuiltAt(3, "level3");
+            _report["levelThreeRunwayEnds"] = Flight.RunwayEndsSiteOffset;
+            _report["levelThreePadMarker"] = Flight.PadSpawnMarker;
+            Check(Flight.RunwayEndsSiteOffset is { } ends && Math.Abs(ends.End09.X - -1303.0336) < 0.5, "the level-3 runway markers");
+            Check(Flight.PadSpawnMarker is { } pad && Math.Abs(pad.Y - 29.7) < 0.05, "the level-3 pad marker is 29.7 m up");
+            Check(Flight.Session!.RunwayMarkers is null, "at the top level the measured strip is used, as before this step");
+            Shot("facilities-hub-L3.png");
+            // The collision world is rebuilt in the background for the levels now.
+        });
+        WaitUntil(() => Flight.Site is { Done: true, CollisionStale: false, CollisionRebuilding: false } && Flight.Session!.FacilityCollisionReady, 420, "the collision world rebuilt for the new levels");
+        Do(() => _report["collisionRebuilt"] = Flight.Site!.CollisionWorld.Shapes.Count);
+
+        // G. Back to level 1: a craft launched from the runway starts on the level-1 strip (the stand-off of known-bugs).
+        Do(() =>
+        {
+            FacilityLimitsTable.Current = FacilityLimitsTable.Default;
+            SetEveryLevel(1);
+            Flight.Session!.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
+        });
+        WaitUntil(() => Flight.Site is { Done: true }, 180, "every building rebuilt at level 1");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            Check(Flight.LaunchCraftAt(InstallCraft("SPH", "Aeris 3A"), CraftFacility.Sph, SpawnSite.Runway), "the runway launch must go ahead");
+            var s = Flight.Session!;
+            // The physics position is inertial: turn it with the home body's spin to the body-fixed frame the site frame is in.
+            var home = s.World.Bodies.First(b => b.Id == s.PadBodyId);
+            var position = Periapsis.Sim.Frames.BodyFixedFrame.FromInertial(s.PrimaryPhysics!.Value.Position, home.RotationAngleAt(s.UniversalTime));
+            var local = Flight.Site!.Frame.BodyFixedToLocal(new Periapsis.Data.Geometry.Vec3d(position.X, position.Y, position.Z));
+            _report["runwayLaunchSiteLocal"] = new[] { local.X, local.Y, local.Z };
+            Check(Math.Abs(local.X - -1153.096) < 1.5, $"the craft must start at the level-1 strip's west end (x = -1153), it is at x = {local.X:F1}");
+            Check(Math.Abs(local.Z - 494.74) < 2.0, $"and on its line (z = 494.7), it is at z = {local.Z:F1}");
+        });
+        WaitSeconds(2.0);
+        Do(() => Shot("facilities-runway-L1.png"));
+    }
+
+    private void Fail(string what)
+    {
+        _failures.Add(what);
+        Finish();
+    }
+
+    private void Finish()
+    {
+        if (_done)
+            return;
+        _done = true;
+        FacilityLimitsTable.Current = FacilityLimitsTable.Default;
+        _report["totalSeconds"] = Math.Round(_seconds, 1);
+        _report["failures"] = _failures.ToArray();
+        _report["passed"] = _failures.Count == 0;
+        File.WriteAllText(Path.Combine(_outDir, "harness-facilities.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"[Periapsis.Godot] facilities scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+}

@@ -9,6 +9,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
@@ -200,6 +201,59 @@ public partial class Boot : Node3D
     /// <summary>Where the runway's two ends sit in the site frame at the built tier (End09, End27); null until the site is tried or when the tier has no runway markers.</summary>
     public ((double X, double Y, double Z) End09, (double X, double Y, double Z) End27)? RunwayEndsSiteOffset { get; private set; }
 
+    /// <summary>
+    /// Plan 417: for a run that starts on the runway before the session exists (the harness's <c>-site runway</c>): the pad's and the runway's markers at the levels the active game has
+    /// (career.json in a career game, the stored tier elsewhere), so the craft starts on that level's strip. Null at the top level (the measured strip is that one) or when the install has no facility data.
+    /// </summary>
+    private RunwaySiteMarkers? EarlyRunwayMarkers(string installRoot)
+    {
+        int padLevel = FacilityTier, runwayLevel = FacilityTier;
+        var slug = ActiveGameSlug;
+        if (slug is not null && GameModeRules.HasFacilityLevels(GameFolderOrOpen().ReadMode(slug))
+            && CareerStore.Load(GameFolderOrOpen().GameDirectoryPath(slug)).FacilityLevels is { } map)
+        {
+            padLevel = map.TryGetValue(FacilityBuildings.LaunchPad, out var p) ? p : FacilityBuildings.MinLevel;
+            runwayLevel = map.TryGetValue(FacilityBuildings.Runway, out var r) ? r : FacilityBuildings.MinLevel;
+        }
+        if (padLevel >= FacilityBuildings.MaxLevel && runwayLevel >= FacilityBuildings.MaxLevel)
+            return null;
+        try
+        {
+            var source = FacilitySiteSource.Open(installRoot);
+            if (source is not null
+                && source.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, padLevel, "LaunchPad_spawn", null, out var pad)
+                && source.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End09", out var e09)
+                && source.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End27", out var e27))
+                return new RunwaySiteMarkers((pad.X, pad.Y, pad.Z), (e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[Periapsis.Godot] runway markers not read ({ex.GetType().Name}: {ex.Message}); the measured level-3 strip is used");
+        }
+        return null;
+    }
+
+    /// <summary>The level a roster node is built at: its building's level in a leveled (career) game, the game's one tier otherwise (plan 417).</summary>
+    public int LevelOfNode(string nodeName) => _session?.Facilities?.LevelOf(nodeName) ?? FacilityTier;
+
+    private void CreateFacilityLevels(string? limitsFile)
+    {
+        if (_session is null)
+            return;
+        var prices = _facilitySource is { } source ? FacilityPrices.FromCatalogue(source.Catalogue) : FacilityPrices.None;
+        // Plan 417 (harness): a limits text shows the enforcement with figures that are the harness's own (labelled in the report), never the original's.
+        if (!string.IsNullOrEmpty(limitsFile) && File.Exists(limitsFile))
+        {
+            FacilityLimitsTable.Current = FacilityLimitsTable.Parse(File.ReadAllText(limitsFile), "[harness fixture] " + Path.GetFileName(limitsFile), out var problems);
+            foreach (var problem in problems)
+                GD.PushWarning($"[Periapsis.Godot] facility limits file: {problem}");
+            GD.Print($"[Periapsis.Godot] facility limits from {limitsFile}: {FacilityLimitsTable.Current.RecordedCount} figures");
+        }
+        var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save);
+        _session.Facilities = levels;
+        levels.Changed += OnFacilityLevelChanged;
+    }
+
     private int ReadFacilityTier()
     {
         var slug = ActiveGameSlug;
@@ -387,6 +441,7 @@ public partial class Boot : Node3D
                 InstallRoot = roots.InstallRoot,
                 CraftPath = craft,
                 RequestRunway = site == "runway" && !spaceCentre,
+                RunwayMarkers = site == "runway" && !spaceCentre ? EarlyRunwayMarkers(roots.InstallRoot) : null,
                 // Plan 280: a harness may start at a chosen sun elevation (the gear lights scenario at night); a player's game never does.
                 StartSunElevationDegrees = harnessScenario == Harness.GearLightsScenario ? -15.0
                     : double.TryParse(ReadArg(args, "-sun-elevation") ?? (harnessScenario == Harness.AtmosphereScenario ? AtmosphereCheck.DefaultSunElevationDegrees.ToString(CultureInfo.InvariantCulture) : null), NumberStyles.Float, CultureInfo.InvariantCulture, out var sunElevation) ? sunElevation : null,
@@ -526,6 +581,8 @@ public partial class Boot : Node3D
         {
             GD.PushWarning($"[Periapsis.Godot] facility data failed to open ({ex.GetType().Name}: {ex.Message}); flat pad plane only");
         }
+        // Plan 417: the buildings' levels (career: each its own, from career.json; elsewhere the game's one tier) and their prices from the install.
+        CreateFacilityLevels(ReadArg(args, "-facility-limits"));
         _sun = new SunLight(this);
         if (_bodies is not null)
             _bodies.SunDirection = () => _sun?.DirectionToSun;
@@ -1165,6 +1222,56 @@ public partial class Boot : Node3D
     }
 
     /// <summary>
+    /// Plan 417: the site frame at the pad's own level (its spawn marker anchors the site on the sim's pad), and, as a side effect, the markers the runway launch needs at the runway's
+    /// level (<see cref="PadSpawnMarker"/>, <see cref="RunwayEndsSiteOffset"/>, the session's <see cref="DemoFreePlaySession.RunwayMarkers"/>). Null when the install has no pad marker.
+    /// </summary>
+    private SpaceCentreSiteFrame? BuildSiteFrame()
+    {
+        if (_facilitySource is null || _session is null)
+            return null;
+        var padLevel = LevelOfNode(FacilitySelection.LaunchPadNodeName);
+        var runwayLevel = LevelOfNode(HubFacilityRules.RunwayNodeName);
+        if (!_facilitySource.TryGetSpawnMarkerSiteOffset(FacilitySelection.LaunchPadNodeName, padLevel, "LaunchPad_spawn", null, out var marker))
+            return null;
+        var pad = _session.PadBodyFixedPosition;
+        PadSpawnMarker = (marker.X, marker.Y, marker.Z);
+        if (_facilitySource.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End09", out var e09)
+            && _facilitySource.TryGetSpawnMarkerSiteOffset(HubFacilityRules.RunwayNodeName, runwayLevel, "SpawnPoint", "End27", out var e27))
+        {
+            RunwayEndsSiteOffset = ((e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
+            // At the top level the measured strip (the sim's constants) is that strip, and stays in use so a level-3 game launches exactly as before.
+            _session.RunwayMarkers = padLevel >= FacilityBuildings.MaxLevel && runwayLevel >= FacilityBuildings.MaxLevel
+                ? null
+                : new RunwaySiteMarkers((marker.X, marker.Y, marker.Z), (e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
+        }
+        return SpaceCentreSiteFrame.Create(new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.X, marker.Y, marker.Z));
+    }
+
+    /// <summary>
+    /// Plan 417: a building was upgraded (or its level set): the drawn building is rebuilt at its new level, the buildings that follow it too (the crawlerway and the flag pole follow the pad,
+    /// <c>[H]</c>), the site moves when the pad's marker did, and the runway strip a launch starts on is read again. The collision world is rebuilt once the drawn ones are done.
+    /// </summary>
+    private void OnFacilityLevelChanged(string building, int level)
+    {
+        if (_siteNodes is null || _facilitySource is null || _session is null)
+            return;
+        if (BuildSiteFrame() is { } frame && building == FacilityBuildings.LaunchPad)
+            _siteNodes.Reanchor(frame);
+        foreach (var node in _facilitySource.Catalogue.Nodes)
+        {
+            if (node.Tiers is not null && FacilityBuildings.LevelSourceOf(node.Name) == building)
+                _siteNodes.Refresh(node.Name);
+        }
+        _collisionAttached = false;
+        _session.FacilityCollisionReady = false;
+        foreach (var editor in _editors.Values)
+            editor.RefreshLimits();
+        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Good,
+            HubFacilityRules.DisplayName(building) + " is now level " + level.ToString(CultureInfo.InvariantCulture), "Funds in hand: " + (_session.Funds is { } funds ? DemoFreePlaySession.FundsText(funds.Balance) : "none") + ".");
+        GD.Print($"[Periapsis.Godot] facility {building} is now level {level}");
+    }
+
+    /// <summary>
     /// Creates the space centre once the home body node exists, then builds it a little each frame. When the pad is built the flat
     /// plane is hidden (it stays as the fallback when there is no facility data).
     /// </summary>
@@ -1177,20 +1284,12 @@ public partial class Boot : Node3D
             _siteTried = true;
             try
             {
-                if (!_facilitySource.TryGetSpawnMarkerSiteOffset(
-                        FacilitySelection.LaunchPadNodeName, FacilityTier, "LaunchPad_spawn", null, out var marker))
-                    throw new InvalidOperationException("no LaunchPad_spawn marker at the chosen tier");
-                var pad = _session.PadBodyFixedPosition;
-                PadSpawnMarker = (marker.X, marker.Y, marker.Z);
-                var siteFrame = SpaceCentreSiteFrame.Create(
-                    new Periapsis.Data.Geometry.Vec3d(pad.X, pad.Y, pad.Z), (marker.X, marker.Y, marker.Z));
-                _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, FacilityTier, msg => GD.Print(msg));
-                if (_facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End09", out var e09)
-                    && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End27", out var e27))
-                    RunwayEndsSiteOffset = ((e09.X, e09.Y, e09.Z), (e27.X, e27.Y, e27.Z));
-                if (_harness is not null && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End09", out var end09)
-                    && _facilitySource.TryGetSpawnMarkerSiteOffset("Runway", FacilityTier, "SpawnPoint", "End27", out var end27))
-                    _harness.ConfigureRunway(siteFrame, (end09.X, end09.Y, end09.Z), (end27.X, end27.Y, end27.Z));
+                var siteFrame = BuildSiteFrame()
+                    ?? throw new InvalidOperationException("no LaunchPad_spawn marker at the chosen level");
+                _siteNodes = new SpaceCentreNodes(bodyRoot, _facilitySource, siteFrame, LevelOfNode, msg => GD.Print(msg));
+                // Plan 417: the runway's ends at the runway's own level (the strip a runway launch starts on).
+                if (RunwayEndsSiteOffset is { } ends && _harness is not null)
+                    _harness.ConfigureRunway(siteFrame, ends.End09, ends.End27);
             }
             catch (Exception ex)
             {
@@ -1202,7 +1301,10 @@ public partial class Boot : Node3D
         _siteNodes.Step();
         if (_siteNodes.PadBuilt)
             _ground?.Hide();
-        if (_siteNodes.Done && !_collisionAttached)
+        // Plan 417: a building was upgraded since the collision world was built: once the drawn buildings are done, the world is built again at the levels now.
+        if (_siteNodes.Done && _siteNodes.CollisionStale && !_siteNodes.CollisionRebuilding)
+            _siteNodes.BeginCollisionRebuild();
+        if (_siteNodes.Done && !_siteNodes.CollisionStale && !_collisionAttached)
         {
             // Plan 263: the collision world is complete; from the next step the session runs the facility probe against it.
             _collisionAttached = true;

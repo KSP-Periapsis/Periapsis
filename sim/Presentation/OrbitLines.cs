@@ -181,6 +181,9 @@ public struct OrbitLineQuery
     /// <summary>Plan 382: the parent of <see cref="FocusBodyId"/> (0 or less when none or unknown).</summary>
     public int FocusParentId;
 
+    /// <summary>Plan 417: true while the tracking station's level draws orbits only: the patches after the current orbit (the encounter, the escape) and the planned ones are not drawn.</summary>
+    public bool NoPatchedConics;
+
     /// <summary>The vessel whose path is drawn (the primary one); -1 for none.</summary>
     public int VesselIndex;
 
@@ -861,7 +864,7 @@ public sealed class OrbitLines
                 set.Lines.Add(main);
             set.PickPaths.Add(new PickPath(i + 1, segment.Current, centre - query.Origin, segment.Loop));
 
-            if (segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
+            if (!query.NoPatchedConics && segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
             {
                 // About the next body where it will be at the crossing (the same anchoring as the vessel's own patch).
                 var nextCentre = query.FocusBodyId == nextId ? Centre(world, nextId) : PatchCentre(centre, segment.Current, segment.Next);
@@ -873,7 +876,7 @@ public sealed class OrbitLines
                 AddPatchChain(world, set, query.Origin, segment, attractor, centre, nextCentre, OrbitLineKind.GhostPatchLater, i, i, i + 1, ut, query.FocusBodyId);
             }
 
-            if (segment.Transfer.Count >= 2 && segment.TransferAttractorId is int transferId)
+            if (!query.NoPatchedConics && segment.Transfer.Count >= 2 && segment.TransferAttractorId is int transferId)
             {
                 var transferCentre = Centre(world, transferId);
                 var transfer = Line(OrbitLineKind.GhostTransfer, i);
@@ -1174,7 +1177,7 @@ public sealed class OrbitLines
             set.Lines.Add(current);
         set.PickPaths.Add(new PickPath(0, path.Current, centre - query.Origin, path.Loop));
 
-        if (path.Next.Count >= 2 && path.NextBodyId is int nextId)
+        if (!query.NoPatchedConics && path.Next.Count >= 2 && path.NextBodyId is int nextId)
         {
             // The patch is about the next body where it will be when the path gets there, not where it is now: the centre that makes the patch's first
             // point the crossing, which is the last point of the current segment. (The Unity head draws it about the body's present position.)
@@ -1187,7 +1190,7 @@ public sealed class OrbitLines
             AddPatchChain(world, set, query.Origin, path, vessel.DominantBodyId, centre, nextCentre, OrbitLineKind.PatchLater, index, -1, 0, ut, query.FocusBodyId);
         }
 
-        if (path.Transfer.Count >= 2 && path.TransferAttractorId is int transferId)
+        if (!query.NoPatchedConics && path.Transfer.Count >= 2 && path.TransferAttractorId is int transferId)
         {
             world.BodyPositions.TryGetValue(transferId, out var transferCentre);
             var escape = Line(OrbitLineKind.Escape, index);

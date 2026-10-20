@@ -242,6 +242,12 @@ public static class FlightSessionBootstrap
                 // DemoFreePlaySession.StockRunwayLatitudeDegrees); the site is a flat plane laid tangent at the pad.
                 runwaySpawn = DemoFreePlaySession.ResolveRunwayBodyFixedPosition(bodyForRunway, sampler);
                 runwayNose = DemoFreePlaySession.ResolveRunwayNoseBodyFixed(runwaySpawn.Value);
+                // Plan 417: a game whose pad and runway are not at the top level starts on the strip those levels have.
+                if (request.RunwayMarkers is { } markers)
+                {
+                    var pad = DemoFreePlaySession.ResolvePadBodyFixedPosition(bodyForRunway, sampler);
+                    (runwaySpawn, runwayNose) = RunwayStripRules.SpawnOf(RunwayStripRules.Resolve(pad, markers), DemoFreePlaySession.RunwaySpawnClearanceMetres);
+                }
                 log.Info($"[Periapsis] Runway launch: spawning at {runwaySpawn.Value}");
             }
             else
@@ -317,6 +323,8 @@ public static class FlightSessionBootstrap
         session.TechParts ??= partCatalogue;
         if (Directory.Exists(gameData))
             session.ResourceUnitCosts = ResourceDefinitionConfig.UnitCostsFromDirectory(gameData);
+        // Plan 417: a craft's launch mass (the pad's and the runway's limit) needs what its tanks hold in tonnes.
+        session.ResourceDensitiesKgPerUnit = resourceDensities;
 
         // Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
         try
@@ -339,6 +347,7 @@ public static class FlightSessionBootstrap
         if (rcsResolutionFailure != null)
             log.Warn("[Periapsis] " + rcsResolutionFailure);
 
+        session.RunwayMarkers = request.RunwayMarkers;
         return new FlightSessionBootstrapResult(
             session,
             stockBodies,
@@ -473,6 +482,9 @@ public sealed class FlightSessionRequest
 
     /// <summary>Launch from the runway (spaceplane hangar). Falls back to the pad when the body has no radius.</summary>
     public bool RequestRunway { get; set; }
+
+    /// <summary>Plan 417: the pad's and the runway's markers at the levels the buildings stand at; null uses the measured level-3 strip. The session keeps them for later runway launches.</summary>
+    public RunwaySiteMarkers? RunwayMarkers { get; set; }
 
     /// <summary>The body id, as the host supplies it. 2 is remapped to <see cref="FlightSessionBootstrap.HomeBodyId"/>.</summary>
     public int BodyId { get; set; } = FlightSessionBootstrap.HomeBodyId;

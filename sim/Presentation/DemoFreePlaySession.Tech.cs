@@ -83,6 +83,10 @@ public sealed partial class DemoFreePlaySession
     {
         if (TechTree is not { } tree || RealScienceLedger is not { } ledger || TechNodeHidden(nodeId))
             return ResearchResult.UnknownNode;
+        // Plan 417: the research building's level caps the cost of a node that can be bought (a node already researched or not yet reachable says that first).
+        if (tree.Find(nodeId) is { } limited && TechOverResearchLimit(limited.Cost)
+            && TechRules.Check(tree, Tech, nodeId, ledger.Balance, ledger.Enabled) is ResearchResult.Researched or ResearchResult.NotEnoughScience)
+            return ResearchResult.OverResearchLimit;
         var result = TechRules.TryResearch(tree, Tech, ledger, nodeId);
         if (result == ResearchResult.Researched && tree.Find(nodeId) is { } node)
         {
@@ -177,6 +181,8 @@ public sealed partial class DemoFreePlaySession
             foreach (var p in TechRules.PartsOf(TechParts, node.Id))
                 parts.Add(new TechPartView(p.Name, PartDisplayName(p), p.MassTonnes, p.Cost, p.EntryCost, PartCatalogueQuery.CategoryOf(p), PartAvailability.IsAvailable(p)));
         var check = TechRules.Check(tree, Tech, node.Id, ScienceBalance, TechEnabled);
+        if (check is ResearchResult.Researched or ResearchResult.NotEnoughScience && TechOverResearchLimit(node.Cost))
+            check = ResearchResult.OverResearchLimit;
         return new TechNodeDetail(view, node.Description, rule, parents, parts, check, TechRules.Words(check, node));
     }
 

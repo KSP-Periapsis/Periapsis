@@ -32,6 +32,16 @@ public sealed partial class FacilityPicker : Node
     /// <summary>A click landed on a click-target facility: its roster name and the screen position.</summary>
     public event Action<string, Vector2>? Clicked;
 
+    /// <summary>Plan 417: a right click landed on a building that has an info panel: its roster name and the screen position.</summary>
+    public event Action<string, Vector2>? RightClicked;
+
+    /// <summary>Plan 417: buildings that are hovered and right-clicked though a left click does nothing on them (every upgradable building in a career game, so each shows its level). Null: none.</summary>
+    public Func<string, bool>? ExtraTargets { get; set; }
+
+    private ulong _rightDownMs;
+    private Vector2 _rightDownPosition;
+    private bool _rightDown;
+
     /// <summary>The facility under the cursor (a click target), or null.</summary>
     public string? Hovered { get; private set; }
 
@@ -69,7 +79,18 @@ public sealed partial class FacilityPicker : Node
         LastPickMilliseconds = (Time.GetTicksUsec() - start) / 1000.0;
         if (!found || site.FacilityOf(mesh) is not { } name)
             return null;
-        return HubFacilityRules.Resolve(name, _vesselInWorld()).Kind == HubClickKind.None ? null : (name, hit);
+        if (HubFacilityRules.Resolve(name, _vesselInWorld()).Kind == HubClickKind.None && !(ExtraTargets?.Invoke(name) ?? false))
+            return null;
+        return (name, hit);
+    }
+
+    /// <summary>Plan 417: a right click at a position: tells <see cref="RightClicked"/> which building it hit. Ignored over the UI.</summary>
+    public void RightClickAt(Vector2 position)
+    {
+        if (!Enabled || OverUi())
+            return;
+        if (PickAt(position) is { } picked)
+            RightClicked?.Invoke(picked.Name, position);
     }
 
     /// <summary>True when a UI control that takes the mouse is under the cursor.</summary>
@@ -197,6 +218,23 @@ void fragment() {
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (Enabled && @event is InputEventMouseButton { ButtonIndex: MouseButton.Right } right)
+        {
+            if (right.Pressed)
+            {
+                _rightDown = true;
+                _rightDownMs = Time.GetTicksMsec();
+                _rightDownPosition = right.Position;
+            }
+            else if (_rightDown)
+            {
+                _rightDown = false;
+                var held = (Time.GetTicksMsec() - _rightDownMs) / 1000.0;
+                if (held < UiTheme.ClickSeconds && right.Position.DistanceTo(_rightDownPosition) < UiTheme.ClickPixels)
+                    RightClickAt(right.Position);
+            }
+            return;
+        }
         if (!Enabled || @event is not InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
             return;
         if (button.Pressed)

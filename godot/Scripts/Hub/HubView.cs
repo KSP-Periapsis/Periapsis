@@ -40,6 +40,7 @@ public sealed partial class HubView : CanvasLayer
     private ScienceArchiveWindow? _archive;
     private TechTreeWindow? _techTree;
     private AstronautComplexWindow? _complex;
+    private FacilityInfoPanel? _facilityInfo;
     private readonly PanelContainer _resourcePill;
     private readonly Label _scienceValue = UiKit.Text("0", UiTheme.FontBody);
     private readonly Label _fundsValue = UiKit.Text("0", UiTheme.FontBody);
@@ -365,6 +366,21 @@ public sealed partial class HubView : CanvasLayer
         _complex.Toggle(open);
         CallDeferred(nameof(Place));
         return _complex;
+    }
+
+    /// <summary>Plan 417: the building info panel, or null until <see cref="OpenFacilityInfo"/>.</summary>
+    public FacilityInfoPanel? FacilityInfo => _facilityInfo;
+
+    /// <summary>Plan 417: shows the info and upgrade panel of a building (built on the first call).</summary>
+    public FacilityInfoPanel OpenFacilityInfo(Periapsis.Sim.Presentation.DemoFreePlaySession session, string building)
+    {
+        if (_facilityInfo is null)
+        {
+            _facilityInfo = new FacilityInfoPanel(session);
+            _root.AddChild(_facilityInfo);
+        }
+        _facilityInfo.ShowFor(building);
+        return _facilityInfo;
     }
 
     /// <summary>Opens or closes the message window (the icon's button).</summary>

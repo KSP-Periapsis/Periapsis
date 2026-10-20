@@ -36,7 +36,8 @@ public sealed record DebugActions(
 /// <param name="AddScience">Adds science points to the balance.</param>
 /// <param name="UnlockAll">Researches every technology without spending anything.</param>
 /// <param name="AddFunds">Plan 415: adds funds to the balance (a career game); null: no such button.</param>
-public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll, Action<double>? AddFunds = null);
+/// <param name="UpgradeFacilities">Plan 417: raises every building to the top level (a career game); null: no such button.</param>
+public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll, Action<double>? AddFunds = null, Action? UpgradeFacilities = null);
 
 /// <summary>
 /// The debug window (plan 332): opened with Alt+F12 or from the settings window, a small panel over the flight that moves the active craft without flying there.
@@ -177,6 +178,13 @@ public sealed partial class DebugWindow : DraggablePanel
                 funds.Name = "AddFunds";
                 funds.Pressed += () => addFunds(10000.0);
                 column.AddChild(funds);
+            }
+            if (career.UpgradeFacilities is { } upgradeFacilities)
+            {
+                var upgrade = UiKit.ActionButton("Upgrade all buildings", "Raises every building to its top level without paying (a career game)");
+                upgrade.Name = "UpgradeFacilities";
+                upgrade.Pressed += () => upgradeFacilities();
+                column.AddChild(upgrade);
             }
             column.AddChild(UiKit.HorizontalDivider());
         }

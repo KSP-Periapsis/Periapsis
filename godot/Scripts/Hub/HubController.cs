@@ -52,11 +52,18 @@ public sealed partial class HubController : Node
     /// <summary>Raised when a click-target facility was clicked: its roster name and what the shared rule makes of the click.</summary>
     public event Action<string, HubClick>? FacilityClicked;
 
+    /// <summary>Plan 417: raised when a building with an info panel was right-clicked: its roster name.</summary>
+    public event Action<string>? FacilityRightClicked;
+
+    /// <summary>Plan 417: the level line a hover adds under a building's name ("Level 2 of 3"), or null when the game keeps no levels. Set by the host.</summary>
+    public Func<string, string?>? LevelLineOf { get; set; }
+
     public override void _Ready()
     {
         AddChild(View);
         AddChild(Picker);
         Picker.Clicked += (name, _) => FacilityClicked?.Invoke(name, HubFacilityRules.Resolve(name, _vesselInWorld()));
+        Picker.RightClicked += (name, _) => FacilityRightClicked?.Invoke(name);
     }
 
     /// <summary>Shows the hub: the title, the camera framing the site, the picker live.</summary>
@@ -176,7 +183,11 @@ public sealed partial class HubController : Node
         if (Picker.Hovered is { } name)
         {
             var click = HubFacilityRules.Resolve(name, _vesselInWorld());
-            View.SetHover(HubFacilityRules.DisplayName(name), HintFor(click), Picker.CursorPosition);
+            var hint = HintFor(click);
+            // Plan 417: a building with levels says its level and that a right click opens its info and upgrade panel.
+            if (LevelLineOf?.Invoke(name) is { } level)
+                hint = click.Kind == HubClickKind.None ? level + " - right-click for details" : level + " - " + hint + "; right-click for details";
+            View.SetHover(HubFacilityRules.DisplayName(name), hint, Picker.CursorPosition);
         }
         else
         {

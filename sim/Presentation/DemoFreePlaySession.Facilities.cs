@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Career;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 417 (career step 03): facility levels in the session. <see cref="Facilities"/> holds each building's level and what it allows (a career game only; elsewhere every ask answers "no limit"), and
+/// the methods here turn a limit into the refusal a rule shows: a launch over the pad's mass, going outside before the astronaut complex allows it, a flag, a manoeuvre node, a hire past the
+/// capacity, a technology dearer than the research building's limit. A limit with no recorded figure never refuses (<see cref="FacilityLimitsTable"/>).
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>The building levels of this game (set by the head from <c>career.json</c> and the install's prices); null in a session with none, which limits nothing.</summary>
+    public FacilityLevels? Facilities { get; set; }
+
+    /// <summary>True when buildings have their own levels and limits apply: a career game.</summary>
+    public bool FacilityLimitsActive => Facilities is { Leveled: true };
+
+    private FacilityLimits LimitsOf(string building) => Facilities?.LimitsOf(building) ?? FacilityLimits.None;
+
+    private string NeedsUpgrade(string building, string what) =>
+        what + ": upgrade the " + HubFacilityRules.DisplayName(building) + " (it is at level " + (Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel).ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
+
+    /// <summary>Why a person cannot go outside now, or null: the astronaut complex's level does not allow it.</summary>
+    public string? EvaFacilityRefusal() =>
+        LimitsOf(FacilityBuildings.AstronautComplex).Eva == false ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Crew cannot go outside yet") : null;
+
+    /// <summary>Why a person outside cannot plant a flag now, or null.</summary>
+    public string? FlagFacilityRefusal() =>
+        LimitsOf(FacilityBuildings.AstronautComplex).EvaFlags == false ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Flags cannot be planted yet") : null;
+
+    /// <summary>Why surface samples cannot be collected on foot now, or null (the research building's level).</summary>
+    public string? SurfaceSampleFacilityRefusal() =>
+        LimitsOf(FacilityBuildings.ResearchAndDevelopment).EvaSurfaceSamples == false ? NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, "Surface samples cannot be collected on foot yet") : null;
+
+    /// <summary>Why a manoeuvre node cannot be placed now, or null (the tracking station's level).</summary>
+    public string? ManeuverFacilityRefusal() =>
+        LimitsOf(FacilityBuildings.TrackingStation).ManeuverNodes == false ? NeedsUpgrade(FacilityBuildings.TrackingStation, "Manoeuvre nodes are not available yet") : null;
+
+    /// <summary>False when the map shows only the current orbit (the tracking station's level does not draw patched conics yet).</summary>
+    public bool PatchedConicsAllowed => LimitsOf(FacilityBuildings.TrackingStation).PatchedConics != false;
+
+    /// <summary>The line the map shows when it draws no patched conics, or null when it draws them.</summary>
+    public string? PatchedConicsNote => PatchedConicsAllowed ? null : NeedsUpgrade(FacilityBuildings.TrackingStation, "The map shows only the current orbit");
+
+    /// <summary>Whether custom action groups are available (the vessel assembly building's level); false only when the level says no.</summary>
+    public bool ActionGroupsAllowed(CraftFacility facility) => LimitsOf(FacilityLimitRules.EditorBuildingOf(facility)).ActionGroups != false;
+
+    /// <summary>The crew the astronaut complex's level holds, or null for no limit: the smaller of that and an explicit <see cref="CrewCapacity"/>.</summary>
+    public int? EffectiveCrewCapacity
+    {
+        get
+        {
+            var level = LimitsOf(FacilityBuildings.AstronautComplex).MaxCrew;
+            return level is { } l && CrewCapacity is { } c ? System.Math.Min(l, c) : level ?? CrewCapacity;
+        }
+    }
+
+    /// <summary>The most active contracts at once the mission control level allows, or null for no limit (a hook for the contracts step).</summary>
+    public int? ActiveContractLimit => LimitsOf(FacilityBuildings.MissionControl).MaxContracts;
+
+    /// <summary>The most strategies at once the administration level allows, or null for no limit (a hook for the strategies step).</summary>
+    public int? ActiveStrategyLimit => LimitsOf(FacilityBuildings.Administration).MaxStrategies;
+
+    /// <summary>The deep space network's power at the tracking station's level, or null when not recorded (a hook for the communications step).</summary>
+    public double? DsnPower => LimitsOf(FacilityBuildings.TrackingStation).DsnPower;
+
+    /// <summary>The dearest technology the research building allows, or null for no limit.</summary>
+    public double? ScienceLimit => LimitsOf(FacilityBuildings.ResearchAndDevelopment).ScienceLimit;
+
+    /// <summary>True when the research building's level does not let the node be bought: its cost is over the science limit.</summary>
+    public bool TechOverResearchLimit(double nodeCost) => ScienceLimit is { } limit && nodeCost > limit + 1e-9;
+
+    // ---- launch -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The sentence refusing a launch of a craft with these stats from <paramref name="facility"/>'s editor to <paramref name="site"/>, or null (always null outside career).
+    /// Parts are checked against the editor building, mass and size against the pad or the runway.
+    /// </summary>
+    public string? LaunchFacilityRefusal(CraftLimitStats stats, CraftFacility facility, SpawnSite site) =>
+        Facilities is { Leveled: true } levels
+            ? FacilityLimitRules.LaunchRefusal(levels, FacilityLimitRules.EditorBuildingOf(facility), FacilityLimitRules.SiteBuildingOf(site), stats)
+            : null;
+
+    /// <summary>The same for a craft file's text (part count and launch mass; size is not known without the part models). Null when the file cannot be read: the spawn reports its own failure.</summary>
+    public string? LaunchFacilityRefusalForCraftText(string craftText, CraftFacility facility, SpawnSite site)
+    {
+        if (!FacilityLimitsActive || TechParts is null)
+            return null;
+        var stats = FacilityLimitRules.OfCraftText(craftText, PartDefinitionByName, ResourceDensitiesKgPerUnit);
+        return stats is { } s ? LaunchFacilityRefusal(s, facility, site) : null;
+    }
+
+    /// <summary>The same for a craft file.</summary>
+    public string? LaunchFacilityRefusalForCraftFile(string path, CraftFacility facility, SpawnSite site)
+    {
+        if (!FacilityLimitsActive)
+            return null;
+        try
+        {
+            return LaunchFacilityRefusalForCraftText(System.IO.File.ReadAllText(path), facility, site);
+        }
+        catch (System.Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The install's resource densities in kg per unit (set by the bootstrap); null when none were read.</summary>
+    public System.Collections.Generic.IReadOnlyDictionary<string, double>? ResourceDensitiesKgPerUnit { get; set; }
+
+    /// <summary>The debug cheat: every building at the top level (a career game).</summary>
+    public void UpgradeAllFacilities()
+    {
+        if (Facilities is not { Leveled: true } levels)
+            return;
+        foreach (var building in FacilityBuildings.All)
+            levels.SetLevel(building, FacilityBuildings.MaxLevel);
+    }
+}

@@ -130,6 +130,10 @@ public partial class Boot
         _hub = new HubController(_camera!, () => _siteNodes, () => _session!.VesselCount > 0);
         AddChild(_hub);
         _hub.FacilityClicked += OnHubClick;
+        // Plan 417: a career game hovers and right-clicks every building to show its level and open its info and upgrade panel.
+        _hub.Picker.ExtraTargets = name => FacilityInfoModel.IsInfoTarget(_session!, name);
+        _hub.LevelLineOf = name => FacilityInfoModel.HoverLevelLine(_session!, name);
+        _hub.FacilityRightClicked += name => OpenFacilityInfo(name);
         _hub.View.ResumeRequested += ResumeFlightFromHub;
         _hub.View.SettingsRequested += OpenSettings;
         _hub.View.FlagRequested += OpenFlagPicker;
@@ -306,6 +310,18 @@ public partial class Boot
         }
     }
 
+    /// <summary>Plan 417 (harness): launches a craft file at a site the way a pick in the craft picker does, with every refusal of the hub's launch (parts, mass, funds, technology). False when it was refused or failed.</summary>
+    public bool LaunchCraftAt(string craftPath, CraftFacility facility, SpawnSite site) =>
+        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(craftPath), craftPath, CraftSource.Install, facility, DateTime.UtcNow), site);
+
+    /// <summary>Plan 417: opens the info and upgrade panel of a building over the hub (the right click; the harness calls it with a name). Null when it is not one of the nine or a window is open.</summary>
+    public FacilityInfoPanel? OpenFacilityInfo(string nodeName)
+    {
+        if (_hub is null || _session is null || _craftPicker is not null || _settingsWindow is not null)
+            return null;
+        return FacilityInfoModel.Build(_session, nodeName) is null ? null : _hub.View.OpenFacilityInfo(_session, nodeName);
+    }
+
     /// <summary>The craft the picker of a facility lists: the game's and the install's, of the building the facility launches from, in the shared order.</summary>
     public System.Collections.Generic.IReadOnlyList<CraftListEntry> CraftFor(CraftFacility facility)
     {
@@ -464,6 +480,13 @@ public partial class Boot
         {
             _hub!.View.ShowNotice(refusal);
             _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Science, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, refusal);
+            return false;
+        }
+        // Plan 417: in a career game the buildings' levels limit the craft: parts (the assembly building), mass and size (the pad or runway). A revert launches what was launched before.
+        if (revertOf is null && _session.LaunchFacilityRefusalForCraftFile(entry.Path, entry.Facility, site) is { } facilityRefusal)
+        {
+            _hub!.View.ShowNotice(facilityRefusal);
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, "Launch refused: " + entry.Name, facilityRefusal);
             return false;
         }
         // Plan 415: in a career game the craft's cost is charged at launch; short funds refuse it with the amounts (a revert to launch charges nothing again).

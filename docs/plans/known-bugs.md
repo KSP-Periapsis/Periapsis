@@ -33,8 +33,8 @@ The Vorbis banks in the player files have no setup headers (`docs/08` section 2.
 ### Godot editor thrust-centre marker sits at engine part origins, not nozzle transforms - [found 2026-10-16, plan 309]
 Unity's flight CoT marker sits at each engine's thrust-vector transform; the shared `CraftAssembly.ThrustCentre` (and so the Godot editor marker) uses part origins, the sim's own thrust anchor, so the marker can sit a little off the nozzle. Flight physics apply thrust from the same part origins. [verified]
 
-### Runway launch at facility tier 1 or 2 stands off the strip - [found 2026-10-16, plan 310]
-Sim runway launch uses the tier 3 strip (`DemoFreePlaySession.StockRunway*` constants); a tier 1 or 2 game has a different runway (End09 at x = -1153 and -1185 against -1303; End27 at 981 and 1006 against 1125). Godot hub run at tier 1: HUD heading 089.7, pitch -9.8. Unity uses the same constants. Needs its own plan.
+### Runway launch at facility tier 1 or 2 stands off the strip - [found 2026-10-16, plan 310; fixed in code and measured in the Godot hub 2026-10-20, plan 417]
+Sim runway launch used the tier 3 strip (`DemoFreePlaySession.StockRunway*` constants); a tier 1 or 2 game has a different runway (End09 at x = -1153 and -1185 against -1303; End27 at 981 and 1006 against 1125). Plan 417: the head gives the session the pad's and runway's markers at the levels the buildings stand at (`RunwaySiteMarkers`), `RunwayStripRules` turns them into the strip through the site frame, and `TrySpawnCraftAtSite` and the bootstrap use it below level 3 (at level 3 the measured constants are kept, so that game launches exactly as before). Harness `facilities`: a runway launch with every building at level 1 starts at the level-1 threshold (x = -1153) on its line. Unity is frozen and still uses the constants. [verified]
 
 ### Engine and heat glow: what plan 295 left out — [found 2026-10-16, plan 295]
 
