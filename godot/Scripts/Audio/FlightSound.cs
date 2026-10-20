@@ -30,8 +30,12 @@ public readonly record struct SoundPlayerReading(string Key, string Clip, bool P
 /// </remarks>
 public sealed partial class FlightSound : Node
 {
-    /// <summary>Distance, metres, over which an engine's sound falls by the inverse-distance rule (the 3D player's unit size). Project choice.</summary>
-    public const double EngineUnitSize = 40.0;
+    /// <summary>
+    /// Distance, metres, within which an engine plays at its full level and beyond which it falls by the inverse-distance rule (the 3D player's unit size, with the
+    /// player's own +3 dB cap removed). 150 is what every stock part that declares one writes as <c>maxVolumeDistance</c> (32 of 32; plan 434, read as the original's
+    /// distance of full volume [P]); a voice's own value is used when it has one. The earlier 40 m put a chase camera (5 to 30 m) at a level that fell 10 dB over it.
+    /// </summary>
+    public const double EngineUnitSize = 150.0;
 
     private sealed class LoopPlayer
     {
@@ -64,6 +68,7 @@ public sealed partial class FlightSound : Node
 
     public FlightSound(string installRoot, SettingsService? settings, Action<string> log)
     {
+        AudioBuses.Ensure();
         _loader = new InstallAudioLoader(installRoot);
         _settings = settings;
         _log = log;
@@ -130,6 +135,41 @@ public sealed partial class FlightSound : Node
 
     public int MaxChuteInputs { get; private set; }
 
+    private AudioListener3D? _probe;
+
+    /// <summary>
+    /// Harness only (plan 434): puts the audio listener <paramref name="metres"/> from the middle of the controlled vessel's engines (null gives the camera's listener
+    /// back), so a run can measure an engine's level at a chase-camera distance.
+    /// </summary>
+    public void ProbeListenerAt(double? metres)
+    {
+        if (metres is not { } d)
+        {
+            if (_probe is not null && GodotObject.IsInstanceValid(_probe) && _probe.IsCurrent())
+                _probe.ClearCurrent();
+            return;
+        }
+        if (_probe is null || !GodotObject.IsInstanceValid(_probe))
+        {
+            _probe = new AudioListener3D { Name = "ProbeListener" };
+            AddChild(_probe);
+        }
+        var sum = Vector3.Zero;
+        var n = 0;
+        foreach (var (key, node) in _partNodes)
+        {
+            if ((key.StartsWith('v') && key.Contains(':')) || key.EndsWith("/rcs", StringComparison.Ordinal) || !node.IsInsideTree())
+                continue;
+            sum += node.GlobalPosition;
+            n++;
+        }
+        if (n == 0 || !_probe.IsInsideTree())
+            return;
+        _probe.GlobalPosition = sum / n + new Vector3((float)d, 0f, 0f);
+        if (!_probe.IsCurrent())
+            _probe.MakeCurrent();
+    }
+
     /// <summary>One-shots started so far (harness).</summary>
     public int ShotsStarted => _shotCount;
 
@@ -169,7 +209,7 @@ public sealed partial class FlightSound : Node
             _stagingWarmed = true;
             if (StreamFor(SoundRules.StagingClip, loop: false) is { } warm)
             {
-                var player = new AudioStreamPlayer { Stream = warm, VolumeDb = -80f };
+                var player = new AudioStreamPlayer { Stream = warm, VolumeDb = -80f, Bus = AudioBuses.Effects };
                 AddChild(player);
                 player.Finished += player.QueueFree;
                 player.Play();
@@ -335,10 +375,10 @@ public sealed partial class FlightSound : Node
             var volumeDb = (float)LinearToDb(loop.Volume);
             if (entry.Player is AudioStreamPlayer3D p3)
             {
-                p3.VolumeDb = volumeDb;
                 p3.PitchScale = (float)Math.Max(0.01, loop.Pitch);
                 if (loop.PartKey is not null && _partNodes.TryGetValue(loop.PartKey, out var part) && part.IsInsideTree())
                     p3.GlobalPosition = part.GlobalPosition;
+                p3.VolumeDb = loop.Remote ? volumeDb : (float)LinearToDb(loop.Volume * LocalReach(p3.GlobalPosition, loop.MaxVolumeDistance));
             }
             else if (entry.Player is AudioStreamPlayer p2)
             {
@@ -374,25 +414,30 @@ public sealed partial class FlightSound : Node
             player = new AudioStreamPlayer3D
             {
                 Stream = stream,
-                UnitSize = (float)EngineUnitSize,
+                Bus = BusOf(loop.Category),
+                UnitSize = (float)(loop.MaxVolumeDistance is > 0.0 ? loop.MaxVolumeDistance.Value : EngineUnitSize),
+                MaxDb = 0f, // Godot's default +3 dB lets a close engine play above its own clip's level
                 MaxDistance = 0f,
                 // Another vessel's level already carries its distance (SoundRules.DistanceGain); the player only pans it.
-                AttenuationModel = loop.Remote ? AudioStreamPlayer3D.AttenuationModelEnum.Disabled : AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
+                // Distance is a gain the head works out (SoundRules.DistanceGain, never above 1); Godot's own model boosts near sources past the volume setting.
+                AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled,
                 Name = "Loop_" + loop.Key.Replace('/', '_').Replace(':', '_'),
             };
         }
         else
         {
-            player = new AudioStreamPlayer { Stream = stream, Name = "Loop_" + loop.Key.Replace('/', '_') };
+            player = new AudioStreamPlayer { Stream = stream, Bus = BusOf(loop.Category), Name = "Loop_" + loop.Key.Replace('/', '_') };
         }
         AddChild(player);
         var playable = stream is not null;
         if (playable)
         {
+            // Each loop starts at its own point in the clip: engines of one kind that all start at 0 play the same samples in step and add as amplitudes (plan 434).
+            var offset = (float)(StartFraction(loop.Key) * (stream!.GetLength() > 0.0 ? stream.GetLength() : 0.0));
             if (player is AudioStreamPlayer3D a)
-                a.Play();
+                a.Play(offset);
             else
-                ((AudioStreamPlayer)player).Play();
+                ((AudioStreamPlayer)player).Play(offset);
         }
         return new LoopPlayer { Player = player, Positional = positional, Clip = loop.Clip, Playable = playable };
     }
@@ -411,22 +456,58 @@ public sealed partial class FlightSound : Node
         {
             var p = new AudioStreamPlayer3D
             {
-                Stream = stream, VolumeDb = volumeDb, PitchScale = pitch, UnitSize = (float)EngineUnitSize, MaxDistance = 0f,
-                AttenuationModel = shot.Remote ? AudioStreamPlayer3D.AttenuationModelEnum.Disabled : AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
+                Stream = stream, Bus = BusOf(shot.Category), VolumeDb = volumeDb, PitchScale = pitch, UnitSize = (float)EngineUnitSize, MaxDb = 0f, MaxDistance = 0f,
+                AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.Disabled,
             };
             AddChild(p);
             p.GlobalPosition = _partNodes[shot.PartKey].GlobalPosition;
+            if (!shot.Remote)
+                p.VolumeDb = (float)LinearToDb(shot.Volume * LocalReach(p.GlobalPosition, null));
             p.Finished += p.QueueFree;
             p.Play();
         }
         else
         {
-            var p = new AudioStreamPlayer { Stream = stream, VolumeDb = volumeDb, PitchScale = pitch };
+            var p = new AudioStreamPlayer { Stream = stream, Bus = BusOf(shot.Category), VolumeDb = volumeDb, PitchScale = pitch };
             AddChild(p);
             p.Finished += p.QueueFree;
             p.Play();
         }
     }
+
+    /// <summary>A repeatable 0..1 start point for a loop key (FNV-1a), so one run sounds like the next and the air starts at its beginning.</summary>
+    private static double StartFraction(string key)
+    {
+        if (key == "air")
+            return 0.0;
+        var h = 2166136261u;
+        foreach (var c in key)
+            h = (h ^ c) * 16777619u;
+        return (h & 0xFFFFu) / 65536.0;
+    }
+
+    /// <summary>Where the audio listener is: the probe when a harness window holds one, else the current camera; null with neither.</summary>
+    private Vector3? ListenerPosition()
+    {
+        if (_probe is not null && GodotObject.IsInstanceValid(_probe) && _probe.IsInsideTree() && _probe.IsCurrent())
+            return _probe.GlobalPosition;
+        return GetViewport()?.GetCamera3D()?.GlobalPosition;
+    }
+
+    /// <summary>The share of an own-vessel engine's level that reaches the listener: 1 within its distance of full volume, then 1/distance (plan 434).</summary>
+    private double LocalReach(Vector3 source, double? unitMetres)
+    {
+        if (ListenerPosition() is not { } at)
+            return 1.0;
+        return SoundRules.DistanceGain((source - at).Length(), unitMetres is > 0.0 ? unitMetres.Value : EngineUnitSize);
+    }
+
+    private static string BusOf(SoundCategory category) => category switch
+    {
+        SoundCategory.Ui => AudioBuses.Interface,
+        SoundCategory.Music => AudioBuses.Music,
+        _ => AudioBuses.Effects,
+    };
 
     private void StopAll()
     {

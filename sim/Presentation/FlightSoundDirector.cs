@@ -101,6 +101,8 @@ public sealed class FlightSoundDirector
         var air = SoundRules.AirGain(ambientPressureAtm);
 
         _seen.Clear();
+        var engineLoops = new List<SoundLoop>();
+        var engineShots = new List<SoundShot>();
         foreach (var engine in engines)
         {
             _seen.Add(engine.Key);
@@ -121,7 +123,7 @@ public sealed class FlightSoundDirector
                 var volume = level.Volume * air * effects * reach;
                 if (volume <= 0.0)
                     continue;
-                frame.Loops.Add(new SoundLoop(engine.Key + "/" + i, voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, voice.MaxVolumeDistance, engine.Remote));
+                engineLoops.Add(new SoundLoop(engine.Key + "/" + i, voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, voice.MaxVolumeDistance, engine.Remote));
             }
 
             if (_primed && _running.TryGetValue(engine.Key, out var before) && before != engine.Running)
@@ -132,11 +134,17 @@ public sealed class FlightSoundDirector
                     var level = SoundRules.EngineLoop(voice, 1.0);
                     var volume = level.Volume * air * effects * reach;
                     if (volume > 0.0)
-                        frame.Shots.Add(new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, engine.Remote));
+                        engineShots.Add(new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, engine.Key, engine.Remote));
                 }
             }
             _running[engine.Key] = engine.Running;
         }
+        // Plan 434: engines that burn together add up (a Kerbal X's seven first-stage engines were 17 dB above one engine); each loop gets 1/sqrt(count).
+        var ensemble = SoundRules.EnsembleGain(engineLoops.Count) * SoundRules.EngineTrim;
+        foreach (var l in engineLoops)
+            frame.Loops.Add(l with { Volume = l.Volume * ensemble });
+        foreach (var s in engineShots)
+            frame.Shots.Add(s with { Volume = s.Volume * ensemble });
         // Forget parts that are gone, so a part that returns is read as new.
         if (_running.Count > _seen.Count)
         {

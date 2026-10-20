@@ -67,14 +67,39 @@ public static class SoundRules
     /// How much of an engine's sound at the source reaches the listener <paramref name="distanceMetres"/> away: 1 within <see cref="RemoteUnitMetres"/>, then the
     /// inverse-distance law, and 0 beyond <see cref="RemoteRangeMetres"/> (a vessel that far is not played). Project choice (plan 399).
     /// </summary>
-    public static double DistanceGain(double distanceMetres)
+    public static double DistanceGain(double distanceMetres) => DistanceGain(distanceMetres, RemoteUnitMetres);
+
+    /// <summary>
+    /// <see cref="DistanceGain(double)"/> with the distance of full level given: never above 1. A head's own attenuation model must not do this instead: Godot's
+    /// inverse-distance model boosts a source nearer than its unit size, and caps only the sum with the player's volume, so the volume sliders stopped working at
+    /// close range (plan 434).
+    /// </summary>
+    public static double DistanceGain(double distanceMetres, double unitMetres)
     {
-        if (double.IsNaN(distanceMetres) || distanceMetres < 0.0)
+        if (double.IsNaN(distanceMetres) || distanceMetres < 0.0 || unitMetres <= 0.0)
             return 1.0;
         if (distanceMetres > RemoteRangeMetres)
             return 0.0;
-        return distanceMetres <= RemoteUnitMetres ? 1.0 : RemoteUnitMetres / distanceMetres;
+        return distanceMetres <= unitMetres ? 1.0 : unitMetres / distanceMetres;
     }
+
+    /// <summary>
+    /// The gain each of <paramref name="engineLoops"/> burn loops plays at so that together they are as loud as a few engines, not as their sum: 1 for one loop, then
+    /// <c>1 / sqrt(count)</c> (the power of incoherent sources adds, their amplitudes do not). A project choice (plan 434): the original's levels are not in the data,
+    /// and its sources are attenuated by the engine-to-camera distance.
+    /// </summary>
+    public static double EnsembleGain(int engineLoops) => engineLoops <= 1 ? 1.0 : 1.0 / SysMath.Sqrt(engineLoops);
+
+    /// <summary>
+    /// Decibels every engine voice is trimmed by before the sliders. The stock clips are mastered near full scale; with the other fixes of plan 434 (no near-field
+    /// boost, the ensemble gain, the limiter) a Kerbal X launch at master 50 % reads about -30 dBFS RMS on the effects bus at a chase camera (measured, see the plan),
+    /// at about the level of the hub music at its default slider and 20 dB under the +1 dBFS RMS it had. Project choice [H]: the original's levels are not in the
+    /// data; the owner compared them by ear (the original at 50 % master was quieter than this build at 5 %).
+    /// </summary>
+    public const double EngineTrimDb = -6.0;
+
+    /// <summary>The linear form of <see cref="EngineTrimDb"/>.</summary>
+    public static readonly double EngineTrim = SysMath.Pow(10.0, EngineTrimDb / 20.0);
 
     /// <summary>Throttle at or below which an engine counts as shut down by the player rather than flamed out. Same threshold as the plumes.</summary>
     public const double ThrottleUpThreshold = ExhaustRules.MinThrottle;

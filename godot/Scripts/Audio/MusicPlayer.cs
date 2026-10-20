@@ -55,7 +55,12 @@ public sealed partial class MusicPlayer : Node
     /// <summary>Length of the loaded track in seconds, 0 with none (harness).</summary>
     public double LengthSeconds => _player.Stream is AudioStreamWav w ? w.Data.Length / (double)(w.Stereo ? 4 : 2) / w.MixRate : 0.0;
 
-    public override void _Ready() => AddChild(_player);
+    public override void _Ready()
+    {
+        AudioBuses.Ensure();
+        _player.Bus = AudioBuses.Music;
+        AddChild(_player);
+    }
 
     /// <summary>Asks for a track (a bare embedded clip name), or null for silence.</summary>
     public void Play(string? clip)

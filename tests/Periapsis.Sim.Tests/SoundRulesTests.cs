@@ -144,14 +144,14 @@ public sealed class SoundRulesTests
         var loop = Assert.Single(f2.Loops);
         Assert.Equal("p1/1", loop.Key);
         Assert.Equal("sound_rocket_hard", loop.Clip);
-        Assert.Equal(0.5, loop.Volume, Eps);
+        Assert.Equal(0.5 * SoundRules.EngineTrim, loop.Volume, Eps);
         Assert.Equal(1.0, loop.Pitch, Eps);
         var engage = Assert.Single(f2.Shots);
         Assert.Equal("sound_vent_medium", engage.Clip);
 
         // Full throttle in vacuum: the loop at 1 * 0.1; no new shot while the engine stays on.
         var f3 = director.Step(new[] { Engine("p1", src, true, 1.0) }, 0.0, 0.0, 0, 0);
-        Assert.Equal(0.1, Assert.Single(f3.Loops).Volume, Eps);
+        Assert.Equal(0.1 * SoundRules.EngineTrim, Assert.Single(f3.Loops).Volume, Eps);
         Assert.Empty(f3.Shots);
 
         // Stops with the throttle still up: a flameout. Starts again then stops at throttle zero: a disengage.
@@ -170,7 +170,7 @@ public sealed class SoundRulesTests
         var director = new FlightSoundDirector { Mix = new SoundSettings { Master = 0.5, Effects = 0.5 } };
         director.Step(new[] { Engine("p1", src, true, 1.0) }, 1.0, 0.0, 0, 0);
         var f = director.Step(new[] { Engine("p1", src, true, 1.0) }, 1.0, 0.0, 0, 0);
-        Assert.Equal(0.25, Assert.Single(f.Loops).Volume, Eps);
+        Assert.Equal(0.25 * SoundRules.EngineTrim, Assert.Single(f.Loops).Volume, Eps);
         director.Mix = new SoundSettings { Master = 0.0 };
         Assert.Empty(director.Step(new[] { Engine("p1", src, true, 1.0) }, 1.0, 300.0, 0, 0).Loops);
         Assert.Equal(0.8 * 0.8, new FlightSoundDirector().UiClick().Volume, Eps);
@@ -252,6 +252,34 @@ public sealed class SoundRulesTests
 }";
 
     [Fact]
+    public void EnsembleGainSharesTheLoudnessAndNeverBoostsAndTheDistanceNeverExceedsOne()
+    {
+        Assert.Equal(1.0, SoundRules.EnsembleGain(0), Eps);
+        Assert.Equal(1.0, SoundRules.EnsembleGain(1), Eps);
+        Assert.Equal(0.5, SoundRules.EnsembleGain(4), Eps);
+        Assert.Equal(1.0 / System.Math.Sqrt(14.0), SoundRules.EnsembleGain(14), Eps);
+        Assert.Equal(0.501187, SoundRules.EngineTrim, 1e-6);
+        Assert.Equal(1.0, SoundRules.DistanceGain(5.0, 150.0), Eps);
+        Assert.Equal(1.0, SoundRules.DistanceGain(150.0, 150.0), Eps);
+        Assert.Equal(0.75, SoundRules.DistanceGain(200.0, 150.0), Eps);
+    }
+
+    [Fact]
+    public void SevenEnginesTogetherAreNotLouderThanTwiceOneEnginesPower()
+    {
+        var src = EngineSoundSource.From(PartDefinition.Parse(LegacyEngine))!;
+        var engines = new List<EngineSoundInput>();
+        for (var i = 0; i < 7; i++)
+            engines.Add(new EngineSoundInput("p" + i, src, true, 1.0));
+        var frame = new FlightSoundDirector().Step(engines, 1.0, 0.0, 0, 0);
+        var loops = frame.Loops.Where(l => l.Key != "air").ToList();
+        Assert.Equal(7, loops.Count);
+        var power = loops.Sum(l => l.Volume * l.Volume);
+        var one = SoundRules.EngineTrim * SoundRules.Gain(SoundSettings.CreateDefault(), SoundCategory.Effects);
+        Assert.Equal(one * one, power, 1e-9); // seven loops of 1/sqrt(7) carry the power of one
+    }
+
+    [Fact]
     public void DistanceGainIsFullInsideTheUnitThenInverseThenSilent()
     {
         Assert.Equal(1.0, SoundRules.DistanceGain(0.0), Eps);
@@ -270,14 +298,14 @@ public sealed class SoundRulesTests
         // 100 m away at full throttle in one atmosphere: 1 (loop level) * 1 (air) * 1 (effects) * 0.4 (distance) * 0.8 (master).
         var frame = d.Step(new[] { new EngineSoundInput("v1:e", source, true, 1.0, 100.0, Remote: true) }, 1.0, 0.0, 0, 0);
         var loop = Assert.Single(frame.Loops, l => l.Key.StartsWith("v1:e", StringComparison.Ordinal));
-        Assert.Equal(0.4 * 0.8, loop.Volume, Eps);
+        Assert.Equal(0.4 * 0.8 * SoundRules.EngineTrim, loop.Volume, Eps);
         Assert.True(loop.Remote);
         // 6 km away: not listed at all.
         frame = d.Step(new[] { new EngineSoundInput("v1:e", source, true, 1.0, 6000.0, Remote: true) }, 1.0, 0.0, 0, 0);
         Assert.DoesNotContain(frame.Loops, l => l.Key.StartsWith("v1:e", StringComparison.Ordinal));
         // The controlled vessel's own part is not scaled by the rule (the head's player attenuates it).
         frame = d.Step(new[] { new EngineSoundInput("e", source, true, 1.0, 100.0) }, 1.0, 0.0, 0, 0);
-        Assert.Equal(0.8, Assert.Single(frame.Loops, l => l.Key.StartsWith("e/", StringComparison.Ordinal)).Volume, Eps);
+        Assert.Equal(0.8 * SoundRules.EngineTrim, Assert.Single(frame.Loops, l => l.Key.StartsWith("e/", StringComparison.Ordinal)).Volume, Eps);
     }
 
     [Fact]
@@ -289,7 +317,7 @@ public sealed class SoundRulesTests
         var d = new FlightSoundDirector();
         // Duty 0.5: the EFFECTS volume curve 0..1 -> 0..0.5 gives 0.25; air 1; effects 1; master 0.8.
         var frame = d.Step(new[] { new EngineSoundInput("p/rcs", source!, true, 0.5) }, 1.0, 0.0, 0, 0);
-        Assert.Equal(0.25 * 0.8, Assert.Single(frame.Loops, l => l.Key.StartsWith("p/rcs", StringComparison.Ordinal)).Volume, Eps);
+        Assert.Equal(0.25 * 0.8 * SoundRules.EngineTrim, Assert.Single(frame.Loops, l => l.Key.StartsWith("p/rcs", StringComparison.Ordinal)).Volume, Eps);
         // Not firing: no loop.
         frame = d.Step(new[] { new EngineSoundInput("p/rcs", source!, false, 0.0) }, 1.0, 0.0, 0, 0);
         Assert.DoesNotContain(frame.Loops, l => l.Key.StartsWith("p/rcs", StringComparison.Ordinal));

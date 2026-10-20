@@ -93,6 +93,55 @@ public sealed class SoundCheck
         _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow || stage2Now));
     }
 
+    // Plan 434: what the mixed buses carry, measured with an AudioEffectCapture (silent under the dummy driver). Each window holds the listener at a distance from the
+    // middle of the engines; the first 0.5 s of a window is dropped so the loops and the capture buffer have settled.
+    private static readonly (string Label, double From, double To, double? Metres)[] LevelWindows =
+    {
+        ("camera listener", 10.0, 10.9, null), ("5 m", 2.5, 3.9, 5.0), ("15 m", 4.0, 5.5, 15.0), ("30 m", 6.0, 7.5, 30.0), ("100 m", 8.0, 9.5, 100.0),
+        ("15 m, half throttle", 14.0, 15.5, 15.0),
+    };
+
+    private readonly Dictionary<string, SoundMeter> _meters = new();
+    private readonly bool[] _windowReset = new bool[LevelWindows.Length], _windowDone = new bool[LevelWindows.Length];
+    private readonly List<object> _levels = new();
+
+    private void MeasureLevels(double t)
+    {
+        if (_meters.Count == 0)
+        {
+            foreach (var bus in new[] { "Master", AudioBuses.Effects, AudioBuses.Music })
+            {
+                if (AudioBuses.Has(bus))
+                    _meters[bus] = new SoundMeter(bus);
+            }
+        }
+        foreach (var m in _meters.Values)
+            m.Drain();
+        for (var i = 0; i < LevelWindows.Length; i++)
+        {
+            var (label, from, to, metres) = LevelWindows[i];
+            if (_windowDone[i] || t < from)
+                continue;
+            if (t < to)
+            {
+                _sound.ProbeListenerAt(metres);
+                if (!_windowReset[i] && t >= from + 0.5)
+                {
+                    _windowReset[i] = true;
+                    foreach (var m in _meters.Values)
+                        m.Reset();
+                }
+                continue;
+            }
+            _windowDone[i] = true;
+            _sound.ProbeListenerAt(null);
+            var levels = new Dictionary<string, object>();
+            foreach (var (bus, m) in _meters)
+                levels[bus] = new { peakDb = Math.Round(SoundMeter.Db(m.Peak), 1), rmsDb = Math.Round(SoundMeter.Db(m.Rms), 1), samples = m.Samples };
+            _levels.Add(new { window = label, from, to, levels });
+        }
+    }
+
     private static double Interp(IReadOnlyList<SoundCurvePoint> pts, double x, double absent)
     {
         // Worked out here: the end values outside the range, a straight line between two keys.
@@ -116,6 +165,7 @@ public sealed class SoundCheck
             return;
         _frames++;
         DriveMusic(t);
+        MeasureLevels(t);
         _sound.ForceRemoteBurn = t >= RemoteBurnFrom && t < RemoteBurnUntil;
         CheckRemote(t);
         var mix = _sound.Director.Mix;
@@ -167,6 +217,7 @@ public sealed class SoundCheck
 
         // What the head holds: read from the nodes.
         var players = _sound.ReadPlayers().ToDictionary(p => p.Key);
+        var ensemble = SoundRules.EnsembleGain(players.Keys.Count(k => k != "air")) * SoundRules.EngineTrim; // plan 434: engines that burn together share the loudness
         var listed = _sound.Voices.Where(v => v.Loop).Select(v => v.Key).ToHashSet();
         var engineLoops = 0;
         var playing = 0;
@@ -180,7 +231,7 @@ public sealed class SoundCheck
                 continue;
             }
             var volume = Math.Pow(10.0, p.VolumeDb / 20.0);
-            _maxVolumeError = Math.Max(_maxVolumeError, Math.Abs(volume - want.Volume));
+            _maxVolumeError = Math.Max(_maxVolumeError, Math.Abs(volume - want.Volume * (key == "air" ? 1.0 : ensemble)));
             _maxPitchError = Math.Max(_maxPitchError, Math.Abs(p.PitchScale - want.Pitch));
             if (p.Playing)
                 playing++;
@@ -304,6 +355,7 @@ public sealed class SoundCheck
         var pressure = Math.Clamp(_session.PrimaryAmbientPressureAtm, 0.0, 1.0);
         var air = 0.1 + 0.9 * Math.Sqrt(pressure);
         var players = _sound.ReadPlayers().ToDictionary(p => p.Key);
+        var ensemble = SoundRules.EnsembleGain(players.Keys.Count(k => k != "air")) * SoundRules.EngineTrim;
         _remoteFramesChecked++;
         foreach (var (key, info) in _sound.RemoteVoices)
         {
@@ -317,7 +369,7 @@ public sealed class SoundCheck
                 level = 1.0;
             else
                 level = Math.Max(0.0, Interp(info.Voice.Volume, 1.0, 1.0));
-            var want = level * air * mix.Master * mix.Effects * reach;
+            var want = level * air * mix.Master * mix.Effects * reach * ensemble;
             if (!players.TryGetValue(key, out var p))
             {
                 if (want > 0.0)
@@ -399,6 +451,7 @@ public sealed class SoundCheck
                 editorTrack = _musicAtEditor, editorPlaying = _musicEditorPlaying, editorFade = _musicEditorFade, editorVolumeDb = _musicEditorDb,
                 expectedDb = FlightSound.LinearToDb(musicWant),
             },
+            busLevels = _levels,
             remote = new { forcedBurnFrames = _remoteFramesChecked, loopsChecked = _remoteLoopsChecked, maxVolumeError = _maxRemoteError, nearestM = _minRemoteDistance, farthestM = _maxRemoteDistance },
             remoteEnginesMax = _sound.MaxRemoteEngines,
             remoteLoopsMax = _sound.MaxRemoteLoops,
