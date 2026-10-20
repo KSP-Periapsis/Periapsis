@@ -333,6 +333,8 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] " + rcsResolutionFailure);
 
         session.RunwayMarkers = request.RunwayMarkers;
+        // Commnet step 02: the install's ground stations, read on first use (the scene file is large).
+        session.GroundStationReader = () => Periapsis.Data.Scene.GroundStationCatalogue.ReadInstall(root);
         return new FlightSessionBootstrapResult(
             session,
             stockBodies,

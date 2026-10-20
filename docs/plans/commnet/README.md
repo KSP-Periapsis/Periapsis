@@ -6,7 +6,7 @@ Default stance: follow the original game's behaviour; data from install bytes; *
 
 ## What exists today
 
-- `ModuleDataTransmitter` is on **42 parts** with `requiredResource = ElectricCharge` (42/42) and `packetResourceCost` 12.0 x34, 24.0 x4, 20.0 x2, 18.0 x2 (`docs/22` section 3.6). Nothing reads it in the sim. Other keys expected on the module and to be censused: `packetInterval`, `packetSize`, `antennaPower`, `antennaCombinable`, `antennaCombinableExponent`, `antennaType` (internal, direct, relay), `DataRate`-style display keys.
+- (Before plan 425.) `ModuleDataTransmitter` is on **42 parts** with `requiredResource = ElectricCharge` (42/42) and `packetResourceCost` 12.0 x34, 24.0 x4, 20.0 x2, 18.0 x2 (`docs/22` section 3.6). Nothing reads it in the sim. Other keys expected on the module and to be censused: `packetInterval`, `packetSize`, `antennaPower`, `antennaCombinable`, `antennaCombinableExponent`, `antennaType` (internal, direct, relay), `DataRate`-style display keys.
 - Probe cores carry a control module (`ModuleCommand` with `minimumCrew = 0`; the "has crew" rule matters for control); probe hibernation exists (plan 197), the Tracking Station (plans 334, 344), the vessel list and types (`VesselTypes`, including Relay and Probe), the map view with orbit lines and patched conics (plans 269, 270, 331), electric charge (plan 076), body radii and positions (`sim/Bodies`, `sim/Orbit`).
 - Science (career 05-06) is the main consumer of transmission; contracts (career 09) the second.
 - Not present: any link or signal concept, ground stations, a connection overlay.
@@ -15,14 +15,16 @@ Default stance: follow the original game's behaviour; data from install bytes; *
 
 | # | Step | Size | Depends on |
 |---|---|---|---|
-| 01 | [Antenna data and the decoded power model](01-antenna-data.md) | S | none |
-| 02 | [Ground stations and the home network](02-ground-stations.md) | M | 01 |
+| 01 | [Antenna data and the decoded power model](01-antenna-data.md) **DONE (plan 425)** | S | none |
+| 02 | [Ground stations and the home network](02-ground-stations.md) **DONE (plan 425)** | M | 01 |
 | 03 | [Link math and the path graph](03-link-graph.md) | L | 01, 02 |
 | 04 | [Occlusion by bodies](04-occlusion.md) | M | 03 |
 | 05 | [Control and connection states](05-control-states.md) | L | 03, 04 |
 | 06 | [Science transmission over the network](06-science-transmission.md) | M | 03; career 05 |
 | 07 | [Map view overlay and signal UI](07-overlay-ui.md) | L | 03, 04 |
 | 08 | [Difficulty options and the career interplay](08-difficulty-career.md) | M | 03, 05; career 01, 03 |
+
+**Steps 01 and 02 are done** ([`../425-commnet-01-02.md`](../425-commnet-01-02.md), data record [`docs/38`](../../38-communication-network.md)): the antenna census (42 blocks on 42 of 489 parts), the combination rule `[H]`, the six ground stations (the space centre and five remote dishes from the install) and the DSN power read from the limits table, which records none yet.
 
 Steps 01-04 are headless and testable by arithmetic; 05 and 07 are the visible gameplay. A game can ship after 05+07 with an instant-transmit science (step 06 later). Step 08 is a small pass and can fold into others when the career features exist.
 

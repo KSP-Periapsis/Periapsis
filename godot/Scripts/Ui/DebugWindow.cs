@@ -20,6 +20,7 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="Science">Plan 404: the science subject text for an experiment id (null or empty: the situation and biome only). Null: no science section.</param>
 /// <param name="Experiments">Plan 404: the experiments the science section offers (id and title). Null or empty: no section.</param>
 /// <param name="Career">Plan 407: the research cheats (add science, unlock every technology), offered in a science or career game. Null: no section.</param>
+/// <param name="CommNet">Plan 425 (commnet steps 01 and 02): the active craft's antenna power, the DSN power and the ground stations, as lines of text. Null: no section.</param>
 public sealed record DebugActions(
     Func<IReadOnlyList<(int Id, string Name)>> Bodies,
     Func<int, double, bool, (bool Ok, string Message)> SetOrbit,
@@ -29,7 +30,8 @@ public sealed record DebugActions(
     Func<IReadOnlyList<(string Label, int BodyId, double Latitude, double Longitude)>>? Sites = null,
     Func<string?, string>? Science = null,
     Func<IReadOnlyList<(string Id, string Title)>>? Experiments = null,
-    DebugCareerActions? Career = null);
+    DebugCareerActions? Career = null,
+    Func<IReadOnlyList<string>>? CommNet = null);
 
 /// <summary>The research cheats of the debug window (plan 407, career README rule 5): they are also the harness's scenario setup.</summary>
 /// <param name="Enabled">True in a science or career game (the section is shown only then).</param>
@@ -62,6 +64,7 @@ public sealed partial class DebugWindow : DraggablePanel
     private VBoxContainer _column = null!;
     private ScrollContainer _scroll = null!;
     private Label? _science;
+    private Label? _commNet;
     private OptionButton? _experimentChoice;
     private IReadOnlyList<(string Id, string Title)> _experiments = Array.Empty<(string, string)>();
     private Label _status = null!;
@@ -111,6 +114,9 @@ public sealed partial class DebugWindow : DraggablePanel
     /// <summary>The line on the active craft.</summary>
     public string CraftLine => _craft.Text;
 
+    /// <summary>Plan 425: the communication readout label (antennas, DSN power, ground stations), or null when the section is not offered.</summary>
+    public Label? CommNetLabel => _commNet;
+
     /// <summary>True while a text field has the keyboard (the flight keys must not be read then: a typed full stop would warp).</summary>
     public bool TypingInField => IsInsideTree() && GetViewport().GuiGetFocusOwner() is LineEdit;
 
@@ -158,6 +164,16 @@ public sealed partial class DebugWindow : DraggablePanel
             _science.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DebugWindowWidth), 0);
             column.AddChild(_science);
             RefreshScience();
+        }
+        if (_actions.CommNet is { } commNet)
+        {
+            column.AddChild(UiKit.Section("Communication"));
+            _commNet = UiKit.Text(string.Join("\n", commNet()), UiTheme.FontCaption, UiTheme.TextDim);
+            _commNet.Name = "CommNetReadout";
+            _commNet.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            _commNet.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DebugWindowWidth), 0);
+            column.AddChild(_commNet);
+            column.AddChild(UiKit.HorizontalDivider());
         }
         if (_science is not null)
             column.AddChild(UiKit.HorizontalDivider());
@@ -280,6 +296,8 @@ public sealed partial class DebugWindow : DraggablePanel
         if (_refresh > 0)
             return;
         _refresh = 0.5;
+        if (_commNet is not null)
+            _commNet.Text = string.Join("\n", _actions.CommNet!());
         _craft.Text = _actions.Craft();
         RefreshScience();
         FitToScreen();

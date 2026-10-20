@@ -1,5 +1,7 @@
 # CommNet 02: ground stations and the home network
 
+**Status:** DONE (2026-10-20), plan 425. The install holds the stations (the space centre and five dishes, `docs/17`); it holds no DSN power, so those are not recorded (`docs/38` section 4).
+
 **Size:** M. **Depends on:** 01. **Ships:** the ground station set, with positions on the home body and their range.
 
 ## Goal

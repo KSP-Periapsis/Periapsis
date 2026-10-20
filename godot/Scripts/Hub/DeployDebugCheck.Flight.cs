@@ -185,6 +185,14 @@ public sealed partial class DeployDebugCheck
                 _report["scienceOnPad"] = window.ScienceLabel.Text;
                 Check(window.ScienceLabel.Text.StartsWith("landed", StringComparison.Ordinal), $"on the pad the science situation must be landed, says '{window.ScienceLabel.Text}'");
             }
+            // Plan 425: the communication section, on the pad: the craft's antennas by type, the DSN power and the ground stations of the install (the Kerbal X carries a dish).
+            Check(window.CommNetLabel is not null, "the debug window must offer the communication section");
+            if (window.CommNetLabel is not null)
+            {
+                _report["commNetOnPad"] = window.CommNetLabel.Text;
+                Check(window.CommNetLabel.Text.StartsWith("Antennas: ", StringComparison.Ordinal) && window.CommNetLabel.Text.Contains("DSN power", StringComparison.Ordinal)
+                    && window.CommNetLabel.Text.Contains("Ground stations: 6", StringComparison.Ordinal), $"the communication readout must list antennas, the DSN power and 6 stations, says '{window.CommNetLabel.Text}'");
+            }
             // F12 alone is the force overlay's; with Alt it is not.
             Check(Flight.ForceOverlay?.Visible != true, "Alt+F12 must not toggle the force overlay");
         });

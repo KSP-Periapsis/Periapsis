@@ -1,5 +1,7 @@
 # CommNet 01: antenna data and the decoded power model
 
+**Status:** DONE (2026-10-20), plan 425. The census and the combination rule are in `docs/38`; the part window line was left to the debug readout.
+
 **Size:** S. **Depends on:** none. **Ships:** the antenna catalogue and a per-vessel power summary; no network yet.
 
 ## Goal

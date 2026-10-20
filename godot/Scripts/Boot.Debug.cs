@@ -58,7 +58,8 @@ public partial class Boot
                 ? catalogue.All.Select(e => (e.Id, e.Title)).ToList()
                 : new List<(string Id, string Title)>(),
             new DebugCareerActions(() => session.TechEnabled, points => session.AddSciencePoints(points), () => session.UnlockAllTech(), session.FundsActive ? amount => session.AddFunds(amount) : null, session.FacilityLimitsActive ? () => session.UpgradeAllFacilities() : null,
-                session.ReputationActive ? amount => session.AddReputation(amount) : null, session.ContractsActive ? () => session.RefreshContractOffers() : null)));
+                session.ReputationActive ? amount => session.AddReputation(amount) : null, session.ContractsActive ? () => session.RefreshContractOffers() : null),
+            () => session.CommNetReadout(DemoFreePlaySession.PrimaryVesselIndex)));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
         if (_debugWindow.Moved)

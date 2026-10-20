@@ -11,6 +11,9 @@ public sealed class SceneNamedLocation
     /// <summary>The owning GameObject's name.</summary>
     public string GameObjectName { get; init; } = "";
 
+    /// <summary>The owning GameObject's pathId in the file (commnet step 02: pairs a name with a placed record of the same object).</summary>
+    public long GameObjectPathId { get; init; }
+
     /// <summary>The display name string from the component payload.</summary>
     public string DisplayName { get; init; } = "";
 
@@ -60,6 +63,7 @@ public sealed class SceneNamedLocation
             result.Add(new SceneNamedLocation
             {
                 GameObjectName = goName,
+                GameObjectPathId = hierarchy.GetGameObjectPathIdOfComponent(obj.PathId) ?? 0,
                 DisplayName = displayName,
                 LocalizationKey = locKey,
             });

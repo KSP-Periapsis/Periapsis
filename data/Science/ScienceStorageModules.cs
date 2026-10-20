@@ -44,6 +44,11 @@ public sealed record ScienceContainerModule(
 /// <param name="RequiredResource"><c>requiredResource</c> (the charge).</param>
 /// <param name="AntennaPower"><c>antennaPower</c> (comm network).</param>
 /// <param name="OptimumRange"><c>optimumRange</c> (comm network).</param>
+/// <param name="Combinable"><c>antennaCombinable</c> as stated, or null when the module does not carry the key (commnet step 01: 11 of 49 blocks state it).</param>
+/// <param name="CombinableExponent"><c>antennaCombinableExponent</c> as stated, or null when absent (1 of 49 blocks states it).</param>
+/// <param name="PacketFloor"><c>packetFloor</c> as stated, or null when absent (38 of 49).</param>
+/// <param name="PacketCeiling"><c>packetCeiling</c> as stated, or null when absent (38 of 49).</param>
+/// <param name="DeployFxModule"><c>DeployFxModules</c>: the index of the part's deploy module, or null when absent.</param>
 public sealed record DataTransmitterModule(
     int ModuleIndex,
     string AntennaType,
@@ -52,7 +57,12 @@ public sealed record DataTransmitterModule(
     double PacketResourceCost,
     string RequiredResource,
     double AntennaPower,
-    double OptimumRange)
+    double OptimumRange,
+    bool? Combinable = null,
+    double? CombinableExponent = null,
+    double? PacketFloor = null,
+    double? PacketCeiling = null,
+    int? DeployFxModule = null)
 {
     /// <summary>Mits per second at full rate, 0 for an interval of 0.</summary>
     public double MitsPerSecond => PacketIntervalSeconds > 0 ? PacketSizeMits / PacketIntervalSeconds : 0.0;
@@ -139,9 +149,37 @@ public static class ScienceStorageModules
             var r = new Reader(node);
             list.Add(new DataTransmitterModule(
                 list.Count, r.Str("antennaType") ?? "", r.Num("packetInterval"), r.Num("packetSize"), r.Num("packetResourceCost"),
-                r.Str("requiredResource") ?? "ElectricCharge", r.Num("antennaPower"), r.Num("optimumRange")));
+                r.Str("requiredResource") ?? "ElectricCharge", r.Num("antennaPower"), r.Num("optimumRange"),
+                r.OptFlag("antennaCombinable"), r.OptNum("antennaCombinableExponent"), r.OptNum("packetFloor"), r.OptNum("packetCeiling"),
+                r.OptNum("DeployFxModules") is { } fx ? (int)fx : null));
         }
         return list;
+    }
+
+    /// <summary>The keys a <c>ModuleDataTransmitter</c> block may carry and this reader consumes (commnet step 01: the 13 keys the install's 49 blocks use).</summary>
+    public static readonly IReadOnlyList<string> KnownTransmitterKeys = new[]
+    {
+        "name", "antennaType", "packetInterval", "packetSize", "packetResourceCost", "requiredResource", "antennaPower", "optimumRange",
+        "antennaCombinable", "antennaCombinableExponent", "packetFloor", "packetCeiling", "DeployFxModules",
+    };
+
+    /// <summary>
+    /// Every key (and child node name, shown as <c>NODE:name</c>) of a part's <c>ModuleDataTransmitter</c> blocks that <see cref="ReadTransmitters"/> does not consume: the census's
+    /// "zero unconsumed keys" check (commnet step 01).
+    /// </summary>
+    public static IReadOnlyList<string> UnreadTransmitterKeys(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        var unread = new List<string>();
+        foreach (var node in ModulesNamed(part, TransmitterModuleName))
+        {
+            foreach (var pair in node.Pairs)
+                if (!KnownTransmitterKeys.Contains(pair.Key))
+                    unread.Add(pair.Key);
+            foreach (var child in node.Nodes)
+                unread.Add("NODE:" + child.Name);
+        }
+        return unread;
     }
 
     /// <summary>The lab module of a part, or null.</summary>
@@ -207,5 +245,13 @@ public static class ScienceStorageModules
         public double Num(string key) =>
             Str(key) is { } t && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
             && !double.IsNaN(v) && !double.IsInfinity(v) ? v : 0.0;
+
+        /// <summary>The number, or null when the key is absent or not a finite number.</summary>
+        public double? OptNum(string key) =>
+            Str(key) is { } t && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+            && !double.IsNaN(v) && !double.IsInfinity(v) ? v : null;
+
+        /// <summary>The flag, or null when the key is absent or not a boolean.</summary>
+        public bool? OptFlag(string key) => Str(key) is { } t && bool.TryParse(t, out var b) ? b : null;
     }
 }
