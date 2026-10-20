@@ -59,6 +59,9 @@ public readonly record struct ContactElement(
     /// <summary>[H] Planted-foot friction coefficient for legs.</summary>
     public const double LegFrictionCoefficient = 1.0;
 
+    /// <summary>[H] Plan 440 (owner design choice): the most damper force a leg gives, as a share of its rated load (<c>maximumLoad</c>).</summary>
+    public const double LegDamperForceFraction = 0.3;
+
     /// <summary>
     /// Build an element from parsed wheel data. <paramref name="massShareKg"/> is the vessel's mass
     /// divided by its element count, which the damper rule needs (plan 068 §D).
@@ -408,7 +411,13 @@ public static class GroundContactDynamics
                 }
                 var k = System.Math.Min(springN, MaxStiffness(massShare, dt));
                 var c = System.Math.Min(damperN, MaxDamping(massShare, dt));
-                var normalForce = k * compression + c * closing;
+                var damperForce = c * closing;
+                // Plan 440 [H, owner design choice]: a leg's damper force is capped at a share of its rated load, as a strut's relief valve
+                // would. A landing leg's damper ratio is 2.2 times the critical damping, so the first instant of a 2 m/s touchdown carried 184 kN
+                // on a leg that breaks at 150 kN. Slow closing (resting, rocking) is far under the cap and keeps its full damping.
+                if (e.Kind == WheelKind.Leg && e.MaximumLoadNewtons > 0)
+                    damperForce = System.Math.Min(damperForce, ContactElement.LegDamperForceFraction * e.MaximumLoadNewtons);
+                var normalForce = k * compression + damperForce;
 
                 var bottomed = penetration >= e.TravelMetres;
                 if (bottomed)

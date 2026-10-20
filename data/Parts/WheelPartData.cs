@@ -47,7 +47,8 @@ public sealed record WheelSpec(
     double? FrictionPeak = null,
     double? StressTolerance = null,
     double? ImpactTolerance = null,
-    string? DamagedTransformName = null)
+    string? DamagedTransformName = null,
+    string? UndamagedTransformName = null)
 {
     /// <summary>
     /// Plan 430: the sustained load a wheel or leg carries before it breaks, from <c>ModuleWheelDamage.stressTolerance</c> (kilonewtons <c>[H]</c>: the config gives
@@ -154,6 +155,7 @@ public static class WheelPartData
                 double? stressTolerance = null;
                 double? impactTolerance = null;
                 string? damagedTransformName = null;
+                string? undamagedTransformName = null;
 
                 // Find sibling MODULE nodes with suspension, motor, steering, brake, and deployment data.
                 foreach (var sibling in definition.SourceNode.Nodes)
@@ -212,6 +214,7 @@ public static class WheelPartData
                         impactTolerance = FirstOrNull(sibling, "impactTolerance") is { } it
                             && double.TryParse(it.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var itv) ? itv : null;
                         damagedTransformName = FirstOrNull(sibling, "damagedTransformName");
+                        undamagedTransformName = FirstOrNull(sibling, "undamagedTransformName");
                     }
                 }
 
@@ -239,7 +242,8 @@ public static class WheelPartData
                     frictionPeak,
                     stressTolerance,
                     impactTolerance,
-                    damagedTransformName);
+                    damagedTransformName,
+                    undamagedTransformName);
                 return true;
             }
         }

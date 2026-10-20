@@ -109,6 +109,10 @@ public sealed class PartPoseNodes
             poses._steering = poses.Find(holder, wheel.SteeringTransformName);
             poses._spin = poses.Find(holder, wheel.WheelName);
             poses._suspension = poses.Find(holder, wheel.SuspensionTransformName);
+            poses._damaged = poses.Find(holder, wheel.DamagedTransformName);
+            poses._undamaged = poses.Find(holder, wheel.UndamagedTransformName);
+            if (poses._damaged is { } hiddenDamage)
+                hiddenDamage.Node.Visible = false;
         }
         if (hasSurface && LiftingSurfaceData.TryReadEntry(definition, out var surfaceEntry) && ControlSurfaceHinges.TryResolve(surfaceEntry, model!, out var hinge)
             && poses.Find(holder, hinge.TransformName) is { } surfaceNode)
@@ -180,6 +184,45 @@ public sealed class PartPoseNodes
         }
     }
 
+    /// <summary>Plan 440 [H, owner design choice]: how far a broken leg's or gear's strut is bent from its rest pose, degrees about its local X.</summary>
+    public const double BrokenStrutBendDegrees = 30.0;
+
+    /// <summary>
+    /// Plan 440: the broken look of a leg or wheel; the mount (the part's own node) stays drawn. A part whose config names a damaged transform
+    /// (<c>damagedTransformName</c>, the rover wheels) shows it in place of the undamaged one; any other leg or gear keeps its strut, bent
+    /// <see cref="BrokenStrutBendDegrees"/> and not compressed, and loses its wheel. Repair restores the rest pose and the visibility.
+    /// </summary>
+    public void ApplyBroken(bool broken)
+    {
+        if (_wheel is null || broken == _brokenApplied)
+            return;
+        _brokenApplied = broken;
+        var damaged = _damaged;
+        if (damaged is { } d)
+        {
+            d.Node.Visible = broken;
+            if (_undamaged is { } u)
+                u.Node.Visible = !broken;
+            else if (_spin is { } w)
+                w.Node.Visible = !broken;
+            return;
+        }
+        if (_spin is { } wheelNode)
+            wheelNode.Node.Visible = !broken;
+        if (_suspension is { } strut)
+        {
+            var rest = DeployPosedRest?.Invoke(strut.Node) ?? strut.Rest;
+            var turn = broken ? new Basis(Vector3.Right, Mathf.DegToRad((float)BrokenStrutBendDegrees)) : Basis.Identity;
+            strut.Node.Transform = new Transform3D(rest.Basis * turn, rest.Origin);
+        }
+    }
+
+    /// <summary>True when the strut is held in its bent pose, so the suspension pose is not written over it.</summary>
+    public bool BrokenPoseHeld => _brokenApplied && _damaged is null;
+
+    private Posed? _damaged, _undamaged;
+    private bool _brokenApplied;
+
     /// <summary>Poses the wheel from this part's own steering and spin angles and suspension compression.</summary>
     public void ApplyWheel(double steeringRadians, double spinRadians, double compressionMetres)
     {
@@ -190,7 +233,7 @@ public sealed class PartPoseNodes
             steer.Node.Transform = Rotated(DeployPosedRest?.Invoke(steer.Node) ?? steer.Rest, pose.SteeringRotation);
         if (_spin is { } spin)
             spin.Node.Transform = Rotated(DeployPosedRest?.Invoke(spin.Node) ?? spin.Rest, pose.SpinRotation);
-        if (_suspension is { } strut)
+        if (_suspension is { } strut && !BrokenPoseHeld)
         {
             var rest = DeployPosedRest?.Invoke(strut.Node) ?? strut.Rest;
             // The strut moves along its local -Y by the compression in vessel metres. localPosition is in the strut parent's units,
