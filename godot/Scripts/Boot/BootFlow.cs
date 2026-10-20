@@ -77,6 +77,7 @@ public partial class BootFlow : Node
         // plan 391: per-scope means in the harness report; "alloc" measures the KiB allocated by each scope instead of the milliseconds
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FRAME_PROF") is "1" or "alloc")
             PerfLog.StartProfiling(System.Environment.GetEnvironmentVariable("PERIAPSIS_FRAME_PROF") == "alloc");
+        JitTrace.StartIfRequested(); // plan 456
         BackgroundWindow.Keep(this, BackgroundWindow.Apply(_args)); // plan 311: first thing, before any window work
         AddChild(_layer);
         _settingsPath = ReadArg("-content-settings");

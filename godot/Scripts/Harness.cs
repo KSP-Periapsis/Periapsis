@@ -480,8 +480,9 @@ public sealed class Harness
             profileHitches = PerfLog.Profiling ? PerfLog.ProfileHitches() : null,
             workingSetMiB = Round(System.Environment.WorkingSet / 1048576.0, 0),
             managedHeapMiB = Round(GC.GetTotalMemory(false) / 1048576.0, 0),
-            jitWarmup = new { methods = JitWarmup.Methods, generics = JitWarmup.GenericMethods, ms = Math.Round(JitWarmup.Milliseconds, 0) },
+            jitWarmup = new { methods = JitWarmup.Methods, generics = JitWarmup.GenericMethods, listedTypes = JitWarmup.ListedTypes, ms = Math.Round(JitWarmup.Milliseconds, 0) },
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
+            jitMethods = JitTrace.Snapshot(),
             asymmetric,
             terrain,
             site,
@@ -492,6 +493,8 @@ public sealed class Harness
         Directory.CreateDirectory(_outDir);
         var json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(OutputPath("json"), json + "\n");
+        if (JitTrace.TypeNames() is { } jitTypes)
+            File.WriteAllLines(Path.Combine(_outDir, "jit-types.txt"), jitTypes);
         _log($"[Periapsis.Godot] harness {_scenario}: UT {report.utEndWorld} s, altitude {report.altitudeEndMetres} m, "
             + $"vertical {report.verticalSpeedEndMetresPerSecond} m/s, gravity {report.gravityAngleDeg} deg -> {OutputPath("json")}");
         if (asymmetric is not null)

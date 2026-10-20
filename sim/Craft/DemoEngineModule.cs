@@ -65,14 +65,29 @@ public static class DemoEngineModule
     public static bool TryFindOnPart(PartDefinition definition, out DemoEngineSpec spec)
     {
         Guard.ThrowIfNull(definition);
+        // Plan 456: read once per part definition (the thruster-group builder asks for every activated part on every call).
+        var found = DemoSpecCache.GetValue(definition, FindOnPart);
+        spec = found.Spec;
+        return found.Found;
+    }
+
+    private sealed class DemoSpecBox
+    {
+        public bool Found;
+        public DemoEngineSpec Spec;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, DemoSpecBox> DemoSpecCache = new();
+
+    private static DemoSpecBox FindOnPart(PartDefinition definition)
+    {
         foreach (var child in definition.SourceNode.Nodes)
         {
-            if (TryParseModule(child, out spec))
-                return true;
+            if (TryParseModule(child, out var spec))
+                return new DemoSpecBox { Found = true, Spec = spec };
         }
 
-        spec = default;
-        return false;
+        return new DemoSpecBox();
     }
 
     public static bool TryParseModule(ConfigNode module, out DemoEngineSpec spec)

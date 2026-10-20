@@ -1751,6 +1751,7 @@ public partial class Boot : Node3D
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen2-collections-total", GC.CollectionCount(2) - _gc2Seen);
                 _gc1Seen = GC.CollectionCount(1);
                 _gc2Seen = GC.CollectionCount(2);
+                JitTrace.Frame++;
                 var jitNow = System.Runtime.JitInfo.GetCompilationTime(currentThread: true).TotalMilliseconds;
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("jit.compile-ms-this-frame", jitNow - _jitSeenMs);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("jit.methods-this-frame", System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - _jitMethodsSeen);

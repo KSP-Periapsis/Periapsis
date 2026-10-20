@@ -25,6 +25,8 @@ public sealed class LinkedMeshNodes
     private readonly Node3D? _anchorCap;
     private readonly (Vector3 Position, Quaternion Rotation, Vector3 Scale) _lineRest, _mainRest, _targetRest;
     private readonly LinkedLineAxis _axis;
+    private bool _applied;
+    private LinkedMeshAttachment? _lastLink;
 
     private LinkedMeshNodes(Node3D clone, Node3D line, Node3D? main, Node3D target, Node3D? cap, LinkedLineAxis axis)
     {
@@ -87,6 +89,12 @@ public sealed class LinkedMeshNodes
     /// <summary>Poses the line from <paramref name="link"/> (null: the rest pose). Safe to call again: every call starts from the rest pose.</summary>
     public void Apply(LinkedMeshAttachment? link)
     {
+        // Plan 456: a part a staging keeps is handed its (unchanged) link again; the pose is the same, and laying it again is six transform writes and the model-space maths of every strut and fuel line
+        // (4 ms of a stage press on a 600-part craft).
+        if (_applied && Nullable.Equals(_lastLink, link))
+            return;
+        _applied = true;
+        _lastLink = link;
         _line.Transform = Node(_lineRest.Position, _lineRest.Rotation, _lineRest.Scale);
         _targetAnchor.Transform = Node(_targetRest.Position, _targetRest.Rotation, _targetRest.Scale);
         if (_mainAnchor is not null)

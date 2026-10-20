@@ -34,5 +34,25 @@ public readonly struct GodotClipTree : IClipTree<Node3D>
     }
 
     /// <summary>The first model object under (or at) <paramref name="root"/> with this name, or null.</summary>
-    public static Node3D? Find(Node3D root, string? name) => ClipTargets.FindDeep(new GodotClipTree(), root, name);
+    public static Node3D? Find(Node3D root, string? name)
+    {
+        // Plan 456: the shared walk (ClipTargets.FindDeep) asks for a node's children once to count them and again for every index, each ask marshalling all of them across the engine boundary:
+        // a search of a part with a dozen objects made hundreds of calls, and every part a staging kept paid it for its shrouds and variants (10 ms of a stage press on a 600-part craft).
+        // The same walk (the node, then its model-object children in order, depth first) with one ask per node.
+        if (string.IsNullOrEmpty(name))
+            return null;
+        return FindIn(root, name);
+    }
+
+    private static Node3D? FindIn(Node3D node, string name)
+    {
+        if (string.Equals(new GodotClipTree().NameOf(node), name, System.StringComparison.Ordinal))
+            return node;
+        foreach (var child in node.GetChildren())
+        {
+            if (child is Node3D n && n.HasMeta(ModelBuilder.ModelNodeNameMeta) && FindIn(n, name) is { } hit)
+                return hit;
+        }
+        return null;
+    }
 }

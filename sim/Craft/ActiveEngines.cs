@@ -21,6 +21,9 @@ namespace Periapsis.Sim.Craft;
 /// </remarks>
 public static class ActiveEngines
 {
+    // Plan 456: the feed-group key of an engine's propellant mix, worked out once per parsed engine spec (it formatted every ratio as text on every call).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StockEngineSpec, string> MixSignatures = new();
+
     /// <summary>
     /// Build a combined thruster from the activated engine parts.
     /// Returns null when no activated engine is found (no thrust available → coast).
@@ -500,7 +503,7 @@ public static class ActiveEngines
             // Plan 162: engines that burn different propellants never share a group, so a solid motor on a liquid
             // tank is not merged into the liquid engine's group (which would give it the liquid mix).
             var mixSignature = (stockSpec is not null && stockSpec.VacuumIspSeconds > 0)
-                ? string.Join("+", stockSpec.Propellants.Select(p => $"{p.Name}:{p.Ratio:R}:{p.IgnoreForIsp}"))
+                ? MixSignatures.GetValue(stockSpec, static spec => string.Join("+", spec.Propellants.Select(p => $"{p.Name}:{p.Ratio:R}:{p.IgnoreForIsp}")))
                 : "demo:" + (DemoEngineModule.TryFindOnPart(def, out var demoSig) ? demoSig.Resource : "");
             var feedKey = string.Join(",", feedSections) + "|" + mixSignature;
             if (!enginesByFeed.TryGetValue(feedKey, out var entry))

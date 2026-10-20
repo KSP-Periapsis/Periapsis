@@ -14,6 +14,11 @@
     <Optimize>true</Optimize>
   </PropertyGroup>
 
+  <!-- Plan 456: the types the JIT warm-up compiles whole (made by PERIAPSIS_JIT_LOG=1 runs, see JitTrace). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\jit-warm-types.txt" LogicalName="jit-warm-types.txt" />
+  </ItemGroup>
+
   <!-- Engine-free sim and data layers, consumed directly (no plugin copy step). -->
   <ItemGroup>
     <ProjectReference Include="..\sim\Periapsis.Sim.csproj" />

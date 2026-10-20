@@ -83,6 +83,11 @@ public static class JitWarmup
                 }
             }
         }
+        // Plan 456: the types the recorded runs (the stage press of the 600-part craft and of the Kerbal X, with their HUD and sound) still compiled on the main thread after the passes below (the
+        // enumerator a foreach over a list of structs makes, the override a LINQ call reaches, the implementation behind an interface call, the engine bindings the sound first touches), compiled
+        // whole. Scanning for every such type was tried (9,000 closed generic types, a minute of compiling and a slower first minute of play); the list is what was actually used. A name that no
+        // longer resolves is skipped. How to remake the list: <c>Data/jit-warm-types.txt</c>'s header.
+        ListedTypes = PrepareListedTypes();
         // Second pass: the generic instantiations the first pass's methods call (a List of a struct of ours, a tuple dictionary, a LINQ query over our types). The first call of each is compiled
         // too, on the frame that needs it, and the stage press made 170 of them. Found by reading the call tokens of every method body; a token that is not a generic method or a method of a
         // generic type, or that does not resolve (the scan is by bytes), is skipped.
@@ -126,6 +131,159 @@ public static class JitWarmup
 
     /// <summary>Generic instantiations prepared by the second pass (the harness reads it).</summary>
     public static int GenericMethods { get; private set; } = -1;
+
+    /// <summary>Types of the recorded list (<c>Data/jit-warm-types.txt</c>) that resolved and were prepared whole.</summary>
+    public static int ListedTypes { get; private set; } = -1;
+
+    private const BindingFlags AllDeclared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    private static int PrepareListedTypes()
+    {
+        var resolved = 0;
+        string[] lines;
+        try
+        {
+            using var stream = typeof(JitWarmup).Assembly.GetManifestResourceStream("jit-warm-types.txt");
+            if (stream is null)
+                return 0;
+            using var reader = new StreamReader(stream);
+            lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+        foreach (var line in lines)
+        {
+            if (line.StartsWith('#'))
+                continue;
+            try
+            {
+                var index = 0;
+                var type = ParseTypeName(line, ref index);
+                if (type is null || type.ContainsGenericParameters)
+                {
+                    if (System.Environment.GetEnvironmentVariable("PERIAPSIS_JIT_LOG") == "1")
+                        Godot.GD.Print($"[JitWarmup] list entry not resolved: {line}");
+                    continue;
+                }
+                foreach (var method in type.GetMethods(AllDeclared))
+                    Prepare(method);
+                foreach (var ctor in type.GetConstructors(AllDeclared))
+                    Prepare(ctor);
+                // PrepareMethod leaves some of a collection's small methods (Count, the indexer, Contains, the explicit interface implementations) uncompiled; calling them compiles them.
+                if (type.IsGenericType && !type.IsAbstract && (type.Assembly == typeof(object).Assembly || type.Assembly == typeof(System.Linq.Enumerable).Assembly))
+                    InvokeAll(type);
+                resolved++;
+            }
+            catch (Exception ex)
+            {
+                // A name that does not parse or resolve, or a type that cannot be reflected, is left to the JIT.
+                if (System.Environment.GetEnvironmentVariable("PERIAPSIS_JIT_LOG") == "1")
+                    Godot.GD.Print($"[JitWarmup] list entry failed ({ex.GetType().Name}): {line}");
+            }
+        }
+        return resolved;
+    }
+
+    /// <summary>
+    /// Calls every method of a runtime collection type on an empty, uninitialised instance (or a default struct) with default arguments, so that its code exists before the frame that needs it.
+    /// Exceptions are the expected outcome of most calls and are ignored; a method with a by-ref-like parameter cannot be called by reflection and is left to the JIT.
+    /// </summary>
+    private static void InvokeAll(Type type)
+    {
+        object? instance;
+        try
+        {
+            instance = type.IsValueType ? Activator.CreateInstance(type) : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        foreach (var method in type.GetMethods(AllDeclared))
+        {
+            if (method.IsAbstract || method.ContainsGenericParameters || method.IsGenericMethodDefinition)
+                continue;
+            if (method.Name is "Wait" or "Sleep" or "Join" or "Dispose" or "Finalize")
+                continue;
+            try
+            {
+                var parameters = method.GetParameters();
+                var args = new object?[parameters.Length];
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    var parameterType = parameters[i].ParameterType;
+                    if (parameterType.IsByRef)
+                        parameterType = parameterType.GetElementType()!;
+                    args[i] = parameterType.IsValueType && !parameterType.IsByRefLike ? Activator.CreateInstance(parameterType) : null;
+                }
+                method.Invoke(method.IsStatic ? null : instance, args);
+            }
+            catch (Exception)
+            {
+                // Expected: an empty or uninitialised collection refuses most calls, after its code has been compiled.
+            }
+        }
+    }
+
+    private static readonly Assembly[] NameAssemblies =
+    {
+        typeof(object).Assembly,
+        typeof(System.Linq.Enumerable).Assembly,
+        typeof(HashSet<>).Assembly,
+        typeof(System.Collections.Concurrent.ConcurrentDictionary<,>).Assembly,
+        typeof(Periapsis.Sim.Math.Vec3).Assembly,
+        typeof(Periapsis.Data.Parts.PartDefinition).Assembly,
+        typeof(JitWarmup).Assembly,
+        typeof(Godot.Node).Assembly,
+    };
+
+    /// <summary>
+    /// Reads a type as the runtime's JIT events print it (<c>System.Collections.Generic.List`1+Enumerator[Periapsis.Sim.Physics.PartBox]</c>, <c>System.__Canon</c> for any reference type):
+    /// a name, and in square brackets its type arguments, themselves in that form. Null when a name is not in the runtime, the sim, the data layer or the engine bindings.
+    /// </summary>
+    private static Type? ParseTypeName(string text, ref int index)
+    {
+        var start = index;
+        while (index < text.Length && text[index] != '[' && text[index] != ',' && text[index] != ']')
+            index++;
+        var name = text.Substring(start, index - start);
+        List<Type>? args = null;
+        if (index < text.Length && text[index] == '[')
+        {
+            index++;
+            args = new List<Type>();
+            while (true)
+            {
+                var arg = ParseTypeName(text, ref index) ?? throw new InvalidOperationException("argument");
+                args.Add(arg);
+                if (index < text.Length && text[index] == ',')
+                {
+                    index++;
+                    continue;
+                }
+                if (index < text.Length && text[index] == ']')
+                {
+                    index++;
+                    break;
+                }
+                throw new InvalidOperationException("bracket");
+            }
+        }
+        if (name == "System.__Canon")
+            return typeof(object);
+        Type? definition = null;
+        foreach (var assembly in NameAssemblies)
+        {
+            definition = assembly.GetType(name, throwOnError: false);
+            if (definition is not null)
+                break;
+        }
+        if (definition is null)
+            return null;
+        return args is null ? definition : definition.MakeGenericType(args.ToArray());
+    }
 
     private static int PrepareGenericCallees(MethodBase method, HashSet<MethodBase> seen, int depth = 0)
     {

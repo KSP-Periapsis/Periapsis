@@ -35,12 +35,36 @@ public static class PartVisibility
         return names;
     }
 
+    // Plan 456: what <see cref="Apply"/> last set on a model, so a part a staging keeps (nothing about its shrouds or variant changed) is not searched for its objects again: each search walks the
+    // model's tree across the engine boundary, and a stage press asked it of every part that stayed (7 ms for 560 parts).
+    private sealed class AppliedState
+    {
+        public bool Valid;
+        public string? Variant;
+        public bool BottomOccupied;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, AppliedState> Applied = new();
+
+    /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
+    public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied)
+    {
+        if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied
+            && string.Equals(memo.Variant, variantName, StringComparison.Ordinal))
+            return;
+        Apply(clone, definition, variantName, bottomOccupied);
+    }
+
     /// <summary>Applies the shroud rule and then the variant to a freshly built part model. Names the model does not contain are skipped.</summary>
     /// <param name="clone">The part model's clone node.</param>
     /// <param name="variantName">The part's selected variant, or null for a part with none.</param>
     /// <param name="bottomOccupied">Whether something is stack-mounted under the part.</param>
     public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied)
     {
+        var memo = Applied.GetOrCreateValue(clone);
+        memo.Variant = variantName;
+        memo.BottomOccupied = bottomOccupied;
+        memo.Valid = true;
         var shrouds = ShroudNames(definition);
         foreach (var name in shrouds)
         {

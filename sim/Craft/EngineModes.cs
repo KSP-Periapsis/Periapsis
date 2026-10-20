@@ -96,6 +96,15 @@ public static class EngineModes
     public static IReadOnlyList<StockEngineSpec> ListModes(PartDefinition definition)
     {
         Guard.ThrowIfNull(definition);
+        // Plan 456: read once per part definition. The thruster-group builder asks for every activated engine on every call (a staging asks for the engines of every stage in one frame),
+        // and each answer parsed the part's config again: 7 ms of a stage press on a 600-part craft.
+        return ModesCache.GetValue(definition, ReadModes);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, IReadOnlyList<StockEngineSpec>> ModesCache = new();
+
+    private static IReadOnlyList<StockEngineSpec> ReadModes(PartDefinition definition)
+    {
         if (!TryReadMultiMode(definition, out var mm) || mm is null)
             return DemoEngineModule.ParseAllStockEngines(definition, firstOnly: true);
 

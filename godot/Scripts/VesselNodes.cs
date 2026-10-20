@@ -177,6 +177,7 @@ public sealed class VesselNodes
         _parent.AddChild(stash.Plumes);
         // Plan 401: the part nodes stay under this vessel's root (a staging moved all 600 of them to the stash and 450 back, 25 ms); only what is not a part's own node goes now.
         _inPlace = new HashSet<Node>(stash.PartNodes);
+        var holderCount = _inPlace.Count;
         foreach (var plumes in stash.Plumes_)
         {
             if (plumes is null)
@@ -184,19 +185,27 @@ public sealed class VesselNodes
             foreach (var nozzle in plumes.Nozzles)
                 _inPlace.Add(nozzle.Tube);
         }
-        foreach (var child in Root.GetChildren().ToList())
+        // Plan 456: when the root holds nothing but the part holders (the usual case) there is nothing to move, and walking 600 children across the engine boundary to learn so was 4 ms of a stage press.
+        var tubeCount = _inPlace.Count - holderCount;
+        if (Root.GetChildCount() != holderCount)
         {
-            if (_inPlace.Contains(child))
-                continue;
-            Root.RemoveChild(child);
-            stash.Holders.AddChild(child);
+            foreach (var child in Root.GetChildren().ToList())
+            {
+                if (_inPlace.Contains(child))
+                    continue;
+                Root.RemoveChild(child);
+                stash.Holders.AddChild(child);
+            }
         }
-        foreach (var child in _plumeContainer.GetChildren().ToList())
+        if (_plumeContainer.GetChildCount() != tubeCount)
         {
-            if (_inPlace.Contains(child))
-                continue;
-            _plumeContainer.RemoveChild(child);
-            stash.Plumes.AddChild(child);
+            foreach (var child in _plumeContainer.GetChildren().ToList())
+            {
+                if (_inPlace.Contains(child))
+                    continue;
+                _plumeContainer.RemoveChild(child);
+                stash.Plumes.AddChild(child);
+            }
         }
         for (var i = 0; i < stash.PartIds.Count; i++)
         {
@@ -224,6 +233,7 @@ public sealed class VesselNodes
                 _handover.Parts.Remove(id);
             return false;
         }
+        var lapTake = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _handover.Parts.Remove(id);
         stash.Taken.Add(i);
         var holder = stash.PartNodes[i];
@@ -233,12 +243,17 @@ public sealed class VesselNodes
             stash.Taken.Add(i);
             return false;
         }
-        if (!ReferenceEquals(holder.GetParent(), Root))
+        // Plan 456: a part of this vessel's own outgoing layout is still under this vessel's root until the frame settles the stash; asking the engine for its parent was 560 calls of a stage press.
+        var stillHere = !stash.Settled && ReferenceEquals(stash.OwnerRoot, Root);
+        if (!stillHere && !ReferenceEquals(holder.GetParent(), Root))
         {
             holder.GetParent()?.RemoveChild(holder);
             Root.AddChild(holder);
         }
-        stash.Plumes_[i]?.MoveTubesTo(_plumeContainer);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.holder", ref lapTake);
+        if (!(!stash.Settled && ReferenceEquals(stash.OwnerPlumes, _plumeContainer)))
+            stash.Plumes_[i]?.MoveTubesTo(_plumeContainer);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.tubes", ref lapTake);
         _partNodes.Add(holder);
         _partIds.Add(id);
         _partPoses.Add(stash.PartPoses[i]);
@@ -253,11 +268,14 @@ public sealed class VesselNodes
         _fairings.Add(stash.Fairings[i]);
         _plumes.Add(stash.Plumes_[i]);
         _flagPaints.Add(stash.FlagPaints[i]);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.lists", ref lapTake);
         // What can change while the part stays: the shrouds that hide under a stack child, and the linked mesh.
         if (stash.Definitions[i] is { } def && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D clone)
         {
-            PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow);
+            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.visibility", ref lapTake);
             stash.Linked[i]?.Apply(part.LinkedMesh);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.linked", ref lapTake);
         }
         return true;
     }
@@ -745,6 +763,7 @@ public sealed class VesselNodes
         if (layout == _layout)
             return;
         using var layoutScope = PerfLog.Begin("vessel-layout");
+        var lapLayout = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
         var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
         for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
@@ -759,11 +778,15 @@ public sealed class VesselNodes
             if (_lights[i] is { } oldLight && _partIds[i].Length > 0)
                 _lightCarry[_partIds[i]] = (oldLight.Level, oldLight.ColourLevel);
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.carry", ref lapLayout);
         // A craft that is leaving this vessel is kept for whoever draws it next; one that was kept for this layout is taken over whole.
         StashOutgoing();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.stash", ref lapLayout);
         var adopted = TryAdopt(layout);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.adopt", ref lapLayout);
         if (!adopted)
             Rebuild(parts, glowCarry);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.rebuild", ref lapLayout);
         _inPlace = null;
         _layout = layout;
         // A layout that holds a person or a flag also depends on who it is (the role and sex callbacks), so it is checked by its string every time.
