@@ -1,5 +1,7 @@
 # CommNet 04: occlusion by bodies
 
+**Status:** DONE (2026-10-20), plan 428 (with step 03). Every formula is a `[H]`; the record is `docs/38` section 7; the observations needed are items 8 to 12 there.
+
 **Size:** M. **Depends on:** 03. **Ships:** links blocked when a body lies on the line between the two ends, including the horizon of a ground station and a landed vessel.
 
 ## Goal

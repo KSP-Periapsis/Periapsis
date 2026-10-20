@@ -72,7 +72,7 @@ public class EvaVesselCollision323Tests
             s.SetPrimaryPhysics(new PhysicsState(BodyId, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod), s.UniversalTime, 800));
             s.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
             for (var i = 0; i < 150; i++) s.Step(0.02);
-            Assert.Null(s.GoEva(s.PrimaryCrew.Values.Single().Single()));
+            s.EvaStartsOnLadder = false; /* plan 428: plain hatch exit */ Assert.Null(s.GoEva(s.PrimaryCrew.Values.Single().Single()));
             for (var i = 0; i < 50; i++) s.Step(0.02);
 
             var pod = s.World.Vessels[1];

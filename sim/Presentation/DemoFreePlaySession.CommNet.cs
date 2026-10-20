@@ -8,7 +8,7 @@ using Periapsis.Sim.CommNet;
 namespace Periapsis.Sim.Presentation;
 
 /// <summary>
-/// Commnet steps 01 and 02 in the session: a vessel's antenna power, the ground stations and the deep space network's power, and the debug readout of them. No network yet (step 03):
+/// Commnet steps 01 and 02 in the session: a vessel's antenna power, the ground stations and the deep space network's power, and the debug readout of them (plan 428 adds the link lines to it, in DemoFreePlaySession.CommNetwork.cs):
 /// nothing here decides whether a vessel is connected.
 /// </summary>
 public sealed partial class DemoFreePlaySession
@@ -93,6 +93,7 @@ public sealed partial class DemoFreePlaySession
         foreach (var s in stations.Stations)
             lines.Add(string.Format(CultureInfo.InvariantCulture, "  {0}{1}: {2:F2}, {3:F2}", s.IsHome ? "home " : "", string.IsNullOrEmpty(s.Name) ? s.Id : s.Name,
                 s.LatitudeRadians * 180.0 / System.Math.PI, s.LongitudeRadians * 180.0 / System.Math.PI));
+        lines.AddRange(CommNetLinkReadout(vesselIndex));
         return lines;
     }
 }

@@ -17,14 +17,16 @@ Default stance: follow the original game's behaviour; data from install bytes; *
 |---|---|---|---|
 | 01 | [Antenna data and the decoded power model](01-antenna-data.md) **DONE (plan 425)** | S | none |
 | 02 | [Ground stations and the home network](02-ground-stations.md) **DONE (plan 425)** | M | 01 |
-| 03 | [Link math and the path graph](03-link-graph.md) | L | 01, 02 |
-| 04 | [Occlusion by bodies](04-occlusion.md) | M | 03 |
+| 03 | [Link math and the path graph](03-link-graph.md) **DONE (plan 428)** | L | 01, 02 |
+| 04 | [Occlusion by bodies](04-occlusion.md) **DONE (plan 428)** | M | 03 |
 | 05 | [Control and connection states](05-control-states.md) | L | 03, 04 |
 | 06 | [Science transmission over the network](06-science-transmission.md) | M | 03; career 05 |
 | 07 | [Map view overlay and signal UI](07-overlay-ui.md) | L | 03, 04 |
 | 08 | [Difficulty options and the career interplay](08-difficulty-career.md) | M | 03, 05; career 01, 03 |
 
 **Steps 01 and 02 are done** ([`../425-commnet-01-02.md`](../425-commnet-01-02.md), data record [`docs/38`](../../38-communication-network.md)): the antenna census (42 blocks on 42 of 489 parts), the combination rule `[H]`, the six ground stations (the space centre and five remote dishes from the install) and the DSN power read from the limits table, which records none yet.
+
+**Steps 03 and 04 are done** ([`../428-commnet-03-04.md`](../428-commnet-03-04.md), record [`docs/38`](../../38-communication-network.md) section 7): `CommNetwork.Solve` finds every craft's strongest path to a station over relay antennas with a signal strength (geometric-mean range, linear signal, product over the path, all `[H]`), blocked by a body between the ends (sphere test, margin 0, limb hysteresis); the debug window shows the link. Off by default; the DSN powers are still not recorded, so until the owner records them no craft reaches a station in play. Next: 05 (control states) and 07 (overlay).
 
 Steps 01-04 are headless and testable by arithmetic; 05 and 07 are the visible gameplay. A game can ship after 05+07 with an instant-transmit science (step 06 later). Step 08 is a small pass and can fold into others when the career features exist.
 

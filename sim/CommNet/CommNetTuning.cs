@@ -36,6 +36,29 @@ public sealed class CommNetTuning
     /// </summary>
     public double DefaultCombinableExponent => Get(DefaultCombinableExponentKey);
 
+    /// <summary>Key of <see cref="StrengthCurve"/>.</summary>
+    public const string StrengthCurveKey = "strengthCurve";
+
+    /// <summary>Key of <see cref="PathRule"/>.</summary>
+    public const string PathRuleKey = "pathRule";
+
+    /// <summary>Key of <see cref="OcclusionMarginMetres"/>.</summary>
+    public const string OcclusionMarginKey = "occlusionMarginMetres";
+
+    /// <summary>
+    /// How a link's signal falls with distance (commnet step 03). <c>[H]</c> linear <c>[VERIFY: the displayed signal at half the range, and at the range edge]</c>.
+    /// </summary>
+    public SignalCurve StrengthCurve => Get(StrengthCurveKey) > 0.5 ? SignalCurve.Smooth : SignalCurve.Linear;
+
+    /// <summary>How the links of a path make its strength (commnet step 03). <c>[H]</c> the product <c>[VERIFY: the signal over one relay]</c>.</summary>
+    public PathStrengthRule PathRule => Get(PathRuleKey) > 0.5 ? PathStrengthRule.Minimum : PathStrengthRule.Product;
+
+    /// <summary>
+    /// The margin added to a body's radius by the line-of-sight test (commnet step 04). <c>[H]</c> none: the install records no figure and the roadmap only says "a small margin"
+    /// <c>[VERIFY: how far above the limb a vessel loses a station]</c>.
+    /// </summary>
+    public double OcclusionMarginMetres => Get(OcclusionMarginKey);
+
     /// <summary>A table over <paramref name="rows"/>.</summary>
     public CommNetTuning(IEnumerable<CommNetTuningRow> rows) => Rows = rows.ToList();
 
@@ -52,6 +75,9 @@ public sealed class CommNetTuning
     {
         new CommNetTuningRow(DefaultCombinableKey, 0.0, "[H]", "an absent antennaCombinable reads as false (38 internal antennas state none); VERIFY with two identical antennas that state no key"),
         new CommNetTuningRow(DefaultCombinableExponentKey, 1.0, "[H]", "an absent antennaCombinableExponent reads as 1, the one value the install states (1 of 49 blocks); VERIFY the in-game combined range for 2 and 3 identical antennas"),
+        new CommNetTuningRow(StrengthCurveKey, 0.0, "[H]", "0 linear s = 1 - d/range, 1 the eased 3x^2 - 2x^3; VERIFY the displayed signal at half the range and at the range edge"),
+        new CommNetTuningRow(PathRuleKey, 0.0, "[H]", "0 the product of the link strengths, 1 the weakest link; VERIFY the signal of a vessel reaching a station through one relay"),
+        new CommNetTuningRow(OcclusionMarginKey, 0.0, "[H]", "metres added to a body's radius in the line-of-sight test; none recorded; VERIFY how far above the limb a vessel loses a station"),
     });
 
     /// <summary>The table the running game uses; a test sets it back.</summary>

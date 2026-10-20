@@ -103,7 +103,7 @@ public class CommNet425Tests
         var tuned = AntennaDefinition.From(Module("RELAY", 1000), tuning)!;
         Assert.True(tuned.Combinable);
         Assert.Equal(0.75, tuned.CombinableExponent);
-        Assert.Equal(2, CommNetTuning.Default.Rows.Count);
+        Assert.Equal(5, CommNetTuning.Default.Rows.Count);
         Assert.All(CommNetTuning.Default.Rows, r => Assert.Equal("[H]", r.Source));
         Assert.Null(AntennaDefinition.From(Module("SATELLITE", 1000)));
     }

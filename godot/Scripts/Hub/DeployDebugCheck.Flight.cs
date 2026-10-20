@@ -191,7 +191,7 @@ public sealed partial class DeployDebugCheck
             {
                 _report["commNetOnPad"] = window.CommNetLabel.Text;
                 Check(window.CommNetLabel.Text.StartsWith("Antennas: ", StringComparison.Ordinal) && window.CommNetLabel.Text.Contains("DSN power", StringComparison.Ordinal)
-                    && window.CommNetLabel.Text.Contains("Ground stations: 6", StringComparison.Ordinal), $"the communication readout must list antennas, the DSN power and 6 stations, says '{window.CommNetLabel.Text}'");
+                    && window.CommNetLabel.Text.Contains("Ground stations: 6", StringComparison.Ordinal) && window.CommNetLabel.Text.Contains("Link: ", StringComparison.Ordinal), $"the communication readout must list antennas, the DSN power, 6 stations and the link line (plan 428), says '{window.CommNetLabel.Text}'");
             }
             // F12 alone is the force overlay's; with Alt it is not.
             Check(Flight.ForceOverlay?.Visible != true, "Alt+F12 must not toggle the force overlay");

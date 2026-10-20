@@ -1,5 +1,7 @@
 # CommNet 03: link range, signal strength and the path graph
 
+**Status:** DONE (2026-10-20), plan 428 (with step 04). Every formula is a `[H]`; the record is `docs/38` section 7; the observations needed are items 8 to 12 there.
+
 **Size:** L. **Depends on:** 01, 02. **Ships:** the solver: for every vessel, the best multi-hop path to a ground station with a signal strength. Headless; no occlusion yet (04) and no effects yet (05).
 
 ## Goal

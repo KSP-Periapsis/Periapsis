@@ -1,6 +1,6 @@
 # 38 - Communication network data: antennas, ground stations and the DSN
 
-**Status:** antenna census and ground stations `[C]`; combination rule, defaults and DSN powers `[H]` or not recorded (the owner items in section 6). Plan 425 (commnet steps 01 and 02). Roadmap: [`plans/commnet/README.md`](plans/commnet/README.md).
+**Status:** antenna census and ground stations `[C]`; combination rule, defaults, DSN powers, and (plan 428, commnet steps 03 and 04) the link range and signal formulas and the occlusion margin `[H]` or not recorded (the owner items in sections 6 and 7). Plan 425 (steps 01 and 02), plan 428 (steps 03 and 04). Roadmap: [`plans/commnet/README.md`](plans/commnet/README.md).
 
 **Provenance.** Every figure below was read from the install's bytes: the part configs (`ModuleDataTransmitter`) and the scene file's placed objects (`sharedassets9.assets`, `docs/17`). The install's own strings (station names) are read at run time and shown, never written into project text. Values the install does not hold are `[H]` and sit in one table (`CommNetTuning`), or are not recorded at all.
 
@@ -60,4 +60,26 @@ The debug window (Alt+F12) has a *Communication* section: the active craft's ant
 4. Whether the home space centre is itself a station with the same power as the remote ones, and the remote stations' power at each level.
 5. Whether a remote station's altitude 0 is above the datum or the ground.
 6. A bare probe core's range (the install gives every command part an antenna, so none is assumed).
-7. The three groups' interplay: which group a vessel's link uses (step 03).
+7. The three groups' interplay: which group a vessel's link uses (plan 428 chose a rule, section 7 item 4; observations 8 to 12 below settle it).
+
+## 7. The link graph and occlusion `[H]` (VERIFY), plan 428
+
+Nothing in this section is in the install's bytes: the install holds antenna powers (section 1) and station places (section 3), and no range formula, signal curve or occlusion rule. Each rule is the roadmap's candidate, a small function in `LinkMath` or `CommNetwork`, a row in `CommNetTuning` where it has a constant, and every figure in the tests is arithmetic on it. `CommNetwork.Solve` is the pure function; `DemoFreePlaySession.CommNetNow` runs it at most once per game second (`CommNetUpdateSeconds`).
+
+1. **Range:** `sqrt(Pa x Pb)` of the two ends' powers, zero if either has none.
+2. **Signal:** linear `1 - d/range`, zero at and beyond the range (`strengthCurve` 1 selects `3x^2 - 2x^3`).
+3. **Path strength:** the product of the links (`pathRule` 1: the weakest link); the best path from a vessel to any station, through relay-capable nodes only (a station, or a vessel with an active relay antenna).
+4. **Who links:** at least one end a relay; two stations never; a vessel to a station uses its best combined power (internal, direct or relay group); between vessels a relay end uses its relay power and a non-relay end its best; a station uses its own power. So two vessels with only direct antennas never link, a direct vessel reaches a relay vessel, and an internal antenna matters only as part of the best power.
+5. **Stations without a recorded DSN power** have none and link with nothing; no craft is connected and the readout says "no DSN power is recorded".
+6. **Occlusion:** the segment between the ends is blocked by a body when its closest approach to the body's centre is below `radius + occlusionMarginMetres` (0 m); the sphere for a body an end stands near is shrunk to just under that end's distance from the centre, so a landed craft or a station sees the sky above its horizon and not round the limb. Terrain and atmosphere do not block. A pair's blocked state flips only after the new state held for two solves running.
+7. **Report:** `Link: <vessel> -> <relay> -> <station>, 2 hops, signal 62%`, or `<vessel>: no connection (blocked by <body>)`; the other vessels and the counts of links and blocked pairs follow. The debug window's Communication section shows it (Alt+F12).
+
+Tests: `CommNetwork428Tests` (the closed forms: half range gives a signal of 0.5, a chain of two half-range hops 0.25, a circular orbit sees a station on the equator for `acos(R/r)/pi` of the orbit).
+
+**Owner observations needed** (add to section 6):
+
+8. The displayed signal of a craft at a known distance and antenna power from a station (settles the formula and the curve), and at the range edge (does it drop to zero or to a small cut-off).
+9. The signal of a craft that reaches a station through one relay (product, minimum or other).
+10. Whether a direct antenna reaches a relay vessel, and whether two direct antennas on two craft link.
+11. Whether an internal antenna can link a craft to a station or a relay at all, and with what range.
+12. The occlusion margin: how far above the limb a craft loses a station; whether terrain or the atmosphere ever matters.

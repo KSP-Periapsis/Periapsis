@@ -82,6 +82,7 @@ public class EvaChuteTests
         s.SetPrimaryPhysics(new PhysicsState(BodyId, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod),
             s.UniversalTime, s.PrimaryInventory?.TotalMassKg ?? 800));
         rig.Name = s.PrimaryCrew.Values.Single().Single();
+        s.EvaStartsOnLadder = false; /* plan 428: these tests measure the plain hatch exit, not a hold on the ladder */
         Assert.Null(s.GoEva(rig.Name));
         Assert.Equal(VesselKind.Eva, s.PrimaryKind);
         return rig;
