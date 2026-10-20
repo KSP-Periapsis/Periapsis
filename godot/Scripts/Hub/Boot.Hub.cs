@@ -153,6 +153,8 @@ public partial class Boot
             Settings.Changed -= OnSettingsChanged;
         // Plan 420: the space centre's prefab reader is a thread; a flight that is left must not leave it blocked on its queue, nor a loading screen over the menu.
         _siteNodes?.Stop();
+        // Plan 431: the relief bake thread makes Godot images; left running at exit it crashed the engine's teardown (a segfault after the scenario had passed).
+        _bodies?.Shutdown();
         _transitionScreen?.Finish();
     }
 

@@ -47,6 +47,8 @@ public sealed class ReliefLibrary
 
     public void Request(int bodyId, Func<double, double, double> elevation, double radiusMetres, bool seaIsFlat)
     {
+        if (_stop)
+            return;
         var job = new Job { BodyId = bodyId, Elevation = elevation, Radius = radiusMetres, Ocean = seaIsFlat };
         if (!_jobs.TryAdd(bodyId, job))
             return;
@@ -58,15 +60,32 @@ public sealed class ReliefLibrary
         _queue.Add(job);
     }
 
+    private volatile bool _stop;
+
+    /// <summary>
+    /// Plan 431: stops the bake thread and waits for the job it is on (a few seconds at most). The worker makes Godot <c>Image</c> objects, so it must not still be running when the engine tears
+    /// down (a harness run that quit while the later bodies were baking crashed at exit with a segfault inside <c>Image.CreateFromData</c>), nor outlive a flight the player leaves.
+    /// </summary>
+    public void Stop()
+    {
+        _stop = true;
+        _queue.CompleteAdding();
+        _worker?.Join(TimeSpan.FromSeconds(15));
+    }
+
     private void Work()
     {
         foreach (var job in _queue.GetConsumingEnumerable())
         {
+            if (_stop)
+                break;
             var clock = Stopwatch.StartNew();
             try
             {
                 var bake = ReliefMapRules.Compute(job.Elevation, job.Radius, job.Ocean);
                 job.BakeMs = clock.Elapsed.TotalMilliseconds;
+                if (_stop)
+                    break;
                 // The images (half-float packing and the mip chains) are made here too; the main thread only uploads them.
                 clock.Restart();
                 job.Slope = MakeSlope(bake);

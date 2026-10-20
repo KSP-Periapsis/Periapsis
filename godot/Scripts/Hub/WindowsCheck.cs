@@ -351,8 +351,13 @@ public sealed partial class WindowsCheck : Node, IBootFlowCheck
             return;
         _defaults["debug"] = window.GlobalPosition;
         var from = GrabPoint(window);
-        Drag(from, from + new Vector2(300, 200));
+        // The window is tall (its sections have grown), so a drag down by 200 px is cut off at the screen's edge (a window must stay on screen): drag by what fits.
+        var room = View.GetVisibleRect().Size.Y - window.GetGlobalRect().End.Y;
+        _debugDrag = new Vector2(300, Mathf.Clamp(room - 6f, 20f, 200f));
+        Drag(from, from + _debugDrag);
     }
+
+    private Vector2 _debugDrag = new(300, 200);
 
     private void CheckDebugDragged()
     {
@@ -362,7 +367,7 @@ public sealed partial class WindowsCheck : Node, IBootFlowCheck
         _dragged["debug"] = window.GlobalPosition;
         var moved = window.GlobalPosition - _defaults["debug"];
         _report["drag.debug"] = $"{moved.X:F1},{moved.Y:F1}";
-        Check(moved.DistanceTo(new Vector2(300, 200)) <= 1.5f, $"the debug window must follow the drag, moved {moved}");
+        Check(moved.DistanceTo(_debugDrag) <= 1.5f, $"the debug window must follow the drag, moved {moved}, dragged {_debugDrag}");
         Check(WindowLayoutStore.Layout.Get("debug") is not null, "the debug window must be stored");
     }
 

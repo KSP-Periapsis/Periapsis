@@ -192,8 +192,11 @@ public sealed class ScienceCheck
         }));
         _script.Add(("crew report: kept", () =>
         {
-            var held = _session.ScienceStateOf(0, _pod).Module(0).Data;
-            Check("Keep closes the dialog and the pod keeps the data", !Dialog.IsOpen && held is { Amount: > 4.9 and < 5.1 }, $"open {Dialog.IsOpen}, held {held?.SubjectId}");
+            // Plan 418: Keep on a result run from inside a crewed part moves it into that part's own container, which frees the experiment for the next run.
+            var state = _session.ScienceStateOf(0, _pod);
+            var held = state.Stored.Count > 0 ? state.Stored[0] : null;
+            Check("Keep closes the dialog and the pod's container keeps the data", !Dialog.IsOpen && held is { Amount: > 4.9 and < 5.1 } && state.Module(0).Data is null,
+                $"open {Dialog.IsOpen}, stored {state.Stored.Count} ({held?.SubjectId}), experiment holds {state.Module(0).Data?.SubjectId}");
             return 2;
         }));
         _script.Add(("goo: run", () =>

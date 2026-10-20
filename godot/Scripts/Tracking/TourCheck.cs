@@ -315,6 +315,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             ["nodes"] = Boot.CountNodes(flight.GetTree().Root),
             ["nodes3D"] = Boot.CountNodes3D(flight.GetTree().Root),
             ["nodesByRoot"] = flight.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes(c)}").ToArray(),
+            ["nodes3DByRoot"] = flight.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes3D(c)}").Where(s => !s.EndsWith(": 0", StringComparison.Ordinal)).ToArray(),
+            ["rootChildren3D"] = flight.GetTree().Root.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes3D(c)}").ToArray(),
             ["vesselNodes"] = stats.PrimaryVesselNodes,
             ["primaryVisible"] = stats.PrimaryVisible,
             ["otherEntries"] = stats.OtherVesselEntries,

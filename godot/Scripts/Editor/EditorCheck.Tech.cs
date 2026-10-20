@@ -297,7 +297,10 @@ public sealed partial class EditorCheck
             var researchable = Editor.PartCatalogue.ListedParts.Count(p => p.TechRequired != Periapsis.Data.Science.TechTreeCatalogue.Unresearchable);
             _report["gridPartsAllResearched"] = all;
             _report["unresearchableParts"] = Editor.PartCatalogue.ListedParts.Count - researchable;
-            Check(shownNow > 0 && all == researchable && researchable < Editor.PartCatalogue.ListedParts.Count, $"and the grid lists every part a node unlocks: {shownNow} in the category shown, {all} of {researchable} over all");
+            // The two space-rock bodies have category none, so the catalogue does not list them at all (HiddenFromCatalogue): every listed part is researchable and the grid shows each.
+            var unlisted = Editor.PartCatalogue.Parts.Count(p => p.TechRequired == Periapsis.Data.Science.TechTreeCatalogue.Unresearchable);
+            _report["unresearchablePartsUnlisted"] = unlisted;
+            Check(shownNow > 0 && all == researchable && unlisted > 0, $"and the grid lists every part a node unlocks: {shownNow} in the category shown, {all} of {researchable} over all ({unlisted} unresearchable parts, none listed)");
             Check(Editor.Launch() is not null, "and the craft launches");
             _report["techState"] = TechSession.Tech.Nodes.Count;
         });

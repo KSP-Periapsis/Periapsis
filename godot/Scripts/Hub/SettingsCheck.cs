@@ -238,7 +238,10 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         if (_verify)
         {
             Check(Math.Abs(window.ContentScaleFactor - (float)ScaleChosen) < 1e-3, $"after a restart the UI scale must be {ScaleChosen}, got {window.ContentScaleFactor}");
-            Check(window.Msaa3D == Viewport.Msaa.Msaa4X, $"after a restart antialiasing must be 4x, got {window.Msaa3D}");
+            // The 4x picked first was then replaced by the quality presets (plan 345: a preset sets antialiasing too), which the rebind phase steps through and leaves on High.
+            var expectedMsaa = GraphicsQualityRules.Profile(GraphicsQualityRules.High).Msaa;
+            var expectedViewportMsaa = expectedMsaa switch { 2 => Viewport.Msaa.Msaa2X, 4 => Viewport.Msaa.Msaa4X, 8 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
+            Check(window.Msaa3D == expectedViewportMsaa, $"after a restart antialiasing must be the High preset's ({expectedMsaa} samples), got {window.Msaa3D}");
         }
         // The restart makes its own game: a name that exists asks to overwrite first (plan 310), which this scenario does not press.
         _menu!.CreateGame(_verify ? GameName + " restart" : GameName);

@@ -444,6 +444,13 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private void PickFromCatalogue(string partName)
     {
         var def = Editor.Models.Definition(partName) ?? throw new InvalidOperationException("part not in the catalogue: " + partName);
+        // Plan 410: a part whose category is none (the original LV-T30 `liquidEngine` among them) is not listed; the scenarios still place it, straight into the hand, as loading a craft that names it does.
+        if (def.HiddenFromCatalogue)
+        {
+            Check(Editor.Catalogue.ButtonFor(partName) is null, $"{partName} has category none and must not be listed in the catalogue");
+            Editor.Placement.Pick(def);
+            return;
+        }
         Editor.Catalogue.SelectCategory(PartCatalogueQuery.CategoryOf(def));
         Check(Editor.Catalogue.Pick(partName), $"{partName} must be listed in the catalogue under {PartCatalogueQuery.CategoryOf(def)}");
     }

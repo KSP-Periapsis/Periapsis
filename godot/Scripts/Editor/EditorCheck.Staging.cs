@@ -88,23 +88,23 @@ public sealed partial class EditorCheck
             () => Column.Drop("part:" + ChipId("radialDecoupler"), 2));
         Do(() =>
         {
-            Check(StagesOf("radialDecoupler").All(s => s == 2) && StagesOf("liquidEngine").All(s => s == 0), "all three decouplers must be in stage 2, the engine in 0");
+            Check(StagesOf("radialDecoupler").All(s => s == 2) && StagesOf("liquidEngine").All(s => s == 1), "all three decouplers must be in stage 2, the engine still in 1");
             Shot("editor-staging-moved.png");
         });
 
-        // Reorder: the decouplers' stage header dragged onto the engine's card.
+        // Reorder: the decouplers' stage header dragged onto the engine's card (plan 411's layout: the engine is raw 1 and the stage the chips left, raw 0, is empty).
         AddDrag("stage header reorder",
-            () => Column.HeaderOf(2), () => Column.ZoneOf(0),
-            () => StagesOf("radialDecoupler").All(s => s == 0) && StagesOf("liquidEngine").All(s => s == 1),
-            () => Column.Drop("stage:2", 0));
+            () => Column.HeaderOf(2), () => Column.ZoneOf(1),
+            () => StagesOf("radialDecoupler").All(s => s == 1) && StagesOf("liquidEngine").All(s => s == 2),
+            () => Column.Drop("stage:2", 1));
         Do(() =>
         {
-            Check(StagesOf("radialDecoupler").All(s => s == 0) && StagesOf("liquidEngine").All(s => s == 1), "the reorder must put the decouplers at 0 and the engine at 1");
-            Check(Editor.Draft.StageCount == 3 && Column.Cards[^1].Chips.Count == 0, "the empty stage is still the top raw one after the reorder");
+            Check(StagesOf("radialDecoupler").All(s => s == 1) && StagesOf("liquidEngine").All(s => s == 2), "the reorder must put the decouplers at 1 and the engine at 2");
+            Check(Editor.Draft.StageCount == 3 && Column.Cards[0].Chips.Count == 0, "the empty stage is still there, the bottom raw one (0), after the reorder");
         });
 
-        // Remove the empty top stage with its "-".
-        Do(() => Column.RemoveButtonOf(2)!.EmitSignal(BaseButton.SignalName.Pressed));
+        // Remove the empty stage (raw 0) with its "-": the layout is the auto-staged one again.
+        Do(() => Column.RemoveButtonOf(0)!.EmitSignal(BaseButton.SignalName.Pressed));
         Add(() => _stepSeconds > 0.2);
         Do(() =>
         {
@@ -156,19 +156,23 @@ public sealed partial class EditorCheck
         // The Unity head's staging panel, on the same craft added part by part (PeriapsisHarness.EditorStageProbeFill), staged: stage 0 the engine, stage 1 the three decouplers, the rest unstaged;
         // stage 0 delta-v 3148.0 and thrust-to-weight 3.156, stage 1 none. Plan 319: that is the craft with each booster mounted on the tank behind its decoupler (Unity's pick rule); here each booster
         // sits on its decoupler (the nearest drawn hit), is jettisoned with it, and stage 0 reads 1855.7 m/s and vacuum TWR 5.589 (plan 330: the card now shows the sea-level value) (the shared analysis on the new structure; same layout of stages).
+        // Plan 411 (boosters): the engine fires first and each decoupler one stage later, and a higher raw stage fires first, so the engine is raw stage 1 and the three decouplers raw stage 0.
+        // The engine stage now burns with the boosters still on (they drop with the later stage), so it reads 897.0 m/s and sea-level TWR 2.672 (hand check from the part masses: about 8.0 t
+        // wet, 2.0 t of propellant, vacuum Isp 320 s: 320 x 9.807 x ln(8.0/6.0) = 903 m/s, thrust over weight about 2.6); the decoupler stage has no engine and reads 0.
         Check(draft.StageCount == 2, $"the build must be auto-staged into 2 stages, got {draft.StageCount}");
-        Check(StagesOf("liquidEngine").SequenceEqual(new[] { 0 }), "the engine is auto-staged to stage 0");
-        Check(StagesOf("radialDecoupler").SequenceEqual(new[] { 1, 1, 1 }), "the three decouplers are auto-staged to stage 1");
+        Check(StagesOf("liquidEngine").SequenceEqual(new[] { 1 }), "the engine is auto-staged to raw stage 1 (fires first)");
+        Check(StagesOf("radialDecoupler").SequenceEqual(new[] { 0, 0, 0 }), "the three decouplers are auto-staged to raw stage 0 (fire after the engine)");
         Check(draft.Entries.Where(e => e.PartName is not ("liquidEngine" or "radialDecoupler")).All(e => e.Stage is null), "every other part is unstaged");
         var dump = DumpStages();
         _report["stagesAfterBuildFirst"] = dump.Split('\n');
         var rows = Analysis();
-        var s0 = rows.First(r => r.Stage == 0);
+        var s0 = rows.First(r => r.Stage == 1);
         _report["unityProbeStage0"] = new[] { 3148.0, 3.156 };
-        _report["godotStage0"] = new[] { s0.DeltaVMetresPerSecond, s0.ThrustToWeightRatio };
-        Check(Math.Abs(s0.DeltaVMetresPerSecond - 1855.7) < 1.0 && Math.Abs(s0.VacuumThrustToWeightRatio - 5.589) < 0.01, $"stage 0 must read about 1855.7 m/s and TWR 5.589 (boosters on their decouplers; the Unity probe's 3148.0 and 3.156 had them on the tank), got {s0.DeltaVMetresPerSecond:F1} and {s0.VacuumThrustToWeightRatio:F3} (sea level {s0.ThrustToWeightRatio:F3})");
+        _report["godotEngineStage"] = new[] { s0.DeltaVMetresPerSecond, s0.ThrustToWeightRatio };
+        Check(Math.Abs(s0.DeltaVMetresPerSecond - 897.0) < 1.0 && Math.Abs(s0.ThrustToWeightRatio - 2.672) < 0.01, $"the engine stage must read about 897.0 m/s and sea-level TWR 2.672 (boosters still on), got {s0.DeltaVMetresPerSecond:F1} and {s0.ThrustToWeightRatio:F3}");
         Check(Column.Cards.Count == 2 && Column.Cards[0].RawStage == 0 && Column.Cards[0].Title == "Stage 1" && Column.Cards[1].RawStage == 1 && Column.Cards[1].Title == "Stage 0 (current)", "the column shows the stage that fires first at the bottom: cards top to bottom are raw 0 then raw 1");
-        Check(Column.Cards[0].Readout.StartsWith("dV 1855", StringComparison.Ordinal), "the engine card (raw 0) reads dV 1855: " + Column.Cards[0].Readout);
+        // The card truncates (896.97 reads "dV 896").
+        Check(Column.Cards[1].Readout.StartsWith("dV 896", StringComparison.Ordinal) || Column.Cards[1].Readout.StartsWith("dV 897", StringComparison.Ordinal), "the engine card (raw 1, the one at the bottom) reads dV 896 or 897: " + Column.Cards[1].Readout);
         Check(Column.Unstaged.Any(c => c.PartName == "solarPanels4" && c.Secondary), "the solar panel is an unstaged secondary chip");
         Check(!Column.Unstaged.Any(c => c.PartName is "fuelTank" or "fuelTankSmall" or "basicFin"), "dead mass (tanks, fins) is not shown in the column");
     }

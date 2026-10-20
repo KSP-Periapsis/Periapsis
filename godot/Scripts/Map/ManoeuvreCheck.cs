@@ -122,12 +122,17 @@ public sealed class ManoeuvreCheck
         Viewport.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at, ButtonMask = mask });
 
     /// <summary>One wheel notch with the pointer over <paramref name="at"/> (plan 413).</summary>
-    private void Wheel(Vector2 at, bool up, bool shift = false, bool ctrl = false)
+    private void Wheel(Vector2 at, bool up, bool alt = false)
     {
         Motion(at);
         Viewport.PushInput(new InputEventMouseButton
         {
-            Position = at, GlobalPosition = at, ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = true, ShiftPressed = shift, CtrlPressed = ctrl,
+            Position = at, GlobalPosition = at, ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = true, AltPressed = alt,
+        });
+        // A real wheel sends the release as well; without it the viewport keeps the mouse focus on the control under the last notch and every later click is routed to that control (the second node's click never reached the map).
+        Viewport.PushInput(new InputEventMouseButton
+        {
+            Position = at, GlobalPosition = at, ButtonIndex = up ? MouseButton.WheelUp : MouseButton.WheelDown, Pressed = false, AltPressed = alt,
         });
     }
 
@@ -140,8 +145,11 @@ public sealed class ManoeuvreCheck
         });
     }
 
+    private Vector2 _lastClick;
+
     private void Click(Vector2 at, MouseButton button = MouseButton.Left, bool shift = false, bool ctrl = false)
     {
+        _lastClick = at;
         Motion(at);
         Button(at, true, button, shift, ctrl);
         Button(at, false, button, shift, ctrl);
@@ -200,9 +208,12 @@ public sealed class ManoeuvreCheck
             case 0 when t >= 0.5 - 1e-9:
                 Key(Godot.Key.M);
                 // The whole 700 km circle in view; from above-ish so it is nearly a circle.
-                _map.Camera.OrbitMetres = 2.2e6;
+                // 3.0e6 m, not 2.2e6: the node panel opens over the left of the screen (x up to about 410 at 1600x900) and a drag over it never reaches the map, so the whole ring must lie to the right of it.
+                _map.Camera.OrbitMetres = 3.0e6;
                 _map.Camera.Yaw = 0.6;
-                _map.Camera.Pitch = 0.9;
+                // Plan 416: a click on a body's disk opens the body menu, not the path menu, so no part of the ring may hide behind the planet: the orbit is 100 km above a 600 km body, which is only
+                // clear of the disk seen nearly from above (at 0.9 the far half was behind it and the click landed on the body).
+                _map.Camera.Pitch = 1.45;
                 _step = 1;
                 _nextAt = t + 0.5;
                 break;
@@ -215,16 +226,30 @@ public sealed class ManoeuvreCheck
             case 3 when t >= _nextAt - 1e-9:
                 // The click: the same point, projected by the camera as it is now.
                 Click(ScreenOf(OrbitPositionAt(_utA)));
-                _step = 41;
+                _step = 45; // 41 and 42 are the node sweep's (plan 385); plan 384's path menu steps were numbered the same and ran inside the sweep
                 _nextAt = t + 0.2;
                 break;
-            case 41 when t >= _nextAt - 1e-9:
+            case 45 when t >= _nextAt - 1e-9:
                 // Plan 384: the click opens the path menu; Add manoeuvre node places the node.
                 ChoosePathMenuAdd(t, "pathMenuFirst", "manoeuvre-pathmenu.png");
                 _step = 4;
                 _nextAt = t + 0.2;
                 break;
-            case 42 when t >= _nextAt - 1e-9:
+            case 47 when t >= _nextAt - 1e-9:
+                _report["hoverBeforeSecondClick"] = Viewport.GuiGetHoveredControl()?.GetPath().ToString() ?? "none";
+                _report["focusOwnerBeforeSecondClick"] = Viewport.GuiGetFocusOwner()?.GetPath().ToString() ?? "none";
+                _report["guiDraggingBeforeSecondClick"] = Viewport.GuiIsDragging();
+                _report["guiDisabledBeforeSecondClick"] = Viewport.GuiDisableInput;
+                _report["mapActive"] = _map.Active;
+                _report["childWindows"] = Viewport.GetWindow().GetChildren().OfType<Window>().Select(w => w.GetClass() + ":" + w.Name + ":" + (w.Visible ? "visible" : "hidden")).ToArray();
+                _report["embedding"] = Viewport.IsEmbeddingSubwindows();
+                _report["mousePosBefore"] = new[] { Viewport.GetMousePosition().X, Viewport.GetMousePosition().Y };
+                _report["processModes"] = new[] { (int)_map.ProcessMode, (int)Viewport.GetWindow().ProcessMode, Viewport.GetWindow().Visible ? 1 : 0 };
+                Click(_lastClick);
+                _step = 46;
+                _nextAt = t + 0.2;
+                break;
+            case 46 when t >= _nextAt - 1e-9:
                 ChoosePathMenuAdd(t, "pathMenuSecond", null);
                 _step = 20;
                 break;
@@ -235,6 +260,12 @@ public sealed class ManoeuvreCheck
                 if (_dragFrames >= 4)
                 {
                     var at = ScreenOf(OrbitPositionAt(_utB));
+                    _report["retimeDebug"] = new Dictionary<string, object?>
+                    {
+                        ["retimingBeforeRelease"] = _map.Editor.Retiming, ["dot"] = new[] { NodeDot(0).X, NodeDot(0).Y }, ["target"] = new[] { at.X, at.Y }, ["nodeUt"] = Plan.Nodes[0].UniversalTime,
+                        ["retimeCalls"] = _map.Editor.RetimeCalls, ["retimeHits"] = _map.Editor.RetimeHits, ["selectedIndex"] = Plan.SelectedIndex,
+                        ["pickPathIndices"] = _map.LastSet.PickPaths.Select(p => p.Index).ToArray(),
+                    };
                     Button(at, false);
                     _step = 7;
                 }
@@ -493,28 +524,41 @@ public sealed class ManoeuvreCheck
             return;
         }
         var error = TargetPrograde - shown;
-        if ((Math.Abs(error) <= 0.3 || _clicks > 60) && _fineStage < 2)
+        if ((Math.Abs(error) <= 0.3 || _clicks > 60 || _fineStage > 0) && _fineStage < 5)
         {
-            // Plan 413: wheel steps over the handles (0.1, Shift 1, Ctrl 0.01 down) and a typed value, read back one frame later.
+            // Plan 413: wheel steps over the handles (0.1, Alt 1.0, 0.1 down) and a typed value, read back one frame later.
             if (_fineStage == 0)
             {
                 _fineBefore = Plan.Nodes[0].DeltaVPrograde;
                 Wheel(CentreOf(panel.Handle(0, +1)), true);
-                Wheel(CentreOf(panel.Handle(0, -1)), true, shift: true);
-                Wheel(CentreOf(panel.Handle(0, +1)), false, ctrl: true);
                 _fineStage = 1;
                 _clickWait = 3;
                 return;
             }
+            // Plan 413 as built: 0.1 m/s a notch, Alt times ten (Shift and Ctrl are the throttle keys); the step is the same over either handle of the axis. One notch a stage, read back each time.
+            if (_fineStage is 1 or 2)
+            {
+                var so_far = Plan.Nodes[0].DeltaVPrograde - _fineBefore;
+                _report["wheelDebugStage" + _fineStage] = new Dictionary<string, object?> { ["panelDragging"] = panel.IsDragging, ["plusDragging"] = panel.Handle(0, +1).Dragging, ["plusPull"] = panel.Handle(0, +1).Pull, ["change"] = so_far };
+                var expectedSoFar = _fineStage == 1 ? 0.1 : 1.1;
+                if (Math.Abs(so_far - expectedSoFar) > 1e-9) Fail($"after the wheel notch of stage {_fineStage} the prograde Δv changed by {so_far:F6}, expected {expectedSoFar}");
+                if (_fineStage == 1)
+                    Wheel(CentreOf(panel.Handle(0, -1)), true, alt: true);
+                else
+                    Wheel(CentreOf(panel.Handle(0, +1)), false);
+                _fineStage++;
+                _clickWait = 3;
+                return;
+            }
             var scrolled = Plan.Nodes[0].DeltaVPrograde - _fineBefore;
-            if (Math.Abs(scrolled - 1.09) > 1e-9) Fail($"three wheel notches (0.1, Shift 1.0, Ctrl -0.01) changed the prograde Δv by {scrolled:F6}, expected 1.09");
+            if (Math.Abs(scrolled - 1.0) > 1e-9) Fail($"three wheel notches (0.1, Alt 1.0, -0.1) changed the prograde Δv by {scrolled:F6}, expected 1.0");
             var typedOk = panel.SubmitTyped(0, "500");
             var typed = Plan.Nodes[0].DeltaVPrograde;
             var refused = !panel.SubmitTyped(0, "abc") && Plan.Nodes[0].DeltaVPrograde == typed;
             if (!typedOk || typed != 500.0) Fail($"typing 500 left the prograde Δv at {typed}");
             if (!refused) Fail("typing text that is not a number changed the Δv");
-            _report["fineInput"] = new Dictionary<string, object?> { ["wheelChange"] = scrolled, ["wheelExpected"] = 1.09, ["typed"] = typed, ["textRefused"] = refused };
-            _fineStage = 2;
+            _report["fineInput"] = new Dictionary<string, object?> { ["wheelChange"] = scrolled, ["wheelExpected"] = 1.0, ["typed"] = typed, ["textRefused"] = refused };
+            _fineStage = 5;
             return;
         }
         if (Math.Abs(error) <= 0.3 || _clicks > 60)
@@ -538,11 +582,18 @@ public sealed class ManoeuvreCheck
         // On the planned orbit, at its far side: where the post-burn orbit is half its period after the node.
         var post = _post!.Elements;
         var periodPost = TwoBody.Period(Home().Mu, post.SemiMajorAxis);
-        _utC = _utB + periodPost / 2.0;
+        // Not exactly at the far side: that is the apoapsis, whose marker sits there and takes the click (plans 384 and 416). Seven tenths of the period past the node is on the line, clear of it, and on the upper right of the screen: a click over the navball's area (where three tenths lands at 1600x900) never reaches the map.
+        _utC = _utB + periodPost * 0.7;
         var position = TwoBody.StateFromElements(Home().Mu, post, _utC).Position;
-        Click(ScreenOf(position));
-        _step = 42;
-        _nextAt = t + 0.2;
+        _report["secondClickAt"] = new[] { ScreenOf(position).X, ScreenOf(position).Y };
+        _map.Editor.PathClicked += (ut, at) => Event($"path clicked at {ut:F1} ({at.X:F0},{at.Y:F0})", _nextAt);
+        _map.Editor.MarkerClicked += at => Event($"marker clicked ({at.X:F0},{at.Y:F0})", _nextAt);
+        _report["secondPreClick"] = new Dictionary<string, object?> { ["onOwnPathPx"] = _map.Editor.TryFindOnLines(ScreenOf(position), -1, out _, out _, out var px0) ? px0 : -1.0, ["pickTarget"] = _map.PickTarget(ScreenOf(position))?.ToString() };
+        // The pointer arrives a frame before the click, as a hand does (the first node's click had the preview's motion before it).
+        _lastClick = ScreenOf(position);
+        Motion(_lastClick);
+        _step = 47;
+        _nextAt = t + 0.1;
     }
 
     /// <summary>Plan 384: the path menu must be open for the click on the orbit line (Warp here and Add manoeuvre node, the add button enabled); presses Add manoeuvre node.</summary>
@@ -557,7 +608,10 @@ public sealed class ManoeuvreCheck
         _report[key] = section;
         if (!menu.Visible)
         {
-            Fail("the path menu did not open on a click on the orbit line");
+            Fail("the path menu did not open on a click on the orbit line (control under the pointer: " + (Viewport.GuiGetHoveredControl()?.GetPath().ToString() ?? "none") + "; target menu visible " + _map.TargetPopup.Visible
+                + "; body menu or pick: " + (_map.PickTarget(_lastClick)?.ToString() ?? "none") + "; on own path " + _map.Editor.TryFindOnLines(_lastClick, -1, out _, out _, out var px) + " at " + px.ToString("F1") + " px)");
+            _done = true;
+            _finish();
             return;
         }
         if (menu.WarpButton.Disabled) Fail("Warp here is disabled for a point a quarter orbit ahead");
@@ -727,6 +781,12 @@ public sealed class ManoeuvreCheck
         if (Math.Abs(node.UniversalTime - _utB) > UtToleranceSeconds) Fail($"retimed node at {node.UniversalTime:F1}, expected {_utB:F1}");
         if (_map.Editor.Retiming) Fail("still retiming after the release");
         _report["retime"] = section;
+        if (Failed)
+        {
+            // Every later step builds on the retimed node: stop here rather than loop through them.
+            _done = true;
+            _finish();
+        }
     }
 
     private void ReadRetimeDuringCancel()
@@ -1082,8 +1142,18 @@ public sealed class ManoeuvreCheck
     private void CheckCountdownText(FlightHudSnapshot hud, BurnBar bar)
     {
         var section = new Dictionary<string, object?> { ["lines"] = new List<string>(bar.LineTexts) };
-        var first = bar.LineTexts[0];
-        if (first.StartsWith("T-", StringComparison.Ordinal) && hud.ManoeuvreNodeUt is { } nodeUt && hud.BurnDurationSeconds is { } duration)
+        // Plan 416: the cues ("SHORT n m/s", "> STAGE") are above the countdown, so the countdown is the first line that starts with T-.
+        var countdownAt = -1;
+        for (var i = 0; i < bar.LineTexts.Count; i++)
+        {
+            if (bar.LineTexts[i].StartsWith("T-", StringComparison.Ordinal))
+            {
+                countdownAt = i;
+                break;
+            }
+        }
+        var first = bar.LineTexts[countdownAt >= 0 ? countdownAt : 0];
+        if (countdownAt >= 0 && hud.ManoeuvreNodeUt is { } nodeUt && hud.BurnDurationSeconds is { } duration)
         {
             var shown = ParseDuration(first.Substring(2));
             var expected = nodeUt - duration * 0.5 - _session.UniversalTime;
@@ -1092,11 +1162,11 @@ public sealed class ManoeuvreCheck
             section["burnDurationSeconds"] = duration;
             if (shown is { } s && Math.Abs(s - expected) > 0.15) Fail($"the burn bar says T-{s:F1} s, node time less half the burn is {expected:F1} s");
             // The second line is "(<duration>)": the burn time.
-            if (bar.LineTexts.Count > 1)
+            if (bar.LineTexts.Count > countdownAt + 1)
             {
                 var expectedText = "(" + HudText.FormatDuration(duration) + ")";
-                section["durationLine"] = bar.LineTexts[1];
-                if (bar.LineTexts[1] != expectedText) Fail($"the burn bar's second line '{bar.LineTexts[1]}' vs '{expectedText}'");
+                section["durationLine"] = bar.LineTexts[countdownAt + 1];
+                if (bar.LineTexts[countdownAt + 1] != expectedText) Fail($"the burn bar's duration line '{bar.LineTexts[countdownAt + 1]}' vs '{expectedText}'");
             }
         }
         else

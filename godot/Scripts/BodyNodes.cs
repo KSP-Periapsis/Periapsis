@@ -96,6 +96,9 @@ public sealed class BodyNodes
         _kspDataDirectory = installRoot is null ? null : Path.Combine(installRoot, "KSP_x64_Data");
     }
 
+    /// <summary>Plan 431: stops the relief bake thread (it makes Godot images, so it must be gone before the scene is torn down).</summary>
+    public void Shutdown() => _relief.Stop();
+
     /// <summary>The spin root of a body id (its origin is the body centre), or null before its first frame.</summary>
     public Node3D? NodeFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Root : null;
 

@@ -639,6 +639,9 @@ public sealed partial class EvaCheck
         }
         var gapMetres = _gapRightAfterKey;
         var drawn = DrawnPieces();
+        // The figure is built from the crew prefetch (plan 367), which starts at the start menu or the first crew window: a run that goes straight outside waits for it (up to 30 s) instead of reading an empty figure.
+        if (drawn < 4 && InStage < 30.0)
+            return;
         Step("wentOutside", new Dictionary<string, object?>
         {
             ["kind"] = _session.PrimaryKind.ToString(),

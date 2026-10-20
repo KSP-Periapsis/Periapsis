@@ -359,6 +359,10 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(() => Shot("tracking-confirm-recover"));
         DoThenWait(() => Press(T.OpenConfirm?.ConfirmButton), 5);
         Do(CheckRecovered);
+        // A recovery now ends in the recovery summary (plan 415), a window with a dimmed full-screen backdrop that takes every click until Continue closes it.
+        Do(() => Check(T.OpenSummary is not null, "a recovery must open the recovery summary"));
+        DoThenWait(() => Press(T.OpenSummary?.ContinueButton), 4);
+        Do(() => Check(T.OpenSummary is null, "Continue must close the recovery summary"));
 
         // P. Plan 344: rename in place (Enter, a click away, Escape), retype, no edit for a flag, then crew loss by the game's mode.
         Do(() =>
@@ -1166,7 +1170,12 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
     private void RenameTypeFirst()
     {
         var view = T.View;
-        _report["renameEditing"] = new Dictionary<string, object?> { ["editing"] = view.Editing, ["editVisible"] = view.RenameEdit.Visible, ["hasFocus"] = view.RenameEdit.HasFocus(), ["text"] = view.RenameEdit.Text };
+        _report["renameEditing"] = new Dictionary<string, object?>
+        {
+            ["editing"] = view.Editing, ["editVisible"] = view.RenameEdit.Visible, ["hasFocus"] = view.RenameEdit.HasFocus(), ["text"] = view.RenameEdit.Text,
+            ["hovered"] = Flight.GetViewport().GuiGetHoveredControl()?.GetPath().ToString() ?? "none", ["labelRect"] = view.InfoTitleLabel.GetGlobalRect().ToString(),
+            ["labelVisible"] = view.InfoTitleLabel.IsVisibleInTree(), ["labelFilter"] = view.InfoTitleLabel.MouseFilter.ToString(),
+        };
         Check(view.Editing && view.RenameEdit.Visible && view.RenameEdit.HasFocus() && view.RenameEdit.Text == Lander, "a click on the name starts the edit with the field focused");
         view.RenameEdit.Text = "Moon Base Alpha";
     }

@@ -158,8 +158,9 @@ public sealed partial class EditorCheck
             var lines = LinkEntries(Editor.Draft);
             foreach (var l in lines)
                 _log.Add($"after cancel: {l.PartName} {l.EntryId} on {(Editor.Draft.TryGetEntry(l.ParentEntryId ?? "", out var lp) ? lp.PartName + " " + lp.EntryId : "?")} -> {(Editor.Draft.TryGetEntry(l.LinkTargetEntryId ?? "", out var lt) ? lt.PartName + " " + lt.EntryId : "gone " + l.LinkTargetEntryId)}");
-            // Picking one of a symmetric pair takes the twin off for good (plan 274), and the lines that sat on it or reached it go with it: what is left is the first booster's two lines and the core's strut to it.
-            Check(lines.Count == 3, $"cancelling the pick-up must leave the first booster's 2 lines and the core strut that reaches it, got {lines.Count}");
+            // Plan 393: picking one of a symmetric pair takes the others of its set off while it is in hand, and a cancel puts the whole branch back (the twin and every line that sat on it or
+            // reached it), so the build holds the 6 lines it held before the pick-up.
+            Check(lines.Count == 6, $"cancelling the pick-up must put everything back: 6 lines, got {lines.Count}");
             CheckLineGaps("after cancel");
             Aim(Boosters()[0].AssemblyPose.Position + new Vec3(0, -0.3, 0), _linkFrom);
         });

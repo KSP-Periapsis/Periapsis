@@ -347,8 +347,8 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             Check(!File.Exists(Path.Combine(dir, "science.cfg")) && !File.Exists(Path.Combine(dir, "tech.cfg")), "no science.cfg or tech.cfg may be written in a career game");
         });
 
-        // E. Launch: the pause menu hides the revert to the building; F9 does nothing.
-        DoThenWait(() => OpenEditorAndLoad(CraftFacility.Vab, InstallCraft("VAB", "Kerbal X")), 2);
+        // E. Launch: the pause menu hides the revert to the building; F9 does nothing. A small craft: a level 1 building limits the part count and the funds are the starting ones (plans 417, 423).
+        DoThenWait(() => OpenEditorAndLoad(CraftFacility.Vab, InstallCraft("VAB", "Jumping Flea")), 2);
         WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
         DoThenWait(() => Flight.ActiveEditor!.Launch(), 2);
         WaitUntil(() => Flight is { HubActive: false, Session.VesselCount: 1 }, 60, "the launch");

@@ -143,9 +143,9 @@ public sealed partial class DeployDebugCheck
         Check(_panelIds.Count >= 1, "the Kerbal X must carry a deployable solar panel with an animation");
         _panelId = _panelIds.FirstOrDefault() ?? "";
         _report["editorPanels"] = _panelIds.Select(id => ed.Draft.Entries.First(e => e.EntryId == id).PartName).ToArray();
-        // An empty spot of the viewport: the lower middle, clear of the top bar, the catalogue and the staging column.
+        // An empty spot of the viewport: the hall beside the craft, clear of the top bar, the tool strip, the catalogue, the staging column and (since the symmetry bar took the lower middle) the bottom bar.
         var window = View.GetVisibleRect().Size;
-        _emptyPoint = new Vector2(window.X * 0.5f, window.Y * 0.93f);
+        _emptyPoint = new Vector2(window.X * 0.6f, window.Y * 0.62f);
     }
 
     /// <summary>The volume of the box round the drawn part, in cubic metres (a panel that opens grows).</summary>
