@@ -35,6 +35,8 @@ public sealed partial class DemoFreePlaySession
         World.SetRevert(record);
         // Plan 406: what a revert puts back includes the science points and the subjects' progress as they stand at the launch.
         RealScienceLedger?.MarkLaunch();
+        // Plan 421: so are the reputation and the contract progress.
+        ContractsLaunchMark();
         return record;
     }
 
@@ -50,6 +52,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 415: so do the funds: back to the balance right after the launch charge (a revert to launch pays nothing again).
         if (FundsActive)
             _funds!.RestoreLaunch();
+        // Plan 421: and the reputation and the contracts as they stood at the launch.
+        ContractsLaunchRestore();
     }
 
     /// <summary>
@@ -75,6 +79,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 415: leaving for the building gives the launch charge back.
         if (FundsActive)
             _funds!.RefundLaunch();
+        ContractsLaunchClear();
         if (record.RosterBefore is not null)
             World.SetRoster(record.RosterBefore.Clone());
         World.SetRevert(null);

@@ -337,6 +337,19 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] Tech tree not loaded: " + ex.Message);
         }
 
+        // Plan 421: the contract definitions (types, base rewards, deadlines, agencies) and the words contracts are written in.
+        try
+        {
+            session.ContractCatalogue = Periapsis.Data.Contracts.ContractsCatalogue.FromInstall(root);
+            session.ContractTexts = new Periapsis.Sim.Contracts.ContractTexts(localization);
+            foreach (var problem in session.ContractCatalogue.Problems)
+                log.Warn("[Periapsis] Contracts.cfg: " + problem);
+        }
+        catch (Exception ex)
+        {
+            log.Warn("[Periapsis] Contract definitions not loaded: " + ex.Message);
+        }
+
         // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
         var dragCubeLabelReport = session.DragCubeLabelReport;
         if (dragCubeLabelReport != null)

@@ -147,6 +147,12 @@ public sealed class PartAvailability
     /// <summary>The career hook (null until step 02): true when the part's entry cost is paid. Asked only for a part whose node is researched; a part with no entry cost is paid by definition.</summary>
     public Func<PartDefinition, bool>? EntryGate { get; set; }
 
+    /// <summary>
+    /// Plan 421: true for a part an accepted part-test contract hands out with the contract (<c>[H]</c>: the original offers such parts in the editor while the contract is active). Asked first, so such a part is
+    /// available whatever its node or entry cost says. Null in a game without contracts.
+    /// </summary>
+    public Func<string, bool>? ContractProvides { get; set; }
+
     /// <summary>True when parts are gated at all (a science or career game with a tree).</summary>
     public bool Gated => _enabled() && _tree() is not null && _state() is not null;
 
@@ -157,6 +163,8 @@ public sealed class PartAvailability
     public PartLock? LockOf(PartDefinition part)
     {
         if (!Gated)
+            return null;
+        if (ContractProvides is { } provides && provides(part.Name))
             return null;
         var node = part.TechRequired;
         if (string.IsNullOrEmpty(node))

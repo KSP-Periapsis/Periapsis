@@ -124,6 +124,8 @@ public sealed partial class DemoFreePlaySession
         LastCrewLoss = (UniversalTime, lost);
         var vessel = vesselName ?? (World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].Vessel.Name : null) ?? "";
         PostCrewLost(lost, vessel);
+        // Plan 421: dying costs reputation (a person who goes missing and returns does not), and a rescue of one of them fails.
+        ContractsCrewKilled(lost);
     }
 
     /// <summary>

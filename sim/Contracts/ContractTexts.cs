@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Text.RegularExpressions;
+using Periapsis.Data.Localization;
+
+namespace Periapsis.Sim.Contracts;
+
+/// <summary>
+/// The dictionary keys the contracts engine uses (plan 421). The project writes none of the words: titles, briefings, parameter lines and completion texts are the install's own localisation strings,
+/// read at run time by key (<c>GameData/Squad/Localization/dictionary.cfg</c>), with the install's <c>&lt;&lt;n&gt;&gt;</c> placeholders filled from the arguments a contract stores. Which key goes with which
+/// contract is read from the texts themselves (<c>docs/36</c> section 7); a test pins that every key resolves.
+/// </summary>
+public static class ContractTextKeys
+{
+    // ---- milestones (the Progression type) -----------------------------------------------------------------------------------------
+
+    public const string LaunchTitle = "#autoLOC_278637";
+    public const string LaunchParameter = "#autoLOC_284211";
+    public const string LaunchSynopsis = "#autoLOC_284431";
+    public const string LaunchComplete = "#autoLOC_284277";
+
+    public const string SpaceTitle = "#autoLOC_278639";
+    public const string SpaceParameter = "#autoLOC_284229";
+    public const string SpaceSynopsis = "#autoLOC_284455";
+    public const string SpaceComplete = "#autoLOC_284301";
+
+    public const string OrbitTitle = "#autoLOC_278641";
+    public const string OrbitParameter = "#autoLOC_284225";
+    public const string OrbitSynopsis = "#autoLOC_284446";
+    public const string OrbitComplete = "#autoLOC_284294";
+
+    public const string ExploreTitle = "#autoLOC_278647";
+
+    public const string FlybyParameter = "#autoLOC_284217";
+    public const string FlybySynopsis = "#autoLOC_284437";
+    public const string FlybyComplete = "#autoLOC_284283";
+
+    public const string LandParameter = "#autoLOC_269752";
+    public const string LandSynopsis = "#autoLOC_284441";
+    public const string LandComplete = "#autoLOC_284287";
+
+    public const string SplashParameter = "#autoLOC_284237";
+    public const string SplashSynopsis = "#autoLOC_284466";
+    public const string SplashComplete = "#autoLOC_284312";
+
+    public const string ScienceMilestoneTitle = "#autoLOC_278643";
+    public const string ScienceMilestoneParameter = "#autoLOC_284233";
+    public const string ScienceMilestoneSynopsis = "#autoLOC_284462";
+    public const string ScienceMilestoneComplete = "#autoLOC_284308";
+
+    public const string FlagMilestoneParameter = "#autoLOC_284213";
+    public const string FlagMilestoneSynopsis = "#autoLOC_284433";
+    public const string FlagMilestoneComplete = "#autoLOC_284279";
+
+    // ---- the flag contract ------------------------------------------------------------------------------------------------------------
+
+    public const string FlagTitle = "#autoLOC_274001";
+    public const string FlagSynopsis = "#autoLOC_273996";
+    public const string FlagComplete = "#autoLOC_274006";
+    public const string FlagParameter = "#autoLOC_270135";
+
+    // ---- the science contract ---------------------------------------------------------------------------------------------------------
+
+    public const string ScienceSpaceTitle = "#autoLOC_272443";
+    public const string ScienceSpaceSynopsis = "#autoLOC_272432";
+    public const string ScienceSpaceComplete = "#autoLOC_272451";
+    public const string ScienceSpaceParameter = "#autoLOC_269461";
+    public const string ScienceSurfaceTitle = "#autoLOC_272445";
+    public const string ScienceSurfaceSynopsis = "#autoLOC_272436";
+    public const string ScienceSurfaceComplete = "#autoLOC_272453";
+    public const string ScienceSurfaceParameter = "#autoLOC_269463";
+
+    // ---- the part test contract -------------------------------------------------------------------------------------------------------
+
+    public const string TestTitle = "#autoLOC_6100005";
+    public const string TestSynopsis = "#autoLOC_6100003";
+    public const string TestParameter = "#autoLOC_6100001";
+    public const string TestComplete = "#autoLOC_266348";
+    public const string AltitudeRange = "#autoLOC_270224";
+    public const string SpeedRange = "#autoLOC_270225";
+
+    public const string TestAtLaunchSite = "#autoLOC_6100007";
+    public const string TestFlying = "#autoLOC_6100009";
+    public const string TestLanded = "#autoLOC_6100012";
+    public const string TestOrbiting = "#autoLOC_6100014";
+    public const string TestSplashed = "#autoLOC_6100016";
+    public const string TestSubOrbital = "#autoLOC_6100018";
+    public const string TestEscaping = "#autoLOC_6100020";
+
+    // ---- the satellite contract -------------------------------------------------------------------------------------------------------
+
+    public const string SatelliteEquatorialTitle = "#autoLOC_279920";
+    public const string SatellitePolarTitle = "#autoLOC_279922";
+    public const string SatelliteSpecificTitle = "#autoLOC_279970";
+    public const string SatelliteEquatorialSynopsis = "#autoLOC_280015";
+    public const string SatellitePolarSynopsis = "#autoLOC_280017";
+    public const string SatelliteSpecificSynopsis = "#autoLOC_280065";
+    public const string SatelliteEquatorialComplete = "#autoLOC_280077";
+    public const string SatellitePolarComplete = "#autoLOC_280079";
+    public const string SatelliteSpecificComplete = "#autoLOC_280127";
+    public const string SatelliteOrbitParameter = "#autoLOC_284852";
+    public const string SatellitePartParameter = "#autoLOC_7001088";
+    public const string DeviationReasonable = "#autoLOC_284817";
+    public const string DeviationMarginal = "#autoLOC_284820";
+    public const string DeviationMinimal = "#autoLOC_284823";
+    public const string ApoapsisLine = "#autoLOC_277907";
+    public const string PeriapsisLine = "#autoLOC_277915";
+
+    // ---- the rescue contract ----------------------------------------------------------------------------------------------------------
+
+    public const string RescueTitle = "#autoLOC_6100055";
+    public const string RescueSynopsis = "#autoLOC_6100062";
+    public const string RescueParameter = "#autoLOC_274219";
+    public const string RescueComplete = "#autoLOC_274398";
+    public const string RescueLost = "#autoLOC_274433";
+    public const string RescueExpired = "#autoLOC_274459";
+
+    // ---- screens and messages (plan 422) ----------------------------------------------------------------------------------------------
+
+    public const string ContractComplete = "#autoLOC_267072";
+    public const string ContractFailed = "#autoLOC_267092";
+    public const string ContractExpired = "#autoLOC_267084";
+    public const string ContractCancelled = "#autoLOC_266201";
+    public const string ParameterComplete = "#autoLOC_268165";
+    public const string ParameterFailed = "#autoLOC_268204";
+    public const string CompletedLine = "#autoLOC_266348";
+    public const string FailedLine = "#autoLOC_266339";
+    public const string ExpiredLine = "#autoLOC_266330";
+    public const string CancelledLine = "#autoLOC_266312";
+    public const string OfferedLine = "#autoLOC_6002414";
+    public const string WithdrawnLine = "#autoLOC_6002415";
+    public const string AcceptedLine = "#autoLOC_6002416";
+
+    /// <summary>Every key above, for the test that checks they resolve.</summary>
+    public static IEnumerable<string> All()
+    {
+        foreach (var field in typeof(ContractTextKeys).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+        {
+            if (field.IsLiteral && field.GetRawConstantValue() is string key)
+                yield return key;
+        }
+    }
+}
+
+/// <summary>Renders the install's contract texts (plan 421): a key and its arguments in, the player's language out; a key the dictionary lacks shows as the key and is listed in <see cref="Missing"/>.</summary>
+public sealed class ContractTexts
+{
+    private const string Language = "en-us";
+
+    private static readonly Regex Possessive = new(@"<<(\d+)\^n>>", RegexOptions.Compiled);
+    private static readonly Regex Counted = new(@"<<n:(\d+)>>", RegexOptions.Compiled);
+    private static readonly Regex ObjectPronoun = new(@"<<P:\d+>>", RegexOptions.Compiled);
+    private static readonly Regex SubjectPronoun = new(@"<<p:\d+>>", RegexOptions.Compiled);
+    private static readonly Regex PossessivePronoun = new(@"<<o:\d+>>", RegexOptions.Compiled);
+
+    private readonly LocalizationDictionary? _dictionary;
+    private readonly HashSet<string> _missing = new(StringComparer.Ordinal);
+
+    public ContractTexts(LocalizationDictionary? dictionary) => _dictionary = dictionary;
+
+    /// <summary>Texts that show their keys (no dictionary): tests and games with an unreadable dictionary.</summary>
+    public static ContractTexts Plain { get; } = new(null);
+
+    public IReadOnlyCollection<string> Missing => _missing;
+
+    public bool HasDictionary => _dictionary is not null;
+
+    /// <summary>
+    /// An argument that is itself a dictionary key (a request's part description) is looked up; one written <c>@key|a,b</c> is the text of <c>key</c> with the arguments <c>a</c> and <c>b</c> (a situation phrase
+    /// with its body); anything else is used as it is.
+    /// </summary>
+    private string Argument(string a)
+    {
+        if (a.Length > 1 && a[0] == '@')
+        {
+            var bar = a.IndexOf('|');
+            var key = bar < 0 ? a.Substring(1) : a.Substring(1, bar - 1);
+            var rest = bar < 0 ? "" : a.Substring(bar + 1);
+            return Render(key, rest.Length == 0 ? null : rest.Split(','));
+        }
+        return _dictionary is not null && LocalizationDictionary.IsAutoLocReference(a) ? Render(a.Trim(), null) : a;
+    }
+
+    /// <summary>The text of <paramref name="key"/> with <paramref name="args"/> filled in (<c>&lt;&lt;1&gt;&gt;</c> is the first).</summary>
+    public string Render(string key, IReadOnlyList<string>? args = null)
+    {
+        if (string.IsNullOrEmpty(key))
+            return "";
+        var list = args is null ? Array.Empty<string>() : args.Select(Argument).ToArray();
+        if (_dictionary is null || !_dictionary.TryLookup(Language, key, out var template))
+        {
+            if (_dictionary is not null)
+                _missing.Add(key);
+            return list.Length == 0 ? key : key + " (" + string.Join(", ", list) + ")";
+        }
+        template = Possessive.Replace(template, "<<$1>>");
+        template = Counted.Replace(template, "<<$1>>");
+        template = ObjectPronoun.Replace(template, "them");
+        template = SubjectPronoun.Replace(template, "they");
+        template = PossessivePronoun.Replace(template, "their");
+        return LocalizationDictionary.Format(template, list);
+    }
+}

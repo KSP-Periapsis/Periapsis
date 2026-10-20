@@ -118,7 +118,14 @@ public sealed partial class DemoFreePlaySession
         // Plan 408: a recovered flight goes into each person's career log.
         // Plan 415: the recovery summary is finished with what the crew gained.
         if (how == VesselRemoval.Recover)
+        {
             FinishRecovery(name, CreditRecoveredCrew(crew));
+            ContractsVesselRecovered(name, crew);
+        }
+        else
+        {
+            ContractsVesselTerminated(crew);
+        }
         foreach (var person in crew)
         {
             if (how == VesselRemoval.Recover || World.CrewReturnsAtOnce)

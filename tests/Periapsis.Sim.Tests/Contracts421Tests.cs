@@ -1,0 +1,705 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Contracts;
+using Xunit;
+using Xunit.Abstractions;
+using static Periapsis.Sim.Tests.ContractFixture;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 421 (career step 09): generation, the state machine, parameter checks on simulated observations and events, deadlines, rewards and the save round trip, on the small catalogue of
+/// <see cref="ContractFixture"/> (round numbers, a plain agency, a day of 100 seconds). Expected amounts are worked by hand from those numbers.
+/// </summary>
+public class Contracts421Tests
+{
+    private readonly ITestOutputHelper _out;
+
+    public Contracts421Tests(ITestOutputHelper output) => _out = output;
+
+    private static string Describe(IEnumerable<Contract> contracts) => string.Join(" | ", contracts.Select(ContractGenerator.Describe));
+
+    // ---- generation -------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_same_seed_makes_the_same_offers_and_another_seed_makes_other_ones()
+    {
+        var a = new ContractFixture(seed: 11).WithProgress("Space", "Orbit:Home");
+        var b = new ContractFixture(seed: 11).WithProgress("Space", "Orbit:Home");
+        var c = new ContractFixture(seed: 12).WithProgress("Space", "Orbit:Home");
+        a.Engine.RefreshOffers(a.Ut, false);
+        b.Engine.RefreshOffers(b.Ut, false);
+        c.Engine.RefreshOffers(c.Ut, false);
+        _out.WriteLine(Describe(a.Engine.Offered));
+        Assert.Equal(Describe(a.Engine.Offered), Describe(b.Engine.Offered));
+        Assert.Equal(a.Engine.Offered.Select(o => o.Seed), b.Engine.Offered.Select(o => o.Seed));
+        // Many seeds: at least one differs from seed 11 (one coincidence is possible, all of them is not).
+        var different = 0;
+        for (var seed = 12; seed < 30; seed++)
+        {
+            var f = new ContractFixture(seed: seed).WithProgress("Space", "Orbit:Home");
+            f.Engine.RefreshOffers(f.Ut, false);
+            if (Describe(f.Engine.Offered) != Describe(a.Engine.Offered))
+                different++;
+        }
+        Assert.True(different >= 10, different + " of 18 other seeds differ");
+        Assert.NotNull(c.Engine.Offered);
+    }
+
+    [Fact]
+    public void The_offer_list_is_filled_to_the_target_and_no_further()
+    {
+        var f = new ContractFixture().WithProgress("Space", "Orbit:Home");
+        Assert.Equal(3, f.Engine.RefreshOffers(f.Ut, false));
+        Assert.Equal(3, f.Engine.Offered.Count);
+        Assert.Equal(0, f.Engine.RefreshOffers(f.Ut, false));
+        Assert.Equal(3, f.Notices.Count(n => n.Kind == ContractNoticeKind.Offered));
+    }
+
+    [Fact]
+    public void A_target_of_zero_still_leaves_the_minimum_when_anything_is_eligible()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 0);
+        f.Engine.RefreshOffers(f.Ut, false);
+        Assert.Equal(2, f.Engine.Offered.Count);
+    }
+
+    [Fact]
+    public void Nothing_is_offered_without_a_world_and_a_world_without_anything_eligible_makes_nothing()
+    {
+        var f = new ContractFixture();
+        f.Engine.World = () => null;
+        Assert.Equal(0, f.Engine.RefreshOffers(f.Ut, false));
+        Assert.Empty(f.Engine.Offered);
+    }
+
+    [Fact]
+    public void A_new_game_is_offered_only_what_its_progress_allows()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 12);
+        f.Engine.RefreshOffers(f.Ut, false);
+        var types = f.Engine.Offered.Select(o => o.TypeName).ToHashSet();
+        _out.WriteLine(Describe(f.Engine.Offered));
+        // No orbit yet: no satellite and no rescue; no other body reached: nothing at the moon; no space: no sub-orbital test.
+        Assert.DoesNotContain(ContractTypes.Satellite, types);
+        Assert.DoesNotContain(ContractTypes.Recovery, types);
+        Assert.DoesNotContain(f.Engine.Offered, o => o.Body == "Moon");
+        Assert.All(f.Engine.Offered, o => Assert.Equal(ContractPrestige.Trivial, o.Prestige));
+        Assert.All(f.Engine.Offered.Where(o => o.TypeName == ContractTypes.Test), o =>
+            Assert.DoesNotContain(o.Parameters, p => p.TestSituation is ContractSituation.SubOrbital or ContractSituation.Orbiting or ContractSituation.Escaping));
+    }
+
+    [Fact]
+    public void An_orbit_opens_satellites_and_rescues_and_a_reached_moon_opens_the_moon()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var types = f.Engine.Offered.Select(o => o.TypeName).ToHashSet();
+        _out.WriteLine(Describe(f.Engine.Offered));
+        Assert.Contains(ContractTypes.Satellite, types);
+        Assert.Contains(ContractTypes.Recovery, types);
+        Assert.Contains(f.Engine.Offered, o => o.Body == "Moon");
+        Assert.Contains(f.Engine.Offered, o => o.Prestige != ContractPrestige.Trivial);
+        Assert.DoesNotContain(f.Engine.Offered, o => o.Body == "Sun");
+    }
+
+    [Fact]
+    public void Offers_are_never_duplicates()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var keys = f.Engine.Offered.Select(o => o.TypeName + "/" + o.Body + "/" + string.Join(",", o.Parameters.Select(p => p.PartName + p.Scope + p.TestSituation))).ToList();
+        Assert.Equal(keys.Count, keys.Distinct().Count());
+    }
+
+    [Fact]
+    public void Offers_carry_an_expiry_inside_the_types_window_and_a_deadline_from_the_data()
+    {
+        var f = new ContractFixture();
+        f.Engine.RefreshOffers(f.Ut, false);
+        Assert.All(f.Engine.Offered, o =>
+        {
+            Assert.InRange(o.ExpireUt!.Value - f.Ut, 1 * 100.0 - 1e-6, 2 * 100.0 + 1e-6);
+            Assert.Equal(10 * 100.0, o.DeadlineSeconds!.Value, 9);
+            Assert.Equal("Plain Agency", o.Agent);
+        });
+    }
+
+    // ---- rewards worked by hand -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_trivial_flag_at_home_pays_the_data_numbers_and_one_at_the_moon_scales_by_prestige_and_body()
+    {
+        var f = new ContractFixture().WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var home = f.Engine.Offered.FirstOrDefault(o => o.TypeName == ContractTypes.Flag && o.Body == "Home");
+        Assert.NotNull(home);
+        // Trivial x1, home factor 1: advance 2000, reward 5000, reputation 10 and 5.
+        Assert.Equal(2000.0, home!.Rewards.AdvanceFunds, 9);
+        Assert.Equal(5000.0, home.Rewards.RewardFunds, 9);
+        Assert.Equal(10.0, home.Rewards.RewardReputation, 9);
+        Assert.Equal(5.0, home.Rewards.FailureReputation, 9);
+
+        var g = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home", "Orbit:Moon", "Land:Moon");
+        g.Engine.RefreshOffers(g.Ut, false);
+        var moon = g.Engine.Offered.First(o => o.TypeName == ContractTypes.Flag && o.Body == "Moon");
+        // Significant x1.5 funds and body factor 2: 2000 x 1.5 x 2 = 6000 advance; 5000 x 3 = 15000 reward; reputation 10 x 1.5 x 2 = 30.
+        var scale = (moon.Prestige == ContractPrestige.Significant ? 1.5 : 2.0) * 2.0;
+        Assert.Equal(System.Math.Round(2000 * scale), moon.Rewards.AdvanceFunds, 9);
+        Assert.Equal(System.Math.Round(5000 * scale), moon.Rewards.RewardFunds, 9);
+        Assert.Equal(System.Math.Round(10 * scale), moon.Rewards.RewardReputation, 9);
+    }
+
+    [Fact]
+    public void A_home_satellite_uses_the_types_home_multipliers()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var sat = f.Engine.Offered.First(o => o.TypeName == ContractTypes.Satellite && o.Body == "Home");
+        var request = sat.Parameters.Any(p => p.Kind == ParameterKind.HasPart);
+        // Trivial x1, home factor 1; funds x2 (home) and, with the thermometer request, x1.5; reputation x1.25.
+        var fundsScale = 2.0 * (request ? 1.5 : 1.0);
+        Assert.Equal(System.Math.Round(4100 * fundsScale * Scale(sat)), sat.Rewards.RewardFunds, 9);
+        Assert.Equal(System.Math.Round(10 * 1.25 * Scale(sat, rep: true)), sat.Rewards.RewardReputation, 9);
+        if (request)
+            Assert.True(sat.Rewards.RewardScience >= 7.0 - 1e-9); // the request's minimum science
+    }
+
+    private static double Scale(Contract c, bool rep = false) => c.Prestige switch
+    {
+        ContractPrestige.Trivial => 1.0,
+        ContractPrestige.Significant => 1.5,
+        _ => 2.0,
+    };
+
+    // ---- accept, decline, cancel ------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Accepting_pays_the_advance_starts_the_deadline_and_raises_the_types_weight()
+    {
+        var f = new ContractFixture().WithProgress("Space");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var flag = f.Offer(ContractTypes.Flag);
+        var before = f.State.Funds;
+        Assert.Null(f.Engine.Accept(flag.Id, f.Ut));
+        Assert.Equal(ContractState.Active, flag.State);
+        Assert.Equal(before + 2000.0, f.State.Funds, 9);
+        Assert.Equal(f.Ut + 1000.0, flag.DeadlineUt!.Value, 9);
+        Assert.Equal(42.0, f.Engine.WeightOf(ContractTypes.Flag), 9); // 30 + 12
+        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Accepted && n.Reward!.Funds == 2000.0);
+    }
+
+    [Fact]
+    public void The_active_limit_refuses_with_text_and_a_finished_contract_makes_room()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 6);
+        f.Engine.ActiveLimit = () => 1;
+        f.Engine.RefreshOffers(f.Ut, false);
+        var first = f.Engine.Offered[0];
+        var second = f.Engine.Offered[1];
+        Assert.Null(f.Engine.Accept(first.Id, f.Ut));
+        var refusal = f.Engine.Accept(second.Id, f.Ut);
+        Assert.NotNull(refusal);
+        Assert.Contains("1 contract", refusal);
+        Assert.Equal(ContractState.Offered, second.State);
+        Assert.Null(f.Engine.Cancel(first.Id, f.Ut));
+        Assert.Null(f.Engine.Accept(second.Id, f.Ut));
+    }
+
+    [Fact]
+    public void Declining_lowers_the_weight_and_charges_only_what_the_tuning_and_the_difficulty_say()
+    {
+        var f = new ContractFixture(tune: t => t.DeclineReputationFraction = 0.4);
+        f.Difficulty.DeclinePenaltyMultiplier = 2.0;
+        f.Engine.RefreshOffers(f.Ut, false);
+        var flag = f.Offer(ContractTypes.Flag);
+        var preview = f.Engine.PreviewOf(flag).Decline;
+        Assert.Null(f.Engine.Decline(flag.Id, f.Ut));
+        // Failure reputation 5 x 0.4 x 2 = 4 lost.
+        Assert.Equal(-4.0, preview.Reputation, 9);
+        Assert.Equal(-4.0, f.State.Reputation, 9);
+        Assert.Equal(22.0, f.Engine.WeightOf(ContractTypes.Flag), 9); // 30 - 8
+        Assert.Equal(ContractState.Declined, flag.State);
+        Assert.Contains(flag, f.Engine.Archive);
+    }
+
+    [Fact]
+    public void Declining_costs_nothing_by_default()
+    {
+        var f = new ContractFixture();
+        f.Engine.RefreshOffers(f.Ut, false);
+        var flag = f.Offer(ContractTypes.Flag);
+        f.Engine.Decline(flag.Id, f.Ut);
+        Assert.Equal(0.0, f.State.Reputation, 9);
+        Assert.DoesNotContain(f.Notices, n => n.Kind == ContractNoticeKind.Declined && n.Reward is not null);
+    }
+
+    [Fact]
+    public void The_weight_stays_between_the_data_bounds()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 20);
+        f.WithProgress("Space", "Orbit:Home");
+        f.Engine.ActiveLimit = () => 100;
+        for (var i = 0; i < 8; i++)
+        {
+            f.Engine.RefreshOffers(f.Ut + i, true);
+            foreach (var o in f.Engine.Offered.Where(o => o.TypeName == ContractTypes.Flag).ToList())
+                f.Engine.Decline(o.Id, f.Ut);
+        }
+        Assert.Equal(10.0, f.Engine.WeightOf(ContractTypes.Flag), 9); // never below the minimum
+        var g = new ContractFixture().WithProgress("Space");
+        g.Engine.ActiveLimit = () => 100;
+        for (var i = 0; i < 8; i++)
+        {
+            g.Engine.RefreshOffers(g.Ut + i, true);
+            if (g.Engine.Offered.FirstOrDefault(o => o.TypeName == ContractTypes.Flag) is { } o)
+                g.Engine.Accept(o.Id, g.Ut);
+        }
+        Assert.True(g.Engine.WeightOf(ContractTypes.Flag) <= 90.0 + 1e-9);
+    }
+
+    [Fact]
+    public void Cancelling_charges_the_failure_penalties_and_takes_the_stranded_person_away()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var rescue = f.Offer(ContractTypes.Recovery);
+        Assert.Null(f.Engine.Accept(rescue.Id, f.Ut));
+        Assert.Single(f.Host.Spawned);
+        Assert.Equal(rescue.Parameters[0].PersonName, f.Host.Spawned[0].Person);
+        var funds = f.State.Funds;
+        var rep = f.State.Reputation;
+        Assert.Null(f.Engine.Cancel(rescue.Id, f.Ut));
+        // Recovery failure reputation 15 at Trivial x1: 15 lost; failure funds 0.
+        Assert.Equal(rep - 15.0, f.State.Reputation, 9);
+        Assert.Equal(funds, f.State.Funds, 9);
+        Assert.Equal(new[] { f.Host.Spawned[0].Person }, f.Host.Removed);
+        Assert.Equal(ContractState.Cancelled, rescue.State);
+        Assert.NotNull(f.Engine.Cancel(rescue.Id, f.Ut));
+    }
+
+    [Fact]
+    public void A_rescue_that_cannot_place_its_person_is_not_accepted()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var rescue = f.Offer(ContractTypes.Recovery);
+        f.Host.Succeeds = false;
+        Assert.NotNull(f.Engine.Accept(rescue.Id, f.Ut));
+        Assert.Equal(ContractState.Offered, rescue.State);
+        Assert.Equal(0.0, f.State.Funds - 100_000, 9);
+    }
+
+    // ---- parameters -------------------------------------------------------------------------------------------------------------------
+
+    private static (ContractFixture F, Contract C) Accepted(string type, Action<ContractFixture>? setup = null, double target = 3, params string[] progress)
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress(progress.Length == 0 ? new[] { "Space", "Orbit:Home" } : progress);
+        setup?.Invoke(f);
+        f.Engine.RefreshOffers(f.Ut, false);
+        var c = f.Engine.Offered.First(o => o.TypeName == type);
+        Assert.Null(f.Engine.Accept(c.Id, f.Ut, Array.Empty<VesselObservation>()));
+        return (f, c);
+    }
+
+    [Fact]
+    public void A_flag_contract_completes_when_a_flag_is_planted_at_its_body_and_pays()
+    {
+        var (f, c) = Accepted(ContractTypes.Flag);
+        // A flag at the moon is not the contract's body (it earns its own first-flag milestone, counted before the real test starts).
+        f.Engine.OnFlagPlanted("Moon", f.Ut + 1);
+        Assert.Equal(ContractState.Active, c.State);
+        var funds = f.State.Funds;
+        var rep = f.State.Reputation;
+        f.Engine.OnFlagPlanted(c.Body!, f.Ut + 2);
+        Assert.Equal(ContractState.Completed, c.State);
+        // Reward 5000 and reputation 10 (x prestige/body for a non-home flag), plus the first-flag milestone.
+        var milestoneFunds = c.Body == "Home" ? 8000 * 0.2 : 8000 * 2.0;
+        var scale = c.Body == "Home" ? 1.0 : 1.5 * 2.0;
+        Assert.Equal(funds + System.Math.Round(5000 * scale) + System.Math.Round(milestoneFunds), f.State.Funds, 6);
+        Assert.True(f.State.Reputation > rep);
+        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Completed && n.Contract == c);
+    }
+
+    [Fact]
+    public void A_science_contract_completes_on_science_from_its_body_and_scope_only()
+    {
+        var (f, c) = Accepted(ContractTypes.Science);
+        var p = c.Parameters[0];
+        var wrong = p.Scope == ScienceScope.Space ? ScienceScope.Surface : ScienceScope.Space;
+        f.Engine.OnScience(p.Body!, wrong, f.Ut + 1);
+        f.Engine.OnScience("Elsewhere", p.Scope, f.Ut + 1);
+        Assert.Equal(ContractState.Active, c.State);
+        var points = f.SciencePoints;
+        f.Engine.OnScience(p.Body!, p.Scope, f.Ut + 2);
+        Assert.Equal(ContractState.Completed, c.State);
+        Assert.True(f.SciencePoints > points); // the contract's 3 (times prestige and body) and the milestone's
+    }
+
+    private static ContractParameter TestParameter(Contract c) => c.Parameters.Single(p => p.Kind == ParameterKind.TestPart);
+
+    [Fact]
+    public void A_part_test_needs_the_part_activated_in_its_situation_inside_its_limits()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = TestParameter(c);
+        var activated = new[] { new PartRef("p1", "engineX") };
+        var parts = activated;
+        var situation = p.TestSituation!.Value;
+        // Not activated: nothing.
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("v", p.Body!, situation, altitude: 2000, parts: parts) });
+        Assert.Equal(ContractState.Active, c.State);
+        Assert.Equal("not activated", p.Detail);
+        // Activated, but below the 1000 m floor: no, and the note says why.
+        f.Engine.Observe(f.Ut + 2, new[] { Obs("v", p.Body!, situation, altitude: 500, parts: parts, activated: activated) });
+        Assert.Equal(ContractState.Active, c.State);
+        Assert.Contains("altitude 500", p.Detail);
+        // Wrong body: no.
+        f.Engine.Observe(f.Ut + 3, new[] { Obs("v", "Elsewhere", situation, altitude: 2000, parts: parts, activated: activated) });
+        Assert.Equal(ContractState.Active, c.State);
+        // In the limits (a trivial test also has to stay under 5000 m): yes.
+        f.Engine.Observe(f.Ut + 4, new[] { Obs("v", p.Body!, situation, altitude: 2000, parts: parts, activated: activated) });
+        Assert.Equal(ContractState.Completed, c.State);
+        Assert.Equal("v", p.MetBy);
+    }
+
+    [Fact]
+    public void A_part_activated_before_the_contract_was_accepted_does_not_count()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var c = f.Offer(ContractTypes.Test);
+        var p = TestParameter(c);
+        var old = new[] { new PartRef("p1", "engineX") };
+        var seen = Obs("old", p.Body!, p.TestSituation!.Value, altitude: 2000, parts: old, activated: old);
+        Assert.Null(f.Engine.Accept(c.Id, f.Ut, new[] { seen }));
+        f.Engine.Observe(f.Ut + 1, new[] { seen });
+        Assert.Equal(ContractState.Active, c.State);
+        // A part of the same name activated on another vessel does.
+        var fresh = Obs("new", p.Body!, p.TestSituation!.Value, altitude: 2000, parts: old, activated: old);
+        f.Engine.Observe(f.Ut + 2, new[] { seen, fresh });
+        Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
+    public void A_completed_test_is_not_offered_again_until_other_tests_have_been_done()
+    {
+        // The data states a repeatability per prestige: trivial ALWAYS, significant BODYANDSITUATION, exceptional ONCEPERPART (the fairings' lines).
+        var module = new Periapsis.Data.Contracts.TestSubjectModule("engineX", true, false, Periapsis.Data.Contracts.TestSituationBits.All, new[]
+        {
+            new Periapsis.Data.Contracts.TestConstraint("REPEATABILITY", null, "ALWAYS", null, "Trivial", null, null),
+            new Periapsis.Data.Contracts.TestConstraint("REPEATABILITY", null, "BODYANDSITUATION", null, "Significant", null, null),
+            new Periapsis.Data.Contracts.TestConstraint("REPEATABILITY", null, "ONCEPERPART", null, "Exceptional", null, null),
+        });
+        Assert.Equal("ALWAYS", ContractGenerator.RepeatabilityOf(module, ContractPrestige.Trivial));
+        Assert.Equal("ONCEPERPART", ContractGenerator.RepeatabilityOf(module, ContractPrestige.Exceptional));
+        Assert.Equal("ALWAYS", ContractGenerator.RepeatabilityOf(Engine1Module(), ContractPrestige.Significant)); // none stated: repeats always
+        Assert.Equal("engineX|Home|Landed", ContractGenerator.SubjectKey("engineX", "Home", ContractSituation.Landed));
+
+        var done = new List<string> { "engineX|Home|Landed" };
+        // ALWAYS: only while the same subject is among the last two completions (the window).
+        Assert.True(ContractGenerator.RepeatBlocked(module, ContractPrestige.Trivial, "Home", ContractSituation.Landed, done, 2));
+        Assert.False(ContractGenerator.RepeatBlocked(module, ContractPrestige.Trivial, "Home", ContractSituation.Flying, done, 2));
+        done.Add("other|Home|Landed");
+        Assert.True(ContractGenerator.RepeatBlocked(module, ContractPrestige.Trivial, "Home", ContractSituation.Landed, done, 2));
+        done.Add("other|Home|Flying");
+        Assert.False(ContractGenerator.RepeatBlocked(module, ContractPrestige.Trivial, "Home", ContractSituation.Landed, done, 2));
+        // BODYANDSITUATION: the same body and situation is done for good, another is free.
+        Assert.True(ContractGenerator.RepeatBlocked(module, ContractPrestige.Significant, "Home", ContractSituation.Landed, done, 2));
+        Assert.False(ContractGenerator.RepeatBlocked(module, ContractPrestige.Significant, "Moon", ContractSituation.Landed, done, 2));
+        // ONCEPERPART: any completed test of the part ends it.
+        Assert.True(ContractGenerator.RepeatBlocked(module, ContractPrestige.Exceptional, "Moon", ContractSituation.Orbiting, done, 2));
+        Assert.False(ContractGenerator.RepeatBlocked(module with { PartName = "fresh" }, ContractPrestige.Exceptional, "Moon", ContractSituation.Orbiting, done, 2));
+    }
+
+    [Fact]
+    public void A_completed_test_is_remembered_and_stops_a_once_per_part_subject_being_offered_again()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 40).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var c = f.Offer(ContractTypes.Test);
+        var p = TestParameter(c);
+        Assert.Null(f.Engine.Accept(c.Id, f.Ut, Array.Empty<VesselObservation>()));
+        var activated = new[] { new PartRef("p1", "engineX") };
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("v", p.Body!, p.TestSituation!.Value, altitude: 2000, parts: activated, activated: activated) });
+        Assert.Equal(ContractState.Completed, c.State);
+        Assert.Equal(new[] { "engineX|" + p.Body + "|" + p.TestSituation }, f.State.Contracts!.CompletedTests);
+    }
+
+    [Fact]
+    public void The_test_plan_reads_the_parts_constraints_for_the_prestige_body_and_situation()
+    {
+        var module = new Periapsis.Data.Contracts.TestSubjectModule("jet", true, true, 15, new[]
+        {
+            new Periapsis.Data.Contracts.TestConstraint("OXYGEN", null, "True", null, null, null, null),
+            Limit("ALTITUDEENV", "GT", 4000, "Trivial"),
+            Limit("ALTITUDEENV", "LT", 8000, "Trivial"),
+            Limit("ALTITUDEENV", "GT", 1000, "Significant"),
+            Limit("ALTITUDEENV", "LT", 2000, "Significant"),
+        });
+        var trivial = ContractGenerator.PlanTest(module, ContractPrestige.Trivial, Home, ContractSituation.Flying);
+        Assert.NotNull(trivial);
+        Assert.Equal(2, trivial!.Count);
+        Assert.Contains(trivial, c => c.Test == "GT" && c.Number == 4000);
+        var significant = ContractGenerator.PlanTest(module, ContractPrestige.Significant, Home, ContractSituation.Flying);
+        Assert.Contains(significant!, c => c.Test == "LT" && c.Number == 2000);
+        // Not in the mask (15 has no orbit), and the oxygen constraint rules out the moon.
+        Assert.Null(ContractGenerator.PlanTest(module, ContractPrestige.Trivial, Home, ContractSituation.Orbiting));
+        Assert.Null(ContractGenerator.PlanTest(module, ContractPrestige.Trivial, Moon, ContractSituation.Flying));
+    }
+
+    [Fact]
+    public void Contradictory_bounds_and_a_body_filter_rule_a_test_out()
+    {
+        var contradictory = new Periapsis.Data.Contracts.TestSubjectModule("x", true, false, 127, new[] { Limit("SPEED", "GT", 300), Limit("SPEED", "LT", 200) });
+        Assert.Null(ContractGenerator.PlanTest(contradictory, ContractPrestige.Trivial, Home, ContractSituation.Flying));
+        var homeOnly = new Periapsis.Data.Contracts.TestSubjectModule("y", true, false, 127, new[]
+        {
+            new Periapsis.Data.Contracts.TestConstraint("SITUATION", null, "0", 0, null, "_NotHome", null),
+        });
+        Assert.NotNull(ContractGenerator.PlanTest(homeOnly, ContractPrestige.Trivial, Home, ContractSituation.Landed));
+        Assert.Null(ContractGenerator.PlanTest(homeOnly, ContractPrestige.Trivial, Moon, ContractSituation.Landed));
+    }
+
+    [Fact]
+    public void A_satellite_is_one_vessel_in_the_orbit_within_the_deviation_carrying_the_part()
+    {
+        var f = new ContractFixture(tune: t => { t.OfferTarget = 60; t.SatellitePartChance = 1.0; }).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var c = f.Engine.Offered.First(o => o.TypeName == ContractTypes.Satellite && o.Parameters.Any(p => p.Kind == ParameterKind.HasPart));
+        Assert.Null(f.Engine.Accept(c.Id, f.Ut, Array.Empty<VesselObservation>()));
+        var orbit = c.Parameters.Single(p => p.Kind == ParameterKind.ReachOrbit);
+        var inclination = orbit.InclinationDegrees!.Value;
+        var pe = orbit.PeriapsisAltitude!.Value;
+        var ap = orbit.ApoapsisAltitude!.Value;
+        var thermo = new[] { new PartRef("t1", "thermo") };
+        // In the orbit but without the part: not yet.
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("sat", "Home", ContractSituation.Orbiting, ap: ap, pe: pe, inclination: inclination) });
+        Assert.Equal(ContractState.Active, c.State);
+        // With the part but 20 percent off: not yet (the trivial window is 7 percent, at least 750 m).
+        f.Engine.Observe(f.Ut + 2, new[] { Obs("sat", "Home", ContractSituation.Orbiting, ap: ap * 1.2 + 5000, pe: pe, inclination: inclination, parts: thermo) });
+        Assert.Equal(ContractState.Active, c.State);
+        // Right orbit and the part: done, both parameters.
+        f.Engine.Observe(f.Ut + 3, new[] { Obs("sat", "Home", ContractSituation.Orbiting, ap: ap + 100, pe: pe - 100, inclination: inclination, parts: thermo) });
+        Assert.Equal(ContractState.Completed, c.State);
+        Assert.All(c.Parameters, p => Assert.Equal(ParameterState.Complete, p.State));
+    }
+
+    [Fact]
+    public void A_vessel_already_in_orbit_when_the_satellite_is_accepted_does_not_count_until_it_is_gone()
+    {
+        var f = new ContractFixture(tune: t => { t.OfferTarget = 60; t.SatellitePartChance = 0.0; }).WithProgress("Space", "Orbit:Home");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var c = f.Engine.Offered.First(o => o.TypeName == ContractTypes.Satellite && o.Parameters.All(p => p.Kind != ParameterKind.HasPart));
+        var orbit = c.Parameters[0];
+        var old = Obs("old", "Home", ContractSituation.Orbiting, ap: orbit.ApoapsisAltitude, pe: orbit.PeriapsisAltitude, inclination: orbit.InclinationDegrees);
+        Assert.Null(f.Engine.Accept(c.Id, f.Ut, new[] { old }));
+        f.Engine.Observe(f.Ut + 1, new[] { old });
+        Assert.Equal(ContractState.Active, c.State);
+        f.Engine.Observe(f.Ut + 2, Array.Empty<VesselObservation>()); // the old vessel is gone: its name is free again
+        f.Engine.Observe(f.Ut + 3, new[] { old });
+        Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
+    public void A_rescue_completes_when_the_person_is_recovered_and_fails_when_they_are_lost()
+    {
+        var (f, c) = Accepted(ContractTypes.Recovery);
+        var person = c.Parameters[0].PersonName!;
+        f.Engine.OnRecovered(new[] { "Someone Else" }, "ship", f.Ut + 1);
+        Assert.Equal(ContractState.Active, c.State);
+        f.Engine.OnRecovered(new[] { "Someone Else", person }, "ship", f.Ut + 2);
+        Assert.Equal(ContractState.Completed, c.State);
+
+        var (g, d) = Accepted(ContractTypes.Recovery);
+        var rep = g.State.Reputation;
+        var who = d.Parameters[0].PersonName!;
+        g.Engine.OnPersonLost(new[] { who }, g.Ut + 1);
+        Assert.Equal(ContractState.Failed, d.State);
+        Assert.Equal(rep - 15.0, g.State.Reputation, 9);
+        Assert.Contains(who, g.Host.Removed); // a failed rescue takes its stranded person away
+        Assert.Contains(g.Notices, n => n.Kind == ContractNoticeKind.Failed && n.Contract == d);
+    }
+
+    // ---- deadlines and expiry ---------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void An_accepted_contract_past_its_deadline_fails_with_the_penalty_and_a_notice()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var rep = f.State.Reputation;
+        var funds = f.State.Funds;
+        f.Engine.Tick(f.Ut + 999);
+        Assert.Equal(ContractState.Active, c.State);
+        f.Engine.Tick(f.Ut + 1000);
+        Assert.Equal(ContractState.DeadlineExpired, c.State);
+        // Test failure: funds 1800 and reputation 9 (x1 at trivial).
+        Assert.Equal(funds - 1800.0, f.State.Funds, 6);
+        Assert.Equal(rep - 9.0, f.State.Reputation, 9);
+        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.DeadlineExpired);
+    }
+
+    [Fact]
+    public void An_offer_that_is_not_accepted_in_time_is_withdrawn_and_a_read_one_lowers_the_weight_by_two()
+    {
+        var f = new ContractFixture();
+        f.Engine.RefreshOffers(f.Ut, false);
+        var read = f.Engine.Offered[0];
+        var seen = f.Engine.Offered[1];
+        var unseen = f.Engine.Offered[2];
+        f.Engine.MarkRead(read.Id);
+        f.Engine.MarkSeen(seen.Id);
+        f.Engine.Tick(f.Ut + 201);
+        Assert.Equal(ContractState.Withdrawn, read.State);
+        Assert.Equal(ContractState.Withdrawn, unseen.State);
+        var expectRead = 30.0 - 2.0;
+        var expectSeen = 30.0 - 1.0;
+        if (read.TypeName != seen.TypeName && read.TypeName != unseen.TypeName)
+            Assert.Equal(expectRead, f.Engine.WeightOf(read.TypeName), 9);
+        if (seen.TypeName != read.TypeName && seen.TypeName != unseen.TypeName)
+            Assert.Equal(expectSeen, f.Engine.WeightOf(seen.TypeName), 9);
+        Assert.Contains(f.Notices, n => n.Kind == ContractNoticeKind.Withdrawn);
+    }
+
+    [Fact]
+    public void The_list_is_topped_up_on_a_tick_after_the_interval_not_before()
+    {
+        var f = new ContractFixture();
+        f.Engine.Tick(f.Ut);
+        Assert.Equal(3, f.Engine.Offered.Count);
+        var first = f.Engine.Offered[0];
+        f.Engine.Decline(first.Id, f.Ut);
+        f.Engine.Tick(f.Ut + 50); // before the one-day interval of 100 s
+        Assert.Equal(2, f.Engine.Offered.Count);
+        f.Engine.Tick(f.Ut + 100);
+        Assert.Equal(3, f.Engine.Offered.Count);
+    }
+
+    [Fact]
+    public void A_big_jump_of_time_expires_everything_due_at_once()
+    {
+        var (f, c) = Accepted(ContractTypes.Flag);
+        f.Engine.Tick(f.Ut + 5_000);
+        Assert.Equal(ContractState.DeadlineExpired, c.State);
+        Assert.All(f.Engine.Book.Contracts.Where(x => x.State == ContractState.Offered), o => Assert.True(o.ExpireUt > f.Ut + 5_000));
+    }
+
+    // ---- difficulty -------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_difficulty_multipliers_apply_to_completion_and_failure()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        f.Difficulty.FundsGainMultiplier = 2.0;
+        f.Difficulty.FundsLossMultiplier = 0.5;
+        var preview = f.Engine.PreviewOf(c);
+        Assert.Equal(System.Math.Round(4500.0 * Scale(c)) * 2.0, preview.Completion.Funds, 9);
+        Assert.Equal(-System.Math.Round(1800.0 * Scale(c)) * 0.5, preview.Failure.Funds, 9);
+    }
+
+    // ---- milestones -------------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_milestone_is_paid_once_at_the_home_share_and_listed_in_the_archive()
+    {
+        var f = new ContractFixture();
+        var funds = f.State.Funds;
+        var orbit = Obs("v", "Home", ContractSituation.Orbiting, ap: 100_000, pe: 100_000, inclination: 0);
+        f.Engine.Observe(f.Ut, new[] { orbit });
+        f.Engine.Observe(f.Ut + 1, new[] { orbit });
+        // Launch, Space and Orbit:Home, each at the home share 0.2 of 8000 funds, 8 science and 16 reputation.
+        Assert.Equal(new[] { "Launch", "Space", "Orbit:Home" }, f.State.Contracts!.Milestones);
+        Assert.Equal(funds + 3 * 1600.0, f.State.Funds, 9);
+        Assert.Equal(3 * 1.6, f.SciencePoints, 6);
+        Assert.Equal(3 * 3.0, f.State.Reputation, 9); // 16 x 0.2 = 3.2, rounded to 3 each
+        Assert.Equal(3, f.Engine.Archive.Count(a => a.IsMilestone));
+        Assert.Equal(3, f.Notices.Count(n => n.Kind == ContractNoticeKind.Milestone));
+    }
+
+    [Fact]
+    public void A_milestone_at_another_body_uses_that_bodys_factor_and_standing_on_the_pad_is_not_a_landing()
+    {
+        var f = new ContractFixture();
+        f.Engine.Observe(f.Ut, new[] { Obs("pad", "Home", ContractSituation.PreLaunch) });
+        Assert.Empty(f.State.Contracts!.Milestones);
+        var funds = f.State.Funds;
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("lander", "Moon", ContractSituation.Landed) });
+        Assert.Contains("Flyby:Moon", f.State.Contracts.Milestones);
+        Assert.Contains("Land:Moon", f.State.Contracts.Milestones);
+        // Two milestones at the moon's factor of 2: 2 x 8000 x 2 funds.
+        Assert.Equal(funds + 2 * 16000.0, f.State.Funds, 9);
+    }
+
+    [Fact]
+    public void A_flag_and_science_milestones_come_from_events()
+    {
+        var f = new ContractFixture();
+        f.Engine.OnFlagPlanted("Moon", f.Ut);
+        f.Engine.OnScience("Moon", null, f.Ut);
+        Assert.Equal(new[] { "Flag:Moon", "Science:Moon" }, f.State.Contracts!.Milestones);
+        f.Engine.OnFlagPlanted("Moon", f.Ut + 1);
+        Assert.Equal(2, f.State.Contracts.Milestones.Count);
+    }
+
+    // ---- save and revert --------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_book_in_every_state_round_trips_through_the_career_file()
+    {
+        var f = new ContractFixture(tune: t => t.OfferTarget = 12).WithProgress("Space", "Orbit:Home");
+        f.Engine.ActiveLimit = () => 5;
+        f.Engine.RefreshOffers(f.Ut, false);
+        var offers = f.Engine.Offered;
+        f.Engine.Accept(offers[0].Id, f.Ut, Array.Empty<VesselObservation>());
+        f.Engine.Accept(offers[1].Id, f.Ut, Array.Empty<VesselObservation>());
+        f.Engine.Decline(offers[2].Id, f.Ut);
+        f.Engine.Cancel(offers[1].Id, f.Ut);
+        f.Engine.Observe(f.Ut, new[] { Obs("v", "Home", ContractSituation.Orbiting, ap: 1, pe: 1, inclination: 0) });
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-book-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        CareerStore.Save(dir, f.State);
+        var back = CareerStore.Load(dir);
+        Assert.NotNull(back.Contracts);
+        Assert.Equal(f.State.Contracts!.ToJson(), back.Contracts!.ToJson());
+        Assert.Contains(back.Contracts.Contracts, c => c.State == ContractState.Active);
+        Assert.Contains(back.Contracts.Contracts, c => c.State == ContractState.Cancelled);
+        Assert.Contains(back.Contracts.Contracts, c => c.State == ContractState.Declined);
+        Assert.Contains(back.Contracts.Contracts, c => c.State == ContractState.Offered);
+        Assert.Contains(back.Contracts.Contracts, c => c.IsMilestone);
+        Assert.Equal(f.Engine.WeightOf(offers[0].TypeName), back.Contracts.Weights[offers[0].TypeName], 9);
+    }
+
+    [Fact]
+    public void An_old_career_file_without_contracts_reads_and_gets_a_book_when_the_engine_starts()
+    {
+        var state = Newtonsoft.Json.JsonConvert.DeserializeObject<CareerState>("{\"funds\": 5, \"reputation\": 2}")!;
+        Assert.Null(state.Contracts);
+        var fixture = new ContractFixture();
+        var engine = new ContractEngine(state, fixture.Catalogue, fixture.Rewards, () => fixture.Difficulty, 3);
+        Assert.NotNull(state.Contracts);
+        Assert.Equal(3, state.Contracts!.Seed);
+        Assert.Empty(engine.Offered);
+    }
+
+    [Fact]
+    public void A_revert_puts_the_contracts_back_as_they_were_at_the_launch()
+    {
+        var f = new ContractFixture().WithProgress("Space");
+        f.Engine.RefreshOffers(f.Ut, false);
+        var flag = f.Offer(ContractTypes.Flag);
+        f.Engine.MarkLaunch();
+        f.Reputation.MarkLaunch();
+        var snapshot = f.State.Contracts!.ToJson();
+        Assert.Null(f.Engine.Accept(flag.Id, f.Ut, Array.Empty<VesselObservation>()));
+        f.Engine.OnFlagPlanted(flag.Body!, f.Ut + 1);
+        Assert.NotEqual(snapshot, f.State.Contracts.ToJson());
+        Assert.True(f.State.Reputation > 0);
+        f.Engine.RestoreLaunch();
+        f.Reputation.RestoreLaunch();
+        Assert.Equal(snapshot, f.State.Contracts.ToJson());
+        Assert.Equal(0.0, f.State.Reputation, 9);
+        Assert.Same(f.State.Contracts, f.Engine.Book); // the engine's reference is still the saved book
+        Assert.Equal(ContractState.Offered, f.Engine.Book.Find(flag.Id)!.State);
+    }
+}

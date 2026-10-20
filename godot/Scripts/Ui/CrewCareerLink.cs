@@ -36,5 +36,7 @@ public static class CrewCareerLink
         };
         if (session.GameMode == Periapsis.Sim.Save.GameModeRules.Career)
             session.Funds = new FundsAccount(state, () => session.Difficulty, CareerFiles.Save);
+        // Plan 421: reputation and contracts, for a mode that has them (career), after the funds they pay into.
+        session.BindContracts(state, SeedOf(slug), CareerFiles.Save);
     }
 }

@@ -3335,6 +3335,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             TickScience();
             TickCrewLog();
+            TickContracts();
         }
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)

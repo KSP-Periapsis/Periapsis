@@ -37,7 +37,9 @@ public sealed record DebugActions(
 /// <param name="UnlockAll">Researches every technology without spending anything.</param>
 /// <param name="AddFunds">Plan 415: adds funds to the balance (a career game); null: no such button.</param>
 /// <param name="UpgradeFacilities">Plan 417: raises every building to the top level (a career game); null: no such button.</param>
-public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll, Action<double>? AddFunds = null, Action? UpgradeFacilities = null);
+/// <param name="AddReputation">Plan 421: adds reputation, undiminished by the difficulty (a career game); null: no such button.</param>
+/// <param name="RefreshContracts">Plan 421: throws the unaccepted contract offers away and makes new ones (a career game); null: no such button.</param>
+public sealed record DebugCareerActions(Func<bool> Enabled, Action<double> AddScience, Action UnlockAll, Action<double>? AddFunds = null, Action? UpgradeFacilities = null, Action<double>? AddReputation = null, Action? RefreshContracts = null);
 
 /// <summary>
 /// The debug window (plan 332): opened with Alt+F12 or from the settings window, a small panel over the flight that moves the active craft without flying there.
@@ -185,6 +187,20 @@ public sealed partial class DebugWindow : DraggablePanel
                 upgrade.Name = "UpgradeFacilities";
                 upgrade.Pressed += () => upgradeFacilities();
                 column.AddChild(upgrade);
+            }
+            if (career.AddReputation is { } addReputation)
+            {
+                var reputation = UiKit.ActionButton("Add 50 reputation", "Adds 50 reputation (a career game)");
+                reputation.Name = "AddReputation";
+                reputation.Pressed += () => addReputation(50.0);
+                column.AddChild(reputation);
+            }
+            if (career.RefreshContracts is { } refreshContracts)
+            {
+                var refresh = UiKit.ActionButton("Refresh contract offers", "Throws the unaccepted offers away and makes new ones (a career game)");
+                refresh.Name = "RefreshContracts";
+                refresh.Pressed += () => refreshContracts();
+                column.AddChild(refresh);
             }
             column.AddChild(UiKit.HorizontalDivider());
         }

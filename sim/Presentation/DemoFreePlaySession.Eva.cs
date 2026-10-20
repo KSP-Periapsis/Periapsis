@@ -993,7 +993,10 @@ public sealed partial class DemoFreePlaySession
             PlaqueText: string.IsNullOrWhiteSpace(plaqueText) ? null : plaqueText!.Trim()));
         World.SetLandedBodyFixed(World.Vessels.Count - 1, BodyFixedFrame.FromInertial(position, theta));
         if (body.Name is { Length: > 0 } flagBody)
+        {
             CreditFlag(PrimaryVesselIndex, flagBody);
+            ContractsFlagPlanted(flagBody);
+        }
         LastCrewEvent = (UniversalTime, $"flag '{flagName}' planted");
         _flagPlantedUt = UniversalTime;
         return null;

@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Data.Contracts;
+
+namespace Periapsis.Sim.Contracts;
+
+/// <summary>
+/// Makes contract offers (plan 421, career step 09). It owns no state: given the book (progress, the tests already done, the offers already out), what the game knows (<see cref="ContractWorldInfo"/>),
+/// a seeded random source and a type, it returns a new offer or null when that type has nothing eligible. The install supplies every base number (<see cref="ContractsCatalogue"/>); what it does not
+/// (prestige choice, body scaling, where a satellite goes) is in <see cref="ContractTuning"/> or stated in <c>docs/36</c> section 6 as a labelled stand-in.
+/// </summary>
+public sealed class ContractGenerator
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private static readonly ContractSituation[] AllSituations =
+    {
+        ContractSituation.Landed, ContractSituation.Splashed, ContractSituation.PreLaunch, ContractSituation.Flying,
+        ContractSituation.SubOrbital, ContractSituation.Orbiting, ContractSituation.Escaping,
+    };
+
+    private readonly ContractTuning _tuning;
+    private readonly ContractsCatalogue _catalogue;
+
+    public ContractGenerator(ContractTuning tuning)
+    {
+        _tuning = tuning;
+        _catalogue = tuning.Catalogue;
+    }
+
+    // ---- progress ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>True when the player has been at <paramref name="body"/>: it is the home body, or an orbit, fly-by or landing there is a milestone.</summary>
+    public static bool Reached(ContractBook book, ContractWorldInfo world, string body)
+    {
+        if (world.Find(body) is { IsHome: true })
+            return true;
+        return book.Has("Orbit:" + body) || book.Has("Flyby:" + body) || book.Has("Land:" + body);
+    }
+
+    /// <summary>The prestiges the player's progress allows: significant once an orbit of the home body is done, exceptional once another body is reached (<c>[H]</c>).</summary>
+    public static IReadOnlyList<ContractPrestige> Allowed(ContractBook book, ContractWorldInfo world)
+    {
+        var list = new List<ContractPrestige> { ContractPrestige.Trivial };
+        var home = world.Home?.Name;
+        if (home is not null && book.Has("Orbit:" + home))
+            list.Add(ContractPrestige.Significant);
+        if (world.Bodies.Any(b => !b.IsHome && !b.IsSun && Reached(book, world, b.Name)))
+            list.Add(ContractPrestige.Exceptional);
+        return list;
+    }
+
+    /// <summary>
+    /// Picks a prestige from <paramref name="allowed"/>: trivial weighs 3, significant 2 and exceptional 1, with reputation shifting the weight toward the harder ones as it rises (<c>[H]</c>; the data has no curve).
+    /// </summary>
+    public static ContractPrestige PickPrestige(IReadOnlyList<ContractPrestige> allowed, double reputationFraction, ContractRandom rng, ContractPrestige minimum = ContractPrestige.Trivial)
+    {
+        var usable = allowed.Where(p => p >= minimum).ToList();
+        if (usable.Count == 0)
+            usable = allowed.ToList();
+        var f = System.Math.Clamp(reputationFraction, 0.0, 1.0);
+        var weights = usable.Select(p => p switch
+        {
+            ContractPrestige.Trivial => 3.0,
+            ContractPrestige.Significant => 2.0 * (0.5 + f),
+            _ => 2.0 * f,
+        }).ToList();
+        return usable[rng.PickWeighted(weights)];
+    }
+
+    // ---- one offer --------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>A new offer of <paramref name="type"/>, or null when nothing of that type is eligible now.</summary>
+    public Contract? TryMake(ContractBook book, ContractWorldInfo world, string type, ContractRandom rng, double ut, double reputationFraction)
+    {
+        if (_catalogue.Find(type) is not { } def || world.Home is null)
+            return null;
+        if (TypeLimitReached(book, def))
+            return null;
+        var allowed = Allowed(book, world);
+        var contract = type switch
+        {
+            ContractTypes.Flag => MakeFlag(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Science => MakeScience(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Test => MakeTest(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Satellite => MakeSatellite(book, world, def, allowed, rng, reputationFraction),
+            ContractTypes.Recovery => MakeRescue(book, world, def, allowed, rng, reputationFraction),
+            _ => null,
+        };
+        if (contract is null)
+            return null;
+        contract.TypeName = type;
+        contract.OfferedUt = ut;
+        contract.State = ContractState.Offered;
+        contract.Seed = (int)(rng.NextUInt64() & 0x7FFFFFFF);
+        ApplyAgentAndTimes(contract, def, world, rng, ut);
+        return contract;
+    }
+
+    private bool TypeLimitReached(ContractBook book, ContractTypeDef def)
+    {
+        var offered = book.OfferedContracts.Count(c => c.TypeName == def.Name);
+        var active = book.ActiveContracts.Count(c => c.TypeName == def.Name);
+        if (offered >= _tuning.MaxOffersPerType)
+            return true;
+        if (def.Scalars.ContainsKey("MaximumAvailable") && offered >= def.Number("MaximumAvailable"))
+            return true;
+        if (def.Scalars.ContainsKey("MaximumActive") && active >= def.Number("MaximumActive"))
+            return true;
+        return def.Scalars.ContainsKey("MaximumExistent") && offered + active >= def.Number("MaximumExistent");
+    }
+
+    private static bool Duplicate(ContractBook book, string type, Func<Contract, bool> same) =>
+        book.Contracts.Any(c => (c.State == ContractState.Offered || c.State == ContractState.Active) && c.TypeName == type && same(c));
+
+    // ---- flag -------------------------------------------------------------------------------------------------------------------------
+
+    private Contract? MakeFlag(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
+    {
+        var bodies = world.Bodies
+            .Where(b => !b.IsSun && Reached(book, world, b.Name) && !book.Has("Flag:" + b.Name) && !Duplicate(book, def.Name, c => c.Body == b.Name))
+            .ToList();
+        if (bodies.Count == 0)
+            return null;
+        var body = rng.Pick(bodies);
+        var prestige = body.IsHome ? ContractPrestige.Trivial : PickPrestige(allowed, rep, rng, ContractPrestige.Significant);
+        var contract = new Contract
+        {
+            Body = body.Name,
+            Prestige = prestige,
+            TitleKey = ContractTextKeys.FlagTitle,
+            TitleArgs = new List<string> { body.Name },
+            SynopsisKey = ContractTextKeys.FlagSynopsis,
+            SynopsisArgs = new List<string> { body.Name },
+            CompleteKey = ContractTextKeys.FlagComplete,
+            CompleteArgs = new List<string> { body.Name },
+        };
+        contract.Parameters.Add(new ContractParameter { Id = 1, Kind = ParameterKind.PlantFlag, Body = body.Name, TitleKey = ContractTextKeys.FlagParameter, TitleArgs = new List<string> { body.Name } });
+        contract.Rewards = Rewards(def, prestige, body.RewardFactor, 1.0, 1.0, 1.0);
+        return contract;
+    }
+
+    // ---- science ----------------------------------------------------------------------------------------------------------------------
+
+    private Contract? MakeScience(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
+    {
+        var options = new List<(ContractBodyInfo Body, ScienceScope Scope)>();
+        foreach (var b in world.Bodies.Where(b => !b.IsSun))
+        {
+            if (book.Has("Orbit:" + b.Name) || book.Has("Flyby:" + b.Name) || (b.IsHome && book.Has("Space")))
+                options.Add((b, ScienceScope.Space));
+            if (b.IsHome || book.Has("Land:" + b.Name))
+                options.Add((b, ScienceScope.Surface));
+        }
+        options = options.Where(o => !Duplicate(book, def.Name, c => c.Body == o.Body.Name && c.Parameters.Any(p => p.Scope == o.Scope))).ToList();
+        if (options.Count == 0)
+            return null;
+        var (body, scope) = rng.Pick(options);
+        var prestige = body.IsHome ? ContractPrestige.Trivial : PickPrestige(allowed, rep, rng, ContractPrestige.Significant);
+        var space = scope == ScienceScope.Space;
+        var contract = new Contract
+        {
+            Body = body.Name,
+            Prestige = prestige,
+            TitleKey = space ? ContractTextKeys.ScienceSpaceTitle : ContractTextKeys.ScienceSurfaceTitle,
+            TitleArgs = new List<string> { body.Name },
+            SynopsisKey = space ? ContractTextKeys.ScienceSpaceSynopsis : ContractTextKeys.ScienceSurfaceSynopsis,
+            SynopsisArgs = new List<string> { body.Name },
+            CompleteKey = space ? ContractTextKeys.ScienceSpaceComplete : ContractTextKeys.ScienceSurfaceComplete,
+            CompleteArgs = new List<string> { body.Name },
+        };
+        contract.Parameters.Add(new ContractParameter
+        {
+            Id = 1,
+            Kind = ParameterKind.ReturnScience,
+            Body = body.Name,
+            Scope = scope,
+            TitleKey = space ? ContractTextKeys.ScienceSpaceParameter : ContractTextKeys.ScienceSurfaceParameter,
+            TitleArgs = new List<string> { body.Name },
+        });
+        contract.Rewards = Rewards(def, prestige, body.RewardFactor, 1.0, 1.0, 1.0);
+        return contract;
+    }
+
+    // ---- part test --------------------------------------------------------------------------------------------------------------------
+
+    private sealed record TestCandidate(ContractTestPart Part, ContractBodyInfo Body, ContractSituation Situation, List<ParamConstraint> Constraints);
+
+    private Contract? MakeTest(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
+    {
+        var prestige = PickPrestige(allowed, rep, rng);
+        var candidates = new List<TestCandidate>();
+        foreach (var part in world.TestParts)
+        {
+            if (world.PartUnlocked(part.PartName) || Duplicate(book, def.Name, c => c.Parameters.Any(p => p.PartName == part.PartName)))
+                continue;
+            foreach (var body in world.Bodies.Where(b => !b.IsSun && Reached(book, world, b.Name)))
+            {
+                foreach (var situation in AllSituations)
+                {
+                    if (!SituationReachable(book, world, body, situation))
+                        continue;
+                    if (PlanTest(part.Module, prestige, body, situation) is not { } constraints)
+                        continue;
+                    if (RepeatBlocked(part.Module, prestige, body.Name, situation, book.CompletedTests, _tuning.SubjectsToRepeat))
+                        continue;
+                    candidates.Add(new TestCandidate(part, body, situation, constraints));
+                }
+            }
+        }
+        if (candidates.Count == 0)
+            return null;
+        var pick = rng.Pick(candidates);
+        // The second argument is the situation phrase: "@" + its dictionary key + "|" + its own arguments (the texts resolve it at render time).
+        var phrase = "@" + SituationKey(pick.Situation) + "|" + (pick.Situation == ContractSituation.PreLaunch ? "" : pick.Body.Name);
+        var contract = new Contract
+        {
+            Body = pick.Body.Name,
+            Prestige = prestige,
+            TitleKey = ContractTextKeys.TestTitle,
+            TitleArgs = new List<string> { pick.Part.Title, phrase },
+            SynopsisKey = ContractTextKeys.TestSynopsis,
+            SynopsisArgs = new List<string> { pick.Part.Title, phrase },
+            CompleteKey = ContractTextKeys.TestComplete,
+            CompleteArgs = new List<string> { pick.Part.Title },
+        };
+        var parameter = new ContractParameter
+        {
+            Id = 1,
+            Kind = ParameterKind.TestPart,
+            Body = pick.Body.Name,
+            PartName = pick.Part.PartName,
+            TestSituation = pick.Situation,
+            Constraints = pick.Constraints,
+            UseStaging = pick.Part.Module.UseStaging,
+            TitleKey = ContractTextKeys.TestParameter,
+            TitleArgs = new List<string> { pick.Part.Title },
+        };
+        contract.Parameters.Add(parameter);
+        contract.Rewards = Rewards(def, prestige, pick.Body.RewardFactor, 1.0, 1.0, 1.0);
+        return contract;
+    }
+
+    /// <summary>The key of the phrase that says where a part is tested (<c>docs/36</c> section 7).</summary>
+    public static string SituationKey(ContractSituation situation) => situation switch
+    {
+        ContractSituation.PreLaunch => ContractTextKeys.TestAtLaunchSite,
+        ContractSituation.Flying => ContractTextKeys.TestFlying,
+        ContractSituation.Landed => ContractTextKeys.TestLanded,
+        ContractSituation.Orbiting => ContractTextKeys.TestOrbiting,
+        ContractSituation.Splashed => ContractTextKeys.TestSplashed,
+        ContractSituation.SubOrbital => ContractTextKeys.TestSubOrbital,
+        _ => ContractTextKeys.TestEscaping,
+    };
+
+    private static bool SituationReachable(ContractBook book, ContractWorldInfo world, ContractBodyInfo body, ContractSituation situation)
+    {
+        if (body.IsHome)
+        {
+            return situation switch
+            {
+                ContractSituation.Landed or ContractSituation.PreLaunch or ContractSituation.Splashed => true,
+                ContractSituation.Flying => body.HasAtmosphere,
+                ContractSituation.SubOrbital => book.Has("Space"),
+                ContractSituation.Orbiting => book.Has("Orbit:" + body.Name),
+                _ => book.Has("Orbit:" + body.Name),
+            };
+        }
+        return situation switch
+        {
+            ContractSituation.PreLaunch or ContractSituation.Splashed => false,
+            ContractSituation.Landed => book.Has("Land:" + body.Name),
+            ContractSituation.Flying => body.HasAtmosphere && book.Has("Land:" + body.Name),
+            ContractSituation.SubOrbital => book.Has("Land:" + body.Name),
+            ContractSituation.Orbiting => book.Has("Orbit:" + body.Name),
+            _ => book.Has("Flyby:" + body.Name) || book.Has("Orbit:" + body.Name),
+        };
+    }
+
+    private static bool BodyMatches(string? filter, ContractBodyInfo body) => filter switch
+    {
+        null => true,
+        "_Home" => body.IsHome,
+        "_NotHome" => !body.IsHome,
+        "_NotSun" => !body.IsSun,
+        _ => string.Equals(filter, body.Name, StringComparison.Ordinal),
+    };
+
+    private static int BitOf(ContractSituation s) => s switch
+    {
+        ContractSituation.Landed => TestSituationBits.Landed,
+        ContractSituation.Splashed => TestSituationBits.Splashed,
+        ContractSituation.PreLaunch => TestSituationBits.PreLaunch,
+        ContractSituation.Flying => TestSituationBits.Flying,
+        ContractSituation.SubOrbital => TestSituationBits.SubOrbital,
+        ContractSituation.Orbiting => TestSituationBits.Orbiting,
+        _ => TestSituationBits.Escaping,
+    };
+
+    /// <summary>
+    /// The limits a test of <paramref name="module"/> must meet at <paramref name="body"/> in <paramref name="situation"/> for <paramref name="prestige"/> (the module's constraints that apply), or null when that
+    /// test cannot be set (the situation is not in the part's mask, a constraint needs an atmosphere or oxygen the body lacks, or two bounds contradict each other).
+    /// </summary>
+    public static List<ParamConstraint>? PlanTest(TestSubjectModule module, ContractPrestige prestige, ContractBodyInfo body, ContractSituation situation)
+    {
+        var mask = module.SituationMask;
+        foreach (var c in module.Constraints)
+        {
+            if (c.Type == "SITUATION" && BodyMatches(c.Body, body) && c.Number is double v)
+                mask &= (int)v;
+        }
+        var bit = BitOf(situation);
+        if ((mask & bit) == 0)
+            return null;
+        var result = new List<ParamConstraint>();
+        var lower = new Dictionary<string, double>(StringComparer.Ordinal);
+        var upper = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var c in module.For(prestige.ToString()))
+        {
+            if (!BodyMatches(c.Body, body) || (c.SituationMask is int m && (m & bit) == 0))
+                continue;
+            switch (c.Type)
+            {
+                case "ATMOSPHERE":
+                    if (bool.TryParse(c.Value, out var wantAir) && wantAir != body.HasAtmosphere)
+                        return null;
+                    break;
+                case "OXYGEN":
+                    if (bool.TryParse(c.Value, out var wantOxygen) && wantOxygen != body.HasOxygen)
+                        return null;
+                    break;
+                case "ALTITUDE":
+                case "ALTITUDEENV":
+                case "SPEED":
+                case "SPEEDENV":
+                case "DENSITY":
+                    if (c.Number is double n && (c.Test == "LT" || c.Test == "GT"))
+                    {
+                        result.Add(new ParamConstraint { Type = c.Type, Test = c.Test, Number = n });
+                        // The plain and the ENV variants of a type are separate limits in the data, so each tightens only its own kind.
+                        var bounds = c.Test == "GT" ? lower : upper;
+                        bounds[c.Type] = bounds.TryGetValue(c.Type, out var old) ? (c.Test == "GT" ? System.Math.Max(old, n) : System.Math.Min(old, n)) : n;
+                    }
+                    break;
+            }
+        }
+        foreach (var kv in lower)
+        {
+            if (upper.TryGetValue(kv.Key, out var up) && kv.Value >= up)
+                return null;
+        }
+        // A density bound means air; a body without any cannot meet it.
+        if (result.Any(c => c.Type == "DENSITY" && c.Test == "GT" && c.Number > 0) && !body.HasAtmosphere)
+            return null;
+        return result;
+    }
+
+    /// <summary>A part's repeatability for a prestige (<c>ALWAYS</c>, <c>BODYANDSITUATION</c> or <c>ONCEPERPART</c>): the data states one per prestige, and a part with none repeats always.</summary>
+    public static string RepeatabilityOf(TestSubjectModule module, ContractPrestige prestige) =>
+        module.Constraints
+            .Where(c => c.Type == "REPEATABILITY" && (c.Prestige is null || c.Prestige == prestige.ToString()))
+            .OrderBy(c => c.Prestige is null ? 1 : 0)
+            .FirstOrDefault()?.Value ?? "ALWAYS";
+
+    /// <summary>How a completed test is remembered: the part, the body and the situation.</summary>
+    public static string SubjectKey(string part, string body, ContractSituation situation) => part + "|" + body + "|" + situation;
+
+    /// <summary>
+    /// True when a test may not be offered again yet (<c>docs/36</c> section 4.5): a part that is <c>ONCEPERPART</c> for the prestige is done for good once any test of it is; <c>BODYANDSITUATION</c> blocks the same
+    /// body and situation for good; <c>ALWAYS</c> blocks only while the same subject is among the last <paramref name="window"/> completed (the data's <c>SubjectsToRepeat</c>, read as slowing a repeat).
+    /// </summary>
+    public static bool RepeatBlocked(TestSubjectModule module, ContractPrestige prestige, string body, ContractSituation situation, IReadOnlyList<string> completed, int window)
+    {
+        var key = SubjectKey(module.PartName, body, situation);
+        switch (RepeatabilityOf(module, prestige))
+        {
+            case "ONCEPERPART":
+                return completed.Any(k => k.StartsWith(module.PartName + "|", StringComparison.Ordinal));
+            case "BODYANDSITUATION":
+                return completed.Contains(key, StringComparer.Ordinal);
+            default:
+                var start = System.Math.Max(0, completed.Count - System.Math.Max(0, window));
+                for (var i = start; i < completed.Count; i++)
+                {
+                    if (string.Equals(completed[i], key, StringComparison.Ordinal))
+                        return true;
+                }
+                return false;
+        }
+    }
+
+    // ---- satellite --------------------------------------------------------------------------------------------------------------------
+
+    private Contract? MakeSatellite(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
+    {
+        var bodies = world.Bodies.Where(b => !b.IsSun && book.Has("Orbit:" + b.Name) && !Duplicate(book, def.Name, c => c.Body == b.Name)).ToList();
+        if (bodies.Count == 0)
+            return null;
+        var body = rng.Pick(bodies);
+        var prestige = PickPrestige(allowed, rep, rng);
+        var kinds = new List<string>();
+        if (def.Flag("AllowEquatorial", true))
+            kinds.Add("Equatorial");
+        if (def.Flag("AllowPolar", true))
+            kinds.Add("Polar");
+        kinds.Add("Specific");
+        var kind = rng.Pick(kinds);
+
+        var floor = body.AtmosphereTop > 0 ? body.AtmosphereTop : 0.0;
+        var minAlt = floor + 0.1 * body.Radius;
+        var maxAlt = System.Math.Max(minAlt * 1.5, System.Math.Min(3.0 * body.Radius, 0.2 * body.SphereOfInfluence));
+        var reach = prestige switch { ContractPrestige.Trivial => 0.35, ContractPrestige.Significant => 0.7, _ => 1.0 };
+        var u = rng.NextDouble() * reach;
+        var periapsis = minAlt + (maxAlt - minAlt) * u * u;
+        var altDifficulty = def.Number(prestige + "AltitudeDifficulty", 0.2);
+        var incDifficulty = def.Number(prestige + "InclinationDifficulty", 0.2);
+        var apoapsis = periapsis * (1.0 + altDifficulty * rng.NextDouble());
+        var inclination = kind switch
+        {
+            "Equatorial" => 0.0,
+            "Polar" => 90.0,
+            _ => rng.Range(0.0, 90.0 * incDifficulty),
+        };
+        var deviation = def.Number(prestige + "Deviation", 5.0);
+        var deviationWord = prestige switch
+        {
+            ContractPrestige.Trivial => ContractTextKeys.DeviationReasonable,
+            ContractPrestige.Significant => ContractTextKeys.DeviationMarginal,
+            _ => ContractTextKeys.DeviationMinimal,
+        };
+        var (titleKey, synopsisKey, completeKey, args) = kind switch
+        {
+            "Equatorial" => (ContractTextKeys.SatelliteEquatorialTitle, ContractTextKeys.SatelliteEquatorialSynopsis, ContractTextKeys.SatelliteEquatorialComplete, new List<string> { body.Name }),
+            "Polar" => (ContractTextKeys.SatellitePolarTitle, ContractTextKeys.SatellitePolarSynopsis, ContractTextKeys.SatellitePolarComplete, new List<string> { body.Name }),
+            _ => (ContractTextKeys.SatelliteSpecificTitle, ContractTextKeys.SatelliteSpecificSynopsis, ContractTextKeys.SatelliteSpecificComplete, new List<string> { body.Name }),
+        };
+        var contract = new Contract
+        {
+            Body = body.Name,
+            Prestige = prestige,
+            TitleKey = titleKey,
+            TitleArgs = args,
+            SynopsisKey = synopsisKey,
+            SynopsisArgs = new List<string>(args),
+            CompleteKey = completeKey,
+            CompleteArgs = new List<string>(args),
+        };
+        contract.Parameters.Add(new ContractParameter
+        {
+            Id = 1,
+            Kind = ParameterKind.ReachOrbit,
+            Body = body.Name,
+            PeriapsisAltitude = System.Math.Round(periapsis),
+            ApoapsisAltitude = System.Math.Round(apoapsis),
+            InclinationDegrees = System.Math.Round(inclination, 1),
+            AltitudeTolerance = deviation,
+            AngleTolerance = System.Math.Round(deviation / 100.0 * 180.0, 1),
+            TitleKey = ContractTextKeys.SatelliteOrbitParameter,
+            TitleArgs = new List<string> { body.Name, deviationWord },
+        });
+
+        double fundsMult = 1.0, sciMult = 1.0, repMult = 1.0;
+        if (body.IsHome)
+        {
+            fundsMult *= def.Block("Funds", "HomeMultiplier", 1.0);
+            sciMult *= def.Block("Science", "HomeMultiplier", 1.0);
+            repMult *= def.Block("Reputation", "HomeMultiplier", 1.0);
+        }
+        if (kind == "Polar")
+        {
+            fundsMult *= def.Block("Funds", "PolarMultiplier", 1.0);
+            sciMult *= def.Block("Science", "PolarMultiplier", 1.0);
+            repMult *= def.Block("Reputation", "PolarMultiplier", 1.0);
+        }
+
+        // An extra part the satellite has to carry, from the requests whose part the player has.
+        var requests = def.RequestsOf("PART_REQUEST")
+            .Where(r => r.All("Part").Count > 0 && r.All("Part").Any(world.PartUnlocked))
+            .ToList();
+        if (requests.Count > 0 && rng.NextDouble() < _tuning.SatellitePartChance)
+        {
+            var request = requests[rng.PickWeighted(requests.Select(r => r.TierNumber(prestige.ToString(), "Weight", 1.0)).ToList())];
+            var partName = request.All("Part").First(world.PartUnlocked);
+            contract.Parameters.Add(new ContractParameter
+            {
+                Id = 2,
+                Kind = ParameterKind.HasPart,
+                PartName = partName,
+                TitleKey = ContractTextKeys.SatellitePartParameter,
+                TitleArgs = new List<string> { request.First("PartDescription") ?? world.PartTitle(partName), request.First("VesselDescription") ?? "satellite" },
+            });
+            fundsMult *= request.TierNumber(prestige.ToString(), "FundsMultiplier", 1.0);
+            sciMult *= request.TierNumber(prestige.ToString(), "ScienceMultiplier", 1.0);
+            repMult *= request.TierNumber(prestige.ToString(), "ReputationMultiplier", 1.0);
+            contract.Rewards = Rewards(def, prestige, body.RewardFactor, fundsMult, sciMult, repMult);
+            var minimumScience = request.Number("MinimumScience");
+            contract.Rewards.RewardScience = System.Math.Max(contract.Rewards.RewardScience, minimumScience);
+            return contract;
+        }
+        contract.Rewards = Rewards(def, prestige, body.RewardFactor, fundsMult, sciMult, repMult);
+        return contract;
+    }
+
+    // ---- rescue -----------------------------------------------------------------------------------------------------------------------
+
+    private Contract? MakeRescue(ContractBook book, ContractWorldInfo world, ContractTypeDef def, IReadOnlyList<ContractPrestige> allowed, ContractRandom rng, double rep)
+    {
+        if (!world.CanSpawnRescue || !def.Flag("AllowKerbalRescue", true))
+            return null;
+        var bodies = world.Bodies.Where(b => !b.IsSun && book.Has("Orbit:" + b.Name) && !Duplicate(book, def.Name, c => c.Body == b.Name)).ToList();
+        if (bodies.Count == 0)
+            return null;
+        var body = rng.Pick(bodies);
+        var prestige = body.IsHome ? ContractPrestige.Trivial : PickPrestige(allowed, rep, rng, ContractPrestige.Significant);
+        var person = world.NewPersonName!(rng.Next(1_000_000));
+        var home = world.Home!.Name;
+        var contract = new Contract
+        {
+            Body = body.Name,
+            Prestige = prestige,
+            TitleKey = ContractTextKeys.RescueTitle,
+            TitleArgs = new List<string> { person, body.Name },
+            SynopsisKey = ContractTextKeys.RescueSynopsis,
+            SynopsisArgs = new List<string> { person, body.Name, home },
+            CompleteKey = ContractTextKeys.RescueComplete,
+            CompleteArgs = new List<string> { person, "our" },
+        };
+        contract.Parameters.Add(new ContractParameter
+        {
+            Id = 1,
+            Kind = ParameterKind.RescuePerson,
+            Body = body.Name,
+            PersonName = person,
+            TitleKey = ContractTextKeys.RescueParameter,
+            TitleArgs = new List<string> { person },
+        });
+        contract.Rewards = Rewards(def, prestige, body.RewardFactor, 1.0, 1.0, 1.0);
+        return contract;
+    }
+
+    /// <summary>The altitude a stranded person is put at: above the atmosphere (or the surface) by a share of the body's radius.</summary>
+    public double RescueAltitude(ContractBodyInfo body) => (body.AtmosphereTop > 0 ? body.AtmosphereTop : 0.0) + _tuning.RescueAltitudeRadiusFraction * body.Radius;
+
+    // ---- rewards, agent, times --------------------------------------------------------------------------------------------------------
+
+    /// <summary>The contract's base rewards before the difficulty (<c>docs/36</c> section 6): the type's base numbers times the prestige and body factors and any request multipliers.</summary>
+    public ContractRewards Rewards(ContractTypeDef def, ContractPrestige prestige, double bodyFactor, double fundsMult, double sciMult, double repMult)
+    {
+        var funds = _tuning.PrestigeFunds[prestige] * bodyFactor * fundsMult;
+        var science = _tuning.PrestigeScience[prestige] * bodyFactor * sciMult;
+        var reputation = _tuning.PrestigeReputation[prestige] * bodyFactor * repMult;
+        return new ContractRewards
+        {
+            AdvanceFunds = System.Math.Round(def.Block("Funds", "BaseAdvance") * funds),
+            RewardFunds = System.Math.Round(def.Block("Funds", "BaseReward") * funds),
+            FailureFunds = System.Math.Round(def.Block("Funds", "BaseFailure") * funds),
+            RewardScience = System.Math.Round(def.Block("Science", "BaseReward") * science, 1),
+            RewardReputation = System.Math.Round(def.Block("Reputation", "BaseReward") * reputation),
+            FailureReputation = System.Math.Round(def.Block("Reputation", "BaseFailure") * reputation),
+            DeclineReputation = System.Math.Round(def.Block("Reputation", "BaseFailure") * reputation * _tuning.DeclineReputationFraction),
+        };
+    }
+
+    private void ApplyAgentAndTimes(Contract contract, ContractTypeDef def, ContractWorldInfo world, ContractRandom rng, double ut)
+    {
+        if (_catalogue.Agents.Count > 0)
+        {
+            var weights = _catalogue.Agents.Select(a => 1.0 + (contract.TypeName is ContractTypes.Science or ContractTypes.Test && a.Has("Scientific") ? 2.0 : 0.0)).ToList();
+            var agent = _catalogue.Agents[rng.PickWeighted(weights)];
+            contract.Agent = agent.Name;
+            // Direction from the file's own header comments (commercial: bigger funds stakes, stern and easy-going: bigger and smaller reputation stakes); the size is a stand-in.
+            var fundsScale = 1.0 + (agent.Has("Commercial") ? _tuning.MentalityStrength * Math1(agent.WeightOf("Commercial")) : 0.0);
+            var repScale = 1.0 + (agent.Has("Stern") ? _tuning.MentalityStrength * Math1(agent.WeightOf("Stern")) : 0.0)
+                - (agent.Has("EasyGoing") ? _tuning.MentalityStrength * Math1(agent.WeightOf("EasyGoing")) : 0.0);
+            var r = contract.Rewards;
+            r.AdvanceFunds = System.Math.Round(r.AdvanceFunds * fundsScale);
+            r.RewardFunds = System.Math.Round(r.RewardFunds * fundsScale);
+            r.FailureFunds = System.Math.Round(r.FailureFunds * fundsScale);
+            r.RewardReputation = System.Math.Round(r.RewardReputation * repScale);
+            r.FailureReputation = System.Math.Round(r.FailureReputation * repScale);
+            r.DeclineReputation = System.Math.Round(r.DeclineReputation * repScale);
+        }
+        var days = _tuning.DaySeconds;
+        var min = def.Block("Expiration", "MinimumExpireDays", 1.0);
+        var max = def.Block("Expiration", "MaximumExpireDays", 7.0);
+        contract.ExpireUt = ut + rng.Range(min, System.Math.Max(min, max)) * days;
+        contract.DeadlineSeconds = def.Block("Expiration", "DeadlineDays", 365.0) * days;
+    }
+
+    private static double Math1(double weight) => weight <= 0.0 ? 1.0 : weight;
+
+    /// <summary>A short line saying what a contract's number is, for logs and tests.</summary>
+    public static string Describe(Contract c) =>
+        c.TypeName + " " + c.Prestige + " " + (c.Body ?? "-") + " advance " + c.Rewards.AdvanceFunds.ToString("0", Inv) + " reward " + c.Rewards.RewardFunds.ToString("0", Inv);
+}

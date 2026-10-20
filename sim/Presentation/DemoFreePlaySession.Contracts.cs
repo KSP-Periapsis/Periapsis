@@ -1,0 +1,402 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Contracts;
+using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Contracts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Resources;
+using Periapsis.Sim.Save;
+using Periapsis.Sim.Science;
+using Periapsis.Sim.Vessel;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 421 (career steps 08 and 09): the session's side of reputation and contracts. It owns the engine of a career game, builds the one-second observations the engine checks its parameters against, forwards
+/// the discrete events (flag, science, recovery, a person lost), puts a stranded person in space for a rescue, applies the crew death penalty, and keeps reputation and contract progress with the launch mark a
+/// revert goes back to. Sandbox and Science mode never bind it.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    public const double ContractStepSeconds = 1.0;
+
+    private double _contractsLastUt = double.NaN;
+    private IReadOnlyList<ContractTestPart>? _contractTestParts;
+    private PartCatalogueKey? _contractTestPartsFor;
+
+    private readonly record struct PartCatalogueKey(object Catalogue);
+
+    /// <summary>The contracts engine of a career game, or null (sandbox, science, or not yet bound).</summary>
+    public ContractEngine? Contracts { get; private set; }
+
+    /// <summary>The one function that pays out and charges (milestones, contracts, the crew loss), or null outside a career game.</summary>
+    public CareerRewards? Rewards { get; private set; }
+
+    /// <summary>The reputation of a career game, or null.</summary>
+    public ReputationAccount? Reputation { get; private set; }
+
+    /// <summary>The install's contract definitions (set by the session bootstrap; the engine is bound with them).</summary>
+    public ContractsCatalogue? ContractCatalogue { get; set; }
+
+    /// <summary>The words of contracts (the install's dictionary); keys until the host sets it.</summary>
+    public ContractTexts ContractTexts { get; set; } = ContractTexts.Plain;
+
+    /// <summary>True when this is a career game with a bound contracts engine.</summary>
+    public bool ContractsActive => Contracts is not null && GameModeRules.HasContracts(_gameMode);
+
+    /// <summary>True when this is a career game with a reputation account.</summary>
+    public bool ReputationActive => Reputation is not null && GameModeRules.HasReputation(_gameMode);
+
+    /// <summary>
+    /// Binds reputation, the reward function and the contracts engine to <paramref name="state"/> (the host calls it for a game whose mode has them, after setting <see cref="Funds"/>). The engine's world, host and
+    /// limit are this session's; <paramref name="seed"/> is the game's seed (the first offers follow from it); <paramref name="save"/> writes <c>career.json</c>. Does nothing without
+    /// <see cref="ContractCatalogue"/> (the install's definitions could not be read).
+    /// </summary>
+    public void BindContracts(CareerState state, int seed, Action? save)
+    {
+        if (ContractCatalogue is not { } catalogue)
+            return;
+        var flags = GameModeRules.Flags(_gameMode);
+        Reputation = flags.Reputation ? new ReputationAccount(state, () => _difficulty, save, () => World.UniversalTime) : null;
+        Rewards = new CareerRewards(_funds, Reputation, points => AddSciencePoints(points), () => _difficulty);
+        if (!flags.Contracts)
+        {
+            Contracts = null;
+            return;
+        }
+        var engine = new ContractEngine(state, catalogue, Rewards, () => _difficulty, seed, save)
+        {
+            World = BuildContractWorld,
+            Host = new StrandedHost(this),
+            ActiveLimit = () => ActiveContractLimit,
+        };
+        Contracts = engine;
+        ScienceEventRaised += OnScienceForContracts;
+        PartAvailability.ContractProvides = ContractProvidesPart;
+    }
+
+    // ---- the clock ------------------------------------------------------------------------------------------------------------------------
+
+    private void TickContracts()
+    {
+        if (!ContractsActive)
+            return;
+        var ut = World.UniversalTime;
+        if (!double.IsNaN(_contractsLastUt) && System.Math.Abs(ut - _contractsLastUt) < ContractStepSeconds)
+            return;
+        _contractsLastUt = ut;
+        Contracts!.HomeBody = HomeBodyName;
+        Contracts.Tick(ut);
+        if (World.Vessels.Count > 0)
+            Contracts.Observe(ut, BuildContractObservations());
+    }
+
+    /// <summary>Runs the contracts clock at the current time (the hub does it when Mission Control opens, so offers exist before any flight).</summary>
+    public void ContractsTickNow()
+    {
+        if (!ContractsActive)
+            return;
+        Contracts!.HomeBody = HomeBodyName;
+        Contracts.Tick(World.UniversalTime);
+    }
+
+    // ---- what the engine sees ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>What the engine sees of every vessel now (flags and released clamps are not vessels in this sense).</summary>
+    public IReadOnlyList<VesselObservation> BuildContractObservations()
+    {
+        var list = new List<VesselObservation>();
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var entry = World.Vessels[i];
+            if (entry.Kind is VesselKind.Flag or VesselKind.GroundFixture)
+                continue;
+            var body = FindBody(World, entry.Vessel.DominantBodyId);
+            if (body.Name is not { Length: > 0 } bodyName)
+                continue;
+            var landed = IsVesselLanded(i);
+            var state = PositionOf(i, body);
+            var situation = ClassifySituation(landed, body, state, IsSplashedVessel(i));
+            var radius = body.EquatorialRadius ?? 0.0;
+            var altitude = state is { } s0 ? s0.Position.Magnitude - radius : 0.0;
+            var atmosphereTop = body.AtmosphereTopAltitude ?? 0.0;
+            var speed = 0.0;
+            double? apoapsis = null, periapsis = null, inclination = null;
+            if (state is { } s)
+            {
+                var nearSurface = landed || (atmosphereTop > 0.0 && altitude < atmosphereTop);
+                speed = nearSurface ? (s.Velocity - BodyFixedFrame.SurfaceVelocity(s.Position, body.RotationPeriod)).Magnitude : s.Velocity.Magnitude;
+                if (situation is VesselSituation.Orbiting && body.Mu > 0.0)
+                {
+                    var el = TwoBody.ElementsFromState(body.Mu, new StateVector(s.Position, s.Velocity), World.UniversalTime, body.Id);
+                    if (el.Eccentricity < 1.0 && el.SemiMajorAxis > 0.0)
+                    {
+                        periapsis = el.SemiMajorAxis * (1.0 - el.Eccentricity) - radius;
+                        apoapsis = el.SemiMajorAxis * (1.0 + el.Eccentricity) - radius;
+                        inclination = el.InclinationDegrees;
+                    }
+                }
+            }
+            var crew = entry.Crew is { } aboard ? aboard.Values.SelectMany(n => n).Distinct(StringComparer.Ordinal).ToList() : new List<string>();
+            var parts = new List<PartRef>();
+            var activated = new List<PartRef>();
+            if (entry.AssemblyParts is { } assembly)
+            {
+                foreach (var part in assembly)
+                {
+                    var reference = new PartRef(part.PartInstanceId, part.PartName);
+                    parts.Add(reference);
+                    if (entry.ActivatedPartIds is { } ids && ids.Contains(part.PartInstanceId))
+                        activated.Add(reference);
+                }
+            }
+            list.Add(new VesselObservation(
+                string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i : entry.Vessel.Name!,
+                bodyName,
+                ContractSituationOf(situation, i == PrimaryVesselIndex && StandingOnPadDeck),
+                altitude,
+                speed,
+                i == PrimaryVesselIndex ? _lastAir.Density : 0.0,
+                apoapsis,
+                periapsis,
+                inclination,
+                entry.Kind == VesselKind.Eva,
+                crew,
+                parts,
+                activated));
+        }
+        return list;
+    }
+
+    private static ContractSituation ContractSituationOf(VesselSituation situation, bool onPad) => situation switch
+    {
+        VesselSituation.Landed => onPad ? ContractSituation.PreLaunch : ContractSituation.Landed,
+        VesselSituation.Splashed => ContractSituation.Splashed,
+        VesselSituation.Flying => ContractSituation.Flying,
+        VesselSituation.SubOrbital => ContractSituation.SubOrbital,
+        VesselSituation.Orbiting => ContractSituation.Orbiting,
+        _ => ContractSituation.Escaping,
+    };
+
+    /// <summary>What the generator reads of the game: the bodies, the parts that can be tested, what is unlocked, who can be named for a rescue.</summary>
+    private ContractWorldInfo? BuildContractWorld()
+    {
+        if (World.Bodies.Count == 0)
+            return null;
+        var bodies = new List<ContractBodyInfo>();
+        foreach (var b in World.Bodies)
+        {
+            if (b.Name is not { Length: > 0 } name)
+                continue;
+            var top = b.AtmosphereTopAltitude ?? 0.0;
+            var home = b.Id == PadBodyId;
+            // Only the home body's air is breathable: nothing in the data says otherwise (docs/36 section 4.4).
+            bodies.Add(new ContractBodyInfo(name, home, b.ParentId is null, top > 0.0, home && top > 0.0, b.EquatorialRadius ?? 0.0, top, b.SphereOfInfluenceRadius, ScienceBodies?.Find(name)?.Recovery ?? 1.0));
+        }
+        var parts = ContractTestPartsOf();
+        return new ContractWorldInfo(
+            bodies,
+            parts,
+            name => PartDefinitionByName(name) is { } d && PartAvailability.IsAvailable(d),
+            name => PartDefinitionByName(name) is { } d ? PartDisplayName(d) : name,
+            seed => CrewNames.Generate(unchecked(ApplicantSeed * 31 + seed), 12).First(n => Roster.Find(n) is null));
+    }
+
+    private IReadOnlyList<ContractTestPart> ContractTestPartsOf()
+    {
+        if (TechParts is not { } catalogue)
+            return Array.Empty<ContractTestPart>();
+        if (_contractTestParts is not null && _contractTestPartsFor is { } key && ReferenceEquals(key.Catalogue, catalogue))
+            return _contractTestParts;
+        var list = new List<ContractTestPart>();
+        foreach (var part in catalogue.Parts)
+        {
+            if (part.HiddenFromCatalogue || TestSubjectData.ReadPart(part) is not { } module)
+                continue;
+            list.Add(new ContractTestPart(part.Name, PartDisplayName(part), module));
+        }
+        _contractTestPartsFor = new PartCatalogueKey(catalogue);
+        _contractTestParts = list;
+        return list;
+    }
+
+    /// <summary>True when an accepted, unfinished test contract asks for this part: it can be built into a craft whatever the tree says (plan 421; the original hands such parts out with the contract, <c>[H]</c>).</summary>
+    private bool ContractProvidesPart(string partName) =>
+        ContractsActive && Contracts!.Active.Any(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == partName));
+
+    // ---- events ---------------------------------------------------------------------------------------------------------------------------
+
+    private void OnScienceForContracts(ScienceEvent ev)
+    {
+        if (!ContractsActive || ev.Kind is not (ScienceEventKind.Transmitted or ScienceEventKind.Recovered or ScienceEventKind.LabRecovered))
+            return;
+        ScienceScope? scope = ev.Situation switch
+        {
+            ScienceSituation.Landed or ScienceSituation.Splashed => ScienceScope.Surface,
+            ScienceSituation.InSpaceLow or ScienceSituation.InSpaceHigh => ScienceScope.Space,
+            _ => null,
+        };
+        if (!string.IsNullOrEmpty(ev.BodyName))
+            Contracts!.OnScience(ev.BodyName, scope, World.UniversalTime);
+    }
+
+    private void ContractsFlagPlanted(string body)
+    {
+        if (ContractsActive)
+            Contracts!.OnFlagPlanted(body, World.UniversalTime);
+    }
+
+    /// <summary>People died with their vessel: reputation falls for each, and a rescue of one of them fails. A person who goes missing and returns is not this (the terminate path does not call it).</summary>
+    private void ContractsCrewKilled(IReadOnlyList<string> lost)
+    {
+        if (ReputationActive && lost.Count > 0)
+        {
+            var penalty = ReputationTuning.CrewLossPenalty(ContractCatalogue) * lost.Count;
+            Rewards!.Apply(new CareerReward(RewardReason.CrewLoss, string.Join(", ", lost), Reputation: -penalty));
+        }
+        if (ContractsActive)
+            Contracts!.OnPersonLost(lost, World.UniversalTime);
+    }
+
+    private void ContractsVesselRecovered(string vessel, IReadOnlyList<string> crew)
+    {
+        if (ContractsActive && crew.Count > 0)
+            Contracts!.OnRecovered(crew, vessel, World.UniversalTime);
+    }
+
+    private void ContractsVesselTerminated(IReadOnlyList<string> crew)
+    {
+        if (ContractsActive && crew.Count > 0)
+            Contracts!.OnPersonLost(crew, World.UniversalTime);
+    }
+
+    private void ContractsLaunchMark()
+    {
+        Reputation?.MarkLaunch();
+        Contracts?.MarkLaunch();
+    }
+
+    private void ContractsLaunchRestore()
+    {
+        Reputation?.RestoreLaunch();
+        Contracts?.RestoreLaunch();
+    }
+
+    private void ContractsLaunchClear()
+    {
+        Reputation?.ClearLaunchMark();
+        Contracts?.ClearLaunchMark();
+    }
+
+    // ---- what the screens and the debug window call -----------------------------------------------------------------------------------
+
+    /// <summary>Accepts an offer now; null on success, else the refusal text.</summary>
+    public string? AcceptContract(int id) =>
+        ContractsActive ? Contracts!.Accept(id, World.UniversalTime, World.Vessels.Count > 0 ? BuildContractObservations() : Array.Empty<VesselObservation>()) : "Contracts are a career rule.";
+
+    public string? DeclineContract(int id) => ContractsActive ? Contracts!.Decline(id, World.UniversalTime) : "Contracts are a career rule.";
+
+    public string? CancelContract(int id) => ContractsActive ? Contracts!.Cancel(id, World.UniversalTime) : "Contracts are a career rule.";
+
+    /// <summary>The debug refresh: throws the unaccepted offers away and makes new ones.</summary>
+    public int RefreshContractOffers()
+    {
+        if (!ContractsActive)
+            return 0;
+        Contracts!.HomeBody = HomeBodyName;
+        return Contracts.RefreshOffers(World.UniversalTime, replace: true);
+    }
+
+    /// <summary>The debug cheat: reputation up or down by <paramref name="amount"/>, undiminished by the difficulty. Career only.</summary>
+    public void AddReputation(double amount)
+    {
+        if (ReputationActive)
+            Reputation!.Add(amount, ReputationReason.Cheat, "Debug", scale: false);
+    }
+
+    // ---- a stranded person --------------------------------------------------------------------------------------------------------------------
+
+    private sealed class StrandedHost : IContractHost
+    {
+        private readonly DemoFreePlaySession _session;
+
+        public StrandedHost(DemoFreePlaySession session) => _session = session;
+
+        public bool SpawnStranded(string person, string body, double altitudeMetres) => _session.SpawnStrandedPerson(person, body, altitudeMetres);
+
+        public void RemoveStranded(string person) => _session.RemoveStrandedPerson(person);
+    }
+
+    /// <summary>Puts <paramref name="person"/> outside a vessel in a circular orbit of <paramref name="bodyName"/> at <paramref name="altitudeMetres"/>, on rails, in the roster as outside. False when the body is unknown.</summary>
+    public bool SpawnStrandedPerson(string person, string bodyName, double altitudeMetres)
+    {
+        BodyRecord? found = null;
+        foreach (var b in World.Bodies)
+        {
+            if (string.Equals(b.Name, bodyName, StringComparison.Ordinal))
+                found = b;
+        }
+        if (found is not { } body || body.Mu <= 0.0 || (body.EquatorialRadius ?? 0.0) <= 0.0)
+            return false;
+        var radius = (body.EquatorialRadius ?? 0.0) + System.Math.Max(0.0, altitudeMetres);
+        var speed = System.Math.Sqrt(body.Mu / radius);
+        var ut = World.UniversalTime;
+        OrbitalElements elements;
+        try
+        {
+            elements = TwoBody.ElementsFromState(body.Mu, new StateVector(new Vec3(radius, 0.0, 0.0), new Vec3(0.0, speed, 0.0)), ut, body.Id);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        var partId = EvaPartName + "_" + System.Math.Abs(person.GetHashCode()).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var propellant = new ResourceDefinition(EvaPropellantName, EvaMotion.PropellantKgPerUnit);
+        var inventory = new ResourceInventory(EvaMotion.DryMassKg, new[]
+        {
+            ResourceTank.Create(propellant, EvaMotion.PropellantCapacityUnits, EvaMotion.PropellantCapacityUnits, flowMode: ResourceFlowMode.NoFlow, ownerPartInstanceId: partId),
+        });
+        if (Roster.Find(person) is null)
+        {
+            var roles = new[] { CrewRole.Pilot, CrewRole.Engineer, CrewRole.Scientist };
+            World.Roster.Add(new CrewMember(person, roles[System.Math.Abs(person.GetHashCode()) % roles.Length], CrewStatus.Eva));
+        }
+        else
+        {
+            World.Roster.SetStatus(person, CrewStatus.Eva);
+        }
+        World.AddVessel(new WorldVessel(
+            new RailsVessel(body.Id, elements, ut, person),
+            Inventory: inventory,
+            PartNames: new[] { EvaPartName },
+            Sit: null,
+            AssemblyParts: new[] { new CraftAssemblyPart(partId, EvaPartName, new Pose(Vec3.Zero, Quat.Identity), inventory.TotalMassKg) },
+            Attitude: Quat.Identity,
+            OnRails: true,
+            Crew: new Dictionary<string, IReadOnlyList<string>> { [partId] = new[] { person } },
+            Kind: VesselKind.Eva));
+        return true;
+    }
+
+    /// <summary>Takes a stranded person's vessel away when its contract did not finish, if the person is still out there (a person already aboard another vessel stays). The controlled vessel is never removed.</summary>
+    public void RemoveStrandedPerson(string person)
+    {
+        for (var i = World.Vessels.Count - 1; i >= 0; i--)
+        {
+            var entry = World.Vessels[i];
+            if (entry.Kind != VesselKind.Eva || i == PrimaryVesselIndex || entry.Crew is not { } crew || !crew.Values.Any(names => names.Contains(person)))
+                continue;
+            RemoveVesselCore(i);
+            if (Roster.Find(person) is { Status: CrewStatus.Eva })
+                World.Roster.Remove(person);
+            return;
+        }
+    }
+}

@@ -30,6 +30,18 @@ public enum FundsReason
 
     /// <summary>A building was upgraded (plan 417).</summary>
     Facility,
+
+    /// <summary>A contract's advance, paid on accepting it (plan 421).</summary>
+    ContractAdvance,
+
+    /// <summary>A contract's completion reward (plan 421).</summary>
+    ContractReward,
+
+    /// <summary>A contract's failure or cancellation penalty (plan 421).</summary>
+    ContractPenalty,
+
+    /// <summary>A first-time milestone's reward (plan 421).</summary>
+    Milestone,
 }
 
 /// <summary>One change of the balance: <paramref name="Amount"/> is signed (negative: spent).</summary>
@@ -84,6 +96,13 @@ public sealed class FundsAccount : ICrewFunds
     {
         if (amount > 0.0)
             Apply(amount, reason);
+    }
+
+    /// <summary>A penalty (plan 421): takes <paramref name="amount"/> off the balance even when that leaves it below zero (a failed contract's fine is owed, not refused). A zero or negative amount does nothing.</summary>
+    public void Lose(double amount, FundsReason reason)
+    {
+        if (amount > 0.0)
+            Apply(-amount, reason);
     }
 
     /// <summary>Puts the balance at <paramref name="balance"/> (a revert, the cheat), recording the difference.</summary>

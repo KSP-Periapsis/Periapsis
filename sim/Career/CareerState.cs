@@ -55,6 +55,22 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     [JsonProperty("reputation")]
     public double Reputation { get; set; }
 
+    /// <summary>Plan 421: the last reputation changes with their reasons (display only; <see cref="ReputationTuning.LogLength"/> entries, oldest first).</summary>
+    [JsonProperty("reputationLog")]
+    public List<ReputationLogEntry> ReputationLog { get; set; } = new();
+
+    /// <summary>Plan 421: the reputation at the current flight's launch, put back by a revert; null outside a flight.</summary>
+    [JsonProperty("launchReputation", NullValueHandling = NullValueHandling.Ignore)]
+    public double? LaunchReputation { get; set; }
+
+    /// <summary>Plan 421: the contracts, the milestones reached and the generator's state (<c>Periapsis.Sim.Contracts.ContractBook</c>); null until the first contract is offered.</summary>
+    [JsonProperty("contracts", NullValueHandling = NullValueHandling.Ignore)]
+    public Periapsis.Sim.Contracts.ContractBook? Contracts { get; set; }
+
+    /// <summary>Plan 421: the contract book (as JSON) at the current flight's launch, put back by a revert; null outside a flight.</summary>
+    [JsonProperty("launchContracts", NullValueHandling = NullValueHandling.Ignore)]
+    public string? LaunchContracts { get; set; }
+
     /// <summary>Tech nodes researched, by id (step 07).</summary>
     [JsonProperty("unlockedTechNodes")]
     public List<string> UnlockedTechNodes { get; set; } = new();
