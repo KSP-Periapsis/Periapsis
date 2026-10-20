@@ -144,6 +144,18 @@ public static class PartSoundData
         return voices.Count == 0 ? null : new PartSoundSpec(definition.Name, voices);
     }
 
+    /// <summary>
+    /// The first <c>AUDIO</c> voice of the named <c>EFFECTS</c> group of a part, for a sound the game plays by name (the repair kit's <c>repair1</c> and <c>repair2</c>, plan 452) rather than one a
+    /// module key binds. Null when the part has no such group or it names no clip.
+    /// </summary>
+    public static SoundVoice? TryEffectVoice(PartDefinition definition, string group)
+    {
+        Guard.ThrowIfNull(definition);
+        var groupNode = definition.SourceNode.Nodes.FirstOrDefault(n => n.Name == "EFFECTS")?.Nodes.FirstOrDefault(n => n.Name == group);
+        var audio = groupNode?.Nodes.FirstOrDefault(n => Array.IndexOf(AudioNodeNames, n.Name) >= 0);
+        return audio is null ? null : ParseAudio(audio, SoundRole.Other, group);
+    }
+
     private static SoundVoice? ParseAudio(ConfigNode audio, SoundRole role, string group)
     {
         var clips = audio.GetValues("clip");

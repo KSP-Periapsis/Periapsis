@@ -13,7 +13,7 @@ namespace Periapsis.GodotHead;
 
 /// <summary>
 /// The <c>science</c> scenario (plan 405): experiments, data, transmitting and recovering through the part windows and the science dialog, as the player meets them. Two scripts
-/// (<c>-science-script pad|eva</c>, default pad):
+/// (<c>-science-script pad|eva|archive|kits</c>, default pad; <c>kits</c> is in <c>ScienceCheck.Kits.cs</c>, plan 452):
 /// <list type="bullet">
 /// <item><c>pad</c> (Science Jr. on the pad): open the pod's window and run the crew report (the dialog opens with the result text, the data amount and its buttons; Keep closes it and
 /// the data stays in the pod), run the goo and press Transmit (the packets go out, the data leaves the canister, the ledger records a transmission worth the goo's scalar), then recover
@@ -23,7 +23,7 @@ namespace Periapsis.GodotHead;
 /// </list>
 /// Buttons are pressed by emitting their <c>pressed</c> signal, so the handlers a click runs are the ones exercised.
 /// </summary>
-public sealed class ScienceCheck
+public sealed partial class ScienceCheck
 {
     public const string Scenario = "science";
     public const double ScenarioSeconds = 80.0;
@@ -59,9 +59,12 @@ public sealed class ScienceCheck
         _saveShot = saveShot;
         _outDir = outDir;
         _log = log;
-        _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : "pad";
+        _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "kits", StringComparison.OrdinalIgnoreCase) ? "kits"
+            : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : "pad";
         if (_scriptName == "eva")
             BuildEvaScript();
+        else if (_scriptName == "kits")
+            BuildKitsScript();
         else if (_scriptName == "archive")
             BuildArchiveScript();
         else

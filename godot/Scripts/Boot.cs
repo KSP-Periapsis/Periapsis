@@ -530,7 +530,7 @@ public partial class Boot : Node3D
             craft = AsymmetricPhysicsCheck.WriteCraft(outDir);
         // Plan 405: the science scenario flies a probe with a pod, goo and sensors on the pad (script pad) or a vehicle with a low seat (script eva).
         if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
-            craft = ReadArg(args, "-science-script") == "eva"
+            craft = ReadArg(args, "-science-script") is "eva" or "kits"
                 ? System.IO.Path.Combine(roots.InstallRoot, "Ships", "SPH", "Aeris 4A.craft")
                 : System.IO.Path.Combine(roots.InstallRoot, "Ships", "VAB", "Science Jr.craft");
         _installRoot = roots.InstallRoot;
@@ -942,7 +942,10 @@ public partial class Boot : Node3D
         if (EvaCheck.IsScenario(harnessScenario))
             _evaCheck = new EvaCheck(_session, _vessel, _flags!, _evaChute!, _input, _camera, _hud, () => _bodies?.NodeFor(_session.PadBodyId), site == "orbit" ? "orbit" : (ReadArg(args, "-eva-script") ?? "ground"), () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (ScienceCheck.IsScenario(harnessScenario))
+        {
             _scienceCheck = new ScienceCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log, ReadArg(args, "-science-script") ?? "pad");
+            _scienceCheck.UseSoundShots(() => _sound?.ShotsWithClip("repairKit_repair") ?? 0);
+        }
         if (_evaCheck is not null && _picker is not null)
             _evaCheck.SetCollideSources(i => _others?.NodesFor(i), _picker);
         if (VesselsCheck.IsScenario(harnessScenario))

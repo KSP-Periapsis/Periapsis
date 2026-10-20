@@ -342,6 +342,49 @@ public sealed class SoundRulesTests
         Assert.Empty(d.Step(none, 1.0, 0.0, 0, 0, At(Periapsis.Sim.Craft.ParachutePhase.Deployed), crashed: true).Shots);
     }
 
+    // The repair kit's cfg shape: named EFFECTS groups no module binds (plan 452).
+    private const string KitPart = @"PART
+{
+    name = soundTestKit
+    EFFECTS
+    {
+        repair1
+        {
+            AUDIO
+            {
+                channel = Ship
+                clip = Squad/Sounds/repairKit_repair1.wav
+                maxVolumeDistance = 150
+            }
+        }
+        repair2
+        {
+            AUDIO
+            {
+                clip = Squad/Sounds/repairKit_repair2.wav
+            }
+        }
+    }
+}";
+
+    [Fact]
+    public void ANamedEffectIsReadFromTheEffectsGroupAndPlaysAtTheEffectsLevelWithNoEngineTrim()
+    {
+        var def = PartDefinition.Parse(KitPart);
+        var one = PartSoundData.TryEffectVoice(def, "repair1")!;
+        var two = PartSoundData.TryEffectVoice(def, "repair2")!;
+        Assert.Equal("Squad/Sounds/repairKit_repair1.wav", one.Clip);
+        Assert.Equal("Squad/Sounds/repairKit_repair2.wav", two.Clip);
+        Assert.Equal(150.0, one.MaxVolumeDistance);
+        Assert.Null(PartSoundData.TryEffectVoice(def, "repair3"));
+        var director = new FlightSoundDirector { Mix = new SoundSettings { Master = 0.5, Effects = 0.5 } };
+        var shot = director.EffectShot(one)!;
+        Assert.Equal(0.25, shot.Volume, Eps); // master times effects, like the staging clip: the engine trim is not applied
+        Assert.Equal(1.0, shot.Pitch, Eps);
+        Assert.Equal(SoundCategory.Effects, shot.Category);
+        Assert.Null(new FlightSoundDirector { Mix = new SoundSettings { Master = 0.0, Effects = 1.0 } }.EffectShot(one)); // silent at master 0
+    }
+
     [Fact]
     public void MusicGainIsMasterTimesTheMusicSlider()
     {

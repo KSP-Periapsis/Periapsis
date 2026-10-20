@@ -205,6 +205,17 @@ public sealed class FlightSoundDirector
         }
     }
 
+    /// <summary>
+    /// A sound the game plays by name once (plan 452: a repair with a kit plays the kit's <c>repair1</c> or <c>repair2</c>), at the effects slider's level like the staging clip (no engine trim: that
+    /// is for the engine loops, plan 434), with the voice's own volume and pitch. Null when the level is zero.
+    /// </summary>
+    public SoundShot? EffectShot(Periapsis.Data.Parts.SoundVoice voice)
+    {
+        var level = SoundRules.EngineLoop(voice, 1.0);
+        var volume = level.Volume * SoundRules.Gain(Mix, SoundCategory.Effects);
+        return volume > 0.0 ? new SoundShot(voice.Clip, SoundCategory.Effects, volume, level.Pitch, null) : null;
+    }
+
     /// <summary>A button click, final volume (the interface slider times the master).</summary>
     public SoundShot UiClick() => new(SoundRules.UiClickClip, SoundCategory.Ui, SoundRules.Gain(Mix, SoundCategory.Ui), 1.0, null);
 

@@ -266,6 +266,35 @@ public sealed partial class FlightSound : Node
         ApplyLoops(sound);
         foreach (var shot in sound.Shots)
             PlayShot(shot);
+        PlayRepair(session);
+    }
+
+    private int _repairsHeard = -1;
+    private Dictionary<string, SoundVoice?>? _repairVoices;
+
+    /// <summary>
+    /// Plan 452: a repair with a kit plays the kit's own effect (<c>repair1</c> or <c>repair2</c>, which the session alternates; the clips are the install's, read from the repair kit's cfg) once, at the effects
+    /// slider's level like the staging clip. The first frame only records the count, so a flight loaded after repairs is silent.
+    /// </summary>
+    private void PlayRepair(DemoFreePlaySession session)
+    {
+        if (_repairVoices is null)
+        {
+            _repairVoices = new Dictionary<string, SoundVoice?>(StringComparer.Ordinal);
+            var kit = session.PartDefinitionByName(DemoFreePlaySession.EvaRepairKitItem);
+            foreach (var effect in new[] { "repair1", "repair2" })
+            {
+                var voice = kit is null ? null : PartSoundData.TryEffectVoice(kit, effect);
+                _repairVoices[effect] = voice;
+                if (voice is not null)
+                    EnqueuePreload(voice.Clip);
+            }
+        }
+        var done = session.RepairsDone;
+        var fresh = _repairsHeard >= 0 && done > _repairsHeard;
+        _repairsHeard = done;
+        if (fresh && _repairVoices.TryGetValue(session.LastRepairEffect, out var played) && played is not null && _director.EffectShot(played) is { } shot)
+            PlayShot(shot);
     }
 
     private static double RcsDuty(DemoFreePlaySession session)
@@ -442,10 +471,17 @@ public sealed partial class FlightSound : Node
         return new LoopPlayer { Player = player, Positional = positional, Clip = loop.Clip, Playable = playable };
     }
 
+    private readonly Dictionary<string, int> _shotsByClip = new(StringComparer.Ordinal);
+
+    /// <summary>One-shots started so far whose clip name contains <paramref name="clipPart"/> (harness; a button click is a shot too, so a count of all of them cannot tell a repair from a click).</summary>
+    public int ShotsWithClip(string clipPart) => _shotsByClip.Where(kv => kv.Key.Contains(clipPart, StringComparison.Ordinal)).Sum(kv => kv.Value);
+
     private void PlayShot(SoundShot shot)
     {
         _shotCount++;
         var stream = StreamFor(shot.Clip, loop: false);
+        if (stream is not null)
+            _shotsByClip[shot.Clip] = _shotsByClip.GetValueOrDefault(shot.Clip) + 1; // only a clip that decoded and played counts
         var positional = shot.PartKey is not null && _partNodes.ContainsKey(shot.PartKey);
         _voices.Add(new SoundVoiceState("shot:" + shot.Clip, shot.Clip, positional, stream is not null, shot.Volume, shot.Pitch, false));
         if (stream is null)

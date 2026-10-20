@@ -3,7 +3,9 @@
 using System.Globalization;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Science;
+using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Physics;
@@ -258,8 +260,14 @@ public sealed partial class DemoFreePlaySession
     public double? EvaGapToPart(int vesselIndex, string partId)
     {
         if (PrimaryKind != VesselKind.Eva || vesselIndex == PrimaryVesselIndex || vesselIndex < 0 || vesselIndex >= World.Vessels.Count
-            || !TryPrimaryPhys(out var phys, out var body))
+            || !TryPrimaryPhys(out var phys, out var body) || PartSphere(vesselIndex, partId, body) is not { } sphere)
             return null;
+        return (sphere.Centre - phys.Position).Magnitude - sphere.Radius - EvaMotion.RadiusMetres;
+    }
+
+    /// <summary>The collision sphere of a part of vessel <paramref name="vesselIndex"/> in the inertial frame (centre and radius), or null when it cannot be told.</summary>
+    private (Vec3 Centre, double Radius)? PartSphere(int vesselIndex, string partId, BodyRecord body)
+    {
         var v = World.Vessels[vesselIndex];
         if (v.AssemblyParts is not { Count: > 0 } parts || PositionOf(vesselIndex, body) is not { } state)
             return null;
@@ -273,9 +281,37 @@ public sealed partial class DemoFreePlaySession
             var sphere = spheres.FirstOrDefault(c => c.PartInstanceId == partId);
             if (sphere.RadiusMetres <= 0)
                 sphere = new CollisionSphere(part.LocalPose.Position - com, 1.0, partId);
-            var centre = state.Position + attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
-            return (centre - phys.Position).Magnitude - sphere.RadiusMetres - EvaMotion.RadiusMetres;
+            return (state.Position + attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres)), sphere.RadiusMetres);
         }
+        return null;
+    }
+
+    /// <summary>
+    /// Harness seam (plan 452): puts the controlled person on the ground beside a part of another craft, <paramref name="gapMetres"/> from its sphere (within the reach), on the side they are already
+    /// on and at their own height above the ground. Not a game action: walking up to the part is the player's path. Returns null or why not.
+    /// </summary>
+    public string? PlaceEvaNearPart(int vesselIndex, string partId, double gapMetres = 0.4)
+    {
+        if (PrimaryKind != VesselKind.Eva || vesselIndex == PrimaryVesselIndex || vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "not outside, or not another vessel";
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return "no primary";
+        if (PartSphere(vesselIndex, partId, body) is not { } sphere)
+            return "no such part";
+        var up = phys.Position.Normalized;
+        var away = phys.Position - sphere.Centre;
+        away -= up * Vec3.Dot(away, up);
+        away = away.Magnitude < 1e-6 ? Vec3.Cross(up, Vec3.UnitX).Normalized : away.Normalized;
+        // The part's centre may sit above the person's level: the horizontal distance makes the straight-line gap the asked one (or the part's own radius when it is higher than that).
+        var target = sphere.Radius + EvaMotion.RadiusMetres + gapMetres;
+        var height = Vec3.Dot(sphere.Centre, up) - phys.Position.Magnitude;
+        var across = System.Math.Sqrt(System.Math.Max(target * target - height * height, 0.0));
+        var position = (sphere.Centre - up * height) + away * across;
+        position = position.Normalized * phys.Position.Magnitude;
+        var moved = new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod), phys.UniversalTime, phys.Mass);
+        var state = _attitude;
+        _flight = FlightSession.FromPhysics(moved, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name).WithAttitude(state);
+        CommitFlightToWorld();
         return null;
     }
 

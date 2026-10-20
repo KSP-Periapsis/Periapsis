@@ -180,6 +180,19 @@ public class InventoryKits451Tests
     }
 
     [Fact]
+    public void The_harness_seam_puts_the_person_beside_a_part_within_reach_and_leaves_the_rest_alone()
+    {
+        var (s, craft, _) = Outside();
+        s.SetEvaInputOverride(new EvaInput(Forward: -1), 250);
+        Run(s, 6.0);
+        Assert.Equal("too far away", s.RepairRefusal(craft, Leg)); // walked away: out of reach
+        Assert.Null(s.PlaceEvaNearPart(craft, Leg, 0.4));
+        Assert.InRange(s.EvaGapToPart(craft, Leg)!.Value, 0.39, 0.41);
+        Assert.Equal("needs 1 repair kit, carrying 0", s.RepairRefusal(craft, Leg)); // reach is met, so the kit is what is missing
+        Assert.Equal("no such part", s.PlaceEvaNearPart(craft, "nonesuch"));
+    }
+
+    [Fact]
     public void Kits_left_after_a_repair_are_what_a_save_holds()
     {
         var (s, craft, person) = Outside();

@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Inventory;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.World;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>kits</c> script of the <c>science</c> scenario (plan 452, for plan 451): an engineer goes outside carrying an EVA science kit and a stack of two repair kits, and the pick-up, place, EVA
+/// Science and repair paths are driven through the handlers a click runs: the crew window's buttons, the person's own window (a click on a filled cell puts one on the ground), the lying item's
+/// window (Take) and the broken part's window (Repair). The Aeris 4A is the craft; two of its gear parts are broken once the person stands on the ground.
+/// </summary>
+public sealed partial class ScienceCheck
+{
+    private Func<int>? _soundShots;
+    private readonly List<string> _broken = new();
+    private int _shotsAtStart;
+
+    /// <summary>Gives the harness the count of repair sounds (the kit's clips) the head has started: a repair must start one.</summary>
+    public void UseSoundShots(Func<int> shots) => _soundShots = shots;
+
+    private int CraftIndex() => Enumerable.Range(0, _session.World.Vessels.Count).First(i => _session.World.Vessels[i].Kind == VesselKind.Craft);
+
+    private Button? CrewButton(string name) => _hud.Crew?.EvaButtons.FirstOrDefault(b => b.Name == name);
+
+    private Button? PersonCell(string item)
+    {
+        var window = OpenWindow(0, _person);
+        var row = _session.CarriedRow();
+        var cell = row?.Cells.FirstOrDefault(c => c.PartName == item);
+        return cell is null || window is null || cell.Value.Index >= window.InventoryCells().Count ? null : window.InventoryCells()[cell.Value.Index];
+    }
+
+    private int ItemVessel() => Enumerable.Range(1, _session.World.Vessels.Count - 1).FirstOrDefault(i => _session.IsWorldItem(i), -1);
+
+    private Button? RepairButton(string part) => OpenWindow(CraftIndex(), part)?.ButtonFor(DemoFreePlaySession.ActionRepairPart);
+
+    private int Carried(string item) => _session.CarriedCount(item) ?? -1;
+
+    private void BuildKitsScript()
+    {
+        BuildEvaScript();
+        _script.RemoveRange(3, _script.Count - 3); // keep: go outside, outside, standing
+        _script.Insert(0, ("kits: carry", () =>
+        {
+            var name = _session.PrimaryCrew.Values.SelectMany(n => n).First();
+            var def = _session.PartDefinitionByName(DemoFreePlaySession.EvaPartName)!;
+            var items = _session.ItemCatalogue!;
+            var holder = EditorInventory.Open(def, null, items)!;
+            // The person's two slots start with the chute and the jetpack: the kits take their places (a person carries two slots, so this is the whole load).
+            for (var i = 0; i < holder.Items.SlotCount; i++)
+            {
+                if (holder.Items[i] is { } start)
+                    holder.Items.TryRemove(i, start.Quantity, out _);
+            }
+            var science = holder.Items.TryAdd(items.Get(DemoFreePlaySession.EvaScienceKitItem)!.Value, 1);
+            var repair = holder.Items.TryAdd(items.Get(DemoFreePlaySession.EvaRepairKitItem)!.Value, 2);
+            var node = RosterInventory.ToRosterNode(holder);
+            _session.World.Roster.Update(name, m => (m with { Role = CrewRole.Engineer }).WithNode(node));
+            Check("the engineer carries a science kit and two repair kits when they step out", science.Ok && repair.Ok, $"{name}: science {science.Ok} {science.Refusal}, repair {repair.Ok} {repair.Refusal}, slots {holder.Items.SlotCount}");
+            return 0;
+        }));
+        _script.Add(("kits: break", () =>
+        {
+            Check("the person starts with the kits (the roster's items were carried out)", Carried(DemoFreePlaySession.EvaScienceKitItem) == 1 && Carried(DemoFreePlaySession.EvaRepairKitItem) == 2,
+                $"science {Carried(DemoFreePlaySession.EvaScienceKitItem)}, repair {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
+            var craft = CraftIndex();
+            foreach (var part in _session.World.Vessels[craft].AssemblyParts!)
+            {
+                if (_broken.Count < 2 && _session.BreakableKindOf(part.PartName) is BreakableKind.Leg or BreakableKind.Wheel && _session.BreakPart(craft, part.PartInstanceId, "harness") is null)
+                    _broken.Add(part.PartInstanceId);
+            }
+            Check("two gear parts of the craft are broken", _broken.Count == 2 && _broken.All(p => _session.IsPartBroken(craft, p)), string.Join(",", _broken));
+            _person = _session.World.Vessels[0].AssemblyParts![0].PartInstanceId;
+            _shotsAtStart = _soundShots?.Invoke() ?? 0;
+            _hud.Rail!.ButtonFor(ToolRail.CrewId).EmitSignal(BaseButton.SignalName.Pressed);
+            return 4;
+        }));
+        _script.Add(("crew window: EVA Science", () =>
+        {
+            var button = CrewButton("EvaScience");
+            Check("the crew window is open with an EVA Science button, enabled with the kit carried", _hud.CrewOpen && button is { Disabled: false, Text: "EVA Science" }, $"open {_hud.CrewOpen}, buttons [{string.Join(",", _hud.Crew?.EvaButtons.Select(b => b.Name + (b.Disabled ? "(off)" : "")) ?? Array.Empty<string>())}]");
+            Shot("kits-crew");
+            return 0;
+        }));
+        _script.Add(("place the science kit", () =>
+        {
+            var cell = PersonCell(DemoFreePlaySession.EvaScienceKitItem);
+            Check("the person's window shows the kit in a cell", cell is not null, string.Join(",", _session.CarriedRow()?.Cells.Select(c => c.PartName ?? "-") ?? Array.Empty<string>()));
+            Press(cell);
+            return 4;
+        }));
+        _script.Add(("science kit placed", () =>
+        {
+            Check("one item lies on the ground and the person carries none", _session.WorldItemCount == 1 && Carried(DemoFreePlaySession.EvaScienceKitItem) == 0, $"items {_session.WorldItemCount}, carried {Carried(DemoFreePlaySession.EvaScienceKitItem)}");
+            var button = CrewButton("EvaScience");
+            Check("EVA Science is disabled at once, with the reason as its tooltip", button is { Disabled: true } && button.TooltipText.Contains("needs an EVA science kit", StringComparison.Ordinal), $"disabled {button?.Disabled}, tooltip '{button?.TooltipText}'");
+            Check("the person's window shows the slot empty", PersonSlotsEmptyOf(DemoFreePlaySession.EvaScienceKitItem), string.Join(",", _session.CarriedRow()?.Cells.Select(c => c.PartName ?? "-") ?? Array.Empty<string>()));
+            Shot("kits-placed");
+            return 1;
+        }));
+        _script.Add(("take the science kit", () =>
+        {
+            var item = ItemVessel();
+            var window = item < 0 ? null : OpenWindow(item, _session.World.Vessels[item].AssemblyParts![0].PartInstanceId);
+            var take = window?.ButtonFor(DemoFreePlaySession.ActionTakeItem);
+            Check("the lying item's window offers Take, enabled", take is { Text: "Take" }, $"item vessel {item}, buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(take);
+            return 4;
+        }));
+        _script.Add(("science kit taken", () =>
+        {
+            Check("the item is gone from the world and back in the person's slots", _session.WorldItemCount == 0 && Carried(DemoFreePlaySession.EvaScienceKitItem) == 1, $"items {_session.WorldItemCount}, carried {Carried(DemoFreePlaySession.EvaScienceKitItem)}");
+            Check("EVA Science is enabled again", CrewButton("EvaScience") is { Disabled: false }, $"tooltip '{CrewButton("EvaScience")?.TooltipText}'");
+            return 0;
+        }));
+        _script.Add(("EVA Science: press", () =>
+        {
+            Press(CrewButton("EvaScience"));
+            return 4;
+        }));
+        _script.Add(("EVA Science: result", () =>
+        {
+            var target = _session.EvaExperimentTarget(DemoFreePlaySession.EvaScienceExperimentId);
+            var data = target is { } t ? _session.ScienceStateOf(t.Vessel, t.PartId).Module(t.Module).Data : null;
+            Check("the run gave the EVA Science data (25 Mits) and kept the kit", data is { Amount: > 24.99 and < 25.01 } && data.SubjectId.StartsWith("evaScience@", StringComparison.Ordinal) && Carried(DemoFreePlaySession.EvaScienceKitItem) == 1,
+                $"{data?.SubjectId} {data?.Amount}, kits {Carried(DemoFreePlaySession.EvaScienceKitItem)}, dialog open {Dialog.IsOpen}");
+            Shot("kits-science");
+            if (Dialog.IsOpen)
+                Dialog.Dismiss();
+            return 2;
+        }));
+        _script.Add(("repair: first part", () =>
+        {
+            // Walking up to the part is the player's path; the seam puts the person beside it (within the 1.5 m reach) on the ground.
+            var near = _session.PlaceEvaNearPart(CraftIndex(), _broken[0]);
+            if (near is not null)
+                Check("the person stands beside the first broken part", false, near);
+            return 3;
+        }));
+        _script.Add(("repair: first part press", () =>
+        {
+            var button = RepairButton(_broken[0]);
+            Check("the broken part's window offers Repair, enabled", button is { Text: "Repair" }, $"text '{button?.Text}', gap {_session.EvaGapToPart(CraftIndex(), _broken[0]):0.00} m");
+            Press(button);
+            return 4;
+        }));
+        _script.Add(("repaired: first part", () =>
+        {
+            var craft = CraftIndex();
+            Check("the part is repaired and one kit is used up", !_session.IsPartBroken(craft, _broken[0]) && Carried(DemoFreePlaySession.EvaRepairKitItem) == 1, $"broken {_session.IsPartBroken(craft, _broken[0])}, kits {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
+            Check("the first repair names repair1 and the head started a sound", _session.LastRepairEffect == "repair1" && (_soundShots is null || _soundShots() == _shotsAtStart + 1), $"effect '{_session.LastRepairEffect}', shots {(_soundShots?.Invoke() ?? 0) - _shotsAtStart}");
+            return 0;
+        }));
+        _script.Add(("repair: walk to the second part", () =>
+        {
+            if (_session.PlaceEvaNearPart(CraftIndex(), _broken[1]) is { } far)
+                Check("the person stands beside the second broken part", false, far);
+            return 3;
+        }));
+        _script.Add(("repair: place the last kit", () =>
+        {
+            Press(PersonCell(DemoFreePlaySession.EvaRepairKitItem));
+            return 4;
+        }));
+        _script.Add(("repair: refused without a kit", () =>
+        {
+            Check("the kit lies on the ground and none is carried", _session.WorldItemCount == 1 && Carried(DemoFreePlaySession.EvaRepairKitItem) == 0, $"items {_session.WorldItemCount}, carried {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
+            var button = RepairButton(_broken[1]);
+            Check("the second part's Repair says why it cannot", button is not null && button.Text == "Repair (needs 1 repair kit, carrying 0)", $"text '{button?.Text}'");
+            Press(button);
+            return 3;
+        }));
+        _script.Add(("repair: nothing changed", () =>
+        {
+            Check("pressing it changes nothing", _session.IsPartBroken(CraftIndex(), _broken[1]) && _session.LastRepairEffect == "repair1", $"broken {_session.IsPartBroken(CraftIndex(), _broken[1])}, effect '{_session.LastRepairEffect}'");
+            var item = ItemVessel();
+            var take = item < 0 ? null : OpenWindow(item, _session.World.Vessels[item].AssemblyParts![0].PartInstanceId)?.ButtonFor(DemoFreePlaySession.ActionTakeItem);
+            Check("the kit on the ground can be taken", take is not null, $"item vessel {item}");
+            Press(take);
+            return 4;
+        }));
+        _script.Add(("repair: second part", () =>
+        {
+            Check("the kit is back in the slots", _session.WorldItemCount == 0 && Carried(DemoFreePlaySession.EvaRepairKitItem) == 1, $"items {_session.WorldItemCount}, carried {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
+            var button = RepairButton(_broken[1]);
+            Check("Repair is offered again, enabled", button is { Text: "Repair" }, $"text '{button?.Text}'");
+            Press(button);
+            return 4;
+        }));
+        _script.Add(("repaired: second part", () =>
+        {
+            Check("the second part is repaired and the kits are all used up", !_session.IsPartBroken(CraftIndex(), _broken[1]) && Carried(DemoFreePlaySession.EvaRepairKitItem) == 0, $"broken {_session.IsPartBroken(CraftIndex(), _broken[1])}, kits {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
+            Check("the second repair names repair2 and the head started a second sound", _session.LastRepairEffect == "repair2" && (_soundShots is null || _soundShots() == _shotsAtStart + 2), $"effect '{_session.LastRepairEffect}', shots {(_soundShots?.Invoke() ?? 0) - _shotsAtStart}");
+            Check("the emptied slot is free", _session.CarriedRow()!.Cells.Count(c => c.PartName is null) >= 1, string.Join(",", _session.CarriedRow()!.Cells.Select(c => c.PartName ?? "-")));
+            Shot("kits-repaired");
+            return 1;
+        }));
+    }
+
+    private bool PersonSlotsEmptyOf(string item) => _session.CarriedRow() is { } row && row.Cells.All(c => c.PartName != item);
+}

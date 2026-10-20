@@ -29,7 +29,7 @@ Where an item is put (1 m ahead, pinned to the ground at the person's level, no 
 ## Not done
 
 - A dropped item has no physics (it does not roll, fall from a height or ride a moving vessel); resting on a deck works because the item takes the person's level, not from a collision.
-- The head does not yet play `repair1`/`repair2`.
+- (Plan 452 ran the Godot UI of all three steps in the harness and made the head play `repair1`/`repair2`.)
 - Item icons, a context menu in the world, EVA construction (step 9).
 
 ## Tests
