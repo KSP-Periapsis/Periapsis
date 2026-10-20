@@ -21,6 +21,7 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="PlantingFlag">A flag was planted within the length of the plant clip (<see cref="CrewClipTable.FlagPlantSeconds"/>).</param>
 /// <param name="Jumping">In the air after a jump (plan 358): from leaving the ground by the jump key until touching it again.</param>
 /// <param name="JetpackOn">The person's jetpack is switched on (plan 358), thrusting or not.</param>
+/// <param name="Limp">Plan 442: thrown by a hard hit and tumbling with no control: the weightless pose, whatever else they are doing.</param>
 public readonly record struct CrewMotion(
     bool OnGround = true,
     bool OnLadder = false,
@@ -36,7 +37,8 @@ public readonly record struct CrewMotion(
     bool Jumping = false,
     bool JetpackOn = false,
     bool HelmetOn = true,
-    (double R, double G, double B)? Lamp = null)
+    (double R, double G, double B)? Lamp = null,
+    bool Limp = false)
 {
     /// <summary>A person standing still.</summary>
     public static CrewMotion Standing => new(OnGround: true);
@@ -183,6 +185,15 @@ public sealed class CrewAnimationController
                 _oneShot = null;
                 _landing = false;
             }
+        }
+
+        // Plan 442: limp after a hard hit: the loose pose of floating (no clip carries a ragdoll), nothing else plays until they stand up.
+        if (m.Limp)
+        {
+            _oneShot = null;
+            _landing = false;
+            _idleSeconds = 0.0;
+            return new CrewClipRequest(Pick(CrewClipTable.Float, CrewClipTable.FloatJetpack), true, 1.0, CrewClipTable.FadeAir);
         }
 
         // A flag planted: the plant clip once.

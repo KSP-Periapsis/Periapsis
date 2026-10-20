@@ -62,6 +62,36 @@ public sealed partial class DemoFreePlaySession
     private bool _evaJumpHeld;
     private bool _evaJumping;
 
+    // Plan 442: the person is limp after a hard hit (tumbling, no control) until they have lain still for the recover time.
+    private EvaRagdoll.State _evaRagdoll = EvaRagdoll.State.Standing;
+
+    /// <summary>
+    /// Plan 442: a landing needs this many times the install's stumble speed to throw a person: a jump's own landing (4.9 m/s on the home body) and a step down a metre
+    /// are not a fall; a drop of about 2.5 m is. Hits on a vessel or a building use the stumble speed itself. [H] Tune here.
+    /// </summary>
+    public const double EvaLandingStumbleFactor = 2.0;
+
+    /// <summary>Plan 442: the controlled person is limp (tumbling, no control until they have lain still and stand up).</summary>
+    public bool EvaLimp => PrimaryKind == VesselKind.Eva && _evaRagdoll.Limp;
+
+    /// <summary>Plan 442: the thresholds of the limp state, from the install's person part (<see cref="EvaRagdoll.Settings.Default"/> without one).</summary>
+    public EvaRagdoll.Settings EvaRagdollSettings =>
+        EvaSuit is { } suit ? new EvaRagdoll.Settings(suit.StumbleThreshold, suit.RecoverThreshold, suit.RecoverTime) : EvaRagdoll.Settings.Default;
+
+    /// <summary>
+    /// Plan 442: something struck the controlled person at <paramref name="closingSpeed"/> (m/s into the surface) with body-fixed velocity <paramref name="velocityBodyFixed"/>:
+    /// above the stumble speed they go limp. Does nothing for a fatal speed (the crash rule owns that), when already limp, or when not a person outside.
+    /// </summary>
+    private void EvaStruck(double closingSpeed, Vec3 velocityBodyFixed, Vec3 positionBodyFixed, Vec3 facingBodyFixed, double triggerSpeed)
+    {
+        if (PrimaryKind != VesselKind.Eva || _evaRagdoll.Limp || EvaHeld || closingSpeed > EvaMotion.CrashSpeedMetresPerSecond)
+            return;
+        if (closingSpeed <= triggerSpeed)
+            return;
+        _evaRagdoll = EvaRagdoll.Begin(velocityBodyFixed, positionBodyFixed.Normalized, facingBodyFixed);
+        _evaJumping = false;
+    }
+
     /// <summary>Plan 388 (tests): the ground the person stands on, in place of the terrain.</summary>
     private IGroundProbe? _evaGroundProbeOverride;
 
@@ -253,6 +283,7 @@ public sealed partial class DemoFreePlaySession
         // ground with it off (R switches it); a craft control returns to gets its own RCS state back.
         _evaJumping = false;
         _evaJumpHeld = false;
+        _evaRagdoll = EvaRagdoll.State.Standing;
         if (outgoingKind == VesselKind.Craft && PrimaryKind == VesselKind.Eva)
         {
             _craftRcsEnabled = RcsEnabled;
@@ -587,6 +618,19 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// Plan 440: the ground under the person. With a facility collision world attached the paving is what the world says it is (its runway, pad and
+    /// building tops, preferred within the usual tolerance) and anything else is the drawn terrain; the levelled-plane paving assumption of a craft with
+    /// no site report would hold a person at paving height over the grass beside the runway, so one who ran off its edge ran on in the air.
+    /// With no world (headless, map) it stays that assumption.
+    /// </summary>
+    private IGroundProbe EvaContactProbe(BodyRecord body)
+    {
+        if (NearestProbe()?.World is not { } world)
+            return ContactProbe(body);
+        return new PreferredGroundProbe(new Periapsis.Sim.Collision.WorldGroundProbe(world), ContactProbe(body, allowPavingAssumption: false), SiteSurfaceBelowTerrainToleranceMetres);
+    }
+
+    /// <summary>
     /// Plan 071b §8–9: one step of the controlled person. On the ground (within the clearance of the
     /// surface under them and not rising), walk in the body-fixed frame; otherwise fly free in the
     /// inertial frame. A landing faster than <see cref="EvaMotion.CrashSpeedMetresPerSecond"/> kills them.
@@ -617,7 +661,7 @@ public sealed partial class DemoFreePlaySession
         var attBf = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * EffectiveAttitude).Normalized;
 
         var probeReach = 2.0 + EvaMotion.RadiusMetres + 0.3;
-        var grounded = (_evaGroundProbeOverride ?? ContactProbe(body)).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
+        var grounded = (_evaGroundProbeOverride ?? EvaContactProbe(body)).TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
         var height = grounded ? Vec3.Dot(posBf - hit.Point, hit.Normal.Normalized) : double.MaxValue;
         // Plan 156: the jetpack lifts off the ground only when its upward push beats gravity. Treating any up input as
         // flight dropped a standing person into the free-flight step, which has no ground: on the home body the pack
@@ -663,7 +707,27 @@ public sealed partial class DemoFreePlaySession
         Quat attitude;
         Vec3 moveBf = velBf;
         var packFired = EvaInput.None;
+        // Plan 442: a landing hard enough (below the fatal speed, checked in the ground branch) throws them; the sea takes the limp state away.
+        var settings = EvaRagdollSettings;
         if (swimming)
+            _evaRagdoll = EvaRagdoll.State.Standing;
+        else if (onGround && !_evaOnGround && !_evaRagdoll.Limp)
+            EvaStruck(-Vec3.Dot(velBf, hit.Normal.Normalized), velBf, posBf, attBf.Rotate(Vec3.UnitZ), settings.StumbleSpeed * EvaLandingStumbleFactor);
+        if (_evaRagdoll.Limp)
+        {
+            // No input is read: gravity, the ground and the spin move them until they have lain still long enough to stand up.
+            var gravityLimp = up * -(body.Mu / posBf.SqrMagnitude);
+            var limp = EvaRagdoll.Advance(_evaRagdoll, posBf, velBf, attBf, gravityLimp, grounded ? hit.Point : null, grounded ? hit.Normal : null, deltaTime, settings);
+            _evaRagdoll = limp.State;
+            position = BodyFixedFrame.ToInertial(limp.Position, theta1);
+            velocity = BodyFixedFrame.ToInertial(limp.Velocity, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * limp.Attitude).Normalized;
+            moveBf = limp.Velocity;
+            _evaOnGround = false;
+            _evaJumping = false;
+            IsLanded = limp.Touching;
+        }
+        else if (swimming)
         {
             var sw = EvaMotion.StepSwim(posBf, attBf, body.EquatorialRadius!.Value, input, deltaTime);
             position = BodyFixedFrame.ToInertial(sw.Position, theta1);
@@ -744,7 +808,8 @@ public sealed partial class DemoFreePlaySession
             TurnInput: System.Math.Clamp(input.Turn, -1.0, 1.0),
             JetpackThrust: !_evaOnGround && jetpackOn && (input.Forward != 0 || input.Right != 0 || input.Up != 0),
             Jumping: _evaJumping && !_evaOnGround,
-            JetpackOn: RcsEnabled);
+            JetpackOn: RcsEnabled,
+            Limp: _evaRagdoll.Limp);
 
         var skip = MaintainNearbyPhysics(deltaTime);
         skip.Add(PrimaryVesselIndex);
@@ -813,7 +878,7 @@ public sealed partial class DemoFreePlaySession
     /// Plan 323: null when the controlled person could board something right now (the nearest free seat in reach, slow enough: what the board key would do), else why not.
     /// Reads only; the flight screen shows its "Board" prompt while this is null.
     /// </summary>
-    public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? "not outside" : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
+    public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
 
     /// <summary>Plan 388: the pole of a planted flag, half-extents (x, y, z) and centre height above its foot, m. The cloth does not collide.</summary>
     public const double FlagPoleHalfWidthMetres = 0.05, FlagPoleHeightMetres = 2.4;
@@ -844,7 +909,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 323: null when the controlled person could board this part now, else why not (the part window's Board button).</summary>
     public string? WhyCannotBoardPart(int vesselIndex, string partId) =>
-        PrimaryKind != VesselKind.Eva ? "not outside" : FindBoardTarget(vesselIndex, partId, out _, out var refused) ? null : refused;
+        PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(vesselIndex, partId, out _, out var refused) ? null : refused;
 
     /// <summary>
     /// Plan 323 (harness): the part boxes the sim collides vessel <paramref name="vesselIndex"/> by, centre-relative to its centre of mass in the world-aligned frame at the

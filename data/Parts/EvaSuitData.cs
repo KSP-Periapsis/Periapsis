@@ -30,6 +30,15 @@ public readonly record struct EvaSuitSpec(
     double HelmetMinTempMarginK,
     double HelmetMaxTempMarginK)
 {
+    /// <summary>Plan 442: <c>stumbleThreshold</c>, the impact speed (m/s, read as the closing speed along the surface normal) above which the person goes limp. [P]; the default is the install's 3.5.</summary>
+    public double StumbleThreshold { get; init; } = 3.5;
+
+    /// <summary>Plan 442: <c>recoverThreshold</c>, the speed (m/s) under which a limp person counts as at rest. [P]; the default is the install's 0.6.</summary>
+    public double RecoverThreshold { get; init; } = 0.6;
+
+    /// <summary>Plan 442: <c>recoverTime</c>, seconds at rest before they stand up. [P]; the default is the install's 3.</summary>
+    public double RecoverTime { get; init; } = 3.0;
+
     /// <summary>The module's name in the part config.</summary>
     public const string ModuleName = "KerbalEVA";
 
@@ -97,6 +106,12 @@ public readonly record struct EvaSuitSpec(
                 && Get(node, "helmetOffMinSafeTempKMargin", out var minMargin) && Get(node, "helmetOffMaxSafeTempKMargin", out var maxMargin))
             {
                 spec = new EvaSuitSpec(walk, strafe, run, pressure, minTemp, maxTemp, pressureMargin, minMargin, maxMargin);
+                if (Get(node, "stumbleThreshold", out var stumble) && stumble > 0)
+                    spec = spec with { StumbleThreshold = stumble };
+                if (Get(node, "recoverThreshold", out var recoverSpeed) && recoverSpeed > 0)
+                    spec = spec with { RecoverThreshold = recoverSpeed };
+                if (Get(node, "recoverTime", out var recoverTime) && recoverTime > 0)
+                    spec = spec with { RecoverTime = recoverTime };
                 return true;
             }
         }

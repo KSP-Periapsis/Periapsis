@@ -8127,10 +8127,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     }
 
     /// <summary>Terrain, plus the pad deck plane when the site has one (nearest hit wins).</summary>
-    private IGroundProbe ContactProbe(BodyRecord body)
+    private IGroundProbe ContactProbe(BodyRecord body, bool allowPavingAssumption = true)
     {
         // Plan 220: no current report inside a levelled site = paving assumed, so the wheels' fallback is the levelled plane.
-        var assumePaving = !SiteReportCurrent() && TryPrimaryPhys(out var pp, out var pb) && pb.Id == body.Id
+        var assumePaving = allowPavingAssumption && !SiteReportCurrent() && TryPrimaryPhys(out var pp, out var pb) && pb.Id == body.Id
                            && InsideLevelledSite(pp, pb);
         var terrain = new TerrainGroundProbe(body, ElevationSampler, assumePaving);
         if (!SpawnedOnPad || body.Id != PadBodyId || PadBodyFixedPosition.SqrMagnitude == 0)
@@ -9995,6 +9995,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         UpdateGroundedAndWheeledClassification();
 
         var tangentialOnly = _isDrivable;
+
+        // Plan 442: a person outside who strikes a vessel or a building above the stumble speed goes limp (a fatal speed is the crash rule's below).
+        if (PrimaryKind == Periapsis.Sim.World.VesselKind.Eva)
+        {
+            var evaClosing = 0.0;
+            foreach (var c in contacts)
+                evaClosing = System.Math.Max(evaClosing, -Vec3.Dot(vBodyFixed, c.NormalBodyFixed));
+            EvaStruck(evaClosing, vBodyFixed, posBodyFixed, EffectiveAttitude.Rotate(Vec3.UnitZ), EvaRagdollSettings.StumbleSpeed);
+        }
 
         var correctedPos = posBodyFixed;
         var correctedV = vBodyFixed;

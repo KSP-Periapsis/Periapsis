@@ -228,6 +228,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (PrimaryKind != VesselKind.Eva)
             return "not outside";
+        if (_evaRagdoll.Limp)
+            return "knocked out for the moment";
         if (EvaHeld)
             return "already holding a ladder";
         if (!TryPrimaryPhys(out var phys, out var body))
