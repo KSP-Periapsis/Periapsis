@@ -374,6 +374,33 @@ public sealed partial class CrewPanel : DraggablePanel
         CallDeferred(Control.MethodName.ResetSize);
     }
 
+    /// <summary>
+    /// Plan 450: the flight is gone (the craft was terminated): frees the portrait tiles, each a viewport with a world of its own (some 340 scene nodes for a three-person crew) that the hub
+    /// would otherwise carry, and draw, for ever. The next launch makes them again (<see cref="Prewarm"/>). Does nothing when there are none. <paramref name="immediate"/> frees them at once (at exit).
+    /// </summary>
+    public void ReleaseTiles(bool immediate = false)
+    {
+        if (_tiles.Count == 0)
+            return;
+        if (immediate)
+        {
+            // At exit nothing runs another frame to free a queued node: free them now, while the renderer is still there.
+            foreach (var tile in _tiles.Values)
+            {
+                if (GodotObject.IsInstanceValid(tile))
+                {
+                    tile.GetParent()?.RemoveChild(tile);
+                    tile.Free();
+                }
+            }
+            _tiles.Clear();
+        }
+        DropTiles();
+        _shown = "";
+        _selected = null;
+        _aboard.Clear();
+    }
+
     private void DropTiles()
     {
         foreach (var tile in _tiles.Values)

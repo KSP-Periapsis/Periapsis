@@ -317,6 +317,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             ["nodesByRoot"] = flight.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes(c)}").ToArray(),
             ["nodes3DByRoot"] = flight.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes3D(c)}").Where(s => !s.EndsWith(": 0", StringComparison.Ordinal)).ToArray(),
             ["rootChildren3D"] = flight.GetTree().Root.GetChildren().Select(c => $"{c.Name}: {Boot.CountNodes3D(c)}").ToArray(),
+            ["nodes3DByType"] = TallyByType(flight.GetTree().Root),
+            ["nodes3DByPath"] = TallyByPath(flight.GetTree().Root),
             ["vesselNodes"] = stats.PrimaryVesselNodes,
             ["primaryVisible"] = stats.PrimaryVisible,
             ["otherEntries"] = stats.OtherVesselEntries,
@@ -336,6 +338,38 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         _table.Add(row);
         GD.Print($"[Periapsis.Godot] tour {label}: {row["frameMs"]} ms ({row["fps"]} fps), gpu {row["gpuMs"]} ms, calls {row["drawCalls"]}, nodes {row["nodes"]}, "
             + $"schedulers {row["schedulers"]} (visible {row["visibleTerrains"]}), chunks {row["chunksDrawn"]}/{row["chunksCached"]}, others {row["otherEntries"]}, memory {row["workingSetMB"]} MB");
+    }
+
+    /// <summary>Plan 450: the Node3D count per node class, largest first (what survives a scene switch is found by comparing two rows).</summary>
+    private static string[] TallyByType(Node root)
+    {
+        var counts = new Dictionary<string, int>();
+        void Walk(Node n)
+        {
+            if (n is Node3D)
+                counts[n.GetClass()] = counts.GetValueOrDefault(n.GetClass()) + 1;
+            foreach (var c in n.GetChildren())
+                Walk(c);
+        }
+        Walk(root);
+        return counts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}: {kv.Value}").ToArray();
+    }
+
+    /// <summary>Plan 450: the Node3D count per path of the first five levels (names with digits stripped), largest first.</summary>
+    private static string[] TallyByPath(Node root)
+    {
+        var counts = new Dictionary<string, int>();
+        void Walk(Node n, string path, int depth)
+        {
+            if (depth <= 5)
+                path = path + "/" + System.Text.RegularExpressions.Regex.Replace(n.Name.ToString(), "[0-9@]+", "#");
+            if (n is Node3D)
+                counts[path] = counts.GetValueOrDefault(path) + 1;
+            foreach (var c in n.GetChildren())
+                Walk(c, path, depth + 1);
+        }
+        Walk(root, "", 0);
+        return counts.OrderByDescending(kv => kv.Value).Take(40).Select(kv => $"{kv.Key}: {kv.Value}").ToArray();
     }
 
     /// <summary>The ground's sheen in the hub at a low sun, before (the old roughness) and after (matte): two pictures.</summary>

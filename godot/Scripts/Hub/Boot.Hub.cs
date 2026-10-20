@@ -156,6 +156,11 @@ public partial class Boot
         _siteNodes?.Stop();
         // Plan 431: the relief bake thread makes Godot images; left running at exit it crashed the engine's teardown (a segfault after the scenario had passed).
         _bodies?.Shutdown();
+        // Plan 450: the JIT warm-up thread (it can run 30 s) is stopped and joined too.
+        JitWarmup.Stop();
+        // The crew portrait tiles are viewports with worlds of their own: still alive when the renderer shuts down they leave its framebuffers in use and the engine segfaults at exit
+        // (the `report` scenario, which launches a crewed craft again, was the one that showed it: no worker was busy). Freed here while the renderer is there.
+        _hud?.Crew?.ReleaseTiles(immediate: true);
         _transitionScreen?.Finish();
     }
 
@@ -992,6 +997,9 @@ public partial class Boot
             else if (frame.Vessels.Count == 0 && _vessel.Root.GetChildCount() > 0)
                 _vessel.Clear();
         }
+        // Plan 450: no craft left in the game: the Crew window's portrait tiles (viewports with worlds of their own) are freed rather than kept for the hub.
+        if (frame.Vessels.Count == 0)
+            _hud?.Crew?.ReleaseTiles();
         // The sun: the star's direction from the pad (the flight takes it from the vessel's snapshot).
         Float3? sunDirection = null;
         foreach (var body in frame.Bodies)

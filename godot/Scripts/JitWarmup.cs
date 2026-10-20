@@ -24,7 +24,22 @@ public static class JitWarmup
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_JIT_WARMUP") == "0" || System.Threading.Interlocked.Exchange(ref _started, 1) != 0)
             return;
         var thread = new System.Threading.Thread(Run) { IsBackground = true, Name = "jit-warmup", Priority = System.Threading.ThreadPriority.BelowNormal };
+        _thread = thread;
         thread.Start();
+    }
+
+    private static System.Threading.Thread? _thread;
+    private static volatile bool _stop;
+
+    /// <summary>
+    /// Plan 450: asks the warm-up to stop and waits for it (at most a few seconds: it checks between types and each compile is short). A run that quits while the worker is still compiling
+    /// (a harness scenario ends well inside the 30 s the pass may take) tore the runtime down under it and segfaulted at exit.
+    /// </summary>
+    public static void Stop()
+    {
+        _stop = true;
+        if (_thread is { IsAlive: true } thread && !ReferenceEquals(thread, System.Threading.Thread.CurrentThread))
+            thread.Join(5000);
     }
 
     private static void Run()
@@ -51,6 +66,8 @@ public static class JitWarmup
             }
             foreach (var type in types)
             {
+                if (_stop)
+                    return;
                 if (type.ContainsGenericParameters)
                     continue;
                 try
@@ -84,12 +101,14 @@ public static class JitWarmup
             }
             foreach (var type in types)
             {
+                if (_stop)
+                    return;
                 if (type.ContainsGenericParameters)
                     continue;
                 try
                 {
                     foreach (var method in type.GetMethods(all))
-                        generic += PrepareGenericCallees(method, seen);
+                        generic +=PrepareGenericCallees(method, seen);
                     foreach (var ctor in type.GetConstructors(all))
                         generic += PrepareGenericCallees(ctor, seen);
                 }
@@ -140,7 +159,7 @@ public static class JitWarmup
         {
             return 0;
         }
-        for (var i = 0; i + 4 < il.Length; i++)
+        for (var i = 0; i + 4 < il.Length && !_stop; i++)
         {
             var op = il[i];
             if (op != 0x28 && op != 0x6F && op != 0x73)
