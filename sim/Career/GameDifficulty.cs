@@ -106,8 +106,28 @@ public sealed class GameDifficulty
     [JsonProperty("declinePenaltyMultiplier")]
     public double DeclinePenaltyMultiplier { get; set; } = 1.0;
 
-    /// <summary>A copy that can be edited without touching this one.</summary>
-    public GameDifficulty Clone() => (GameDifficulty)MemberwiseClone();
+    // ---- communication network (plan 429, commnet step 08) -----------------------------------------------------------------------
+
+    /// <summary>
+    /// The network's options (<c>difficulty.commNet</c> in <c>game.json</c>). A stored file without the object reads as off (existing games are unchanged); the network is off in every new
+    /// game too until the deep space network's powers are recorded.
+    /// </summary>
+    [JsonProperty("commNet")]
+    public Periapsis.Sim.CommNet.CommNetOptions CommNet
+    {
+        get => _commNet;
+        set => _commNet = value ?? new Periapsis.Sim.CommNet.CommNetOptions();
+    }
+
+    private Periapsis.Sim.CommNet.CommNetOptions _commNet = new();
+
+    /// <summary>A copy that can be edited without touching this one (the network options are copied too).</summary>
+    public GameDifficulty Clone()
+    {
+        var copy = (GameDifficulty)MemberwiseClone();
+        copy._commNet = _commNet.Clone();
+        return copy;
+    }
 
     /// <summary>True when every option except <see cref="Preset"/> has the same value in <paramref name="other"/> (epsilon compare).</summary>
     public bool SameValues(GameDifficulty other)

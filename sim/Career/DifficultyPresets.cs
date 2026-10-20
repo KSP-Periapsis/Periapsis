@@ -40,7 +40,8 @@ public static class DifficultyPresets
     private const string NormalSource =
         "[P] modal value of each option across the 16 shipped mission/scenario parameter blocks (respawn 16/16, starting science and reputation 0 16/16, quick save 16/16, " +
         "quick load, restart and leave-to-editor 15/16, missing crews respawn 15/16, entry purchase bypass 15/16, stock vessels off 15/16, multipliers 1 in 12/16, heat 1 in 13/16, " +
-        "starting funds 25000 in 12/16, decline penalty 1 in 12/16); a mission's values, not a preset definition";
+        "starting funds 25000 in 12/16, decline penalty 1 in 12/16; plan 429's network block: require signal and plasma blackout false 16/16, extra stations true 16/16, DSN modifier 1 16/16, " +
+        "range modifier 1 in 10/16, occlusion 0.9 and 0.75 in 12/16, and the network itself off in every mode by owner decision); a mission's values, not a preset definition";
 
     private const string UnknownSource = "[H] not known: no install file defines the preset; Normal's values stand in until an owner observation (docs/plans/career/01)";
 

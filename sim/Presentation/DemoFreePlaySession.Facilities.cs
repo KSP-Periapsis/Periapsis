@@ -38,7 +38,8 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Why a manoeuvre node cannot be placed now, or null (mission control's level: flight planning, plan 423; the tracking station gates patched conics and unowned objects).</summary>
     public string? ManeuverFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.MissionControl).FlightPlanning == false ? NeedsUpgrade(FacilityBuildings.MissionControl, "Manoeuvre nodes are not available yet") : null;
+        (LimitsOf(FacilityBuildings.MissionControl).FlightPlanning == false ? NeedsUpgrade(FacilityBuildings.MissionControl, "Manoeuvre nodes are not available yet") : null)
+        ?? ManeuverControlRefusal(); // plan 429: a vessel with no connection cannot be burned
 
     /// <summary>False when the map shows only the current orbit (the tracking station's level does not draw patched conics yet).</summary>
     public bool PatchedConicsAllowed => LimitsOf(FacilityBuildings.TrackingStation).PatchedConics != false;

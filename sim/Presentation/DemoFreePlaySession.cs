@@ -1785,6 +1785,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return null;
+        // Plan 429: a burn needs the throttle: partial control and none cannot execute a node.
+        if (ControlRefusal(Periapsis.Sim.CommNet.ControlAction.Throttle) is not null)
+            return null;
 
         var node = ManoeuvrePlan.SelectedNode;
         if (node is not { } selectedNode)

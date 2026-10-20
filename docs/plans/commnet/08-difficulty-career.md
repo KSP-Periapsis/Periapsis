@@ -1,5 +1,7 @@
 # CommNet 08: difficulty options and the career interplay
 
+**Status:** DONE (2026-10-20), plan 429 (with steps 05 to 07). Eight rows in the difficulty page's "CommNet Options" group (the install's own labels), `game.json` `difficulty.commNet`, defaults the modal values of the 16 shipped blocks `[P]` and the network off in every mode; plasma blackout is stored only. The DSN powers per level are still not recorded (the limits table's empty rows). Sandbox has no difficulty page, so it cannot switch the network on (owner item 18). The record is `docs/38` section 8, items 13 and 18.
+
 **Size:** M. **Depends on:** 03, 05; career 01 and 03 for the career parts. **Ships:** the game options that switch the network and its effects, and the tracking station level limits.
 
 ## Goal

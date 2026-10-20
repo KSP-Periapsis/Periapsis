@@ -113,6 +113,9 @@ The first stage press of a flight is still 60 to 75 ms of our own work (the late
 ### Godot hub: a fresh hub holds 3.4 GB of working set - [found 2026-10-18, plan 345]
 1.36 GB managed, the rest native (textures and meshes of the space centre, the install's detail textures, the driver's share of system memory on an integrated GPU). Not a leak (it is the same after a restart and does not grow with the session beyond 0.3 GB) and not examined further. [verified]
 
+### Godot harness `science` pad script: the Keep step fails - [found 2026-10-20, plan 429]
+`-harness science -science-script pad` at 1600x900 reports `science: Keep closes the dialog and the pod keeps the data FAILED: open False, held ` (the dialog is closed as asked, but the pod's data is not found in its holder afterwards; the rest of the script runs). It fails the same way on a clean `origin/main` (bed1d469), so it is not from plan 429's transmission change. Not diagnosed: start from `ScienceCheck` step "keep" and `DemoFreePlaySession.ScienceStateOf` for the pod after the dialog's Keep button.
+
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A

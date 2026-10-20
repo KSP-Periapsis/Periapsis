@@ -25,6 +25,10 @@ internal sealed class ScienceTransmitJob
     public double ChargePerPacket;
     public double Timer;
     public bool Stalled;
+
+    /// <summary>Plan 429: the link is gone (no connection): the packets wait, nothing is lost, and the transmission resumes with the link.</summary>
+    public bool Paused;
+    public string? PauseReason;
 }
 
 /// <summary>
@@ -194,7 +198,24 @@ public sealed partial class DemoFreePlaySession
                 _scienceJobs.RemoveAt(j);
                 continue;
             }
-            job.Timer += dt;
+            // Plan 429 (commnet step 06): with the network on, the packets go out only while there is a connection, at the antenna's rate times the signal; a lost link pauses the
+            // transmission (nothing is lost) and a regained one resumes it. With the network off the link is the always-available one and this changes nothing.
+            if (ScienceLink.Refusal(job.VesselName) is { } linkRefusal)
+            {
+                if (!job.Paused)
+                    PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission paused: " + data.Title, linkRefusal + "; it resumes when the connection returns.");
+                job.Paused = true;
+                job.PauseReason = linkRefusal;
+                continue;
+            }
+            if (job.Paused)
+            {
+                job.Paused = false;
+                job.PauseReason = null;
+                PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmission resumed: " + data.Title, job.Sent.ToString(CultureInfo.InvariantCulture) + " of "
+                    + job.Packets.ToString(CultureInfo.InvariantCulture) + " packets sent.");
+            }
+            job.Timer += dt * ScienceLink.RateScale(job.VesselName);
             while (job.Sent < job.Packets && job.Timer >= job.IntervalSeconds)
             {
                 if (!TryDrawCharge(vi, job.ChargePerPacket))
@@ -244,7 +265,7 @@ public sealed partial class DemoFreePlaySession
             if (job.VesselName != name || (job.SourcePartId != partId && job.AntennaPartId != partId))
                 continue;
             return "Transmitting " + job.SubjectId + ": " + job.Sent.ToString(CultureInfo.InvariantCulture) + "/" + job.Packets.ToString(CultureInfo.InvariantCulture)
-                + " packets" + (job.Stalled ? " (waiting for charge)" : "");
+                + " packets" + (job.Paused ? " (paused: " + job.PauseReason + ")" : job.Stalled ? " (waiting for charge)" : "");
         }
         return null;
     }

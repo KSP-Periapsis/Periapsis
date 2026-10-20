@@ -1,5 +1,7 @@
 # CommNet 05: control and connection states
 
+**Status:** DONE (2026-10-20), plan 429 (with steps 06 to 08). Differences from this draft: partial control is what an uncrewed vessel gets without a signal when the game does not require one (the install's own sentence), not a strength threshold; the matrix of what it keeps is a `[H]` in `ControlRules`; the state follows the connection after a two-solve hold. The record is `docs/38` section 8; the observations needed are items 13 to 15 there.
+
 **Size:** L. **Depends on:** 03, 04. **Ships:** the gameplay effects of connection: full control, partial control (probe control limits) and none, with the messages and the existing hibernation interplay.
 
 ## Goal

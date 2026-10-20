@@ -121,6 +121,9 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex || PrimaryKind != VesselKind.Craft)
             return new ActionGroupResult(group, false, 0, "no craft controlled");
         var vi = PrimaryVesselIndex;
+        // Plan 429: a vessel without a connection takes no action group (partial control keeps the stability assist).
+        if (ControlRefusal(group == ActionGroupFlags.SAS ? Periapsis.Sim.CommNet.ControlAction.Assist : Periapsis.Sim.CommNet.ControlAction.ActionGroup) is { } noControl)
+            return new ActionGroupResult(group, ActionGroupState(group), 0, noControl);
         var entries = ActionGroupEntries(vi, group);
         var refusals = new List<string>();
         var ran = 0;

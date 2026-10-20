@@ -808,6 +808,13 @@ public partial class Boot : Node3D
         // Plan 269: the map view (M). While it is shown the flight camera, the part picker and the part windows step aside.
         _map = new Map.MapView(_session, _bodies, Log);
         AddChild(_map);
+        // Plan 429: which network links the map draws is a setting of the player (the shared settings file, the Godot head's section).
+        _map.TopBandBottom = () => _hud?.CareerBarBottom ?? 0f;
+        if (Settings is { } mapSettings)
+        {
+            _map.NetworkMode = mapSettings.NetworkOverlayMode;
+            _map.NetworkModeChanged += mode => mapSettings.SetNetworkOverlayMode(mode);
+        }
         _map.ActiveChanged += shown =>
         {
             _camera.InputEnabled = !shown;
@@ -874,7 +881,11 @@ public partial class Boot : Node3D
         if (harnessScenario == Harness.AscentScenario)
             _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.MapScenario)
-            _mapCheck = new Map.MapCheck(_session, _map, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+            _mapCheck = new Map.MapCheck(_session, _map, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log)
+            {
+                // Plan 429: the network phase reads the HUD's signal indicator, the install's own words and the stored overlay mode.
+                Hud = _hud, InstallRoot = roots.InstallRoot, StoredNetworkMode = () => Settings?.NetworkOverlayMode,
+            };
         if (LandingCheck.IsScenario(harnessScenario))
             _landingCheck = new LandingCheck(_session, _map!, _hud, () => SettingsOrOpen().Graphics.HeadingBoxMode, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.ManoeuvreScenario)

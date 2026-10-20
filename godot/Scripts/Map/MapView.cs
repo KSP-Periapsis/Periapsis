@@ -161,6 +161,7 @@ public sealed partial class MapView : Node3D
         _canvas = new CanvasLayer { Layer = 0, Visible = false };
         _overlay = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        CreateNetworkUi(); // plan 429: the link lines go under the markers
         _arrows = new ManoeuvreOverlay();
         _overlay.AddChild(_arrows);
         _markers = new MapMarkers();
@@ -666,6 +667,13 @@ public sealed partial class MapView : Node3D
     {
         if (StationMode)
         {
+            // Plan 429: the tracking station draws no network lines; what the flight map drew is cleared.
+            _network.Begin();
+            _network.End();
+            _networkButton.Visible = false;
+            _networkInfo.Visible = false;
+            _networkInfoText = "";
+            _networkButtonShown = false;
             UpdateStationOverlay(world);
             return;
         }
@@ -719,6 +727,7 @@ public sealed partial class MapView : Node3D
         }
         PlaceContractMarkers(world);
         PlaceTargetMarkers(world); // Plan 416: other vessels' dots, the closest approaches
+        UpdateNetwork(viewportSize); // plan 429: the link lines and the stations' dots
         UpdateManoeuvres();
         _markers.End();
         UpdateLandingCrosses();
@@ -729,6 +738,9 @@ public sealed partial class MapView : Node3D
             caption += "   |   " + conicsNote;
         if (_session.ManeuverFacilityRefusal() is { } nodeNote)
             caption += "   |   " + nodeNote;
+        // Plan 429: a harness run labels its made-up figures on the map itself (a toast would sit on the network's button).
+        if (CaptionSuffix.Length > 0)
+            caption += "   |   " + CaptionSuffix;
         if (caption != _captionText || viewportSize != _captionViewport)
         {
             // Plan 331: laid out when the text or the window changes, not every frame.
@@ -737,6 +749,7 @@ public sealed partial class MapView : Node3D
             _caption.Label.Text = caption;
             _caption.Pill.Size = _caption.Pill.GetCombinedMinimumSize();
             _caption.Pill.Position = new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), viewportSize.Y - UiTheme.Px(UiTheme.Margin) - _caption.Pill.Size.Y);
+            PlaceNetworkButton(viewportSize);
         }
     }
 

@@ -21,11 +21,34 @@ public sealed partial class DemoFreePlaySession
     private int _commNetVesselCount = -1;
     private readonly OcclusionMemory _commNetMemory = new();
 
+    private readonly ConnectionWatcher _commNetWatcher = new();
+    private bool? _commNetEnabledOverride;
+
     /// <summary>
-    /// Whether the session solves the network by itself every <see cref="CommNetUpdateSeconds"/> of game time. Off by default (commnet roadmap rule 3: with the network off the game is
-    /// exactly as before; step 08 makes it a game option); the debug readout solves on demand regardless.
+    /// Whether the network is on: the game's option (<c>difficulty.commNet.enabled</c>, off by default and for every game saved before it existed; plan 429, commnet step 08), unless a test or
+    /// the harness set it by hand, which stands until the difficulty is set again. On, the session solves the network by itself every <see cref="CommNetUpdateSeconds"/> of game time and its
+    /// effects apply (control, transmission, the overlay); off, the game is exactly as before (commnet roadmap rule 3); the debug readout solves on demand regardless.
     /// </summary>
-    public bool CommNetEnabled { get; set; }
+    public bool CommNetEnabled
+    {
+        get => _commNetEnabledOverride ?? _difficulty.CommNet.Enabled;
+        set
+        {
+            _commNetEnabledOverride = value;
+            ResetCommNetState();
+        }
+    }
+
+    /// <summary>The game's network options (the difficulty's block).</summary>
+    public CommNetOptions CommNetOptionsNow => _difficulty.CommNet;
+
+    private void ResetCommNetState()
+    {
+        _commNetSolution = null;
+        _commNetUt = double.NaN;
+        _commNetWatcher.Clear();
+        _commNetMemory.Clear();
+    }
 
     /// <summary>The node id of vessel <paramref name="vesselIndex"/> in a solution.</summary>
     public static string CommNetNodeId(int vesselIndex) => "vessel-" + vesselIndex.ToString(CultureInfo.InvariantCulture);
@@ -52,21 +75,36 @@ public sealed partial class DemoFreePlaySession
         var count = World.Vessels.Count;
         if (_commNetSolution is not null && count == _commNetVesselCount && ut >= _commNetUt && ut - _commNetUt < CommNetUpdateSeconds)
             return;
-        if (ut < _commNetUt)
+        var rewound = ut < _commNetUt;
+        if (rewound)
+        {
             _commNetMemory.Clear();
+            _commNetWatcher.Clear();
+        }
+        var vesselsChanged = _commNetSolution is not null && count != _commNetVesselCount;
         _commNetUt = ut;
         _commNetVesselCount = count;
         _commNetSolution = CommNetwork.Solve(BuildCommNodes(ut), BuildCommOccluders(), CommNetTuning.Current, _commNetMemory);
+        // Node ids are vessel indices: when the list changed, the old ids mean other vessels, so the held states start over (a vessel's first sight raises no event).
+        if (vesselsChanged)
+            _commNetWatcher.Clear();
+        PostConnectionChanges(_commNetWatcher.Update(_commNetSolution, CommNetTuning.Current.ConnectionHoldSolves));
     }
+
+    /// <summary>The spheres the line-of-sight test uses: every body at its radius times the difficulty's occlusion multiplier (the atmosphere one for a body with an atmosphere).</summary>
+    public IReadOnlyList<CommOccluder> CommNetOccluders => BuildCommOccluders();
 
     private IReadOnlyList<CommOccluder> BuildCommOccluders()
     {
+        var options = _difficulty.CommNet;
         var list = new List<CommOccluder>();
         foreach (var body in World.Bodies)
         {
             if (body.EquatorialRadius is not { } radius || !World.BodyPositions.TryGetValue(body.Id, out var centre))
                 continue;
-            list.Add(new CommOccluder(body.Id, string.IsNullOrEmpty(body.Name) ? "body " + body.Id.ToString(CultureInfo.InvariantCulture) : body.Name, centre, radius));
+            // Plan 429: the difficulty's occlusion multipliers scale the radius a body blocks with (one for a body with an atmosphere, one for a vacuum body).
+            var multiplier = body.AtmosphereTopAltitude is > 0 ? options.OcclusionAtmosphere : options.OcclusionVacuum;
+            list.Add(new CommOccluder(body.Id, string.IsNullOrEmpty(body.Name) ? "body " + body.Id.ToString(CultureInfo.InvariantCulture) : body.Name, centre, radius * System.Math.Max(0.0, multiplier)));
         }
         return list;
     }
@@ -94,8 +132,9 @@ public sealed partial class DemoFreePlaySession
     private IReadOnlyList<CommNode> BuildCommNodes(double ut)
     {
         var nodes = new List<CommNode>();
-        var stationPower = DsnPowerRules.StationPower(DsnPowerNow) ?? 0.0;
-        foreach (var station in GroundStations.Active(includeRemote: true))
+        var options = _difficulty.CommNet;
+        var stationPower = DsnPowerRules.StationPower(DsnPowerNow, System.Math.Max(0.0, options.DsnMultiplier)) ?? 0.0;
+        foreach (var station in GroundStations.Active(options.ExtraGroundStations))
         {
             var body = World.Bodies.FirstOrDefault(b => b.Id == station.BodyId);
             if (body.EquatorialRadius is null || !World.BodyPositions.TryGetValue(body.Id, out var centre))
@@ -109,11 +148,12 @@ public sealed partial class DemoFreePlaySession
             if (entry.Kind != VesselKind.Craft || IsDebrisName(entry.Vessel.Name) || string.Equals(VesselTypes.Canonical(entry.TypeName), VesselTypes.Debris, StringComparison.Ordinal))
                 continue;
             var summary = AntennaSummaryOf(i);
-            var best = summary.BestCombinedMetres;
+            var rangeFactor = System.Math.Max(0.0, options.RangeMultiplier);
+            var best = summary.BestCombinedMetres * rangeFactor;
             if (best <= 0.0 || !TryCommNetPosition(i, out var position))
                 continue;
             nodes.Add(CommNode.Vessel(CommNetNodeId(i), string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i.ToString(CultureInfo.InvariantCulture) : entry.Vessel.Name!,
-                position, best, summary.HasRelay ? summary.Relay.CombinedMetres : 0.0));
+                position, best, summary.HasRelay ? summary.Relay.CombinedMetres * rangeFactor : 0.0));
         }
         return nodes;
     }

@@ -462,6 +462,7 @@ public sealed class FlightInput
             CurrentWarp = _warp,
         });
         _throttle = input.Throttle;
+        ApplyNetworkGate(keys);
         if (keys.WarpSlower || keys.WarpReset)
             _session.CancelWarpTarget();
         _warp = _session.ClampWarpRate(input.Warp);
@@ -481,6 +482,33 @@ public sealed class FlightInput
             Brake: BrakeCommand(keys.Brake, dt) ? 1.0 : 0.0,
             // Plan 375: in the plane layout A and D roll, but the wheels still steer from them (in the rocket layout the yaw axis is already A and D).
             WheelSteer: (SwapRollYaw?.Invoke() ?? false) ? (keys.SteerPositive ? 1.0 : 0.0) - (keys.SteerNegative ? 1.0 : 0.0) : 0.0));
+    }
+
+    private ulong _networkRefusalMs;
+
+    /// <summary>
+    /// Plan 429 (commnet step 05): a vessel without a connection takes no throttle or staging (partial control) and no input at all (none). The session ignores the commands; this keeps the
+    /// ramped throttle the player sees in step with the throttle the vessel holds (so it does not jump when control returns) and says why a throttle or stage key did nothing, once a second.
+    /// With the network off this is nothing.
+    /// </summary>
+    private void ApplyNetworkGate(in FlightKeyState keys)
+    {
+        if (!_session.CommNetEnabled)
+            return;
+        var state = _session.PrimaryControlState;
+        if (state == Periapsis.Sim.CommNet.ControlState.Full)
+            return;
+        var throttleKey = keys.ThrottleUp || keys.ThrottleDown || keys.ThrottleMax || keys.ThrottleCut;
+        _throttle = _session.CurrentControls.Throttle;
+        if (!throttleKey && !keys.Stage)
+            return;
+        var now = Time.GetTicksMsec();
+        if (now - _networkRefusalMs < 1000)
+            return;
+        _networkRefusalMs = now;
+        var action = keys.Stage ? Periapsis.Sim.CommNet.ControlAction.Stage : Periapsis.Sim.CommNet.ControlAction.Throttle;
+        if (Periapsis.Sim.CommNet.ControlRules.Refusal(state, action) is { } why)
+            Message?.Invoke(why);
     }
 
     /// <summary>Seconds a press of the brake key can last and still count as a tap (it toggles the latched brakes); a longer press is a hold.</summary>

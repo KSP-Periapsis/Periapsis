@@ -95,11 +95,17 @@ public partial class Hud : CanvasLayer
     /// <summary>The career bar (plan 427); null until the node is in the tree.</summary>
     public CareerBar? Career { get; private set; }
 
+    /// <summary>The bottom edge of the career bar at the top centre, 0 while it is hidden (plan 429: the map's network button sits under it).</summary>
+    public float CareerBarBottom => Career is { Visible: true } bar ? (float)(bar.Position.Y + bar.Size.Y) : 0f;
+
     /// <summary>The flight messages (plan 268); null until the node is in the tree.</summary>
     public FlightMessages? Messages { get; private set; }
 
     /// <summary>The overheat indicator (plan 268); null until the node is in the tree.</summary>
     public HeatIndicatorView? Heat { get; private set; }
+
+    /// <summary>Plan 429: the signal indicator (bars and a line of text; hidden while the network is off); null until the node is in the tree.</summary>
+    public SignalIndicator? Signal { get; private set; }
 
     /// <summary>The manoeuvre panel (plan 270); null until the node is in the tree.</summary>
     public ManoeuvrePanel? Manoeuvre { get; private set; }
@@ -281,6 +287,9 @@ public partial class Hud : CanvasLayer
         Career = new CareerBar();
         root.AddChild(Career);
         Career.LayoutChanged += () => CallDeferred(nameof(Place));
+        // Plan 429: the signal indicator under the status readout (shown only while the communication network is on).
+        Signal = new SignalIndicator(Periapsis.Sim.CommNet.CommNetTexts.Load(_installRoot));
+        root.AddChild(Signal);
         Messages = new FlightMessages();
         root.AddChild(Messages);
         BoardPrompt = UiKit.Text("B  Board", UiTheme.FontHeading, UiTheme.Text);
@@ -522,6 +531,18 @@ public partial class Hud : CanvasLayer
         if (Career is { Visible: true } placedBar)
             toastTop = placedBar.Position.Y + placedBar.Size.Y + gap;
         Messages.Position = new Vector2((size.X - UiTheme.Px(UiTheme.ToastWidth)) * 0.5f, (float)toastTop);
+        // Plan 429: the signal indicator under the status readout at the top left (the top right is too narrow at 1280 x 720 beside the data panel, whatever its text); the manoeuvre panel
+        // moves down under it. Hidden, it takes no room.
+        double signalBottom = 0.0;
+        if (Signal is not null)
+        {
+            double signalTop = UiTheme.Px(UiTheme.ToastTop);
+            if (Readouts is not null)
+                signalTop = Mathf.Max(signalTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
+            Signal.Position = new Vector2(margin, (float)signalTop);
+            if (Signal.Shown)
+                signalBottom = signalTop + Signal.PillSize.Y + gap;
+        }
         // Plan 323: the board prompt, centred above the navball.
         if (BoardPrompt is not null)
             BoardPrompt.Position = new Vector2(Navball.Position.X + (Navball.Size.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
@@ -533,6 +554,7 @@ public partial class Hud : CanvasLayer
         double manoeuvreTop = UiTheme.Px(UiTheme.ManoeuvrePanelTop);
         if (Readouts is not null)
             manoeuvreTop = Mathf.Max(manoeuvreTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
+        manoeuvreTop = Mathf.Max(manoeuvreTop, signalBottom);
         SetPlace(Manoeuvre, new Vector2(UiTheme.Px(UiTheme.MapCaptionLeft), manoeuvreTop));
         // Plan 321: the burn lines sit right of the navball under the vertical-velocity readout, next to the burn-timer arc.
         Burn.Position = new Vector2(
@@ -657,5 +679,28 @@ public partial class Hud : CanvasLayer
             ContractTracker.Refresh();
         // Plan 364: the unread count on the rail's Messages button.
         Rail?.SetMessageBadge(_session.Messages.UnreadCount);
+        RefreshSignal();
+    }
+
+    private int _signalFrames;
+
+    /// <summary>
+    /// Plan 429: the signal indicator and the controls it greys out, a few times a second. With no connection the stage stack is dimmed (an uncrewed vessel takes no staging then) and the
+    /// indicator says why; with the network off nothing here shows or changes.
+    /// </summary>
+    private void RefreshSignal()
+    {
+        if (Signal is null || _signalFrames++ % 6 != 0)
+            return;
+        var state = _session.CommNetHud();
+        if (Signal.Set(state))
+            CallDeferred(nameof(Place));
+        if (Stack is not null)
+        {
+            var dim = state.Enabled && state.Control != Periapsis.Sim.CommNet.ControlState.Full;
+            var wanted = dim ? UiTheme.DimModulate : UiTheme.NoModulate;
+            if (Stack.Modulate != wanted)
+                Stack.Modulate = wanted;
+        }
     }
 }

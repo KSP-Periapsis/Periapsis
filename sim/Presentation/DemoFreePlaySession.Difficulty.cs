@@ -22,6 +22,9 @@ public sealed partial class DemoFreePlaySession
             _difficulty = value ?? DifficultyPresets.ForMode(null);
             World.CrewRespawnDelaySeconds = _difficulty.RespawnTimerSeconds;
             World.MissingCrewsRespawn = _difficulty.MissingCrewsRespawn;
+            // Plan 429: the network follows the option again (a hand-set CommNetEnabled is dropped) and starts from a fresh solve.
+            _commNetEnabledOverride = null;
+            ResetCommNetState();
             // Plan 402 with plan 406: the difficulty's science reward scales every point the ledger banks.
             if (RealScienceLedger is { } ledger)
                 ledger.RewardMultiplier = _difficulty.ScienceGainMultiplier;

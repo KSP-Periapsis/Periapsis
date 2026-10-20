@@ -370,6 +370,41 @@ public static class UiTheme
     public const float MapBurnArrowLength = 44f;
     public const float MapBurnArrowWidth = 2.5f;
     public const float MapBurnArrowHead = 9f;
+
+    // ---- communication network (plan 429) ----
+
+    /// <summary>
+    /// The network overlay's link lines by strength band (a ramp from red through amber to green <c>[VERIFY by a screenshot of the original]</c>), the dim line of a pair a body blocks, and the
+    /// dots of a ground station and of a vessel at a link's end.
+    /// </summary>
+    public static Color NetWeak { get; } = new(1.0f, 0.36f, 0.30f, 0.90f);
+    public static Color NetFair { get; } = new(1.0f, 0.80f, 0.25f, 0.90f);
+    public static Color NetStrong { get; } = new(0.40f, 0.92f, 0.52f, 0.90f);
+    public static Color NetBlocked { get; } = new(0.62f, 0.66f, 0.72f, 0.40f);
+    public static Color NetStation { get; } = new(0.55f, 0.85f, 1.0f);
+
+    /// <summary>The overlay's line widths in pixels: a link, a link on the active vessel's path (thicker), a blocked pair; the dash and gap of a blocked pair; a station's and a relay's dot.</summary>
+    public const float NetLineWidth = 1.5f;
+    public const float NetPathWidth = 3.0f;
+    public const float NetBlockedWidth = 1.0f;
+    public const float NetDash = 6f;
+    public const float NetStationDot = 7f;
+    public const float NetRelayDot = 7f;
+
+    /// <summary>The signal indicator's bars (plan 429): width and the shortest and tallest bar's height in pixels, the gap between bars.</summary>
+    public const float SignalBarWidth = 5f;
+    public const float SignalBarMinHeight = 6f;
+    public const float SignalBarMaxHeight = 18f;
+    public const float SignalBarGap = 2f;
+
+    /// <summary>The signal tint of a band, as the overlay's lines and the indicator's bars use it.</summary>
+    public static Color NetBand(Periapsis.Sim.CommNet.SignalBand band) => band switch
+    {
+        Periapsis.Sim.CommNet.SignalBand.Weak => NetWeak,
+        Periapsis.Sim.CommNet.SignalBand.Fair => NetFair,
+        _ => NetStrong,
+    };
+
     public const float ManoeuvrePanelWidth = 310f;
     public const float ManoeuvrePanelTop = 130f;
     public const float DeltaVHandleWidth = 44f;

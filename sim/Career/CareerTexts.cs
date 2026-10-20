@@ -78,6 +78,7 @@ public sealed class CareerTexts
     {
         DifficultyGroup.Career => "#autoLOC_189717",
         DifficultyGroup.Systems => "#autoLOC_189828",
+        DifficultyGroup.CommNet => "#autoLOC_117012",
         _ => "#autoLOC_189661",
     };
 
@@ -94,7 +95,7 @@ public sealed class CareerTexts
             foreach (var key in ModeDescriptionKeys(mode))
                 yield return key;
         }
-        foreach (var group in new[] { DifficultyGroup.General, DifficultyGroup.Career, DifficultyGroup.Systems })
+        foreach (var group in new[] { DifficultyGroup.General, DifficultyGroup.Career, DifficultyGroup.Systems, DifficultyGroup.CommNet })
             yield return GroupKey(group);
         foreach (var option in DifficultyOptions.All)
             yield return option.LocKey;

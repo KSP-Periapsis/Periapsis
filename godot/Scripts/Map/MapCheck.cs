@@ -171,6 +171,12 @@ public sealed partial class MapCheck
                 // Plan 416: the targeting phase alone.
                 _step = 100;
                 break;
+            case 0 when NetworkOnly && t >= 1.0 - 1e-9:
+                // Plan 429: the network phase alone.
+                _step = 200;
+                break;
+            case 0 when NetworkOnly:
+                break;
             case 0 when TargetingOnly:
                 break;
             case 0 when ContractsOnly && t >= 1.0 - 1e-9:
@@ -233,6 +239,9 @@ public sealed partial class MapCheck
                 break;
             case >= 120 and < 140:
                 ContractsDrive(t);
+                break;
+            case >= 200 and < 220:
+                NetworkDrive(t);
                 break;
         }
     }
@@ -307,6 +316,9 @@ public sealed partial class MapCheck
                 break;
             case >= 100 and < 120:
                 TargetingSample(t);
+                break;
+            case >= 200 and < 220:
+                NetworkSample(t);
                 break;
             case 12 when t >= _nextAt - 1e-9:
                 ReadLeave();

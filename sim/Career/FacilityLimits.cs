@@ -279,6 +279,8 @@ public sealed record FacilityLimits
                 text = "not recorded";
             else if (FacilityLimitKeys.IsFlag(key))
                 text = value.Value != 0.0 ? "yes" : "no";
+            else if (key == FacilityLimitKeys.DsnPower)
+                text = Periapsis.Sim.CommNet.AntennaUnits.Format(value.Value); // plan 429: the tooltip shows the DSN range as an antenna range ("2 Gm"), once a figure is recorded
             else
                 text = value.Value.ToString("0.###", CultureInfo.InvariantCulture) + FacilityLimitKeys.Unit(key);
             lines.Add(FacilityLimitKeys.Label(key) + ": " + text);

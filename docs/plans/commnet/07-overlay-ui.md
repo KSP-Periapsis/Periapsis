@@ -1,5 +1,7 @@
 # CommNet 07: map view connection overlay and signal UI
 
+**Status:** DONE (2026-10-20), plan 429 (with steps 05, 06 and 08), except the tracking station's per-vessel pill and the antenna window's combined power. The signal indicator sits under the status readout (the top right is too narrow at 1280 x 720), the map button and the vessel's signal pill at the top centre; the mode is a setting of the player. The record is `docs/38` section 8, item 17.
+
 **Size:** L. **Depends on:** 03, 04. **Ships:** link lines in the map and tracking station, per-vessel signal indicators and a network panel.
 
 ## Goal

@@ -28,6 +28,9 @@ public enum DifficultyGroup
     General,
     Career,
     Systems,
+
+    /// <summary>The communication network's options (plan 429; the dictionary's "CommNet Options").</summary>
+    CommNet,
 }
 
 /// <summary>What an option does in this build.</summary>
@@ -157,6 +160,17 @@ public static class DifficultyOptions
         // Game systems (the dictionary's "Game Systems"): heating takes effect now; the building impact multiplier is the advanced option that carries "limited crash damage".
         Multiplier("reentryHeatScale", "#autoLOC_189833", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.ReentryHeatScale, (d, v) => d.ReentryHeatScale = v, 0, 200, 5),
         Multiplier("buildingImpactDamageMultiplier", "#autoLOC_140966", DifficultyGroup.Systems, DifficultyEffect.Stored, d => d.BuildingImpactDamageMultiplier, (d, v) => d.BuildingImpactDamageMultiplier = v, 0, 100, 1, f => f.FacilityLevels),
+
+        // The communication network (plan 429, commnet step 08; the dictionary's "CommNet Options"; the enable label is the one the game-systems group carries). The on switch is first:
+        // every other row only matters while it is on. Off by default in every mode until the deep space network's powers are recorded (docs/38 section 4).
+        Toggle("commNetEnabled", "#autoLOC_189857", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.Enabled, (d, v) => d.CommNet.Enabled = v),
+        Toggle("commNetRequireSignal", "#autoLOC_117018", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.RequireSignalForControl, (d, v) => d.CommNet.RequireSignalForControl = v),
+        Toggle("commNetPlasmaBlackout", "#autoLOC_117021", DifficultyGroup.CommNet, DifficultyEffect.Stored, d => d.CommNet.PlasmaBlackout, (d, v) => d.CommNet.PlasmaBlackout = v),
+        Multiplier("commNetRangeModifier", "#autoLOC_117024", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.RangeMultiplier, (d, v) => d.CommNet.RangeMultiplier = v, 10, 1000, 5),
+        Multiplier("commNetDsnModifier", "#autoLOC_117028", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.DsnMultiplier, (d, v) => d.CommNet.DsnMultiplier = v, 10, 1000, 5),
+        Multiplier("commNetOcclusionVacuum", "#autoLOC_117032", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.OcclusionVacuum, (d, v) => d.CommNet.OcclusionVacuum = v, 0, 150, 5),
+        Multiplier("commNetOcclusionAtmosphere", "#autoLOC_117036", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.OcclusionAtmosphere, (d, v) => d.CommNet.OcclusionAtmosphere = v, 0, 150, 5),
+        Toggle("commNetExtraStations", "#autoLOC_117040", DifficultyGroup.CommNet, DifficultyEffect.Active, d => d.CommNet.ExtraGroundStations, (d, v) => d.CommNet.ExtraGroundStations = v),
     };
 
     /// <summary>Every option, in the order the page lists them.</summary>

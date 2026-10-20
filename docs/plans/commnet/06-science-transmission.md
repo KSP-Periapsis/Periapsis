@@ -1,5 +1,7 @@
 # CommNet 06: science transmission over the network
 
+**Status:** DONE (2026-10-20), plan 429 (with steps 05, 07 and 08). A transmission needs a stable connection, goes at the antenna's packet rate times the signal (`transmitRateScalesWithSignal`, the owner's choice over the draft's "none"), pauses and resumes with the link, and banks once; `IScienceLink` gained `RateScale`. Not built: a queue per antenna. The record is `docs/38` section 8, item 16.
+
 **Size:** M. **Depends on:** 03, and career 05 (science collection). **Ships:** transmission that needs a connection, takes time, costs electric charge, and can be partial.
 
 ## Goal

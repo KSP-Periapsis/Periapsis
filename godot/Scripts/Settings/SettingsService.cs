@@ -95,6 +95,22 @@ public sealed class SettingsService
             UiScale = scale,
         }));
 
+    private const string NetworkOverlayKey = "networkOverlay";
+
+    /// <summary>
+    /// Plan 429: which links the map draws (commnet step 07): none, the active vessel's, or all of them. A setting of the player, kept in the Godot head's own section of the settings file,
+    /// not of a game. The active vessel's links when never set (a large fleet should not turn the map to a web).
+    /// </summary>
+    public Periapsis.Sim.CommNet.NetworkOverlayMode NetworkOverlayMode =>
+        int.TryParse(Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(NetworkOverlayKey), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var mode)
+        && Enum.IsDefined(typeof(Periapsis.Sim.CommNet.NetworkOverlayMode), mode)
+            ? (Periapsis.Sim.CommNet.NetworkOverlayMode)mode
+            : Periapsis.Sim.CommNet.NetworkOverlayMode.ActiveVessel;
+
+    /// <summary>Stores the map's network overlay mode, carrying the head's other keys across.</summary>
+    public void SetNetworkOverlayMode(Periapsis.Sim.CommNet.NetworkOverlayMode mode) =>
+        Update(file => file.WithHead(GodotGraphicsSettings.HeadName, (file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty).With(NetworkOverlayKey, ((int)mode).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+
     /// <summary>The volumes (the defaults when the player never set any), plan 315.</summary>
     public SoundSettings Sound => Current.Sound ?? SoundSettings.CreateDefault();
 

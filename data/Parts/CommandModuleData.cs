@@ -57,6 +57,26 @@ public static class CommandModuleData
         return false;
     }
 
+    /// <summary>
+    /// The crew a command part needs to be flown by a person (plan 429, commnet step 05): the <c>minimumCrew</c> of its <c>ModuleCommand</c>, 0 when the module states none (a probe core
+    /// states 0), or null when the part has no <c>ModuleCommand</c>. A vessel is "crewed" for the network when a part with a minimum above 0 has that many people aboard.
+    /// </summary>
+    public static int? MinimumCrew(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        foreach (var node in part.SourceNode.Nodes)
+        {
+            if (!string.Equals(node.Name, ModuleNodeName, StringComparison.Ordinal))
+                continue;
+            var names = node.GetValues("name");
+            if (names.Count == 0 || !string.Equals(names[0], ModuleName, StringComparison.Ordinal))
+                continue;
+            var crewVals = node.GetValues(KeyMinimumCrew);
+            return crewVals.Count > 0 && int.TryParse(crewVals[0], out var crew) ? System.Math.Max(0, crew) : 0;
+        }
+        return null;
+    }
+
     /// <summary>The part key that says a command part can hibernate (plan 197).</summary>
     public const string KeyHasHibernation = "hasHibernation";
 

@@ -160,6 +160,9 @@ public sealed partial class DemoFreePlaySession
         if (has)
         {
             _controlLost = false;
+            // Plan 429: an uncrewed vessel without a connection takes no (or only partial) pilot input; with the network off this does nothing.
+            if (CommNetEnabled)
+                ApplyCommNetControl();
             _heldThrottle = _controls.Throttle;
             return;
         }

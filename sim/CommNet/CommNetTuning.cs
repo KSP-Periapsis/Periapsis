@@ -59,6 +59,42 @@ public sealed class CommNetTuning
     /// </summary>
     public double OcclusionMarginMetres => Get(OcclusionMarginKey);
 
+    /// <summary>Key of <see cref="ConnectionHoldSolves"/>.</summary>
+    public const string ConnectionHoldKey = "connectionHoldSolves";
+
+    /// <summary>Key of <see cref="TransmitRateScalesWithSignal"/>.</summary>
+    public const string TransmitScalesKey = "transmitRateScalesWithSignal";
+
+    /// <summary>Key of <see cref="SignalBars"/>.</summary>
+    public const string SignalBarsKey = "signalBars";
+
+    /// <summary>Key of <see cref="WeakSignalBelow"/>.</summary>
+    public const string WeakSignalKey = "weakSignalBelow";
+
+    /// <summary>Key of <see cref="StrongSignalFrom"/>.</summary>
+    public const string StrongSignalKey = "strongSignalFrom";
+
+    /// <summary>
+    /// How many solves in a row a vessel's connected or not-connected state must hold before control and the messages follow it (commnet step 05: no flicker at the range edge).
+    /// <c>[H]</c> 2 solves, as the limb hysteresis of step 04.
+    /// </summary>
+    public int ConnectionHoldSolves => System.Math.Max(1, (int)System.Math.Round(Get(ConnectionHoldKey)));
+
+    /// <summary>
+    /// Whether science data is sent at a rate scaled by the signal strength (commnet step 06). <c>[H]</c> yes, the roadmap's candidate; 0 sends at the antenna's full rate whenever there is a
+    /// connection <c>[VERIFY: whether a weaker signal slows a transmission]</c>.
+    /// </summary>
+    public bool TransmitRateScalesWithSignal => Get(TransmitScalesKey) > 0.5;
+
+    /// <summary>The number of bars of the signal indicator (commnet step 07). <c>[H]</c> 4 <c>[VERIFY by screenshot of the original]</c>.</summary>
+    public int SignalBars => System.Math.Max(1, (int)System.Math.Round(Get(SignalBarsKey)));
+
+    /// <summary>A link below this strength is drawn as weak (commnet step 07). <c>[H]</c> a third.</summary>
+    public double WeakSignalBelow => Get(WeakSignalKey);
+
+    /// <summary>A link from this strength up is drawn as strong (commnet step 07). <c>[H]</c> two thirds.</summary>
+    public double StrongSignalFrom => Get(StrongSignalKey);
+
     /// <summary>A table over <paramref name="rows"/>.</summary>
     public CommNetTuning(IEnumerable<CommNetTuningRow> rows) => Rows = rows.ToList();
 
@@ -78,6 +114,11 @@ public sealed class CommNetTuning
         new CommNetTuningRow(StrengthCurveKey, 0.0, "[H]", "0 linear s = 1 - d/range, 1 the eased 3x^2 - 2x^3; VERIFY the displayed signal at half the range and at the range edge"),
         new CommNetTuningRow(PathRuleKey, 0.0, "[H]", "0 the product of the link strengths, 1 the weakest link; VERIFY the signal of a vessel reaching a station through one relay"),
         new CommNetTuningRow(OcclusionMarginKey, 0.0, "[H]", "metres added to a body's radius in the line-of-sight test; none recorded; VERIFY how far above the limb a vessel loses a station"),
+        new CommNetTuningRow(ConnectionHoldKey, 2.0, "[H]", "solves a connected or not-connected state must hold before control and messages follow; VERIFY the original's flicker behaviour at the range edge"),
+        new CommNetTuningRow(TransmitScalesKey, 1.0, "[H]", "1 the transmission rate is the antenna's rate times the signal strength, 0 the full rate; VERIFY whether a weaker signal slows a transmission"),
+        new CommNetTuningRow(SignalBarsKey, 4.0, "[H]", "bars of the signal indicator; VERIFY with a screenshot of the original"),
+        new CommNetTuningRow(WeakSignalKey, 1.0 / 3.0, "[H]", "a link under this strength is drawn weak; VERIFY with a screenshot of the original overlay"),
+        new CommNetTuningRow(StrongSignalKey, 2.0 / 3.0, "[H]", "a link from this strength up is drawn strong; VERIFY with a screenshot of the original overlay"),
     });
 
     /// <summary>The table the running game uses; a test sets it back.</summary>

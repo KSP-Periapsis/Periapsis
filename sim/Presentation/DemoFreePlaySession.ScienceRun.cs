@@ -98,9 +98,6 @@ public sealed partial class DemoFreePlaySession
             title + ". Balance " + gain.Balance.ToString("0.##", CultureInfo.InvariantCulture) + " science.");
     }
 
-    /// <summary>The path home for transmissions (plan 405); the comm network replaces the always-available default.</summary>
-    public IScienceLink ScienceLink { get; set; } = AlwaysLinked.Instance;
-
     /// <summary>
     /// The experiment level the space centre allows (plan 405): an experiment with a <c>requiredExperimentLevel</c> above it cannot run. A hook for the facility
     /// upgrades (career step 03); 1 lets everything run.

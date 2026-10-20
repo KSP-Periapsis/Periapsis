@@ -104,19 +104,27 @@ public sealed class StubScienceLedger : IScienceLedger
 }
 
 /// <summary>
-/// Whether a vessel can reach the space centre to transmit (plan 405). The comm network (plan commnet 06) replaces <see cref="AlwaysLinked"/> with signal and relays; until
-/// then a link always exists.
+/// Whether a vessel can reach the space centre to transmit, and how fast (plan 405; the comm network, plan 429 commnet step 06, answers it from the link graph: a connection is needed,
+/// the rate scales with the signal, and a transmission pauses while the link is gone). <see cref="AlwaysLinked"/> is the link of a game with the network off, and of a fixture.
 /// </summary>
 public interface IScienceLink
 {
-    /// <summary>Null when <paramref name="vesselName"/> can transmit now, else why not.</summary>
+    /// <summary>Null when <paramref name="vesselName"/> can transmit now, else why not (a transmission under way pauses with this reason and resumes when it is null again).</summary>
     string? Refusal(string vesselName);
+
+    /// <summary>
+    /// The factor on the antenna's packet rate for <paramref name="vesselName"/> now, in (0, 1]: 1 when the signal does not matter, the signal strength when it does
+    /// (<see cref="Periapsis.Sim.CommNet.CommNetTuning.TransmitRateScalesWithSignal"/>). Only read while <see cref="Refusal"/> is null.
+    /// </summary>
+    double RateScale(string vesselName);
 }
 
-/// <summary>The link before there is a network: always available.</summary>
+/// <summary>The link of a game without the network: always available, at the antenna's full rate.</summary>
 public sealed class AlwaysLinked : IScienceLink
 {
     public static readonly AlwaysLinked Instance = new();
 
     public string? Refusal(string vesselName) => null;
+
+    public double RateScale(string vesselName) => 1.0;
 }
