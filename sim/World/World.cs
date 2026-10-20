@@ -1335,6 +1335,8 @@ public sealed class World
     /// part named here takes that name instead of <c>&lt;name&gt;-debris</c>, and the docked-name records of
     /// every cut part and its parent are dropped from both pieces. Null: an ordinary decoupler cut.
     /// </param>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public int DecouplerSplit(
         int vesselIndex,
         IEnumerable<string> decouplerInstanceIds,
@@ -1495,6 +1497,7 @@ public sealed class World
         var attitude = parent.Attitude ?? Quat.Identity;
 
         var newVessels = new List<(List<int> Indices, StateVector State, IReadOnlyList<CraftAssemblyPart> Parts)>();
+        var parentComShared = ComputeComLocal(parts);
         foreach (var component in components)
         {
             var compParts = new List<CraftAssemblyPart>(component.Count);
@@ -1502,8 +1505,7 @@ public sealed class World
                 compParts.Add(parts[idx]);
 
             var compCom = ComputeComLocal(compParts);
-            var parentCom = ComputeComLocal(parts);
-            var offsetAssembly = compCom - parentCom;
+            var offsetAssembly = compCom - parentComShared;
             var offsetBody = CraftAssembly.AssemblyToBodyPosition(offsetAssembly);
             var offsetInertial = attitude.Rotate(offsetBody);
             var pos = stateA.Position + offsetInertial;
@@ -1532,7 +1534,7 @@ public sealed class World
         // split by each piece's share of catalogue part mass.
         if (ejectionImpulseByDecouplerId is { Count: > 0 })
         {
-            var parentCom = ComputeComLocal(parts);
+            var parentCom = parentComShared;
             var totalPartMass = 0.0;
             foreach (var p in parts)
                 if (p.MassKg is double pm && pm > 0) totalPartMass += pm;
@@ -1571,6 +1573,17 @@ public sealed class World
 
             var (pIdx, pState, pParts) = newVessels[0];
             newVessels[0] = (pIdx, new StateVector(pState.Position, pState.Velocity + primaryDv), pParts);
+        }
+
+        // Plan 401: which debris piece each part went to, and which parts stayed, built once; the four partitions below searched every piece's part list for every id (600 ids x 40 pieces).
+        var primaryPartIdSet = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var idx in newVessels[0].Indices)
+            primaryPartIdSet.Add(parts[idx].PartInstanceId);
+        var debrisPieceOf = new Dictionary<string, int>(parts.Count, StringComparer.Ordinal);
+        for (var i = 1; i < newVessels.Count; i++)
+        {
+            foreach (var idx in newVessels[i].Indices)
+                debrisPieceOf[parts[idx].PartInstanceId] = i - 1;
         }
 
         // Update primary vessel (root component)
@@ -1669,7 +1682,6 @@ public sealed class World
         var debrisActivated = new HashSet<string>?[newVessels.Count - 1];
         if (parent.ActivatedPartIds is { Count: > 0 })
         {
-            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
             var primaryActivatedSet = new HashSet<string>(StringComparer.Ordinal);
             var debrisActivatedSets = new HashSet<string>[newVessels.Count - 1];
             for (var i = 0; i < debrisActivatedSets.Length; i++)
@@ -1679,24 +1691,8 @@ public sealed class World
             {
                 if (primaryPartIdSet.Contains(id))
                     primaryActivatedSet.Add(id);
-                else
-                {
-                    var assigned = false;
-                    for (var d = 0; d < newVessels.Count - 1; d++)
-                    {
-                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
-                        foreach (var pid in debrisPartIds)
-                        {
-                            if (string.Equals(pid, id, StringComparison.Ordinal))
-                            {
-                                debrisActivatedSets[d].Add(id);
-                                assigned = true;
-                                break;
-                            }
-                        }
-                        if (assigned) break;
-                    }
-                }
+                else if (debrisPieceOf.TryGetValue(id, out var piece))
+                    debrisActivatedSets[piece].Add(id);
             }
 
             primaryActivated = primaryActivatedSet.Count > 0 ? primaryActivatedSet : null;
@@ -1709,34 +1705,15 @@ public sealed class World
         var debrisParachuteStates = new Dictionary<string, Craft.ParachuteState>?[newVessels.Count - 1];
         if (parent.ParachuteStates is { Count: > 0 })
         {
-            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
             var primaryChuteDict = new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal);
             var debrisChuteDict = new Dictionary<string, Craft.ParachuteState>?[newVessels.Count - 1];
 
             foreach (var id in parent.ParachuteStates.Keys)
             {
                 if (primaryPartIdSet.Contains(id))
-                {
                     primaryChuteDict[id] = parent.ParachuteStates[id];
-                }
-                else
-                {
-                    var assigned = false;
-                    for (var d = 0; d < newVessels.Count - 1; d++)
-                    {
-                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
-                        foreach (var pid in debrisPartIds)
-                        {
-                            if (string.Equals(pid, id, StringComparison.Ordinal))
-                            {
-                                (debrisChuteDict[d] ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[id] = parent.ParachuteStates[id];
-                                assigned = true;
-                                break;
-                            }
-                        }
-                        if (assigned) break;
-                    }
-                }
+                else if (debrisPieceOf.TryGetValue(id, out var piece))
+                    (debrisChuteDict[piece] ??= new Dictionary<string, Craft.ParachuteState>(StringComparer.Ordinal))[id] = parent.ParachuteStates[id];
             }
 
             primaryParachuteStates = primaryChuteDict.Count > 0 ? primaryChuteDict : null;
@@ -1748,34 +1725,15 @@ public sealed class World
         var debrisPartTemperatures = new Dictionary<string, double>?[newVessels.Count - 1];
         if (parent.PartTemperatures is { Count: > 0 })
         {
-            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
             var primaryTempDict = new Dictionary<string, double>(StringComparer.Ordinal);
             var debrisTempDict = new Dictionary<string, double>?[newVessels.Count - 1];
 
             foreach (var (id, temperature) in parent.PartTemperatures)
             {
                 if (primaryPartIdSet.Contains(id))
-                {
                     primaryTempDict[id] = temperature;
-                }
-                else
-                {
-                    var assigned = false;
-                    for (var d = 0; d < newVessels.Count - 1; d++)
-                    {
-                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
-                        foreach (var pid in debrisPartIds)
-                        {
-                            if (string.Equals(pid, id, StringComparison.Ordinal))
-                            {
-                                (debrisTempDict[d] ??= new Dictionary<string, double>(StringComparer.Ordinal))[id] = temperature;
-                                assigned = true;
-                                break;
-                            }
-                        }
-                        if (assigned) break;
-                    }
-                }
+                else if (debrisPieceOf.TryGetValue(id, out var piece))
+                    (debrisTempDict[piece] ??= new Dictionary<string, double>(StringComparer.Ordinal))[id] = temperature;
             }
 
             primaryPartTemperatures = primaryTempDict.Count > 0 ? primaryTempDict : null;
@@ -1787,34 +1745,15 @@ public sealed class World
         var debrisCrew = new Dictionary<string, IReadOnlyList<string>>?[newVessels.Count - 1];
         if (parent.Crew is { Count: > 0 })
         {
-            var primaryPartIdSet = new HashSet<string>(primaryIndices.Select(i => parts[i].PartInstanceId), StringComparer.Ordinal);
             var primaryCrewDict = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             var debrisCrewDict = new Dictionary<string, IReadOnlyList<string>>?[newVessels.Count - 1];
 
             foreach (var (partId, crewNames) in parent.Crew)
             {
                 if (primaryPartIdSet.Contains(partId))
-                {
                     primaryCrewDict[partId] = crewNames;
-                }
-                else
-                {
-                    var assigned = false;
-                    for (var d = 0; d < newVessels.Count - 1; d++)
-                    {
-                        var debrisPartIds = newVessels[d + 1].Indices.Select(idx => parts[idx].PartInstanceId);
-                        foreach (var pid in debrisPartIds)
-                        {
-                            if (string.Equals(pid, partId, StringComparison.Ordinal))
-                            {
-                                (debrisCrewDict[d] ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
-                                assigned = true;
-                                break;
-                            }
-                        }
-                        if (assigned) break;
-                    }
-                }
+                else if (debrisPieceOf.TryGetValue(partId, out var piece))
+                    (debrisCrewDict[piece] ??= new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal))[partId] = crewNames;
             }
 
             primaryCrew = primaryCrewDict.Count > 0 ? primaryCrewDict : null;

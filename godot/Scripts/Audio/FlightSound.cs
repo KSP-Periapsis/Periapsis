@@ -42,6 +42,11 @@ public sealed partial class FlightSound : Node
     }
 
     private readonly InstallAudioLoader _loader;
+    private bool _stagingClipLoaded;
+    private bool _stagingWarmed;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _preloadClips = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> _pcm = new(StringComparer.Ordinal);
+    private int _preloadWorkerRunning;
     private readonly SettingsService? _settings;
     private readonly Action<string> _log;
     private readonly FlightSoundDirector _director = new();
@@ -150,6 +155,27 @@ public sealed partial class FlightSound : Node
             return;
         }
 
+        // Plan 401: the clips a craft can play are read and decoded on a worker thread while the flight starts, not on the frame their sound first plays (the first stage press of a
+        // craft with a second kind of engine stalled for 400 to 500 ms on the file and the Vorbis decode, on the main thread). The staging clip goes first and is then played once at
+        // -80 dB (silence), so the engine's own first-voice work and the code of a one-shot are done early too.
+        if (!_stagingClipLoaded)
+        {
+            _stagingClipLoaded = true;
+            EnqueuePreload(SoundRules.StagingClip);
+            EnqueuePreload(SoundRules.WindClip);
+        }
+        if (!_stagingWarmed && _pcm.ContainsKey(SoundRules.StagingClip))
+        {
+            _stagingWarmed = true;
+            if (StreamFor(SoundRules.StagingClip, loop: false) is { } warm)
+            {
+                var player = new AudioStreamPlayer { Stream = warm, VolumeDb = -80f };
+                AddChild(player);
+                player.Finished += player.QueueFree;
+                player.Play();
+            }
+        }
+
         _engines.Clear();
         _chutes.Clear();
         _partNodes.Clear();
@@ -164,6 +190,13 @@ public sealed partial class FlightSound : Node
             {
                 source = EngineSoundSource.From(vessel.PartDefinitionAt(i));
                 _sources[part.PartName] = source;
+                // Plan 401: every clip an engine of the craft can play is read and decoded in the first frames, a little each frame, not in the frame its engine first lights (a stage press
+                // that lit a second kind of engine stalled for some 15 ms on the file and the decode).
+                if (source is not null)
+                {
+                    foreach (var voice in source.Spec.Voices)
+                        EnqueuePreload(voice.Clip);
+                }
             }
             if (source is not null)
             {
@@ -212,6 +245,11 @@ public sealed partial class FlightSound : Node
         {
             source = RcsSoundSource.From(definition);
             _rcsSources[partName] = source;
+            if (source is not null)
+            {
+                foreach (var voice in source.Spec.Voices)
+                    EnqueuePreload(voice.Clip);
+            }
         }
         return source;
     }
@@ -222,6 +260,11 @@ public sealed partial class FlightSound : Node
         {
             spec = definition is null ? null : Periapsis.Data.Parts.PartSoundData.TryParse(definition);
             _chuteSpecs[partName] = spec;
+            if (spec is not null)
+            {
+                foreach (var voice in spec.Voices)
+                    EnqueuePreload(voice.Clip);
+            }
         }
         return spec;
     }
@@ -405,6 +448,48 @@ public sealed partial class FlightSound : Node
     /// <summary>Decibels of a linear volume; silence is -80 dB (Godot's floor).</summary>
     public static double LinearToDb(double linear) => linear <= 1e-4 ? -80.0 : 20.0 * Math.Log10(linear);
 
+    /// <summary>Plan 401: asks the worker to load and decode a clip (the file read, the decode and the 16-bit conversion; nothing of the engine's is touched off the main thread).</summary>
+    private void EnqueuePreload(string clip)
+    {
+        if (string.IsNullOrEmpty(clip) || _pcm.ContainsKey(clip))
+            return;
+        _preloadClips.Enqueue(clip);
+        StartPreloadWorker();
+    }
+
+    private void StartPreloadWorker()
+    {
+        if (System.Threading.Interlocked.CompareExchange(ref _preloadWorkerRunning, 1, 0) != 0)
+            return;
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                while (_preloadClips.TryDequeue(out var clip))
+                {
+                    if (_pcm.ContainsKey(clip))
+                        continue;
+                    try
+                    {
+                        var result = _loader.Load(clip);
+                        if (result.IsLoaded && result.Audio is { } audio)
+                            _pcm[clip] = audio.ToPcm16Bytes();
+                    }
+                    catch (Exception)
+                    {
+                        // The main thread loads it again, and reports it, when its sound is first wanted.
+                    }
+                }
+            }
+            finally
+            {
+                System.Threading.Volatile.Write(ref _preloadWorkerRunning, 0);
+                if (!_preloadClips.IsEmpty)
+                    StartPreloadWorker();
+            }
+        });
+    }
+
     private AudioStreamWav? StreamFor(string clip, bool loop)
     {
         if (_streams.TryGetValue((clip, loop), out var cached))
@@ -415,7 +500,7 @@ public sealed partial class FlightSound : Node
         {
             stream = new AudioStreamWav
             {
-                Data = audio.ToPcm16Bytes(),
+                Data = _pcm.TryGetValue(clip, out var decoded) ? decoded : audio.ToPcm16Bytes(),
                 Format = AudioStreamWav.FormatEnum.Format16Bits,
                 MixRate = audio.SampleRate,
                 Stereo = audio.Channels == 2,

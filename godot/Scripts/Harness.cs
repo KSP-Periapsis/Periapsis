@@ -424,6 +424,9 @@ public sealed class Harness
         var sorted = _frameMs.OrderBy(x => x).ToList();
         var mean = _frameMs.Count > 0 ? _frameMs.Average() : double.NaN;
         var max = _frameMs.Count > 0 ? _frameMs.Max() : double.NaN;
+        // Plan 401: the worst frame of our own work after the warm-up (loading and the first build are in the first frames).
+        var worstAfterWarmup = _frameMs.Count > Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames ? _frameMs.Skip(Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames).Max() : double.NaN;
+        var over50 = _frameMs.Skip(Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames).Count(x => x > 50.0);
         var p95 = sorted.Count > 0 ? sorted[(int)Math.Min(sorted.Count - 1, Math.Floor(sorted.Count * 0.95))] : double.NaN;
 
         var asymmetric = _scenario == AsymmetricScenario && camera is not null && vessel is not null
@@ -458,6 +461,8 @@ public sealed class Harness
             treeNodes = _nodes,
             frameTimeMeanMs = Round(mean, 3),
             frameTimeMaxMs = Round(max, 3),
+            frameTimeMaxAfterWarmupMs = Round(worstAfterWarmup, 3),
+            framesOver50msAfterWarmup = over50,
             frameTimeP95Ms = Round(p95, 3),
             gravityAngleDeg = gravityAngle is { } ga ? Round(ga) : (double?)null,
             gravitySnapshotDown = snapshotDown is { } sd ? new[] { Round(sd.X), Round(sd.Y), Round(sd.Z) } : null,
@@ -472,6 +477,10 @@ public sealed class Harness
             smokeMeanMs = _smokeMs.Count > 0 ? Round(_smokeMs.Average(), 4) : (double?)null,
             smokeMaxMs = _smokeMs.Count > 0 ? Round(_smokeMs.Max(), 4) : (double?)null,
             profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
+            profileHitches = PerfLog.Profiling ? PerfLog.ProfileHitches() : null,
+            workingSetMiB = Round(System.Environment.WorkingSet / 1048576.0, 0),
+            managedHeapMiB = Round(GC.GetTotalMemory(false) / 1048576.0, 0),
+            jitWarmup = new { methods = JitWarmup.Methods, generics = JitWarmup.GenericMethods, ms = Math.Round(JitWarmup.Milliseconds, 0) },
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
             asymmetric,
             terrain,

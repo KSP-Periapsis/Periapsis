@@ -69,6 +69,8 @@ public static class VesselCollisionShape
     /// half its magnitude. Preferred over the two bounds dictionaries above because it is the data
     /// the session actually has.
     /// </param>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static (IReadOnlyList<CollisionSphere> Spheres, VesselCollisionShapeLevel Level) Derive(
         IReadOnlyList<CraftAssemblyPart>? parts,
         IReadOnlyDictionary<string, (Vec3 Centre, Vec3 HalfExtents)>? collisionMeshBounds = null,
@@ -309,6 +311,8 @@ public static class VesselCollisionShape
     /// <returns>Points in the <b>vessel body frame</b>, relative to the centre of mass (assembly offsets go through
     /// <see cref="CraftAssembly.AssemblyToBodyPosition"/>, as everywhere else in this class). The directions are
     /// taken in that same body frame. Empty when no counted part has a cube and no counted part exists.</returns>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static IReadOnlyList<Vec3> SupportPoints(
         IReadOnlyList<CraftAssemblyPart>? parts,
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,

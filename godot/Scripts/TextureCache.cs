@@ -66,11 +66,16 @@ public sealed class TextureCache
         ImageTexture? texture = null;
         try
         {
+            var txLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             var image = Decode(path);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tx.decode", ref txLap);
             if (image is null)
                 WarnOnce("undecoded|" + path, $"texture '{Path.GetFileName(path)}' has no runtime loader here; untextured");
             else
+            {
                 texture = ImageTexture.CreateFromImage(image);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tx.upload", ref txLap);
+            }
         }
         catch (Exception ex)
         {

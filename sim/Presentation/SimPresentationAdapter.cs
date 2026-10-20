@@ -239,6 +239,63 @@ public static class SimPresentationAdapter
     /// the craft file's own origin (Block 1, docs/plans/020-vessel-attitude-dynamics.md). Only
     /// then does the mapping apply the assembly→body change of basis.
     /// </summary>
+    private sealed class StaticParts
+    {
+        public IReadOnlyList<CraftAssemblyPart> Rebased = System.Array.Empty<CraftAssemblyPart>();
+        public Pose[] BodyPoses = System.Array.Empty<Pose>();
+        public bool[] HasChildBelow = System.Array.Empty<bool>();
+    }
+
+    private sealed class StaticPartsPair
+    {
+        public StaticParts? Rebased;
+        public StaticParts? Raw;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, StaticPartsPair> StaticPartsCache = new();
+
+    private static StaticParts StaticPartsFor(IReadOnlyList<CraftAssemblyPart> assemblyParts, bool rebaseToCentreOfMass)
+    {
+        var pair = StaticPartsCache.GetOrCreateValue(assemblyParts);
+        lock (pair)
+        {
+            var hit = rebaseToCentreOfMass ? pair.Rebased : pair.Raw;
+            if (hit is not null)
+                return hit;
+            var centreOfMass = rebaseToCentreOfMass ? CraftAssembly.ComputeCom(assemblyParts) : Vec3.Zero;
+            var rebased = rebaseToCentreOfMass ? CraftAssembly.RebaseToCentreOfMass(assemblyParts, centreOfMass) : assemblyParts;
+            // Parts that have a stack child directly below them (engine shrouds, plan 046 follow-up).
+            // Measured in the parent's own frame so a rotated parent still works: a child on the
+            // parent's -Y axis (within 5 cm laterally) is mounted underneath; one off to the side is
+            // surface-attached and does not count.
+            var byId = new Dictionary<string, CraftAssemblyPart>(rebased.Count, StringComparer.Ordinal);
+            foreach (var p in rebased)
+                byId[p.PartInstanceId] = p;
+            var hasChildBelow = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var c in rebased)
+            {
+                if (c.ParentInstanceId is not { } pid || !byId.TryGetValue(pid, out var parentPart))
+                    continue;
+                var local = parentPart.LocalPose.Rotation.Inverse.Rotate(c.LocalPose.Position - parentPart.LocalPose.Position);
+                if (local.Y < -1e-3 && local.X * local.X + local.Z * local.Z < 0.05 * 0.05)
+                    hasChildBelow.Add(pid);
+            }
+            var poses = new Pose[rebased.Count];
+            var below = new bool[rebased.Count];
+            for (var i = 0; i < rebased.Count; i++)
+            {
+                poses[i] = CraftAssembly.AssemblyToBodyPose(rebased[i].LocalPose);
+                below[i] = hasChildBelow.Contains(rebased[i].PartInstanceId);
+            }
+            var made = new StaticParts { Rebased = rebased, BodyPoses = poses, HasChildBelow = below };
+            if (rebaseToCentreOfMass)
+                pair.Rebased = made;
+            else
+                pair.Raw = made;
+            return made;
+        }
+    }
+
     private static IReadOnlyList<RenderPartSnapshot>? BuildRenderParts(
         IReadOnlyList<CraftAssemblyPart>? assemblyParts,
         IReadOnlyDictionary<string, WheelState>? wheelStatesByInstanceId = null,
@@ -257,25 +314,12 @@ public static class SimPresentationAdapter
             return null;
         }
 
-        var centreOfMass = rebaseToCentreOfMass ? CraftAssembly.ComputeCom(assemblyParts) : Vec3.Zero;
-        var rebased = rebaseToCentreOfMass ? CraftAssembly.RebaseToCentreOfMass(assemblyParts, centreOfMass) : assemblyParts;
-
-        // Parts that have a stack child directly below them (engine shrouds, plan 046 follow-up).
-        // Measured in the parent's own frame so a rotated parent still works: a child on the
-        // parent's -Y axis (within 5 cm laterally) is mounted underneath; one off to the side is
-        // surface-attached and does not count.
-        var byId = new Dictionary<string, CraftAssemblyPart>(StringComparer.Ordinal);
-        foreach (var p in rebased)
-            byId[p.PartInstanceId] = p;
-        var hasChildBelow = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var c in rebased)
-        {
-            if (c.ParentInstanceId is not { } pid || !byId.TryGetValue(pid, out var parentPart))
-                continue;
-            var local = parentPart.LocalPose.Rotation.Inverse.Rotate(c.LocalPose.Position - parentPart.LocalPose.Position);
-            if (local.Y < -1e-3 && local.X * local.X + local.Z * local.Z < 0.05 * 0.05)
-                hasChildBelow.Add(pid);
-        }
+        // Plan 401: what depends on the part list alone (the rebased list, the body-frame poses, which parts have a stack child below) is
+        // built once per list; a part list is replaced, never edited, when the craft changes.
+        var cached = StaticPartsFor(assemblyParts, rebaseToCentreOfMass);
+        var rebased = cached.Rebased;
+        var bodyPoses = cached.BodyPoses;
+        var hasChildBelowAt = cached.HasChildBelow;
 
         // The control axes in the assembly frame (plan 282): the control frame's nose, pitch (+X) and yaw (+Y) axes, through the craft-file reflection.
         var forwardAssembly = Vec3.Zero;
@@ -292,7 +336,7 @@ public static class SimPresentationAdapter
         for (var i = 0; i < rebased.Count; i++)
         {
             var p = rebased[i];
-            var bodyPose = CraftAssembly.AssemblyToBodyPose(p.LocalPose);
+            var bodyPose = bodyPoses[i];
 
             var steering = 0.0;
             var spin = 0.0;
@@ -322,7 +366,7 @@ public static class SimPresentationAdapter
                 deployFraction = deployState.FractionTowardExtended;
 
             render.Add(new RenderPartSnapshot(p.PartName, bodyPose.Position, bodyPose.Rotation,
-                steering, spin, compression, engineRunning, hasChildBelow.Contains(p.PartInstanceId), chute,
+                steering, spin, compression, engineRunning, hasChildBelowAt[i], chute,
                 p.PartInstanceId, deployFraction,
                 selectedVariantsByInstanceId != null && selectedVariantsByInstanceId.TryGetValue(p.PartInstanceId, out var variantName)
                     ? variantName : null,

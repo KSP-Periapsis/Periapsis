@@ -80,6 +80,7 @@ public static class LiveMassRefresh
             }
             result.Add(p);
         }
+        PartListLineage.DerivedByMass(result, parts);
         return result;
     }
 }

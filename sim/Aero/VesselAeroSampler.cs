@@ -328,7 +328,7 @@ public static class VesselAeroSampler
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
-        var result = new Dictionary<string, (double, double)>(StringComparer.Ordinal);
+        var result = new Dictionary<string, (double, double)>(comRelativeParts.Count, StringComparer.Ordinal);
         var hasFlow = velocityRelativeToAtmosphere.SqrMagnitude > 0;
         foreach (var part in comRelativeParts)
         {

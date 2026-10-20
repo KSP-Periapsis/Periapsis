@@ -27,6 +27,7 @@ public sealed partial class StageStackView : VBoxContainer
         public Label DeltaV = null!;
         public ProgressBar Fuel = null!;
         public HFlowContainer Tiles = null!;
+        public List<TileNodes> TileNodes = new();
         public string Signature = "";
         public bool Active;
         public int TileCount;
@@ -120,16 +121,28 @@ public sealed partial class StageStackView : VBoxContainer
 
     private void Rebuild(IReadOnlyList<StageStackRow>? rows)
     {
+        // Plan 401: a staging removes a card (or adds one) and leaves the others as they were; the cards of the stages that are still there are kept (building all of them again was 15 ms).
+        var kept = new Dictionary<int, Card>();
         foreach (var card in _cards)
-        {
-            RemoveChild(card.Panel);
-            card.Panel.QueueFree();
-        }
+            kept[card.Stage] = card;
         _cards.Clear();
         if (rows is null)
+        {
+            foreach (var old in kept.Values)
+            {
+                RemoveChild(old.Panel);
+                old.Panel.QueueFree();
+            }
             return;
+        }
         foreach (var row in rows)
         {
+            if (kept.Remove(row.Stage, out var existing))
+            {
+                _cards.Add(existing);
+                MoveChild(existing.Panel, _cards.Count - 1);
+                continue;
+            }
             var card = new Card { Stage = row.Stage };
             card.Title = UiKit.Text("Stage " + row.Stage, UiTheme.FontBody, UiTheme.Text);
             card.DeltaV = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
@@ -155,7 +168,13 @@ public sealed partial class StageStackView : VBoxContainer
             card.Panel.AddThemeStyleboxOverride("panel", CardStyle(false));
             card.Panel.AddChild(inner);
             AddChild(card.Panel);
+            MoveChild(card.Panel, _cards.Count);
             _cards.Add(card);
+        }
+        foreach (var old in kept.Values)
+        {
+            RemoveChild(old.Panel);
+            old.Panel.QueueFree();
         }
     }
 
@@ -177,16 +196,67 @@ public sealed partial class StageStackView : VBoxContainer
             return;
         card.Signature = text;
         card.TileCount = groups.Count;
-        foreach (var child in card.Tiles.GetChildren())
+        // Plan 401: the tiles are kept and updated (a staging changed the counts of most cards, and building some 80 tiles took 15 ms); only a missing tile is built and a spare one removed.
+        for (var i = 0; i < groups.Count; i++)
         {
-            card.Tiles.RemoveChild(child);
-            child.QueueFree();
+            var g = groups[i];
+            if (i >= card.TileNodes.Count)
+            {
+                var made = BuildTile(g);
+                card.Tiles.AddChild(made.Panel);
+                card.TileNodes.Add(made);
+                continue;
+            }
+            var tile = card.TileNodes[i];
+            tile.Panel.TooltipText = g.Kind + (g.Count > 1 ? " x" + g.Count : "");
+            if (tile.Kind != g.Kind)
+            {
+                tile.Kind = g.Kind;
+                tile.Icon.Texture = _atlas.IconFor(g.Kind);
+            }
+            tile.Icon.Modulate = TintFor(g.EngineState, g.ChuteState);
+            SetBadge(tile, g.Count);
         }
-        foreach (var g in groups)
-            card.Tiles.AddChild(BuildTile(g));
+        for (var i = card.TileNodes.Count - 1; i >= groups.Count; i--)
+        {
+            var spare = card.TileNodes[i];
+            card.Tiles.RemoveChild(spare.Panel);
+            spare.Panel.QueueFree();
+            card.TileNodes.RemoveAt(i);
+        }
     }
 
-    private Control BuildTile(StageIconGroup group)
+    private static void SetBadge(TileNodes tile, int count)
+    {
+        if (count > 1)
+        {
+            if (tile.Badge is null)
+            {
+                tile.Badge = UiKit.Text("", UiTheme.FontTile, UiTheme.Text);
+                tile.Badge.HorizontalAlignment = HorizontalAlignment.Right;
+                tile.Badge.VerticalAlignment = VerticalAlignment.Bottom;
+                tile.Panel.AddChild(tile.Badge);
+            }
+            tile.Badge.Text = "×" + count;
+            tile.Badge.Visible = true;
+        }
+        else if (tile.Badge is not null)
+        {
+            tile.Panel.RemoveChild(tile.Badge);
+            tile.Badge.QueueFree();
+            tile.Badge = null;
+        }
+    }
+
+    private sealed class TileNodes
+    {
+        public PanelContainer Panel = null!;
+        public TextureRect Icon = null!;
+        public Label? Badge;
+        public StageIconKind Kind;
+    }
+
+    private TileNodes BuildTile(StageIconGroup group)
     {
         var tile = new PanelContainer
         {
@@ -198,14 +268,9 @@ public sealed partial class StageStackView : VBoxContainer
         var icon = UiKit.Icon(_atlas.IconFor(group.Kind), UiTheme.TileSize - 6f, TintFor(group.EngineState, group.ChuteState));
         icon.StretchMode = TextureRect.StretchModeEnum.Scale;
         tile.AddChild(icon);
-        if (group.Count > 1)
-        {
-            var badge = UiKit.Text("×" + group.Count, UiTheme.FontTile, UiTheme.Text);
-            badge.HorizontalAlignment = HorizontalAlignment.Right;
-            badge.VerticalAlignment = VerticalAlignment.Bottom;
-            tile.AddChild(badge);
-        }
-        return tile;
+        var nodes = new TileNodes { Panel = tile, Icon = icon, Kind = group.Kind };
+        SetBadge(nodes, group.Count);
+        return nodes;
     }
 
     /// <summary>The icon tint of a state: an engine by its burn state, a chute by its phase (the Unity tile builder's rule).</summary>

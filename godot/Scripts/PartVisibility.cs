@@ -15,7 +15,13 @@ namespace Periapsis.GodotHead;
 public static class PartVisibility
 {
     /// <summary>The names of the engine shroud objects of a part (every jettison name of every <c>ModuleJettison</c>).</summary>
-    public static HashSet<string> ShroudNames(PartDefinition definition)
+    public static HashSet<string> ShroudNames(PartDefinition definition) =>
+        ShroudCache.GetValue(definition, ReadShroudNames);
+
+    // Plan 401: read once per part definition (it parsed the part's config for every part built); callers only read the set.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, HashSet<string>> ShroudCache = new();
+
+    private static HashSet<string> ReadShroudNames(PartDefinition definition)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         if (EnginePartData.TryParseJettison(definition, out var jettisons))

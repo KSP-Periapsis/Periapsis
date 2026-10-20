@@ -25,7 +25,7 @@ public sealed record AudioLoadResult(AudioLoadStatus Status, PcmAudio? Audio, st
 /// Loads the install's audio at runtime (plan 315; AGENTS.md: game content is never redistributed, so nothing here writes a clip to disk). Two homes
 /// (docs/29 section 3.2): a <c>GameData</c>-relative path (<c>Squad/Sounds/sound_rocket_mini</c>, with or without <c>.wav</c>) is a loose WAVE; a bare name
 /// (<c>sound_rocket_hard</c>) is an embedded clip in an FSB5 bank. A bare name whose bank is PCM16 decodes directly; one whose bank is Vorbis decodes through <see cref="FsbVorbis"/> (plan 399, docs/08
-/// section 2.2.9); a loose <c>.ogg</c> decodes through the same Ogg reader. A clip that cannot be decoded reports <see cref="AudioLoadStatus.UndecodableCodec"/>. Results are cached per reference; the loader is not thread-safe.
+/// section 2.2.9); a loose <c>.ogg</c> decodes through the same Ogg reader. A clip that cannot be decoded reports <see cref="AudioLoadStatus.UndecodableCodec"/>. Results are cached per reference; the cache is concurrent (plan 401: a worker decodes the clips a craft can play while the flight starts), so two threads that ask for the same clip at once may both decode it.
 /// </summary>
 public sealed class InstallAudioLoader
 {
@@ -34,7 +34,7 @@ public sealed class InstallAudioLoader
     private readonly string _installRoot;
     private readonly Lazy<AudioClipIndex> _index;
     private readonly Lazy<SetupHeaderTable> _setups;
-    private readonly Dictionary<string, AudioLoadResult> _cache = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AudioLoadResult> _cache = new(StringComparer.Ordinal);
 
     /// <param name="installRoot">The install folder (the one holding <c>GameData</c> and <c>KSP_x64_Data</c>).</param>
     public InstallAudioLoader(string installRoot)

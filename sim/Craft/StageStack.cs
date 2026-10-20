@@ -130,6 +130,8 @@ public static class StageStack
     /// <param name="inventory">Resource inventory for fuel calculations.</param>
     /// <param name="nextStageToFire">The stage that will fire on the next Space press (from CurrentStage).</param>
     /// <param name="parachuteStates">Per-instance parachute states for chute icon state (plan 052).</param>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static IReadOnlyList<StageStackRow> BuildStageStack(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string>? activatedPartIds,
@@ -355,7 +357,7 @@ public static class StageStack
     {
         if (enginePartIds.Count == 0 || inventory is null)
             return (0, 0);
-        var perStage = FeedCache.GetValue(parts, static _ => new Dictionary<int, FeedInfo>());
+        var perStage = FeedCache.GetValue(PartListLineage.RootOf(parts), static _ => new Dictionary<int, FeedInfo>());
         var owners = TankOwners(inventory);
         if (!perStage.TryGetValue(stage, out var info) || info.TankCount != inventory.Tanks.Count || info.TankOwners != owners
             || !ReferenceEquals(info.Decouplers, decouplerPartNames) || !ReferenceEquals(info.Catalogue, partCatalogue))
@@ -382,6 +384,8 @@ public static class StageStack
         return (drop, feed);
     }
 
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     private static FeedInfo FindFeed(
         HashSet<string> enginePartIds,
         IReadOnlyList<CraftAssemblyPart> parts,

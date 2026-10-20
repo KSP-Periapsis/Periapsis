@@ -139,6 +139,8 @@ public static class DragOcclusion
     /// variants flies the cube indexed by its variant's position in <c>VARIANT</c> order, except that a
     /// <c>Fairing</c>/<c>Clean</c> part with something on its fairing node keeps <c>Fairing</c>. Null: the default variant.
     /// </param>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static VesselDragOcclusion Compute(
         IReadOnlyList<CraftAssemblyPart> parts,
         IReadOnlyDictionary<string, PartDefinition> partDefinitionsByName,

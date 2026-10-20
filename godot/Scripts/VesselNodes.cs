@@ -112,6 +112,10 @@ public sealed class VesselNodes
         public double Lowest;
         public bool LowestStale;
         public bool Hidden;
+        /// <summary>Plan 401: the parts' nodes stay where they were (under the old owner's root and plume container) until the frame is over; only a part another vessel takes moves.</summary>
+        public bool Settled;
+        public Node3D OwnerRoot = null!;
+        public Node3D OwnerPlumes = null!;
         public Node3D Holders = null!;
         public Node3D Plumes = null!;
         public List<Node3D> PartNodes = null!;
@@ -133,6 +137,10 @@ public sealed class VesselNodes
 
     /// <summary>Frames a handed-over layout is kept waiting for its taker.</summary>
     private const ulong HandoverFrames = 300;
+
+    /// <summary>The part nodes and plume tubes a stash left under this vessel's root for the length of a layout change (<see cref="ClearChildren"/> must not free them).</summary>
+    private HashSet<Node>? _inPlace;
+    private int _clampRedosLeft = 2;
 
     private void StashOutgoing()
     {
@@ -163,15 +171,30 @@ public sealed class VesselNodes
             FlagPaints = new List<FlagPaint?>(_flagPaints),
             FigureParts = new HashSet<int>(_figureParts),
         };
+        stash.OwnerRoot = Root;
+        stash.OwnerPlumes = _plumeContainer;
         _parent.AddChild(stash.Holders);
         _parent.AddChild(stash.Plumes);
+        // Plan 401: the part nodes stay under this vessel's root (a staging moved all 600 of them to the stash and 450 back, 25 ms); only what is not a part's own node goes now.
+        _inPlace = new HashSet<Node>(stash.PartNodes);
+        foreach (var plumes in stash.Plumes_)
+        {
+            if (plumes is null)
+                continue;
+            foreach (var nozzle in plumes.Nozzles)
+                _inPlace.Add(nozzle.Tube);
+        }
         foreach (var child in Root.GetChildren().ToList())
         {
+            if (_inPlace.Contains(child))
+                continue;
             Root.RemoveChild(child);
             stash.Holders.AddChild(child);
         }
         foreach (var child in _plumeContainer.GetChildren().ToList())
         {
+            if (_inPlace.Contains(child))
+                continue;
             _plumeContainer.RemoveChild(child);
             stash.Plumes.AddChild(child);
         }
@@ -204,8 +227,11 @@ public sealed class VesselNodes
         _handover.Parts.Remove(id);
         stash.Taken.Add(i);
         var holder = stash.PartNodes[i];
-        holder.GetParent()?.RemoveChild(holder);
-        Root.AddChild(holder);
+        if (!ReferenceEquals(holder.GetParent(), Root))
+        {
+            holder.GetParent()?.RemoveChild(holder);
+            Root.AddChild(holder);
+        }
         stash.Plumes_[i]?.MoveTubesTo(_plumeContainer);
         _partNodes.Add(holder);
         _partIds.Add(id);
@@ -237,6 +263,19 @@ public sealed class VesselNodes
         ClearChildren();
         _lowest = stash.Lowest;
         _lowestStale = stash.LowestStale;
+        // Plan 401: the nodes of an unsettled stash are still under their old owner's root; every part not taken by another vessel comes over from wherever it is.
+        for (var i = 0; i < stash.PartNodes.Count; i++)
+        {
+            if (stash.Taken.Contains(i))
+                continue;
+            var node = stash.PartNodes[i];
+            if (!ReferenceEquals(node.GetParent(), Root))
+            {
+                node.GetParent()?.RemoveChild(node);
+                Root.AddChild(node);
+            }
+            stash.Plumes_[i]?.MoveTubesTo(_plumeContainer);
+        }
         foreach (var child in stash.Holders.GetChildren().ToList())
         {
             stash.Holders.RemoveChild(child);
@@ -277,6 +316,7 @@ public sealed class VesselNodes
             if (_handover.Parts.TryGetValue(id, out var entry) && ReferenceEquals(entry.Stash, stash))
                 _handover.Parts.Remove(id);
         }
+        Settle(stash);
         stash.Holders.QueueFree();
         stash.Plumes.QueueFree();
     }
@@ -289,11 +329,37 @@ public sealed class VesselNodes
     {
         foreach (var stash in _handover.Items.Values)
         {
+            Settle(stash);
             if (stash.Hidden)
                 continue;
             stash.Hidden = true;
             stash.Holders.Visible = false;
             stash.Plumes.Visible = false;
+        }
+    }
+
+    /// <summary>
+    /// Plan 401: moves the nodes of a stash that nobody took (and are still under the owner's root and plume container) into the stash's own holders, where they wait hidden. Run once, when the
+    /// frame's takers are done; a part that was taken stays with its taker.
+    /// </summary>
+    private static void Settle(Stash stash)
+    {
+        if (stash.Settled)
+            return;
+        stash.Settled = true;
+        for (var i = 0; i < stash.PartNodes.Count; i++)
+        {
+            if (stash.Taken.Contains(i))
+                continue;
+            var node = stash.PartNodes[i];
+            if (!GodotObject.IsInstanceValid(node))
+                continue;
+            if (!ReferenceEquals(node.GetParent(), stash.Holders))
+            {
+                node.GetParent()?.RemoveChild(node);
+                stash.Holders.AddChild(node);
+            }
+            stash.Plumes_[i]?.MoveTubesTo(stash.Plumes);
         }
     }
 
@@ -565,13 +631,18 @@ public sealed class VesselNodes
     /// Forgets the layout, so the next <see cref="Update"/> rebuilds every part node (a new craft was launched in the same session, plan 273: the same craft
     /// again must not keep the animation state of the last flight).
     /// </summary>
-    public void Invalidate() => _layout = null;
+    public void Invalidate()
+    {
+        _layout = null;
+        _layoutKey = null;
+    }
 
     /// <summary>Frees every part node and effect of the vessel and forgets the layout (plan 345: the vessel was removed; the next <see cref="Update"/> builds whatever craft is then primary).</summary>
     public void Clear()
     {
         ClearChildren();
         _layout = null;
+        _layoutKey = null;
     }
 
     /// <summary>Frees the root and the plume container (a vessel that is no longer drawn, plan 286).</summary>
@@ -588,11 +659,22 @@ public sealed class VesselNodes
     public void Prepare(RenderVesselSnapshot vessel)
     {
         if (vessel.Parts is { Count: > 0 } parts)
-            EnsureLayout(parts);
+            EnsureLayout(parts, vessel.PartNames);
     }
 
-    private void EnsureLayout(IReadOnlyList<RenderPartSnapshot> parts)
+    /// <summary>The part-name list the layout was last settled for, with its length: while the snapshot carries the same list (the world replaces it when the parts change) the layout is the same.</summary>
+    private object? _layoutKey;
+    private int _layoutKeyCount;
+    private bool _layoutKeyUsable;
+    private string? _layoutFirstName;
+    private string? _layoutLastName;
+
+    private void EnsureLayout(IReadOnlyList<RenderPartSnapshot> parts, IReadOnlyList<string>? partsKey = null)
     {
+        // Plan 401: the layout key was a string of every part's name, joined, for every vessel on every frame (a 600-part craft made 10 KB of text sixty times a second to learn nothing changed).
+        if (partsKey is not null && _layoutKeyUsable && ReferenceEquals(partsKey, _layoutKey) && parts.Count == _layoutKeyCount && _layout is not null
+            && ReferenceEquals(parts[0].PartName, _layoutFirstName) && ReferenceEquals(parts[parts.Count - 1].PartName, _layoutLastName))
+            return;
         var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
         if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
             layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m");
@@ -618,7 +700,14 @@ public sealed class VesselNodes
         var adopted = TryAdopt(layout);
         if (!adopted)
             Rebuild(parts, glowCarry);
+        _inPlace = null;
         _layout = layout;
+        // A layout that holds a person or a flag also depends on who it is (the role and sex callbacks), so it is checked by its string every time.
+        _layoutKey = partsKey;
+        _layoutKeyCount = parts.Count;
+        _layoutFirstName = parts[0].PartName;
+        _layoutLastName = parts[parts.Count - 1].PartName;
+        _layoutKeyUsable = partsKey is not null && !parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName));
         // An adopted craft brings its measured lowest point; walking the faces of every mesh again is tens of milliseconds.
         _rebuiltPending = !adopted;
     }
@@ -651,8 +740,9 @@ public sealed class VesselNodes
             return;
         }
 
+        _clampRedosLeft = 2;
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-        EnsureLayout(parts);
+        EnsureLayout(parts, vessel.PartNames);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.ensure-layout", ref lap);
         var rebuilt = _rebuiltPending;
         _rebuiltPending = false;
@@ -664,7 +754,7 @@ public sealed class VesselNodes
             GodotFrames.RotationFromBodyAxes(vessel.CameraLocalForward, vessel.CameraLocalUp),
             GodotFrames.Position(vessel));
         // Plan 391: a write of the same transform still notifies every node under the root and updates the renderer's instance of each; the part holders below do the same.
-        if (!_rootPosed || rootTransform != _lastRootTransform)
+        if (!_rootPosed || RootMoved(rootTransform, _lastRootTransform))
         {
             Root.Transform = rootTransform;
             _lastRootTransform = rootTransform;
@@ -810,8 +900,23 @@ public sealed class VesselNodes
     }
 
     /// <summary>Gimbal, deploy, wheel, chute, light, heat and clamp state of one part for this frame, in the Unity head's order.</summary>
+    /// <summary>
+    /// Plan 401: true when the root moved enough to be written: more than half a millimetre, or a turn of more than about 6e-4 degrees (1e-5 of a unit in any basis element: 0.6 mm at the end
+    /// of a 60 m stack). A craft standing on a turning planet changed every frame by a millionth of a radian and notified all of its nodes for it. The tolerance is against the last
+    /// transform written, so it never adds up.
+    /// </summary>
+    private static bool RootMoved(Transform3D now, Transform3D last)
+    {
+        if ((now.Origin - last.Origin).LengthSquared() > 2.5e-7f)
+            return true;
+        return Math.Abs(now.Basis.X.X - last.Basis.X.X) > 1e-5f || Math.Abs(now.Basis.X.Y - last.Basis.X.Y) > 1e-5f || Math.Abs(now.Basis.X.Z - last.Basis.X.Z) > 1e-5f
+            || Math.Abs(now.Basis.Y.X - last.Basis.Y.X) > 1e-5f || Math.Abs(now.Basis.Y.Y - last.Basis.Y.Y) > 1e-5f || Math.Abs(now.Basis.Y.Z - last.Basis.Y.Z) > 1e-5f
+            || Math.Abs(now.Basis.Z.X - last.Basis.Z.X) > 1e-5f || Math.Abs(now.Basis.Z.Y - last.Basis.Z.Y) > 1e-5f || Math.Abs(now.Basis.Z.Z - last.Basis.Z.Z) > 1e-5f;
+    }
+
     private void PosePart(int index, RenderPartSnapshot part, RenderVesselSnapshot vessel, double deltaSeconds, IReadOnlyDictionary<string, double>? heatRatios)
     {
+        var ppLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         if (index < _partPoses.Count && _partPoses[index] is { } poses)
         {
             // The deflection is vessel-wide, so only engines that are burning swivel (plan 046); the rest get zero, which is the rest pose.
@@ -819,6 +924,7 @@ public sealed class VesselNodes
             poses.ApplyGimbal(burning ? vessel.GimbalPitchRadians : 0.0, burning ? vessel.GimbalYawRadians : 0.0, part.ControlAxes);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.gimbal", ref ppLap);
         // Plan 265: the deploy pose first; the wheel offsets compose onto it (docs/21 section 3.5).
         if (index < _deploys.Count && _deploys[index] is { } deploy)
         {
@@ -828,15 +934,18 @@ public sealed class VesselNodes
                 deploy.SimFacingWorld = (Root.GlobalBasis * GodotFrames.Direction(facing)).Normalized();
             deploy.Apply(part.DeployFraction, sunWorld, deltaSeconds);
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.deploy", ref ppLap);
         if (index < _partPoses.Count && _partPoses[index] is { } wheelPoses)
         {
             wheelPoses.ApplyWheel(part.WheelSteeringAngleRadians, part.WheelSpinAngleRadians, part.WheelCompressionMetres);
             wheelPoses.ApplySurface(part.ControlSurfaceDeflectionRadians, part.ControlSurfaceForwardPart);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.wheel", ref ppLap);
         if (index < _lights.Count && _lights[index] is { } lights)
             lights.Apply(part.PartInstanceId is { } lightId && LightOn?.Invoke(lightId) == true, deltaSeconds);
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.lights", ref ppLap);
         if (index < _heat.Count && _heat[index] is { } heat)
         {
             var ratio = ForcedHeatRatio
@@ -844,6 +953,7 @@ public sealed class VesselNodes
             heat.Apply(ratio);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.heat", ref ppLap);
         // Plan 295: the emissive glow follows the engine's throttle and the part's temperature.
         if (index < _glows.Count && _glows[index] is { } glow)
         {
@@ -855,9 +965,11 @@ public sealed class VesselNodes
             glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio));
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.glow", ref ppLap);
         if (index < _fairings.Count && _fairings[index] is { } fairingShell)
             fairingShell.Apply(part.FairingDeployed, deltaSeconds, part.Fairing?.EjectionForce ?? FairingShell.DefaultEjectionForce);
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.fairing", ref ppLap);
         if (index < _chutes.Count && _chutes[index] is { } chute)
         {
             Vector3? flow = AirflowOverride;
@@ -870,18 +982,42 @@ public sealed class VesselNodes
             chute.Apply(part.Parachute, flow, airspeed, deltaSeconds);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.chute", ref ppLap);
         if (index < _clamps.Count && _clamps[index] is { } clamp && GroundProbe is { } probe && UpProvider is { } up)
-            clamp.Unfold(up(), probe);
+        {
+            // Plan 401: a redo of an unfolded clamp costs a ground probe of some 3 ms; at most two a frame, the rest next frame (a tower of eight did all of them in one 25 ms frame).
+            var upNow = up();
+            if (!clamp.HasUnfolded || _clampRedosLeft > 0 || !clamp.NeedsUnfold(upNow))
+            {
+                var redo = clamp.HasUnfolded;
+                if (clamp.Unfold(upNow, probe) && redo)
+                    --_clampRedosLeft;
+            }
+        }
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pp.clamp", ref ppLap);
     }
 
     private void ClearChildren()
     {
+        // Plan 401: a layout change leaves the stashed part nodes in place for the rebuild to take; any other clear first settles this vessel's own stashes (the nodes of a part nobody took are
+        // freed with the stash, not with this root).
+        var keep = _inPlace;
+        if (keep is null)
+        {
+            foreach (var stash in _handover.Items.Values)
+            {
+                if (ReferenceEquals(stash.OwnerRoot, Root))
+                    Settle(stash);
+            }
+        }
         _standInWaiting = false;
         _lastPartTransforms.Clear();
         _lastPartTransformValid.Clear();
         _rootPosed = false;
         foreach (var child in Root.GetChildren().ToList())
         {
+            if (keep is not null && keep.Contains(child))
+                continue;
             Root.RemoveChild(child);
             child.Free();
         }
@@ -902,6 +1038,8 @@ public sealed class VesselNodes
         _figureParts.Clear();
         foreach (var child in _plumeContainer.GetChildren().ToList())
         {
+            if (keep is not null && keep.Contains(child))
+                continue;
             _plumeContainer.RemoveChild(child);
             child.Free();
         }
@@ -937,9 +1075,10 @@ public sealed class VesselNodes
             {
                 _definitions.Add(def);
                 _modelExtracts.TryGetValue(part.PartName, out var model);
-                var poses = PartPoseNodes.Capture(holder, def, model);
+                var mask = CaptureMaskOf(def);
+                var poses = mask.Poses ? PartPoseNodes.Capture(holder, def, model) : null;
                 _partPoses.Add(poses);
-                _clamps.Add(LaunchClampNodes.Capture(holder, def));
+                _clamps.Add(mask.Clamp ? LaunchClampNodes.Capture(holder, def) : null);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.poses-clamps", ref lapR);
 
                 // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
@@ -948,10 +1087,10 @@ public sealed class VesselNodes
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.visibility", ref lapR);
                 SkinVariant(clone, def, part.VariantName); // plan 380: the variant's texture
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.skin", ref lapR);
-                var linked = LinkedMeshNodes.Capture(clone, def);
+                var linked = mask.Linked ? LinkedMeshNodes.Capture(clone, def) : null;
                 linked?.Apply(part.LinkedMesh);
                 _linked.Add(linked);
-                var deploy = DeployNodes.Capture(clone, def, model, DefaultDeployFraction(def));
+                var deploy = mask.Deploy ? DeployNodes.Capture(clone, def, model, DefaultDeployFraction(def)) : null;
                 _deploys.Add(deploy);
                 if (poses is not null && deploy is not null)
                 {
@@ -959,28 +1098,34 @@ public sealed class VesselNodes
                     poses.DeployStroke = deploy.StrokeOf;
                 }
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.linked-deploy", ref lapR);
-                _chutes.Add(ChuteNodes.Capture(clone, def, model));
+                _chutes.Add(mask.Chute ? ChuteNodes.Capture(clone, def, model) : null);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.chute", ref lapR);
-                var lightNodes = PartLightNodes.Capture(holder, clone, def, model);
+                var lightNodes = mask.Light ? PartLightNodes.Capture(holder, clone, def, model) : null;
                 if (lightNodes is not null && part.PartInstanceId is { } lightCarryId && _lightCarry.TryGetValue(lightCarryId, out var carriedLight))
                     lightNodes.Restore(carriedLight.Level, carriedLight.ColourLevel);
                 _lights.Add(lightNodes);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.lights", ref lapR);
                 _heat.Add(PartHeatNodes.Capture(holder));
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.heat", ref lapR);
-                var glowNodes = PartGlowNodes.Capture(clone, def, model);
+                var glowNodes = mask.Glow ? PartGlowNodes.Capture(clone, def, model) : null;
                 if (glowNodes is not null && part.PartInstanceId is { } glowCarryId && glowCarry.TryGetValue(glowCarryId, out var carried))
                     glowNodes.Glow.Restore(carried);
                 _glows.Add(glowNodes);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.glow", ref lapR);
                 // Plan 378: the fairing's shell from the craft's cross-sections (the model's own catalogue picture is hidden); the panels fly off when it deploys.
-                FairingShellNodes.HideIcon(clone);
+                if (!ReferenceEquals(mask, CaptureMask.All))
+                {
+                    if (mask.IconPath is { } iconPath && clone.GetNodeOrNull<Node3D>(iconPath) is { } icon)
+                        icon.Visible = false;
+                }
+                else
+                    FairingShellNodes.HideIcon(clone);
                 _fairings.Add(FairingShellNodes.Build(holder, def, part.Fairing, part.FairingDeployed, _gameDataDirectory));
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.fairing", ref lapR);
-                _plumes.Add(PlumeNodes.Capture(holder, clone, def, _plumeContainer));
+                _plumes.Add(mask.Plume ? PlumeNodes.Capture(holder, clone, def, _plumeContainer) : null);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.plumes", ref lapR);
                 // Plan 350: a part with a flag decal draws the craft's flag (painted in the pose loop, and again when the flag changes).
-                _flagPaints.Add(FlagLibrary.DecalsOf(def) is { } decal ? new FlagPaint(clone, decal.QuadNames) : null);
+                _flagPaints.Add(mask.Flag && FlagLibrary.DecalsOf(def) is { } decal ? new FlagPaint(clone, decal.QuadNames) : null);
             }
             else
             {
@@ -1202,9 +1347,10 @@ public sealed class VesselNodes
     {
         if (!_templates.TryGetValue(partName, out var template))
         {
-            template = BuildTemplate(partName);
+            template = FlattenTemplate(partName, BuildTemplate(partName));
             _templates[partName] = template;
         }
+        using var dupScope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("tpl.duplicate");
         return (Node3D)template.Duplicate();
     }
 
@@ -1217,12 +1363,19 @@ public sealed class VesselNodes
             {
                 try
                 {
+                    var tplLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
                     var model = MuMeshExtractor.ExtractFile(path);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.extract", ref tplLap);
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     // A part variant can show an object the file marks inactive, so those are built too (hidden) for such a part.
                     var built = _models.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null, textureMap: PartTextureMap.Read(def, _gameDataDirectory!));
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.models-build", ref tplLap);
                     PartLightNodes.PrepareTemplate(built, def, model);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.lights-prep", ref tplLap);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("tpl.count", 0);
+                    if (System.Environment.GetEnvironmentVariable("PERIAPSIS_DUMP_TREE") == "1")
+                        DumpTemplate(partName, built);
                     return built;
                 }
                 catch (Exception ex)
@@ -1248,6 +1401,176 @@ public sealed class VesselNodes
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.5f, 0.5f, 0.5f) },
         });
         return placeholder;
+    }
+
+    /// <summary>Plan 401: the number of part models drawn flattened (the harness reads it).</summary>
+    public static int FlattenedTemplates { get; private set; }
+
+    /// <summary>
+    /// Plan 401: the template of a part whose nodes nothing captures (no gimbal, deploy, chute, light, glow, plume, clamp, flag or linked mesh), with no hidden object, no shroud, no variant that
+    /// shows or hides an object, and nothing but plain transforms and meshes in its tree, collapsed so that every mesh hangs directly under the model root with the transform of its old chain.
+    /// A nose cone was a holder, a model root and two empty transforms above its one mesh, built and notified for every part of the craft. Anything else keeps its tree: the part window, the
+    /// variants and the state objects look nodes up by name. The model's own catalogue picture (<c>icon</c>, hidden for every part) goes too. <c>PERIAPSIS_FLATTEN_PARTS=0</c> keeps all trees.
+    /// </summary>
+    private Node3D FlattenTemplate(string partName, Node3D template)
+    {
+        if (_catalogue is null || !_catalogue.TryGet(partName, out var def) || def is null)
+            return template;
+        if (!CaptureMasks.TryGetValue(def, out _))
+        {
+            _modelExtracts.TryGetValue(partName, out var probeModel);
+            CaptureMasks.Add(def, ProbeCaptures(def, probeModel, template));
+        }
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FLATTEN_PARTS") == "0")
+            return template;
+        if (PartVisibility.ShroudNames(def).Count > 0)
+            return template;
+        if (def.Variants is { } variants)
+        {
+            foreach (var variant in variants.Variants)
+            {
+                if (variant.GameObjects.Count > 0)
+                    return template;
+            }
+            if (variants.Base is { } baseVariant && baseVariant.GameObjects.Count > 0)
+                return template;
+        }
+        if (!CaptureMasks.TryGetValue(def, out var probed) || probed.Any)
+        {
+            return template;
+        }
+
+        var icon = GodotClipTree.Find(template, FairingShellNodes.IconNodeName);
+        var meshes = new List<(MeshInstance3D Mesh, Transform3D Local)>();
+        var ok = true;
+        var plain = 0;
+        void Walk(Node3D node, Transform3D accumulated)
+        {
+            foreach (var child in node.GetChildren())
+            {
+                if (!ok || ReferenceEquals(child, icon))
+                    continue;
+                if (child is not Node3D c || !c.Visible)
+                {
+                    ok = false;
+                    return;
+                }
+                var local = accumulated * c.Transform;
+                if (child.GetType() == typeof(MeshInstance3D))
+                {
+                    var mesh = (MeshInstance3D)child;
+                    if (child.GetChildCount() > 0 || mesh.HasMeta(PartLightNodes.EffectMeta) || mesh.HasMeta(PartLightNodes.LensMeta) || mesh.Skin is not null || (!mesh.Skeleton.IsEmpty && mesh.Skeleton != new NodePath("..")))
+                    {
+                        ok = false;
+                        return;
+                    }
+                    meshes.Add((mesh, local));
+                }
+                else if (child.GetType() == typeof(Node3D))
+                {
+                    ++plain;
+                    Walk(c, local);
+                }
+                else
+                {
+                    ok = false;
+                    return;
+                }
+            }
+        }
+        Walk(template, Transform3D.Identity);
+        if (!ok || meshes.Count == 0 || (plain == 0 && icon is null))
+        {
+            return template;
+        }
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_DUMP_TREE") == "1")
+            _log($"[Periapsis.Godot] flatten {partName}: collapsed {meshes.Count} meshes, {plain} transforms");
+        foreach (var (mesh, local) in meshes)
+        {
+            mesh.GetParent()?.RemoveChild(mesh);
+            mesh.Transform = local;
+            template.AddChild(mesh);
+        }
+        foreach (var child in template.GetChildren().ToList())
+        {
+            if (child is MeshInstance3D)
+                continue;
+            template.RemoveChild(child);
+            child.Free();
+        }
+        ++FlattenedTemplates;
+        return template;
+    }
+
+    /// <summary>
+    /// Plan 401: which of the captures that look nodes of a part up find any in the part's model. Decided once per part definition on a throwaway copy of the template, so the 600 parts of a craft
+    /// that are 44 kinds do not each run (and re-read the part's config for) the eight captures that find nothing in them. Used for a definition without variants only: a variant
+    /// shows and hides objects, so what a part captures depends on the variant it is built in.
+    /// </summary>
+    private sealed record CaptureMask(bool Poses, bool Clamp, bool Linked, bool Deploy, bool Chute, bool Light, bool Glow, bool Plume, bool Flag, string? IconPath)
+    {
+        public static readonly CaptureMask All = new(true, true, true, true, true, true, true, true, true, null);
+        public bool Any => Poses || Clamp || Linked || Deploy || Chute || Light || Glow || Plume || Flag;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, CaptureMask> CaptureMasks = new();
+
+    private static CaptureMask CaptureMaskOf(PartDefinition def) =>
+        def.Variants is null && CaptureMasks.TryGetValue(def, out var mask) ? mask : CaptureMask.All;
+
+    private CaptureMask ProbeCaptures(PartDefinition def, ModelExtract? model, Node3D template)
+    {
+        var holder = new Node3D();
+        try
+        {
+            var clone = (Node3D)template.Duplicate();
+            holder.AddChild(clone);
+            var container = new Node3D();
+            holder.AddChild(container);
+            var iconNode = GodotClipTree.Find(clone, FairingShellNodes.IconNodeName);
+            return new CaptureMask(
+                Poses: PartPoseNodes.Capture(holder, def, model) is not null,
+                Clamp: LaunchClampNodes.Capture(holder, def) is not null,
+                Linked: LinkedMeshNodes.Capture(clone, def) is not null,
+                Deploy: DeployNodes.Capture(clone, def, model, DefaultDeployFraction(def)) is not null,
+                Chute: ChuteNodes.Capture(clone, def, model) is not null,
+                Light: PartLightNodes.Capture(holder, clone, def, model) is not null,
+                Glow: PartGlowNodes.Capture(clone, def, model) is not null,
+                Plume: PlumeNodes.Capture(holder, clone, def, container) is not null,
+                Flag: FlagLibrary.DecalsOf(def) is not null,
+                IconPath: iconNode is null ? null : clone.GetPathTo(iconNode).ToString());
+        }
+        finally
+        {
+            holder.Free();
+        }
+    }
+
+    private void DumpTemplate(string partName, Node3D built)
+    {
+        int nodes = 0, meshes = 0, plain = 0, other = 0, surfaces = 0, hidden = 0;
+        var sb = new System.Text.StringBuilder();
+        void Walk(Node n, int depth)
+        {
+            nodes++;
+            if (n is MeshInstance3D mi)
+            {
+                meshes++;
+                surfaces += mi.Mesh?.GetSurfaceCount() ?? 0;
+            }
+            else if (n.GetType() == typeof(Node3D))
+                plain++;
+            else
+                other++;
+            if (n is Node3D n3 && !n3.Visible)
+                hidden++;
+            if (depth <= 3)
+                sb.Append(new string(' ', depth * 2)).Append(n.Name).Append(n is MeshInstance3D ? " [mesh]" : "").Append('\n');
+            foreach (var c in n.GetChildren())
+                Walk(c, depth + 1);
+        }
+        Walk(built, 0);
+        _log($"[Periapsis.Godot] tree {partName}: nodes {nodes} meshes {meshes} surfaces {surfaces} plain {plain} other {other} hidden {hidden}\n{sb}");
     }
 
     private void LogOnce(string key, string message)

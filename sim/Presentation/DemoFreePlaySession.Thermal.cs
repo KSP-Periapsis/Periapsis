@@ -163,6 +163,36 @@ public sealed partial class DemoFreePlaySession
         IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> Exposure,
         IReadOnlyList<CraftAssemblyPart>? BodyParts, VesselDragOcclusion? Occlusion, Vec3 VelocityBody);
 
+    private sealed class ThermalStatic
+    {
+        public Dictionary<string, int> Index = new(StringComparer.Ordinal);
+        public List<ThermalLink> Links = new();
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, ThermalStatic> ThermalStaticCache = new();
+
+    /// <summary>The part index and the conduction links (each part to its parent) of a part list, cached by the list's identity. Read-only for every caller.</summary>
+    private ThermalStatic ThermalListStatic(IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        var made = ThermalStaticCache.GetOrCreateValue(PartListLineage.RootOf(parts));
+        lock (made)
+        {
+            if (made.Index.Count > 0 || parts.Count == 0)
+                return made;
+            var index = made.Index;
+            for (var i = 0; i < parts.Count; i++)
+                index[parts[i].PartInstanceId] = i;
+            var links = made.Links;
+            for (var i = 0; i < parts.Count; i++)
+            {
+                if (parts[i].ParentInstanceId is { } parent && index.TryGetValue(parent, out var j) && j != i)
+                    links.Add(new ThermalLink(i, j, PartThermalModel.Conductance(
+                        ThermalKeys(parts[i].PartName).Conductivity, ThermalKeys(parts[j].PartName).Conductivity)));
+            }
+            return made;
+        }
+    }
+
     private ThermalSnapshot BuildThermalSnapshot(Periapsis.Sim.World.WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts,
         PhysicsState phys, AtmosphereSource? atmosphere, BodyRecord body)
     {
@@ -211,11 +241,12 @@ public sealed partial class DemoFreePlaySession
         var ablatorTankIndex = new int[parts.Count];
         var inputs = new PartThermalInput[parts.Count];
         var temps = new double[parts.Count];
-        var index = new Dictionary<string, int>(StringComparer.Ordinal);
+        // Plan 401: the index and the conduction links depend on the part list alone; built once per list.
+        var listStatic = ThermalListStatic(parts);
+        var index = listStatic.Index;
         for (var i = 0; i < parts.Count; i++)
         {
             var p = parts[i];
-            index[p.PartInstanceId] = i;
             var keys = ThermalKeys(p.PartName);
             var (exposed, total) = exposure.TryGetValue(p.PartInstanceId, out var e) ? e : (0.0, FallbackRadiatingArea);
             var heat = _burningEnginePartIds.Contains(p.PartInstanceId)
@@ -245,14 +276,7 @@ public sealed partial class DemoFreePlaySession
             temps[i] = stored is not null && stored.TryGetValue(p.PartInstanceId, out var t) ? t : ambient;
         }
 
-        // Conduction along the assembly tree: each part to its parent.
-        var links = new List<ThermalLink>(parts.Count);
-        for (var i = 0; i < parts.Count; i++)
-        {
-            if (parts[i].ParentInstanceId is { } parent && index.TryGetValue(parent, out var j) && j != i)
-                links.Add(new ThermalLink(i, j, PartThermalModel.Conductance(
-                    ThermalKeys(parts[i].PartName).Conductivity, ThermalKeys(parts[j].PartName).Conductivity)));
-        }
+        var links = listStatic.Links;
 
         return new ThermalSnapshot(ambient, density, speed, machNumber, flow, inputs, temps, index, links, inventory,
             ablatorTankIndex, exposure, bodyParts, occlusion, velocityBody);

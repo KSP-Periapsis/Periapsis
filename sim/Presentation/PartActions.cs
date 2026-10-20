@@ -639,6 +639,26 @@ public sealed partial class DemoFreePlaySession
     /// Activate a single part without changing <see cref="CurrentStage"/>. Shared path used by
     /// both staging and the per-part action (plan 072b Block B1).
     /// </summary>
+    /// <summary>
+    /// Plan 401: <see cref="ActivateThisPart"/> for a list of engines, chutes and fairings of one vessel (staging): one copy of the activated set, one thruster recompute. A fairing
+    /// that was not deployed yet takes its panels' mass with it, as the single path does.
+    /// </summary>
+    private void ActivatePartsTogether(int vesselIndex, List<(string Id, bool Fairing)> parts)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return;
+        var activated = new HashSet<string>(World.Vessels[vesselIndex].ActivatedPartIds ?? new HashSet<string>(StringComparer.Ordinal), StringComparer.Ordinal);
+        foreach (var (id, fairing) in parts)
+        {
+            if (fairing && !activated.Contains(id))
+                DropFairingMass(vesselIndex, id);
+            activated.Add(id);
+        }
+        World.SetActivatedPartIds(vesselIndex, activated);
+        if (vesselIndex == PrimaryVesselIndex)
+            RecomputeThrusterFromActivated();
+    }
+
     public string? ActivateThisPart(int vesselIndex, string partInstanceId)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)

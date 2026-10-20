@@ -226,7 +226,8 @@ public static class StageWalk
     /// <summary>Part id to the ids of the parts attached directly below it, for one part list (a list is replaced, never edited, when the craft changes).</summary>
     private static Dictionary<string, List<string>> ChildrenOf(IReadOnlyList<CraftAssemblyPart> allParts)
     {
-        if (ChildrenCache.TryGetValue(allParts, out var cached))
+        var key = PartListLineage.RootOf(allParts);
+        if (ChildrenCache.TryGetValue(key, out var cached))
             return cached;
         var map = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var p in allParts)
@@ -237,7 +238,7 @@ public static class StageWalk
                 map[pid] = list = new List<string>();
             list.Add(p.PartInstanceId);
         }
-        ChildrenCache.AddOrUpdate(allParts, map);
+        ChildrenCache.AddOrUpdate(key, map);
         return map;
     }
 }

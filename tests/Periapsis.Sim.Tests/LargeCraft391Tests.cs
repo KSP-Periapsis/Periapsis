@@ -16,6 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// the descendants, the fuel feed of a stage), by sampling the aero in fixed chunks in parallel, and by caching the bounds of a collision world; each is held to the answer the plain
 /// computation gives.
 /// </summary>
+[Collection("FrameProfilerStatics")]
 public class LargeCraft391Tests
 {
     private static readonly Pose Origin = new(Vec3.Zero, Quat.Identity);

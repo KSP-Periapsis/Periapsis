@@ -106,6 +106,8 @@ public static class PerfLog
     {
         _mainThread = System.Environment.CurrentManagedThreadId;
         Periapsis.Sim.Diagnostics.FrameProfiler.Enable(allocations);
+        if (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_HITCH_MS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hitchMs) && hitchMs > 0)
+            Periapsis.Sim.Diagnostics.FrameProfiler.HitchMs = hitchMs;
     }
 
     /// <summary>Plan 391: one harness frame is over (the first frames are dropped as warm-up).</summary>
@@ -113,6 +115,8 @@ public static class PerfLog
 
     /// <summary>Plan 391: milliseconds per frame and calls per frame of each scope since the warm-up.</summary>
     public static Dictionary<string, double[]> ProfileReportCumulative() => Periapsis.Sim.Diagnostics.FrameProfiler.ReportCumulative();
+
+    public static List<string> ProfileHitches() => Periapsis.Sim.Diagnostics.FrameProfiler.Hitches;
 
     public static Dictionary<string, double[]> ProfileReport() => Periapsis.Sim.Diagnostics.FrameProfiler.Report();
 

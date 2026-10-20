@@ -42,6 +42,8 @@ public static class FrameProfiler
         Cumulative.Clear();
         FrameSum.Clear();
         Worst.Clear();
+        Hitches.Clear();
+        _lastEnd = 0;
     }
 
     /// <summary>When true the scopes measure the KiB allocated on this thread instead of milliseconds (<c>PERIAPSIS_FRAME_PROF=alloc</c>).</summary>
@@ -82,6 +84,13 @@ public static class FrameProfiler
     }
 
     private static readonly Dictionary<string, double> FrameSum = new();
+    private static long _lastEnd;
+
+    /// <summary>Wall time (ms) from which a frame is logged in <see cref="Hitches"/> with its fourteen largest scopes (plan 401).</summary>
+    public static double HitchMs { get; set; } = 50;
+
+    /// <summary>The frames after the warm-up that took at least <see cref="HitchMs"/>, with what took the time (at most 40).</summary>
+    public static List<string> Hitches { get; } = new();
     private static readonly Dictionary<string, double> Worst = new();
 
     private static readonly Dictionary<string, (double Ms, int Calls)> Cumulative = new();
@@ -96,6 +105,17 @@ public static class FrameProfiler
         if (!Enabled)
             return;
         ++_frames;
+        var nowTs = Stopwatch.GetTimestamp();
+        if (_frames > WarmupFrames && _lastEnd != 0 && !AllocationMode)
+        {
+            var wall = (nowTs - _lastEnd) * 1000.0 / Stopwatch.Frequency;
+            if (wall >= HitchMs && Hitches.Count < 40)
+            {
+                var top = FrameSum.Where(p => !p.Key.StartsWith("alloc.", StringComparison.Ordinal) && !p.Key.StartsWith("engine.", StringComparison.Ordinal)).OrderByDescending(p => p.Value).Take(34).Select(p => $"{p.Key}={p.Value:0.0}");
+                Hitches.Add($"frame {_frames}: {wall:0.0} ms wall; " + string.Join(", ", top));
+            }
+        }
+        _lastEnd = nowTs;
         if (_frames == WarmupFrames)
         {
             Totals.Clear();

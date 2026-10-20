@@ -3386,7 +3386,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 var asmParts = primary.AssemblyParts;
                 if (asmParts is { Count: > 0 })
                 {
-                    // Pass 1: activate engines and chutes
+                    // Pass 1: activate engines and chutes. Plan 401: all of the stage's parts in one go (each one copied the activated set, searched the
+                    // part list and rebuilt the thruster: 95 parachutes in a stage took 25 ms).
+                    List<(string Id, bool Fairing)>? firing = null;
                     foreach (var part in asmParts)
                     {
                         if (part.Stage.HasValue && part.Stage.Value == firedStage)
@@ -3395,9 +3397,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                             var isParachute = _parachuteDataByPartName?.ContainsKey(part.PartName) ?? false;
                             // Plan 131: a payload fairing deploys with its stage; its shell stops being applied.
                             if (isEngine || isParachute || part.Fairing is not null)
-                                ActivateThisPart(PrimaryVesselIndex, part.PartInstanceId);
+                                (firing ??= new List<(string, bool)>()).Add((part.PartInstanceId, part.Fairing is not null));
                         }
                     }
+                    if (firing is not null)
+                        ActivatePartsTogether(PrimaryVesselIndex, firing);
                 }
             }
 
@@ -5464,6 +5468,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private HashSet<int> MaintainNearbyPhysics(double deltaTime)
     {
         var skip = new HashSet<int>();
+        var lapN = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         if (World.Vessels.Count <= 1 || !TryGetPrimaryRelativeState(out var self, out var body))
         {
             _unpacked.Clear();
@@ -5510,6 +5515,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.unpack", ref lapN);
         var stale = new List<int>();
         foreach (var key in _unpacked.Keys)
         {
@@ -5526,12 +5532,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var phys = StepDebrisInBubble(index, _unpacked[index], body, deltaTime, out var touchedDown);
 
             _unpacked[index] = phys;
-            World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
+            // Plan 401: a piece that stays in the bubble is written back once, after the collisions (below); only one that touched down
+            // is read from the world by LandDebris, so only that one is written here.
             if (touchedDown)
+            {
+                World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
                 grounded.Add(index);
+            }
             else
                 skip.Add(index);
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.step-debris", ref lapN);
 
         // Highest index first: a total loss removes its vessel and shifts the ones after it.
         grounded.Sort();
@@ -5546,15 +5557,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
 
         ApplyDockingMagnet(body, deltaTime);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.docking", ref lapN);
         PruneSeparating();
         ResolveUnpackedCollisions(body);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.collisions", ref lapN);
         ResolveHeldPieceCollisions(body);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.held", ref lapN);
         foreach (var index in skip)
         {
             if (!_unpacked.TryGetValue(index, out var phys))
                 continue;
             World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.replace", ref lapN);
 
         if (_pendingAutoCaptureIndex is int capture)
         {
@@ -5643,6 +5658,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return VesselPartCollision.TrySphereAgainstBoxes(b, personB, a, boxesOfA, null,
                 out positionChangeB, out velocityChangeB, out positionChangeA, out velocityChangeA);
 
+        // Plan 401: out of reach of each other's bounding reach, nothing touches (the box broad phase and the sphere test both say so),
+        // and building every part box of both vessels to find that out cost 0.8 MB a frame with debris about.
+        if ((b.Position - a.Position).Magnitude >= radiusA + radiusB)
+        {
+            positionChangeA = velocityChangeA = positionChangeB = velocityChangeB = Vec3.Zero;
+            return false;
+        }
+
         var boxesA = CollisionBoxesOf(partsA, attitudeA);
         var boxesB = boxesA.Count == 0
             ? boxesA
@@ -5684,7 +5707,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// Broad-phase radius of a vessel (plan 114): the larger of the bounding sphere (part origins) and the reach of
     /// its part boxes, which also covers a wide part sideways of the axis. Rotation does not change either.
     /// </summary>
-    private double CollisionReach(IReadOnlyList<CraftAssemblyPart>? parts) =>
+    private double CollisionReach(IReadOnlyList<CraftAssemblyPart>? parts)
+    {
+        // Plan 401: per part list (a list is replaced, never edited, when the craft changes).
+        if (parts is null)
+            return ComputeCollisionReach(parts);
+        var box = _collisionReachCache.GetValue(parts, p => new System.Runtime.CompilerServices.StrongBox<double>(ComputeCollisionReach(p)));
+        return box.Value;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, System.Runtime.CompilerServices.StrongBox<double>> _collisionReachCache = new();
+
+    private double ComputeCollisionReach(IReadOnlyList<CraftAssemblyPart>? parts) =>
         System.Math.Max(VesselActivationRanges.CollisionRadius(parts),
             VesselPartCollision.Reach(CollisionBoxesOf(parts, Quat.Identity)));
 
@@ -5783,6 +5817,33 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     public static IReadOnlyList<CraftAssemblyPart> ToBodyFrameAboutCom(
         IReadOnlyList<CraftAssemblyPart> assemblyParts,
         Vec3 centreOfMass)
+    {
+        // Plan 401: the same list and centre of mass give the same answer, and the aero, the thermal step and the debris all ask every
+        // frame; a part list is replaced, never edited, when the craft changes. The answer is read-only for every caller.
+        var cache = BodyFrameCache.GetOrCreateValue(assemblyParts);
+        lock (cache)
+        {
+            if (cache.Result is not null
+                && BitConverter.DoubleToInt64Bits(cache.Com.X) == BitConverter.DoubleToInt64Bits(centreOfMass.X)
+                && BitConverter.DoubleToInt64Bits(cache.Com.Y) == BitConverter.DoubleToInt64Bits(centreOfMass.Y)
+                && BitConverter.DoubleToInt64Bits(cache.Com.Z) == BitConverter.DoubleToInt64Bits(centreOfMass.Z))
+                return cache.Result;
+            var made = ConvertToBodyFrame(assemblyParts, centreOfMass);
+            cache.Com = centreOfMass;
+            cache.Result = made;
+            return made;
+        }
+    }
+
+    private sealed class BodyFrameEntry
+    {
+        public Vec3 Com;
+        public IReadOnlyList<CraftAssemblyPart>? Result;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, BodyFrameEntry> BodyFrameCache = new();
+
+    private static IReadOnlyList<CraftAssemblyPart> ConvertToBodyFrame(IReadOnlyList<CraftAssemblyPart> assemblyParts, Vec3 centreOfMass)
     {
         var converted = new List<CraftAssemblyPart>(assemblyParts.Count);
         foreach (var part in assemblyParts)
@@ -6526,11 +6587,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return;
         }
 
+        var lapC = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _wheelParts = BuildWheelPartsForVessel(parts);
         if (_wheelStates is null || _wheelStates.Length != _wheelParts.Count)
             _wheelStates = _wheelParts.Count > 0 ? new Physics.WheelState[_wheelParts.Count] : null;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cl.wheel-parts", ref lapC);
 
         RebuildContactElements(parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cl.contact-elements", ref lapC);
 
         var drivable = false;
         var rover = false;
@@ -7284,7 +7348,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         // Plan 105/106: every craft with part extents has a hull, and a hull puts it on the contact path: it carries
         // the craft alone when no element is deployed, or when the craft has no wheel or leg part at all (zero elements).
+        var lapH2 = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         RefreshHullPoints(assemblyParts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cl.hull-points", ref lapH2);
 
         if (_wheelParts is not { Count: > 0 } wheelParts)
         {
@@ -9552,6 +9618,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// Unity sweeps these against the facility collision layer each frame.
     /// Returns an empty list when no primary vessel exists or no parts are loaded.
     /// </summary>
+    private IReadOnlyList<CraftAssemblyPart>? _collisionShapeParts;
+    private IReadOnlyList<CollisionSphere>? _collisionShapeSpheres;
+
     public IReadOnlyList<CollisionSphere> GetVesselCollisionSpheres()
     {
         if (!TryPrimaryPhys(out var phys, out var body))
@@ -9568,8 +9637,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Pass the part-extent map — the same one MomentOfInertia uses. Without it the derivation
         // has no idea how big any part is and falls back to a single craft-sized sphere; with it,
         // each part gets a bounding sphere from its real DragCube.Extent.
-        var (spheres, _) = VesselCollisionShape.Derive(
-            parts, partExtentsByPartName: _partExtentsByPartName);
+        // Plan 401: derived once per part list (a list is replaced, never edited, when the craft changes).
+        IReadOnlyList<CollisionSphere> spheres;
+        if (ReferenceEquals(_collisionShapeParts, parts) && _collisionShapeSpheres is not null)
+            spheres = _collisionShapeSpheres;
+        else
+        {
+            (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+            _collisionShapeParts = parts;
+            _collisionShapeSpheres = spheres;
+        }
         // Plan 332: an extended panel, antenna or radiator carries colliders that follow its deploy state.
         return WithDeployableColliders(spheres, parts);
     }

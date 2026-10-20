@@ -30,7 +30,7 @@ public sealed class FairingShellNodes
     /// <summary>How fast a released panel tumbles outward about its tangent, radians per second [H].</summary>
     public const double TumbleRate = 0.45;
 
-    private const string IconNodeName = "icon";
+    internal const string IconNodeName = "icon";
 
     private static readonly TextureCache Textures = new(_ => { });
 

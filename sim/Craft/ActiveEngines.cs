@@ -709,6 +709,8 @@ public static class ActiveEngines
     /// an engine on the source side cannot burn the target's tanks. Lines whose target is not aboard, or whose
     /// ends share a section, add nothing. Chains are followed transitively and cycles terminate.
     /// </summary>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     private static int[][] BuildFeedReach(
         IReadOnlyList<CraftAssemblyPart> parts,
         IReadOnlyList<IReadOnlyList<int>> sections,
@@ -763,6 +765,8 @@ public static class ActiveEngines
     /// above it in the tree (a higher stage fires earlier, so that is the first one that takes the part away), or -1 for a part no decoupler takes away.
     /// Decouplers with no stage assignment do not count. Indexed like <paramref name="parts"/>.
     /// </summary>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     public static int[] ComputeDropStages(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string>? decouplerPartNames)
@@ -855,7 +859,9 @@ public static class ActiveEngines
 
         public static FeedGraph For(IReadOnlyList<CraftAssemblyPart> parts, HashSet<string>? decouplerPartNames)
         {
-            if (Cache.TryGetValue(parts, out var cached) && ReferenceEquals(cached.Decouplers, decouplerPartNames))
+            // Plan 401: keyed by the list a live-mass refresh started from (the graph does not read masses), so a burn does not rebuild it every few frames.
+            var key = PartListLineage.RootOf(parts);
+            if (Cache.TryGetValue(key, out var cached) && ReferenceEquals(cached.Decouplers, decouplerPartNames))
                 return cached;
             var sections = BuildFeedSections(parts, decouplerPartNames);
             var partToSection = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -865,7 +871,7 @@ public static class ActiveEngines
                     partToSection[parts[partIdx].PartInstanceId] = s;
             }
             var built = new FeedGraph(decouplerPartNames, sections, partToSection, BuildFeedReach(parts, sections, partToSection), ComputeDropStages(parts, decouplerPartNames));
-            Cache.AddOrUpdate(parts, built);
+            Cache.AddOrUpdate(key, built);
             return built;
         }
     }
@@ -874,6 +880,8 @@ public static class ActiveEngines
     /// Cut the part tree at decoupler edges and return connected components (feed sections).
     /// Each section is a list of part indices.
     /// </summary>
+    // Plan 401: compiled fully optimised on its first call (a method run a few times in a game stays unoptimised for 30 calls, which was 10 ms for this one).
+    [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)] // AggressiveOptimization (not named in netstandard2.1)
     private static IReadOnlyList<IReadOnlyList<int>> BuildFeedSections(
         IReadOnlyList<CraftAssemblyPart> parts,
         HashSet<string>? decouplerPartNames)

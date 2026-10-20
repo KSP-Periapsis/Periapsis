@@ -303,11 +303,13 @@ public sealed class ModelBuilder
         }
         var mesh = new ArrayMesh();
         var first = submeshCursor;
+        var bmLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         AppendSurfaces(mesh, md, k =>
         {
             var materialIndex = PartMaterialRules.SubmeshMaterial(materialIndices, md, first, k);
             return MaterialFor(materialIndex, model, dir, materials);
         });
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("mb.surfaces-incl-material", ref bmLap);
         submeshCursor += md.Submeshes.Count;
         return mesh;
     }

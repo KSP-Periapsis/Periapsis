@@ -27,6 +27,7 @@ public sealed class LaunchClampNodes
     private readonly string _label;
     private Vector3 _lastHead;
     private Vector3 _lastUp;
+    private double? _anchorTop;
 
     /// <summary>Last head, ground and truss scale used by the unfold (for the harness readout). Godot world space.</summary>
     public Vector3 HeadWorld { get; private set; }
@@ -59,26 +60,28 @@ public sealed class LaunchClampNodes
     /// Every frame while attached (the first frames can come before the vessel has its final pose). <paramref name="up"/> is radial up in
     /// the Godot world; <paramref name="groundProbe"/> returns the first surface hit from an origin along a direction (world space).
     /// </summary>
-    public void Unfold(Vector3 up, Func<Vector3, Vector3, Vector3?> groundProbe)
+    public bool Unfold(Vector3 up, Func<Vector3, Vector3, Vector3?> groundProbe)
     {
         if (up.LengthSquared() < 1e-6)
-            return;
+            return false;
         up = up.Normalized();
 
         var head = _truss.GlobalPosition;
         // Plan 391: a clamp that is still where it was unfolded (the craft stands on the pad) has nothing to redo; the ground probe, the mesh walk and
         // the node writes cost about 2.5 ms per clamp per frame, and a launch tower craft has several.
-        if (HasUnfolded && head.DistanceSquaredTo(_lastHead) < 1e-4 && up.Dot(_lastUp) > 1.0 - 1e-8)
-            return;
+        if (HasUnfolded && !NeedsUnfold(head, up))
+            return false;
         var origin = head + up * LaunchClampRule.GroundProbeStartMetres;
         if (groundProbe(origin, -up) is not { } ground)
-            return;
+            return false;
 
         // Anchor: upright (its model up on radial up, yaw kept), box top at ground + protrusion.
         var anchorGlobal = _anchor.GlobalTransform;
         anchorGlobal.Basis = FromTo(ModelUp(_anchor), up) * anchorGlobal.Basis;
         _anchor.GlobalTransform = anchorGlobal;
-        var topLocal = AnchorTopModelY();
+        // Plan 401: the box's own top is a property of the model (the anchor's mesh in its own frame), measured once; it cost most of the unfold.
+        _anchorTop ??= AnchorTopModelY();
+        var topLocal = _anchorTop.Value;
         var topWorld = _anchor.GlobalTransform * (GodotFrames.ModelBasis * new Vector3(0, topLocal, 0));
         var targetTop = ground + up * LaunchClampRule.AnchorProtrusionMetres;
         _anchor.GlobalPosition += targetTop - topWorld;
@@ -101,7 +104,13 @@ public sealed class LaunchClampNodes
         GroundWorld = ground;
         TrussScale = scale;
         HasUnfolded = true;
+        return true;
     }
+
+    /// <summary>Plan 401: true when the clamp has moved or turned since its last unfold by more than the unfold's tolerance (the ground probe of the redo costs about 3 ms a clamp).</summary>
+    public bool NeedsUnfold(Vector3 up) => up.LengthSquared() >= 1e-6 && (!HasUnfolded || NeedsUnfold(_truss.GlobalPosition, up.Normalized()));
+
+    private bool NeedsUnfold(Vector3 head, Vector3 up) => head.DistanceSquaredTo(_lastHead) >= 1e-4 || up.Dot(_lastUp) <= 1.0 - 2.5e-7;
 
     /// <summary>The node's Unity local up (+Y) as a unit world direction: its basis applied to F·(0,1,0).</summary>
     private static Vector3 ModelUp(Node3D node) =>

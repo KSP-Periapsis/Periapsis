@@ -220,6 +220,7 @@ public partial class Boot : Node3D
 
     public override void _Ready()
     {
+        JitWarmup.Start();
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FACILITY_CENSUS") is { Length: > 0 } censusPath && FacilityTreeBuild.Census is null)
         {
             System.IO.File.WriteAllText(censusPath, "");
@@ -1221,6 +1222,11 @@ public partial class Boot : Node3D
     /// <summary>One step of the harness (fixed sim step, no player input), then the report and the stop condition.</summary>
     private ulong _lastHarnessFrameStartUsec;
     private int _gc0Seen;
+    private int _gc1Seen;
+    private int _gcIndexSeen;
+    private double _jitSeenMs;
+    private long _jitMethodsSeen;
+    private int _gc2Seen;
 
     private void RunHarnessFrame(double delta)
     {
@@ -1402,6 +1408,21 @@ public partial class Boot : Node3D
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("alloc.KiB-per-frame", (GC.GetAllocatedBytesForCurrentThread() - allocatedAtStart) / 1024.0);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen0-collections-total", GC.CollectionCount(0) - _gc0Seen);
                 _gc0Seen = GC.CollectionCount(0);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen1-collections-total", GC.CollectionCount(1) - _gc1Seen);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen2-collections-total", GC.CollectionCount(2) - _gc2Seen);
+                _gc1Seen = GC.CollectionCount(1);
+                _gc2Seen = GC.CollectionCount(2);
+                var jitNow = System.Runtime.JitInfo.GetCompilationTime(currentThread: true).TotalMilliseconds;
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("jit.compile-ms-this-frame", jitNow - _jitSeenMs);
+                Periapsis.Sim.Diagnostics.FrameProfiler.Add("jit.methods-this-frame", System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true) - _jitMethodsSeen);
+                _jitSeenMs = jitNow;
+                _jitMethodsSeen = System.Runtime.JitInfo.GetCompiledMethodCount(currentThread: true);
+                if (GC.CollectionCount(0) != _gcIndexSeen)
+                {
+                    _gcIndexSeen = GC.CollectionCount(0);
+                    var gcInfo = GC.GetGCMemoryInfo(GCKind.Any);
+                    Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.pause-ms-of-last-collection", gcInfo.PauseDurations.Length > 0 ? gcInfo.PauseDurations[0].TotalMilliseconds : 0);
+                }
             }
             PerfLog.ProfileFrame();
             var viewportRid = GetViewport().GetViewportRid();
