@@ -946,7 +946,8 @@ public partial class Boot : Node3D
         if (_evaCheck is not null && _picker is not null)
             _evaCheck.SetCollideSources(i => _others?.NodesFor(i), _picker);
         if (VesselsCheck.IsScenario(harnessScenario))
-            _vesselsCheck = new VesselsCheck(harnessScenario!, this, craft, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+            // Plan 453: the spawn fixture needs a path that exists as given; -craft and the plan 452 defaults are install-relative.
+            _vesselsCheck = new VesselsCheck(harnessScenario!, this, System.IO.Path.IsPathRooted(craft) ? craft : System.IO.Path.Combine(roots.InstallRoot, craft),() => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (TurnCheck.IsScenario(harnessScenario))
             _turnCheck = new TurnCheck(_session, _vessel, _input, SaveShot, outDir);
         if (RoverTerrainCheck.IsScenario(harnessScenario))
