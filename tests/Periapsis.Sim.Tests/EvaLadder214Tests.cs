@@ -233,14 +233,23 @@ public class EvaLadder214Tests
     }
 
     [Fact]
-    public void HoldPoint_IsOutFromTheFaceByTheRadiusAndClearance()
+    public void HoldPoint_IsOutFromTheClimbAxisByTheHoldOffset_NotTheBoxWidth()
     {
+        // Plan 420: the person stood the box's half width plus their radius plus 0.05 m out (0.55 m here); the rungs are 0.15 m behind the collider's axis, so they hang 0.05 m out of it.
         var v = Upright(x: 2.0);
-        var p = EvaLadder.HoldPoint(v, 0.5, 0, EvaMotion.RadiusMetres);
-        Assert.Equal(2.0 + 0.15 + EvaMotion.RadiusMetres + EvaLadder.HoldClearanceMetres, p.X, 9);
+        var p = EvaLadder.HoldPoint(v, 0.5, 0);
+        Assert.Equal(2.0 + EvaLadder.HoldOutMetres, p.X, 9);
         Assert.Equal(0.5, p.Z, 9);
+        Assert.True(EvaLadder.HoldOutMetres < 0.15 + EvaMotion.RadiusMetres);
         // Past the end it stays on the end.
-        Assert.Equal(1.0, EvaLadder.HoldPoint(v, 5.0, 1, EvaMotion.RadiusMetres).Z, 9);
+        Assert.Equal(1.0, EvaLadder.HoldPoint(v, 5.0, 1).Z, 9);
+    }
+
+    [Fact]
+    public void OutwardFace_IsTheNegativeSideBFace()
+    {
+        var v = Upright();
+        Assert.Equal(-v.SideB, v.FaceDirection(EvaLadder.OutwardFace));
     }
 
     // ── Save ──────────────────────────────────────────────────────────────────────────────────────
@@ -330,10 +339,10 @@ public class EvaLadder214Tests
         Assert.True(session.TryHostPose(host, out var hostPosition, out _, out var hostAttitude, out _));
         // The ladder runs along body +Z at drawn x = -1; the person is on the side they were put on, out by half width + radius +
         // clearance, at the held position along the axis.
+        Assert.Equal(EvaLadder.OutwardFace, hold.Face);
         var faceDirection = hold.Face switch { 0 => Vec3.UnitX, 1 => -Vec3.UnitX, 2 => Vec3.UnitY, _ => -Vec3.UnitY };
-        var halfWidth = hold.Face < 2 ? 0.15 : 0.15;
         var expectedBody = new Vec3(-1.0, 0, 0) + Vec3.UnitZ * hold.AxisPosition
-            + Mirror(faceDirection) * (halfWidth + EvaMotion.RadiusMetres + EvaLadder.HoldClearanceMetres);
+            + Mirror(faceDirection) * EvaLadder.HoldOutMetres;
         // The face directions are mirrored along with the box, so compare in the drawn frame: mirror back the face part only.
         var expected = hostPosition + hostAttitude.Rotate(expectedBody);
         Assert.InRange((Person(session).Position - expected).Magnitude, 0.0, 1e-6);

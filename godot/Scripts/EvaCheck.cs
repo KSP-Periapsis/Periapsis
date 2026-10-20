@@ -83,6 +83,8 @@ public sealed partial class EvaCheck
         _hud = hud;
         _bodyNode = bodyNode;
         _site = site;
+        // Plan 420: only the ladder script starts a person on the pod's ladder; the other scripts measure the plain hatch exit, the fall and the jetpack.
+        _session.EvaStartsOnLadder = site == "ladder";
         _finish = finish;
         _saveShot = saveShot;
         _outDir = outDir;
@@ -230,6 +232,9 @@ public sealed partial class EvaCheck
                 break;
             case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal) || stage.StartsWith("su_", StringComparison.Ordinal):
                 ControlsKeys(ref keys);
+                break;
+            case string stage when stage.StartsWith("ld_", StringComparison.Ordinal):
+                LadderKeys(ref keys);
                 break;
         }
         _input.Apply(keys, Harness.FixedStepSeconds);
@@ -577,6 +582,9 @@ public sealed partial class EvaCheck
             case string stage when stage.StartsWith("k_", StringComparison.Ordinal) || stage.StartsWith("pk_", StringComparison.Ordinal) || stage.StartsWith("su_", StringComparison.Ordinal):
                 ControlsSample();
                 break;
+            case string stage when stage.StartsWith("ld_", StringComparison.Ordinal):
+                LadderSample();
+                break;
             case "end":
                 _saveShot(System.IO.Path.Combine(_outDir, "eva-end.png"));
                 _finish();
@@ -624,6 +632,11 @@ public sealed partial class EvaCheck
     {
         // The gap is read right after the key (<see cref="_gapRightAfterKey"/>): the craft and the person move together over the next step, and the
         // inertial hatch point taken before it does not.
+        if (_site == "ladder")
+        {
+            AfterWentOnLadder();
+            return;
+        }
         var gapMetres = _gapRightAfterKey;
         var drawn = DrawnPieces();
         Step("wentOutside", new Dictionary<string, object?>

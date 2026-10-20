@@ -49,6 +49,8 @@ public sealed class SpaceCentreNodes
     private FacilityCollisionWorldBuilder? _collisionNextBuilder;
     private int _collisionNextIndex;
     private bool _collisionDirty;
+    private double _collisionMs, _treeMs, _workerExtractMs, _syncExtractMs;
+    private int _waitFrames, _stepFrames;
 
     /// <summary>The facility collision world built from the extracted trees (complete once <see cref="Done"/> and not <see cref="CollisionStale"/>).</summary>
     public FacilityCollisionWorld CollisionWorld { get; private set; } = new();
@@ -94,6 +96,9 @@ public sealed class SpaceCentreNodes
     /// <summary>Roster nodes in all.</summary>
     public int FacilityCount { get; }
 
+    /// <summary>Plan 420: how much of the roster is built, 0 to 1 (the loading screen's bar).</summary>
+    public double BuiltFraction => FacilityCount <= 0 ? 1.0 : System.Math.Min(1.0, (double)FacilitiesBuilt / FacilityCount);
+
     /// <summary>The frame the site is posed by.</summary>
     public SpaceCentreSiteFrame Frame { get; private set; }
 
@@ -113,6 +118,10 @@ public sealed class SpaceCentreNodes
         _textures = new FacilityTextures(source.DataDirectory, log);
         _pending = new Queue<FacilityNode>(FacilitySelection.PadFirstOrder(source.Catalogue.Nodes));
         FacilityCount = _pending.Count;
+        // Plan 420: the prefabs are read ahead on a worker thread (PERIAPSIS_LOADING=off keeps the extraction in the frame, as before).
+        BackgroundExtraction = !LoadingMode.Legacy;
+        if (BackgroundExtraction)
+            StartExtractionWorker(_pending.Select(node => (node, PrefabOf(node))).ToArray());
 
         SiteRoot = new Node3D { Name = "SpaceCentre" };
         var origin = frame.OriginBodyFixed;
@@ -343,11 +352,94 @@ public sealed class SpaceCentreNodes
         }
     }
 
+    /// <summary>
+    /// Plan 420: the budget per frame, ms. The play budget is <see cref="BudgetMilliseconds"/>; while the loading screen is up nothing else needs the frame, so the boot raises it (the screen
+    /// still redraws a few times a second) and the site is done in a fraction of the time.
+    /// </summary>
+    public double BudgetMs { get; set; } = BudgetMilliseconds;
+
+    /// <summary>True when the roster's prefabs are extracted ahead on a worker thread (plan 420); <c>PERIAPSIS_LOADING=off</c> keeps the extraction in the frame, as before.</summary>
+    public bool BackgroundExtraction { get; }
+
+    private sealed record Extracted(FacilityNode Node, (int FileId, long PathId)? Prefab, FacilityModelResult? Result, Exception? Error, double Ms);
+
+    private System.Collections.Concurrent.BlockingCollection<Extracted>? _extracted;
+    private System.Threading.CancellationTokenSource? _stop;
+    private System.Threading.Thread? _worker;
+
+    private (int FileId, long PathId)? PrefabOf(FacilityNode node) =>
+        node.Tiers is not null ? FacilitySelection.ChosenTierRef(node, _levelOf(node.Name)) : node.PlacedConnectorRef is { } piece ? piece : null;
+
+    /// <summary>
+    /// One thread reads the roster's prefabs (the references were worked out on the main thread: the level of each building is game state) from the install's asset file in the order the
+    /// first build takes them, two ahead at most. The extractor is not thread-safe, and this thread is the only one that touches it until the first build is done (it has no work left then, and
+    /// the collision rebuild and a building rebuilt at another level extract in the frame as before); the main thread takes each result when it is ready and builds nodes from it.
+    /// </summary>
+    private void StartExtractionWorker((FacilityNode Node, (int FileId, long PathId)? Prefab)[] roster)
+    {
+        _extracted = new System.Collections.Concurrent.BlockingCollection<Extracted>(2);
+        _stop = new System.Threading.CancellationTokenSource();
+        var queue = _extracted;
+        var token = _stop.Token;
+        _worker = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                foreach (var (node, prefab) in roster)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var started = System.Diagnostics.Stopwatch.StartNew();
+                    FacilityModelResult? result = null;
+                    Exception? error = null;
+                    if (prefab is { } p)
+                    {
+                        try
+                        {
+                            result = _source.Extract(p);
+                        }
+                        catch (Exception ex)
+                        {
+                            error = ex;
+                        }
+                    }
+                    queue.Add(new Extracted(node, prefab, result, error, started.Elapsed.TotalMilliseconds), token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                try
+                {
+                    queue.CompleteAdding();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }) { IsBackground = true, Name = "facility-extract", Priority = System.Threading.ThreadPriority.BelowNormal };
+        _worker.Start();
+    }
+
+    /// <summary>Stops the extraction worker and waits for the extraction it may be in the middle of (the flight that owns this site is gone, or a prefab it read ahead is out of date).</summary>
+    public void Stop()
+    {
+        _stop?.Cancel();
+        if (_worker is { IsAlive: true } worker && !ReferenceEquals(worker, System.Threading.Thread.CurrentThread))
+            worker.Join(5000);
+        _worker = null;
+    }
+
     private void StepBuild()
     {
         if (Done)
             return;
-        var deadline = Time.GetTicksUsec() + (ulong)(BudgetMilliseconds * 1000.0);
+        _stepFrames++;
+        var deadline = Time.GetTicksUsec() + (ulong)(BudgetMs * 1000.0);
         while (!Done)
         {
             if (_tree is null)
@@ -357,15 +449,23 @@ public sealed class SpaceCentreNodes
                     Done = true;
                     _collisionFrozen = true;
                     _log($"[Periapsis.Godot] space centre built: {FacilitiesBuilt} of {FacilityCount} roster nodes, "
-                        + $"{_textures.Unavailable} textures without a Godot loader");
+                        + $"{_textures.Unavailable} textures without a Godot loader; main thread: extraction {_syncExtractMs:0} ms, collision {_collisionMs:0} ms, nodes and textures {_treeMs:0} ms"
+                        + (BackgroundExtraction ? $"; worker: extraction {_workerExtractMs:0} ms, frames waiting for it {_waitFrames} of {_stepFrames}" : $"; frames {_stepFrames}"));
                     break;
                 }
-                StartNext();
-                // Extraction cannot be split, so a frame that did one is over.
-                break;
+                if (!StartNext())
+                    break;
+                // In the frame, an extraction (not splittable) used the frame up; from the worker it cost nothing here, so the budget decides.
+                if (!BackgroundExtraction || Time.GetTicksUsec() >= deadline)
+                    break;
+                continue;
             }
 
+            var treeStarted = Time.GetTicksUsec();
             _tree.Step(deadline);
+            var treeMs = (Time.GetTicksUsec() - treeStarted) / 1000.0;
+            _treeMs += treeMs;
+            LoadTimeline.AddWork("space centre nodes", treeMs);
             if (_tree.Done)
             {
                 FacilitiesBuilt++;
@@ -382,8 +482,28 @@ public sealed class SpaceCentreNodes
         }
     }
 
-    private void StartNext()
+    /// <summary>Starts the next roster node. False when its prefab is not extracted yet (worker): nothing was taken, the frame ends and the next one asks again.</summary>
+    private bool StartNext()
     {
+        Extracted? ready = null;
+        if (_extracted is { IsCompleted: false })
+        {
+            if (!_extracted.TryTake(out var taken))
+            {
+                _waitFrames++;
+                return false;
+            }
+            // The worker read the references the levels gave when the site was made; a building upgraded since, or a node re-queued out of order, is read again in the frame, once the worker is done.
+            if (ReferenceEquals(taken.Node, _pending.Peek()) && taken.Prefab == PrefabOf(taken.Node))
+            {
+                ready = taken;
+                _workerExtractMs += taken.Ms;
+            }
+            else
+            {
+                Stop();
+            }
+        }
         var node = _pending.Dequeue();
         try
         {
@@ -412,21 +532,39 @@ public sealed class SpaceCentreNodes
             {
                 _log($"[Periapsis.Godot] facility '{node.Name}' has neither tiers nor a connector piece; skipped");
                 FacilitiesBuilt++;
-                return;
+                return true;
             }
 
-            var result = _source.Extract(prefab);
+            if (ready?.Error is { } extractError)
+                throw extractError;
+            FacilityModelResult result;
+            if (ready is not null)
+            {
+                result = ready.Result!;
+            }
+            else
+            {
+                var extractStarted = Time.GetTicksUsec();
+                result = _source.Extract(prefab);
+                var extractMs = (Time.GetTicksUsec() - extractStarted) / 1000.0;
+                _syncExtractMs += extractMs;
+                LoadTimeline.AddWork("space centre extraction", extractMs);
+            }
             if (result.RootNode is null)
             {
                 _log($"[Periapsis.Godot] facility '{node.Name}' prefab did not resolve; skipped");
                 FacilitiesBuilt++;
-                return;
+                return true;
             }
 
             var name = node.Tiers is null ? $"{node.Name}_{result.RootNode.Name}" : node.Name;
             if (!_collisionFrozen)
             {
+                var collisionStarted = Time.GetTicksUsec();
                 var collision = _collisionBuilder.AddRosterNode(node, _collisionIndex++, result.RootNode);
+                var collisionMs = (Time.GetTicksUsec() - collisionStarted) / 1000.0;
+                _collisionMs += collisionMs;
+                LoadTimeline.AddWork("space centre collision", collisionMs);
                 if (collision.Authored > 0)
                     _log($"[Periapsis.Godot] collision for '{name}': {collision.Authored} authored "
                         + $"({collision.Meshes} mesh, {collision.Boxes} box, {collision.Capsules} capsule), {collision.GroundShapes} ground, {collision.Triangles} triangles");
@@ -444,6 +582,7 @@ public sealed class SpaceCentreNodes
             _current = null;
             FacilitiesBuilt++;
         }
+        return true;
     }
 
     /// <summary>The animators of the built facilities (plan 398: the flag poles' cloth and rope), under the named facility or the whole site when <paramref name="facility"/> is null.</summary>

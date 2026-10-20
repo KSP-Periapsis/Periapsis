@@ -539,6 +539,15 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public string? RcsResolutionFailure => _rcsResolutionFailure;
 
+    /// <summary>Plan 420: where the time of <see cref="Create"/> went (a line of name and milliseconds pairs); the bootstrap logs it.</summary>
+    public string CreateTimings { get; private set; } = "";
+
+    /// <summary>
+    /// Plan 420: whether <see cref="Create"/> reads the ladder boxes and the hatches on threads of their own while it resolves the RCS directions (the part models they share are extracted once either way). Off by default,
+    /// so the unit tests build sessions as they always did; the heads turn it on.
+    /// </summary>
+    public static bool ParallelStartup { get; set; }
+
     private string? _rcsResolutionFailure;
 
     /// <summary>Resource densities (kg per unit) for propellant mix conversion (plan 047).</summary>
@@ -2711,7 +2720,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Vec3? surfaceSpawnNoseBodyFixed = null,
         Data.Localization.LocalizationDictionary? localization = null,
         double startUniversalTime = 0,
-        bool allowInstallPhysicsFallback = true)
+        bool allowInstallPhysicsFallback = true,
+        PartModelData? partModels = null)
     {
         if (string.IsNullOrEmpty(bodiesConfigText))
             throw new ArgumentException(
@@ -2719,6 +2729,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 nameof(bodiesConfigText));
 
         var cat = BodyCatalogueConfig.Parse(bodiesConfigText);
+        var createClock = System.Diagnostics.Stopwatch.StartNew();
+        var createLaps = new List<string>();
+        void CreateLap(string name)
+        {
+            createLaps.Add(name + " " + createClock.ElapsedMilliseconds);
+            createClock.Restart();
+        }
         var bodies = cat.ToList();
         string bodiesSource = "<generated>";
 
@@ -2765,52 +2782,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ablatorsByPartName = Data.Parts.AblatorData.BuildByPartName(catalogue.Parts);
             if (Data.Parts.EvaChuteSpec.TryRead(catalogue.Parts, out var evaChute))
                 evaChuteSpec = evaChute;
-            rcsByPartName = Data.Parts.RcsData.BuildByPartName(catalogue.Parts);
 
-            // Plan 214: the climbable boxes of the part models (docs/28). Read from the install named by the environment
-            // variable, as the RCS directions are; without it nothing can be grabbed.
-            var ladderInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
-            if (!string.IsNullOrEmpty(ladderInstallRoot))
-            {
-                try
-                {
-                    laddersByPartName = Data.Parts.LadderData.BuildByPartName(catalogue.Parts, ladderInstallRoot);
-                }
-                catch (Exception)
-                {
-                    laddersByPartName = null;
-                }
-                // Plan 362: the hatch of each crewed part, where a person steps out.
-                try
-                {
-                    airlocksByPartName = Data.Parts.AirlockData.BuildByPartName(catalogue.Parts, ladderInstallRoot);
-                }
-                catch (Exception)
-                {
-                    airlocksByPartName = null;
-                }
-            }
-
-            // Block 6 (plan 029): resolve RCS thruster directions from .mu models.
-            var rcsInstallRoot = System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable);
-            if (!string.IsNullOrEmpty(rcsInstallRoot) && rcsByPartName is { Count: > 0 })
-            {
-                try
-                {
-                    rcsByPartName = Data.Parts.RcsData.ResolveDirections(rcsByPartName, rcsInstallRoot);
-                }
-                catch (Exception ex)
-                {
-                    rcsResolutionFailure = $"{ex.GetType().Name}: {ex.Message}";
-                    // Graceful fallback: directions remain empty, omnidirectional behaviour.
-                }
-            }
-            else if (rcsByPartName is { Count: > 0 })
-            {
-                rcsResolutionFailure =
-                    $"RCS thruster directions not resolved: {InstallRootEnvironmentVariable} is not set";
-            }
-
+            CreateLap("part data (lifting, parachutes, wheels, ablators)");
+            // Plan 214: the climbable boxes of the part models (docs/28), plan 362: the hatches, plan 029: the RCS thruster directions. All three read the part models of the install named by the
+            // environment variable (without it nothing can be grabbed or resolved). Plan 420: a head that preloaded them hands them in (PartModelData, the same for every session of the install);
+            // otherwise they are read here, the three at once with ParallelStartup and the models they share extracted once.
+            var models = partModels ?? PartModelData.Build(catalogue.Parts, System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable), ParallelStartup);
+            laddersByPartName = models.Ladders;
+            airlocksByPartName = models.Airlocks;
+            rcsByPartName = models.Rcs;
+            rcsResolutionFailure = models.RcsFailure;
+            CreateLap("RCS directions");
             gimbalsByPartName = Data.Parts.EnginePartData.BuildByPartName(catalogue.Parts);
 
             // Wheel module data (plan 039c).
@@ -2877,6 +2859,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             launchClampPartNames = clampNames.Count > 0 ? clampNames : null;
         }
 
+        CreateLap("remaining part data");
         // Physics.cfg: prefer the caller's (the Unity host knows its own content root), falling back
         // to the install-path environment variable the test tools already set. Note this is only used
         // for aero scalars — attitude dynamics no longer silently switches itself off when it is
@@ -2920,6 +2903,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             ? BodyPropagator.ComputeVelocities(bodies, universalTime: startUniversalTime)
             : null;
         var world = new SimWorld(bodies, positions, universalTime: startUniversalTime, velocities);
+        CreateLap("world");
 
         string? craftSource = null;
         var thruster = DemoEngineModule.CreateFallbackThruster();
@@ -2994,6 +2978,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
         }
 
+        CreateLap("craft spawn");
         var seededAttitudeState = new AttitudeState(seededAttitude, Vec3.Zero);
         if (flight is not null)
             flight = flight.WithAttitude(seededAttitudeState);
@@ -3020,6 +3005,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 097: the dictionary the first spawn above already named the vessel with.
         session._localization = localization;
+        session.CreateTimings = string.Join(", ", createLaps) + " ms";
         session._laddersByPartName = laddersByPartName;
         session._airlocksByPartName = airlocksByPartName;
 

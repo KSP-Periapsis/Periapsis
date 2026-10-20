@@ -1,0 +1,3 @@
+# 420 task - loading screen, ladder hold offset, EVA onto the ladder
+
+Done: `godot/Scripts/Ui/LoadingScreen.cs`, `LoadTimeline.cs`, `Boot.Loading.cs`, `SharedBodyTextures.cs`, staged `Boot.LoadSteps`, `BootFlow` backdrop and screen, `SpaceCentreNodes` prefab worker, `loading` and `eva ladder` harness scripts; `sim/Presentation/BootstrapData.cs`, `PartModelData.cs`, `data/Model/ModelExtractCache.cs`; `EvaLadder.HoldOutMetres` and `OutwardFace`, `DemoFreePlaySession.LadderAtHatch`, `ClearOfHost`, `EvaStartsOnLadder`; tests `HatchLadder420Tests`, `LadderHold420Tests`, `BootstrapData420Tests`. No Unity changes.

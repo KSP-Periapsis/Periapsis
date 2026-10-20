@@ -273,7 +273,119 @@ public partial class Boot : Node3D
     /// <summary>True until the flight camera has taken its first bearing, behind the nose (plan 279); set again by every launch from the hub.</summary>
     private bool _flightBearingPending;
 
+    /// <summary>
+    /// Plan 420: the loading screen the boot flow put up for this load, or null (a scripted run, <c>PERIAPSIS_LOADING=off</c>, a direct launch). With one, <see cref="LoadSteps"/> runs a step a frame
+    /// under it; without, the whole load runs inside <see cref="_Ready"/> as it did before.
+    /// </summary>
+    public LoadingScreen? Loading { get; set; }
+
+    /// <summary>Plan 420: called once when the scene is ready to use (the site and terrain built, the first frames posed); the boot flow takes its loading screen and the menu's backdrop away then.</summary>
+    public Action? Ready { get; set; }
+
+    /// <summary>True once <see cref="LoadSteps"/> has run to its end (the session, nodes, HUD and hub exist).</summary>
+    private bool _loadComplete;
+
+    /// <summary>Plan 420: set from the end of the staged load until the scene is ready: the session does not step and no key is read behind the loading screen.</summary>
+    private bool _loadingHold;
+
+    private int _readyFrames;
+    private double _readyWaited;
+
+    /// <summary>True from the end of the load until <see cref="Ready"/> was called (the harness reads it).</summary>
+    public bool AwaitingReady => _loadComplete && _loadingHold;
+
+    /// <summary>True once the load is done and the scene was ready to use (a loaded flight or hub the player can act in).</summary>
+    public bool SceneReady => _loadComplete && !_loadingHold;
+
     public override void _Ready()
+    {
+        // Plan 420: a staged load runs one step a frame under the loading screen, which draws between steps; with no screen the same steps run here at once, as the one long _Ready did before.
+        if (Loading is { } screen && !screen.IsFinished)
+        {
+            _loadingHold = true;
+            screen.Drive(LoadSteps(), () =>
+            {
+                // A load that was given up (Leave: the save could not be read) is on its way back to the menu; it never becomes a scene.
+                if (_loadFailed)
+                    return;
+                _loadComplete = true;
+                _watchReady = true;
+            });
+            return;
+        }
+        if (!LoadTimeline.Active)
+            LoadTimeline.Start(Request?.SavePointName is not null ? "saved game" : Request?.SpaceCentre == true ? "space centre" : "flight");
+        foreach (var step in LoadSteps())
+        {
+            if (step.Text is not null)
+                LoadTimeline.Step(step.Text);
+        }
+        if (_loadFailed)
+            return;
+        _loadComplete = true;
+        _watchReady = true;
+    }
+
+    private bool _watchReady;
+    private bool _loadFailed;
+
+    /// <summary>Plan 420: the longest the scene may take to be ready before the load is called done anyway (a site that never finishes must not keep the loading screen up for ever), seconds.</summary>
+    public const double ReadyTimeoutSeconds = 45.0;
+
+    /// <summary>
+    /// Plan 420: the scene is ready to use when the staged load is done, three frames have been posed, the space centre's buildings and collision are built (when the install has them) and the
+    /// ground terrain under the camera has settled. Called every frame from the end of the load until it is true; then the load timeline is closed, the hold on the session and the keys is
+    /// let go and <see cref="Ready"/> is called (the boot flow takes the loading screen away). In a scripted run (no loading screen) it only closes the timeline.
+    /// </summary>
+    private void WatchReady(double delta)
+    {
+        _readyWaited += delta;
+        _readyFrames++;
+        var progress = SceneReadiness(out var what);
+        if (Loading is { IsFinished: false } screen)
+            screen.Report(0.90 + 0.09 * progress, what, 0.99);
+        else
+            LoadTimeline.Step(what);
+        var timedOut = _readyWaited > ReadyTimeoutSeconds;
+        if ((progress < 1.0 || _readyFrames < 3) && !timedOut)
+            return;
+        if (timedOut)
+            GD.PushWarning($"[Periapsis.Godot] the scene was not settled after {ReadyTimeoutSeconds:0} s ({what}); the loading screen goes anyway");
+        _watchReady = false;
+        _loadingHold = false;
+        LoadTimeline.Complete();
+        Ready?.Invoke();
+    }
+
+    /// <summary>How far along the scene is toward ready, 0 to 1, and the words for what it is waiting for (plan 420).</summary>
+    private double SceneReadiness(out string what)
+    {
+        what = "Starting";
+        if (_facilitySource is not null && _siteNodes is { Done: false } site)
+        {
+            what = "Building the space centre";
+            return 0.7 * site.BuiltFraction;
+        }
+        if (_facilitySource is not null && _siteNodes is null && !_siteTried)
+        {
+            what = "Preparing the planet";
+            return 0.0;
+        }
+        if (_bodies?.TerrainFor(_boot!.BodyId) is { IsSettled: false } terrain)
+        {
+            what = "Building the terrain";
+            return 0.7 + 0.25 / (1.0 + terrain.PendingChunkCount * 0.1);
+        }
+        what = "Starting";
+        return 1.0;
+    }
+
+    /// <summary>
+    /// The load of a flight or hub as a staged iterator (plan 420): each <c>yield return</c> announces the step about to run, and the work it names runs when the iterator is advanced again.
+    /// The session itself (the install's data, the craft, the bodies) is built on a worker thread and the step waits for it with <see cref="LoadStep.Wait"/>; everything that touches the
+    /// engine stays on the main thread.
+    /// </summary>
+    private System.Collections.Generic.IEnumerable<LoadStep> LoadSteps()
     {
         JitWarmup.Start();
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FACILITY_CENSUS") is { Length: > 0 } censusPath && FacilityTreeBuild.Census is null)
@@ -300,7 +412,7 @@ public partial class Boot : Node3D
                 GD.PushError(ex.Message);
                 GetTree().Quit(1);
             }
-            return;
+            yield break;
         }
 
         var harnessScenario = harness?.ToLowerInvariant();
@@ -322,7 +434,7 @@ public partial class Boot : Node3D
         {
             GD.PushError($"-harness must be selftest, grasscolour, quicksave, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, partwindow, messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation, iva or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
-            return;
+            yield break;
         }
         var outDir = ReadArg(args, "-out") ?? OS.GetUserDataDir();
         // Plan 266: the UI theme in one place. -ui-accent <hex> restyles every instrument (the theme check), -ui-scale <factor> the size.
@@ -368,7 +480,7 @@ public partial class Boot : Node3D
         {
             GD.PushError($"-precision must be float, double, float-abs or double-abs, got '{precision}'.");
             GetTree().Quit(2);
-            return;
+            yield break;
         }
         _precisionMode = precision;
         GodotFrames.ExactPositions = precision.StartsWith("double", StringComparison.Ordinal);
@@ -394,7 +506,7 @@ public partial class Boot : Node3D
             GD.PushError("No valid install root. Pass -install <path> or set the install path in content-root.json.\n"
                 + roots.FormatSummary());
             GetTree().Quit(1);
-            return;
+            yield break;
         }
 
         // Same default as the Unity host (DemoFreePlayHost.craftPath), relative to the install root.
@@ -414,11 +526,18 @@ public partial class Boot : Node3D
         FlightSavePointContent? resumeContent = null;
         if (resumePoint is not null)
         {
-            resumeContent = Request?.GameSlug is { } resumeSlug ? FlightSavePoint.Read(savesFolder, resumeSlug, resumePoint) : null;
+            // Plan 420: the save point's files are read on a worker thread (the step waits for it).
+            yield return new LoadStep(0.02, "Reading the save", 0.08);
+            var readSlug = Request?.GameSlug;
+            var readTask = readSlug is null ? System.Threading.Tasks.Task.FromResult<FlightSavePointContent?>(null)
+                : System.Threading.Tasks.Task.Run(() => FlightSavePoint.Read(savesFolder, readSlug, resumePoint));
+            while (!readTask.IsCompleted)
+                yield return LoadStep.Wait;
+            resumeContent = readTask.GetAwaiter().GetResult();
             if (resumeContent is null)
             {
                 Leave($"Resume failed: {Request?.GameSlug}/{resumePoint} could not be read");
-                return;
+                yield break;
             }
         }
         // Plan 273: a new game enters the space-centre hub with no vessel; a save that holds none does too.
@@ -430,13 +549,15 @@ public partial class Boot : Node3D
         {
             GD.PushError($"-site must be 'pad', 'runway', 'orbit', 'island' or a launch site name ({string.Join(", ", SurfaceSiteArgs.Keys)}), got '{site}'.");
             GetTree().Quit(1);
-            return;
+            yield break;
         }
         _siteName = site;
 
-        try
-        {
-            _boot =FlightSessionBootstrap.Create(new FlightSessionRequest
+        // Plan 420: the session (the install's data, the craft, the bodies) is built by the shared bootstrap on a worker thread; nothing in it touches the engine. The main thread draws the loading
+        // screen meanwhile and, in the same time, does the setup that does not need the session.
+        yield return new LoadStep(0.08, "Loading the game's data", 0.42);
+        DemoFreePlaySession.ParallelStartup = !LoadingMode.Legacy && Request is not null;
+        var sessionRequest = new FlightSessionRequest
             {
                 InstallRoot = roots.InstallRoot,
                 CraftPath = craft,
@@ -450,9 +571,26 @@ public partial class Boot : Node3D
                 SpaceCentre = spaceCentre,
                 Resume = resumeContent is not null,
                 BodyId = FlightSessionBootstrap.HomeBodyId,
+                // Plan 420: the install-wide reads are preloaded (while the menu was up) and run at once; PERIAPSIS_LOADING=off reads them one after another, as before.
+                Data = LoadingMode.Legacy || Request is null ? null : BootstrapData.Preload(roots.InstallRoot),
                 Log = msg => GD.Print(msg),
                 Warn = msg => GD.PushWarning(msg),
-            });
+            };
+        var createTask = System.Threading.Tasks.Task.Run(() => FlightSessionBootstrap.Create(sessionRequest));
+        while (!createTask.IsCompleted)
+            yield return LoadStep.Wait;
+        try
+        {
+            _boot = createTask.GetAwaiter().GetResult();
+        }
+        catch (StockBodiesLoadException ex)
+        {
+            GD.PushError($"Failed to load stock bodies: {ex.Message}");
+            GetTree().Quit(1);
+            yield break;
+        }
+        yield return new LoadStep(0.45, resumeContent is not null ? "Restoring the saved flight" : "Setting up the game", 0.5);
+        {
             _session = _boot.Session;
             // Plan 391: the Δv rows refresh on a worker thread in the player's game (a scripted run reads exact values, unless PERIAPSIS_ASYNC_ANALYSIS=1 asks for the player's behaviour).
             _session.AsyncFlightAnalysis = harnessScenario is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_ASYNC_ANALYSIS") == "1";
@@ -487,7 +625,7 @@ public partial class Boot : Node3D
                 {
                     GD.PushError($"[Periapsis.Godot] resume failed: {ex.GetType().Name}: {ex.Message}");
                     Leave($"Resume failed: {Request!.GameSlug}/{resumePoint}: {ex.Message}");
-                    return;
+                    yield break;
                 }
             }
             // Plan 260: the same craft summary the Unity host logs, from sim (a hub has no craft to summarise).
@@ -499,13 +637,8 @@ public partial class Boot : Node3D
             GD.Print($"[Periapsis.Godot] install={roots.InstallRoot} craft={_boot.ResolvedCraftPath ?? "(probe)"} "
                 + $"site={site} body={_boot.BodyId} UT={_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
         }
-        catch (StockBodiesLoadException ex)
-        {
-            GD.PushError($"Failed to load stock bodies: {ex.Message}");
-            GetTree().Quit(1);
-            return;
-        }
 
+        yield return new LoadStep(0.52, "Building the world", 0.60);
         void Log(string message) => GD.Print(message);
         var gameData = Path.Combine(roots.InstallRoot, "GameData");
         // Plan 350: the flags of the install and of the player's own folder; the agency flag is the game's (the save's, else game.json's).
@@ -565,6 +698,7 @@ public partial class Boot : Node3D
             _siteNodes is { } site && site.TryRayCast(origin, direction, out var hit, out _) ? hit : null;
         _vessel.UpProvider = SiteUp;
         _vessel.PlumeGroundProbe = CollisionGroundBelow;
+        yield return new LoadStep(0.60, "Opening the space centre files", 0.66);
         try
         {
             // No facility data in the install (or one that does not parse): the flat PadGround plane stays.
@@ -605,6 +739,7 @@ public partial class Boot : Node3D
         }
         // Plan 363: the movable windows of this game keep their places in its folder.
         WindowLayoutStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
+        yield return new LoadStep(0.66, "Building the flight screens", 0.80);
         _hud = new Hud(roots.InstallRoot, mode =>
         {
             if (_session is not null)
@@ -692,6 +827,7 @@ public partial class Boot : Node3D
             Difficulty = () => _session!.Difficulty,
         };
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
+        yield return new LoadStep(0.80, "Building the space centre", 0.88);
         BuildHub();
         // Plan 283: a harness run may force the sun's shadows on (the frame cost with shadows in flight); a player's setting is never changed.
         if (string.Equals(ReadArg(args, "-shadows"), "on", StringComparison.OrdinalIgnoreCase))
@@ -712,7 +848,7 @@ public partial class Boot : Node3D
             {
                 GD.PushError("-quicksave-autosave 1 needs -saves <temp dir>: it never runs against the player's own games.");
                 GetTree().Quit(1);
-                return;
+                yield break;
             }
             if (autosaveRun && ReadArg(args, "-autosave-interval") is { } interval
                 && double.TryParse(interval, NumberStyles.Float, CultureInfo.InvariantCulture, out var intervalSeconds))
@@ -826,6 +962,7 @@ public partial class Boot : Node3D
                     ? settleSeconds : Harness.ContactsSettleSeconds);
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
         _flightBearingPending = resumeContent?.Camera is null && _camHeadingDegrees is null && !startInHub;
+        yield return new LoadStep(0.90, startInHub ? "Entering the space centre" : "Starting the flight", 0.97);
         if (startInHub)
         {
             EnterHub();
@@ -837,7 +974,13 @@ public partial class Boot : Node3D
 
     public override void _Process(double delta)
     {
-        if (_session is null) return;
+        LoadTimeline.Tick();
+        // Plan 420: nothing runs until the staged load has built the session, the nodes and the screens.
+        if (!_loadComplete || _session is null) return;
+        if (_watchReady)
+            WatchReady(delta);
+        if (_transitionWatch)
+            WatchTransition(delta);
         if (_hubActive)
         {
             if (_trackingActive)
@@ -870,12 +1013,12 @@ public partial class Boot : Node3D
         var frameStart = Time.GetTicksUsec();
 
         // Plan 273: while the settings window is open the keys belong to it (a rebinding is listening), so the flight keeps its last controls.
-        if (_settingsWindow is null && !DebugTyping)
+        if (_settingsWindow is null && !DebugTyping && !_loadingHold)
             _input.Apply(delta);
         var warp = _input.Warp;
         try
         {
-            if (!WaitingForSite(delta))
+            if (!WaitingForSite(delta) && !_loadingHold)
             {
                 using (PerfLog.Begin("session-step"))
                     _session.Step(delta * warp, warp);
@@ -981,6 +1124,7 @@ public partial class Boot : Node3D
     /// <summary>Back to the start menu (or out, when the boot flow does not own this node) with the reason.</summary>
     private void Leave(string reason)
     {
+        _loadFailed = true;
         GD.PushError($"[Periapsis.Godot] {reason}");
         if (ReturnToMenu is { } back)
             back(reason);
@@ -1298,6 +1442,8 @@ public partial class Boot : Node3D
         }
         if (_siteNodes is null)
             return;
+        // Plan 420: behind the loading screen nothing else needs the frame, so the site builds on a large budget; in play it keeps the small one.
+        _siteNodes.BudgetMs = _loadingHold ? LoadBudgetMilliseconds : SpaceCentreNodes.BudgetMilliseconds;
         _siteNodes.Step();
         if (_siteNodes.PadBuilt)
             _ground?.Hide();

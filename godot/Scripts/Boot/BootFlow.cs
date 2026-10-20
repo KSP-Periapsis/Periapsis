@@ -101,6 +101,13 @@ public partial class BootFlow : Node
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_WINDOW_SIZE")?.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var ww) && int.TryParse(wh[1], out var wHeight))
             Callable.From(() => { GetWindow().Borderless = true; GetWindow().Position = Vector2I.Zero; GetWindow().Size = new Vector2I(ww, wHeight); }).CallDeferred();
         var bootHarness = IsFlowScenario(harness);
+        // Plan 420: the loading screen is the player's; a scripted run loads in one go unless PERIAPSIS_LOADING=on.
+        // (A flow scenario goes through the menu even with -install and -harness on the line; only the loading scenario shows the screen of the scenarios.)
+        _loadingEnabled = LoadingScreen.EnabledFor(bootHarness ? !string.Equals(harness, LoadingCheck.Scenario, StringComparison.OrdinalIgnoreCase) : HasDirectArgument());
+        // Plan 420: the methods of the sim, the data layer and this head are compiled on a background thread from the first moment (the start menu and the install picker are idle time for it); a load
+        // used to start it, and the first frames of the scene then waited on the compiler.
+        if (_loadingEnabled && !LoadingMode.Legacy)
+            JitWarmup.Start();
         if (!bootHarness && HasDirectArgument())
         {
             // The command line decides, as before plan 272: straight into flight, no menu.
@@ -158,17 +165,35 @@ public partial class BootFlow : Node
     {
         PerfLog.Scene = "boot-flight";
         PerfLog.Event("start flight " + (request?.SpaceCentre == true ? "(new game, hub)" : "(request)"));
-        ClearScreen();
+        // Plan 420: a request from the menu or a quickload shows the loading screen over the menu's planet scene (kept alive for it) until the scene is ready; a scripted run, a direct launch or
+        // PERIAPSIS_LOADING=off loads as before, in one go.
+        var staged = _loadingEnabled && request is not null;
+        ClearScreen(keepBackdrop: staged);
+        // The planet scene goes above every screen the flight builds (they are all below layer 90), under the loading screen's own layer, so none of them shows through while it is up.
+        if (staged && _backdropLayer is not null)
+            _backdropLayer.Layer = LoadingScreen.LayerIndex - 1;
         if (_boot is not null)
         {
             RemoveChild(_boot);
             _boot.QueueFree();
+        }
+        FinishLoading(keepBackdrop: staged);
+        if (request is not null)
+        {
+            var title = LoadTitle(request);
+            if (staged)
+                _loading = LoadingScreen.Begin(this, title, _backdropLayer is null ? LoadingScreen.DimOpaque : LoadingScreen.DimOverBackdrop);
+            else
+                LoadTimeline.Start(title);
         }
         _boot = new Boot
         {
             Request = request,
             Settings = _settings,
             CachePath = _cachePath,
+            Loading = _loading,
+            LoadingEnabled = _loadingEnabled,
+            Ready = FinishLoading,
             ChangeInstall = _menuMode ? () => Callable.From(ChangeInstallFromFlight).CallDeferred() : null,
             EnterRequested = next =>
             {
@@ -198,6 +223,7 @@ public partial class BootFlow : Node
             _boot.QueueFree();
             _boot = null;
         }
+        FinishLoading();
         ShowPicker(_installRoot);
     }
 
@@ -244,6 +270,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FundsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FacilitiesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, LoadingCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, InboxCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -302,6 +329,8 @@ public partial class BootFlow : Node
             return SettingsCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return PauseCheck.Create(this, _args);
+        if (string.Equals(harness, LoadingCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return LoadingCheck.Create(this, _args);
         if (string.Equals(harness, FundsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return FundsCheck.Create(this, _args);
         if (string.Equals(harness, FacilitiesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
@@ -323,6 +352,9 @@ public partial class BootFlow : Node
         return BootCheck.Create(this, _args);
     }
 
+    /// <summary>The main menu, as the flight menu's Main Menu button leaves for it (the harness uses it).</summary>
+    public void GoToMenu() => BackToMenu(null);
+
     private void BackToMenu(string? reason)
     {
         if (_boot is not null)
@@ -331,6 +363,7 @@ public partial class BootFlow : Node
             _boot.QueueFree();
             _boot = null;
         }
+        FinishLoading();
         ShowMenu(reason);
     }
 
@@ -375,16 +408,22 @@ public partial class BootFlow : Node
         // Plan 367: the crew figures are read and their textures decoded from here on, in the background, while the player picks a game: by the time a craft is launched they are done.
         if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
             CrewFigureLibrary.PrefetchEarly(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), new[] { false, true }, GD.Print);
+        // Plan 420: the install-wide data a load reads (the bodies, parts, physics, drag cubes, definitions) and the height and biome maps of the next load are read on threads of their own from
+        // here, while the player picks a game; the load then finds them done. A scripted run, or PERIAPSIS_LOADING=off, reads them in the load as before.
+        if (_loadingEnabled && !LoadingMode.Legacy && !string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "GameData")))
+        {
+            Periapsis.Sim.Presentation.BootstrapData.Log = GD.Print;
+            Periapsis.Sim.Presentation.BootstrapData.Preload(_installRoot);
+            Periapsis.Sim.Presentation.ElevationPrefetch.Start(_installRoot, GD.Print, GD.PushWarning);
+            SharedBodyTextures.Preload(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"));
+        }
         ClearScreen();
         var folder = new GameFolder(_savesRoot);
         // Plan 412: the home planet seen from space behind the menu. A scripted run has none (its timings and pictures are the menu's own) unless PERIAPSIS_MENU_SCENE=on asks for it.
         var sceneEnv = System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SCENE");
         var scene = sceneEnv == "on" || (sceneEnv != "off" && ReadArg("-harness") is null && !string.IsNullOrEmpty(_installRoot) && Directory.Exists(Path.Combine(_installRoot, "KSP_x64_Data")));
         if (scene)
-        {
-            _menuScene = new MenuScene(_installRoot, GD.Print);
-            AddChild(_menuScene);
-        }
+            AddBackdrop();
         var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene };
         menu.NewGameRequested += (name, overwrite) =>
         {
@@ -445,19 +484,90 @@ public partial class BootFlow : Node
         _check?.OnScreen(menu);
     }
 
-    private void ClearScreen()
+    private void ClearScreen(bool keepBackdrop = false)
     {
-        if (_menuScene is not null)
-        {
-            RemoveChild(_menuScene);
-            _menuScene.QueueFree();
-            _menuScene = null;
-        }
+        if (!keepBackdrop)
+            RemoveBackdrop();
         if (_screen is null)
             return;
         _layer.RemoveChild(_screen);
         _screen.QueueFree();
         _screen = null;
+    }
+
+    // ---- the loading screen and the menu's backdrop (plan 420) ---------------------------------------------------------------------
+
+    private LoadingScreen? _loading;
+    private CanvasLayer? _backdropLayer;
+    private bool _loadingEnabled;
+
+    /// <summary>The loading screen shown now, or null (the harness reads it).</summary>
+    public LoadingScreen? LoadingNow => _loading;
+
+    /// <summary>The menu's planet scene, or null (the harness reads it).</summary>
+    public MenuScene? MenuSceneNow => _menuScene;
+
+    /// <summary>Whether a request from the menu shows the loading screen (not in a scripted run unless <c>PERIAPSIS_LOADING=on</c>).</summary>
+    public bool LoadingEnabled => _loadingEnabled;
+
+    /// <summary>
+    /// The planet scene behind the menu, in a viewport of its own (plan 420): the loading screen keeps it on show while the flight's own scene is built in the main viewport, which the
+    /// scene would otherwise share (two cameras, two skies, one set of lights). The viewport's container sits under the menu's layer and is taken away with <see cref="RemoveBackdrop"/>.
+    /// </summary>
+    private void AddBackdrop()
+    {
+        RemoveBackdrop();
+        _backdropLayer = new CanvasLayer { Layer = 1, Name = "MenuBackdrop" };
+        var container = new SubViewportContainer { Name = "Container", Stretch = true, MouseFilter = Control.MouseFilterEnum.Ignore };
+        container.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        var viewport = new SubViewport
+        {
+            Name = "Viewport",
+            OwnWorld3D = true,
+            HandleInputLocally = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            Msaa3D = GetViewport().Msaa3D,
+        };
+        container.AddChild(viewport);
+        _menuScene = new MenuScene(_installRoot, GD.Print);
+        viewport.AddChild(_menuScene);
+        _backdropLayer.AddChild(container);
+        AddChild(_backdropLayer);
+    }
+
+    private void RemoveBackdrop()
+    {
+        _menuScene = null;
+        if (_backdropLayer is null)
+            return;
+        RemoveChild(_backdropLayer);
+        _backdropLayer.QueueFree();
+        _backdropLayer = null;
+    }
+
+    /// <summary>The scene is ready (or the load was given up): the loading screen and the menu's backdrop go.</summary>
+    private void FinishLoading() => FinishLoading(false);
+
+    private void FinishLoading(bool keepBackdrop)
+    {
+        if (_loading is not null)
+        {
+            _loading.Finish();
+            _loading = null;
+        }
+        if (!keepBackdrop)
+            RemoveBackdrop();
+    }
+
+    /// <summary>The title line of the loading screen for a request: the game's name and what is being done.</summary>
+    private string LoadTitle(BootRequest request)
+    {
+        var name = request.GameSlug is { } slug ? new GameFolder(request.SavesRoot).TryGetGame(slug)?.Info.Name ?? slug : null;
+        if (request.StartMessage is not null && request.SavePointName is not null)
+            return name is null ? "Loading the quicksave" : $"Loading {name}";
+        if (request.SavePointName is not null)
+            return name is null ? "Loading the saved game" : $"Loading {name}";
+        return name is null ? "Starting" : $"Starting {name}";
     }
 
     /// <summary>

@@ -239,7 +239,8 @@ public sealed class BodyNodes
         {
             if (!_nodes.TryGetValue(body.Id, out var entry))
             {
-                entry = Create(body);
+                using (LoadTimeline.Time("body nodes"))
+                    entry = Create(body);
                 _nodes[body.Id] = entry;
             }
 
@@ -535,8 +536,12 @@ public sealed class BodyNodes
             _log($"[Periapsis.Godot] body texture '{name}' not in the install catalogue");
             return null;
         }
-        var image = CatalogImages.Decode(catalog, entry, name, _log);
-        return image is null ? null : ImageTexture.CreateFromImage(image);
+        Image? image;
+        using (LoadTimeline.Time("body textures decode"))
+            image = CatalogImages.Decode(catalog, entry, name, _log);
+        using (LoadTimeline.Time("body textures upload"))
+            return image is null ? null : ImageTexture.CreateFromImage(image);
+
     }
 
     /// <summary>The install's texture catalogue (built on first use), or null when the data folder is missing. Shared with the UI's stage icon atlas (plan 267).</summary>
@@ -552,7 +557,8 @@ public sealed class BodyNodes
             _log("[Periapsis.Godot] KSP_x64_Data not found; all bodies untextured");
             return null;
         }
-        _catalog = BodyTextureCatalog.Build(_kspDataDirectory);
+        using (LoadTimeline.Time("body texture catalogue"))
+            _catalog = LoadingMode.Legacy ? BodyTextureCatalog.Build(_kspDataDirectory) : SharedBodyTextures.Get(_kspDataDirectory);
         _log($"[Periapsis.Godot] body texture catalogue: {_catalog.Count} textures indexed");
         return _catalog;
     }

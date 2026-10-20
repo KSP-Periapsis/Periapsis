@@ -236,7 +236,7 @@ public static class RcsData
         ModelExtract extract;
         try
         {
-            extract = MuMeshExtractor.ExtractFile(fullPath);
+            extract = ModelExtractCache.ExtractFile(fullPath);
         }
         catch
         {
@@ -270,7 +270,7 @@ public static class RcsData
             modelPath += ".mu";
         try
         {
-            var extract = MuMeshExtractor.ExtractFile(FullModelPath(modelPath, installRoot));
+            var extract = ModelExtractCache.ExtractFile(FullModelPath(modelPath, installRoot));
             if (extract.RootObject is null)
                 return null;
             var list = CollectPositions(extract.RootObject, entry.ThrusterTransformName!, entry.ModelScale);
@@ -290,7 +290,7 @@ public static class RcsData
             modelPath += ".mu";
         try
         {
-            var extract = MuMeshExtractor.ExtractFile(FullModelPath(modelPath, installRoot));
+            var extract = ModelExtractCache.ExtractFile(FullModelPath(modelPath, installRoot));
             if (extract.RootObject is null)
                 return null;
             var paths = new List<IReadOnlyList<string>>();

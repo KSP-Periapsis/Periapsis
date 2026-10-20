@@ -170,6 +170,53 @@ public sealed partial class DemoFreePlaySession
         return best;
     }
 
+    /// <summary>
+    /// Plan 420: whether a person who goes outside from a part with a ladder next to its hatch starts holding it (true, the game). A harness script that tests the plain hatch exit, the jetpack or the
+    /// fall from a pod switches it off so its measurements do not depend on where the stock pod's ladder is.
+    /// </summary>
+    public bool EvaStartsOnLadder { get; set; } = true;
+
+    /// <summary>The ladder a person who leaves a part starts on (plan 420): where they are put, the hold, their attitude and the way they face.</summary>
+    private readonly record struct LadderStart(Vec3 Position, EvaLadderHold Hold, Quat Attitude, Vec3 Facing);
+
+    /// <summary>
+    /// Plan 420: the ladder next to the hatch of part <paramref name="partId"/> of the controlled craft <paramref name="entry"/>, for a person stepping out of it. The hatch point (the part's
+    /// <c>Airlock</c> object, plan 362) must lie within <see cref="EvaLadder.HatchLadderReachMetres"/> of a usable ladder box of the same part (the stock parts that have both are 0 to 0.09 m
+    /// apart); the nearest wins and the person starts at its axis point nearest the hatch, on the outward face, up along the axis, facing the rungs. Null when the part has no hatch or no ladder
+    /// near it, which leaves the exit of plan 362 as it was.
+    /// </summary>
+    private LadderStart? LadderAtHatch(WorldVessel entry, string partId, Quat attitude, Vec3 vesselPosition, Vec3 up)
+    {
+        if (_laddersByPartName is not { Count: > 0 } || HatchPoint(entry, partId, attitude, vesselPosition) is not { } hatch)
+            return null;
+        var relative = attitude.Inverse.Rotate(hatch.Position - vesselPosition);
+        LadderSite? best = null;
+        var bestDistance = EvaLadder.HatchLadderReachMetres;
+        foreach (var site in LadderSitesOf(PrimaryVesselIndex))
+        {
+            if (site.PartInstanceId != partId || !site.Usable)
+                continue;
+            var distance = EvaLadder.DistanceTo(site.Volume, relative);
+            if (distance <= bestDistance)
+            {
+                bestDistance = distance;
+                best = site;
+            }
+        }
+        if (best is not { } found)
+            return null;
+        var t = EvaLadder.AxisPositionNear(found.Volume, relative);
+        var local = EvaLadder.HoldPoint(found.Volume, t, EvaLadder.OutwardFace);
+        var climb = attitude.Rotate(found.Volume.Climb);
+        var axisUp = (Vec3.Dot(climb, up) >= 0 ? climb : climb * -1).Normalized;
+        var facing = attitude.Rotate(found.Volume.FaceDirection(EvaLadder.OutwardFace)) * -1;
+        return new LadderStart(
+            vesselPosition + attitude.Rotate(local),
+            new EvaLadderHold(entry.Vessel.Name ?? "", found.PartInstanceId, found.LadderIndex, t, EvaLadder.OutwardFace),
+            FacingAttitude(axisUp, facing),
+            facing);
+    }
+
     // ── Grab, release, climb ─────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -223,7 +270,7 @@ public sealed partial class DemoFreePlaySession
         var rel = hostFrame.Attitude.Inverse.Rotate(phys.Position - hostFrame.Position);
         World.SetEvaHold(PrimaryVesselIndex, new EvaLadderHold(
             World.Vessels[b.Vessel].Vessel.Name ?? "", b.Site.PartInstanceId, b.Site.LadderIndex,
-            EvaLadder.AxisPositionNear(b.Site.Volume, rel), EvaLadder.FaceToward(b.Site.Volume, rel)));
+            EvaLadder.AxisPositionNear(b.Site.Volume, rel), EvaLadder.OutwardFace));
         _evaOnGround = false;
         IsLanded = false;
         LastCrewEvent = (UniversalTime, "grabbed a ladder");
@@ -241,20 +288,44 @@ public sealed partial class DemoFreePlaySession
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         var velocity = phys.Velocity;
+        var position = phys.Position;
         var host = FindHostIndex(hold, phys.Position, body, phys.UniversalTime);
         if (host >= 0 && TryHostFrame(host, body, phys.UniversalTime, out var frame))
         {
             velocity = PointVelocity(frame, phys.Position);
-            if (jump && LadderSitesOf(host).FirstOrDefault(s => s.PartInstanceId == hold.PartInstanceId && s.LadderIndex == hold.LadderIndex)
+            if (LadderSitesOf(host).FirstOrDefault(s => s.PartInstanceId == hold.PartInstanceId && s.LadderIndex == hold.LadderIndex)
                     is { PartInstanceId: not null } site)
-                velocity += frame.Attitude.Rotate(site.Volume.FaceDirection(hold.Face)) * EvaLadder.JumpSpeedMetresPerSecond;
+            {
+                var outward = frame.Attitude.Rotate(site.Volume.FaceDirection(hold.Face));
+                if (jump)
+                    velocity += outward * EvaLadder.JumpSpeedMetresPerSecond;
+                // Plan 420: the person holds close to the rungs now, with their sphere inside the hull's box; let go with the sphere just clear of it, so the free step does not start in contact.
+                position = ClearOfHost(World.Vessels[host], frame, position, outward);
+            }
         }
         World.SetEvaHold(PrimaryVesselIndex, null);
-        _flight = FlightSession.FromPhysics(phys with { Velocity = velocity }, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
+        _flight = FlightSession.FromPhysics(phys with { Position = position, Velocity = velocity }, _flight?.Policy, World.Vessels[PrimaryVesselIndex].Vessel.Name)
             .WithAttitude(_attitude ?? new AttitudeState(EffectiveAttitude, Vec3.Zero));
         CommitFlightToWorld();
         LastCrewEvent = (UniversalTime, jump ? "jumped off a ladder" : "let go of the ladder");
         return null;
+    }
+
+    /// <summary>
+    /// Plan 420: <paramref name="point"/> moved out along <paramref name="outward"/> (a unit vector) until a person's sphere stands <see cref="AirlockClearanceMetres"/> clear of every part box
+    /// of <paramref name="host"/>, at most a metre; unchanged when it already does.
+    /// </summary>
+    private Vec3 ClearOfHost(WorldVessel host, in HostFrame frame, Vec3 point, Vec3 outward)
+    {
+        var boxes = CollisionBoxesOf(host.AssemblyParts, frame.Attitude);
+        var clearance = EvaMotion.RadiusMetres + AirlockClearanceMetres;
+        for (var t = 0.0; t <= 1.0; t += 0.02)
+        {
+            var candidate = point + outward * t;
+            if (DistanceToBoxes(candidate, frame.Position, boxes) >= clearance)
+                return candidate;
+        }
+        return point + outward;
     }
 
     /// <summary>
@@ -319,21 +390,20 @@ public sealed partial class DemoFreePlaySession
             var found = EvaLadder.FindTransfer(usable, map.IndexOf(current), end, out var otherEnd);
             if (found >= 0)
             {
-                // The person stands where they were; the new ladder's side nearest that spot is the one they take.
-                var leftAt = EvaLadder.HoldPoint(site.Volume, t, hold.Face, EvaMotion.RadiusMetres);
+                // The person moves on to the end of the next ladder, on its outward side (plan 420).
                 site = sites[map[found]];
                 t = otherEnd * site.Volume.HalfLength;
                 hold = hold with
                 {
                     PartInstanceId = site.PartInstanceId, LadderIndex = site.LadderIndex, AxisPosition = t,
-                    Face = EvaLadder.FaceToward(site.Volume, leftAt),
+                    Face = EvaLadder.OutwardFace,
                 };
             }
         }
         hold = hold with { AxisPosition = t };
         World.SetEvaHold(PrimaryVesselIndex, hold);
 
-        var point = EvaLadder.HoldPoint(site.Volume, t, hold.Face, EvaMotion.RadiusMetres);
+        var point = EvaLadder.HoldPoint(site.Volume, t, hold.Face);
         var position = frame.Position + frame.Attitude.Rotate(point);
         var axisUp = frame.Attitude.Rotate(site.Volume.Climb) * (Vec3.Dot(frame.Attitude.Rotate(site.Volume.Climb), position.Normalized) >= 0 ? 1 : -1);
         var facing = frame.Attitude.Rotate(site.Volume.FaceDirection(hold.Face)) * -1;
@@ -397,9 +467,8 @@ public sealed partial class DemoFreePlaySession
         // The lower end along local up, and 0.4 m up the axis from it.
         var lowSign = Vec3.Dot(frame.Attitude.Rotate(b.Site.Volume.Climb), up) >= 0 ? -1 : 1;
         var t = lowSign * System.Math.Max(b.Site.Volume.HalfLength - 0.4, 0.0);
-        var face = EvaLadder.FaceToward(b.Site.Volume, frame.Attitude.Inverse.Rotate(phys.Position - frame.Position));
-        var local = EvaLadder.HoldPoint(b.Site.Volume, t, face, EvaMotion.RadiusMetres)
-            + b.Site.Volume.FaceDirection(face) * (standOffMetres - EvaLadder.HoldClearanceMetres);
+        var face = EvaLadder.OutwardFace;
+        var local = EvaLadder.HoldPoint(b.Site.Volume, t, face) + b.Site.Volume.FaceDirection(face) * standOffMetres;
         var position = frame.Position + frame.Attitude.Rotate(local);
         var facing = frame.Attitude.Rotate(b.Site.Volume.FaceDirection(face)) * -1;
         var attitude = FacingAttitude(up, facing);

@@ -35,7 +35,7 @@ public static class AirlockData
                 continue;
             if (!extracts.TryGetValue(path, out var extract))
             {
-                try { extract = MuMeshExtractor.ExtractFile(path); }
+                try { extract = ModelExtractCache.ExtractFile(path); }
                 catch { extract = null; }
                 extracts[path] = extract;
             }

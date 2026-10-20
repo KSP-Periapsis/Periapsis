@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Periapsis.Data.Model;
+using Periapsis.Data.Parts;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// What the part models give a session (plan 420): the ladder boxes (plan 214), the hatches (plan 362) and the RCS thrusters with their directions resolved (plan 029). Each is a function of the part
+/// catalogue and the install's models alone, so they do not belong to one session: <see cref="BootstrapData"/> builds them once, on threads of their own, while the player is still in the menu, and
+/// every session of the install takes the same result. <see cref="Build"/> is also what <see cref="DemoFreePlaySession.Create"/> runs when it was not handed one. The part models the three read are
+/// extracted once (<see cref="ModelExtractCache"/>); with <c>parallel</c> the three also run at once.
+/// </summary>
+/// <param name="Ladders">The climbable boxes by part name, or null (no install root, or the read failed).</param>
+/// <param name="Airlocks">The hatches by part name, or null.</param>
+/// <param name="Rcs">The RCS entries with their directions resolved where the models allow; unresolved entries stay omnidirectional.</param>
+/// <param name="RcsFailure">Why the directions could not be resolved, or null.</param>
+public sealed record PartModelData(
+    IReadOnlyDictionary<string, PartLadders>? Ladders,
+    IReadOnlyDictionary<string, PartAirlock>? Airlocks,
+    IReadOnlyDictionary<string, RcsData.RcsEntry>? Rcs,
+    string? RcsFailure)
+{
+    /// <summary>Reads the part models of <paramref name="parts"/> from the install at <paramref name="installRoot"/> (null or empty: nothing can be resolved, as without the environment variable before).</summary>
+    public static PartModelData Build(IReadOnlyList<PartDefinition> parts, string? installRoot, bool parallel)
+    {
+        var rcs = RcsData.BuildByPartName(parts);
+        string? failure = null;
+        IReadOnlyDictionary<string, PartLadders>? ladders = null;
+        IReadOnlyDictionary<string, PartAirlock>? airlocks = null;
+        ModelExtractCache.Begin();
+        try
+        {
+            System.Threading.Tasks.Task<IReadOnlyDictionary<string, PartLadders>?>? laddersTask = null;
+            System.Threading.Tasks.Task<IReadOnlyDictionary<string, PartAirlock>?>? airlocksTask = null;
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                var root = installRoot;
+                IReadOnlyDictionary<string, PartLadders>? BuildLadders()
+                {
+                    try
+                    {
+                        return LadderData.BuildByPartName(parts, root);
+                    }
+                    catch (Exception)
+                    {
+                        return null;
+                    }
+                }
+
+                IReadOnlyDictionary<string, PartAirlock>? BuildAirlocks()
+                {
+                    try
+                    {
+                        return AirlockData.BuildByPartName(parts, root);
+                    }
+                    catch (Exception)
+                    {
+                        return null;
+                    }
+                }
+
+                if (parallel)
+                {
+                    laddersTask = System.Threading.Tasks.Task.Factory.StartNew(BuildLadders, System.Threading.Tasks.TaskCreationOptions.LongRunning);
+                    airlocksTask = System.Threading.Tasks.Task.Factory.StartNew(BuildAirlocks, System.Threading.Tasks.TaskCreationOptions.LongRunning);
+                }
+                else
+                {
+                    ladders = BuildLadders();
+                    airlocks = BuildAirlocks();
+                }
+            }
+
+            // Block 6 (plan 029): resolve RCS thruster directions from .mu models.
+            if (!string.IsNullOrEmpty(installRoot) && rcs is { Count: > 0 })
+            {
+                try
+                {
+                    rcs = RcsData.ResolveDirections(rcs, installRoot);
+                }
+                catch (Exception ex)
+                {
+                    failure = $"{ex.GetType().Name}: {ex.Message}";
+                    // Graceful fallback: directions remain empty, omnidirectional behaviour.
+                }
+            }
+            else if (rcs is { Count: > 0 })
+            {
+                failure = $"RCS thruster directions not resolved: {DemoFreePlaySession.InstallRootEnvironmentVariable} is not set";
+            }
+
+            if (laddersTask is not null && airlocksTask is not null)
+            {
+                ladders = laddersTask.GetAwaiter().GetResult();
+                airlocks = airlocksTask.GetAwaiter().GetResult();
+            }
+        }
+        finally
+        {
+            ModelExtractCache.End();
+        }
+        return new PartModelData(ladders, airlocks, rcs, failure);
+    }
+}

@@ -22,6 +22,11 @@ public sealed partial class EditorInterior : Node3D
     /// <summary>Per-frame budget for building room objects, in milliseconds.</summary>
     public const double BudgetMilliseconds = 6.0;
 
+    /// <summary>Plan 420: the budget while the loading screen is up (the room is the thing it is waiting for), ms.</summary>
+    public const double LoadingBudgetMilliseconds = 40.0;
+
+    private static ulong BudgetMicroseconds => (ulong)((Ui.LoadingScreen.Current is not null ? LoadingBudgetMilliseconds : BudgetMilliseconds) * 1000.0);
+
     /// <summary>The tier of the room (the Unity editor builds tier 1).</summary>
     public const int Tier = 1;
 
@@ -103,7 +108,7 @@ public sealed partial class EditorInterior : Node3D
             Start(done);
             return;
         }
-        _tree.Step(Time.GetTicksUsec() + (ulong)(BudgetMilliseconds * 1000.0));
+        _tree.Step(Time.GetTicksUsec() + BudgetMicroseconds);
         if (_tree.Done)
             Finish();
     }
@@ -143,7 +148,7 @@ public sealed partial class EditorInterior : Node3D
         _holder.AddChild(rootHolder);
         _textures = new FacilityTextures(_dataDirectory, _log);
         _tree = new FacilityTreeBuild(rootHolder, result, _textures, batchedInRootSpace: true);
-        _tree.Step(Time.GetTicksUsec() + (ulong)(BudgetMilliseconds * 1000.0));
+        _tree.Step(Time.GetTicksUsec() + BudgetMicroseconds);
     }
 
     private void Finish()

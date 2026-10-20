@@ -57,6 +57,14 @@ public static class FlightSessionBootstrap
             throw new ArgumentException("An install root is required.", nameof(request));
 
         var root = request.InstallRoot;
+        // Plan 420: where the bootstrap's time goes, one line at the end (the loading screen's first step is this call).
+        var lapClock = System.Diagnostics.Stopwatch.StartNew();
+        var laps = new List<string>();
+        void Lap(string name)
+        {
+            laps.Add(name + " " + lapClock.ElapsedMilliseconds);
+            lapClock.Restart();
+        }
         var log = new Logger(request.Log, request.Warn);
         var spaceCentre = request.SpaceCentre;
         var resume = request.Resume;
@@ -64,49 +72,40 @@ public static class FlightSessionBootstrap
         // Make the install root visible to the DemoFreePlaySession physics config loader (restored by Create).
         Environment.SetEnvironmentVariable(DemoFreePlaySession.InstallRootEnvironmentVariable, root);
 
+        // Plan 420: the install-wide reads (body catalogue, part catalogue, densities, physics, drag cubes, localization, the definitions) come from a BootstrapData: preloaded by the head while
+        // the player picked a game, or started now, all at once on threads of their own. With neither (the default, and every unit test) they run one after another here, as before the plan.
+        var data = request.Data ?? BootstrapData.Fresh(root, parallel: false);
+        // The height and biome maps are the biggest read and depend on nothing: they start first and are waited for where the sampler is needed.
+        System.Threading.Tasks.Task<BodyElevationCatalog?>? elevationTask = null;
+        if (request.ElevationCatalog is null)
+            elevationTask = ElevationPrefetch.Take(root) ?? (data.IsParallel
+                ? System.Threading.Tasks.Task.Factory.StartNew(() => BodyElevationCatalog.Load(root, log.Info, log.Warn), System.Threading.Tasks.TaskCreationOptions.LongRunning)
+                : null);
+
         // Stock body catalogue (required).
         var bodyId = request.BodyId;
         var kspDataDir = Path.Combine(root, "KSP_x64_Data");
         Periapsis.Data.Scene.BodyCatalogue stockBodies;
         string stockConfigText;
-        try
         {
-            stockBodies = Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(kspDataDir);
-            // Pass kspDataDir: without it Generate emits only atmTop (the space/camera line) and no pressure/molar-mass/
-            // temperature keys, so BodyCatalogueConfig builds ZERO AtmosphereSources and every physics step runs with
-            // atmosphere: null — no drag, no lift, no aerodynamic torque anywhere in the game.
-            stockConfigText = StockBodyConfigGenerator.Generate(stockBodies, kspDataDir);
-            log.Info($"[Periapsis] Stock body catalogue: {stockBodies.Count} bodies loaded from install");
-
-            int bodiesWithOrbits = 0;
-            foreach (var body in stockBodies.AllBodies)
-            {
-                if (body.Orbit != null)
-                {
-                    bodiesWithOrbits++;
-                    log.Info($"[Periapsis] {body.Name}: sma={body.Orbit.SemiMajorAxisMetres:E4}m");
-                }
-                else
-                {
-                    log.Info($"[Periapsis] {body.Name}: NO ORBIT DATA");
-                }
-            }
-            log.Info($"[Periapsis] Bodies with orbital data: {bodiesWithOrbits}/{stockBodies.Count}");
-
+            var read = data.Bodies;
+            if (read.Value is null)
+                throw new StockBodiesLoadException(read.Error?.Message ?? "the stock body catalogue could not be built", read.Error ?? new InvalidOperationException("no stock body catalogue"));
+            read.Replay(log.Info, log.Warn);
+            stockBodies = read.Value.Bodies;
+            stockConfigText = read.Value.ConfigText;
             if (bodyId == LegacyDemoBodyId)
                 bodyId = HomeBodyId;
         }
-        catch (Exception ex)
-        {
-            throw new StockBodiesLoadException(ex.Message, ex);
-        }
 
         var bodies = BodyCatalogueConfig.Parse(stockConfigText).ToList();
+        Lap("bodies");
 
         // Elevation sampler and biome maps: the caller's catalogue if it has one (the Unity host shares its cache), else
         // a fresh parse. One sampler per catalogue, so the flatten below is seen by every later reader.
-        var elevation = request.ElevationCatalog ?? BodyElevationCatalog.Load(root, log.Info, log.Warn);
+        var elevation = request.ElevationCatalog ?? (elevationTask is not null ? elevationTask.GetAwaiter().GetResult() : BodyElevationCatalog.Load(root, log.Info, log.Warn));
         var sampler = elevation?.Sampler;
+        Lap("height and biome maps");
 
         // Level the ground under the space centre. Its geometry is one rigid flat slab (docs/17 SS5.3: every facility node
         // sits at the same site-frame y), so terrain that is not equally flat pokes through the buildings near the pad and
@@ -143,7 +142,7 @@ public static class FlightSessionBootstrap
                 // Plan 346: level the ground under the other placed sites too (the island airfield, the second space centre, the mobile pads).
                 try
                 {
-                    var surfaceRecords = SurfaceObjectCatalogue.ReadInstall(root);
+                    var surfaceRecords = data.SurfaceObjects;
                     if (surfaceRecords is not null)
                     {
                         foreach (var (siteName, siteFlatten) in SurfaceSites.Flattens(surfaceRecords, sampler, bodyId, kscRadius))
@@ -170,6 +169,7 @@ public static class FlightSessionBootstrap
             }
         }
 
+        Lap("site flattens");
         // Craft path. Absolute paths (launch.craft in persistentDataPath) must not be prefixed with the install root.
         string? resolvedCraftPath = null;
         if (!spaceCentre)
@@ -177,58 +177,22 @@ public static class FlightSessionBootstrap
 
         var gameData = Path.Combine(root, "GameData");
 
-        PartCatalogue? partCatalogue = null;
-        if (Directory.Exists(gameData))
-        {
-            var (catalogue, errors) = PartCatalogue.FromDirectory(gameData);
-            partCatalogue = catalogue;
-            log.Info($"[Periapsis] Part catalogue: {catalogue.Parts.Count} parts from GameData");
-            if (errors.Count > 0)
-                log.Warn($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
-        }
-        else
-        {
-            log.Warn($"[Periapsis] GameData not found at {gameData}");
-        }
-
+        // The part catalogue, the resource densities, Physics.cfg and the drag cubes (a failure is a warning, not silence: attitude dynamics or most drag data would be missing).
+        var partsRead = data.Parts.OrThrow();
+        partsRead.Replay(log.Info, log.Warn);
+        var partCatalogue = partsRead.Value;
         // RESOURCE_DEFINITION nodes (stock densities in tonnes/unit, ×1000 → kg/unit for the sim).
-        IReadOnlyDictionary<string, double>? resourceDensities = null;
-        if (Directory.Exists(gameData))
-        {
-            resourceDensities = ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-            log.Info($"[Periapsis] Resource densities: {resourceDensities.Count} resources from GameData");
-        }
+        var densitiesRead = data.Densities.OrThrow();
+        densitiesRead.Replay(log.Info, log.Warn);
+        var resourceDensities = densitiesRead.Value;
+        var physicsRead = data.Physics;
+        physicsRead.Replay(log.Info, log.Warn);
+        var physicsConfig = physicsRead.Value;
+        var dragRead = data.DragCubes;
+        dragRead.Replay(log.Info, log.Warn);
+        var dragCubes = dragRead.Value;
 
-        // Physics.cfg lives in the install root (not GameData). A failure to find it is worth a warning, not silence.
-        PhysicsConfig? physicsConfig = null;
-        var physicsCfgPath = Path.Combine(root, "Physics.cfg");
-        try
-        {
-            physicsConfig = PhysicsConfig.ParseFile(physicsCfgPath);
-            log.Info($"[Periapsis] Physics.cfg loaded from {physicsCfgPath}");
-        }
-        catch (Exception ex)
-        {
-            log.Warn($"[Periapsis] Physics.cfg not loaded from {physicsCfgPath} " +
-                     $"({ex.GetType().Name}: {ex.Message}) — attitude dynamics will be " +
-                     "disabled and rotation falls back to the kinematic path.");
-        }
-
-        // Drag cubes live in PartDatabase.cfg in the install root, not in the part .cfg files (only 33 of 358 stock parts
-        // carry an inline DRAG_CUBE node).
-        DragCubeSet? dragCubes = null;
-        var partDbPath = Path.Combine(root, "PartDatabase.cfg");
-        try
-        {
-            dragCubes = DragCubeSet.ParseFile(partDbPath);
-            log.Info($"[Periapsis] Drag cubes: {dragCubes.Parts.Count} parts from {partDbPath}");
-        }
-        catch (Exception ex)
-        {
-            log.Warn($"[Periapsis] PartDatabase.cfg not loaded from {partDbPath} " +
-                     $"({ex.GetType().Name}: {ex.Message}) — most parts will have no drag data.");
-        }
-
+        Lap("part catalogue, densities, physics, drag cubes");
         // A spaceplane-hangar launch starts on the runway lying level, not stood on the pad. Resolved here (not inside
         // Create) so the pad stays the session's PadBodyFixedPosition.
         Vec3? runwaySpawn = null;
@@ -258,7 +222,9 @@ public static class FlightSessionBootstrap
         }
 
         // Part localization: titles and the craft's vessel name are localization keys in stock content.
-        var localization = LoadPartLocalization(root, log);
+        var localizationRead = data.Localization;
+        localizationRead.Replay(log.Info, log.Warn);
+        var localization = localizationRead.Value;
 
         // Plan 219/221: every fresh (non-resume) world starts at the daylight UT, unless a harness override is set for a launch.
         double startUniversalTime = resume
@@ -286,55 +252,45 @@ public static class FlightSessionBootstrap
             surfaceSpawnBodyFixed: runwaySpawn,
             surfaceSpawnNoseBodyFixed: runwayNose,
             localization: localization,
-            startUniversalTime: startUniversalTime);
+            startUniversalTime: startUniversalTime,
+            partModels: data.PartModels);
 
+        Lap("localization, session");
         // Plan 210: which biome a point is in, over the maps built at load beside the elevation sampler.
         var biomes = elevation?.Biomes;
         if (biomes != null)
             session.Biomes = new BiomeLookup(biomes, localization);
 
         // Plan 208: where ore is found, read from the install's resource configs (what a drill digs out of the ground).
-        if (Directory.Exists(gameData))
-            session.ResourceAbundance = ResourceAbundanceTable.FromDirectory(gameData);
+        if (data.Abundance.OrThrow().Value is { } abundance)
+            session.ResourceAbundance = abundance;
 
         // Plan 404: the science definitions and each body's multipliers and thresholds, read once (no gameplay yet; the debug window shows the subject).
-        try
+        // Plan 408: the crew traits (what each trait does at a level). Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
+        var definitionsRead = data.DefinitionsRead;
+        definitionsRead.Replay(log.Info, log.Warn);
+        if (definitionsRead.Value is { } definitions)
         {
-            session.ScienceExperiments = Periapsis.Data.Science.ExperimentCatalogue.FromInstall(root, localization);
-            session.ScienceBodies = new Periapsis.Sim.Science.BodyScienceTable(
-                Periapsis.Data.Science.BodyScienceReader.ReadFromDataDirectory(kspDataDir));
-        }
-        catch (Exception ex)
-        {
-            log.Warn("[Periapsis] Science definitions not loaded: " + ex.Message);
-        }
-
-        // Plan 408: the crew traits (what each trait does at a level).
-        try
-        {
-            session.CrewTraitCatalogue = Periapsis.Data.Crew.TraitCatalogue.FromInstall(root, localization);
-        }
-        catch (Exception ex)
-        {
-            log.Warn("[Periapsis] Crew traits not loaded: " + ex.Message);
+            if (definitions.Experiments is not null && definitions.BodyScience is not null)
+            {
+                session.ScienceExperiments = definitions.Experiments;
+                session.ScienceBodies = new Periapsis.Sim.Science.BodyScienceTable(definitions.BodyScience);
+            }
+            if (definitions.Traits is not null)
+                session.CrewTraitCatalogue = definitions.Traits;
         }
 
         // Plan 415: the costs of a craft come from the part catalogue and the resource definitions' unit costs.
         session.TechParts ??= partCatalogue;
-        if (Directory.Exists(gameData))
-            session.ResourceUnitCosts = ResourceDefinitionConfig.UnitCostsFromDirectory(gameData);
+        if (data.UnitCosts.OrThrow().Value is { } unitCosts)
+            session.ResourceUnitCosts = unitCosts;
         // Plan 417: a craft's launch mass (the pad's and the runway's limit) needs what its tanks hold in tonnes.
         session.ResourceDensitiesKgPerUnit = resourceDensities;
 
-        // Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
-        try
+        if (definitionsRead.Value?.TechTree is { } techTree)
         {
-            session.TechTree = Periapsis.Data.Science.TechTreeCatalogue.FromInstall(root, localization);
+            session.TechTree = techTree;
             session.TechParts = partCatalogue;
-        }
-        catch (Exception ex)
-        {
-            log.Warn("[Periapsis] Tech tree not loaded: " + ex.Message);
         }
 
         // Plan 421: the contract definitions (types, base rewards, deadlines, agencies) and the words contracts are written in.
@@ -350,6 +306,9 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] Contract definitions not loaded: " + ex.Message);
         }
 
+        Lap("science, crew, tech tree");
+        log.Info("[Periapsis] session bootstrap (ms): " + string.Join(", ", laps));
+        log.Info("[Periapsis] session create (ms): " + session.CreateTimings);
         // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
         var dragCubeLabelReport = session.DragCubeLabelReport;
         if (dragCubeLabelReport != null)
@@ -519,6 +478,11 @@ public sealed class FlightSessionRequest
     /// Null loads a fresh one from <see cref="InstallRoot"/>.
     /// </summary>
     public BodyElevationCatalog? ElevationCatalog { get; set; }
+
+    /// <summary>
+    /// Plan 420: the install-wide data of the bootstrap, preloaded by the head (<see cref="BootstrapData.Preload"/>). Null reads it now, one piece after another (the behaviour before the plan, and what the unit tests get).
+    /// </summary>
+    public BootstrapData? Data { get; set; }
 
     /// <summary>Informational messages. Null discards them.</summary>
     public Action<string>? Log { get; set; }

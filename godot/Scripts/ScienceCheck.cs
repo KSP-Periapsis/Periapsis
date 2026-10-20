@@ -339,6 +339,9 @@ public sealed class ScienceCheck
         _script.Add(("outside", () =>
         {
             Check("go outside", _session.PrimaryKind == VesselKind.Eva, $"primary is {_session.PrimaryKind}");
+            // Plan 420: a person who leaves a cockpit with a ladder at its hatch comes out holding it; this script works on the ground, so it lets go first.
+            if (_session.EvaHeld)
+                _session.ReleaseLadder();
             return 0;
         }));
         _script.Add(("standing", () => PollUntil("the person stands on the ground", () => _session.EvaOnGround, 15.0, () => $"on ground {_session.EvaOnGround}, situation {_session.CurrentScienceSituation()}")));

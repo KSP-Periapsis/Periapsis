@@ -150,6 +150,9 @@ public partial class Boot
     {
         if (Settings is not null)
             Settings.Changed -= OnSettingsChanged;
+        // Plan 420: the space centre's prefab reader is a thread; a flight that is left must not leave it blocked on its queue, nor a loading screen over the menu.
+        _siteNodes?.Stop();
+        _transitionScreen?.Finish();
     }
 
     /// <summary>Plan 345: the preset's terrain and water shader levels.</summary>
@@ -284,7 +287,8 @@ public partial class Boot
                 EnterTrackingStation();
                 break;
             case HubClickKind.OpenVesselEditor:
-                OpenEditor(click.Facility);
+                // Plan 420: the building's editor is built behind the loading screen (the first time it is a long build) and shown once its interior stands.
+                BeginTransition($"Opening the {HubFacilityRules.DisplayName(nodeName)}", "Building the editor", () => OpenEditor(click.Facility), () => _editor is null || _editor.InteriorReady);
                 break;
             case HubClickKind.OpenScienceArchive:
                 // Plan 406: the research building lists what the game has collected; a sandbox game earns no science, so it says so.
@@ -366,7 +370,11 @@ public partial class Boot
             ? " The flight in progress was saved when you left it; launching replaces it."
             : "";
         _craftPicker = new CraftPicker($"Launch from the {site}", $"{HubFacilityRules.DisplayName(nodeName)}: craft of the {(click.Facility == CraftFacility.Sph ? "spaceplane hangar" : "assembly building")}.{replaces}", entries, sites);
-        _craftPicker.Chosen += entry => LaunchFromHub(entry, _craftPicker!.SelectedSite);
+        _craftPicker.Chosen += entry =>
+        {
+            var chosenSite = _craftPicker!.SelectedSite;
+            BeginTransition($"Launching {entry.Name}", "Building the craft", () => LaunchFromHub(entry, chosenSite), LaunchSettled);
+        };
         _craftPicker.Cancelled += CloseCraftPicker;
         _modalLayer!.AddChild(_craftPicker);
         _hub!.SetInputEnabled(false);
@@ -455,8 +463,15 @@ public partial class Boot
         var manifest = editor.CrewManifest;
         // Plan 393: the name the craft has in the editor and the file it was saved to go into the revert record, so a revert to the building reopens it under them.
         var savedAs = (editor.TypedShipName, editor.SavedPath);
-        CloseEditor();
-        LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), editor.LaunchSite, manifest, null, savedAs);
+        var launchSite = editor.LaunchSite;
+        // Plan 420: the editor steps aside and the craft is built behind the loading screen.
+        void Launch()
+        {
+            CloseEditor();
+            LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), launchSite, manifest, null, savedAs);
+        }
+        var shipName = string.IsNullOrWhiteSpace(editor.TypedShipName) ? Path.GetFileNameWithoutExtension(path) : editor.TypedShipName;
+        BeginTransition($"Launching {shipName}", "Building the craft", Launch, LaunchSettled);
     }
 
     private void CloseCraftPicker()

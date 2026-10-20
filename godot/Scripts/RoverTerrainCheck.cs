@@ -148,6 +148,7 @@ public sealed class RoverTerrainCheck
                 _radiusBefore = h.Radius;
                 }
             var crew = _session.PrimaryCrew.Values.SelectMany(n => n).FirstOrDefault();
+            _session.EvaStartsOnLadder = false; // plan 420: this check drives on and walks off the rover, not down a ladder
             _evaRefusal = crew is null ? "no crew aboard" : _session.GoEva(crew);
         }
         else if (_evaDone && _evaRefusal is null && !_boarded && t >= BoardFromSeconds && t < BoardGiveUpSeconds)

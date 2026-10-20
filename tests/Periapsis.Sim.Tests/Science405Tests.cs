@@ -361,7 +361,7 @@ public class Science405Tests
         Run(s, 3);
         var pod = s.World.Vessels[0].AssemblyParts!.First(p => p.PartName.StartsWith("landerCabinSmall")).PartInstanceId;
         var crew = s.PrimaryCrew.Values.SelectMany(n => n).First();
-        Assert.Null(s.GoEva(crew));
+        s.EvaStartsOnLadder = false; /* plan 420: these tests measure the plain exit and the fall, not a hold on the hatch ladder */ Assert.Null(s.GoEva(crew));
         // The headless session has no terrain under a person on a moon: a plane under their feet stands in for the ground (as EvaFlagAndJump388Tests does).
         s.TryPrimaryPhys(out var standing, out var evaBody);
         var bodyFixed = Periapsis.Sim.Frames.BodyFixedFrame.FromInertial(standing.Position, evaBody.RotationAngleAt(standing.UniversalTime));

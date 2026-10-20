@@ -1384,7 +1384,8 @@ public sealed class VesselNodes
     {
         if (!_templates.TryGetValue(partName, out var template))
         {
-            template = FlattenTemplate(partName, BuildTemplate(partName));
+            using (LoadTimeline.Time("part templates (all)"))
+                template = FlattenTemplate(partName, BuildTemplate(partName));
             _templates[partName] = template;
         }
         using var dupScope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("tpl.duplicate");
@@ -1401,7 +1402,9 @@ public sealed class VesselNodes
                 try
                 {
                     var tplLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-                    var model = MuMeshExtractor.ExtractFile(path);
+                    ModelExtract model;
+                    using (LoadTimeline.Time("part models extract"))
+                        model = MuMeshExtractor.ExtractFile(path);
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.extract", ref tplLap);
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;

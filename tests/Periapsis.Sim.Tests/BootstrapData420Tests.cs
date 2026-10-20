@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.IO;
+using System.Linq;
+using Periapsis.Data.Model;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Presentation;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 420: the install-wide reads of a session bootstrap run on threads of their own (<see cref="BootstrapData"/>), the part models' ladders, hatches and RCS directions are read ahead
+/// (<see cref="PartModelData"/>) and the models they share are extracted once (<see cref="ModelExtractCache"/>). None of that may change what a session is made of: the same install read
+/// serially and at once must give the same catalogues, the same maps and the same session. The install-backed tests return early without one (the convention of the other bootstrap tests).
+/// </summary>
+public class BootstrapData420Tests
+{
+    private static string? Root => Periapsis.Data.Tests.KspCorpus.InstallRoot;
+
+    private static string? KerbalX()
+    {
+        if (Root is not { } root)
+            return null;
+        var craft = Path.Combine(root, "Ships", "VAB", "Kerbal X.craft");
+        return File.Exists(craft) ? craft : null;
+    }
+
+    [Fact]
+    public void Data_read_at_once_equals_data_read_one_after_another()
+    {
+        if (Root is not { } root)
+            return;
+        var serial = BootstrapData.Fresh(root, parallel: false);
+        var parallel = BootstrapData.Fresh(root, parallel: true);
+        Assert.False(serial.IsParallel);
+        Assert.True(parallel.IsParallel);
+
+        Assert.Equal(serial.Bodies.Value!.ConfigText, parallel.Bodies.Value!.ConfigText);
+        Assert.Equal(serial.Bodies.Value.Bodies.Count, parallel.Bodies.Value.Bodies.Count);
+        Assert.Equal(serial.Parts.Value!.Parts.Count, parallel.Parts.Value!.Parts.Count);
+        Assert.Equal(serial.Parts.Value.Parts.Select(p => p.JoinKey), parallel.Parts.Value.Parts.Select(p => p.JoinKey));
+        Assert.Equal(serial.Densities.Value!.OrderBy(kv => kv.Key), parallel.Densities.Value!.OrderBy(kv => kv.Key));
+        Assert.Equal(serial.UnitCosts.Value!.OrderBy(kv => kv.Key), parallel.UnitCosts.Value!.OrderBy(kv => kv.Key));
+        Assert.NotNull(serial.Physics.Value);
+        Assert.NotNull(parallel.Physics.Value);
+        Assert.Equal(serial.DragCubes.Value!.Parts.Count, parallel.DragCubes.Value!.Parts.Count);
+        Assert.Equal(serial.Localization.Value is null, parallel.Localization.Value is null);
+        var sd = serial.DefinitionsRead.Value!;
+        var pd = parallel.DefinitionsRead.Value!;
+        Assert.Equal(sd.TechTree!.EdgeCount, pd.TechTree!.EdgeCount);
+        Assert.Equal(sd.TechTree.All.Select(n => n.Id), pd.TechTree.All.Select(n => n.Id));
+        Assert.Equal(sd.BodyScience!.Keys.OrderBy(k => k), pd.BodyScience!.Keys.OrderBy(k => k));
+        Assert.NotNull(pd.Experiments);
+        Assert.NotNull(pd.Traits);
+        Assert.Equal(serial.SurfaceObjects?.Count, parallel.SurfaceObjects?.Count);
+        // Nothing but the surface objects (read on first use) and the part models (parallel data only) differs in kind.
+        Assert.Null(serial.PartModels);
+        Assert.NotNull(parallel.PartModels);
+    }
+
+    [Fact]
+    public void Part_models_read_at_once_equal_those_read_one_after_another()
+    {
+        if (Root is not { } root)
+            return;
+        var parts = BootstrapData.Fresh(root, parallel: false).Parts.Value!.Parts;
+        var serial = PartModelData.Build(parts, root, parallel: false);
+        var parallel = PartModelData.Build(parts, root, parallel: true);
+
+        Assert.NotNull(serial.Ladders);
+        Assert.Equal(serial.Ladders!.Keys.OrderBy(k => k, StringComparer.Ordinal), parallel.Ladders!.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        foreach (var (name, ladders) in serial.Ladders)
+        {
+            Assert.Equal(ladders.Boxes.Count, parallel.Ladders[name].Boxes.Count);
+            for (var i = 0; i < ladders.Boxes.Count; i++)
+                Assert.Equal(ladders.Boxes[i], parallel.Ladders[name].Boxes[i]);
+        }
+        Assert.Equal(serial.Airlocks!.Keys.OrderBy(k => k, StringComparer.Ordinal), parallel.Airlocks!.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        foreach (var (name, airlock) in serial.Airlocks)
+            Assert.Equal(airlock, parallel.Airlocks[name]);
+        Assert.Equal(serial.Rcs!.Count, parallel.Rcs!.Count);
+        foreach (var (name, entry) in serial.Rcs)
+            Assert.Equal(entry.Directions?.Count, parallel.Rcs[name].Directions?.Count);
+        Assert.Equal(serial.RcsFailure, parallel.RcsFailure);
+        // The stock install has ladders and hatches: a read that found none would be a broken comparison.
+        Assert.True(serial.Ladders.Count >= 20);
+        Assert.True(serial.Airlocks.Count >= 10);
+    }
+
+    [Fact]
+    public void A_session_from_preloaded_data_equals_one_from_serial_reads()
+    {
+        if (Root is not { } root || KerbalX() is not { } craft)
+            return;
+        // The same elevation catalogue for both: parsing it is the slow part and it is not what is under test.
+        var elevation = BodyElevationCatalogForTests.Shared(root);
+        FlightSessionBootstrapResult Build(BootstrapData? data) => FlightSessionBootstrap.Create(new FlightSessionRequest
+        {
+            InstallRoot = root, CraftPath = craft, SpawnOnPad = true, ElevationCatalog = elevation, Data = data,
+        });
+        var serial = Build(null);
+        var parallel = Build(BootstrapData.Fresh(root, parallel: true));
+
+        Assert.Equal(serial.PartCatalogue!.Parts.Count, parallel.PartCatalogue!.Parts.Count);
+        Assert.Equal(serial.StockBodiesConfigText, parallel.StockBodiesConfigText);
+        Assert.Equal(serial.Session.World.Vessels.Count, parallel.Session.World.Vessels.Count);
+        Assert.Equal(serial.Session.World.Vessels[0].AssemblyParts!.Count, parallel.Session.World.Vessels[0].AssemblyParts!.Count);
+        Assert.Equal(serial.Session.LaddersByPartName!.Keys.OrderBy(k => k, StringComparer.Ordinal), parallel.Session.LaddersByPartName!.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.Equal(serial.Session.AirlocksByPartName!.Keys.OrderBy(k => k, StringComparer.Ordinal), parallel.Session.AirlocksByPartName!.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.Equal(serial.Session.RcsResolutionFailure, parallel.Session.RcsResolutionFailure);
+        Assert.Equal(serial.Session.TechTree!.EdgeCount, parallel.Session.TechTree!.EdgeCount);
+        Assert.NotNull(parallel.Session.ScienceExperiments);
+        Assert.NotNull(parallel.Session.CrewTraitCatalogue);
+        Assert.NotNull(parallel.Session.ResourceAbundance);
+        Assert.NotNull(parallel.Session.ResourceUnitCosts);
+        Assert.Equal(serial.Session.PadBodyFixedPosition, parallel.Session.PadBodyFixedPosition);
+    }
+
+    [Fact]
+    public void Preload_is_kept_and_shared_until_reset()
+    {
+        if (Root is not { } root)
+            return;
+        BootstrapData.Reset();
+        Assert.False(BootstrapData.IsPreloaded(root));
+        var first = BootstrapData.Preload(root);
+        Assert.True(BootstrapData.IsPreloaded(root));
+        Assert.Same(first, BootstrapData.Preload(root));
+        BootstrapData.Reset();
+        Assert.False(BootstrapData.IsPreloaded(root));
+    }
+
+    [Fact]
+    public void The_extract_cache_shares_one_extraction_while_a_build_runs_and_forgets_it_after()
+    {
+        if (Root is not { } root)
+            return;
+        var path = Path.Combine(root, "GameData", "Squad", "Parts", "Command", "mk1pod_v2", "Mk1Pod_v2.mu");
+        if (!File.Exists(path))
+            return;
+        Assert.Equal(0, ModelExtractCache.Count);
+        // Outside a build nothing is kept: two reads, two objects, an empty cache.
+        var plainA = ModelExtractCache.ExtractFile(path);
+        var plainB = ModelExtractCache.ExtractFile(path);
+        Assert.NotSame(plainA, plainB);
+        Assert.Equal(0, ModelExtractCache.Count);
+
+        ModelExtractCache.Begin();
+        try
+        {
+            var a = ModelExtractCache.ExtractFile(path);
+            var b = ModelExtractCache.ExtractFile(path);
+            Assert.Same(a, b);
+            Assert.True(ModelExtractCache.Count >= 1);
+            // Two builds at once share it; the first to finish does not empty it under the other.
+            ModelExtractCache.Begin();
+            ModelExtractCache.End();
+            Assert.Same(a, ModelExtractCache.ExtractFile(path));
+        }
+        finally
+        {
+            ModelExtractCache.End();
+        }
+        Assert.Equal(0, ModelExtractCache.Count);
+    }
+
+    [Fact]
+    public void The_extract_cache_reads_a_model_that_changed_on_disk_again()
+    {
+        var source = Root is { } root ? Path.Combine(root, "GameData", "Squad", "Parts", "Command", "mk1pod_v2", "Mk1Pod_v2.mu") : null;
+        if (source is null || !File.Exists(source))
+            return;
+        var copy = Path.Combine(Path.GetTempPath(), "periapsis-extract-" + Guid.NewGuid().ToString("N") + ".mu");
+        File.Copy(source, copy);
+        try
+        {
+            ModelExtractCache.Begin();
+            try
+            {
+                var first = ModelExtractCache.ExtractFile(copy);
+                // The same bytes under a later write time: a different file as far as the cache can tell, so it is read again.
+                File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(copy).AddMinutes(5));
+                var second = ModelExtractCache.ExtractFile(copy);
+                Assert.NotSame(first, second);
+            }
+            finally
+            {
+                ModelExtractCache.End();
+            }
+        }
+        finally
+        {
+            File.Delete(copy);
+        }
+    }
+
+    [Fact]
+    public void A_read_that_fails_is_reported_not_thrown_until_asked_for()
+    {
+        // An install root with no GameData and no data directory: the reads fail or find nothing, and each says so in its own result.
+        var empty = Path.Combine(Path.GetTempPath(), "periapsis-nodata-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(empty);
+        try
+        {
+            var data = BootstrapData.Fresh(empty, parallel: true);
+            Assert.Null(data.Bodies.Value);
+            Assert.NotNull(data.Bodies.Error);
+            Assert.Null(data.Parts.Value);
+            Assert.Contains(data.Parts.Warnings, w => w.Contains("GameData not found", StringComparison.Ordinal));
+            Assert.Null(data.Physics.Value);
+            Assert.Single(data.Physics.Warnings);
+            Assert.Null(data.PartModels);
+            Assert.ThrowsAny<Exception>(() => data.Bodies.OrThrow());
+        }
+        finally
+        {
+            Directory.Delete(empty, recursive: true);
+        }
+    }
+}
+
+/// <summary>One elevation catalogue per test run (its parse is the slow part of a session build).</summary>
+internal static class BodyElevationCatalogForTests
+{
+    private static Periapsis.Data.Scene.BodyElevationCatalog? _shared;
+    private static readonly object Gate = new();
+
+    public static Periapsis.Data.Scene.BodyElevationCatalog? Shared(string root)
+    {
+        lock (Gate)
+            return _shared ??= Periapsis.Data.Scene.BodyElevationCatalog.Load(root);
+    }
+}

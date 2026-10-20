@@ -353,7 +353,7 @@ public sealed class Messages364Tests
             return;
         var aboard = s.PrimaryCrew.Values.SelectMany(x => x).ToList();
         var jumper = aboard[0];
-        Assert.Null(s.GoEva(jumper));
+        s.EvaStartsOnLadder = false; /* plan 420: these tests measure the plain exit and the fall, not a hold on the hatch ladder */ Assert.Null(s.GoEva(jumper));
         s.Messages.Clear();
 
         var seconds = 0;
@@ -385,7 +385,7 @@ public sealed class Messages364Tests
         if (s is null)
             return;
         var jumper = s.PrimaryCrew.Values.SelectMany(x => x).First();
-        Assert.Null(s.GoEva(jumper));
+        s.EvaStartsOnLadder = false; /* plan 420: these tests measure the plain exit and the fall, not a hold on the hatch ladder */ Assert.Null(s.GoEva(jumper));
         s.Messages.Clear();
 
         for (var k = 0; k < 60 * 120; k++)
@@ -464,7 +464,7 @@ public sealed class Messages364Tests
             Assert.True(s.IsInWater);
 
             var jumper = s.PrimaryCrew.Values.SelectMany(x => x).First();
-            Assert.Null(s.GoEva(jumper));
+            s.EvaStartsOnLadder = false; /* plan 420: these tests measure the plain exit and the fall, not a hold on the hatch ladder */ Assert.Null(s.GoEva(jumper));
             s.Messages.Clear();
             for (var k = 0; k < 60 * 120; k++)
                 s.Step(1.0 / 60);

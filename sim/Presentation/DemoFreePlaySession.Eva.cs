@@ -374,9 +374,16 @@ public sealed partial class DemoFreePlaySession
         var up = phys.Position.Normalized;
         // Plan 362: out of the part's own hatch when its model has one, facing outward along the hatch's axis.
         var airlockExit = AirlockExit(entry, s.Key, attitude, phys.Position, PartBoxesOfControlled());
+        // Plan 420: a part with a ladder next to its hatch (every stock pod and cockpit has one) puts the person out holding that ladder, as the original does; a part without one keeps the exit below.
+        var ladderStart = EvaStartsOnLadder ? LadderAtHatch(entry, s.Key, attitude, phys.Position, up) : null;
         Vec3 position;
         Vec3 faceAway;
-        if (airlockExit is { } hatch)
+        if (ladderStart is { } onLadder)
+        {
+            position = onLadder.Position;
+            faceAway = onLadder.Facing * -1;
+        }
+        else if (airlockExit is { } hatch)
         {
             position = hatch.Position;
             faceAway = hatch.Outward;
@@ -412,8 +419,8 @@ public sealed partial class DemoFreePlaySession
         World.SetCrew(PrimaryVesselIndex, remaining.Count > 0 ? remaining : null);
         World.Roster.SetStatus(crewName, CrewStatus.Eva);
 
-        // Standing up beside the vessel, facing it.
-        var evaAttitude = FacingAttitude(up, faceAway);
+        // Standing up beside the vessel, facing it (on a ladder: up along its axis, facing the rungs).
+        var evaAttitude = ladderStart is { } held ? held.Attitude : FacingAttitude(up, faceAway);
         var partId = EvaPartName + "_" + System.Math.Abs(crewName.GetHashCode()).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var propellant = new ResourceDefinition(EvaPropellantName, EvaMotion.PropellantKgPerUnit);
         var inventory = new ResourceInventory(EvaMotion.DryMassKg, new[]
@@ -438,6 +445,13 @@ public sealed partial class DemoFreePlaySession
         var switched = SwitchControlTo(index);
         if (switched is not null)
             return switched;
+        if (ladderStart is { } start)
+        {
+            // Plan 420: the person is the controlled vessel now; they hold the ladder from the first step (the host is found by name and part, never by index).
+            World.SetEvaHold(PrimaryVesselIndex, start.Hold);
+            _evaOnGround = false;
+            IsLanded = false;
+        }
         // Plan 358: out of a craft standing on the ground the jetpack is off; out in the air or in space it is on.
         RcsEnabled = !leftFromGround;
         // Plan 395: a helmet the roster has off goes back on at once where the air is not breathable.

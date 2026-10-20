@@ -76,8 +76,22 @@ public static class EvaLadder
     /// <summary>Speed away from the ladder given by a jump, m/s. [H]</summary>
     public const double JumpSpeedMetresPerSecond = 1.0;
 
-    /// <summary>Gap between the person's centre and the ladder face while holding, beyond the person's radius, m. [H]</summary>
-    public const double HoldClearanceMetres = 0.05;
+    /// <summary>
+    /// How far out from the ladder's climb axis, on <see cref="OutwardFace"/>, the person's centre is while holding, m. Plan 420. Measured, not tuned: in the 38 ladder boxes of the install's
+    /// models the rungs and hull behind a ladder lie 0.11 to 0.23 m behind the collider's axis on that face (mean 0.16; two outliers), and a person's chest is about 0.2 m in front of their centre,
+    /// so a centre 0.05 m out puts the body against the rungs. Plan 214 stood the person half the box's width plus their 0.35 m radius plus 0.05 m out from the axis, 0.65 m for the stock
+    /// 0.25 m capsule: about half a metre off the rungs.
+    /// </summary>
+    public const double HoldOutMetres = 0.05;
+
+    /// <summary>
+    /// The face a person always stands on: <c>-SideB</c>, the box's local -Z. Plan 420. It is the open side of every stock ladder (the rungs' side, the way the hatch faces: docs/28 §3), so a
+    /// person who walks up from the side still ends facing the rungs.
+    /// </summary>
+    public const int OutwardFace = 3;
+
+    /// <summary>The largest distance from a part's hatch point to its nearest ladder box for a person leaving the part to start on that ladder, m. Plan 420: the stock parts that have both are 0 to 0.09 m apart.</summary>
+    public const double HatchLadderReachMetres = 0.3;
 
     /// <summary>Distance from <paramref name="point"/> to the volume (0 inside).</summary>
     public static double DistanceTo(in LadderVolume volume, Vec3 point)
@@ -115,13 +129,13 @@ public static class EvaLadder
     }
 
     /// <summary>
-    /// Where the person's centre is while holding at <paramref name="axisPosition"/> on <paramref name="face"/>: on the axis, out
-    /// from the face by the person's radius and <see cref="HoldClearanceMetres"/>.
+    /// Where the person's centre is while holding at <paramref name="axisPosition"/> on <paramref name="face"/>: on the climb axis, out
+    /// from it by <see cref="HoldOutMetres"/> (plan 420; plan 214 used the box's half width, the person's radius and 0.05 m).
     /// </summary>
-    public static Vec3 HoldPoint(in LadderVolume volume, double axisPosition, int face, double personRadiusMetres)
+    public static Vec3 HoldPoint(in LadderVolume volume, double axisPosition, int face)
     {
         var t = System.Math.Clamp(axisPosition, -volume.HalfLength, volume.HalfLength);
-        return volume.AxisPoint(t) + volume.FaceDirection(face) * (volume.FaceHalfWidth(face) + personRadiusMetres + HoldClearanceMetres);
+        return volume.AxisPoint(t) + volume.FaceDirection(face) * HoldOutMetres;
     }
 
     /// <summary>

@@ -173,7 +173,7 @@ public class Splash411Tests
 
         // EVA into the sea: floating, treated as splashed, swim clip, moves with the stick, and boards again.
         var name = s.PrimaryCrew.Values.SelectMany(n => n).First();
-        Assert.Null(s.GoEva(name));
+        s.EvaStartsOnLadder = false; /* plan 420: these tests measure the plain exit and the fall, not a hold on the hatch ladder */ Assert.Null(s.GoEva(name));
         for (var i = 0; i < 100; i++)
             s.Step(0.02);
         _out.WriteLine($"eva: h={s.PrimaryPhysics!.Value.Position.Magnitude - run.Body.EquatorialRadius!.Value:F2} onGround={s.EvaOnGround} swim={s.EvaSwimming} clearance={s.LastEvaClearanceMetres} landed={s.IsLanded}");
