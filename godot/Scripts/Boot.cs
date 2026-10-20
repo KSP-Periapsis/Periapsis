@@ -514,6 +514,17 @@ public partial class Boot : Node3D
 
         // Same default as the Unity host (DemoFreePlayHost.craftPath), relative to the install root.
         var craft = Request?.CraftPath ?? ReadArg(args, "-craft") ?? DefaultCraftPath;
+        // Plan 452: a scenario that needs a craft has a stock one by default (see HarnessDefaults); an explicit -craft wins.
+        if (Request?.CraftPath is null && ReadArg(args, "-craft") is null && HarnessDefaults.For(harnessScenario) is { } harnessDefault)
+        {
+            craft = harnessDefault.Craft;
+            if (!System.IO.File.Exists(System.IO.Path.Combine(roots.InstallRoot, craft)))
+            {
+                GD.PushError($"Harness scenario '{harnessScenario}' needs -craft: its default {craft} is not in the install.");
+                GetTree().Quit(2);
+                yield break;
+            }
+        }
         // Plan 281: the asymmetric-physics scenario flies a craft of its own (parts of the install on one side of a structural tank).
         if (AsymmetricPhysicsCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
             craft = AsymmetricPhysicsCheck.WriteCraft(outDir);
@@ -546,7 +557,7 @@ public partial class Boot : Node3D
         // Plan 273: a new game enters the space-centre hub with no vessel; a save that holds none does too.
         var spaceCentre = Request?.SpaceCentre == true;
         var startInHub = spaceCentre;
-        var site = (ReadArg(args, "-site") ?? "pad").ToLowerInvariant();
+        var site = (ReadArg(args, "-site") ?? (ReadArg(args, "-craft") is null ? HarnessDefaults.For(harnessScenario)?.Site : null) ?? "pad").ToLowerInvariant();
         // Plan 346: "island" starts on the island airfield's runway (a surface-object site, resolved once the install's objects are open).
         if (site != "pad" && site != "runway" && site != "orbit" && site != "island" && !SurfaceSiteArgs.ContainsKey(site))
         {

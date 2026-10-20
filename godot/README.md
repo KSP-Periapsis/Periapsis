@@ -132,6 +132,20 @@ Z/X full/cut, Space stage, W/S pitch, A/D yaw, Q/E roll, T SAS, R RCS, G landing
 There is no MCP bridge for Godot. Verify changes with the harness, which writes `harness-<scenario>.json`
 and `harness-<scenario>.png`:
 
+**Default craft (plan 452).** Run without `-craft`, a flight scenario that needs a craft takes a stock one from the install's `Ships` folder (`Scripts/HarnessDefaults.cs`, found at run time, and the run stops with "needs -craft" if it is missing). Without `-craft` it also takes the site shown; an explicit `-craft` or `-site` always wins. Scenarios not listed need no craft (boot-flow and editor scenarios build their own) or write one (`asymmetric-physics`, `science`).
+
+| Default craft | Site | Scenarios |
+|---|---|---|
+| Kerbal X | pad | `staging`, `forces`, `gimbal`, `gimbal-sense`, `fuel-flow`, `chute`, `linked`, `variants`, `heat`, `glow`, `sound`, `resources`, `partwindow`, `hud-layout`, `ascent`, `plumes`, `smoke`, `input` |
+| Kerbal X | orbit | `report`, `vessels`, `burnbands`, `navballarc`, `navball`, `warp`, `map`, `manoeuvre`, `deploy`, `eva` |
+| Space Station Core | orbit | `docking`, `targeting` |
+| Aeris 4A | runway | `surfaces`, `wheels`, `gearlights`, `mirror-parity` |
+| Aeris 4A | orbit | `turns` |
+| Kerbal 2 | orbit | `rcs` |
+| Ariane 5 | pad | `messages` |
+| Two-Stage Lander | orbit | `landing` |
+| Kerbal 1 | pad | `iva` |
+
 | Scenario | What it does |
 |---|---|
 | `selftest` | Frame-conversion checks (`GodotFrames.SelfTest`) and the texture row-order checks (`TextureCache.SelfTest`, plan 278), no window needed (`--headless` is fine); 53 checks pass |
