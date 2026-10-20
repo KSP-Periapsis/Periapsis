@@ -12,8 +12,7 @@ namespace Periapsis.Sim.Science;
 public static class ScienceModeGate
 {
     /// <summary>True for a science or career game (case ignored); sandbox, a missing mode and a mode this build does not know earn nothing.</summary>
-    public static bool Enabled(string? mode) =>
-        string.Equals(mode?.Trim(), "Science", StringComparison.OrdinalIgnoreCase) || string.Equals(mode?.Trim(), "Career", StringComparison.OrdinalIgnoreCase);
+    public static bool Enabled(string? mode) => Periapsis.Sim.Save.GameModeRules.HasScience(mode);
 }
 
 /// <summary>

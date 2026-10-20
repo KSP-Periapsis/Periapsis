@@ -56,10 +56,21 @@ public sealed class CrewRoster
     }
 
     /// <summary>
-    /// Plan 334: how long a member who went missing (their vessel terminated) is away, in seconds: two home days of six hours. [H] the original's default
-    /// difficulty has a respawn delay of its own that this project could not confirm; the value is our choice and a constant so a later reading changes one line.
+    /// Plan 334: how long a member who went missing (their vessel terminated) is away, in seconds, in a game that sets no timer of its own. Plan 402: 7,200 s (two hours), the
+    /// <c>RespawnTimer</c> of all 16 of the install's shipped mission and scenario parameter blocks [P]; plan 334's earlier two home days were our own choice [H]. A game's own
+    /// timer is a difficulty option (<see cref="Career.GameDifficulty.RespawnTimerSeconds"/>) that the world reads.
     /// </summary>
-    public const double RespawnDelaySeconds = 2 * 6 * 3600.0;
+    public const double RespawnDelaySeconds = Career.DifficultyPresets.DefaultRespawnSeconds;
+
+    /// <summary>Plan 402: marks a member missing with no return time (a game whose difficulty has missing crews not respawning); false when no such member.</summary>
+    public bool SetMissingIndefinitely(string name)
+    {
+        var i = _members.FindIndex(m => string.Equals(m.Name, name, StringComparison.Ordinal));
+        if (i < 0)
+            return false;
+        _members[i] = _members[i] with { Status = CrewStatus.Missing, RespawnAtUt = null };
+        return true;
+    }
 
     /// <summary>Plan 334: marks a member missing, back in the roster at <paramref name="returnUt"/>; false when no such member.</summary>
     public bool SetMissing(string name, double returnUt)

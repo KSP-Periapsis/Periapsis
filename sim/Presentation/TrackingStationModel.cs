@@ -201,21 +201,29 @@ public static class TrackingStationModel
 
     // ---- the words of the confirms and of what happened (plan 334) --------------------------------------------------------------------
 
-    /// <summary>How many home days a terminated vessel's crew are missing (the roster's respawn delay in days).</summary>
-    public static double RespawnDays => Periapsis.Sim.Crew.CrewRoster.RespawnDelaySeconds / DaySeconds;
+    /// <summary>How many hours a terminated vessel's crew are missing under the default respawn timer (plan 402: hours, the timer is two of them).</summary>
+    public static double RespawnHours => Periapsis.Sim.Crew.CrewRoster.RespawnDelaySeconds / 3600.0;
 
     /// <summary>The terminate confirm's text under the game's mode (plan 344): in sandbox crew are back in the roster at once, otherwise they are missing for the respawn delay.</summary>
-    public static string TerminateText(int crewCount, bool crewReturnAtOnce) => crewReturnAtOnce && crewCount > 0
+    public static string TerminateText(int crewCount, bool crewReturnAtOnce) => TerminateText(crewCount, crewReturnAtOnce, RespawnHours);
+
+    /// <summary>The terminate confirm's text under the game's mode and respawn timer (plan 402); <paramref name="respawnHours"/> infinite means missing crew never return.</summary>
+    public static string TerminateText(int crewCount, bool crewReturnAtOnce, double respawnHours) => crewReturnAtOnce && crewCount > 0
         ? string.Format(Inv, "The vessel is removed from the game. {0} crew aboard are back in the roster at once.", crewCount)
-        : TerminateText(crewCount);
+        : TerminateText(crewCount, respawnHours);
 
     /// <summary>The terminate confirm's question.</summary>
     public static string TerminateTitle(string name) => "Terminate " + name + "?";
 
     /// <summary>The terminate confirm's text: what happens to the vessel and to its <paramref name="crewCount"/> crew.</summary>
-    public static string TerminateText(int crewCount) => crewCount <= 0
+    public static string TerminateText(int crewCount) => TerminateText(crewCount, RespawnHours);
+
+    /// <summary>The terminate confirm's text under a game's respawn timer (plan 402): <paramref name="respawnHours"/> hours, or infinite when missing crew never return.</summary>
+    public static string TerminateText(int crewCount, double respawnHours) => crewCount <= 0
         ? "The vessel is removed from the game."
-        : string.Format(Inv, "The vessel is removed from the game. {0} crew aboard go missing and return to the roster in {1:0.#} days.", crewCount, RespawnDays);
+        : double.IsInfinity(respawnHours)
+            ? string.Format(Inv, "The vessel is removed from the game. {0} crew aboard go missing and do not return.", crewCount)
+            : string.Format(Inv, "The vessel is removed from the game. {0} crew aboard go missing and return to the roster in {1:0.#} hours.", crewCount, respawnHours);
 
     /// <summary>The recover confirm's question.</summary>
     public static string RecoverTitle(string name) => "Recover " + name + "?";

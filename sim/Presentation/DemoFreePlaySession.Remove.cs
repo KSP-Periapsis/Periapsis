@@ -114,13 +114,13 @@ public sealed partial class DemoFreePlaySession
 
     private void FinishRemoval(string name, VesselRemoval how, List<string> crew)
     {
-        var returnUt = World.UniversalTime + CrewRoster.RespawnDelaySeconds;
+        var returnUt = World.MissingReturnUt;
         foreach (var person in crew)
         {
             if (how == VesselRemoval.Recover || World.CrewReturnsAtOnce)
                 World.Roster.SetStatus(person, CrewStatus.Available);
             else
-                World.Roster.SetMissing(person, returnUt);
+                World.MarkMissing(person);
         }
         LastRemoval = new VesselRemovalRecord(World.UniversalTime, name, how, crew, World.CrewReturnsAtOnce);
         RemovalCount++;
@@ -129,7 +129,7 @@ public sealed partial class DemoFreePlaySession
             PostMessage(MessageCategory.Vessel, MessageSeverity.Good, MessageTexts.RecoveredTitle(name), MessageTexts.RecoveredBody(name, crew));
         else
             PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, MessageTexts.TerminatedTitle(name),
-                MessageTexts.TerminatedBody(name, crew, World.CrewReturnsAtOnce, DateText(returnUt)));
+                MessageTexts.TerminatedBody(name, crew, World.CrewReturnsAtOnce, returnUt is { } back ? DateText(back) : ""));
         LastCrewEvent = (UniversalTime, how == VesselRemoval.Recover
             ? $"{name} recovered" + (crew.Count > 0 ? $", {crew.Count} crew back at the space centre" : "")
             : $"{name} terminated" + (crew.Count > 0 ? (World.CrewReturnsAtOnce ? $", {crew.Count} crew back in the roster" : $", {crew.Count} crew missing") : ""));

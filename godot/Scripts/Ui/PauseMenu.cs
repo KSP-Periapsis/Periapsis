@@ -20,10 +20,12 @@ namespace Periapsis.GodotHead.Ui;
 /// <param name="Debug">Plan 332: opens the debug window; null hides the entry.</param>
 /// <param name="RecoverRefusal">Plan 363: why the active vessel cannot be recovered now, or null when it can; null as a function hides the entry.</param>
 /// <param name="Recover">Plan 363: asks to recover the active vessel (the owner shows the confirm).</param>
+/// <param name="Difficulty">Plan 402: the game's difficulty; a revert it does not allow is hidden. Null allows both.</param>
+/// <param name="ModeLine">Plan 402: the game's mode and difficulty, shown under the title (read-only); null shows none.</param>
 /// <param name="InHub">Plan 332: the menu of the space-centre hub: no reverts and no Space Centre entry (the player is there).</param>
 public sealed record PauseMenuActions(
     Action Resume, Action Settings, Action SpaceCentre, Action<bool> Quit, Action<bool>? MainMenu, RevertRecord? Revert, Action RevertToLaunch, Action RevertToEditor,
-    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null);
+    Action? Save = null, Action? Debug = null, bool InHub = false, Func<string?>? RecoverRefusal = null, Action? Recover = null, Periapsis.Sim.Career.GameDifficulty? Difficulty = null, string? ModeLine = null);
 
 /// <summary>
 /// The pause menu (plan 279): what Escape opens in flight. Resume, Settings, the reverts (plan 324: "Revert to launch" and "Revert to VAB" or "Revert to SPH", only when the flight
@@ -106,6 +108,13 @@ public sealed partial class PauseMenu : Control
         var title = UiKit.Text("Paused", UiTheme.FontHeading);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(title);
+        if (_actions.ModeLine is { Length: > 0 } modeLine)
+        {
+            var mode = UiKit.Text(modeLine, UiTheme.FontCaption, UiTheme.TextDim);
+            mode.Name = "ModeLine";
+            mode.HorizontalAlignment = HorizontalAlignment.Center;
+            column.AddChild(mode);
+        }
         column.AddChild(UiKit.HorizontalDivider());
 
         _entries = new VBoxContainer();
@@ -116,11 +125,12 @@ public sealed partial class PauseMenu : Control
             Entry(_entries, "Save", "Save", "Write the game's save now", save);
         if (_actions.Debug is { } debug)
             Entry(_entries, "Debug", "Debug window", "Move the active craft (Alt+F12)", debug);
-        if (!_actions.InHub && RevertRule.CanRevert(_actions.Revert))
-        {
+        // Plan 402: each revert is also a difficulty option (allow revert to launch, allow revert to editor); a refused one is not offered.
+        var difficulty = _actions.Difficulty ?? Periapsis.Sim.Career.DifficultyPresets.ForMode(null);
+        if (!_actions.InHub && RevertRule.CanRevertToLaunch(_actions.Revert, difficulty))
             RevertToLaunchButton = Entry(_entries, "RevertToLaunch", RevertRule.RevertToLaunchLabel, "Put the craft back on its site as it was launched; the flight is lost", _actions.RevertToLaunch);
+        if (!_actions.InHub && RevertRule.CanRevertToEditor(_actions.Revert, difficulty))
             RevertToEditorButton = Entry(_entries, "RevertToEditor", RevertRule.RevertToEditorLabel(_actions.Revert!), "Open the craft as it was launched in the building it came from; the flight is lost", _actions.RevertToEditor);
-        }
         if (!_actions.InHub && _actions.Recover is { } recover)
         {
             RecoverButton = Entry(_entries, "Recover", "Recover vessel", "Take the vessel back to the space centre", recover);

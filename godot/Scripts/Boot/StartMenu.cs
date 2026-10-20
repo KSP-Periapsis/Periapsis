@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
@@ -23,6 +24,20 @@ public sealed partial class StartMenu : Control
     private readonly VBoxContainer _newPage = new();
     private readonly VBoxContainer _loadPage = new();
     private readonly VBoxContainer _confirmPage = new();
+    private readonly VBoxContainer _difficultyPage = new();
+    private readonly CareerTexts _texts;
+    private readonly Dictionary<string, Button> _modeButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Label> _modeDescriptions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DifficultyRow> _rows = new(StringComparer.Ordinal);
+    private readonly List<string> _rowIds = new();
+    private readonly VBoxContainer _optionList = new();
+    private readonly Label _presetNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+    private Button _createButton = null!;
+    private HBoxContainer _presetRow = null!;
+    private GameDifficulty _difficulty = DifficultyPresets.Create(DifficultyPresets.NormalName);
+    private bool _syncing;
+
+    private sealed record DifficultyRow(DifficultyOption Option, Control Control, Label? Value);
     private readonly Label _confirmText = UiKit.Text("", UiTheme.FontBody);
     private Button _confirmYes = null!;
     private Control _confirmBack = null!;
@@ -37,7 +52,13 @@ public sealed partial class StartMenu : Control
     private Button _flagButton = null!;
     private Ui.FlagPicker? _flagPicker;
 
-    public StartMenu(GameFolder folder) => _folder = folder;
+    /// <param name="folder">The saves folder the games live in.</param>
+    /// <param name="texts">The install's words for the mode cards and difficulty page (plan 402); without them the page shows the dictionary keys.</param>
+    public StartMenu(GameFolder folder, CareerTexts? texts = null)
+    {
+        _folder = folder;
+        _texts = texts ?? new CareerTexts(null);
+    }
 
     /// <summary>Raised with the name the player typed when New Game is confirmed; the second argument is true when a game of that name exists and the player agreed to replace it.</summary>
     public event Action<string, bool>? NewGameRequested;
@@ -77,6 +98,45 @@ public sealed partial class StartMenu : Control
     /// </summary>
     public string NewGameFlag { get; private set; } = Periapsis.Data.Scene.FlagCatalogue.DefaultUrl;
 
+    /// <summary>The mode the new game is created in (plan 402): Sandbox until the player picks Science or Career.</summary>
+    public string NewGameMode { get; private set; } = GameModeRules.Sandbox;
+
+    /// <summary>A copy of the difficulty the new game is created with (Normal's values until the player changes the difficulty page); only stored for a mode with difficulty options.</summary>
+    public GameDifficulty NewGameDifficulty => _difficulty.Clone();
+
+    /// <summary>True while the difficulty page is shown.</summary>
+    public bool DifficultyPageVisible => _difficultyPage.Visible;
+
+    /// <summary>True while the New Game page is shown.</summary>
+    public bool NewGamePageVisible => _newPage.Visible;
+
+    /// <summary>The ids of the option rows the difficulty page lists for the mode (<see cref="DifficultyOption.Id"/>), as of the last time it opened.</summary>
+    public IReadOnlyList<string> DifficultyRowIds => _rowIds;
+
+    /// <summary>The preset the page shows as selected (Easy, Normal, Moderate, Hard or Custom).</summary>
+    public string SelectedPreset => _difficulty.Preset;
+
+    /// <summary>The line under the presets: says when the chosen preset's values are not known yet, empty otherwise.</summary>
+    public string PresetNoteText => _presetNote.Text;
+
+    /// <summary>The caption of the New Game page's main button ("Create and launch" for sandbox, "Next: difficulty options" for the modes with options).</summary>
+    public string CreateButtonText => _createButton.Text;
+
+    /// <summary>The words of the mode picker and difficulty page.</summary>
+    public CareerTexts Texts => _texts;
+
+    /// <summary>The mode card of <paramref name="mode"/> (the harness presses it).</summary>
+    public Button ModeButton(string mode) => _modeButtons[mode];
+
+    /// <summary>The description label of the mode card of <paramref name="mode"/>.</summary>
+    public Label ModeDescriptionLabel(string mode) => _modeDescriptions[mode];
+
+    /// <summary>The control of a difficulty option row (a slider or an On/Off row), or null when the page does not list it.</summary>
+    public Control? RowControl(string optionId) => _rows.TryGetValue(optionId, out var row) ? row.Control : null;
+
+    /// <summary>The preset buttons row of the difficulty page.</summary>
+    public HBoxContainer PresetRow => _presetRow;
+
     /// <summary>The New Game page's flag button (shows the flag; pressing it opens the picker).</summary>
     public Button FlagButton => _flagButton;
 
@@ -114,10 +174,12 @@ public sealed partial class StartMenu : Control
         BuildNew();
         BuildLoad();
         BuildConfirm();
+        BuildDifficulty();
         column.AddChild(_mainPage);
         column.AddChild(_newPage);
         column.AddChild(_loadPage);
         column.AddChild(_confirmPage);
+        column.AddChild(_difficultyPage);
         _message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         column.AddChild(_message);
         centre.AddChild(UiKit.Panel(column, active: true));
@@ -217,10 +279,72 @@ public sealed partial class StartMenu : Control
         _flagPicker = null;
     }
 
+    /// <summary>Picks the mode of the new game (what pressing a mode card does); an unknown mode is ignored.</summary>
+    public void SetNewGameMode(string mode)
+    {
+        if (GameModeRules.Canonical(mode) is not { } canonical || !_modeButtons.ContainsKey(canonical))
+            return;
+        NewGameMode = canonical;
+        foreach (var (name, button) in _modeButtons)
+            UiKit.SetButtonLook(button, name == canonical ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        _createButton.Text = GameModeRules.HasDifficultyOptions(canonical) ? "Next: difficulty options" : "Create and launch";
+    }
+
+    /// <summary>
+    /// The New Game page's main button: a blank name is refused; a sandbox game is created as before; a science or career game goes on to the difficulty page first (the game is
+    /// created from that page).
+    /// </summary>
+    public void Proceed(string name)
+    {
+        if (!GameModeRules.HasDifficultyOptions(NewGameMode))
+        {
+            CreateGame(name);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            ShowMessage("Give the game a name.", true);
+            return;
+        }
+        _message.Text = "";
+        OpenDifficulty();
+    }
+
+    /// <summary>Opens the difficulty page for the chosen mode: the preset row and the option rows (those the mode has) with the current values.</summary>
+    public void OpenDifficulty()
+    {
+        BuildOptionRows();
+        ShowPage(_difficultyPage);
+    }
+
+    /// <summary>Picks a preset (what pressing its button does): every option takes the preset's values; Custom keeps the values and only names them.</summary>
+    public void SetPreset(string preset)
+    {
+        if (string.Equals(preset, DifficultyPresets.CustomName, StringComparison.OrdinalIgnoreCase))
+            _difficulty.Preset = DifficultyPresets.CustomName;
+        else if (DifficultyPresets.TryGet(preset, out var row))
+            _difficulty = DifficultyPresets.Create(row.Name);
+        else
+            return;
+        SyncRows();
+    }
+
+    /// <summary>Sets one option from the value the player reads (a percentage, hours, a number; a toggle 0 or 1), as moving its control does; the preset becomes Custom when the values no longer match it.</summary>
+    public void SetOption(string optionId, double shown)
+    {
+        if (DifficultyOptions.Find(optionId) is not { } option)
+            return;
+        option.SetShown(_difficulty, shown);
+        _difficulty.Preset = _difficulty.DetectedPreset();
+        SyncRows();
+    }
+
     /// <summary>Opens the New Game page.</summary>
     public void OpenNewGame()
     {
         _newName.Text = "";
+        _difficulty = DifficultyPresets.Create(DifficultyPresets.NormalName);
+        SetNewGameMode(GameModeRules.Sandbox);
         SetNewGameFlag(Periapsis.Data.Scene.FlagCatalogue.DefaultUrl);
         ShowPage(_newPage);
         _newName.GrabFocus();
@@ -311,7 +435,7 @@ public sealed partial class StartMenu : Control
         _newPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         _newPage.AddChild(UiKit.Section("New game"));
         _newName.PlaceholderText = "Name of the game";
-        _newName.TextSubmitted += CreateGame;
+        _newName.TextSubmitted += Proceed;
         _newPage.AddChild(_newName);
         _flagButton = new Button
         {
@@ -332,8 +456,176 @@ public sealed partial class StartMenu : Control
         };
         _newPage.AddChild(UiKit.FormRow("Agency flag", _flagButton));
         SetNewGameFlag(NewGameFlag);
-        _newPage.AddChild(MenuButton("Create and launch", () => CreateGame(_newName.Text)));
+        _newPage.AddChild(UiKit.FormRow(_texts.Get(CareerTexts.ModeCaptionKey).TrimEnd(':'), BuildModeCards()));
+        _createButton = MenuButton("Create and launch", () => Proceed(_newName.Text));
+        _createButton.Name = "CreateGame";
+        _newPage.AddChild(_createButton);
         _newPage.AddChild(MenuButton("Back", () => ShowPage(_mainPage)));
+        SetNewGameMode(GameModeRules.Sandbox);
+    }
+
+    /// <summary>The three mode cards side by side: a button with the mode's name and the install's description under it.</summary>
+    private Control BuildModeCards()
+    {
+        var cards = new HBoxContainer { Name = "ModeCards", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        cards.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        foreach (var mode in GameModeRules.Modes)
+        {
+            var card = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(UiTheme.Px(100f), 0) };
+            card.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            var captured = mode;
+            var button = MenuButton(_texts.ModeName(mode), () => SetNewGameMode(captured));
+            button.Name = "Mode_" + mode;
+            _modeButtons[mode] = button;
+            var description = UiKit.Text(_texts.ModeDescription(mode), UiTheme.FontCaption, UiTheme.TextDim);
+            description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            description.Name = "ModeDescription_" + mode;
+            description.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            _modeDescriptions[mode] = description;
+            card.AddChild(button);
+            card.AddChild(description);
+            cards.AddChild(card);
+        }
+        return cards;
+    }
+
+    private void BuildDifficulty()
+    {
+        _difficultyPage.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _difficultyPage.AddChild(UiKit.Section(_texts.Get(CareerTexts.DifficultyHeadingKey)));
+        var names = new List<string>();
+        foreach (var row in DifficultyPresets.Rows)
+            names.Add(_texts.PresetName(row.Name));
+        names.Add(_texts.PresetName(DifficultyPresets.CustomName));
+        _presetRow = UiKit.Segmented(names, 1, index => SetPreset(index < DifficultyPresets.Rows.Count ? DifficultyPresets.Rows[index].Name : DifficultyPresets.CustomName));
+        _presetRow.Name = "Presets";
+        _presetRow.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        _difficultyPage.AddChild(_presetRow);
+        _presetNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _presetNote.Name = "PresetNote";
+        _difficultyPage.AddChild(_presetNote);
+        _optionList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _optionList.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var scroll = UiKit.Scroll(_optionList);
+        scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuListHeight * 1.6f));
+        _difficultyPage.AddChild(scroll);
+        var create = MenuButton("Create and launch", () => CreateGame(_newName.Text));
+        create.Name = "CreateGameWithDifficulty";
+        _difficultyPage.AddChild(create);
+        _difficultyPage.AddChild(MenuButton("Back", () => ShowPage(_newPage)));
+    }
+
+    /// <summary>Lists the options the chosen mode has, in the original's three groups, each with a control showing the current value.</summary>
+    private void BuildOptionRows()
+    {
+        ClearList(_optionList);
+        _rows.Clear();
+        _rowIds.Clear();
+        DifficultyGroup? group = null;
+        foreach (var option in DifficultyOptions.For(NewGameMode))
+        {
+            if (group != option.Group)
+            {
+                group = option.Group;
+                _optionList.AddChild(UiKit.Section(_texts.GroupHeading(option.Group)));
+            }
+            var captured = option;
+            Control control;
+            Control rowBody;
+            Label? value = null;
+            if (option.Kind == DifficultyKind.Toggle)
+            {
+                var segmented = UiKit.Segmented(new[] { "On", "Off" }, option.Get(_difficulty) >= 0.5 ? 0 : 1, index => SetOption(captured.Id, index == 0 ? 1 : 0));
+                segmented.Name = "Option_" + option.Id;
+                control = segmented;
+                rowBody = segmented;
+            }
+            else
+            {
+                var slider = UiKit.Slider(option.Shown(_difficulty), option.Min, option.Max, option.Step);
+                slider.Name = "Option_" + option.Id;
+                value = UiKit.Text(FormatShown(option, option.Shown(_difficulty)), UiTheme.FontBody);
+                value.HorizontalAlignment = HorizontalAlignment.Right;
+                value.CustomMinimumSize = new Vector2(UiTheme.Px(70f), 0);
+                var box = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                box.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+                box.AddChild(slider);
+                box.AddChild(value);
+                slider.ValueChanged += v =>
+                {
+                    if (!_syncing)
+                        SetOption(captured.Id, v);
+                };
+                control = slider;
+                rowBody = box;
+            }
+            var formRow = OptionRow(_texts.OptionLabel(option), rowBody);
+            formRow.TooltipText = EffectTooltip(option);
+            formRow.Name = "Row_" + option.Id;
+            _optionList.AddChild(formRow);
+            _rows[option.Id] = new DifficultyRow(option, control, value);
+            _rowIds.Add(option.Id);
+        }
+        SyncRows();
+    }
+
+    /// <summary>A difficulty row: the label in a column wide enough for the longest of the original's labels, the control after it.</summary>
+    private static HBoxContainer OptionRow(string caption, Control control)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)) };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        var label = UiKit.Text(caption, UiTheme.FontBody);
+        label.CustomMinimumSize = new Vector2(UiTheme.Px(300f), 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(label);
+        control.SizeFlagsHorizontal |= Control.SizeFlags.ExpandFill;
+        row.AddChild(control);
+        return row;
+    }
+
+    private static string EffectTooltip(DifficultyOption option) => option.Effect == DifficultyEffect.Active
+        ? "Takes effect in this game"
+        : "Stored with the game; the career step that uses it comes later";
+
+    private static string FormatShown(DifficultyOption option, double shown) => option.Kind switch
+    {
+        DifficultyKind.Percent => shown.ToString("0", CultureInfo.InvariantCulture) + "%",
+        DifficultyKind.Hours => shown.ToString("0.#", CultureInfo.InvariantCulture) + " h",
+        _ => shown.ToString("N0", CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>Moves every row's control and the preset buttons to the difficulty without raising a change.</summary>
+    private void SyncRows()
+    {
+        _syncing = true;
+        try
+        {
+            foreach (var row in _rows.Values)
+            {
+                var shown = row.Option.Shown(_difficulty);
+                if (row.Control is HSlider slider)
+                    slider.SetValueNoSignal(shown);
+                else if (row.Control is HBoxContainer segmented)
+                    UiKit.SetSegment(segmented, shown >= 0.5 ? 0 : 1);
+                if (row.Value is { } label)
+                    label.Text = FormatShown(row.Option, shown);
+            }
+            var preset = _difficulty.Preset;
+            var index = DifficultyPresets.Rows.Count;
+            for (var i = 0; i < DifficultyPresets.Rows.Count; i++)
+            {
+                if (string.Equals(DifficultyPresets.Rows[i].Name, preset, StringComparison.OrdinalIgnoreCase))
+                    index = i;
+            }
+            UiKit.SetSegment(_presetRow, index);
+            _presetNote.Text = DifficultyPresets.TryGet(preset, out var found) && !found.Known
+                ? "The values of this preset are not known yet; the Normal values are used."
+                : "";
+        }
+        finally
+        {
+            _syncing = false;
+        }
     }
 
     private void BuildLoad()
@@ -392,7 +684,7 @@ public sealed partial class StartMenu : Control
         {
             _listedGames.Add(game.Info.Name);
             var slug = game.Slug;
-            var button = UiKit.ActionButton(_folder.HasSave(slug) ? game.Info.Name : game.Info.Name + " (no save yet)");
+            var button = UiKit.ActionButton((_folder.HasSave(slug) ? game.Info.Name : game.Info.Name + " (no save yet)") + ModeTag(game.Info.Mode));
             button.Alignment = HorizontalAlignment.Left;
             button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuButtonHeight));
             button.Pressed += () => SelectGame(slug);
@@ -435,6 +727,7 @@ public sealed partial class StartMenu : Control
         _newPage.Visible = page == _newPage;
         _loadPage.Visible = page == _loadPage;
         _confirmPage.Visible = page == _confirmPage;
+        _difficultyPage.Visible = page == _difficultyPage;
         if (page == _mainPage)
             RefreshContinue();
     }
@@ -447,6 +740,9 @@ public sealed partial class StartMenu : Control
             child.QueueFree();
         }
     }
+
+    /// <summary>Plan 402: the mode beside a game's name in the list, nothing for a sandbox game.</summary>
+    private static string ModeTag(string? mode) => GameModeRules.IsSandbox(mode) ? "" : "   [" + GameModeRules.DisplayName(mode) + "]";
 
     private static string Describe(SavePointEntry point) =>
         string.Format(CultureInfo.InvariantCulture, "{0}   UT {1:F0} s   {2} vessel(s)", point.Name, point.Meta.UniversalTime, point.Meta.VesselCount);

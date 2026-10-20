@@ -97,9 +97,23 @@ public sealed class QuickSave
         return true;
     }
 
+    /// <summary>Plan 402: the game's difficulty, read for the quicksave and quickload permissions. Null allows both.</summary>
+    public Func<Periapsis.Sim.Career.GameDifficulty>? Difficulty { get; set; }
+
+    /// <summary>The line shown when F5 is pressed in a game whose difficulty does not allow quicksaves.</summary>
+    public const string QuicksaveRefused = "Quicksave is not allowed in this game";
+
+    /// <summary>The line shown when F9 is pressed in a game whose difficulty does not allow quickloads.</summary>
+    public const string QuickloadRefused = "Quickload is not allowed in this game";
+
     /// <summary>The F5 action. True when the save point was written.</summary>
     public bool Save()
     {
+        if (Difficulty?.Invoke() is { AllowQuicksave: false })
+        {
+            _message(QuicksaveRefused);
+            return false;
+        }
         var session = _session();
         var result = FlightSaveService.Quicksave(_folder, ActiveGame, session, _camera());
         if (result.Outcome == FlightSaveOutcome.Skipped)
@@ -119,6 +133,11 @@ public sealed class QuickSave
     /// <summary>The F9 action. True when a quicksave exists and the boot flow was asked to enter it.</summary>
     public bool Load()
     {
+        if (Difficulty?.Invoke() is { AllowQuickload: false })
+        {
+            _message(QuickloadRefused);
+            return false;
+        }
         var found = FlightSaveService.Quickload(_folder, ActiveGame);
         if (!found.Found)
         {

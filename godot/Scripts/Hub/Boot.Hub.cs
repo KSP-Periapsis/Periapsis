@@ -8,6 +8,7 @@ using Godot;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
@@ -216,7 +217,7 @@ public partial class Boot
         // Plan 342: the hub's camera is the hub's own: no pinned heading or free view from the flight, framed again about the home body's pad.
         _camera!.ClearFixedHeading();
         _camera.ClearFreeView();
-        _hub!.Enter(GameDisplayName());
+        _hub!.Enter(GameDisplayName(), ModeLine());
         _music?.Play(SoundRules.HubMusicClip);
         _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
@@ -506,6 +507,12 @@ public partial class Boot
         return true;
     }
 
+    /// <summary>Plan 402: the hub's mode line as drawn (the harness reads it); empty with no hub.</summary>
+    public string HubModeText => _hub?.View.ModeText ?? "";
+
+    /// <summary>Plan 402: the game's mode and difficulty as one line ("Sandbox", "Career, Normal difficulty").</summary>
+    private string ModeLine() => ModeSummary.Line(_session!.GameMode, _session.Difficulty);
+
     private string GameDisplayName()
     {
         var slug = ActiveGameSlug;
@@ -628,7 +635,7 @@ public partial class Boot
         _pauseMenu = new PauseMenu(new PauseMenuActions(
             ClosePauseMenu, OpenSettings, PauseToHub, QuitGame, MainMenuRequested is null ? null : GoToMainMenu, _hubActive ? null : _session!.Revert, RevertToLaunchFromPause, RevertToEditorFromPause,
             _hubActive ? () => SaveBeforeLeaving(true, "save") : null, OpenDebugFromPause, _hubActive,
-            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause));
+            _hubActive ? null : () => _session!.ActiveRecoverRefusal(), _hubActive ? null : AskRecoverFromPause, _session!.Difficulty, ModeLine()));
         _hub?.SetInputEnabled(false);
         _modalLayer.AddChild(_pauseMenu);
         GD.Print($"[Periapsis.Godot] paused at UT {_session!.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");

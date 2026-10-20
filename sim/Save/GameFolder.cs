@@ -58,9 +58,10 @@ public sealed class GameFolder
 
     /// <summary>
     /// Create a new game. Returns the slug actually used (unique, may have a numeric suffix).
-    /// Creates the directory and writes <c>game.json</c>.
+    /// Creates the directory and writes <c>game.json</c>; a science or career game also stores its difficulty (<paramref name="difficulty"/>, Normal's values when null) and gets its
+    /// <c>career.json</c> with the starting values (plan 402). A sandbox game has neither.
     /// </summary>
-    public string CreateGame(string displayName, string mode = "Sandbox")
+    public string CreateGame(string displayName, string mode = "Sandbox", Periapsis.Sim.Career.GameDifficulty? difficulty = null)
     {
         if (string.IsNullOrWhiteSpace(displayName))
             displayName = "Untitled";
@@ -81,8 +82,13 @@ public sealed class GameFolder
 
         Directory.CreateDirectory(gameDir);
 
-        var info = new GameInfo(displayName, mode);
+        var info = new GameInfo(displayName, GameModeRules.Canonical(mode) ?? mode);
+        var withOptions = GameModeRules.HasDifficultyOptions(info.Mode);
+        if (withOptions)
+            info.Difficulty = (difficulty ?? Periapsis.Sim.Career.DifficultyPresets.ForMode(info.Mode)).Clone();
         WriteGameInfo(slug, info);
+        if (withOptions)
+            Periapsis.Sim.Career.CareerStore.Save(gameDir, Periapsis.Sim.Career.CareerState.ForNewGame(info.Mode, info.Difficulty!));
 
         return slug;
     }
@@ -270,6 +276,37 @@ public sealed class GameFolder
         {
             return GameModeRules.Sandbox;
         }
+    }
+
+    /// <summary>
+    /// Plan 402: the game's difficulty options, or the defaults (<see cref="Periapsis.Sim.Career.DifficultyPresets.ForMode"/>: every permission on) when there is no slug, no readable
+    /// game, or the game stores none (sandbox, or a game written before the field existed).
+    /// </summary>
+    public Periapsis.Sim.Career.GameDifficulty ReadDifficulty(string? slug)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(slug) && TryGetGame(slug!) is { } game)
+                return game.Info.Difficulty?.Clone() ?? Periapsis.Sim.Career.DifficultyPresets.ForMode(game.Info.Mode);
+        }
+        catch (Exception)
+        {
+            // an unreadable game file reads as the defaults, like ReadMode
+        }
+        return Periapsis.Sim.Career.DifficultyPresets.ForMode(null);
+    }
+
+    /// <summary>Plan 402: the game's <c>career.json</c> state, an empty one when the game has none (sandbox) or the file cannot be read.</summary>
+    public Periapsis.Sim.Career.CareerState ReadCareer(string? slug) =>
+        string.IsNullOrEmpty(slug) ? Periapsis.Sim.Career.CareerState.Empty() : Periapsis.Sim.Career.CareerStore.Load(GameDirectoryPath(slug!));
+
+    /// <summary>Plan 402: writes the game's <c>career.json</c>. False when the game does not exist.</summary>
+    public bool WriteCareer(string slug, Periapsis.Sim.Career.CareerState state)
+    {
+        if (!Directory.Exists(GameDirectoryPath(slug)))
+            return false;
+        Periapsis.Sim.Career.CareerStore.Save(GameDirectoryPath(slug), state);
+        return true;
     }
 
     /// <summary>Delete an entire game folder.</summary>

@@ -187,7 +187,7 @@ public sealed class TrackingStation334Tests
         Assert.Null(roster.Find("Jeb")!.RespawnAtUt);
         Assert.True(roster.Find("Jeb")!.IsAssignable);
         Assert.Equal(CrewStatus.Assigned, roster.Find("Val")!.Status);
-        Assert.Equal(43200.0, CrewRoster.RespawnDelaySeconds, 6);
+        Assert.Equal(7200.0, CrewRoster.RespawnDelaySeconds, 6);
     }
 
     [Fact]
@@ -304,7 +304,7 @@ public sealed class TrackingStation334Tests
         s.Step(1.0);
         Assert.Equal(CrewStatus.Missing, s.World.Roster.Find(jeb)!.Status);
 
-        // Rails warp past the return time: one step of 50000 s at the top rate is more than the 43200 s delay.
+        // Rails warp past the return time: one step of 50000 s at the top rate is more than the 7200 s delay.
         s.Step(50000.0, 1000.0);
 
         Assert.True(s.UniversalTime > CrewRoster.RespawnDelaySeconds);

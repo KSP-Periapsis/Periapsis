@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Collections.Generic;
+using Newtonsoft.Json;
+using Periapsis.Sim.Save;
+
+namespace Periapsis.Sim.Career;
+
+/// <summary>
+/// What a science or career game has earned and unlocked (plan 402, career step 01: the skeleton). The one object the later career steps add their fields to (funds in step 02,
+/// facility levels in 03, the experiment archive and science in 04-06, unlocked tech nodes in 07, reputation in 08, contracts in 09, hired crew in 11, strategies in 12); it is saved
+/// beside <c>game.json</c> as <c>career.json</c> (<see cref="CareerStore"/>), not in each save point. Sandbox has none: a missing file reads as <see cref="CareerState.Empty"/>.
+/// </summary>
+public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
+{
+    /// <summary>The version of the file layout; a later step that changes the layout bumps it and reads the older one.</summary>
+    public const int CurrentVersion = 1;
+
+    [JsonProperty("version")]
+    public int Version { get; set; } = CurrentVersion;
+
+    /// <summary>Funds in hand (career only; the game's starting funds at creation). Step 02 spends and earns it.</summary>
+    [JsonProperty("funds")]
+    public double Funds { get; set; }
+
+    /// <summary>Science points in hand (science and career; the starting science at creation). Steps 05-07 earn and spend it.</summary>
+    [JsonProperty("science")]
+    public double Science { get; set; }
+
+    /// <summary>The science balance as the ledger sees it (<see cref="Science"/>): the ledger banks into the career state (plan 402 wires plan 406's seam).</summary>
+    [JsonIgnore]
+    public double Points
+    {
+        get => Science;
+        set => Science = value;
+    }
+
+    /// <summary>The science ledger's text (plan 406's <c>science.cfg</c> node), folded into this file; null until the first science event. A game with only the old <c>science.cfg</c> is read from that file.</summary>
+    [JsonProperty("scienceArchive", NullValueHandling = NullValueHandling.Ignore)]
+    public string? ScienceArchiveText { get; set; }
+
+    /// <summary>The tech state's text (plan 407's <c>tech.cfg</c> node), folded into this file; null until the first change. A game with only the old <c>tech.cfg</c> is read from that file.</summary>
+    [JsonProperty("techState", NullValueHandling = NullValueHandling.Ignore)]
+    public string? TechStateText { get; set; }
+
+    /// <summary>Reputation (career only; the starting reputation at creation). Step 08 moves it.</summary>
+    [JsonProperty("reputation")]
+    public double Reputation { get; set; }
+
+    /// <summary>Tech nodes researched, by id (step 07).</summary>
+    [JsonProperty("unlockedTechNodes")]
+    public List<string> UnlockedTechNodes { get; set; } = new();
+
+    /// <summary>Strategies in force, by id (step 12).</summary>
+    [JsonProperty("activeStrategies")]
+    public List<string> ActiveStrategies { get; set; } = new();
+
+    /// <summary>The state of a game with nothing earned: all zero, no collection filled.</summary>
+    public static CareerState Empty() => new();
+
+    /// <summary>
+    /// The state a new game of <paramref name="mode"/> starts with: the difficulty's starting values for the systems the mode has (funds in career, science in science and career,
+    /// reputation in career), zero for the others.
+    /// </summary>
+    public static CareerState ForNewGame(string? mode, GameDifficulty difficulty)
+    {
+        var flags = GameModeRules.Flags(mode);
+        return new CareerState
+        {
+            Funds = flags.Funds ? difficulty.StartingFunds : 0,
+            Science = flags.Science ? difficulty.StartingScience : 0,
+            Reputation = flags.Reputation ? difficulty.StartingReputation : 0,
+        };
+    }
+}

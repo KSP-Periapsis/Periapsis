@@ -16,6 +16,7 @@ public sealed partial class HubView : CanvasLayer
 {
     private readonly PanelContainer _title;
     private readonly Label _gameLine;
+    private readonly Label _modeLine;
     private readonly Label _status;
     private readonly Button _resume;
     private readonly Button _settings;
@@ -54,6 +55,10 @@ public sealed partial class HubView : CanvasLayer
         column.AddChild(UiKit.Text("SPACE CENTRE", UiTheme.FontHeading));
         _gameLine = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_gameLine);
+        // Plan 402: the game's mode and difficulty under its name.
+        _modeLine = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _modeLine.Name = "ModeLine";
+        column.AddChild(_modeLine);
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_status);
         column.AddChild(UiKit.HorizontalDivider());
@@ -276,6 +281,12 @@ public sealed partial class HubView : CanvasLayer
 
     /// <summary>Names the game (the line under the title).</summary>
     public void SetGame(string text) => _gameLine.Text = text;
+
+    /// <summary>The mode and difficulty line under the game's name (plan 402), for example "Career, Normal difficulty" or "Sandbox".</summary>
+    public void SetMode(string text) => _modeLine.Text = text;
+
+    /// <summary>The mode line as drawn.</summary>
+    public string ModeText => _modeLine.Text;
 
     /// <summary>The status line: how much of the site is built, or empty once it is.</summary>
     public void SetStatus(string text) => _status.Text = text;

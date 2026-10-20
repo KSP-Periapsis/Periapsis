@@ -379,14 +379,28 @@ public sealed class World
 
     /// <summary>
     /// Plan 344: what happens to a person whose vessel is gone or destroyed. True (sandbox, the default): they are in the roster again at once. False (career, science): they go
-    /// missing and return after <see cref="CrewRoster.RespawnDelaySeconds"/>. Set from the game's mode (<see cref="Save.GameModeRules"/>).
+    /// missing and return after the respawn timer (<see cref="CrewRespawnDelaySeconds"/>). Set from the game's mode (<see cref="Save.GameModeRules"/>).
     /// </summary>
     public bool CrewReturnsAtOnce { get; set; } = true;
 
-    /// <summary>Applies <see cref="CrewReturnsAtOnce"/> to one person; false when no such member.</summary>
+    /// <summary>Plan 402: seconds a missing person is away (the game's respawn timer, <see cref="Career.GameDifficulty.RespawnTimerSeconds"/>).</summary>
+    public double CrewRespawnDelaySeconds { get; set; } = CrewRoster.RespawnDelaySeconds;
+
+    /// <summary>Plan 402: false when the game's difficulty keeps missing people missing for good (<see cref="Career.GameDifficulty.MissingCrewsRespawn"/>).</summary>
+    public bool MissingCrewsRespawn { get; set; } = true;
+
+    /// <summary>Applies <see cref="CrewReturnsAtOnce"/> (and the respawn timer) to one person; false when no such member.</summary>
     private bool LoseCrewMember(string name) => CrewReturnsAtOnce
         ? Roster.SetStatus(name, CrewStatus.Available)
-        : Roster.SetMissing(name, UniversalTime + CrewRoster.RespawnDelaySeconds);
+        : MarkMissing(name);
+
+    /// <summary>Plan 402: a person goes missing: back after the respawn timer, or never when the difficulty says so. False when no such member.</summary>
+    public bool MarkMissing(string name) => MissingCrewsRespawn
+        ? Roster.SetMissing(name, UniversalTime + CrewRespawnDelaySeconds)
+        : Roster.SetMissingIndefinitely(name);
+
+    /// <summary>Plan 402: the universal time a person who goes missing now returns, or null when they never do.</summary>
+    public double? MissingReturnUt => MissingCrewsRespawn ? UniversalTime + CrewRespawnDelaySeconds : null;
 
     /// <summary>Plan 344: gives the craft at <paramref name="index"/> another type name (Ship, Probe, ...); everything else is retained.</summary>
     public void SetVesselType(int index, string? typeName)

@@ -17,6 +17,7 @@ public static class TechStore
 {
     private static TechState? _state;
     private static string? _path;
+    private static bool _career;
     private static readonly Action Handler = Save;
 
     /// <summary>Starts using a game's file for <paramref name="state"/>: loads it, then writes every change. Null folder, slug or state: nothing is stored.</summary>
@@ -28,6 +29,16 @@ public static class TechStore
         _path = null;
         if (state is null)
             return;
+        // Plan 402: in a science or career game the tech state lives in career.json; the old tech.cfg is read when that has no text yet.
+        if (CareerFiles.Open(folder, slug) is { } career)
+        {
+            state.LoadFromFileText(career.TechStateText ?? CareerFiles.OldFileText(folder!, slug!, TechState.FileName), tree);
+            _career = true;
+            _state = state;
+            state.Changed += Handler;
+            return;
+        }
+        _career = false;
         string? path = folder is not null && !string.IsNullOrEmpty(slug) ? Path.Combine(folder.GameDirectoryPath(slug!), TechState.FileName) : null;
         if (path is not null)
         {
@@ -51,6 +62,12 @@ public static class TechStore
     /// <summary>Writes the state into the game's folder (nothing when the run belongs to no game or the folder is gone).</summary>
     public static void Save()
     {
+        if (_career && _state is not null && CareerFiles.State is { } career)
+        {
+            career.TechStateText = _state.ToFileText();
+            CareerFiles.Save();
+            return;
+        }
         if (_state is null || _path is null || !Directory.Exists(Path.GetDirectoryName(_path)))
             return;
         var temp = _path + ".tmp";

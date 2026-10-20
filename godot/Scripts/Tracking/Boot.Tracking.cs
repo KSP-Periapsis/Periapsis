@@ -33,6 +33,7 @@ public partial class Boot
     private void BuildTracking()
     {
         _session!.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
+        _session.Difficulty = GameFolderOrOpen().ReadDifficulty(ActiveGameSlug);
         _tracking = new TrackingStationController(_session!, _map!, _modalLayer!, reason => _quick is not null && _quick.Autosave(reason));
         AddChild(_tracking);
         _tracking.BackRequested += LeaveTrackingStation;

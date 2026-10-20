@@ -36,7 +36,7 @@ public static class MessageTexts
         ? vessel + " was terminated in the tracking station. Nobody was aboard."
         : crewReturnedAtOnce
             ? vessel + " was terminated in the tracking station. " + Names(crew) + " " + IsAre(crew) + " back in the roster."
-            : vessel + " was terminated in the tracking station. " + Names(crew) + " " + IsAre(crew) + " missing, back in the roster on " + returnDate + ".";
+            : vessel + " was terminated in the tracking station. " + Names(crew) + " " + IsAre(crew) + (returnDate.Length == 0 ? " missing and do not return." : " missing, back in the roster on " + returnDate + ".");
 
     /// <summary>The title of a vessel that was destroyed or removed while nobody controlled it.</summary>
     public static string LostTitle(string vessel) => "Lost: " + vessel;
@@ -74,7 +74,7 @@ public static class MessageTexts
         var lost = Names(crew) + (crew.Count == 1 ? " was" : " were") + " lost" + (vessel.Length > 0 ? " with " + vessel : "") + ".";
         return returnedAtOnce
             ? lost + " Back in the roster at once."
-            : lost + " Missing until " + returnDate + ".";
+            : returnDate.Length == 0 ? lost + " Missing, and they do not return." : lost + " Missing until " + returnDate + ".";
     }
 
     /// <summary>The title of people who are back in the roster.</summary>

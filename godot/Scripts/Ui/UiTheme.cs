@@ -190,6 +190,9 @@ public static class UiTheme
     public const float WindowSectionGap = 6f;
     public const float ActionButtonHeight = 28f;
     public const float SliderHeight = 18f;
+
+    /// <summary>Minimum width of a difficulty option slider (plan 402).</summary>
+    public const float SliderWidth = 150f;
     public const float SliderTrackHeight = 6f;
     public const float SliderGrabberSize = 14f;
     /// <summary>The width of the percent readout beside the thrust slider.</summary>

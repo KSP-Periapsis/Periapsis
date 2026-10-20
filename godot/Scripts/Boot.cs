@@ -403,10 +403,13 @@ public partial class Boot : Node3D
             _session.AsyncFlightAnalysis = harnessScenario is null || System.Environment.GetEnvironmentVariable("PERIAPSIS_ASYNC_ANALYSIS") == "1";
             // Plan 344: the game's mode decides whether lost crew are back at once (sandbox) or go missing (career, science).
             _session.GameMode = GameFolderOrOpen().ReadMode(ActiveGameSlug);
+            // Plan 402: the game's difficulty options (respawn timer, heating, the revert and quicksave permissions).
+            _session.Difficulty = GameFolderOrOpen().ReadDifficulty(ActiveGameSlug);
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseMessageLog(MessageStore.Log);
             // Plan 406: so is the science ledger (the points and each subject's progress): read from the game's folder, written at every change.
+            CareerFiles.Close();
             ScienceStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.RealScienceLedger);
             // Plan 407: and the researched technologies (tech.cfg beside it; a game with none begins with the tree's start node).
             TechStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.Tech, _session.TechTree);
@@ -611,7 +614,11 @@ public partial class Boot : Node3D
         _quick = new QuickSave(
             savesFolder, Request?.GameSlug, () => _session,
             () => _camera is { } camera ? new FlightCameraPose(camera.Distance, (float)camera.PitchDegrees, (float)camera.YawDegrees) : null,
-            text => _hud?.Messages?.Show(text), (slug, point) => RequestEnter(slug, point), Log);
+            text => _hud?.Messages?.Show(text), (slug, point) => RequestEnter(slug, point), Log)
+        {
+            // Plan 402: F5 and F9 follow the game's difficulty.
+            Difficulty = () => _session!.Difficulty,
+        };
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
         BuildHub();
         // Plan 283: a harness run may force the sun's shadows on (the frame cost with shadows in flight); a player's setting is never changed.

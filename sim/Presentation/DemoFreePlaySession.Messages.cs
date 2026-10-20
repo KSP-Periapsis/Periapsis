@@ -38,7 +38,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The names of the people lost, in the message's words, with the date a missing one returns when the mode sends them missing.</summary>
     private void PostCrewLost(IReadOnlyList<string> lost, string vessel)
     {
-        var returnDate = DateText(World.UniversalTime + CrewRoster.RespawnDelaySeconds);
+        var returnDate = World.MissingReturnUt is { } back ? DateText(back) : "";
         PostMessage(MessageCategory.Crew, MessageSeverity.Critical, MessageTexts.CrewLostTitle(lost, vessel),
             MessageTexts.CrewLostBody(lost, vessel, World.CrewReturnsAtOnce, returnDate));
     }

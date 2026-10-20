@@ -79,7 +79,7 @@ public partial class Boot
             return;
         CloseFlightReport();
         var content = FlightReportModel.Build(ended, FromRunway());
-        _report = new FlightReportView(content, RevertToLaunch, RevertToBuilding, ReportToHub, CloseFlightReport);
+        _report = new FlightReportView(content, RevertToLaunch, RevertToBuilding, ReportToHub, CloseFlightReport, _session.Difficulty.AllowRevertToLaunch, _session.Difficulty.AllowRevertToEditor);
         _modalLayer.AddChild(_report);
         GD.Print($"[Periapsis.Godot] flight report: {content.Title}: {content.Cause}");
     }

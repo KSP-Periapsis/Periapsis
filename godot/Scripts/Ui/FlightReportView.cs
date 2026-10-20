@@ -19,6 +19,8 @@ public sealed partial class FlightReportView : Control
     private readonly Action _revertBuilding;
     private readonly Action _spaceCentre;
     private readonly Action _continue;
+    private readonly bool _allowRevertLaunch;
+    private readonly bool _allowRevertBuilding;
     private readonly List<(Label Label, Label Value)> _rows = new();
     private Label _title = null!;
     private Label _cause = null!;
@@ -35,8 +37,10 @@ public sealed partial class FlightReportView : Control
     /// <summary>The Continue button.</summary>
     public Button ContinueButton { get; private set; } = null!;
 
-    public FlightReportView(FlightReportContent content, Action revertLaunch, Action revertBuilding, Action spaceCentre, Action @continue)
+    public FlightReportView(FlightReportContent content, Action revertLaunch, Action revertBuilding, Action spaceCentre, Action @continue, bool allowRevertLaunch = true, bool allowRevertBuilding = true)
     {
+        _allowRevertLaunch = allowRevertLaunch;
+        _allowRevertBuilding = allowRevertBuilding;
         _content = content;
         _revertLaunch = revertLaunch;
         _revertBuilding = revertBuilding;
@@ -102,6 +106,9 @@ public sealed partial class FlightReportView : Control
         column.AddChild(UiKit.HorizontalDivider());
         RevertLaunchButton = Entry(column, "RevertLaunch", _content.RevertLaunchLabel, "Fly this craft again from the launch site", _revertLaunch);
         RevertBuildingButton = Entry(column, "RevertBuilding", _content.RevertBuildingLabel, "Back to the building the craft came from", _revertBuilding);
+        // Plan 402: a revert the game's difficulty does not allow is hidden.
+        RevertLaunchButton.Visible = _allowRevertLaunch;
+        RevertBuildingButton.Visible = _allowRevertBuilding;
         SpaceCentreButton = Entry(column, "SpaceCentre", "Return to Space Center", "Save and go to the space centre (the flight is kept)", _spaceCentre);
         ContinueButton = Entry(column, "Continue", "Continue", "Close the report and go on", _continue);
         centre.AddChild(UiKit.Panel(column, active: true));

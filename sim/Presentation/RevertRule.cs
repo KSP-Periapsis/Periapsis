@@ -59,6 +59,12 @@ public static class RevertRule
     /// <summary>True when the flight can be reverted: it carries a record of its launch (a save written before plan 324 has none, and its revert entries are hidden).</summary>
     public static bool CanRevert(RevertRecord? record) => record is not null;
 
+    /// <summary>Plan 402: the revert to launch is offered: the flight has a record and the game's difficulty allows it.</summary>
+    public static bool CanRevertToLaunch(RevertRecord? record, Periapsis.Sim.Career.GameDifficulty difficulty) => CanRevert(record) && difficulty.AllowRevertToLaunch;
+
+    /// <summary>Plan 402: the revert to the building is offered: the flight has a record and the game's difficulty allows it.</summary>
+    public static bool CanRevertToEditor(RevertRecord? record, Periapsis.Sim.Career.GameDifficulty difficulty) => CanRevert(record) && difficulty.AllowRevertToEditor;
+
     /// <summary>The pause menu's editor entry: "Revert to VAB" or "Revert to SPH", by the building the craft came from.</summary>
     public static string RevertToEditorLabel(RevertRecord record) =>
         record.Facility == RevertRecord.SphFacility ? "Revert to SPH" : "Revert to VAB";

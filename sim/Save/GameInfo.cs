@@ -45,6 +45,13 @@ public sealed class GameInfo
     [JsonProperty("flag")]
     public string Flag { get; set; } = Periapsis.Data.Scene.FlagCatalogue.DefaultUrl;
 
+    /// <summary>
+    /// The difficulty options chosen at creation (plan 402, career step 01): the preset's name and every resolved value. Null in a sandbox game and in a game written before the field
+    /// existed; both read as the defaults (<see cref="Periapsis.Sim.Career.DifficultyPresets.ForMode"/>), which keep every permission on.
+    /// </summary>
+    [JsonProperty("difficulty")]
+    public Periapsis.Sim.Career.GameDifficulty? Difficulty { get; set; }
+
     /// <summary>Lowest and highest upgrade tier in the data (docs/17: every facility node has exactly three).</summary>
     public const int MinFacilityTier = 1, MaxFacilityTier = 3;
 

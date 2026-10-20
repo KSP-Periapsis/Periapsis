@@ -456,6 +456,22 @@ public static class UiKit
         return slider;
     }
 
+    /// <summary>A horizontal slider over a range (plan 402: the difficulty options), <paramref name="value"/> set without a signal.</summary>
+    public static HSlider Slider(double value, double min, double max, double step)
+    {
+        var slider = new HSlider
+        {
+            MinValue = min, MaxValue = max, Step = step,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SliderWidth), UiTheme.Px(UiTheme.SliderHeight)),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            FocusMode = Control.FocusModeEnum.None,
+            Scrollable = false,
+        };
+        slider.SetValueNoSignal(value);
+        return slider;
+    }
+
     /// <summary>A thin horizontal divider line between window sections.</summary>
     public static ColorRect HorizontalDivider() => new()
     {

@@ -212,7 +212,7 @@ public sealed partial class DemoFreePlaySession
                     _physicsConfig?.MachTempLerpStartMach ?? PartThermalModel.MachBandLow,
                     _physicsConfig?.MachTempLerpEndMach ?? PartThermalModel.MachBandHigh,
                     _physicsConfig?.MachTempLerpExponent ?? 1.0),
-                PartThermalModel.ConvectiveCoefficient(density, speed));
+                PartThermalModel.ConvectiveCoefficient(density, speed) * ReentryHeatScale);
         }
 
         // Exposure: the same cubes, occlusion and body frame VesselAeroSampler.Sample is fed (StepPowered).

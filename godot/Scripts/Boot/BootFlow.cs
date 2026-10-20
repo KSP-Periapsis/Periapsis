@@ -5,6 +5,7 @@ using System.IO;
 using Godot;
 using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
@@ -235,6 +236,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, InboxCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, DeployDebugCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -291,6 +293,8 @@ public partial class BootFlow : Node
             return SettingsCheck.Create(this, _args);
         if (string.Equals(harness, PauseCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return PauseCheck.Create(this, _args);
+        if (string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return ModesCheck.Create(this, _args);
         if (string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return WindowsCheck.Create(this, _args);
         if (string.Equals(harness, InboxCheck.Scenario, StringComparison.OrdinalIgnoreCase))
@@ -335,6 +339,23 @@ public partial class BootFlow : Node
         _check?.OnScreen(picker);
     }
 
+    private CareerTexts? _careerTexts;
+    private string? _careerTextsRoot;
+
+    /// <summary>Plan 402: the install's words for the mode cards and difficulty page, read once per install folder.</summary>
+    private CareerTexts CareerTextsForInstall()
+    {
+        if (_careerTexts is null || !string.Equals(_careerTextsRoot, _installRoot, StringComparison.Ordinal))
+        {
+            string? error = null;
+            _careerTexts = _installRoot is null ? new CareerTexts(null) : CareerTexts.Load(_installRoot, out error);
+            _careerTextsRoot = _installRoot;
+            if (error is not null)
+                GD.PushWarning("[Periapsis.Godot] the install's dictionary could not be read for the mode picker: " + error);
+        }
+        return _careerTexts;
+    }
+
     private void ShowMenu(string? message)
     {
         PerfLog.Scene = "menu";
@@ -343,13 +364,14 @@ public partial class BootFlow : Node
             CrewFigureLibrary.PrefetchEarly(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), new[] { false, true }, GD.Print);
         ClearScreen();
         var folder = new GameFolder(_savesRoot);
-        var menu = new StartMenu(folder);
+        var menu = new StartMenu(folder, CareerTextsForInstall());
         menu.NewGameRequested += (name, overwrite) =>
         {
             // Plan 310: the menu asked and the player agreed; the old game of that name goes first (only that folder).
             if (overwrite && folder.DeleteGameByName(name))
                 GD.Print($"[Periapsis.Godot] overwriting: the game '{name}' was deleted");
-            var slug = folder.CreateGame(name);
+            // Plan 402: the mode and (for science and career) the difficulty chosen on the New Game pages.
+            var slug = folder.CreateGame(name, menu.NewGameMode, menu.NewGameDifficulty);
             // Plan 350: the agency flag chosen on the New Game page goes into the game's own file.
             if (folder.TryGetGame(slug) is { } created)
             {

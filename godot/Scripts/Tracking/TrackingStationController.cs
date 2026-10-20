@@ -398,7 +398,7 @@ public sealed partial class TrackingStationController : Node
         }
         var crew = _session.TrackingInfoFor(row.Index)?.Crew.Count ?? 0;
         var title = how == VesselRemoval.Recover ? TrackingStationModel.RecoverTitle(row.Name) : TrackingStationModel.TerminateTitle(row.Name);
-        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew) : TrackingStationModel.TerminateText(crew, _session.CrewReturnsAtOnce);
+        var text = how == VesselRemoval.Recover ? TrackingStationModel.RecoverText(crew) : TrackingStationModel.TerminateText(crew, _session.CrewReturnsAtOnce, _session.CrewRespawnHours);
         _confirming = how;
         _confirm = new ConfirmDialog(title, text, how == VesselRemoval.Recover ? "Recover" : "Terminate");
         _confirm.Confirmed += ConfirmRemoval;
