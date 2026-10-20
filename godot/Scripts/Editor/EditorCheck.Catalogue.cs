@@ -57,9 +57,9 @@ public sealed partial class EditorCheck
             var all = catalogue.ListedPartNames.Count;
             _report["chipIds"] = catalogue.SizeChips.Select(c => c.Id).ToArray();
             Check(catalogue.SizeChips.Count >= 9 && catalogue.SizeChips.Any(c => c.Id == "size1p5") && catalogue.SizeChips.Any(c => c.Id == "srf"), "the chip row lists the install's bulkhead profiles: " + string.Join(",", catalogue.SizeChips.Select(c => c.Id)));
-            Check(catalogue.SizeChipButton("size1") is { } one && one.IsVisibleInTree(), "the 1.25 m chip is on screen");
+            Check(catalogue.SizeDropdown is { } drop && drop.IsVisibleInTree() && drop.GetItemText(drop.Selected) == "All sizes", "the size dropdown is on screen showing All sizes");
             _report["fuelTanksAll"] = all;
-            FlowCheckInput.Click(View, catalogue.SizeChipButton("size1")!.GetGlobalRect().GetCenter());
+            catalogue.SetSizeSelected("size1", true);
         });
         Add(() => _stepSeconds > 0.3);
         Do(() =>
@@ -73,14 +73,14 @@ public sealed partial class EditorCheck
             Shot("editor-catalogue-size1.png");
             catalogue.SetSizeSelected("size2", true);
             var two = catalogue.ListedPartNames.Count;
-            Check(two > one, $"two chips show the union of both sizes: {two} against {one}");
+            Check(catalogue.SelectedSizes.Count == 1 && catalogue.SelectedSizes.Contains("size2") && catalogue.SizeDropdown!.GetItemText(catalogue.SizeDropdown.Selected).Contains("2"), $"picking another size replaces the first and the dropdown names it: {two} parts");
             _report["fuelTanksSize1or2"] = two;
             catalogue.SetSearch("fl");
             var searched = catalogue.ListedPartNames.Count;
             Check(searched <= two, $"the search narrows what the chips left: {searched}");
             catalogue.SetSearch("");
             catalogue.ClearSizes();
-            Check(catalogue.ListedPartNames.Count == (int)_report["fuelTanksAll"] && catalogue.SelectedSizes.Count == 0, "chips off restores the whole category");
+            Check(catalogue.ListedPartNames.Count == (int)_report["fuelTanksAll"] && catalogue.SelectedSizes.Count == 0, "all sizes restores the whole category");
         });
         // Each category through its icon.
         for (var index = 0; index < 20; index++)

@@ -37,7 +37,7 @@ public sealed partial class CataloguePanel : Control
     private bool _showLocked;
     private readonly HashSet<string> _lockedShown = new(StringComparer.Ordinal);
     private readonly HashSet<string> _sizes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Button> _sizeButtons = new(StringComparer.Ordinal);
+    private OptionButton? _sizeDropdown;
     private IReadOnlyList<PartSizeChip> _sizeChips = Array.Empty<PartSizeChip>();
 
     /// <param name="parts">The parts to list (the catalogue's listed parts).</param>
@@ -103,28 +103,39 @@ public sealed partial class CataloguePanel : Control
     /// <summary>Plan 412: the profile ids switched on now (empty: no size filter).</summary>
     public IReadOnlyCollection<string> SelectedSizes => _sizes;
 
-    /// <summary>Plan 412: the chip button of a profile id (the harness presses it), or null.</summary>
-    public Button? SizeChipButton(string id) => _sizeButtons.GetValueOrDefault(id);
+    /// <summary>Plan 441: the size dropdown (item 0 is "All sizes", then one item per profile), or null without any.</summary>
+    public OptionButton? SizeDropdown => _sizeDropdown;
 
-    /// <summary>Plan 412: switches one size chip on or off (what pressing it does); the grid follows.</summary>
+    /// <summary>Plan 441: picks one size profile (or, with on false, back to all sizes); the grid follows.</summary>
     public void SetSizeSelected(string id, bool on)
     {
-        if (!_sizeButtons.TryGetValue(id, out var button))
+        if (_sizeDropdown is null)
             return;
-        if (on)
+        _sizes.Clear();
+        if (on && _sizeChips.Any(c => c.Id == id))
             _sizes.Add(id);
-        else
-            _sizes.Remove(id);
-        if (button.ButtonPressed != on)
-            button.SetPressedNoSignal(on);
+        SyncSizeDropdown();
         Rebuild();
     }
 
-    /// <summary>Plan 412: switches every size chip off.</summary>
+    /// <summary>Plan 441: back to all sizes.</summary>
     public void ClearSizes()
     {
         _sizes.Clear();
+        SyncSizeDropdown();
         Rebuild();
+    }
+
+    private void SyncSizeDropdown()
+    {
+        if (_sizeDropdown is null)
+            return;
+        var index = 0;
+        for (var i = 0; i < _sizeChips.Count; i++)
+            if (_sizes.Contains(_sizeChips[i].Id))
+                index = i + 1;
+        if (_sizeDropdown.Selected != index)
+            _sizeDropdown.Select(index);
     }
 
     /// <summary>Plan 407: true while the grid also lists the parts that are not unlocked yet (greyed, with a lock).</summary>
@@ -212,12 +223,22 @@ public sealed partial class CataloguePanel : Control
         _sizeChips = PartSizeRules.ChipsFor(_parts);
         if (_sizeChips.Count > 0)
         {
-            var chips = new HFlowContainer { Name = "SizeChips", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            chips.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-            chips.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            // Plan 441: one dropdown showing the active size filter, instead of a row of chips.
+            _sizeDropdown = new OptionButton { Name = "SizeFilter", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "Show only parts of one size" };
+            _sizeDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+            _sizeDropdown.AddItem("All sizes");
             foreach (var chip in _sizeChips)
-                chips.AddChild(BuildSizeChip(chip));
-            column.AddChild(chips);
+                _sizeDropdown.AddItem(chip.Label + " (" + chip.Count + ")");
+            _sizeDropdown.Select(0);
+            _sizeDropdown.ItemSelected += index =>
+            {
+                UiKit.Clicked?.Invoke();
+                _sizes.Clear();
+                if (index > 0 && index <= _sizeChips.Count)
+                    _sizes.Add(_sizeChips[(int)index - 1].Id);
+                Rebuild();
+            };
+            column.AddChild(_sizeDropdown);
         }
         column.AddChild(UiKit.HorizontalDivider());
 
@@ -307,30 +328,6 @@ public sealed partial class CataloguePanel : Control
         return true;
     }
 
-    private Button BuildSizeChip(PartSizeChip chip)
-    {
-        var button = new Button
-        {
-            Name = "Size_" + chip.Id, Text = chip.Label, ToggleMode = true, FocusMode = FocusModeEnum.None,
-            TooltipText = chip.Id + ": " + chip.Count + (chip.Count == 1 ? " part" : " parts") + ". Pick several to see parts of any of those sizes.",
-            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.ActionButtonHeight * 0.75f)),
-        };
-        button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
-        UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
-        var id = chip.Id;
-        button.Toggled += on =>
-        {
-            UiKit.Clicked?.Invoke();
-            if (on)
-                _sizes.Add(id);
-            else
-                _sizes.Remove(id);
-            Rebuild();
-        };
-        _sizeButtons[chip.Id] = button;
-        return button;
-    }
-
     private Button BuildIconButton(string category)
     {
         var size = UiTheme.Px(UiTheme.EditorIconButton);
@@ -387,8 +384,6 @@ public sealed partial class CataloguePanel : Control
             : PartCatalogueQuery.Filter(pool, _displayName, null, _category);
         // Plan 412: the size chips narrow whatever the category or the search found.
         shown = PartSizeRules.Filter(shown, _sizes);
-        foreach (var (id, chipButton) in _sizeButtons)
-            UiKit.SetButtonLook(chipButton, _sizes.Contains(id) ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         _lockedShown.Clear();
         foreach (var part in shown)
         {
