@@ -230,22 +230,36 @@ public class Plan385Tests
         Assert.Equal(1, sampler.GhostRebuilds);
         Assert.Equal(OrbitLines.GhostSamplesPerSegment, sampler.GhostSamples);
 
-        // Dragging with a huge budget: each frame's change is rebuilt, 1 ms apart (the old throttle would have held all but the first for 200 ms), with the cheap sample count.
+        // Dragging with a huge budget (plan 439): rebuilt at most once per 100 ms of wall time, with the cheap sample count. The first drag frame rebuilds (quality change).
         var now = 0.001;
-        for (var k = 1; k <= 5; k++, now += 0.001)
+        plan.SetSelectedTime(1020.0, 0.0);
+        sampler.Sample(world, Query(plan, now, 1.0e9));
+        Assert.Equal(2, sampler.GhostRebuilds);
+        // Frames 1 ms apart inside the interval are held.
+        for (var k = 2; k <= 5; k++)
         {
+            now += 0.001;
             plan.SetSelectedTime(1000.0 + 20.0 * k, 0.0);
             sampler.Sample(world, Query(plan, now, 1.0e9));
-            Assert.Equal(1 + k, sampler.GhostRebuilds);
+            Assert.Equal(2, sampler.GhostRebuilds);
         }
+        // The last value is applied as soon as the interval has passed, even though the plan did not change that frame.
+        now += 0.11;
+        sampler.Sample(world, Query(plan, now, 1.0e9));
+        Assert.Equal(3, sampler.GhostRebuilds);
         Assert.Equal(OrbitLines.DragSamplesPerSegment, sampler.GhostSamples);
+        sampler.Sample(world, Query(plan, now + 0.001, 1.0e9));
+        Assert.Equal(3, sampler.GhostRebuilds);
 
-        // Released: the plan is as it was, the preview is cheap, so the full one is built at once.
-        sampler.Sample(world, Query(plan, now, 0.0));
-        Assert.Equal(7, sampler.GhostRebuilds);
+        // A change just before release, inside the interval: held, then the release builds the full one at once.
+        plan.SetSelectedTime(1500.0, 0.0);
+        sampler.Sample(world, Query(plan, now + 0.002, 1.0e9));
+        Assert.Equal(3, sampler.GhostRebuilds);
+        sampler.Sample(world, Query(plan, now + 0.003, 0.0));
+        Assert.Equal(4, sampler.GhostRebuilds);
         Assert.Equal(OrbitLines.GhostSamplesPerSegment, sampler.GhostSamples);
-        sampler.Sample(world, Query(plan, now + 0.001, 0.0));
-        Assert.Equal(7, sampler.GhostRebuilds);
+        sampler.Sample(world, Query(plan, now + 0.004, 0.0));
+        Assert.Equal(4, sampler.GhostRebuilds);
     }
 
     [Fact]

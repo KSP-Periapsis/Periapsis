@@ -704,6 +704,12 @@ public sealed class OrbitLines
     public const int DragSamplesPerSegment = 48;
 
     /// <summary>
+    /// Plan 439: during a handle or retime drag the preview is rebuilt at most once in this many seconds of wall time (owner: every frame at 200 fps is too much). The throttle only
+    /// defers: the plan hash is compared on every call, so the last dragged value is built as soon as the interval has passed, and the release builds the full one at once.
+    /// </summary>
+    public const double DragRebuildIntervalSeconds = 0.1;
+
+    /// <summary>
     /// Plan 385: the shortest time between two rebuilds that keeps the average rebuild cost within the per-frame budget: a rebuild that costs <paramref name="costMs"/> against a budget of
     /// <paramref name="budgetMs"/> a frame is spread over <c>ceil(cost / budget)</c> frames of <paramref name="frameSeconds"/> each, so one that fits the budget runs every frame and a chain
     /// of interplanetary segments that costs ten times the budget runs every tenth frame (the interval is half a frame short of the whole number of frames, so frame-time jitter does not push
@@ -826,7 +832,7 @@ public sealed class OrbitLines
         // budget (every frame when it fits), and ending the drag lifts the throttle for the one full-quality rebuild.
         if (_ghostHaveResult && _ghostSegments is not null && _ghostNodeCount == plan.Count && _ghostVessel == index && sameQuality)
         {
-            var interval = dragging ? MinRebuildIntervalSeconds(_ghostDragCostMs, dragBudgetMs, _frameSeconds) : GhostLaunchThrottleSeconds;
+            var interval = dragging ? System.Math.Max(DragRebuildIntervalSeconds, MinRebuildIntervalSeconds(_ghostDragCostMs, dragBudgetMs, _frameSeconds)) : GhostLaunchThrottleSeconds;
             if (nowSeconds - _ghostLaunchSeconds < interval)
                 return;
         }
