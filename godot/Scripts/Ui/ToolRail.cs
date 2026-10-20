@@ -33,6 +33,11 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the messages tool (plan 364).</summary>
     public const string MessagesId = "messages";
 
+    /// <summary>Plan 422: the contract tracker's tool; present only in a career game (<see cref="ToolRail"/>'s <c>contracts</c> argument), so <see cref="ToolIds"/> does not list it.</summary>
+    public const string ContractsId = "contracts";
+
+    private const string ContractsTooltip = "Contracts: the active contracts with their parameters and how far each has got";
+
     private readonly record struct Tool(string Id, string Label, string Icon, string Tooltip, bool Enabled);
 
     private static readonly Tool[] Tools =
@@ -50,7 +55,7 @@ public sealed partial class ToolRail : VBoxContainer
     private (PanelContainer Badge, Label Label)? _messageBadge;
 
     /// <summary>Builds the rail; <paramref name="onPressed"/> gets the id of a tool when its button is clicked (a disabled one never fires).</summary>
-    public ToolRail(Action<string> onPressed)
+    public ToolRail(Action<string> onPressed, bool contracts = false)
     {
         MouseFilter = MouseFilterEnum.Ignore;
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -67,6 +72,16 @@ public sealed partial class ToolRail : VBoxContainer
             column.AddChild(button);
             if (tool.Id == MessagesId)
                 _messageBadge = UiKit.AttachBadge(button);
+        }
+        if (contracts)
+        {
+            var (button, icon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), "Contracts", ContractsTooltip);
+            button.Name = ContractsId;
+            button.Pressed += () => onPressed(ContractsId);
+            UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+            icon.Modulate = UiTheme.IconTint;
+            _buttons[ContractsId] = (button, icon);
+            column.AddChild(button);
         }
         // Plan 327: the rail is a column of square buttons; the full pill radius made a fat capsule, so it takes the same corner radius as the other panels.
         AddChild(UiKit.PillPanel(column, UiTheme.CornerRadius));

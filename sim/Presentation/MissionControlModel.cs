@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Contracts;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>The three lists of Mission Control (plan 422).</summary>
+public enum MissionControlTab
+{
+    Available,
+
+    Active,
+
+    Archive,
+}
+
+/// <summary>One line of a list: the title, the issuer, the type, a chip with the deadline or the outcome.</summary>
+public sealed record MissionControlRow(int Id, string Title, string Agent, string Type, ContractState State, ContractPrestige Prestige, string Chip, bool IsMilestone);
+
+/// <summary>One parameter of a contract as the screens write it: a mark ("[x]", "[ ]", "[!]"), the line, and the lines under it (orbit values, limits, the live note).</summary>
+public sealed record MissionControlParameter(ParameterState State, string Mark, string Text, IReadOnlyList<string> Lines);
+
+/// <summary>One line of the reward panel: a label and the funds, science and reputation that go with it ("-" for none).</summary>
+public sealed record MissionControlRewardRow(string Label, string Funds, string Science, string Reputation);
+
+/// <summary>Everything the detail pane shows for a contract, and what its buttons may do (<c>AcceptRefusal</c> and the notes are the words under or on them).</summary>
+public sealed record MissionControlDetail(
+    int Id,
+    string Title,
+    string Agent,
+    string Type,
+    string Prestige,
+    ContractState State,
+    string Briefing,
+    string? Outcome,
+    IReadOnlyList<MissionControlParameter> Parameters,
+    IReadOnlyList<string> Deadlines,
+    IReadOnlyList<MissionControlRewardRow> Rewards,
+    bool CanAccept,
+    string? AcceptRefusal,
+    bool CanDecline,
+    string DeclineNote,
+    bool CanCancel,
+    string CancelNote);
+
+/// <summary>
+/// The view model of Mission Control and the in-flight tracker (plan 422): lists with sorting and a type filter, the detail of one contract with its parameters, deadlines and reward panel, the penalty
+/// previews and refusals, and the active-count line. It holds no state of its own beyond the tab and the filter; the contracts are the session's engine's. Words are the install's dictionary (through the
+/// session's <see cref="ContractTexts"/>) where it has them.
+/// </summary>
+public sealed class MissionControlModel
+{
+    private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    private readonly DemoFreePlaySession _session;
+
+    public MissionControlModel(DemoFreePlaySession session) => _session = session;
+
+    public MissionControlTab Tab { get; set; } = MissionControlTab.Available;
+
+    /// <summary>The contract type shown (a type name such as <c>Flag</c>), or null for all.</summary>
+    public string? TypeFilter { get; set; }
+
+    private ContractTexts Texts => _session.ContractTexts;
+
+    private ContractEngine Engine => _session.Contracts!;
+
+    /// <summary>True in a career game with a contracts engine.</summary>
+    public bool Available => _session.ContractsActive;
+
+    /// <summary>Why the screen has nothing to show (a game without contracts, a building level that runs none), or null.</summary>
+    public string? BlockedText
+    {
+        get
+        {
+            if (!_session.ContractsActive)
+                return "Contracts are a career rule: this game has none.";
+            if (_session.ActiveContractLimit is 0)
+            {
+                var level = _session.Facilities?.LevelOf(FacilityBuildings.MissionControl) ?? 1;
+                return "Mission Control is at level " + level.ToString(Inv) + " and runs no contracts yet. Upgrade it to take them on.";
+            }
+            return null;
+        }
+    }
+
+    /// <summary>"Active contracts: 2 (at most 4)".</summary>
+    public string LimitLine
+    {
+        get
+        {
+            if (!_session.ContractsActive)
+                return "";
+            var active = Engine.ActiveCount.ToString(Inv);
+            return _session.ActiveContractLimit is int max ? "Active contracts: " + active + " (at most " + max.ToString(Inv) + ")" : "Active contracts: " + active;
+        }
+    }
+
+    /// <summary>The reputation line of the top of the screen.</summary>
+    public string ReputationLine => _session.ReputationActive ? "Reputation: " + _session.Reputation!.Value.ToString("N0", Inv) : "";
+
+    public static string TypeLabel(string type) => type switch
+    {
+        ContractTypes.Recovery => "Rescue",
+        ContractTypes.Progression => "Milestone",
+        _ => type,
+    };
+
+    /// <summary>The tab's name in the install's words.</summary>
+    public string TabLabel(MissionControlTab tab) => Texts.Render(tab switch
+    {
+        MissionControlTab.Available => ContractTextKeys.AvailableTab,
+        MissionControlTab.Active => ContractTextKeys.ActiveTab,
+        _ => ContractTextKeys.ArchivedTab,
+    });
+
+    /// <summary>The type names that occur in the current tab, for the filter.</summary>
+    public IReadOnlyList<string> TypesInTab() => Source(Tab).Select(c => c.TypeName).Distinct(StringComparer.Ordinal).OrderBy(t => t, StringComparer.Ordinal).ToList();
+
+    private IEnumerable<Contract> Source(MissionControlTab tab) => !_session.ContractsActive
+        ? Enumerable.Empty<Contract>()
+        : tab switch
+        {
+            MissionControlTab.Available => Engine.Offered,
+            MissionControlTab.Active => Engine.Active,
+            _ => Engine.Archive,
+        };
+
+    /// <summary>The tab's rows, filtered by type and sorted (offers by when they go away, active contracts by deadline, the archive newest first).</summary>
+    public IReadOnlyList<MissionControlRow> Rows()
+    {
+        IEnumerable<Contract> list = Source(Tab);
+        if (TypeFilter is { } filter)
+            list = list.Where(c => c.TypeName == filter);
+        list = Tab switch
+        {
+            MissionControlTab.Available => list.OrderBy(c => c.ExpireUt ?? double.MaxValue).ThenBy(c => c.Id),
+            MissionControlTab.Active => list.OrderBy(c => c.DeadlineUt ?? double.MaxValue).ThenBy(c => c.Id),
+            _ => list.OrderByDescending(c => c.FinishedUt ?? 0.0).ThenByDescending(c => c.Id),
+        };
+        return list.Select(RowOf).ToList();
+    }
+
+    private MissionControlRow RowOf(Contract c) => new(c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.State, c.Prestige, ChipOf(c), c.IsMilestone);
+
+    /// <summary>The offer list marks every row it shows as seen (the weights read it).</summary>
+    public void MarkListed()
+    {
+        if (Tab != MissionControlTab.Available || !_session.ContractsActive)
+            return;
+        foreach (var c in Engine.Offered)
+            Engine.MarkSeen(c.Id);
+    }
+
+    public string TitleOf(Contract c) => Texts.Render(c.TitleKey, c.TitleArgs);
+
+    private string AgentTitle(Contract c)
+    {
+        if (string.IsNullOrEmpty(c.Agent))
+            return "Mission Control";
+        var agent = _session.ContractCatalogue?.FindAgent(c.Agent);
+        return agent is null ? c.Agent : Texts.Render(agent.TitleKey) is { Length: > 0 } title && title != agent.TitleKey ? title : c.Agent;
+    }
+
+    private string Now(double ut) => TrackingStationModel.FormatUniversalTime(ut);
+
+    private string ChipOf(Contract c)
+    {
+        var ut = _session.UniversalTime;
+        switch (c.State)
+        {
+            case ContractState.Offered:
+                return c.ExpireUt is double e ? Texts.Render(ContractTextKeys.ExpiresLabel) + " " + Span(e - ut) : "";
+            case ContractState.Active:
+                return c.DeadlineUt is double d ? (d - ut <= 0 ? "Overdue" : Texts.Render(ContractTextKeys.DeadlineLabel) + " " + Span(d - ut)) : "";
+            default:
+                return StateWord(c.State);
+        }
+    }
+
+    private static string Span(double seconds) => HudText.FormatSpan(System.Math.Max(0.0, seconds));
+
+    public string StateWord(ContractState state) => state switch
+    {
+        ContractState.Completed => Texts.Render(ContractTextKeys.CompletedTab),
+        ContractState.Failed => Texts.Render(ContractTextKeys.FailedTab),
+        ContractState.Cancelled => Texts.Render(ContractTextKeys.CancelledTab),
+        ContractState.Declined => "Declined",
+        ContractState.Withdrawn => "Withdrawn",
+        ContractState.DeadlineExpired => "Deadline passed",
+        ContractState.Active => Texts.Render(ContractTextKeys.ActiveTab),
+        _ => Texts.Render(ContractTextKeys.AvailableTab),
+    };
+
+    // ---- parameters ---------------------------------------------------------------------------------------------------------------------
+
+    private static string Mark(ParameterState state) => state switch
+    {
+        ParameterState.Complete => "[x]",
+        ParameterState.Failed => "[!]",
+        _ => "[ ]",
+    };
+
+    private static string Metres(double value) => value.ToString("N0", Inv);
+
+    /// <summary>A parameter as written: its line, then the orbit values, the limits of a test and the live note.</summary>
+    public MissionControlParameter ParameterOf(ContractParameter p)
+    {
+        var lines = new List<string>();
+        switch (p.Kind)
+        {
+            case ParameterKind.ReachOrbit:
+                if (p.ApoapsisAltitude is double ap)
+                    lines.Add(Texts.Render(ContractTextKeys.ApoapsisLine, new[] { "", Metres(ap), "" }).Trim());
+                if (p.PeriapsisAltitude is double pe)
+                    lines.Add(Texts.Render(ContractTextKeys.PeriapsisLine, new[] { "", Metres(pe), "" }).Trim());
+                if (p.InclinationDegrees is double inc)
+                    lines.Add("Inclination: " + inc.ToString("0.#", Inv) + " degrees (within " + (p.AngleTolerance ?? 0.0).ToString("0.#", Inv) + ")");
+                break;
+            case ParameterKind.TestPart:
+                var altitude = Range(p.Constraints, "ALTITUDE");
+                if (altitude is { } a)
+                    lines.Add(a);
+                var speed = Range(p.Constraints, "SPEED");
+                if (speed is { } s)
+                    lines.Add(s);
+                var density = p.Constraints.FirstOrDefault(c => c.Type == "DENSITY" && c.Test == "GT");
+                if (density?.Number is double dn)
+                    lines.Add("Air density above " + dn.ToString("0.##", Inv));
+                break;
+        }
+        if (!string.IsNullOrEmpty(p.Detail) && p.State == ParameterState.Incomplete)
+            lines.Add(p.Detail!);
+        return new MissionControlParameter(p.State, Mark(p.State), Texts.Render(p.TitleKey, p.TitleArgs), lines);
+    }
+
+    private string? Range(IReadOnlyList<ParamConstraint> constraints, string family)
+    {
+        var relevant = constraints.Where(c => c.Type == family || c.Type == family + "ENV").Where(c => c.Number is not null).ToList();
+        if (relevant.Count == 0)
+            return null;
+        var low = relevant.Where(c => c.Test == "GT").Select(c => c.Number!.Value).DefaultIfEmpty(double.NaN).Max();
+        var high = relevant.Where(c => c.Test == "LT").Select(c => c.Number!.Value).DefaultIfEmpty(double.NaN).Min();
+        var unit = family == "ALTITUDE" ? "m" : "m/s";
+        var name = family == "ALTITUDE" ? "Altitude" : "Speed";
+        if (!double.IsNaN(low) && !double.IsNaN(high))
+            return Texts.Render(family == "ALTITUDE" ? ContractTextKeys.AltitudeRange : ContractTextKeys.SpeedRange, new[] { Metres(low), Metres(high) }).Trim();
+        return !double.IsNaN(low) ? name + " above " + Metres(low) + " " + unit : name + " below " + Metres(high) + " " + unit;
+    }
+
+    // ---- detail -------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The detail of contract <paramref name="id"/>, or null when it is gone. Opening an offer's detail marks it read.</summary>
+    public MissionControlDetail? DetailOf(int id)
+    {
+        if (!_session.ContractsActive || Engine.Book.Find(id) is not { } c)
+            return null;
+        if (c.State == ContractState.Offered)
+            Engine.MarkRead(id);
+        var preview = Engine.PreviewOf(c);
+        var rows = new List<MissionControlRewardRow>();
+        if (!c.IsMilestone || c.State == ContractState.Completed)
+        {
+            if (c.Rewards.AdvanceFunds > 0 && !c.IsMilestone)
+                rows.Add(RewardRow(Texts.Render(ContractTextKeys.RewardAdvance), preview.Advance));
+            rows.Add(RewardRow(Texts.Render(ContractTextKeys.RewardCompletion), preview.Completion));
+            if (!c.IsMilestone)
+            {
+                rows.Add(RewardRow(Texts.Render(ContractTextKeys.RewardFailure), preview.Failure));
+                rows.Add(c.State == ContractState.Active
+                    ? RewardRow(Texts.Render(ContractTextKeys.CancelButton), preview.Cancel)
+                    : RewardRow(Texts.Render(ContractTextKeys.RewardDecline), preview.Decline));
+            }
+        }
+        var deadlines = new List<string>();
+        var ut = _session.UniversalTime;
+        if (c.State == ContractState.Offered && c.ExpireUt is double e)
+            deadlines.Add(Texts.Render(ContractTextKeys.ExpiresLabel) + ": " + Now(e) + " (" + Span(e - ut) + ")");
+        if (c.State is ContractState.Offered && c.DeadlineSeconds is double span)
+            deadlines.Add(Texts.Render(ContractTextKeys.DeadlineLabel) + ": " + Span(span) + " after accepting");
+        if (c.State == ContractState.Active && c.DeadlineUt is double d)
+            deadlines.Add(Texts.Render(ContractTextKeys.DeadlineLabel) + ": " + Now(d) + " (" + (d - ut <= 0 ? "overdue" : Span(d - ut)) + ")");
+        if (c.AcceptedUt is double accepted && !c.IsMilestone)
+            deadlines.Add("Accepted: " + Now(accepted));
+        if (c.FinishedUt is double finished)
+            deadlines.Add(StateWord(c.State) + ": " + Now(finished));
+
+        var acceptRefusal = c.State == ContractState.Offered ? Engine.AcceptRefusal(c) : null;
+        var outcome = c.State == ContractState.Completed ? Texts.Render(c.CompleteKey, c.CompleteArgs) : null;
+        return new MissionControlDetail(
+            c.Id, TitleOf(c), AgentTitle(c), TypeLabel(c.TypeName), c.Prestige.ToString(), c.State,
+            Texts.Render(c.SynopsisKey, c.SynopsisArgs), outcome,
+            c.Parameters.Select(ParameterOf).ToList(), deadlines, rows,
+            c.State == ContractState.Offered && acceptRefusal is null, acceptRefusal,
+            c.State == ContractState.Offered, PenaltyNote("Declining", preview.Decline),
+            c.State == ContractState.Active, PenaltyNote("Cancelling", preview.Cancel));
+    }
+
+    private static MissionControlRewardRow RewardRow(string label, AppliedReward r) =>
+        new(label, Funds(r.Funds), Science(r.Science), Reputation(r.Reputation));
+
+    private static string Funds(double v) => System.Math.Abs(v) < 1e-9 ? "-" : (v > 0 ? "+" : "-") + System.Math.Abs(v).ToString("N0", Inv);
+
+    private static string Science(double v) => System.Math.Abs(v) < 1e-9 ? "-" : (v > 0 ? "+" : "-") + System.Math.Abs(v).ToString("0.##", Inv);
+
+    private static string Reputation(double v) => System.Math.Abs(v) < 1e-9 ? "-" : (v > 0 ? "+" : "-") + System.Math.Abs(v).ToString("0.##", Inv);
+
+    /// <summary>"Declining costs 4 reputation." or "Declining costs nothing."</summary>
+    public static string PenaltyNote(string verb, AppliedReward penalty)
+    {
+        var parts = new List<string>();
+        if (penalty.Funds < -1e-9)
+            parts.Add(System.Math.Abs(penalty.Funds).ToString("N0", Inv) + " funds");
+        if (penalty.Reputation < -1e-9)
+            parts.Add(System.Math.Abs(penalty.Reputation).ToString("0.##", Inv) + " reputation");
+        return parts.Count == 0 ? verb + " costs nothing." : verb + " costs " + string.Join(" and ", parts) + ".";
+    }
+
+    // ---- what the buttons do ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Accepts an offer; the result line is the install's acceptance text on success, else the refusal.</summary>
+    public string Accept(int id) => _session.AcceptContract(id) ?? Texts.Render(ContractTextKeys.AcceptedToast);
+
+    public string Decline(int id) => _session.DeclineContract(id) ?? "Declined.";
+
+    public string Cancel(int id) => _session.CancelContract(id) ?? "Cancelled.";
+
+    // ---- the in-flight tracker ----------------------------------------------------------------------------------------------------------
+
+    /// <summary>One active contract in the tracker: its title, its nearest deadline and its parameters with their live marks.</summary>
+    public sealed record TrackerContract(int Id, string Title, string Chip, IReadOnlyList<MissionControlParameter> Parameters);
+
+    /// <summary>The active contracts, nearest deadline first, for the tracker window.</summary>
+    public IReadOnlyList<TrackerContract> Tracker() => !_session.ContractsActive
+        ? Array.Empty<TrackerContract>()
+        : Engine.Active.OrderBy(c => c.DeadlineUt ?? double.MaxValue).Select(c => new TrackerContract(c.Id, TitleOf(c), ChipOf(c), c.Parameters.Select(ParameterOf).ToList())).ToList();
+
+    /// <summary>A signature of what the tracker would draw, so the window rebuilds only when it changes.</summary>
+    public string TrackerSignature() => string.Join("\n", Tracker().Select(t => t.Id + t.Title + t.Chip + string.Join("|", t.Parameters.Select(p => p.Mark + p.Text + string.Join("/", p.Lines)))));
+}

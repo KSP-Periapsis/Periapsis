@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using Periapsis.Data.Content;
+using Periapsis.Data.Craft;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
+using Periapsis.Sim.Contracts;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>mission-control</c> scenario (plan 422, career step 10): a new Career game, played through the controls. The Mission Control building opens the window with its offers; a row is selected
+/// and read; Accept is pressed and the contract is in the Active tab; Cancel shows its penalty and is pressed; a flag contract is accepted and completed by the engine's event, which posts a message
+/// and moves it to the archive; the stranded-person and science contracts are left active through a launch, where the rail's Contracts tool opens the tracker with the live marks. Writes
+/// <c>harness-mission-control.json</c> and <c>mc-offers</c>, <c>mc-detail</c>, <c>mc-active</c>, <c>mc-cancel</c>, <c>mc-archive</c>, <c>mc-tracker</c> screenshots tagged with the window size. Arguments:
+/// <c>-install</c>, <c>-saves</c> and <c>-content-settings</c> are required (never the player's own), <c>-out</c>. Run it at 1600x900 and 1280x720.
+/// </summary>
+public sealed partial class MissionControlCheck : Node, IBootFlowCheck
+{
+    public const string Scenario = "mission-control";
+
+    private const string GameName = "Mission Control harness career";
+    private const double Timeout = 900.0;
+
+    private readonly List<Func<bool>> _steps = new();
+    private readonly Dictionary<string, object?> _report = new();
+    private readonly List<string> _failures = new();
+    private BootFlow _flow = null!;
+    private string _outDir = "";
+    private StartMenu? _menu;
+    private int _index;
+    private int _frames;
+    private double _stepSeconds;
+    private double _seconds;
+    private bool _done;
+    private bool _stepStarted;
+    private GameFolder _folder = null!;
+    private string _sizeTag = "";
+    private int _firstId;
+    private int _flagId;
+
+    private Boot Flight => _flow.Flight!;
+
+    private DemoFreePlaySession Session => Flight.Session!;
+
+    private MissionControlWindow? Window => Flight.Hub?.View.MissionControl;
+
+    public static MissionControlCheck? Create(BootFlow flow, string[] args)
+    {
+        var install = FlowCheckInput.Arg(args, "-install");
+        var settings = FlowCheckInput.Arg(args, "-content-settings");
+        var saves = FlowCheckInput.Arg(args, "-saves");
+        if (string.IsNullOrWhiteSpace(install) || string.IsNullOrWhiteSpace(settings) || string.IsNullOrWhiteSpace(saves))
+        {
+            GD.PushError("-harness mission-control needs -install <dir>, -saves <dir> and -content-settings <file>: it never runs against the player's own settings or games.");
+            return null;
+        }
+        if (!InstallValidator.Validate(install).IsValid)
+        {
+            GD.PushError($"-install '{install}' is not a valid install folder.");
+            return null;
+        }
+        var check = new MissionControlCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
+        Directory.CreateDirectory(check._outDir);
+        Directory.CreateDirectory(saves);
+        ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
+        check._report["savesRoot"] = Path.GetFullPath(saves);
+        check._report["contentSettingsFile"] = Path.GetFullPath(settings);
+        check.BuildSteps();
+        return check;
+    }
+
+    public void OnScreen(Control screen)
+    {
+        if (screen is StartMenu menu)
+            _menu = menu;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_done)
+            return;
+        _frames++;
+        _seconds += delta;
+        _stepSeconds += delta;
+        try
+        {
+            if (_seconds > Timeout)
+            {
+                Fail($"the scenario timed out at step {_index}");
+                return;
+            }
+            if (_index >= _steps.Count)
+            {
+                Finish();
+                return;
+            }
+            if (_steps[_index]())
+            {
+                _index++;
+                _frames = 0;
+                _stepSeconds = 0;
+                _stepStarted = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[Periapsis.Godot] mission-control scenario step {_index} failed: {ex}");
+            Fail($"step {_index} threw {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void Do(Action action) => _steps.Add(() =>
+    {
+        action();
+        return true;
+    });
+
+    private void DoThenWait(Action action, int frames = 3) => _steps.Add(() =>
+    {
+        if (!_stepStarted)
+        {
+            _stepStarted = true;
+            action();
+            return false;
+        }
+        return _frames >= frames;
+    });
+
+    private void WaitSeconds(double seconds) => _steps.Add(() => _stepSeconds >= seconds);
+
+    private void WaitUntil(Func<bool> ready, double timeoutSeconds, string what) => _steps.Add(() =>
+    {
+        if (ready())
+            return true;
+        if (_stepSeconds > timeoutSeconds)
+        {
+            Fail($"timed out waiting for {what}");
+            return true;
+        }
+        return false;
+    });
+
+    private void Check(bool ok, string what)
+    {
+        if (!ok)
+            _failures.Add(what);
+    }
+
+    private void Shot(string name) => _flow.SaveShot(Path.Combine(_outDir, name.Replace(".png", "-" + _sizeTag + ".png")));
+
+    private static void Press(BaseButton? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
+
+    private string InstallCraft(string folder, string name) => Path.Combine(_flow.InstallRoot, "Ships", folder, name + ".craft");
+
+    private static bool Fits(Control? control)
+    {
+        if (control is null)
+            return false;
+        var view = control.GetViewportRect().Size;
+        var rect = control.GetGlobalRect();
+        return rect.Position.X >= -1 && rect.Position.Y >= -1 && rect.End.X <= view.X + 1 && rect.End.Y <= view.Y + 1;
+    }
+
+    private void BuildSteps()
+    {
+        // A. A new Career game and its hub.
+        Do(() => { });
+        _steps.Add(() => _menu is not null && _frames >= 6);
+        DoThenWait(() =>
+        {
+            _folder = new GameFolder(_flow.SavesRoot);
+            var size = _menu!.GetViewport().GetVisibleRect().Size;
+            _sizeTag = ((int)size.X) + "x" + ((int)size.Y);
+            _report["windowSize"] = _sizeTag;
+            _menu.OpenNewGame();
+            Press(_menu.ModeButton("Career"));
+        }, 3);
+        DoThenWait(() => _menu!.Proceed(GameName), 3);
+        DoThenWait(() => _menu!.CreateGame(GameName), 2);
+        WaitUntil(() => _flow.Flight is { HubActive: true, Site.Done: true, TerrainSettled: true }, 420, "the hub");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            Check(Session.ContractsActive, "a career game must have contracts");
+            Check(Session.ReputationActive, "a career game must have reputation");
+            Check(Flight.FlightHud?.ContractTracker is not null, "a career game's rail must carry the contract tracker");
+            Flight.ClickFacility("MissionControl");
+        });
+        WaitSeconds(0.8);
+
+        // B. The offers: listed, selectable, readable.
+        Do(() =>
+        {
+            var window = Window;
+            Check(window is { Visible: true }, "the Mission Control building must open its window");
+            if (window is null)
+                return;
+            _report["offerRows"] = window.RowTexts.ToArray();
+            _report["limit"] = window.LimitText;
+            Check(window.RowTexts.Count >= 3, $"the first offers must fill the list (read {window.RowTexts.Count})");
+            Check(window.LimitText.Contains("Active contracts: 0", StringComparison.Ordinal), $"the limit line must say none are active (read '{window.LimitText}')");
+            Check(Fits(window), "the window must fit on screen");
+            Check(window.RowTexts.All(t => !t.Contains("<<", StringComparison.Ordinal) && !t.Contains("#autoLOC", StringComparison.Ordinal)), "row texts must be the install's words with no placeholder left");
+            Shot("mc-offers.png");
+            var first = window.RowIds.First();
+            _firstId = first;
+            Press(window.RowButton(first));
+        });
+        WaitSeconds(0.4);
+        Do(() =>
+        {
+            var window = Window!;
+            _report["detail"] = window.DetailLines.ToArray();
+            _report["rewards"] = window.RewardLines.ToArray();
+            Check(window.SelectedId == _firstId && window.DetailLines.Count >= 5, "selecting a row must show its detail");
+            Check(window.RewardLines.Count >= 3 && window.RewardLines.Any(l => l.Contains("funds", StringComparison.Ordinal)), "the reward panel must list funds");
+            Check(window.AcceptButton.Visible && !window.AcceptButton.Disabled && window.DeclineButton.Visible && !window.CancelButton.Visible, "an offer must show Accept and Decline");
+            Shot("mc-detail.png");
+        });
+
+        // C. Accept by a click: the contract moves to Active.
+        Do(() =>
+        {
+            Press(Window!.AcceptButton);
+            Check(Session.Contracts!.Active.Any(c => c.Id == _firstId), "pressing Accept must make the contract active");
+            Check(Window!.StatusText.Length > 0, "Accept must say something");
+            Press(Window.TabButton(MissionControlTab.Active));
+        });
+        WaitSeconds(0.4);
+        Do(() =>
+        {
+            var window = Window!;
+            Check(window.RowIds.Contains(_firstId), "the Active tab must list the accepted contract");
+            Check(window.LimitText.Contains("Active contracts: 1", StringComparison.Ordinal), $"the limit line must count it (read '{window.LimitText}')");
+            Check(window.CancelButton.Visible && !window.AcceptButton.Visible, "an active contract must show Cancel");
+            Check(window.CancelNoteText.StartsWith("Cancelling costs", StringComparison.Ordinal), $"Cancel must show its penalty (read '{window.CancelNoteText}')");
+            _report["cancelNote"] = window.CancelNoteText;
+            Shot("mc-active.png");
+            Shot("mc-cancel.png");
+            Press(window.CancelButton);
+            Check(Session.Contracts!.Archive.Any(c => c.Id == _firstId && c.State == ContractState.Cancelled), "pressing Cancel must archive the contract as cancelled");
+        });
+
+        // D. Accept a flag contract, complete it with the engine's own event, see the message and the archive.
+        Do(() =>
+        {
+            Session.RefreshContractOffers();
+            Press(Window!.TabButton(MissionControlTab.Available));
+        });
+        WaitSeconds(0.4);
+        Do(() =>
+        {
+            var flag = Session.Contracts!.Offered.FirstOrDefault(c => c.TypeName == ContractTypes.Flag);
+            Check(flag is not null, "a new game must be offered a flag contract");
+            if (flag is null)
+                return;
+            _flagId = flag.Id;
+            Press(Window!.RowButton(flag.Id));
+        });
+        WaitSeconds(0.3);
+        Do(() =>
+        {
+            Press(Window!.AcceptButton);
+            Check(Session.Contracts!.Active.Any(c => c.Id == _flagId), "the flag contract must be accepted");
+            var funds = Session.Funds!.Balance;
+            _report["fundsBeforeCompletion"] = funds;
+            var home = Session.Contracts.Book.Find(_flagId)!.Body!;
+            Session.Contracts.OnFlagPlanted(home, Session.UniversalTime);
+            Check(Session.Contracts.Archive.Any(c => c.Id == _flagId && c.State == ContractState.Completed), "the flag event must complete the contract");
+            Check(Session.Funds.Balance > funds, "completing must pay funds");
+            var message = Session.Messages.NewestFirst().FirstOrDefault(m => m.Category == Periapsis.Sim.Messages.MessageCategory.Contract && m.Title == "Contract Complete");
+            Check(message is not null && message.Body.Contains("funds", StringComparison.Ordinal), "completing must post a message with the payout");
+            _report["completionMessage"] = message?.Body;
+            Press(Window.TabButton(MissionControlTab.Archive));
+        });
+        WaitSeconds(0.4);
+        Do(() =>
+        {
+            var window = Window!;
+            _report["archiveRows"] = window.RowTexts.ToArray();
+            Check(window.RowIds.Contains(_flagId), "the Archive tab must list the completed contract");
+            Check(window.RowTexts.Any(t => t.Contains("Completed", StringComparison.Ordinal)), "the archive must say what became of it");
+            Shot("mc-archive.png");
+            Check(Flight.Hub!.View.ReputationText is { } rep && rep != "0", $"the hub's pill must show the reputation the contract and the milestones earned (read {Flight.Hub.View.ReputationText})");
+        });
+
+        // E. A contract left active through a launch: the tracker.
+        Do(() =>
+        {
+            Session.RefreshContractOffers();
+            var science = Session.Contracts!.Offered.FirstOrDefault(c => c.TypeName == ContractTypes.Science) ?? Session.Contracts.Offered.First();
+            _firstId = science.Id;
+            Check(Session.AcceptContract(science.Id) is null, "a science contract must be accepted");
+            Flight.Hub!.View.OpenMissionControl(Session, false);
+            Session.UnlockAllTech(); // the stock craft needs the research the cheat gives
+        });
+        DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);
+        WaitUntil(() => Flight.ActiveEditor?.InteriorReady == true, 120, "the assembly building interior");
+        WaitSeconds(1.0);
+        Do(() =>
+        {
+            Session.Funds!.SetBalance(5_000_000.0, FundsReason.Cheat);
+            Check(Flight.ActiveEditor!.Launch() is not null, "Launch must go ahead");
+        });
+        WaitUntil(() => Flight is { HubActive: false, Session.VesselCount: 1 } && Flight.FlightHud is not null, 60, "the launch");
+        WaitSeconds(3.0);
+        DoThenWait(() => Press(Flight.FlightHud!.Rail!.ButtonFor(ToolRail.ContractsId)), 4);
+        Do(() =>
+        {
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            _report["trackerHeader"] = tracker.HeaderText;
+            _report["trackerLines"] = tracker.Lines.ToArray();
+            Check(tracker.Visible, "the rail's Contracts tool must open the tracker");
+            Check(tracker.HeaderText.StartsWith("1 active", StringComparison.Ordinal), $"the tracker must count the active contract (read '{tracker.HeaderText}')");
+            Check(tracker.Lines.Any(l => l.StartsWith("[ ]", StringComparison.Ordinal)), "the tracker must show an open parameter mark");
+            Check(Fits(tracker), "the tracker must fit on screen");
+            Shot("mc-tracker.png");
+            var contract = Session.Contracts!.Book.Find(_firstId)!;
+            Session.Contracts.OnScience(contract.Body!, contract.Parameters[0].Scope, Session.UniversalTime);
+        });
+        DoThenWait(() => { }, 5);
+        Do(() =>
+        {
+            var tracker = Flight.FlightHud!.ContractTracker!;
+            Check(tracker.HeaderText == "No active contracts", $"a completed contract must leave the tracker (read '{tracker.HeaderText}')");
+            Check(Flight.FlightHud.Rail!.MessageBadgeText is not null, "the completion must raise the unread badge");
+            Shot("mc-tracker-done.png");
+        });
+    }
+
+    private void Fail(string what)
+    {
+        _failures.Add(what);
+        Finish();
+    }
+
+    private void Finish()
+    {
+        if (_done)
+            return;
+        _done = true;
+        _report["totalSeconds"] = Math.Round(_seconds, 1);
+        _report["failures"] = _failures.ToArray();
+        _report["passed"] = _failures.Count == 0;
+        File.WriteAllText(Path.Combine(_outDir, "harness-mission-control.json"), JsonSerializer.Serialize(_report, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"[Periapsis.Godot] mission-control scenario {(_failures.Count == 0 ? "passed" : "FAILED: " + string.Join("; ", _failures))}: {_outDir}");
+        _flow.GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+}

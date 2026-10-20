@@ -25,6 +25,9 @@ public enum FacilityAction
 
     /// <summary>The Astronaut Complex (plan 408): the roster with levels, hiring and dismissal.</summary>
     AstronautComplex,
+
+    /// <summary>Mission Control (plan 422): the contracts screen.</summary>
+    MissionControl,
 }
 
 /// <summary>
@@ -43,7 +46,7 @@ public static class FacilitySelection
         ["SpaceplaneHangar"] = FacilityAction.VesselEditor,
         ["LaunchPad"] = FacilityAction.LaunchPad,
         ["TrackingStation"] = FacilityAction.TrackingStation,
-        ["MissionControl"] = FacilityAction.Notice,
+        ["MissionControl"] = FacilityAction.MissionControl,
         ["ResearchAndDevelopment"] = FacilityAction.ScienceArchive,
         ["Administration"] = FacilityAction.Notice,
         ["AstronautComplex"] = FacilityAction.AstronautComplex,

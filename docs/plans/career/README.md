@@ -30,7 +30,7 @@ Steps are independently shippable: after each, the game runs, sandbox is unchang
 | 07 | [The tech tree](07-tech-tree.md) **(done: plan 407)** | science, career | L | 06 (03 for the R&D level gate) |
 | 08 | [Reputation](08-reputation.md) **(basics done: plan 421; the bar in the top bar is plan 422)** | career | S | 02 |
 | 09 | [Contracts: offers, parameters, rewards](09-contracts-engine.md) **(done: plan 421; Flag, Test, Satellite, Science, rescue and milestones; the other types are read and not offered; values in docs/36 section 6 are stand-ins)** | career | XL | 02, 06, 08 |
-| 10 | [Mission Control UI and contract tracking](10-mission-control-ui.md) **(plan 422)** | career | L | 09 |
+| 10 | [Mission Control UI and contract tracking](10-mission-control-ui.md) **(done: plan 422; text-only tracker, no map markers yet)** | career | L | 09 |
 | 11 | [Crew: hiring, experience, traits](11-crew.md) **(done: plan 408)** | career, traits also science | L | 02, 03 |
 | 12 | [Strategies (Administration)](12-strategies.md) | career | M | 02, 06, 08, 03 |
 | 13 | [Career UI in the hub and in flight](13-career-ui.md) | career | M | final pass, last |

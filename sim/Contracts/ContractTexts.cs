@@ -131,6 +131,32 @@ public static class ContractTextKeys
     public const string WithdrawnLine = "#autoLOC_6002415";
     public const string AcceptedLine = "#autoLOC_6002416";
 
+    // ---- the Mission Control screen (plan 422) ----------------------------------------------------------------------------------------
+
+    public const string AllContracts = "#autoLOC_900692";
+    public const string AcceptButton = "#autoLOC_900693";
+    public const string AvailableTab = "#autoLOC_900694";
+    public const string ArchivedTab = "#autoLOC_900695";
+    public const string CompletedTab = "#autoLOC_900696";
+    public const string ActiveTab = "#autoLOC_900697";
+    public const string FailedTab = "#autoLOC_900698";
+    public const string CancelledTab = "#autoLOC_900699";
+    public const string DeclineButton = "#autoLOC_900700";
+    public const string CancelButton = "#autoLOC_7001222";
+    public const string Briefing = "#autoLOC_266514";
+    public const string Objectives = "#autoLOC_266553";
+    public const string RewardsHeading = "#autoLOC_266566";
+    public const string DeadlineLabel = "#autoLOC_266530";
+    public const string ExpiresLabel = "#autoLOC_266526";
+    public const string RewardAdvance = "#autoLOC_266649";
+    public const string RewardCompletion = "#autoLOC_266651";
+    public const string RewardFailure = "#autoLOC_266653";
+    public const string RewardDecline = "#autoLOC_266656";
+    public const string NoActive = "#autoLOC_7003279";
+    public const string NoOffered = "#autoLOC_7003280";
+    public const string NoArchived = "#autoLOC_7003281";
+    public const string AcceptedToast = "#autoLOC_467303";
+
     /// <summary>Every key above, for the test that checks they resolve.</summary>
     public static IEnumerable<string> All()
     {

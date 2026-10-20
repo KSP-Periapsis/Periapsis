@@ -62,6 +62,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The transfer tool's panel (plan 286); null until the node is in the tree.</summary>
     public TransferPanel? Transfer { get; private set; }
 
+    /// <summary>Plan 422: the contract tracker the rail's Contracts button opens (career games only; null elsewhere).</summary>
+    public ContractsWindow? ContractTracker { get; private set; }
+
     /// <summary>The message window the rail's Messages button opens (plan 364); null until the node is in the tree. (<see cref="Messages"/> is the toast line.)</summary>
     public MessagesWindow? Inbox { get; private set; }
 
@@ -238,9 +241,16 @@ public partial class Hud : CanvasLayer
         root.AddChild(Transfer);
         Inbox = new MessagesWindow(_session.Messages);
         root.AddChild(Inbox);
+        if (_session.ContractsActive)
+        {
+            ContractTracker = new ContractsWindow(_session);
+            root.AddChild(ContractTracker);
+        }
         Rail = new ToolRail(id =>
         {
-            if (id == ToolRail.DockingId)
+            if (id == ToolRail.ContractsId)
+                TogglePanel(ContractTracker, id);
+            else if (id == ToolRail.DockingId)
                 TogglePanel(Docking, id);
             else if (id == ToolRail.VesselsId)
                 TogglePanel(Vessels, id);
@@ -254,7 +264,7 @@ public partial class Hud : CanvasLayer
                 ToggleResources();
             else if (id == ToolRail.ManoeuvreId)
                 ShowManoeuvre(!ManoeuvreOpen);
-        });
+        }, contracts: ContractTracker is not null);
         root.AddChild(Rail);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
@@ -305,6 +315,8 @@ public partial class Hud : CanvasLayer
         Vessels.Resized += Place;
         Transfer.Resized += Place;
         Inbox.Resized += Place;
+        if (ContractTracker is not null)
+            ContractTracker.Resized += Place;
         Heat.Resized += Place;
         Manoeuvre.Resized += Place;
         Burn.Resized += Place;
@@ -374,6 +386,9 @@ public partial class Hud : CanvasLayer
             case MessagesWindow inbox:
                 inbox.Refresh();
                 break;
+            case ContractsWindow contracts:
+                contracts.Refresh();
+                break;
         }
     }
 
@@ -386,6 +401,11 @@ public partial class Hud : CanvasLayer
         Rail.SetOpen(ToolRail.ResourcesId, Resources.Visible);
         Place();
     }
+
+    /// <summary>The movable tool panels in the order they are laid out from the right (plan 422 adds the contract tracker in a career game).</summary>
+    private Control[] ToolPanels() => ContractTracker is null
+        ? new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox! }
+        : new Control[] { Crew!, Docking!, Vessels!, Transfer!, Inbox!, ContractTracker };
 
     /// <summary>Plan 363: puts a movable panel at its default place, unless the player has moved it: it then keeps the place stored for the current screen.</summary>
     private static void SetPlace(Control panel, Vector2 position)
@@ -442,7 +462,7 @@ public partial class Hud : CanvasLayer
         SetPlace(Resources, new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
         // Plans 285 and 286: the crew, docking, vessels and transfer panels in the same place, each left of the ones that are open before it.
         var panelRight = stackLeft - gap - (Resources.Visible && !Resources.Moved ? Resources.Size.X + gap : 0f);
-        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer, Inbox })
+        foreach (var panel in ToolPanels())
         {
             SetPlace(panel, new Vector2(panelRight - panel.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
             if (panel.Visible && !((DraggablePanel)panel).Moved)
@@ -453,7 +473,7 @@ public partial class Hud : CanvasLayer
         if (Readouts is not null)
             panelTop = Mathf.Max(panelTop, Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
         SetPlace(Resources, new Vector2(Resources.Position.X, panelTop));
-        foreach (var panel in new Control[] { Crew, Docking, Vessels, Transfer, Inbox })
+        foreach (var panel in ToolPanels())
             SetPlace(panel, new Vector2(panel.Position.X, panelTop));
         // Plan 327: the flight menu (Space Centre, Settings) is gone from the HUD; both are in the Escape pause menu. The heat line sits under the altitude box (clear of the status panel).
         var altitude = Readouts?.AltitudePanel;
@@ -601,6 +621,8 @@ public partial class Hud : CanvasLayer
             Docking.Refresh();
         if (Vessels is { Visible: true })
             Vessels.Refresh();
+        if (ContractTracker is { Visible: true })
+            ContractTracker.Refresh();
         // Plan 364: the unread count on the rail's Messages button.
         Rail?.SetMessageBadge(_session.Messages.UnreadCount);
     }

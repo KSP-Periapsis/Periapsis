@@ -308,6 +308,18 @@ public partial class Boot
                 // Plan 408: the roster with levels; a career game also hires and dismisses.
                 _hub!.View.OpenAstronautComplex(_session!, null, Path.Combine(_installRoot, "KSP_x64_Data"));
                 break;
+            case HubClickKind.OpenMissionControl:
+                // Plan 422: the contracts screen; a game without contracts says so (and the clock is run first so offers exist before any flight).
+                if (_session!.ContractsActive)
+                {
+                    _session.ContractsTickNow();
+                    _hub!.View.OpenMissionControl(_session);
+                }
+                else
+                {
+                    _hub!.View.ShowNotice("Contracts are a career rule: this game has none.");
+                }
+                break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");
                 break;

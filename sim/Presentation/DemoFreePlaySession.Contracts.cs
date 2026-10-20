@@ -9,6 +9,7 @@ using Periapsis.Sim.Physics;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Resources;
 using Periapsis.Sim.Save;
@@ -78,6 +79,7 @@ public sealed partial class DemoFreePlaySession
             ActiveLimit = () => ActiveContractLimit,
         };
         Contracts = engine;
+        engine.Notice += OnContractNotice;
         ScienceEventRaised += OnScienceForContracts;
         PartAvailability.ContractProvides = ContractProvidesPart;
     }
@@ -96,6 +98,92 @@ public sealed partial class DemoFreePlaySession
         Contracts.Tick(ut);
         if (World.Vessels.Count > 0)
             Contracts.Observe(ut, BuildContractObservations());
+        FlushOfferedNotice();
+    }
+
+    // ---- messages (plan 422) ----------------------------------------------------------------------------------------------------------------
+
+    private int _offeredBatch;
+    private MissionControlModel? _missionControl;
+
+    /// <summary>The view model of Mission Control and the tracker (one per session; it keeps the tab and the filter).</summary>
+    public MissionControlModel MissionControl => _missionControl ??= new MissionControlModel(this);
+
+    private static string RewardText(AppliedReward? r)
+    {
+        if (r is null)
+            return "";
+        var parts = new List<string>();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (System.Math.Abs(r.Funds) > 1e-9)
+            parts.Add((r.Funds > 0 ? "+" : "-") + System.Math.Abs(r.Funds).ToString("N0", inv) + " funds");
+        if (System.Math.Abs(r.Science) > 1e-9)
+            parts.Add("+" + r.Science.ToString("0.##", inv) + " science");
+        if (System.Math.Abs(r.Reputation) > 1e-9)
+            parts.Add((r.Reputation > 0 ? "+" : "-") + System.Math.Abs(r.Reputation).ToString("0.##", inv) + " reputation");
+        return parts.Count == 0 ? "" : string.Join(", ", parts) + ".";
+    }
+
+    /// <summary>Turns what happens to a contract into a message in the Contract category (the toast and the badge follow the log). Offers are gathered and posted once per tick.</summary>
+    private void OnContractNotice(ContractNotice n)
+    {
+        var t = ContractTexts;
+        var c = n.Contract;
+        var title = MissionControl.TitleOf(c);
+        var agent = string.IsNullOrEmpty(c.Agent) ? "Mission Control" : c.Agent;
+        var reward = RewardText(n.Reward);
+        string Join(params string[] lines) => string.Join("\n", lines.Where(l => !string.IsNullOrWhiteSpace(l)));
+        switch (n.Kind)
+        {
+            case ContractNoticeKind.Offered:
+                _offeredBatch++;
+                break;
+            case ContractNoticeKind.Accepted:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Info, t.Render(ContractTextKeys.AcceptedToast), Join(t.Render(ContractTextKeys.AcceptedLine, new[] { agent, title }), reward));
+                break;
+            case ContractNoticeKind.ParameterComplete:
+                if (n.Parameter is { } done && !c.IsMilestone)
+                    PostMessage(MessageCategory.Contract, MessageSeverity.Good, t.Render(ContractTextKeys.ParameterComplete), Join(title, MissionControl.ParameterOf(done).Text));
+                break;
+            case ContractNoticeKind.ParameterFailed:
+                if (n.Parameter is { } lost)
+                    PostMessage(MessageCategory.Contract, MessageSeverity.Warning, t.Render(ContractTextKeys.ParameterFailed), Join(title, MissionControl.ParameterOf(lost).Text, n.Detail ?? ""));
+                break;
+            case ContractNoticeKind.Completed:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Good, t.Render(ContractTextKeys.ContractComplete),
+                    Join(t.Render(ContractTextKeys.CompletedLine, new[] { title }), t.Render(c.CompleteKey, c.CompleteArgs), reward));
+                break;
+            case ContractNoticeKind.Failed:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Critical, t.Render(ContractTextKeys.ContractFailed),
+                    Join(t.Render(ContractTextKeys.FailedLine, new[] { title }), n.Detail ?? "", reward));
+                break;
+            case ContractNoticeKind.DeadlineExpired:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Warning, t.Render(ContractTextKeys.ContractExpired),
+                    Join(t.Render(ContractTextKeys.ExpiredLine, new[] { title }), reward));
+                break;
+            case ContractNoticeKind.Cancelled:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Info, t.Render(ContractTextKeys.ContractCancelled),
+                    Join(t.Render(ContractTextKeys.CancelledLine, new[] { title }), reward));
+                break;
+            case ContractNoticeKind.Withdrawn:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Info, t.Render(ContractTextKeys.WithdrawnLine, new[] { " " + agent, title }), "");
+                break;
+            case ContractNoticeKind.Milestone:
+                PostMessage(MessageCategory.Contract, MessageSeverity.Good, title, Join(t.Render(c.CompleteKey, c.CompleteArgs), reward));
+                break;
+        }
+    }
+
+    private void FlushOfferedNotice()
+    {
+        if (_offeredBatch <= 0)
+            return;
+        var count = _offeredBatch;
+        _offeredBatch = 0;
+        if (count == 1 && Contracts!.Offered.LastOrDefault() is { } only)
+            PostMessage(MessageCategory.Contract, MessageSeverity.Info, ContractTexts.Render(ContractTextKeys.OfferedLine, new[] { " " + (string.IsNullOrEmpty(only.Agent) ? "Mission Control" : only.Agent), MissionControl.TitleOf(only) }), "");
+        else
+            PostMessage(MessageCategory.Contract, MessageSeverity.Info, count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " new contracts are on offer", "Open Mission Control to read and accept them.");
     }
 
     /// <summary>Runs the contracts clock at the current time (the hub does it when Mission Control opens, so offers exist before any flight).</summary>
@@ -105,6 +193,7 @@ public sealed partial class DemoFreePlaySession
             return;
         Contracts!.HomeBody = HomeBodyName;
         Contracts.Tick(World.UniversalTime);
+        FlushOfferedNotice();
     }
 
     // ---- what the engine sees ---------------------------------------------------------------------------------------------------------------
@@ -311,7 +400,9 @@ public sealed partial class DemoFreePlaySession
         if (!ContractsActive)
             return 0;
         Contracts!.HomeBody = HomeBodyName;
-        return Contracts.RefreshOffers(World.UniversalTime, replace: true);
+        var made = Contracts.RefreshOffers(World.UniversalTime, replace: true);
+        FlushOfferedNotice();
+        return made;
     }
 
     /// <summary>The debug cheat: reputation up or down by <paramref name="amount"/>, undiminished by the difficulty. Career only.</summary>

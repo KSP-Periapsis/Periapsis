@@ -40,6 +40,7 @@ public sealed partial class HubView : CanvasLayer
     private ScienceArchiveWindow? _archive;
     private TechTreeWindow? _techTree;
     private AstronautComplexWindow? _complex;
+    private MissionControlWindow? _missionControl;
     private FacilityInfoPanel? _facilityInfo;
     private readonly PanelContainer _resourcePill;
     private readonly Label _scienceValue = UiKit.Text("0", UiTheme.FontBody);
@@ -368,6 +369,22 @@ public sealed partial class HubView : CanvasLayer
         return _complex;
     }
 
+    /// <summary>Plan 422: the Mission Control window, or null until <see cref="OpenMissionControl"/>.</summary>
+    public MissionControlWindow? MissionControl => _missionControl;
+
+    /// <summary>Plan 422: shows Mission Control of <paramref name="session"/> (built on the first call), or closes it when it is open.</summary>
+    public MissionControlWindow OpenMissionControl(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null)
+    {
+        if (_missionControl is null)
+        {
+            _missionControl = new MissionControlWindow(session);
+            _root.AddChild(_missionControl);
+        }
+        _missionControl.Toggle(open);
+        CallDeferred(nameof(Place));
+        return _missionControl;
+    }
+
     /// <summary>Plan 417: the building info panel, or null until <see cref="OpenFacilityInfo"/>.</summary>
     public FacilityInfoPanel? FacilityInfo => _facilityInfo;
 
@@ -457,6 +474,8 @@ public sealed partial class HubView : CanvasLayer
             _complex.SizeToViewport();
         if (_techTree is { Visible: true })
             _techTree.SizeToViewport();
+        if (_missionControl is { Visible: true })
+            _missionControl.SizeToViewport();
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);
         var noticeWidth = UiTheme.Px(UiTheme.ToastWidth);
         _notice.Position = new Vector2((size.X - noticeWidth) * 0.5f, size.Y - UiTheme.Px(UiTheme.HubNoticeBottom) - margin);

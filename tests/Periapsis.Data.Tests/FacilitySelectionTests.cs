@@ -62,7 +62,7 @@ public class FacilitySelectionTests
     [InlineData("SpaceplaneHangar", FacilityAction.VesselEditor)]
     [InlineData("LaunchPad", FacilityAction.LaunchPad)]
     [InlineData("TrackingStation", FacilityAction.TrackingStation)]
-    [InlineData("MissionControl", FacilityAction.Notice)]
+    [InlineData("MissionControl", FacilityAction.MissionControl)]
     [InlineData("ResearchAndDevelopment", FacilityAction.ScienceArchive)]
     [InlineData("Administration", FacilityAction.Notice)]
     [InlineData("AstronautComplex", FacilityAction.AstronautComplex)]

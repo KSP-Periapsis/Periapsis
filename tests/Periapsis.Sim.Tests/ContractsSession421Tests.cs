@@ -15,7 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 421: the session's side of reputation and contracts, on the demo session (one probe in a circular orbit of a body named Home, the pad body).</summary>
 public class ContractsSession421Tests
 {
-    private const string BodiesText = """
+    internal const string BodiesText = """
         BODY
         {
             id = 10
@@ -59,7 +59,7 @@ public class ContractsSession421Tests
         }
         """;
 
-    private static (DemoFreePlaySession Session, CareerState State) CareerSession(string mode = GameModeRules.Career, double funds = 50_000)
+    internal static (DemoFreePlaySession Session, CareerState State) CareerSession(string mode = GameModeRules.Career, double funds = 50_000)
     {
         var s = TestCraftHelper.CreateSession(bodyId: 20, bodiesConfigText: BodiesText);
         s.GameMode = mode;
