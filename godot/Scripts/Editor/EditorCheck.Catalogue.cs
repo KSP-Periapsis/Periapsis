@@ -47,6 +47,39 @@ public sealed partial class EditorCheck
             _report["perCategory"] = _categoryReport;
             Shot("editor-catalogue-first.png");
         });
+        // Plan 412: the size chips. A click on a chip narrows the category to parts of that size, two chips show the union, a chip off restores it; they combine with the search.
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            catalogue.SelectCategory("FuelTank");
+            var all = catalogue.ListedPartNames.Count;
+            _report["chipIds"] = catalogue.SizeChips.Select(c => c.Id).ToArray();
+            Check(catalogue.SizeChips.Count >= 9 && catalogue.SizeChips.Any(c => c.Id == "size1p5") && catalogue.SizeChips.Any(c => c.Id == "srf"), "the chip row lists the install's bulkhead profiles: " + string.Join(",", catalogue.SizeChips.Select(c => c.Id)));
+            Check(catalogue.SizeChipButton("size1") is { } one && one.IsVisibleInTree(), "the 1.25 m chip is on screen");
+            _report["fuelTanksAll"] = all;
+            FlowCheckInput.Click(View, catalogue.SizeChipButton("size1")!.GetGlobalRect().GetCenter());
+        });
+        Add(() => _stepSeconds > 0.3);
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            var one = catalogue.ListedPartNames.Count;
+            Check(catalogue.SelectedSizes.Contains("size1"), "the click switches the 1.25 m chip on");
+            var expected = Editor.PartCatalogue.ListedParts.Count(p => PartCatalogueQuery.CategoryOf(p) == "FuelTank" && PartSizeRules.ProfilesOf(p).Contains("size1"));
+            Check(one == expected && one > 0 && one < (int)_report["fuelTanksAll"], $"the grid lists the {expected} 1.25 m fuel tanks, listed {one} of {_report["fuelTanksAll"]}");
+            _report["fuelTanksSize1"] = one;
+            Shot("editor-catalogue-size1.png");
+            catalogue.SetSizeSelected("size2", true);
+            var two = catalogue.ListedPartNames.Count;
+            Check(two > one, $"two chips show the union of both sizes: {two} against {one}");
+            _report["fuelTanksSize1or2"] = two;
+            catalogue.SetSearch("fl");
+            var searched = catalogue.ListedPartNames.Count;
+            Check(searched <= two, $"the search narrows what the chips left: {searched}");
+            catalogue.SetSearch("");
+            catalogue.ClearSizes();
+            Check(catalogue.ListedPartNames.Count == (int)_report["fuelTanksAll"] && catalogue.SelectedSizes.Count == 0, "chips off restores the whole category");
+        });
         // Each category through its icon.
         for (var index = 0; index < 20; index++)
         {

@@ -35,6 +35,9 @@ public sealed partial class CataloguePanel : Control
     private Button? _showLockedButton;
     private bool _showLocked;
     private readonly HashSet<string> _lockedShown = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _sizes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _sizeButtons = new(StringComparer.Ordinal);
+    private IReadOnlyList<PartSizeChip> _sizeChips = Array.Empty<PartSizeChip>();
 
     /// <param name="parts">The parts to list (the catalogue's listed parts).</param>
     /// <param name="displayName">A part's display name (the localisation is the head's).</param>
@@ -91,6 +94,36 @@ public sealed partial class CataloguePanel : Control
 
     /// <summary>True when the category's icon-bar button shows an install glyph (not the initial).</summary>
     public bool CategoryHasGlyph(string category) => _iconButtons.TryGetValue(category, out var entry) && entry.Icon.Texture is not null;
+
+    /// <summary>Plan 412: the size chips above the grid, in order (the install's bulkhead profiles).</summary>
+    public IReadOnlyList<PartSizeChip> SizeChips => _sizeChips;
+
+    /// <summary>Plan 412: the profile ids switched on now (empty: no size filter).</summary>
+    public IReadOnlyCollection<string> SelectedSizes => _sizes;
+
+    /// <summary>Plan 412: the chip button of a profile id (the harness presses it), or null.</summary>
+    public Button? SizeChipButton(string id) => _sizeButtons.GetValueOrDefault(id);
+
+    /// <summary>Plan 412: switches one size chip on or off (what pressing it does); the grid follows.</summary>
+    public void SetSizeSelected(string id, bool on)
+    {
+        if (!_sizeButtons.TryGetValue(id, out var button))
+            return;
+        if (on)
+            _sizes.Add(id);
+        else
+            _sizes.Remove(id);
+        if (button.ButtonPressed != on)
+            button.SetPressedNoSignal(on);
+        Rebuild();
+    }
+
+    /// <summary>Plan 412: switches every size chip off.</summary>
+    public void ClearSizes()
+    {
+        _sizes.Clear();
+        Rebuild();
+    }
 
     /// <summary>Plan 407: true while the grid also lists the parts that are not unlocked yet (greyed, with a lock).</summary>
     public bool ShowingLocked => _showLocked;
@@ -173,6 +206,17 @@ public sealed partial class CataloguePanel : Control
         _showLockedButton.ToggleMode = true;
         _showLockedButton.Toggled += on => SetShowLocked(on);
         column.AddChild(_showLockedButton);
+        // Plan 412: a row of size chips (the parts' bulkhead profiles); any number on, combined with the category and the search.
+        _sizeChips = PartSizeRules.ChipsFor(_parts);
+        if (_sizeChips.Count > 0)
+        {
+            var chips = new HFlowContainer { Name = "SizeChips", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            chips.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            chips.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+            foreach (var chip in _sizeChips)
+                chips.AddChild(BuildSizeChip(chip));
+            column.AddChild(chips);
+        }
         column.AddChild(UiKit.HorizontalDivider());
 
         _grid = new GridContainer { Columns = UiTheme.EditorTileColumns, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -261,6 +305,30 @@ public sealed partial class CataloguePanel : Control
         return true;
     }
 
+    private Button BuildSizeChip(PartSizeChip chip)
+    {
+        var button = new Button
+        {
+            Name = "Size_" + chip.Id, Text = chip.Label, ToggleMode = true, FocusMode = FocusModeEnum.None,
+            TooltipText = chip.Id + ": " + chip.Count + (chip.Count == 1 ? " part" : " parts") + ". Pick several to see parts of any of those sizes.",
+            CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.ActionButtonHeight * 0.75f)),
+        };
+        button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+        UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+        var id = chip.Id;
+        button.Toggled += on =>
+        {
+            UiKit.Clicked?.Invoke();
+            if (on)
+                _sizes.Add(id);
+            else
+                _sizes.Remove(id);
+            Rebuild();
+        };
+        _sizeButtons[chip.Id] = button;
+        return button;
+    }
+
     private Button BuildIconButton(string category)
     {
         var size = UiTheme.Px(UiTheme.EditorIconButton);
@@ -315,6 +383,10 @@ public sealed partial class CataloguePanel : Control
         var shown = searching
             ? PartCatalogueQuery.Filter(pool, _displayName, _search)
             : PartCatalogueQuery.Filter(pool, _displayName, null, _category);
+        // Plan 412: the size chips narrow whatever the category or the search found.
+        shown = PartSizeRules.Filter(shown, _sizes);
+        foreach (var (id, chipButton) in _sizeButtons)
+            UiKit.SetButtonLook(chipButton, _sizes.Contains(id) ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         _lockedShown.Clear();
         foreach (var part in shown)
         {
@@ -331,8 +403,8 @@ public sealed partial class CataloguePanel : Control
             entry.Button.Modulate = gated && ShownIn(name).Count == 0 ? new Color(1f, 1f, 1f, 0.4f) : UiTheme.NoModulate;
         if (_count is not null)
         {
-            var hidden = gated && !_showLocked ? (searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartCatalogueQuery.Filter(_parts, _displayName, null, _category)).Count - shown.Count : 0;
-            _count.Text = $"{shown.Count} part{(shown.Count == 1 ? "" : "s")}" + (searching ? " matching" : " in " + _category) + (hidden > 0 ? $" ({hidden} locked, hidden)" : "");
+            var hidden = gated && !_showLocked ? PartSizeRules.Filter(searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartCatalogueQuery.Filter(_parts, _displayName, null, _category), _sizes).Count - shown.Count : 0;
+            _count.Text = $"{shown.Count} part{(shown.Count == 1 ? "" : "s")}" + (searching ? " matching" : " in " + _category) + (_sizes.Count > 0 ? " of size " + string.Join(", ", _sizes.Select(PartSizeRules.LabelOf)) : "") + (hidden > 0 ? $" ({hidden} locked, hidden)" : "");
         }
     }
 

@@ -327,29 +327,38 @@ public sealed partial class EditorScene : Node3D
         }
     }
 
-    /// <summary>Plan 409: how far the editor's selection and hover outlines stand off the part, in screen pixels at any distance (the shader's default is the same); the colour is see-through, so the part shows in the rim and the tint never hides it.</summary>
-    public const float OutlinePixels = 3.0f;
+    /// <summary>
+    /// Plan 412: how far the highlight's skin stands off the part's surface, in screen pixels at any distance (the shader's default is the same): enough to win the depth test against the
+    /// part itself, too little to show as a gap. The highlight is a see-through fill over the whole part, plus a soft glow toward its silhouette (plan 409's thin outline showed only at the top
+    /// and bottom of a tank).
+    /// </summary>
+    public const float OutlinePixels = 1.0f;
 
     private static ShaderMaterial BuildOutlineMaterial()
     {
         var shader = new Shader
         {
             Code = @"shader_type spatial;
-render_mode unshaded, cull_front, depth_draw_never, blend_mix, shadows_disabled;
+render_mode unshaded, cull_back, depth_draw_never, blend_mix, shadows_disabled;
 uniform vec4 outline_colour : source_color = vec4(0.3, 0.86, 0.95, 1.0);
-uniform float pixel_width = 3.0;
-uniform float opacity = 0.55;
+uniform float pixel_width = 1.0;
+uniform float inflate = 0.08;
+uniform float fill = 0.38;
+uniform float rim_strength = 0.4;
+uniform float rim_power = 2.2;
 void vertex() {
     vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
     vec4 world = MODEL_MATRIX * vec4(VERTEX, 1.0);
     float dist = length(world.xyz - CAMERA_POSITION_WORLD);
     float per_pixel = 2.0 * dist / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-    world.xyz += n * per_pixel * pixel_width;
+    world.xyz += n * (inflate + per_pixel * pixel_width);
     POSITION = PROJECTION_MATRIX * VIEW_MATRIX * world;
 }
 void fragment() {
+    float facing = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+    float rim = pow(1.0 - facing, rim_power);
     ALBEDO = outline_colour.rgb;
-    ALPHA = outline_colour.a * opacity;
+    ALPHA = clamp((fill + rim * rim_strength) * outline_colour.a, 0.0, 0.85);
 }
 ",
         };

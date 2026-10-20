@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
+using System.Globalization;
 using Godot;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Career;
 using Periapsis.Sim.Messages;
+using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
 
@@ -37,6 +40,12 @@ public sealed partial class HubView : CanvasLayer
     private ScienceArchiveWindow? _archive;
     private TechTreeWindow? _techTree;
     private AstronautComplexWindow? _complex;
+    private readonly PanelContainer _resourcePill;
+    private readonly Label _scienceValue = UiKit.Text("0", UiTheme.FontBody);
+    private readonly Label _fundsValue = UiKit.Text("0", UiTheme.FontBody);
+    private readonly Label _reputationValue = UiKit.Text("0", UiTheme.FontBody);
+    private readonly Control _scienceBox, _fundsBox, _reputationBox;
+    private string? _resourceMode;
 
     public HubView()
     {
@@ -101,6 +110,19 @@ public sealed partial class HubView : CanvasLayer
         column.AddChild(_settings);
         _title = UiKit.Panel(column, active: true);
 
+        // Plan 412: what the game holds, top centre: science points in Science and Career, funds and reputation in Career.
+        var resources = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        resources.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        _scienceBox = ResourceCell("Science", _scienceValue, "ScienceValue", "Science points in hand");
+        _fundsBox = ResourceCell("Funds", _fundsValue, "FundsValue", "Funds in hand");
+        _reputationBox = ResourceCell("Reputation", _reputationValue, "ReputationValue", "Reputation");
+        resources.AddChild(_scienceBox);
+        resources.AddChild(_fundsBox);
+        resources.AddChild(_reputationBox);
+        _resourcePill = UiKit.PillPanel(resources, UiTheme.CornerRadius);
+        _resourcePill.Name = "ResourcePill";
+        _resourcePill.Visible = false;
+
         var hoverBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         hoverBox.AddThemeConstantOverride("separation", 0);
         _hoverName = UiKit.Text("", UiTheme.FontBody);
@@ -120,6 +142,65 @@ public sealed partial class HubView : CanvasLayer
 
     /// <summary>Raised with the rate a click on the warp bar's step buttons asks for.</summary>
     public event Action<double>? WarpRequested;
+
+    private static VBoxContainer ResourceCell(string caption, Label value, string name, string tooltip)
+    {
+        var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass, TooltipText = tooltip };
+        box.AddThemeConstantOverride("separation", 0);
+        box.AddChild(UiKit.Text(caption.ToUpperInvariant(), UiTheme.FontCaption, UiTheme.TextDim));
+        value.Name = name;
+        box.AddChild(value);
+        return box;
+    }
+
+    /// <summary>Plan 412: the game's mode for the resource pill (Sandbox shows none, Science the science points, Career all three).</summary>
+    public void SetResourceMode(string? mode)
+    {
+        _resourceMode = mode;
+        SetResources(CareerFiles.State);
+    }
+
+    /// <summary>Plan 412: shows the science points (Science and Career) and the funds and reputation (Career) of <paramref name="state"/>; hides the pill in a sandbox game or with no state.</summary>
+    public void SetResources(CareerState? state)
+    {
+        var science = state is not null && GameModeRules.HasScience(_resourceMode);
+        var funds = state is not null && GameModeRules.HasFunds(_resourceMode);
+        var reputation = state is not null && GameModeRules.HasReputation(_resourceMode);
+        _scienceBox.Visible = science;
+        _fundsBox.Visible = funds;
+        _reputationBox.Visible = reputation;
+        var any = science || funds || reputation;
+        if (_resourcePill.Visible != any)
+        {
+            _resourcePill.Visible = any;
+            CallDeferred(nameof(Place));
+        }
+        if (state is null)
+            return;
+        var invariant = CultureInfo.InvariantCulture;
+        var scienceText = state.Science.ToString("N1", invariant);
+        var fundsText = state.Funds.ToString("N0", invariant);
+        var reputationText = state.Reputation.ToString("N0", invariant);
+        if (_scienceValue.Text != scienceText || _fundsValue.Text != fundsText || _reputationValue.Text != reputationText)
+        {
+            _scienceValue.Text = scienceText;
+            _fundsValue.Text = fundsText;
+            _reputationValue.Text = reputationText;
+            CallDeferred(nameof(Place));
+        }
+    }
+
+    /// <summary>The resource pill (top centre), for the harness.</summary>
+    public Control ResourcePill => _resourcePill;
+
+    /// <summary>The science points as drawn, or null while that cell is hidden.</summary>
+    public string? ScienceText => _scienceBox.Visible && _resourcePill.Visible ? _scienceValue.Text : null;
+
+    /// <summary>The funds as drawn, or null while that cell is hidden.</summary>
+    public string? FundsText => _fundsBox.Visible && _resourcePill.Visible ? _fundsValue.Text : null;
+
+    /// <summary>The reputation as drawn, or null while that cell is hidden.</summary>
+    public string? ReputationText => _reputationBox.Visible && _resourcePill.Visible ? _reputationValue.Text : null;
 
     /// <summary>The local solar time text ("06:30").</summary>
     public string ClockText => _clock.Text;
@@ -173,6 +254,8 @@ public sealed partial class HubView : CanvasLayer
         AddChild(_root);
         _root.AddChild(_title);
         _root.AddChild(_messageRail);
+        _root.AddChild(_resourcePill);
+        _resourcePill.Resized += Place;
         _root.AddChild(_hover);
         _root.AddChild(_notice);
         _root.AddChild(_warpBar);
@@ -272,11 +355,11 @@ public sealed partial class HubView : CanvasLayer
     public AstronautComplexWindow? Complex => _complex;
 
     /// <summary>Plan 408: shows the astronaut complex of <paramref name="session"/> (built on the first call), or closes it when it is open.</summary>
-    public AstronautComplexWindow OpenAstronautComplex(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null)
+    public AstronautComplexWindow OpenAstronautComplex(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null, string? dataDirectory = null)
     {
         if (_complex is null)
         {
-            _complex = new AstronautComplexWindow(session);
+            _complex = new AstronautComplexWindow(session, dataDirectory);
             _root.AddChild(_complex);
         }
         _complex.Toggle(open);
@@ -349,12 +432,13 @@ public sealed partial class HubView : CanvasLayer
         var margin = UiTheme.Px(UiTheme.Margin);
         _title.Position = new Vector2(margin, margin);
         _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, margin);
+        _resourcePill.Position = new Vector2((size.X - _resourcePill.Size.X) * 0.5f, margin);
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)
-            _archive.Position = new Vector2(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), margin);
-        if (_complex is not null && !_complex.Moved)
-            _complex.Position = new Vector2(margin, margin + _title.Size.Y + UiTheme.Px(UiTheme.Gap));
+            _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), margin);
+        if (_complex is { Visible: true })
+            _complex.SizeToViewport();
         if (_techTree is { Visible: true })
             _techTree.SizeToViewport();
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);

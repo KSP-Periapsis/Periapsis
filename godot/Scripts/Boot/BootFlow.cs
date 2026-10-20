@@ -36,6 +36,7 @@ public partial class BootFlow : Node
     private string _installRoot = "";
     private readonly CanvasLayer _layer = new() { Layer = 10 };
     private Control? _screen;
+    private MenuScene? _menuScene;
     private Boot? _boot;
     private BootRequest? _pending;
     private bool _menuMode;
@@ -96,6 +97,9 @@ public partial class BootFlow : Node
         AddChild(_fps);
         ApplyDisplay();
         _settings.Changed += ApplyDisplay;
+        // Plan 412 diagnostic: PERIAPSIS_WINDOW_SIZE=3440x1440 sizes the window beyond what --resolution is allowed (the ultrawide pictures on a smaller desktop).
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_WINDOW_SIZE")?.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var ww) && int.TryParse(wh[1], out var wHeight))
+            Callable.From(() => { GetWindow().Borderless = true; GetWindow().Position = Vector2I.Zero; GetWindow().Size = new Vector2I(ww, wHeight); }).CallDeferred();
         var bootHarness = IsFlowScenario(harness);
         if (!bootHarness && HasDirectArgument())
         {
@@ -367,7 +371,15 @@ public partial class BootFlow : Node
             CrewFigureLibrary.PrefetchEarly(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), new[] { false, true }, GD.Print);
         ClearScreen();
         var folder = new GameFolder(_savesRoot);
-        var menu = new StartMenu(folder, CareerTextsForInstall());
+        // Plan 412: the home planet seen from space behind the menu. A scripted run has none (its timings and pictures are the menu's own) unless PERIAPSIS_MENU_SCENE=on asks for it.
+        var sceneEnv = System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SCENE");
+        var scene = sceneEnv == "on" || (sceneEnv != "off" && ReadArg("-harness") is null && !string.IsNullOrEmpty(_installRoot) && Directory.Exists(Path.Combine(_installRoot, "KSP_x64_Data")));
+        if (scene)
+        {
+            _menuScene = new MenuScene(_installRoot, GD.Print);
+            AddChild(_menuScene);
+        }
+        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene };
         menu.NewGameRequested += (name, overwrite) =>
         {
             // Plan 310: the menu asked and the player agreed; the old game of that name goes first (only that folder).
@@ -420,6 +432,8 @@ public partial class BootFlow : Node
         menu.ExitRequested += () => GetTree().Quit();
         _layer.AddChild(menu);
         _screen = menu;
+        if (_menuScene is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SHOT") is { Length: > 0 } shotPath)
+            AddChild(new MenuShot(this, menu, _menuScene, shotPath, System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SHOT_PAGE")));
         if (message is not null)
             Callable.From(() => menu.ShowMessage(message, true)).CallDeferred();
         _check?.OnScreen(menu);
@@ -427,6 +441,12 @@ public partial class BootFlow : Node
 
     private void ClearScreen()
     {
+        if (_menuScene is not null)
+        {
+            RemoveChild(_menuScene);
+            _menuScene.QueueFree();
+            _menuScene = null;
+        }
         if (_screen is null)
             return;
         _layer.RemoveChild(_screen);

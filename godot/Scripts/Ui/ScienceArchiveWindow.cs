@@ -19,10 +19,16 @@ namespace Periapsis.GodotHead.Ui;
 public sealed partial class ScienceArchiveWindow : DraggablePanel
 {
     /// <summary>Unscaled width of the window. [H] our choice, wider than a part window for the row text and its bar.</summary>
-    public const float Width = 520f;
+    public const float Width = 760f;
 
     /// <summary>Tallest the list grows before it scrolls, in unscaled pixels. [H] our choice.</summary>
-    public const float MaxListHeight = 380f;
+    public const float MaxListHeight = 900f;
+
+    /// <summary>Fewest rows' worth of height the list keeps, unscaled pixels.</summary>
+    public const float MinListHeight = 240f;
+
+    /// <summary>Share of the screen's height the list may take (plan 412: the window is larger than a part window, with a maximum, not full screen).</summary>
+    public const float ListScreenShare = 0.62f;
 
     private const string AnyText = "All";
 
@@ -197,8 +203,16 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
             }
             AddRow(row);
         }
-        _scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(Mathf.Clamp(model.Rows.Count * 80f, 120f, MaxListHeight)));
+        _scroll.CustomMinimumSize = new Vector2(0, ListHeight(model.Rows.Count));
         CallDeferred(Control.MethodName.ResetSize);
+    }
+
+    /// <summary>The list's height for <paramref name="rows"/> rows: what they need, from the minimum up to the smaller of the maximum and a share of the screen.</summary>
+    private double ListHeight(int rows)
+    {
+        var screen = IsInsideTree() ? GetViewport().GetVisibleRect().Size.Y : 1080f;
+        var most = Mathf.Max(UiTheme.Px(MinListHeight), Mathf.Min(UiTheme.Px(MaxListHeight), screen * ListScreenShare));
+        return Mathf.Clamp(UiTheme.Px(rows * 80f), UiTheme.Px(MinListHeight), most);
     }
 
     private static void Fill(OptionButton choice, IReadOnlyList<string> values, string? selected)

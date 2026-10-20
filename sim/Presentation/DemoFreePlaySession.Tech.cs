@@ -179,4 +179,25 @@ public sealed partial class DemoFreePlaySession
         var check = TechRules.Check(tree, Tech, node.Id, ScienceBalance, TechEnabled);
         return new TechNodeDetail(view, node.Description, rule, parents, parts, check, TechRules.Words(check, node));
     }
+
+    /// <summary>
+    /// Plan 412: what a search of the tech tree looks in, per node: its title and id and the name and title of every part it unlocks, lower case. Built from the tree's hidden-node rule, so it holds the
+    /// nodes the screen draws. Empty with no tree.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> BuildTechSearchIndex()
+    {
+        var index = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (TechTree is null)
+            return index;
+        foreach (var view in BuildTechTree().Nodes)
+        {
+            var text = new System.Text.StringBuilder();
+            text.Append(view.Title).Append(' ').Append(view.Id);
+            if (TechParts is not null)
+                foreach (var p in TechRules.PartsOf(TechParts, view.Id))
+                    text.Append(' ').Append(PartDisplayName(p)).Append(' ').Append(p.Name);
+            index[view.Id] = text.ToString().ToLowerInvariant();
+        }
+        return index;
+    }
 }

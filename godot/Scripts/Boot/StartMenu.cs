@@ -52,6 +52,9 @@ public sealed partial class StartMenu : Control
     private Button _flagButton = null!;
     private ScrollContainer _difficultyScroll = null!;
 
+    /// <summary>Plan 412: true when a scene is drawn behind the menu, so it paints no backdrop. Set before the menu enters the tree.</summary>
+    public bool TransparentBackdrop { get; init; }
+
     /// <summary>The difficulty page's scrolling option list (the harness turns its wheel).</summary>
     public ScrollContainer DifficultyScroll => _difficultyScroll;
     private Ui.FlagPicker? _flagPicker;
@@ -157,9 +160,13 @@ public sealed partial class StartMenu : Control
     {
         Theme = UiKit.BuildTheme();
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var back = new ColorRect { Color = new Color(0.01f, 0.01f, 0.03f), MouseFilter = MouseFilterEnum.Ignore };
-        back.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(back);
+        // Plan 412: with the planet scene behind it (BootFlow's MenuScene) the menu draws no backdrop of its own.
+        if (!TransparentBackdrop)
+        {
+            var back = new ColorRect { Color = new Color(0.01f, 0.01f, 0.03f), MouseFilter = MouseFilterEnum.Ignore };
+            back.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            AddChild(back);
+        }
         var centre = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
         centre.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(centre);

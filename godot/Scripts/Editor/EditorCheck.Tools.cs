@@ -121,9 +121,15 @@ public sealed partial class EditorCheck
                 CollectNamed(Editor.Scene.HolderAt(want[0])!, EditorScene.HoverOutlineName, found);
             Check(found.Count > 0 && found.All(o => Close(OutlineColour(o), colour)), $"hover {label}: the drawn outline's own colour must be {colour}");
             _tools["hover " + label] = new { outlined = got, colour = $"{colour.R:F2},{colour.G:F2},{colour.B:F2}", copies, hovered = Editor.HoveredEntry };
-            if (shot is not null)
-                Shot(shot);
         });
+        // Plan 412: the picture waits for a rendered frame (the shell was added in the step above, and a shot reads the last frame drawn).
+        if (shot is not null)
+        {
+            // The editor clears a hover the real pointer is not over on its next look, so the picture sets it again and takes the frame right after.
+            Do(() => Editor.Scene.SetHoverOutline(expected().ToList(), colour));
+            Wait(0.04);
+            Do(() => Shot(shot));
+        }
     }
 
     private void AddToolsHover()
@@ -136,6 +142,10 @@ public sealed partial class EditorCheck
         HoverAt("engine", () => IndexOf("liquidEngine"), () => Front, () => new[] { IndexOf("liquidEngine") }, EditorScene.HoverPartColour, "editor-tools-hover-engine.png");
         HoverAt("fin pair", () => IndexOf("basicFin"), () => OutwardFrom(Entry(IndexOf("basicFin")).AssemblyPose.Position, Entry(1).AssemblyPose.Position),
             () => Editor.Draft.Entries.Select((e, i) => (e, i)).Where(x => x.e.PartName == "basicFin").Select(x => x.i), EditorScene.HoverPartColour, "editor-tools-hover-fins.png");
+
+        // Plan 412: the highlight is a tinted shell over the whole part: a fuel tank shows it on its large side faces, not only at its ends.
+        int TankIndex() => Editor.Draft.Entries.Select((e, i) => (e, i)).First(x => x.e.PartName.StartsWith("fuelTank", StringComparison.Ordinal)).i;
+        HoverAt("tank", TankIndex, () => Front, () => new[] { TankIndex() }, EditorScene.HoverPartColour, "editor-tools-hover-tank.png");
 
         // The selection keeps its colour: the engine selected under the Move tool, the pod hovered, then the engine hovered (it is left out of the hover).
         Do(() => Editor.ToolStrip.Choose(EditorHangarTool.Move));

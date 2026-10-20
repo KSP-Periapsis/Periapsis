@@ -91,6 +91,12 @@ public sealed partial class EditorCheck
             var view = w.GetViewportRect().Size;
             Check(w.GlobalPosition.X >= 0 && w.GlobalPosition.Y >= 0 && w.GlobalPosition.X + w.Size.X <= view.X + 1 && w.GlobalPosition.Y + w.Size.Y <= view.Y + 1, $"the window is on screen: {w.GlobalPosition} {w.Size} in {view}");
             Check(w.Canvas.Size.X > 400 && w.Canvas.Size.Y > 250, $"the canvas has room: {w.Canvas.Size}");
+            // Plan 412: the window fills the screen inside its margin, and the tree opens zoomed to fit (every tile painted at once).
+            var margin = UiTheme.Px(TechTreeWindow.ScreenMargin);
+            Check(Math.Abs(w.Size.X - (view.X - 2f * margin)) < 2f && Math.Abs(w.Size.Y - (view.Y - 2f * margin)) < 2f, $"the tree window fills the screen less the margin: {w.Size} in {view}");
+            Check(w.Canvas.DrawnTiles == 61 && w.Canvas.DrawnEdges > 0, $"the tree opens zoomed to fit: {w.Canvas.DrawnTiles} tiles and {w.Canvas.DrawnEdges} links painted");
+            _report["openZoom"] = w.Canvas.Zoom;
+            _report["indexCells"] = new[] { w.Canvas.IndexCells.NodeCells, w.Canvas.IndexCells.EdgeCells };
             _report["windowSize"] = new[] { w.Size.X, w.Size.Y };
             _report["canvasSize"] = new[] { w.Canvas.Size.X, w.Canvas.Size.Y };
             Shot("tech-tree-start.png");
@@ -182,6 +188,19 @@ public sealed partial class EditorCheck
             var w = TechWindow!;
             Check(w.Canvas.Zoom > TechTreeCanvas.StartZoom, $"the wheel zooms in, zoom now {w.Canvas.Zoom}");
             _report["zoomAfter"] = w.Canvas.Zoom;
+            // Plan 412: the search lights the matching nodes, dims the rest and steps through them.
+            w.SearchBox.Text = "rocketry";
+            w.SearchBox.EmitSignal(LineEdit.SignalName.TextChanged, "rocketry");
+            Check(w.SearchMatches.Count >= 3 && w.Canvas.Matches is { Count: >= 3 }, $"a search for 'rocketry' finds the rocketry nodes: {w.SearchMatches.Count}");
+            Check(w.SelectedId == w.SearchMatches[0], "the first match is selected");
+            w.SearchBox.EmitSignal(LineEdit.SignalName.TextChanged, "flea");
+            _report["fleaMatches"] = w.SearchMatches.ToArray();
+            Check(w.SearchMatches.Count >= 1 && w.SearchMatches.Contains("start"), "a part name (the Flea booster, a start-node part) finds the node that unlocks it: " + string.Join(",", w.SearchMatches));
+            Check(w.Canvas.Zoom > 0 && w.Canvas.ZoomTarget >= 0.8f, "the search zooms in to read the match");
+            w.SearchBox.EmitSignal(LineEdit.SignalName.TextChanged, "zzzzz");
+            Check(w.SearchMatches.Count == 0 && w.SearchCountText == "no match", "no match says so");
+            w.SearchBox.EmitSignal(LineEdit.SignalName.TextChanged, "");
+            Check(w.Canvas.Matches is null, "an empty search ends the highlight");
             TechWindow!.Toggle(false);
         });
 

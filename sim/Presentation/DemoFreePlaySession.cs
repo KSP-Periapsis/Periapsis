@@ -10211,7 +10211,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     var animate = IsAnimateGenericName(part.PartName);
                     var drill = IsAnimationGroupDeployPart(part.PartName); // plan 208: DEPLOY_B (stowed) to DEPLOY_A (deployed)
                     if (state.Phase is Craft.DeployPhase.Extending or Craft.DeployPhase.Retracting
-                        && !(animate && !IsAnimateGenericToggleName(part.PartName)))
+                        && !(animate && !IsAnimateGenericToggleName(part.PartName) && !ExperimentOpensPart(part.PartName)))
                         settled = false;
                     var resolved = drill
                         ? Aero.DragCubeBlend.ForAnimationGroupFraction(cubes, state.FractionTowardExtended)
@@ -10289,6 +10289,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 if (part.PartName is not null && IsAnimationGroupDeployPart(part.PartName))
                 {
                     transitionTime = DrillTransitionSeconds; // plan 208 [H]
+                }
+                else if (part.PartName is not null && ExperimentOpensPart(part.PartName))
+                {
+                    // Plan 412: an experiment's doors or boom move for the experiment, whether or not the part has a toggle.
+                    transitionTime = AnimateGenericTransitionTime;
                 }
                 else if (part.PartName is not null && IsAnimateGenericName(part.PartName))
                 {

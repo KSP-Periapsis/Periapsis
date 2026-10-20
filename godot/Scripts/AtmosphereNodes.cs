@@ -124,7 +124,7 @@ public sealed class AtmosphereNodes
     /// <param name="globeFor">Plan 389: the far-globe material of a body id (it gets its own body's haze), or null.</param>
     /// <param name="towardsSunSim">Unit direction toward the sun in the same sim axes, or null.</param>
     public void Update(
-        RenderFrameSnapshot frame, Sim.World.World world, System.Func<int, Node3D?> bodyNodeFor, Camera3D camera, Vector3 towardsSunWorld, int focusBodyId,
+        RenderFrameSnapshot frame, Sim.World.World? world, System.Func<int, Node3D?> bodyNodeFor, Camera3D camera, Vector3 towardsSunWorld, int focusBodyId,
         Vec3? craftFromBodyCentre, Vec3? towardsSunSim, System.Func<int, ShaderMaterial?>? globeFor = null)
     {
         var zenith = 0.0;
@@ -247,12 +247,15 @@ public sealed class AtmosphereNodes
         return null;
     }
 
-    private bool VisualFor(Sim.World.World world, int bodyId, out BodyAtmosphereVisual? visual)
+    /// <summary>Plan 412: gives a body's air without a world (the start menu's planet is drawn before any game is loaded); <c>Update</c> may then be called with a null world.</summary>
+    public void SetVisual(int bodyId, BodyAtmosphereVisual? visual) => _visuals[bodyId] = visual;
+
+    private bool VisualFor(Sim.World.World? world, int bodyId, out BodyAtmosphereVisual? visual)
     {
         if (!_visuals.TryGetValue(bodyId, out visual))
         {
             visual = null;
-            foreach (var b in world.Bodies)
+            foreach (var b in world?.Bodies ?? System.Array.Empty<Sim.Bodies.BodyRecord>())
             {
                 if (b.Id == bodyId)
                 {

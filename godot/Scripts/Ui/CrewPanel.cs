@@ -40,6 +40,8 @@ public sealed partial class CrewPanel : DraggablePanel
     private readonly Label _detailName;
     private readonly Label _detailLines;
     private readonly Button _detailEva;
+    private readonly Button _detailReport;
+    private readonly CrewContextMenu _menu = new();
     private Button? _board;
     private string _shown = "";
     // Plan 362: a tile is a viewport with a world of its own, some ten milliseconds to make: at most one is made per refresh, so a window opened before the warm-up got to it never stops a frame
@@ -108,7 +110,57 @@ public sealed partial class CrewPanel : DraggablePanel
         _details.AddChild(UiKit.HorizontalDivider());
         _details.AddChild(_detailName);
         _details.AddChild(_detailLines);
-        _details.AddChild(_detailEva);
+        // Plan 412: Crew report beside EVA, for a person whose part carries the crew report experiment (plan 405's dialog opens with the result).
+        _detailReport = UiKit.IconButton(null, "Crew report", "Run the crew report of the part this person is in");
+        _detailReport.Name = "CrewReport";
+        _detailReport.Pressed += () => RunCrewReport(_selected);
+        var buttons = new HBoxContainer { Name = "DetailButtons", MouseFilter = MouseFilterEnum.Ignore };
+        buttons.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        _detailEva.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _detailReport.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _detailReport.Visible = false;
+        buttons.AddChild(_detailEva);
+        buttons.AddChild(_detailReport);
+        _details.AddChild(buttons);
+        AddChild(_menu);
+    }
+
+    /// <summary>Plan 412: the Crew report button of the details (visible only for a person whose part has the experiment), for the harness.</summary>
+    public Button CrewReportButton => _detailReport;
+
+    /// <summary>Plan 412: the portrait right-click menu.</summary>
+    public CrewContextMenu ContextMenu => _menu;
+
+    /// <summary>Plan 412: runs the person's crew report (what the button and the menu entry do); a refusal is said through <see cref="Message"/>.</summary>
+    public void RunCrewReport(string? name)
+    {
+        if (name is null)
+            return;
+        if (_session.RunCrewReport(name) is { } failed)
+            Message?.Invoke("Cannot run the crew report: " + failed);
+    }
+
+    /// <summary>Plan 412: opens the right-click menu for a person at a viewport position: EVA, and Crew report where the person's part has it.</summary>
+    public void OpenContextMenu(string name, Vector2 at)
+    {
+        if (!_aboard.Contains(name))
+            return;
+        Select(name);
+        var entries = new List<(string, string, string, bool, Action)>
+        {
+            ("Eva", "EVA", "Send this person outside", true, () =>
+            {
+                if (_session.GoEva(name) is { } failed)
+                    Message?.Invoke("Cannot go outside: " + failed);
+            }),
+        };
+        if (_session.CrewReportAvailable(name))
+        {
+            var refusal = _session.CrewReportRefusal(name);
+            var enabled = refusal is null or "holds a result";
+            entries.Add(("CrewReport", refusal == "holds a result" ? "Review report" : "Crew report", enabled ? "Run the crew report of the part this person is in" : "Not now: " + refusal, enabled, () => RunCrewReport(name)));
+        }
+        _menu.OpenAt(at, entries);
     }
 
     /// <summary>The header line as drawn.</summary>
@@ -240,6 +292,7 @@ public sealed partial class CrewPanel : DraggablePanel
                     var female = _session.Roster.Find(row.Name)?.Female == true;
                     var tile = new CrewPortraitTile(row.Name, (row.Role.Length == 0 ? "Crew" : row.Role) + (row.Level.Length > 0 ? " " + row.Level : ""), female, _dataDirectory, _mood, _log);
                     tile.Clicked += Select;
+                    tile.ContextRequested += OpenContextMenu;
                     _tiles[row.Name] = tile;
                 }
                 if (_selected is not null && !_aboard.Contains(_selected))
@@ -303,5 +356,15 @@ public sealed partial class CrewPanel : DraggablePanel
             _detailLines.Text = text;
         if (_detailName.Text != name)
             _detailName.Text = name;
+        // Plan 412: Crew report only where the person's part has the experiment; a refusal (not in this situation, ...) greys it with the reason, a held report is reviewed instead.
+        var available = _session.CrewReportAvailable(name);
+        _detailReport.Visible = available;
+        if (available)
+        {
+            var refusal = _session.CrewReportRefusal(name);
+            _detailReport.Text = refusal == "holds a result" ? "Review report" : "Crew report";
+            _detailReport.Disabled = refusal is not (null or "holds a result");
+            _detailReport.TooltipText = _detailReport.Disabled ? "Not now: " + refusal : "Run the crew report of the part this person is in";
+        }
     }
 }

@@ -368,6 +368,8 @@ public sealed partial class DemoFreePlaySession
         var state = ScienceStateOf(vesselIndex, partId);
         SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, true, false, data)));
         RaiseScience(ScienceEventKind.Collected, VesselNameOf(vesselIndex), partId, data, 0.0);
+        // Plan 412: a part whose config carries a deploy animation opens it for the experiment.
+        PlayExperimentAnimation(vesselIndex, partId, part.PartName, open: true);
         PostMessage(MessageCategory.Science, MessageSeverity.Info, def.Title, ScienceText(data.ResultKey, ""));
         _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partId, module, ScienceDialogMode.Result));
         return null;
@@ -408,6 +410,9 @@ public sealed partial class DemoFreePlaySession
             return refusal;
         var state = ScienceStateOf(vesselIndex, partId);
         SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, false, false, null)));
+        // Plan 412: resetting the experiment closes what it opened.
+        if (TryFindPart(World.Vessels[vesselIndex], partId, out var resetPart))
+            PlayExperimentAnimation(vesselIndex, partId, resetPart.PartName, open: false);
         return null;
     }
 

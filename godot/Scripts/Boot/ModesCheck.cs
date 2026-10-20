@@ -323,6 +323,11 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             var line = Flight.HubModeText;
             _report["hubModeLine"] = line;
             Check(line == "Career, Custom difficulty", $"the hub must show the mode and difficulty (read '{line}')");
+            // Plan 412: the hub's resource pill: a career game shows science, funds and reputation from its career state.
+            var view = Flight.Hub!.View;
+            _report["hubResources"] = new[] { view.ScienceText, view.FundsText, view.ReputationText };
+            Check(view.ResourcePill.Visible && view.ScienceText == "0.0" && view.FundsText == "25,000" && view.ReputationText == "0", $"the career hub must show science 0.0, funds 25,000 and reputation 0 (read {view.ScienceText}, {view.FundsText}, {view.ReputationText})");
+            Check(view.ResourcePill.GetGlobalRect().GetCenter().X > 0 && Math.Abs(view.ResourcePill.GetGlobalRect().GetCenter().X - view.GetViewport().GetVisibleRect().Size.X * 0.5) < 3, "the pill is centred at the top");
             Shot("modes-hub.png");
         });
 

@@ -61,12 +61,13 @@ public sealed partial class HubController : Node
 
     /// <summary>Shows the hub: the title, the camera framing the site, the picker live.</summary>
     /// <param name="gameName">The active game's name for the title line (empty for a run with no game).</param>
-    public void Enter(string gameName, string modeLine = "")
+    public void Enter(string gameName, string modeLine = "", string? mode = null)
     {
         _active = true;
         View.Visible = true;
         View.SetGame(gameName);
         View.SetMode(modeLine);
+        View.SetResourceMode(mode);
         View.SetResumeVisible(_vesselInWorld());
         _camera.MinDistanceMetres = MinDistanceMetres;
         _camera.MaxDistanceMetres = MaxDistanceMetres;
@@ -182,5 +183,6 @@ public sealed partial class HubController : Node
             View.SetHover(null, "", Vector2.Zero);
         }
         View.SetResumeVisible(_vesselInWorld());
+        View.SetResources(Ui.CareerFiles.State);
     }
 }

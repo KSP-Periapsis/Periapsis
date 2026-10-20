@@ -24,6 +24,26 @@ public sealed partial class CrewPortraitTile : VBoxContainer
     public const float DisplayPixels = 78f;
 
     private static long _lastBuildFrame = -1;
+
+    /// <summary>Plan 412: snapshots already taken, by person and level text; a roster row reuses its picture until the level changes.</summary>
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D> Snapshots = new();
+
+    /// <summary>Plan 412: forgets every snapshot (a new game or install).</summary>
+    public static void ClearSnapshots() => Snapshots.Clear();
+
+    /// <summary>Plan 412: true for a tile that renders its figure once, copies the picture to a plain texture and frees the figure and viewport (the Astronaut Complex rows).</summary>
+    public bool StaticSnapshot { get; init; }
+
+    /// <summary>Plan 412: a compact tile shows the picture only (the owner draws the name and trait).</summary>
+    public bool Compact { get; init; }
+
+    /// <summary>Plan 412: the cache key of a static tile (person and level), or empty.</summary>
+    public string SnapshotKey { get; init; } = "";
+
+    /// <summary>Plan 412: the finished snapshot of a static tile, or null while it is being made.</summary>
+    public Texture2D? Snapshot { get; private set; }
+
+    private int _snapshotWait = -1;
     private static long _lastUpdateFrame = -1;
     private static readonly System.Collections.Generic.List<CrewPortraitTile> Live = new();
     private long _servedAt;
@@ -68,6 +88,9 @@ public sealed partial class CrewPortraitTile : VBoxContainer
 
     /// <summary>Raised with the person's name when the picture is clicked.</summary>
     public event Action<string>? Clicked;
+
+    /// <summary>Plan 412: raised with the person and the pointer's viewport position when the portrait is right-clicked (the Crew window opens its menu).</summary>
+    public event Action<string, Vector2>? ContextRequested;
 
     /// <summary>The figure once built (harness), else null.</summary>
     public CrewFigureActor? Figure => _figure;
@@ -121,17 +144,36 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         {
             if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
                 Clicked?.Invoke(PersonName);
+            else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } right)
+                ContextRequested?.Invoke(PersonName, right.GlobalPosition);
         };
         AddChild(_frame);
 
         var name = UiKit.Text(personName, UiTheme.FontCaption, UiTheme.Text);
+        name.Name = "NameLabel";
         name.ClipText = true;
         name.HorizontalAlignment = HorizontalAlignment.Center;
         name.CustomMinimumSize = new Vector2(size, 0);
         AddChild(name);
         var traitLabel = UiKit.Text(Trait, UiTheme.FontCaption, UiTheme.TextDim);
         traitLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        traitLabel.Name = "TraitLabel";
         AddChild(traitLabel);
+    }
+
+    public override void _Ready()
+    {
+        // The init-only options are set after the constructor ran: a compact tile hides its two lines, a static one takes a snapshot already made for this person and level.
+        if (Compact)
+        {
+            GetNodeOrNull<Control>("NameLabel")?.Hide();
+            GetNodeOrNull<Control>("TraitLabel")?.Hide();
+        }
+        if (StaticSnapshot && SnapshotKey.Length > 0 && Snapshots.TryGetValue(SnapshotKey, out var cached))
+        {
+            Snapshot = cached;
+            _picture!.Texture = cached;
+        }
     }
 
     /// <summary>Shows or clears the selection outline.</summary>
@@ -192,6 +234,11 @@ public sealed partial class CrewPortraitTile : VBoxContainer
             _accumulated = 0.0;
             return;
         }
+        if (StaticSnapshot)
+        {
+            StepSnapshot();
+            return;
+        }
         if (_figure is null)
         {
             // One build per frame across all tiles: a build is some 80 ms. Plan 362: and none while the figure's prefab and textures are still being read in the background (the empty
@@ -216,6 +263,37 @@ public sealed partial class CrewPortraitTile : VBoxContainer
         _viewport!.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         Redraws++;
         LastUpdateMicroseconds = Time.GetTicksUsec() - started;
+    }
+
+    private void StepSnapshot()
+    {
+        if (Snapshot is not null || _failed)
+            return;
+        if (_snapshotWait < 0)
+        {
+            if (_lastBuildFrame == (long)Engine.GetProcessFrames() || !CrewFigureLibrary.Ready(_dataDirectory, _female, cockpit: true))
+                return;
+            _lastBuildFrame = (long)Engine.GetProcessFrames();
+            Build();
+            if (_figure is null)
+                return;
+            _figure.PortraitTick(0.0166f, _mood());
+            _viewport!.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            _snapshotWait = 0;
+            return;
+        }
+        // The picture is drawn a frame or two after the request; then it is copied and the figure and its viewport are freed.
+        if (++_snapshotWait < 3)
+            return;
+        var image = _viewport!.GetTexture().GetImage();
+        var texture = ImageTexture.CreateFromImage(image);
+        Snapshot = texture;
+        if (SnapshotKey.Length > 0)
+            Snapshots[SnapshotKey] = texture;
+        _picture!.Texture = texture;
+        _viewport.QueueFree();
+        _viewport = null;
+        _figure = null;
     }
 
     /// <summary>

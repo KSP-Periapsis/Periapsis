@@ -37,6 +37,11 @@ public sealed partial class TechTreeWindow : DraggablePanel
     private readonly Control _side;
     private readonly List<string> _partRows = new();
     private string? _selected;
+    private readonly LineEdit _search;
+    private readonly Label _searchCount;
+    private IReadOnlyDictionary<string, string>? _searchIndex;
+    private IReadOnlyList<string> _found = Array.Empty<string>();
+    private int _foundAt = -1;
 
     public TechTreeWindow(DemoFreePlaySession session, TechIcons? icons, PartPreviewRenderer? previews, Action? openArchive)
     {
@@ -55,8 +60,16 @@ public sealed partial class TechTreeWindow : DraggablePanel
         var heading = UiKit.Text("RESEARCH AND DEVELOPMENT", UiTheme.FontHeading, UiTheme.Text);
         heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         bar.AddChild(heading);
+        // Plan 412: find a technology or a part by name; the matches light up, the rest dim, and Enter steps through them.
+        _search = new LineEdit { PlaceholderText = "Search technologies and parts", ClearButtonEnabled = true, Name = "Search", CustomMinimumSize = new Vector2(UiTheme.Px(260), 0), TooltipText = "Find a technology or a part; Enter jumps to the next match" };
+        _search.TextChanged += OnSearchChanged;
+        _search.TextSubmitted += _ => StepSearch();
+        bar.AddChild(_search);
+        _searchCount = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _searchCount.Name = "SearchCount";
+        bar.AddChild(_searchCount);
         var fit = new Button { Text = "Fit", TooltipText = "Show the whole tree", FocusMode = FocusModeEnum.None, Name = "Fit" };
-        fit.Pressed += () => _canvas!.FitAll();
+        fit.Pressed += () => _canvas!.FitAll(smooth: true);
         bar.AddChild(fit);
         var archive = new Button { Text = "Archive", TooltipText = "What has been collected and what is left to collect", FocusMode = FocusModeEnum.None, Name = "Archive" };
         archive.Pressed += () => openArchive?.Invoke();
@@ -174,15 +187,50 @@ public sealed partial class TechTreeWindow : DraggablePanel
         }
     }
 
-    /// <summary>Sizes the window to the screen (about nine tenths of it) and centres it unless the player has moved it.</summary>
+    /// <summary>Margin left round the window, in unscaled pixels (plan 412: the window fills the screen inside it, whatever the resolution).</summary>
+    public const float ScreenMargin = 24f;
+
+    /// <summary>The search box.</summary>
+    public LineEdit SearchBox => _search;
+
+    /// <summary>The ids the search found, in the tree's order.</summary>
+    public IReadOnlyList<string> SearchMatches => _found;
+
+    /// <summary>The text of the match count beside the search box.</summary>
+    public string SearchCountText => _searchCount.Text;
+
+    /// <summary>Sizes the window to the whole screen less a margin (plan 412: no maximum, so it fills an ultrawide screen too) and puts it there.</summary>
     public void SizeToViewport()
     {
         var view = GetViewport().GetVisibleRect().Size;
-        var size = new Vector2(Mathf.Min(view.X * 0.92f, UiTheme.Px(1500)), Mathf.Min(view.Y * 0.88f, UiTheme.Px(900)));
+        var margin = UiTheme.Px(ScreenMargin);
+        var size = new Vector2(Mathf.Max(UiTheme.Px(700), view.X - 2f * margin), Mathf.Max(UiTheme.Px(420), view.Y - 2f * margin));
         CustomMinimumSize = size;
         Size = size;
-        if (!Moved)
-            Position = ((view - size) * 0.5f).Round();
+        Position = new Vector2(margin, margin).Round();
+    }
+
+    private void OnSearchChanged(string text)
+    {
+        _searchIndex ??= _session.BuildTechSearchIndex();
+        _found = TechSearchRules.Matches(_searchIndex, text);
+        _foundAt = -1;
+        _canvas.SetMatches(string.IsNullOrWhiteSpace(text) ? null : _found);
+        _searchCount.Text = string.IsNullOrWhiteSpace(text) ? "" : _found.Count == 0 ? "no match" : _found.Count + (_found.Count == 1 ? " match" : " matches");
+        if (_found.Count > 0)
+            StepSearch();
+    }
+
+    /// <summary>Jumps to the next match (Enter in the search box): the view slides there, zooming in when it is far out, and the node is selected.</summary>
+    public void StepSearch()
+    {
+        if (_found.Count == 0)
+            return;
+        _foundAt = (_foundAt + 1) % _found.Count;
+        var id = _found[_foundAt];
+        _canvas.CentreOn(id, smooth: true, minZoom: 0.8f);
+        Select(id);
+        _searchCount.Text = (_foundAt + 1) + " of " + _found.Count;
     }
 
     /// <summary>Opens or closes the window (refreshing and sizing it when it opens).</summary>
@@ -193,6 +241,8 @@ public sealed partial class TechTreeWindow : DraggablePanel
         {
             SizeToViewport();
             Refresh();
+            // Plan 412: it opens zoomed to fit the whole tree (the canvas fits as soon as the layout has given it its size).
+            _canvas.RequestFit();
         }
     }
 
@@ -211,6 +261,7 @@ public sealed partial class TechTreeWindow : DraggablePanel
         var model = _session.BuildTechTree();
         _header.Text = model.Header;
         _canvas.SetModel(model);
+        _searchIndex = null;
         _side.Visible = model.Enabled;
         _canvas.Visible = model.Enabled;
         FillDetail();

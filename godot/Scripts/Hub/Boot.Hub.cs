@@ -217,7 +217,7 @@ public partial class Boot
         // Plan 342: the hub's camera is the hub's own: no pinned heading or free view from the flight, framed again about the home body's pad.
         _camera!.ClearFixedHeading();
         _camera.ClearFreeView();
-        _hub!.Enter(GameDisplayName(), ModeLine());
+        _hub!.Enter(GameDisplayName(), ModeLine(), _session.GameMode);
         _music?.Play(SoundRules.HubMusicClip);
         _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
@@ -298,7 +298,7 @@ public partial class Boot
                 break;
             case HubClickKind.OpenAstronautComplex:
                 // Plan 408: the roster with levels; a career game also hires and dismisses.
-                _hub!.View.OpenAstronautComplex(_session!);
+                _hub!.View.OpenAstronautComplex(_session!, null, Path.Combine(_installRoot, "KSP_x64_Data"));
                 break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");

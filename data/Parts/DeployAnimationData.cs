@@ -132,6 +132,22 @@ public static class DeployAnimationData
                 return true;
             }
 
+            // Plan 412: a boom-style deployable (the magnetometer) names its clip the same way; clip time is the sim fraction.
+            if (string.Equals(moduleName, "ModuleDeployablePart", StringComparison.Ordinal))
+            {
+                var clipVals = node.GetValues("animationName");
+                if (clipVals.Count == 0 || string.IsNullOrWhiteSpace(clipVals[0]))
+                    continue;
+                spec = new DeployAnimationSpec(
+                    clipVals[0].Trim(),
+                    AnchorTransformName: null,
+                    DeployedPosition: 1.0,
+                    IsWheelDeployment: false,
+                    TracksSun: false,
+                    TrackingSpeed: 0);
+                return true;
+            }
+
             // Telescopic ladder (plan 214): the module's clip is named for retracting, so clip time 0 is the extended
             // pose [P] (docs/28 §5) and the deployed position is 0, like a wheel clip named for stowing.
             if (string.Equals(moduleName, LadderData.RetractableModuleName, StringComparison.Ordinal))
