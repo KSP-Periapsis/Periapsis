@@ -221,7 +221,11 @@ public sealed partial class EditorGizmo : Node3D
         }
     }
 
-    public override void _Process(double delta) => Follow();
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.gizmo");
+        Follow();
+    }
 
     // ---- the handles ----------------------------------------------------------------------------------------------------------------
 

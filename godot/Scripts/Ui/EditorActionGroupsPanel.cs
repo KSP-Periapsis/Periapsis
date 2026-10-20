@@ -30,6 +30,10 @@ public sealed partial class EditorActionGroupsPanel : Control
     private PanelContainer? _right;
     private string _signature = "";
     private IReadOnlyList<string> _partIds = Array.Empty<string>();
+    private EditorAssemblyDraft? _seenDraft;
+    private int _seenVersion = -1;
+    private ActionGroupFlags _seenGroup;
+    private IReadOnlyList<string>? _seenPartIds;
 
     /// <param name="draft">The draft being built (it changes when a craft is loaded).</param>
     /// <param name="catalogue">The part catalogue.</param>
@@ -191,14 +195,28 @@ public sealed partial class EditorActionGroupsPanel : Control
         Refresh(force: true);
     }
 
-    public override void _Process(double delta) => Refresh(force: false);
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.action-groups");
+        Refresh(force: false);
+    }
 
     /// <summary>Rebuilds the rows when the draft's assignments, the selection or the group changed (or <paramref name="force"/>).</summary>
     public void Refresh(bool force)
     {
         if (_partBox is null || _contentsBox is null)
             return;
+        // Plan 409: a hidden panel (the Action Groups mode is off) and a draft that has not changed since the last look need no pass over every part: the signature below walked the whole
+        // craft, 25 ms a frame with 600 parts.
+        if (!force && !IsVisibleInTree())
+            return;
         var draft = _draft();
+        if (!force && ReferenceEquals(draft, _seenDraft) && draft.Version == _seenVersion && SelectedGroup == _seenGroup && ReferenceEquals(_partIds, _seenPartIds))
+            return;
+        _seenDraft = draft;
+        _seenVersion = draft.Version;
+        _seenGroup = SelectedGroup;
+        _seenPartIds = _partIds;
         // Drop a selection whose part is gone (a craft was loaded, a part removed).
         if (_partIds.Count > 0 && !draft.TryGetEntry(_partIds[0], out _))
         {

@@ -15,6 +15,64 @@ public sealed class MeshRayCast
     private readonly Dictionary<Mesh, Vector3[]> _faces = new();
 
     /// <summary>
+    /// Plan 409: when set, the transform, inverse, box and visibility of each mesh are kept until this number changes (the owner of the meshes bumps it whenever any of them is moved, shown or hidden):
+    /// with 600 parts a cast read those from the engine for some 2,000 meshes every time. Null reads them afresh on every cast (the default).
+    /// </summary>
+    public Func<int>? StateEpoch { get; set; }
+
+    private readonly struct Cached
+    {
+        public Cached(Mesh mesh, Transform3D world, Transform3D inverse, Aabb box, bool visible)
+        {
+            Mesh = mesh;
+            World = world;
+            Inverse = inverse;
+            Box = box;
+            Visible = visible;
+        }
+
+        public Mesh Mesh { get; }
+
+        public Transform3D World { get; }
+
+        public Transform3D Inverse { get; }
+
+        public Aabb Box { get; }
+
+        public bool Visible { get; }
+    }
+
+    private readonly Dictionary<MeshInstance3D, Cached> _state = new();
+    private int _stateEpoch = int.MinValue;
+
+    private bool TryState(MeshInstance3D instance, int? epoch, out Cached state)
+    {
+        if (epoch is { } e)
+        {
+            if (e != _stateEpoch)
+            {
+                _state.Clear();
+                _stateEpoch = e;
+            }
+            if (_state.TryGetValue(instance, out state))
+                return state.Visible;
+        }
+        state = default;
+        if (instance.Mesh is not { } mesh)
+        {
+            if (epoch is not null)
+                _state[instance] = new Cached(null!, default, default, default, false);
+            return false;
+        }
+        var visible = instance.IsVisibleInTree();
+        var world = instance.GlobalTransform;
+        state = new Cached(mesh, world, world.AffineInverse(), world * mesh.GetAabb(), visible);
+        if (epoch is not null)
+            _state[instance] = state;
+        return visible;
+    }
+
+    /// <summary>
     /// Nearest hit of the ray (world space) against the meshes: the hit point and the mesh it is on. False when nothing is hit.
     /// </summary>
     public bool TryCast(IEnumerable<MeshInstance3D> meshes, Vector3 originWorld, Vector3 directionWorld, out Vector3 hitWorld,
@@ -33,13 +91,15 @@ public sealed class MeshRayCast
         hitWorld = default;
         hitMesh = null;
         normalWorld = default;
+        int? epoch = StateEpoch?.Invoke();
         foreach (var instance in meshes)
         {
-            if (instance.Mesh is not { } mesh || !instance.IsVisibleInTree())
+            if (!TryState(instance, epoch, out var state))
                 continue;
-            var toWorld = instance.GlobalTransform;
-            var toLocal = toWorld.AffineInverse();
-            var box = toWorld * mesh.GetAabb();
+            var mesh = state.Mesh;
+            var toWorld = state.World;
+            var toLocal = state.Inverse;
+            var box = state.Box;
             if (!RayHitsBox(originWorld, direction, box.Position, box.End))
                 continue;
             if (!_faces.TryGetValue(mesh, out var faces))

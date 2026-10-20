@@ -44,6 +44,8 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
     private GameFolder _folder = null!;
     private string _slug = "";
     private Boot? _oldFlight;
+    private ScrollContainer? _wheelList;
+    private int _wheelStart;
 
     private Boot Flight => _flow.Flight!;
 
@@ -175,6 +177,46 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
 
     // ---- the script --------------------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Plan 409: the agency flag button on the New Game page opens the flag picker when it is clicked with the mouse (a pushed click at the button's own pixel, not its signal), and choosing a
+    /// flag in the picker shows it on the button. The page is the one in view at this point of the script; <paramref name="index"/> picks the flag from the picker's list.
+    /// </summary>
+    private void AddFlagClick(string where, int index)
+    {
+        var before = "";
+        var chosen = "";
+        DoThenWait(() =>
+        {
+            before = _menu!.NewGameFlag;
+            var at = _menu.FlagButton.GetGlobalRect().GetCenter();
+            Check(_menu.FlagButton.IsVisibleInTree(), $"{where}: the flag button must be visible");
+            FlowCheckInput.Click(_menu.GetViewport(), at);
+        }, 8);
+        Do(() =>
+        {
+            var picker = _menu!.FlagPickerOpen;
+            Check(picker is not null, $"{where}: a click on the flag button must open the flag picker");
+            if (picker is null)
+                return;
+            chosen = picker.ListedUrls[Math.Min(index, picker.ListedUrls.Count - 1)];
+            Check(chosen != before, $"{where}: the flag to choose must differ from the current one");
+            var rect = picker.GetGlobalRect();
+            var view = _menu.GetViewport().GetVisibleRect().Size;
+            Check(picker.IsVisibleInTree() && rect.Size.X > view.X * 0.3f && rect.Size.Y > view.Y * 0.3f, $"{where}: the picker must be drawn over the menu ({rect}, window {view})");
+            Shot("flagclick-" + (index == 3 ? "new" : "career") + ".png");
+            picker.Mark(chosen);
+            picker.Confirm();
+        });
+        DoThenWait(() => { }, 4);
+        Do(() =>
+        {
+            Check(_menu!.FlagPickerOpen is null, $"{where}: choosing a flag must close the picker");
+            Check(_menu.NewGameFlag == chosen, $"{where}: the New Game page must hold the chosen flag {chosen}, it holds {_menu.NewGameFlag}");
+            Check(_menu.FlagButton.GetMeta("flagName", "").AsString() == Periapsis.GodotHead.FlagLibrary.DisplayName(chosen), $"{where}: the flag button must show the chosen flag");
+            _report["flagClick " + where] = chosen;
+        });
+    }
+
     private void BuildSteps()
     {
         // A. The New Game page: three modes with the install's words, sandbox first.
@@ -187,6 +229,7 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
         }, 4);
         Do(CheckNewGamePage);
         Do(() => Shot("modes-new.png"));
+        AddFlagClick("the New Game page", 3);
 
         // B. Science: the difficulty page has no funds and no reputation rows.
         DoThenWait(() => Press(_menu!.ModeButton("Science")), 2);
@@ -211,6 +254,7 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             _menu!.OpenNewGame();
             Press(_menu.ModeButton("Career"));
         }, 2);
+        AddFlagClick("the New Game page with Career picked, back from the difficulty page", 5);
         Do(() =>
         {
             _menu!.Proceed(CareerName);
@@ -219,6 +263,14 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             Check(ids.Contains("startingFunds") && ids.Contains("startingReputation") && ids.Contains("fundsGainMultiplier") && ids.Contains("declinePenaltyMultiplier"), "career's page must list the funds and reputation rows");
             Check(_menu.SelectedPreset == "Normal" && _menu.PresetNoteText.Length == 0, "the page must open on Normal with no note");
             Check(_menu.RowControl("startingFunds") is HSlider { Value: 25000.0 }, "the starting funds slider must read the Normal value");
+            // Plan 409: one wheel notch over the option list moves it by a few rows, not nearly a page.
+            var list = _menu.DifficultyScroll;
+            var wheelAt = list.GetGlobalRect().GetCenter();
+            var scrolled0 = list.ScrollVertical;
+            FlowCheckInput.Motion(_menu.GetViewport(), wheelAt);
+            _menu.GetViewport().PushInput(new InputEventMouseButton { Position = wheelAt, GlobalPosition = wheelAt, ButtonIndex = MouseButton.WheelDown, Pressed = true });
+            _wheelStart = scrolled0;
+            _wheelList = list;
             // A preset whose values are not known yet says so; Normal's values are used.
             Press((Button)_menu.PresetRow.GetChild(3));
             Check(_menu.SelectedPreset == "Hard" && _menu.PresetNoteText.Contains("not known", StringComparison.Ordinal), "Hard must be selected with a note that its values are not known");
@@ -240,6 +292,13 @@ public sealed partial class ModesCheck : Node, IBootFlowCheck
             };
             Check(Math.Abs(d.FundsGainMultiplier - 1.5) < 1e-9 && Math.Abs(d.RespawnTimerSeconds - 14400) < 1e-6 && !d.AllowRevertToEditor && d.AllowRevertToLaunch, "the pressed toggles and moved sliders must be in the difficulty");
             Check(_menu.RowControl("fundsGainMultiplier") is HSlider { Value: 150.0 }, "the slider must show 150 percent");
+        });
+        Do(() =>
+        {
+            var step = _wheelList is null ? -1 : _wheelList.ScrollVertical - _wheelStart;
+            _report["difficultyWheelStepPixels"] = step;
+            var rows = Ui.UiTheme.PxI(Ui.UiTheme.SettingsRowHeight);
+            Check(step >= rows && step <= rows * 5, $"one wheel notch over the difficulty list must move it one to five rows ({rows} px each), it moved {step} px");
         });
         WaitSeconds(0.3);
         Do(() => Shot("modes-career.png"));

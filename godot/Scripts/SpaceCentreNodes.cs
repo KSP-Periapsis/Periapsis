@@ -113,14 +113,38 @@ public sealed class SpaceCentreNodes
     /// <summary>The centre of the drawn meshes of a built facility's bounding box, Godot world, or null when it is not built or has no mesh (plan 279: the hub looks at the flag pole).</summary>
     public Vector3? FacilityCentre(string name)
     {
-        Aabb? box = null;
-        foreach (var mesh in Meshes(name))
+        // Plan 409: a facility's centre is worked out once, in its holder's own space, and is only carried to the world after that. It was the box of every mesh read afresh each frame, and the flag pole's cloth and
+        // bones move (plan 398), so the hub camera that orbits the pole's centre followed the wave. Meshes that are skinned (the cloth) are left out of the box; the pole itself does not move.
+        if (!_holders.TryGetValue(name, out var holder))
+            return null;
+        if (!_centres.TryGetValue(name, out var cached) || !ReferenceEquals(cached.Holder, holder))
         {
-            var world = mesh.GlobalTransform * mesh.GetAabb();
-            box = box is { } known ? known.Merge(world) : world;
+            Aabb? box = null;
+            var toLocal = holder.GlobalTransform.AffineInverse();
+            foreach (var mesh in Meshes(name).ToList())
+            {
+                if (mesh.Skin is not null)
+                    continue;
+                var local = toLocal * mesh.GlobalTransform * mesh.GetAabb();
+                box = box is { } known ? known.Merge(local) : local;
+            }
+            if (box is null)
+            {
+                foreach (var mesh in Meshes(name).ToList())
+                {
+                    var local = toLocal * mesh.GlobalTransform * mesh.GetAabb();
+                    box = box is { } known ? known.Merge(local) : local;
+                }
+            }
+            if (box is null)
+                return null;
+            cached = (holder, box.Value.GetCenter());
+            _centres[name] = cached;
         }
-        return box?.GetCenter();
+        return holder.GlobalTransform * cached.Local;
     }
+
+    private readonly Dictionary<string, (Node3D Holder, Vector3 Local)> _centres = new();
 
     /// <summary>
     /// The roster name of the facility a drawn node belongs to (the holder it sits under), or null. A connector piece is <c>node_piece</c>, as in

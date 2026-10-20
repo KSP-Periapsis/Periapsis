@@ -79,6 +79,7 @@ public sealed partial class EditorPlacementController : Node
     public EditorPlacementController(EditorScene scene, EditorPartModels models, Func<EditorAssemblyDraft> draft, Func<KeyBindings> bindings)
     {
         _scene = scene;
+        _rays.StateEpoch = () => _scene.RayEpoch;
         _models = models;
         _draft = draft;
         _bindings = bindings;
@@ -250,6 +251,7 @@ public sealed partial class EditorPlacementController : Node
 
     public override void _Process(double delta)
     {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.placement-hover");
         if (Placing)
             Hover();
     }
@@ -461,7 +463,7 @@ public sealed partial class EditorPlacementController : Node
         var direction = camera.ProjectRayNormal(_cursor);
         // Plan 336: a fuel line or strut in hand starts on a real part, never on another line lying across it.
         Func<int, bool> take = includeParked ? (_ => true) : IsConnectedIndex;
-        var meshes = (skipLines ? OtherPartMeshes(take) : _scene.PlacedMeshes(take)).Where(m => !_scene.IsGhost(m));
+        var meshes = (skipLines ? OtherPartMeshes(take) : _scene.PlacedMeshes(take));
         if (!_rays.TryCast(meshes, origin, direction, out var hit, out var mesh, out var normal) || mesh is null)
             return null;
         var index = _scene.PartIndexOf(mesh);
@@ -548,6 +550,12 @@ public sealed partial class EditorPlacementController : Node
     {
         if (_hand is not { } hand)
             return;
+        // Plan 409: the whole craft in hand is one rigid body: after the first frame the ghost is moved by one transform, with no list of parts built and no part written.
+        if (_grip is { } rigid && _copies.Count == 0 && _scene.HasRigidGhost(rigid))
+        {
+            _scene.MoveRigidGhost(_ghostPose);
+            return;
+        }
         var parts = new List<(string, Pose)> { (hand.Name, _ghostPose) };
         AppendBranch(parts, _ghostPose);
         foreach (var copy in _copies)
@@ -555,7 +563,10 @@ public sealed partial class EditorPlacementController : Node
             parts.Add((hand.Name, copy.Pose));
             AppendBranch(parts, copy.Pose);
         }
-        _scene.SetGhost(parts);
+        if (_grip is { } whole && _copies.Count == 0)
+            _scene.SetGhostRigid(parts, whole, _ghostPose);
+        else
+            _scene.SetGhost(parts);
         if (_grip is null)
             ShowNodeMarkers(hand);
         else

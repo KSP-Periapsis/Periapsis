@@ -22,6 +22,11 @@ public sealed class EditorDraftState
 
     internal EditorAssemblyDraftEntry[] Entries { get; }
 
+    /// <summary>Plan 409: the draft and its <see cref="EditorAssemblyDraft.Version"/> when the draft was last known equal to this state; equal versions answer <see cref="EditorAssemblyDraft.MatchesState"/> without comparing the parts.</summary>
+    internal EditorAssemblyDraft? Owner { get; set; }
+
+    internal int OwnerVersion { get; set; }
+
     internal KeyValuePair<string, EditorSymmetryMethod>[] Groups { get; }
 
     internal int NextEntryId { get; }
@@ -43,7 +48,7 @@ public sealed partial class EditorAssemblyDraft
 {
     /// <summary>A frozen copy of the craft part of the draft (plan 393). The entries are immutable records, so the copy is the list's array.</summary>
     public EditorDraftState CaptureState() =>
-        new(_entries.ToArray(), _groupSymmetryMethods.ToArray(), _nextEntryId, _nextGroupId, _stageCount, MissionFlag);
+        new(_entries.ToArray(), _groupSymmetryMethods.ToArray(), _nextEntryId, _nextGroupId, _stageCount, MissionFlag) { Owner = this, OwnerVersion = Version };
 
     /// <summary>Puts the draft back to a captured state, in place (every head holds this object). The tool settings are left as the player has them.</summary>
     public void RestoreState(EditorDraftState state)
@@ -58,12 +63,26 @@ public sealed partial class EditorAssemblyDraft
         _nextGroupId = state.NextGroupId;
         _stageCount = state.StageCount;
         MissionFlag = state.MissionFlag;
+        ++_stateVersion;
     }
 
     /// <summary>True when the draft is exactly the captured state (no allocation, so a head can poll it every frame).</summary>
     public bool MatchesState(EditorDraftState state)
     {
         Guard.ThrowIfNull(state);
+        if (ReferenceEquals(state.Owner, this) && state.OwnerVersion == Version)
+            return true;
+        if (MatchesStateSlow(state))
+        {
+            state.Owner = this;
+            state.OwnerVersion = Version;
+            return true;
+        }
+        return false;
+    }
+
+    private bool MatchesStateSlow(EditorDraftState state)
+    {
         if (_entries.Count != state.Entries.Length || _stageCount != state.StageCount || _groupSymmetryMethods.Count != state.Groups.Length
             || _nextEntryId != state.NextEntryId || _nextGroupId != state.NextGroupId
             || !string.Equals(MissionFlag, state.MissionFlag, StringComparison.Ordinal))

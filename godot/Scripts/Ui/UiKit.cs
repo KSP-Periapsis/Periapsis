@@ -276,7 +276,8 @@ public static class UiKit
     /// A vertical <see cref="ScrollContainer"/> whose wheel step is at least <see cref="UiTheme.ScrollStep"/> (the Unity kit's rule: the
     /// engine default is about a tenth of a usable step).
     /// </summary>
-    public static ScrollContainer Scroll(Control content)
+    /// <param name="stepPixels">Plan 409: the wheel step in unscaled pixels when a list wants a smaller one than the kit's (a list of short rows in a short window, where 300 px is nearly a page); null is <see cref="UiTheme.ScrollStep"/>.</param>
+    public static ScrollContainer Scroll(Control content, float? stepPixels = null)
     {
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         scroll.AddChild(content);
@@ -285,7 +286,7 @@ public static class UiKit
             if (ev is InputEventMouseButton { Pressed: true } mouse && (mouse.ButtonIndex == MouseButton.WheelUp || mouse.ButtonIndex == MouseButton.WheelDown))
             {
                 var direction = mouse.ButtonIndex == MouseButton.WheelUp ? -1 : 1;
-                scroll.ScrollVertical += direction * UiTheme.PxI(UiTheme.ScrollStep);
+                scroll.ScrollVertical += direction * UiTheme.PxI(stepPixels ?? UiTheme.ScrollStep);
                 scroll.AcceptEvent();
             }
         };

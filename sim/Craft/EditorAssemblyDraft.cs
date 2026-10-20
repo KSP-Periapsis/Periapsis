@@ -63,7 +63,11 @@ public readonly record struct EditorStageRow(
 /// </summary>
 public sealed partial class EditorAssemblyDraft
 {
-    private readonly List<EditorAssemblyDraftEntry> _entries = new();
+    private readonly VersionedList<EditorAssemblyDraftEntry> _entries = new();
+    private int _stateVersion;
+
+    /// <summary>Plan 409: counts every change of the craft (a part added, moved or edited, a stage or symmetry group changed, the flag). Equal values mean the draft is exactly as it was; a head compares it instead of walking the parts.</summary>
+    public int Version => _entries.Version + _stateVersion;
     private readonly Dictionary<string, EditorSymmetryMethod> _groupSymmetryMethods = new(StringComparer.Ordinal);
     private int _nextEntryId;
     private int _nextGroupId;
@@ -77,7 +81,17 @@ public sealed partial class EditorAssemblyDraft
     private EditorSymmetryMethod _toolMethod;
 
     /// <summary>The craft's flag url (plan 350, the <c>missionFlag</c> header of the <c>.craft</c>); null means the agency flag. Not part of the part list: a change does not touch the entries.</summary>
-    public string? MissionFlag { get; set; }
+    public string? MissionFlag
+    {
+        get => _missionFlag;
+        set
+        {
+            _missionFlag = value;
+            ++_stateVersion;
+        }
+    }
+
+    private string? _missionFlag;
 
     /// <summary>
     /// Create a new draft for the given facility. Defaults VAB if not specified for
@@ -392,11 +406,13 @@ public sealed partial class EditorAssemblyDraft
     {
         _entries.Clear();
         _groupSymmetryMethods.Clear();
+        ++_stateVersion;
         _toolMethod = DefaultSymmetryMethod;
         _radialCount = 1;
         _surfaceSnap = true;
         _hangarTool = EditorHangarTool.Place;
         _stageCount = 0;
+        ++_stateVersion;
     }
 
     /// <summary>
@@ -485,6 +501,7 @@ public sealed partial class EditorAssemblyDraft
         var gid = NextGroupId();
         var symmetryMethod = method ?? ToolMethod;
         _groupSymmetryMethods[gid] = symmetryMethod;
+        ++_stateVersion;
 
         var set = new HashSet<string>(entryIds, StringComparer.Ordinal);
         for (var i = 0; i < _entries.Count; i++)
@@ -664,7 +681,11 @@ public sealed partial class EditorAssemblyDraft
     /// §Data model). Returns its index (<c>StageCount - 1</c> after the call). The new slot
     /// starts empty; existing unstaged parts are not moved into it.
     /// </summary>
-    public int AddStage() => _stageCount++;
+    public int AddStage()
+    {
+        ++_stateVersion;
+        return _stageCount++;
+    }
 
     /// <summary>
     /// Insert a new stage slot at the very bottom of the raw sequence (index 0) — the opposite of
@@ -685,6 +706,7 @@ public sealed partial class EditorAssemblyDraft
         }
 
         _stageCount++;
+        ++_stateVersion;
         return 0;
     }
 
@@ -713,6 +735,7 @@ public sealed partial class EditorAssemblyDraft
         }
 
         _stageCount--;
+        ++_stateVersion;
     }
 
     /// <summary>
@@ -1153,6 +1176,7 @@ public sealed partial class EditorAssemblyDraft
 
         foreach (var gid in orphanedGroups)
             _groupSymmetryMethods.Remove(gid);
+            ++_stateVersion;
     }
 
     /// <summary>
@@ -1198,6 +1222,7 @@ public sealed partial class EditorAssemblyDraft
         }
 
         _stageCount = newStage;
+        ++_stateVersion;
     }
 
     private string NextGroupId() =>

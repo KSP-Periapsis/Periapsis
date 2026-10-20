@@ -44,6 +44,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
 
     private enum Step
     {
+        HubStill,
         WaitMenu, WaitHub, HubMeasure, HubLow, HubLowMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
         InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, ClickRcs, CheckClickRcs, ClickSas, CheckClickSas2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
         PressEsc2, CheckResumed, WaitResumed, Keys, Switches, Finished,
@@ -138,6 +139,9 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
             // ---- camera ----
             case Step.HubMeasure when _frames >= SettleFrames:
                 HubMeasure(flight!);
+                break;
+            case Step.HubStill:
+                HubStillSample(flight!);
                 break;
             case Step.HubLow when _frames >= SettleFrames:
                 Next(Step.HubLowMeasure);
@@ -371,12 +375,37 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
         Check(!camera.IsPositionBehind(flag) && dx <= 0.05 && dy <= 0.05, $"the flag must be within 5 % of the screen centre, off by {dx:P1} x {dy:P1}");
         Shot("camera-hub.png");
         _pitchBeforeLow = camera.PitchDegrees;
-        // Plan 333: tilt the orbit so it would put the camera under the ground; the clearance rule must keep it above the terrain.
-        camera.PitchDegrees = -25.0;
-        Next(Step.HubLow);
+        _stillOffset0 = flag - camera.GlobalPosition;
+        _stillWorst = 0.0;
+        Next(Step.HubStill);
     }
 
     private double _pitchBeforeLow;
+    private Vector3 _stillOffset0;
+    private double _stillWorst;
+
+    /// <summary>
+    /// Plan 409: the camera orbits the flag pole's centre, and the flag's cloth and bones wave (plan 398): for 10 s the point the camera looks at, relative to the camera, must not move (the target is a
+    /// point worked out once, not the box of the animated meshes).
+    /// </summary>
+    private void HubStillSample(Boot flight)
+    {
+        if (flight.Hub!.FlagCentre is not { } flag)
+            return;
+        _stillWorst = Math.Max(_stillWorst, (flag - flight.FlightCamera!.GlobalPosition - _stillOffset0).Length());
+        if (_stepSeconds < 10.0)
+            return;
+        _report["hubTargetWorstDriftMetres"] = _stillWorst;
+        Check(_stillWorst < 0.02, $"the hub camera's target must stay still while the flag waves, it drifted {_stillWorst:F4} m in 10 s");
+        StartLowTilt(flight);
+    }
+
+    private void StartLowTilt(Boot flight)
+    {
+        // Plan 333: tilt the orbit so it would put the camera under the ground; the clearance rule must keep it above the terrain.
+        flight.FlightCamera!.PitchDegrees = -25.0;
+        Next(Step.HubLow);
+    }
 
     private void HubLowMeasure(Boot flight)
     {

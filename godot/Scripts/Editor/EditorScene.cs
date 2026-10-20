@@ -37,6 +37,9 @@ public sealed partial class EditorScene : Node3D
     private readonly List<LaunchClampNodes?> _clamps = new();
     private readonly Node3D _placed = new() { Name = "Placed" };
     private readonly Node3D _ghostRoot = new() { Name = "Ghosts" };
+
+    /// <summary>Plan 409: the ghost parts hang under this node, so a whole craft in hand moves by one transform written here instead of one per part.</summary>
+    private readonly Node3D _ghostPivot = new() { Name = "GhostPivot" };
     private readonly Node3D _nodeRoot = new() { Name = "NodeMarkers" };
     private readonly List<MeshInstance3D> _nodeMarkers = new();
     private readonly List<NodeMarker> _nodeInfo = new();
@@ -89,6 +92,7 @@ public sealed partial class EditorScene : Node3D
         AddChild(_floor);
         AddChild(_placed);
         AddChild(_ghostRoot);
+        _ghostRoot.AddChild(_ghostPivot);
         AddChild(_nodeRoot);
         AddChild(_marker);
         AddChild(_comMarker);
@@ -149,9 +153,12 @@ public sealed partial class EditorScene : Node3D
 
     public override void _Process(double delta)
     {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.scene");
         if (_deploy.Count == 0)
             return;
         var wasAnimating = _deploy.Animating;
+        if (wasAnimating)
+            RayEpoch++;
         if (_deploy.Process(delta) && wasAnimating && !_deploy.Animating)
         {
             _placedLowest = LowestPoint();
@@ -198,6 +205,22 @@ public sealed partial class EditorScene : Node3D
 
     /// <summary>Counts every <see cref="Rebuild"/>: the holders are new after one, so the editor draws the selection again.</summary>
     public int Version { get; private set; }
+
+    /// <summary>Plan 409: counts every change that moves, shows or hides a placed mesh (a rebuild, new poses, a part hidden, a deploy animation running): a ray cast keeps what it read from the engine until it changes.</summary>
+    public int RayEpoch { get; private set; }
+
+    private List<MeshInstance3D>?[] _partMeshes = Array.Empty<List<MeshInstance3D>?>();
+    private int _partMeshesEpoch = -1;
+
+    private IReadOnlyList<MeshInstance3D> CachedMeshesOf(int index)
+    {
+        if (_partMeshesEpoch != RayEpoch || _partMeshes.Length != _holders.Count)
+        {
+            _partMeshes = new List<MeshInstance3D>?[_holders.Count];
+            _partMeshesEpoch = RayEpoch;
+        }
+        return _partMeshes[index] ??= EditorPartModels.Meshes(_holders[index]).ToList();
+    }
 
     /// <summary>The indices of the placed parts drawn with the selection outline (plan 353).</summary>
     public IReadOnlyList<int> Selected => _selected;
@@ -247,7 +270,7 @@ public sealed partial class EditorScene : Node3D
         ClearOutlines(_hovered, HoverOutlineName);
         _hoverMaterial ??= BuildOutlineMaterial();
         _hoverMaterial.SetShaderParameter("outline_colour", colour);
-        _hoverMaterial.SetShaderParameter("pixel_width", 4.0f);
+        _hoverMaterial.SetShaderParameter("pixel_width", OutlinePixels);
         HoverColour = colour;
         AddOutlines(indices, _hovered, HoverOutlineName, _hoverMaterial, skip: _selected);
     }
@@ -304,14 +327,18 @@ public sealed partial class EditorScene : Node3D
         }
     }
 
+    /// <summary>Plan 409: how far the editor's selection and hover outlines stand off the part, in screen pixels at any distance (the shader's default is the same); the colour is see-through, so the part shows in the rim and the tint never hides it.</summary>
+    public const float OutlinePixels = 3.0f;
+
     private static ShaderMaterial BuildOutlineMaterial()
     {
         var shader = new Shader
         {
             Code = @"shader_type spatial;
-render_mode unshaded, cull_front, depth_draw_opaque, shadows_disabled;
+render_mode unshaded, cull_front, depth_draw_never, blend_mix, shadows_disabled;
 uniform vec4 outline_colour : source_color = vec4(0.3, 0.86, 0.95, 1.0);
-uniform float pixel_width = 5.0;
+uniform float pixel_width = 3.0;
+uniform float opacity = 0.55;
 void vertex() {
     vec3 n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
     vec4 world = MODEL_MATRIX * vec4(VERTEX, 1.0);
@@ -322,6 +349,7 @@ void vertex() {
 }
 void fragment() {
     ALBEDO = outline_colour.rgb;
+    ALPHA = outline_colour.a * opacity;
 }
 ",
         };
@@ -364,6 +392,7 @@ void fragment() {
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count && i < _holders.Count; i++)
             _holders[i].Transform = Frames.PartTransform(entries[i].AssemblyPose);
+        RayEpoch++;
         _placedLowest = LowestPoint();
         PlaceFloor(_placedLowest);
         UnfoldClamps();
@@ -406,6 +435,7 @@ void fragment() {
         _selected.Clear();
         _hovered.Clear();
         Version++;
+        RayEpoch++;
         var entries = draft.Entries;
         for (var i = 0; i < entries.Count; i++)
         {
@@ -471,7 +501,7 @@ void fragment() {
         {
             if (!include(i))
                 continue;
-            foreach (var mesh in EditorPartModels.Meshes(_holders[i]))
+            foreach (var mesh in CachedMeshesOf(i))
                 yield return mesh;
         }
     }
@@ -497,16 +527,19 @@ void fragment() {
     {
         if (HolderAt(index) is { } holder)
             holder.Visible = !hidden;
+        RayEpoch++;
     }
 
     /// <summary>Shows the ghost: one holder per entry of <paramref name="parts"/>, posed in the assembly frame (the first is the part in hand).</summary>
     public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts)
     {
+        _rigidKey = null;
+        _ghostPivot.Transform = Transform3D.Identity;
         while (_ghosts.Count > parts.Count)
         {
             var last = _ghosts[^1];
             _ghosts.RemoveAt(_ghosts.Count - 1);
-            _ghostRoot.RemoveChild(last);
+            _ghostPivot.RemoveChild(last);
             last.QueueFree();
         }
         for (var i = 0; i < parts.Count; i++)
@@ -521,7 +554,7 @@ void fragment() {
             holder.Transform = Frames.PartTransform(parts[i].Pose);
             if (i < _ghosts.Count)
             {
-                _ghostRoot.RemoveChild(_ghosts[i]);
+                _ghostPivot.RemoveChild(_ghosts[i]);
                 _ghosts[i].QueueFree();
                 _ghosts[i] = holder;
             }
@@ -529,9 +562,69 @@ void fragment() {
             {
                 _ghosts.Add(holder);
             }
-            _ghostRoot.AddChild(holder);
+            _ghostPivot.AddChild(holder);
         }
         FloorUnderGhost();
+    }
+
+    private object? _rigidKey;
+    private Transform3D _rigidBase;
+    private Vector3[] _rigidCorners = Array.Empty<Vector3>();
+
+    /// <summary>Plan 409: true when the ghost on show is the whole craft in hand under <paramref name="key"/> (the grip), laid out once and moved as one piece since.</summary>
+    public bool HasRigidGhost(object key) => ReferenceEquals(_rigidKey, key) && _ghosts.Count > 0;
+
+    /// <summary>
+    /// Plan 409: shows the ghost as <see cref="SetGhost"/> does and remembers it as a rigid body under <paramref name="key"/> with its root at <paramref name="root"/>: later <see cref="MoveRigidGhost"/> calls
+    /// move the pivot only, and the box of the ghost (the hall clamp, the floor) is worked out from the corners of every mesh box taken once, not from every mesh each frame (600 parts: 50 ms a frame).
+    /// </summary>
+    public void SetGhostRigid(IReadOnlyList<(string Part, Pose Pose)> parts, object key, Pose root)
+    {
+        SetGhost(parts);
+        _rigidBase = Frames.PartTransform(root);
+        var corners = new List<Vector3>();
+        foreach (var ghost in _ghosts)
+        {
+            foreach (var mesh in EditorPartModels.Meshes(ghost))
+            {
+                var box = mesh.Mesh.GetAabb();
+                var to = mesh.GlobalTransform;
+                for (var c = 0; c < 8; c++)
+                    corners.Add(to * new Vector3(box.Position.X + ((c & 1) != 0 ? box.Size.X : 0f), box.Position.Y + ((c & 2) != 0 ? box.Size.Y : 0f), box.Position.Z + ((c & 4) != 0 ? box.Size.Z : 0f)));
+            }
+        }
+        _rigidCorners = corners.ToArray();
+        _rigidKey = key;
+    }
+
+    /// <summary>Plan 409: moves the whole rigid ghost so its root is at <paramref name="root"/>: one transform written to the pivot.</summary>
+    public void MoveRigidGhost(Pose root)
+    {
+        _ghostPivot.Transform = Frames.PartTransform(root) * _rigidBase.AffineInverse();
+        FloorUnderGhost();
+    }
+
+    private Transform3D RigidWorld()
+    {
+        var parent = _ghostRoot.GlobalTransform;
+        return parent * _ghostPivot.Transform * parent.AffineInverse();
+    }
+
+    private Aabb? RigidBounds()
+    {
+        if (_rigidCorners.Length == 0)
+            return null;
+        var m = RigidWorld();
+        var first = m * _rigidCorners[0];
+        var lo = first;
+        var hi = first;
+        for (var i = 1; i < _rigidCorners.Length; i++)
+        {
+            var p = m * _rigidCorners[i];
+            lo = new Vector3(Math.Min(lo.X, p.X), Math.Min(lo.Y, p.Y), Math.Min(lo.Z, p.Z));
+            hi = new Vector3(Math.Max(hi.X, p.X), Math.Max(hi.Y, p.Y), Math.Max(hi.Z, p.Z));
+        }
+        return new Aabb(lo, hi - lo);
     }
 
     /// <summary>
@@ -550,6 +643,8 @@ void fragment() {
     /// <summary>The Godot-world box round every ghost mesh (the part in hand with its branch), or null with no ghost.</summary>
     public Aabb? GhostBounds()
     {
+        if (_rigidKey is not null)
+            return RigidBounds();
         Aabb? total = null;
         foreach (var ghost in _ghosts)
         {
@@ -569,6 +664,13 @@ void fragment() {
     private void FloorUnderGhost()
     {
         var lowest = _placedLowest;
+        if (_rigidKey is not null)
+        {
+            if (RigidBounds() is { } rigid)
+                lowest = Math.Min(lowest, rigid.Position.Y);
+            PlaceFloor(lowest);
+            return;
+        }
         foreach (var ghost in _ghosts)
         {
             foreach (var mesh in EditorPartModels.Meshes(ghost))
@@ -706,7 +808,12 @@ void fragment() {
         return false;
     }
 
-    private void PlaceFloor(double lowest) => _floor.Position = new Vector3(0, lowest - FloorClearance, 0);
+    private void PlaceFloor(double lowest)
+    {
+        var at = new Vector3(0, (float)(lowest - FloorClearance), 0);
+        if (_floor.Position != at)
+            _floor.Position = at;
+    }
 
     /// <summary>Plan 335: the light blue wash laid over a ghost (a see-through part: the part in hand and every part not connected to the root). Lit parts under it keep their own shading.</summary>
     private static readonly StandardMaterial3D GhostTint = new()

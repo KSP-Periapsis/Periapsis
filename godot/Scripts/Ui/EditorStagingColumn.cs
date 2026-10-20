@@ -132,7 +132,11 @@ public sealed partial class EditorStagingColumn : Control
         Refresh(force: true);
     }
 
-    public override void _Process(double delta) => Refresh(force: false);
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.staging-column");
+        Refresh(force: false);
+    }
 
     /// <summary>Follows the draft: auto-stages what the player placed and rebuilds the cards when the stage assignments changed (or <paramref name="force"/>).</summary>
     public void Refresh(bool force)

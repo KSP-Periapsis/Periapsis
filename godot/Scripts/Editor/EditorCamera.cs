@@ -117,15 +117,35 @@ public sealed partial class EditorCamera : Camera3D
         CullMask = EditorPartModels.EditorLayer;
         Environment = new Godot.Environment
         {
-            BackgroundMode = Godot.Environment.BGMode.Color,
+            // Plan 409: through the open doors and windows the player sees a day sky and a far ground line, not a flat colour. The editor has no clock or sun of its own, so it is a fixed daytime sky
+            // (the hub's noon look: a saturated blue overhead, a pale haze at the horizon); the ambient light stays the flat colour plan 383 tuned, the sky is only drawn as the background.
+            BackgroundMode = System.Environment.GetEnvironmentVariable("PERIAPSIS_EDITOR_SKY") == "off" ? Godot.Environment.BGMode.Color : Godot.Environment.BGMode.Sky, // the harness's before pictures
             BackgroundColor = new Color(0.10f, 0.12f, 0.15f),
+            Sky = new Sky
+            {
+                SkyMaterial = new ProceduralSkyMaterial
+                {
+                    SkyTopColor = new Color(0.20f, 0.42f, 0.82f),
+                    SkyHorizonColor = new Color(0.66f, 0.79f, 0.93f),
+                    SkyCurve = 0.18f,
+                    GroundHorizonColor = new Color(0.58f, 0.64f, 0.66f),
+                    GroundBottomColor = new Color(0.30f, 0.36f, 0.28f),
+                    GroundCurve = 0.04f,
+                    SunAngleMax = 0f,
+                },
+                RadianceSize = Sky.RadianceSizeEnum.Size32,
+            },
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = new Color(0.62f, 0.66f, 0.72f),
             AmbientLightEnergy = 0.7f,
         };
     }
 
-    public override void _Process(double delta) => Pose();
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.camera");
+        Pose();
+    }
 
     /// <summary>Places the camera for this frame.</summary>
     public void Pose()

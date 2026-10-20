@@ -115,7 +115,11 @@ public sealed partial class EditorToolStrip : Control
         ToolChosen?.Invoke(tool);
     }
 
-    public override void _Process(double delta) => Refresh();
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.tool-strip");
+        Refresh();
+    }
 
     /// <summary>Brings the buttons to the draft's tool.</summary>
     public void Refresh()

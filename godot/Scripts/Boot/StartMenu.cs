@@ -50,6 +50,10 @@ public sealed partial class StartMenu : Control
     private readonly List<string> _listedPoints = new();
     private Button _continue = null!;
     private Button _flagButton = null!;
+    private ScrollContainer _difficultyScroll = null!;
+
+    /// <summary>The difficulty page's scrolling option list (the harness turns its wheel).</summary>
+    public ScrollContainer DifficultyScroll => _difficultyScroll;
     private Ui.FlagPicker? _flagPicker;
 
     /// <param name="folder">The saves folder the games live in.</param>
@@ -451,8 +455,24 @@ public sealed partial class StartMenu : Control
         _flagButton.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         _flagButton.Pressed += () =>
         {
-            UiKit.Clicked?.Invoke();
-            OpenFlagPicker();
+            // Plan 409: whatever the click sound or the picker throws is shown and logged: a press that does nothing and says nothing is the worst way to fail.
+            try
+            {
+                UiKit.Clicked?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[Periapsis.Godot] click sound failed: {ex.Message}");
+            }
+            try
+            {
+                OpenFlagPicker();
+            }
+            catch (Exception ex)
+            {
+                GD.PushError($"[Periapsis.Godot] the flag picker failed to open: {ex}");
+                ShowMessage("The flag picker could not be opened: " + ex.Message, true);
+            }
         };
         _newPage.AddChild(UiKit.FormRow("Agency flag", _flagButton));
         SetNewGameFlag(NewGameFlag);
@@ -506,7 +526,9 @@ public sealed partial class StartMenu : Control
         _difficultyPage.AddChild(_presetNote);
         _optionList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         _optionList.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var scroll = UiKit.Scroll(_optionList);
+        // Plan 409: the list is about 350 px tall, so the kit's 300 px step was nearly a page a notch: three option rows a notch.
+        var scroll = UiKit.Scroll(_optionList, UiTheme.SettingsRowHeight * 3f);
+        _difficultyScroll = scroll;
         scroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.MenuListHeight * 1.6f));
         _difficultyPage.AddChild(scroll);
         var create = MenuButton("Create and launch", () => CreateGame(_newName.Text));

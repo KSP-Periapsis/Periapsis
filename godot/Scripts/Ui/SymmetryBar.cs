@@ -79,7 +79,11 @@ public sealed partial class SymmetryBar : Control
         return labels;
     }
 
-    public override void _Process(double delta) => Refresh();
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.symmetry-bar");
+        Refresh();
+    }
 
     /// <summary>Brings the buttons and the state line to the draft's tool state.</summary>
     public void Refresh()

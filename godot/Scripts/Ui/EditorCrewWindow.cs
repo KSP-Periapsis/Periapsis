@@ -112,7 +112,11 @@ public sealed partial class EditorCrewWindow : Control
             _panel.Visible = false;
     }
 
-    public override void _Process(double delta) => Refresh();
+    public override void _Process(double delta)
+    {
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.crew-window");
+        Refresh();
+    }
 
     /// <summary>Rebuilds the seat list when the crewed parts of the draft or the assignment changed.</summary>
     public void Refresh()

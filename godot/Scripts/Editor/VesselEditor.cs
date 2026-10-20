@@ -993,6 +993,7 @@ public sealed partial class VesselEditor : Node
     {
         if (_topBar is null)
             return;
+        using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.status");
         var parts = _draft.Entries.Count;
         var mass = 0.0;
         foreach (var e in _draft.Entries)
@@ -1105,7 +1106,12 @@ public sealed partial class VesselEditor : Node
         string? id = index >= 0 && index < _draft.Entries.Count ? _draft.Entries[index].EntryId : null;
         if (id is null)
         {
-            ClearHoverOutline();
+            // Plan 409: nothing under the cursor. The outline is cleared but the cursor stays seen: forgetting it here made an empty-space cursor look again every third frame (a ray over every mesh).
+            if (_hoverOutlineEntry is not null || _scene.Hovered.Count != 0)
+            {
+                _hoverOutlineEntry = null;
+                _scene.SetHoverOutline(Array.Empty<int>(), EditorScene.HoverPartColour);
+            }
             return;
         }
         var members = _draft.GetGroupMembers(id);
@@ -1139,13 +1145,20 @@ public sealed partial class VesselEditor : Node
     {
         if (!Active)
             return;
-        TickAutosave(delta);
-        RefreshSelectionOutline();
-        if (ActionGroupsMode)
-            HoverActionGroupsPart();
-        else
-            RefreshHoverOutline();
-        PollHistory();
+        using var whole = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.editor-process");
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.autosave"))
+            TickAutosave(delta);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.selection-outline"))
+            RefreshSelectionOutline();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.hover-outline"))
+        {
+            if (ActionGroupsMode)
+                HoverActionGroupsPart();
+            else
+                RefreshHoverOutline();
+        }
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.history-poll"))
+            PollHistory();
         if (_gizmo.Dragging)
             UpdateStatus();
         var typing = (_topBar.NameField?.HasFocus() ?? false) || (_cataloguePanel.SearchField?.HasFocus() ?? false);
