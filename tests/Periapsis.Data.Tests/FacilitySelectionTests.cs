@@ -65,7 +65,7 @@ public class FacilitySelectionTests
     [InlineData("MissionControl", FacilityAction.Notice)]
     [InlineData("ResearchAndDevelopment", FacilityAction.ScienceArchive)]
     [InlineData("Administration", FacilityAction.Notice)]
-    [InlineData("AstronautComplex", FacilityAction.Notice)]
+    [InlineData("AstronautComplex", FacilityAction.AstronautComplex)]
     [InlineData("Runway", FacilityAction.Notice)]
     [InlineData("FlagPole", FacilityAction.None)]
     [InlineData("Crawlerway", FacilityAction.None)]

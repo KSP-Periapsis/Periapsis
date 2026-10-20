@@ -725,6 +725,7 @@ public class ControlFrame089Tests
     {
         var plane = WheelPlane();
         plane.StabilityAssistEnabled = true;
+        plane.SasRuleEnforced = false;
 
         // A short yaw pulse leaves the craft spinning; SAS must null the spin and then hold where it stopped.
         plane.SetControls(plane.CurrentControls with { YawRate = 0.3 });
@@ -746,6 +747,7 @@ public class ControlFrame089Tests
     {
         var plane = WheelPlane();
         plane.StabilityAssistEnabled = true;
+        plane.SasRuleEnforced = false;
         plane.StabilityHoldMode = StabilityHoldMode.Prograde;
         Run(plane, 800);
         Assert.True(plane.AttitudeDynamicsActive, "fixture: attitude dynamics must have engaged");

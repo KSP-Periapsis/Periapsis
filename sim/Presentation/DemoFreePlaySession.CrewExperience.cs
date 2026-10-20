@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Data.Crew;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Messages;
+using Periapsis.Sim.Save;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 408 (career step 11): crew experience. Each person on a flight keeps a flight log (the situations their vessel reached, per body); recovery moves it into their career log and their
+/// level follows from the log (<see cref="CrewExperienceRules"/>). With experience off (sandbox, science, or the career option off) everybody is top level. Hiring and firing, the stability
+/// assist rule and the abilities a level opens (parachute repack, repair gates) are here too.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>Plan 408: the install's crew traits (<c>Traits.cfg</c>), set by the bootstrap; null in a session built without an install.</summary>
+    public TraitCatalogue? CrewTraitCatalogue { get; set; }
+
+    /// <summary>Hiring state (hired count, applicant round); the head saves it in <c>career.json</c>.</summary>
+    public CrewHiring Hiring { get; } = new();
+
+    /// <summary>Where a hire is paid from (career step 02's balance); null hires for free.</summary>
+    public ICrewFunds? CrewFunds { get; set; }
+
+    /// <summary>The Astronaut Complex's capacity for people on the roster (career step 03 sets it); null is no limit.</summary>
+    public int? CrewCapacity { get; set; }
+
+    /// <summary>The seed applicants are generated from (the game's own, so a reload shows the same people).</summary>
+    public int ApplicantSeed { get; set; } = CrewRoster.DefaultSeed;
+
+    /// <summary>True when this game uses experience levels: a career game with the option on. Otherwise every person counts as top level.</summary>
+    public bool CrewExperienceEnabled => GameModeRules.HasCrewExperienceOption(_gameMode) && _difficulty.EnableKerbalExperience;
+
+    private string HomeBodyName => FindBody(World, PadBodyId).Name ?? "";
+
+    // ---- level ------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The experience of a member: from their career log (plus the flight in progress when levels come at once), or the top level when this game has no experience.</summary>
+    public CrewExperienceSummary ExperienceOf(CrewMember member)
+    {
+        if (!CrewExperienceEnabled)
+            return CrewExperienceRules.Maximum;
+        var log = new List<FlightLogEntry>(CrewFlightLog.Career(member));
+        if (_difficulty.KerbalsLevelUpImmediately)
+            log.AddRange(CrewFlightLog.Current(member));
+        var home = HomeBodyName;
+        var points = CrewExperienceRules.PointsFor(log, body => string.Equals(body, home, StringComparison.Ordinal),
+            body => ScienceBodies?.Find(body)?.Recovery ?? 1.0, member.ExtraPoints);
+        return CrewExperienceRules.Summarise(points);
+    }
+
+    /// <summary>The level (0 to 5) of the person called <paramref name="name"/>; 0 when the roster does not know them.</summary>
+    public int LevelOf(string name) => Roster.Find(name) is { } m ? ExperienceOf(m).Level : 0;
+
+    /// <summary>The line that says a person's level: "Level 3 ***--" (and the points with experience on).</summary>
+    public string LevelText(CrewMember member)
+    {
+        var s = ExperienceOf(member);
+        return "Level " + s.Level.ToString(CultureInfo.InvariantCulture) + " " + s.Stars;
+    }
+
+    // ---- the flight log ---------------------------------------------------------------------------------------------------------------
+
+    private double _crewLogLastUt = double.NaN;
+
+    /// <summary>Seconds of universal time between two passes of the flight-log recorder.</summary>
+    public const double CrewLogStepSeconds = 1.0;
+
+    private void RecordCrewEvent(string person, string flightEvent, string? body)
+    {
+        World.Roster.Update(person, m => CrewFlightLog.Record(m, flightEvent, body));
+    }
+
+    /// <summary>The events a vessel's crew have reached in a situation at a body: what the log gains.</summary>
+    public static IEnumerable<string> EventsFor(VesselSituation situation)
+    {
+        switch (situation)
+        {
+            case VesselSituation.Landed:
+                yield return FlightEvents.Land;
+                break;
+            case VesselSituation.Flying:
+                yield return FlightEvents.Flight;
+                break;
+            case VesselSituation.SubOrbital:
+                yield return FlightEvents.Suborbit;
+                break;
+            case VesselSituation.Orbiting:
+                yield return FlightEvents.Suborbit;
+                yield return FlightEvents.Orbit;
+                break;
+            case VesselSituation.Escaping:
+                yield return FlightEvents.Escape;
+                yield return FlightEvents.Flyby;
+                break;
+        }
+    }
+
+    /// <summary>Records what each vessel with people aboard has reached, about once per <see cref="CrewLogStepSeconds"/> of universal time (the log keeps each event once, so a repeated call adds nothing).</summary>
+    private void TickCrewLog()
+    {
+        var ut = World.UniversalTime;
+        if (!double.IsNaN(_crewLogLastUt) && System.Math.Abs(ut - _crewLogLastUt) < CrewLogStepSeconds)
+            return;
+        _crewLogLastUt = ut;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var entry = World.Vessels[i];
+            if (entry.Crew is not { Count: > 0 } aboard || entry.Kind is VesselKind.Flag or VesselKind.GroundFixture)
+                continue;
+            var body = FindBody(World, entry.Vessel.DominantBodyId);
+            if (body.Name is not { Length: > 0 } bodyName)
+                continue;
+            var situation = ClassifySituation(IsVesselLanded(i), body, PositionOf(i, body));
+            foreach (var person in aboard.Values.SelectMany(n => n).Distinct(StringComparer.Ordinal))
+            {
+                foreach (var ev in EventsFor(situation))
+                    RecordCrewEvent(person, ev, bodyName);
+            }
+        }
+    }
+
+    /// <summary>Metres within which a planted flag credits the other landed crew (the original's physics range). [P]</summary>
+    public const double FlagCreditRangeMetres = 2500.0;
+
+    /// <summary>A flag planted at the primary person's feet: the planter and every landed person within range of them get <c>PlantFlag</c> at this body (plan 408).</summary>
+    private void CreditFlag(int planterIndex, string bodyName)
+    {
+        var credited = new HashSet<string>(StringComparer.Ordinal);
+        if (World.Vessels[planterIndex].Crew is { } own)
+            foreach (var n in own.Values.SelectMany(x => x))
+                credited.Add(n);
+        if (TryVesselInertialPosition(planterIndex, out var here))
+        {
+            for (var i = 0; i < World.Vessels.Count; i++)
+            {
+                if (i == planterIndex || World.Vessels[i].Crew is not { Count: > 0 } crew || World.Vessels[i].Kind is VesselKind.Flag or VesselKind.GroundFixture
+                    || World.Vessels[i].Vessel.DominantBodyId != World.Vessels[planterIndex].Vessel.DominantBodyId || !IsVesselLanded(i))
+                    continue;
+                if (TryVesselInertialPosition(i, out var there) && (there - here).Magnitude <= FlagCreditRangeMetres)
+                    foreach (var n in crew.Values.SelectMany(x => x))
+                        credited.Add(n);
+            }
+        }
+        foreach (var person in credited)
+            RecordCrewEvent(person, FlightEvents.PlantFlag, bodyName);
+    }
+
+    /// <summary>Recovery: every person's flight goes into their career log (a flight with a <c>Recover</c> line) and the next one starts.</summary>
+    private void CreditRecoveredCrew(IEnumerable<string> people)
+    {
+        foreach (var person in people)
+        {
+            var before = Roster.Find(person) is { } m ? ExperienceOf(m).Level : 0;
+            World.Roster.Update(person, m => CrewFlightLog.Commit(m));
+            if (CrewExperienceEnabled && Roster.Find(person) is { } after && ExperienceOf(after).Level > before)
+                PostMessage(MessageCategory.Crew, MessageSeverity.Good, person + " reached level " + ExperienceOf(after).Level.ToString(CultureInfo.InvariantCulture),
+                    person + " is now " + LevelText(after) + ".");
+        }
+    }
+
+    // ---- what a level opens -----------------------------------------------------------------------------------------------------------
+
+    /// <summary>The roster entry and level of the person the player controls outside, or null.</summary>
+    private (CrewMember Member, int Level)? ActingPerson()
+    {
+        if (PrimaryKind != VesselKind.Eva || World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        var name = World.Vessels[PrimaryVesselIndex].Crew?.Values.SelectMany(n => n).FirstOrDefault();
+        return name is not null && Roster.Find(name) is { } m ? (m, ExperienceOf(m).Level) : null;
+    }
+
+    /// <summary>
+    /// Why the controlled person cannot open their personal parachute at their level, or null: the install's <c>EVAChuteSkill</c> level of their trait (a pilot 0, an engineer and a scientist 1).
+    /// With experience off everybody is top level, so nothing is refused.
+    /// </summary>
+    public string? EvaChuteLevelRefusal()
+    {
+        if (ActingPerson() is not { } who)
+            return null;
+        var need = CrewTraits.EvaChuteLevel(CrewTraitCatalogue, who.Member.Role);
+        return who.Level >= need ? null : $"needs level {need.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>The action id of repacking a used parachute (a person outside, at a chute whose canopy was cut).</summary>
+    public const string ActionRepackChute = "RepackChute";
+
+    private void AddCrewSkillActions(List<PartAction> actions, int vesselIndex, string partInstanceId)
+    {
+        if (PrimaryKind != VesselKind.Eva || vesselIndex == PrimaryVesselIndex || vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return;
+        var entry = World.Vessels[vesselIndex];
+        if (entry.ParachuteStates is not { } chutes || !chutes.TryGetValue(partInstanceId, out var state) || state.Phase != ParachutePhase.Cut)
+            return;
+        actions.Add(new PartAction(ActionRepackChute, "Repack parachute", RepackRefusal(vesselIndex, partInstanceId) is null, RepackRefusal(vesselIndex, partInstanceId)));
+    }
+
+    /// <summary>Why the controlled person cannot repack the parachute <paramref name="partInstanceId"/> of vessel <paramref name="vesselIndex"/>, or null when they can (a used chute, within reach, level 1).</summary>
+    public string? RepackRefusal(int vesselIndex, string partInstanceId)
+    {
+        if (ActingPerson() is not { } who)
+            return "only a person outside can repack";
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ParachuteStates is not { } chutes
+            || !chutes.TryGetValue(partInstanceId, out var state) || state.Phase != ParachutePhase.Cut)
+            return "not a used parachute";
+        return CrewTraits.RepackRefusal(who.Level) ?? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres);
+    }
+
+    private string? ExecuteCrewSkillAction(int vesselIndex, string partInstanceId, string actionId)
+    {
+        if (actionId != ActionRepackChute)
+            return "unknown action";
+        if (RepackRefusal(vesselIndex, partInstanceId) is { } refusal)
+            return refusal;
+        var next = new Dictionary<string, ParachuteState>(World.Vessels[vesselIndex].ParachuteStates!, StringComparer.Ordinal)
+        {
+            [partInstanceId] = new ParachuteState(),
+        };
+        World.SetParachuteStates(vesselIndex, next);
+        return null;
+    }
+
+    // ---- stability assist -------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// False switches the pilot-or-SAS-part rule off for a session (a fixture of the physics tests that flies a crewless craft); the game never sets it. Defaults to true.
+    /// </summary>
+    public bool SasRuleEnforced { get; set; } = true;
+
+    private object? _sasKeyParts;
+    private object? _sasKeyCrew;
+    private Dictionary<string, int>? _sasCores;
+
+    /// <summary>
+    /// True when the controlled craft has stability assist (plan 408, owner observation 2026-10-20): a pilot of any level aboard, or a part with a <c>ModuleSAS</c>. A reaction wheel alone is not
+    /// enough, and non-pilot crew do not help. In sandbox and science (experience off) the pilot counts at the top level, but one is still needed. A session built without part data cannot tell and
+    /// reports true. Refreshed once per step.
+    /// </summary>
+    public bool SasAvailable { get; private set; } = true;
+
+    /// <summary>Why assist is unavailable ("no pilot or SAS part"), or null when it is available.</summary>
+    public string? SasRefusal { get; private set; }
+
+    /// <summary>The service level the craft's assist reaches: the best of the pilot aboard (their level) and the parts' <c>SASServiceLevel</c> (0 to 3). Which advanced modes it opens is an open owner observation.</summary>
+    public int SasServiceLevel { get; private set; }
+
+    private void RefreshSasAvailability()
+    {
+        if (!SasRuleEnforced || World.Vessels.Count <= PrimaryVesselIndex || PrimaryKind == VesselKind.Eva || _partCatalogueByName is null)
+        {
+            SasAvailable = true;
+            SasRefusal = null;
+            return;
+        }
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (ReferenceEquals(entry.AssemblyParts, _sasKeyParts) && ReferenceEquals(entry.Crew, _sasKeyCrew))
+            return;
+        _sasKeyParts = entry.AssemblyParts;
+        _sasKeyCrew = entry.Crew;
+        if (_sasCores is null)
+        {
+            _sasCores = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var (name, def) in _partCatalogueByName)
+            {
+                if (Data.Parts.SasServiceData.TryReadLevel(def, out var l))
+                    _sasCores[name] = l;
+            }
+        }
+        var level = -1;
+        if (entry.AssemblyParts is { } parts)
+        {
+            foreach (var part in parts)
+            {
+                if (part.PartName is not null && _sasCores.TryGetValue(part.PartName, out var l))
+                    level = System.Math.Max(level, l);
+            }
+        }
+        if (entry.Crew is { } aboard)
+        {
+            foreach (var name in aboard.Values.SelectMany(n => n))
+            {
+                if (Roster.Find(name) is { Role: CrewRole.Pilot } pilot)
+                    level = System.Math.Max(level, ExperienceOf(pilot).Level);
+            }
+        }
+        SasAvailable = level >= 0;
+        SasServiceLevel = System.Math.Max(0, level);
+        SasRefusal = SasAvailable ? null : "no pilot aboard and no SAS part";
+    }
+
+    // ---- hiring -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>True when this game hires and dismisses crew (a career game).</summary>
+    public bool CrewHiringAllowed => GameModeRules.CrewHireable(_gameMode);
+
+    /// <summary>The applicants on offer now (none unless this mode hires).</summary>
+    public IReadOnlyList<CrewMember> Applicants() =>
+        GameModeRules.CrewHireable(_gameMode) ? Hiring.Applicants(ApplicantSeed, Roster) : Array.Empty<CrewMember>();
+
+    /// <summary>Why applicant <paramref name="index"/> cannot be hired now, or null.</summary>
+    public string? HireRefusal(int index)
+    {
+        if (!GameModeRules.CrewHireable(_gameMode))
+            return "crew are not hired in this game";
+        var applicants = Applicants();
+        if (index < 0 || index >= applicants.Count)
+            return "no such applicant";
+        if (CrewCapacity is int cap && Roster.Members.Count(m => m.IsPlayerCrew) >= cap)
+            return "Astronaut Complex capacity reached";
+        if (CrewFunds is { } funds && funds.Balance + 1e-9 < Hiring.NextCost)
+            return "not enough funds";
+        return null;
+    }
+
+    /// <summary>Hires applicant <paramref name="index"/>: pays, adds them to the roster as crew, renews the list. Returns null, or why not.</summary>
+    public string? Hire(int index)
+    {
+        if (HireRefusal(index) is { } refusal)
+            return refusal;
+        var applicant = Applicants()[index];
+        if (CrewFunds is { } funds && !funds.TrySpend(Hiring.NextCost))
+            return "not enough funds";
+        World.Roster.Add(applicant with { SaveType = CrewMember.CrewType });
+        Hiring.RecordHire();
+        PostMessage(MessageCategory.Crew, MessageSeverity.Good, applicant.Name + " hired", applicant.Name + " joined as " + applicant.Role + ".");
+        return null;
+    }
+
+    /// <summary>Why <paramref name="name"/> cannot be dismissed, or null: only an available member of a hiring game.</summary>
+    public string? FireRefusal(string name)
+    {
+        if (!GameModeRules.CrewHireable(_gameMode))
+            return "crew are not dismissed in this game";
+        var member = Roster.Find(name);
+        if (member is null || !member.IsPlayerCrew)
+            return "no such crew member";
+        return member.Status == CrewStatus.Available ? null : "not available";
+    }
+
+    /// <summary>Dismisses an available member (no refund). Returns null, or why not.</summary>
+    public string? Fire(string name)
+    {
+        if (FireRefusal(name) is { } refusal)
+            return refusal;
+        World.Roster.Remove(name);
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, name + " dismissed", name + " left the roster.");
+        return null;
+    }
+
+    // ---- scientists --------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The factor a recovery of this vessel's science gets from the scientists aboard: the best scientist's <c>VesselScienceReturn</c> modifier at their level (1 with none).</summary>
+    private double ScientistReturnFactor(WorldVessel entry)
+    {
+        var factor = 1.0;
+        if (entry.Crew is not { } aboard)
+            return factor;
+        foreach (var name in aboard.Values.SelectMany(n => n))
+        {
+            if (Roster.Find(name) is { Role: CrewRole.Scientist } scientist)
+                factor = System.Math.Max(factor, CrewTraits.Modifier(CrewTraitCatalogue, CrewRole.Scientist, CrewTraits.VesselScienceReturn, ExperienceOf(scientist).Level));
+        }
+        return factor;
+    }
+}

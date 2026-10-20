@@ -238,7 +238,7 @@ public sealed partial class CrewPanel : DraggablePanel
                     }
                     made++;
                     var female = _session.Roster.Find(row.Name)?.Female == true;
-                    var tile = new CrewPortraitTile(row.Name, row.Role.Length == 0 ? "Crew" : row.Role, female, _dataDirectory, _mood, _log);
+                    var tile = new CrewPortraitTile(row.Name, (row.Role.Length == 0 ? "Crew" : row.Role) + (row.Level.Length > 0 ? " " + row.Level : ""), female, _dataDirectory, _mood, _log);
                     tile.Clicked += Select;
                     _tiles[row.Name] = tile;
                 }
@@ -294,7 +294,7 @@ public sealed partial class CrewPanel : DraggablePanel
         if (_selected is not { } name)
             return;
         var member = _session.Roster.Find(name);
-        var text = string.Join("\n", CrewPanelModel.TraitLines(member))
+        var text = string.Join("\n", CrewPanelModel.TraitLines(member, member is null ? null : _session.LevelText(member)))
             + "\nStatus: aboard"
             + "\nSex: " + (member?.Female == true ? "female" : "male")
             + "\nMood: " + CrewPortraitRules.Label(_mood())

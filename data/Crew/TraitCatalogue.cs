@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using Periapsis.Data.Config;
+using Periapsis.Data.Localization;
+using Periapsis.Data.Science;
+
+namespace Periapsis.Data.Crew;
+
+/// <summary>One <c>EFFECT</c> of a trait (plan 408): its name, the level it needs when the file says one (<c>level</c>), and its per-level modifiers when it has any (<c>modifiers</c>).</summary>
+/// <param name="Name">The effect's name (<c>RepairSkill</c>, <c>GeeForceTolerance</c>, ...).</param>
+/// <param name="Level">The file's <c>level</c> key, or null when it has none.</param>
+/// <param name="Modifiers">The file's <c>modifiers</c> list (empty when none).</param>
+public sealed record TraitEffect(string Name, int? Level, IReadOnlyList<double> Modifiers);
+
+/// <summary>One <c>EXPERIENCE_TRAIT</c> (plan 408): its name, its title as the install's dictionary words it, and its effects.</summary>
+public sealed record TraitDefinition(string Name, string TitleKey, string Title, IReadOnlyList<TraitEffect> Effects)
+{
+    /// <summary>The effect called <paramref name="name"/>, or null.</summary>
+    public TraitEffect? Find(string name) => Effects.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.Ordinal));
+}
+
+/// <summary>
+/// The crew traits of <c>GameData/Squad/Experience/Traits.cfg</c> (plan 408, career step 11): Pilot, Engineer, Scientist and Tourist with their effect lists. The file names effects and, for
+/// some, a <c>level</c> or a <c>modifiers</c> array; it does not say at which level the unlabelled effects start (the owner's observations fill those in, <c>docs/35</c>).
+/// </summary>
+public sealed class TraitCatalogue
+{
+    /// <summary>Path of the file under the install root.</summary>
+    public static readonly string RelativePath = Path.Combine("GameData", "Squad", "Experience", "Traits.cfg");
+
+    private readonly List<TraitDefinition> _all;
+
+    private TraitCatalogue(List<TraitDefinition> all, List<string> problems)
+    {
+        _all = all;
+        Problems = problems;
+    }
+
+    /// <summary>Every trait in file order.</summary>
+    public IReadOnlyList<TraitDefinition> All => _all;
+
+    /// <summary>Anything in the file this reader could not read.</summary>
+    public IReadOnlyList<string> Problems { get; }
+
+    /// <summary>The trait called <paramref name="name"/>, or null.</summary>
+    public TraitDefinition? Find(string? name) => _all.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));
+
+    /// <summary>Reads the install's file.</summary>
+    public static TraitCatalogue FromInstall(string installRoot, LocalizationDictionary? localization = null)
+    {
+        Guard.ThrowIfNull(installRoot);
+        return FromFile(ConfigParser.ParseFile(Path.Combine(installRoot, RelativePath)), localization);
+    }
+
+    /// <summary>Reads config text.</summary>
+    public static TraitCatalogue FromText(string text, LocalizationDictionary? localization = null) => FromFile(ConfigParser.Parse(text), localization);
+
+    private static TraitCatalogue FromFile(ConfigParseResult parsed, LocalizationDictionary? localization)
+    {
+        var problems = new List<string>();
+        var all = new List<TraitDefinition>();
+        if (parsed.File is null)
+        {
+            problems.Add("config did not parse");
+            return new TraitCatalogue(all, problems);
+        }
+        foreach (var node in parsed.File.Nodes.Where(n => string.Equals(n.Name, "EXPERIENCE_TRAIT", StringComparison.Ordinal)))
+        {
+            string? Str(ConfigNode n, string key) => n.GetValues(key) is { Count: > 0 } v ? v[v.Count - 1].Trim() : null;
+            var name = Str(node, "name");
+            if (string.IsNullOrEmpty(name))
+            {
+                problems.Add("EXPERIENCE_TRAIT without a name");
+                continue;
+            }
+            var titleKey = Str(node, "title") ?? name!;
+            // The file's trailing "//" comment after the key is part of the value; the key is the first token.
+            var firstSpace = titleKey.IndexOf(' ');
+            if (titleKey.StartsWith("#", StringComparison.Ordinal) && firstSpace > 0)
+                titleKey = titleKey.Substring(0, firstSpace);
+            var title = localization is null ? titleKey : localization.Resolve(ExperimentCatalogue.DefaultLanguage, titleKey);
+            var effects = new List<TraitEffect>();
+            foreach (var effect in node.Nodes.Where(n => string.Equals(n.Name, "EFFECT", StringComparison.Ordinal)))
+            {
+                var effectName = Str(effect, "name");
+                if (string.IsNullOrEmpty(effectName))
+                {
+                    problems.Add(name + ": EFFECT without a name");
+                    continue;
+                }
+                int? level = Str(effect, "level") is { } l && int.TryParse(l, NumberStyles.Integer, CultureInfo.InvariantCulture, out var lv) ? lv : null;
+                var modifiers = new List<double>();
+                if (Str(effect, "modifiers") is { } list)
+                {
+                    foreach (var part in list.Split(','))
+                    {
+                        if (double.TryParse(part.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var m))
+                            modifiers.Add(m);
+                        else
+                            problems.Add($"{name}.{effectName}: modifier '{part.Trim()}' is not a number");
+                    }
+                }
+                effects.Add(new TraitEffect(effectName!, level, modifiers));
+            }
+            all.Add(new TraitDefinition(name!, titleKey, title, effects));
+        }
+        return new TraitCatalogue(all, problems);
+    }
+}

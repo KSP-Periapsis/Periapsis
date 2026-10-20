@@ -400,6 +400,8 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 405: experiments, containers and labs (a person outside also reaches the parts of other craft).
         AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
+        // Plan 408: what a level opens (repacking a used chute).
+        AddCrewSkillActions(actions, vesselIndex, partInstanceId);
 
         return actions;
     }
@@ -460,6 +462,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 405: science actions carry their own rule for who may act (a person outside reaches another craft's parts).
         if (IsScienceActionId(actionId) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteScienceAction(vesselIndex, partInstanceId, actionId);
+        if (string.Equals(actionId, ActionRepackChute, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteCrewSkillAction(vesselIndex, partInstanceId, actionId);
         if (vesselIndex != PrimaryVesselIndex)
             return "actions only on controlled vessel";
         if (string.IsNullOrEmpty(actionId))

@@ -303,6 +303,16 @@ public static class FlightSessionBootstrap
             log.Warn("[Periapsis] Science definitions not loaded: " + ex.Message);
         }
 
+        // Plan 408: the crew traits (what each trait does at a level).
+        try
+        {
+            session.CrewTraitCatalogue = Periapsis.Data.Crew.TraitCatalogue.FromInstall(root, localization);
+        }
+        catch (Exception ex)
+        {
+            log.Warn("[Periapsis] Crew traits not loaded: " + ex.Message);
+        }
+
         // Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.
         try
         {

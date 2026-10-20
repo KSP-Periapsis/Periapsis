@@ -296,6 +296,10 @@ public partial class Boot
                 else
                     _hub!.View.ShowNotice("Sandbox: every part is available, so there is no tree to research.");
                 break;
+            case HubClickKind.OpenAstronautComplex:
+                // Plan 408: the roster with levels; a career game also hires and dismisses.
+                _hub!.View.OpenAstronautComplex(_session!);
+                break;
             case HubClickKind.ShowNotice:
                 _hub!.View.ShowNotice(click.Notice ?? "");
                 break;
@@ -379,6 +383,7 @@ public partial class Boot
                 Availability = () => _session?.PartAvailability,
                 PhysicsConfig = () => _boot?.PhysicsConfig,
                 ShadowQuality = () => Settings.Graphics.ShadowQuality,
+                CrewStars = member => _session is { } s ? s.ExperienceOf(member).Stars : "",
             };
             editor.ReturnRequested += CloseEditor;
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);

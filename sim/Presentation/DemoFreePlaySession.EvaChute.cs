@@ -60,6 +60,8 @@ public sealed partial class DemoFreePlaySession
             return "no chute";
         if (EvaChuteState is { } current && (current.IsOpen || current.Phase == ParachutePhase.Armed))
             return "chute already deployed";
+        if (EvaChuteLevelRefusal() is { } levelWhy)
+            return levelWhy;
         if (_evaOnGround)
             return "standing on the ground";
         var pressure = EvaPressureAtm(body, phys.Position.Magnitude);

@@ -39,7 +39,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, Research, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
     }
 
@@ -223,6 +223,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 break;
             case Step.Research when _frames >= 5:
                 CheckResearch(flight!);
+                break;
+            case Step.Complex when _frames >= 5:
+                CheckComplex(flight!);
                 break;
             case Step.ClickPad when _frames >= 2:
                 OnPickerOpen(flight!, "pad", "pad");
@@ -454,6 +457,55 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         session.RealScienceLedger!.LoadFrom(null);
         session.GameMode = "Sandbox";
         Check(!flight.Hub.View.Archive!.Visible, "the archive closes");
+        OpenComplex(flight);
+        Next(Step.Complex);
+    }
+
+    private sealed class CheckPurse : Periapsis.Sim.Crew.ICrewFunds
+    {
+        public double Balance { get; set; } = 100000;
+
+        public bool TrySpend(double amount)
+        {
+            if (Balance < amount)
+                return false;
+            Balance -= amount;
+            return true;
+        }
+    }
+
+    /// <summary>Plan 408: the astronaut complex as the building's click opens it, in a career game with funds in hand.</summary>
+    private void OpenComplex(Boot flight)
+    {
+        var session = flight.Session!;
+        session.GameMode = "Career";
+        session.CrewFunds = new CheckPurse();
+        flight.ClickFacility("AstronautComplex");
+    }
+
+    private void CheckComplex(Boot flight)
+    {
+        var session = flight.Session!;
+        var window = flight.Hub!.View.Complex;
+        var view = window?.GetViewportRect().Size ?? Vector2.Zero;
+        _report["complexHeader"] = window?.HeaderText;
+        _report["complexCrew"] = window?.CrewTexts.ToArray();
+        _report["complexApplicants"] = window?.ApplicantTexts.ToArray();
+        var crew = session.Roster.Members.Count(m => m.IsPlayerCrew);
+        Check(window is { Visible: true } && window.CrewTexts.Count == crew && crew > 0, $"the complex must list the {crew} crew, got {window?.CrewTexts.Count}");
+        Check(window is not null && window.CrewTexts.All(t => t.Contains("-----")), "career crew start at level 0 (five empty stars)");
+        Check(window is not null && window.ApplicantTexts.Count == Periapsis.Sim.Crew.CrewHiring.ApplicantCount, "the complex must offer the applicants");
+        Check(window is not null && window.GlobalPosition.X >= 0 && window.GlobalPosition.Y >= 0 && window.GlobalPosition.X + window.Size.X <= view.X + 1 && window.GlobalPosition.Y + window.Size.Y <= view.Y + 1,
+            "the complex window must be on screen");
+        Shot("hub-complex.png");
+        var first = window?.ApplicantTexts.FirstOrDefault() ?? "";
+        window?.HireButton(0)?.EmitSignal(BaseButton.SignalName.Pressed);
+        Check(session.Roster.Members.Count(m => m.IsPlayerCrew) == crew + 1, "pressing Hire must add one person to the roster");
+        Check(window is not null && window.CrewTexts.Count == crew + 1 && !window.ApplicantTexts.Contains(first), "the lists must refresh: one more crew, the hired applicant gone");
+        Shot("hub-complex-hired.png");
+        flight.Hub.View.OpenAstronautComplex(session, false);
+        session.CrewFunds = null;
+        session.GameMode = "Sandbox";
         Click(_padPoint);
         Next(Step.ClickPad);
     }

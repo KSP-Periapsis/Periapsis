@@ -36,6 +36,7 @@ public sealed partial class HubView : CanvasLayer
     private MessagesWindow? _inbox;
     private ScienceArchiveWindow? _archive;
     private TechTreeWindow? _techTree;
+    private AstronautComplexWindow? _complex;
 
     public HubView()
     {
@@ -267,6 +268,22 @@ public sealed partial class HubView : CanvasLayer
         return _techTree;
     }
 
+    /// <summary>Plan 408: the astronaut complex window, or null until <see cref="OpenAstronautComplex"/>.</summary>
+    public AstronautComplexWindow? Complex => _complex;
+
+    /// <summary>Plan 408: shows the astronaut complex of <paramref name="session"/> (built on the first call), or closes it when it is open.</summary>
+    public AstronautComplexWindow OpenAstronautComplex(Periapsis.Sim.Presentation.DemoFreePlaySession session, bool? open = null)
+    {
+        if (_complex is null)
+        {
+            _complex = new AstronautComplexWindow(session);
+            _root.AddChild(_complex);
+        }
+        _complex.Toggle(open);
+        CallDeferred(nameof(Place));
+        return _complex;
+    }
+
     /// <summary>Opens or closes the message window (the icon's button).</summary>
     public void ToggleInbox(bool? open = null)
     {
@@ -336,6 +353,8 @@ public sealed partial class HubView : CanvasLayer
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)
             _archive.Position = new Vector2(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), margin);
+        if (_complex is not null && !_complex.Moved)
+            _complex.Position = new Vector2(margin, margin + _title.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_techTree is { Visible: true })
             _techTree.SizeToViewport();
         _warpBar.Position = new Vector2(size.X - margin - _warpBar.Size.X, size.Y - margin - _warpBar.Size.Y);

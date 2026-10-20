@@ -114,6 +114,18 @@ public readonly record struct FlightHudSnapshot
     /// <summary>True when stability-assist/SAS is enabled (read from <see cref="DemoFreePlaySession.StabilityAssistEnabled"/>).</summary>
     public bool StabilityAssistEnabled { get; init; }
 
+    /// <summary>Plan 408: the craft has stability assist at all (a pilot aboard or a part with <c>ModuleSAS</c>); false greys every assist button.</summary>
+    public bool SasAvailable => !SasUnavailable;
+
+    /// <summary>Plan 408: the inverse of <see cref="SasAvailable"/>, so a default snapshot has assist (a struct cannot default a property to true).</summary>
+    public bool SasUnavailable { get; init; }
+
+    /// <summary>Plan 408: why assist is unavailable, or null.</summary>
+    public string? SasRefusal { get; init; }
+
+    /// <summary>Plan 408: the service level of the craft's assist (the best of the pilot's level and the parts' levels).</summary>
+    public int SasServiceLevel { get; init; }
+
     /// <summary>Plan 340: the brake is applied (key held or latched).</summary>
     public bool BrakesOn { get; init; }
 

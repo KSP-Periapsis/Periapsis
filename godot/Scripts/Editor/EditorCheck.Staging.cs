@@ -311,7 +311,7 @@ public sealed partial class EditorCheck
                 _manifestAtLaunch = manifest.ToDictionary(kv => kv.Key, kv => kv.Value);
             }
             Check(Editor.CrewWindow.StatusText == "Crew: as chosen", "the status reads as chosen: " + Editor.CrewWindow.StatusText);
-            Check(Editor.CrewWindow.SeatButton(0, 0)!.Text == eligible[0], "the pod's seat button shows the person");
+            Check(Editor.CrewWindow.SeatButton(0, 0)!.Text.StartsWith(eligible[0], StringComparison.Ordinal), "the pod's seat button shows the person");
             _crewFinal = EditorCrewAssignment.Describe(manifest, Editor.Draft);
             _report["crewManifest"] = _crewFinal.Split('\n');
             Shot("editor-staging-crew.png");

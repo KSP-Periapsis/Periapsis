@@ -141,6 +141,10 @@ public sealed partial class DemoFreePlaySession
             _abortSaidNone = false;
         }
 
+        // Plan 408: no pilot and no SAS part, no assist: the switch stays where it is and says why.
+        if (group == ActionGroupFlags.SAS && !SasAvailable)
+            return new ActionGroupResult(group, ActionGroupState(group), 0, "Stability assist: " + SasRefusal);
+
         bool newState;
         switch (group)
         {

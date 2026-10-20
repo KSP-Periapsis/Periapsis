@@ -31,7 +31,7 @@ Steps are independently shippable: after each, the game runs, sandbox is unchang
 | 08 | [Reputation](08-reputation.md) | career | S | 02 |
 | 09 | [Contracts: offers, parameters, rewards](09-contracts-engine.md) | career | XL | 02, 06, 08 |
 | 10 | [Mission Control UI and contract tracking](10-mission-control-ui.md) | career | L | 09 |
-| 11 | [Crew: hiring, experience, traits](11-crew.md) | career, traits also science | L | 02, 03 |
+| 11 | [Crew: hiring, experience, traits](11-crew.md) **(done: plan 408)** | career, traits also science | L | 02, 03 |
 | 12 | [Strategies (Administration)](12-strategies.md) | career | M | 02, 06, 08, 03 |
 | 13 | [Career UI in the hub and in flight](13-career-ui.md) | career | M | final pass, last |
 

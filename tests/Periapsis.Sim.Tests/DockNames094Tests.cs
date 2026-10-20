@@ -424,6 +424,7 @@ public class DockNames094Tests
             spawnOnPad: true, elevationSampler: null, externalCraftPath: craftPath,
             externalPartCatalogue: catalogue, externalResourceDensities: densities,
             physicsConfig: DragCubeSamplerTests.Fixture());
+        s.SasRuleEnforced = false;
         Assert.True(s.StabilityAssistEnabled);
         for (var i = 0; i < 100; i++)
             s.Step(0.02);

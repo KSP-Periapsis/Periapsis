@@ -254,7 +254,7 @@ public sealed partial class PartWindowModel
             foreach (var crewName in info.CrewNames)
             {
                 if (session.Roster.Find(crewName) is { } member)
-                    m.Info.Add(new PartWindowInfoRow(crewName, string.Join(", ", CrewPanelModel.TraitLines(member))));
+                    m.Info.Add(new PartWindowInfoRow(crewName, string.Join(", ", CrewPanelModel.TraitLines(member, session.LevelText(member)))));
             }
         }
 

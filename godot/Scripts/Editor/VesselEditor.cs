@@ -43,6 +43,9 @@ public sealed partial class VesselEditor : Node
     private readonly string _dataDirectory;
     private readonly EditorStaging _staging;
     private EditorCrewAssignment _crew;
+
+    /// <summary>Plan 408: the level stars of a roster member under the game's rule (set by the host); null shows names only.</summary>
+    public Func<CrewMember, string>? CrewStars { get; set; }
     private EditorStagingColumn _stagingColumn = null!;
     private EditorCrewWindow _crewWindow = null!;
     private EditorAssemblyDraft _draft;
@@ -460,7 +463,7 @@ public sealed partial class VesselEditor : Node
     /// <summary>Shows the editor: it takes input, its camera is current and its panels are up. The crew is chosen from the game's roster as the save has it now.</summary>
     public void Enter()
     {
-        _crew = new EditorCrewAssignment(EditorCrewAssignment.RosterFromSave(_persistentSave()));
+        _crew = new EditorCrewAssignment(EditorCrewAssignment.RosterFromSave(_persistentSave())) { StarsOf = CrewStars };
         Active = true;
         ProcessMode = ProcessModeEnum.Inherit;
         _scene.Visible = true;

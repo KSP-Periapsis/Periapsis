@@ -431,6 +431,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 395: a helmet the roster has off goes back on at once where the air is not breathable.
         EnforceHelmet(body, phys.Position.Magnitude);
         SetPrimaryAttitudeKeepHold(evaAttitude);
+        if (body.Name is { Length: > 0 } exitBody)
+            RecordCrewEvent(crewName, FlightEvents.ExitVessel, exitBody);
         LastCrewEvent = (UniversalTime, $"{crewName} went outside");
         return null;
     }
@@ -910,6 +912,8 @@ public sealed partial class DemoFreePlaySession
                 break;
             }
         }
+        if (FindBody(World, World.Vessels[System.Math.Min(PrimaryVesselIndex, World.Vessels.Count - 1)].Vessel.DominantBodyId).Name is { Length: > 0 } boardBody)
+            RecordCrewEvent(name, FlightEvents.BoardVessel, boardBody);
         LastCrewEvent = (UniversalTime, $"{name} boarded");
         return null;
     }
@@ -948,6 +952,8 @@ public sealed partial class DemoFreePlaySession
             FlagPlanter: planter,
             PlaqueText: string.IsNullOrWhiteSpace(plaqueText) ? null : plaqueText!.Trim()));
         World.SetLandedBodyFixed(World.Vessels.Count - 1, BodyFixedFrame.FromInertial(position, theta));
+        if (body.Name is { Length: > 0 } flagBody)
+            CreditFlag(PrimaryVesselIndex, flagBody);
         LastCrewEvent = (UniversalTime, $"flag '{flagName}' planted");
         _flagPlantedUt = UniversalTime;
         return null;

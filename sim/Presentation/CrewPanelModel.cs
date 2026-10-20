@@ -21,7 +21,7 @@ public enum CrewPanelMode
 }
 
 /// <summary>One person aboard: their name and role ("" when the roster does not know them).</summary>
-public readonly record struct CrewPanelRow(string Name, string Role);
+public readonly record struct CrewPanelRow(string Name, string Role, string Level = "");
 
 /// <summary>
 /// The crew tool's content (plan 285; the texts and the rule the Unity tool held inline, now shared): the header, the hint line, the rows, the rail badge and a
@@ -40,9 +40,11 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
     /// Plan 395: the lines that say who a person is, from what the roster stores: the trait, courage and stupidity as percentages, whether they are a veteran or
     /// badass. A save that stores none of them gives the trait alone.
     /// </summary>
-    public static IReadOnlyList<string> TraitLines(Crew.CrewMember? member)
+    public static IReadOnlyList<string> TraitLines(Crew.CrewMember? member, string? levelText = null)
     {
         var lines = new List<string> { "Trait: " + (member?.Role.ToString() ?? "Crew") };
+        if (!string.IsNullOrEmpty(levelText))
+            lines.Add(levelText!);
         if (member?.Courage is { } courage)
             lines.Add("Courage: " + Percent(courage));
         if (member?.Stupidity is { } stupidity)
@@ -74,7 +76,7 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
                 new List<CrewPanelRow>(),
                 first,
                 "eva|" + name + "|" + session.EvaOnGround.ToString() + "|" + session.EvaHelmetOn + "|" + session.EvaLampOn,
-                string.Join("\n", TraitLines(session.EvaPersonMember)) + "\nHelmet: " + (session.EvaHelmetOn ? "on" : "off") + "\nLamp: " + (session.EvaLampOn ? "on" : "off"));
+                string.Join("\n", TraitLines(session.EvaPersonMember, session.EvaPersonMember is { } person ? session.LevelText(person) : null)) + "\nHelmet: " + (session.EvaHelmetOn ? "on" : "off") + "\nLamp: " + (session.EvaLampOn ? "on" : "off"));
         }
 
         var rows = new List<CrewPanelRow>();
@@ -84,7 +86,7 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
             foreach (var crewName in names)
             {
                 var member = session.Roster.Find(crewName);
-                rows.Add(new CrewPanelRow(crewName, member is null ? "" : member.Role.ToString()));
+                rows.Add(new CrewPanelRow(crewName, member is null ? "" : member.Role.ToString(), member is null ? "" : session.ExperienceOf(member).Stars));
                 signature.Append(crewName).Append('|');
             }
         }

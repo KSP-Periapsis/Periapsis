@@ -151,6 +151,11 @@ public partial class Hud : CanvasLayer
     private void ClickAssist()
     {
         // Plan 327: the SAS button also picks the hold mode: on in hold-current switches off, anything else switches on in hold-current. The switch itself is the SAS group.
+        if (!_session.SasAvailable)
+        {
+            Messages?.Show("Stability assist: " + _session.SasRefusal);
+            return;
+        }
         var on = _session.StabilityAssistEnabled;
         if (on && _session.StabilityHoldMode == StabilityHoldMode.Current)
         {
@@ -174,6 +179,11 @@ public partial class Hud : CanvasLayer
         Readouts = new FlightReadouts(
             mode =>
             {
+                if (!_session.SasAvailable)
+                {
+                    Messages?.Show("Stability assist: " + _session.SasRefusal);
+                    return;
+                }
                 _setHoldMode(mode);
                 // Plan 327: choosing a hold mode with the assist off switches it on (nothing would be held otherwise).
                 if (!_session.StabilityAssistEnabled)

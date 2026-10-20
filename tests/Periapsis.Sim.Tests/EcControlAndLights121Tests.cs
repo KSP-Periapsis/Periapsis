@@ -188,7 +188,7 @@ public class EcControlAndLights121Tests
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "ec121.craft");
         File.WriteAllText(craftPath, craftText);
-        return DemoFreePlaySession.Create(
+        var created = DemoFreePlaySession.Create(
             bodyId: 2,
             altitudeAboveSurface: orbit ? 200_000 : 0,
             bodiesConfigText: TestCraftHelper.TestBodiesText,
@@ -198,6 +198,8 @@ public class EcControlAndLights121Tests
             externalPartCatalogue: catalogue,
             externalResourceDensities: densities,
             physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
+        created.SasRuleEnforced = false;
+        return created;
     }
 
     /// <summary>Set every pool EC tank to <paramref name="fraction"/> of its capacity.</summary>

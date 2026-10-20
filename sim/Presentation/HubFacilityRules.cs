@@ -29,6 +29,9 @@ public enum HubClickKind
     /// <summary>The research building (plan 407): the tech tree screen (a sandbox game shows a notice instead).</summary>
     OpenTechTree,
 
+    /// <summary>The Astronaut Complex (plan 408): the roster, levels, hiring and dismissal window.</summary>
+    OpenAstronautComplex,
+
     /// <summary>Show <see cref="HubClick.Notice"/>.</summary>
     ShowNotice,
 }
@@ -75,6 +78,8 @@ public static class HubFacilityRules
                 return new HubClick(HubClickKind.EnterTrackingStation, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.ScienceArchive:
                 return new HubClick(HubClickKind.OpenTechTree, CraftFacility.Vab, SpawnSite.Pad, null);
+            case FacilityAction.AstronautComplex:
+                return new HubClick(HubClickKind.OpenAstronautComplex, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.Notice:
                 return new HubClick(HubClickKind.ShowNotice, CraftFacility.Vab, SpawnSite.Pad, DisplayName(nodeName) + " is not implemented yet.");
             default:

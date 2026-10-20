@@ -22,6 +22,9 @@ public enum FacilityAction
 
     /// <summary>The research building (plan 406): opens the science archive.</summary>
     ScienceArchive,
+
+    /// <summary>The Astronaut Complex (plan 408): the roster with levels, hiring and dismissal.</summary>
+    AstronautComplex,
 }
 
 /// <summary>
@@ -43,7 +46,7 @@ public static class FacilitySelection
         ["MissionControl"] = FacilityAction.Notice,
         ["ResearchAndDevelopment"] = FacilityAction.ScienceArchive,
         ["Administration"] = FacilityAction.Notice,
-        ["AstronautComplex"] = FacilityAction.Notice,
+        ["AstronautComplex"] = FacilityAction.AstronautComplex,
         ["Runway"] = FacilityAction.Notice,
     };
 

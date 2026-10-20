@@ -88,6 +88,12 @@ public static class GameModeRules
 
     public static bool CrewHireable(string? mode) => Flags(mode).CrewHireable;
 
+    /// <summary>
+    /// Plan 408: true for a mode in which crew experience is a difficulty option that is on by default (career). In sandbox and science it is off: nothing is restricted and every person
+    /// is top level (the original's rule, its option text says so; the defaults are <c>[P]</c> from the wiki page, docs/34).
+    /// </summary>
+    public static bool HasCrewExperienceOption(string? mode) => Canonical(mode) == Career;
+
     /// <summary>True for a mode that shows the difficulty page and stores its options (science and career).</summary>
     public static bool HasDifficultyOptions(string? mode) => Flags(mode).DifficultyOptions;
 

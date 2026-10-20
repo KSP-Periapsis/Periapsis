@@ -102,6 +102,36 @@ public sealed record CrewMember(
     /// <summary>A copy with the helmet on or off (the save's <c>hasHelmetOn</c>, written the way the saves write a boolean).</summary>
     public CrewMember WithHelmet(bool on) => WithPair("hasHelmetOn", on ? "True" : "False");
 
+    // ── Plan 408: the flight log and the experience, kept as the save's own nodes and pairs (FLIGHT_LOG, CAREER_LOG, extraXP) so a round trip keeps them ──
+
+    /// <summary>The save's <c>extraXP</c> (points added outside the log, such as a lab's level-up); 0 when the entry has none.</summary>
+    public double ExtraPoints => ReadNumber("extraXP") ?? 0.0;
+
+    /// <summary>The preserved child node called <paramref name="name"/>, or null.</summary>
+    public ConfigNode? NodeOf(string name)
+    {
+        if (Preserved is null)
+            return null;
+        foreach (var e in Preserved)
+        {
+            if (e is ConfigNode n && string.Equals(n.Name, name, StringComparison.Ordinal))
+                return n;
+        }
+        return null;
+    }
+
+    /// <summary>A copy with the child node <paramref name="node"/> in place of the one of that name, or added at the end.</summary>
+    public CrewMember WithNode(ConfigNode node)
+    {
+        var list = Preserved is null ? new List<ConfigElement>() : new List<ConfigElement>(Preserved);
+        var at = list.FindIndex(e => e is ConfigNode n && string.Equals(n.Name, node.Name, StringComparison.Ordinal));
+        if (at >= 0)
+            list[at] = node;
+        else
+            list.Add(node);
+        return this with { Preserved = list };
+    }
+
     private string? PairValue(string key)
     {
         if (Preserved is null)

@@ -58,6 +58,14 @@ public sealed class GameDifficulty
     [JsonProperty("indestructibleFacilities")]
     public bool IndestructibleFacilities { get; set; }
 
+    /// <summary>Crew gain experience and levels (the original's "Enable Kerbal Experience", plan 408); off: everyone is top level. Only listed in career; sandbox and science never use it.</summary>
+    [JsonProperty("enableKerbalExperience")]
+    public bool EnableKerbalExperience { get; set; } = true;
+
+    /// <summary>Experience counts as soon as it is earned instead of on recovery (the original's "Kerbals Level Up Immediately", plan 408).</summary>
+    [JsonProperty("kerbalsLevelUpImmediately")]
+    public bool KerbalsLevelUpImmediately { get; set; }
+
     // ---- game systems -----------------------------------------------------------------------------------------------------------
 
     /// <summary>Multiplier on aerodynamic heating (the shipped <c>ReentryHeatScale</c>); 1 is as before.</summary>

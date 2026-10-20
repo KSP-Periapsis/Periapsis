@@ -138,6 +138,8 @@ public static class DifficultyOptions
         new("respawnTimerSeconds", "#autoLOC_189637", DifficultyGroup.General, DifficultyKind.Hours, DifficultyEffect.Active, d => d.RespawnTimerSeconds, (d, v) => d.RespawnTimerSeconds = v, 0, 24 * 7, 1),
         Toggle("autoHireCrews", "#autoLOC_189651", DifficultyGroup.General, DifficultyEffect.Stored, d => d.AutoHireCrews, (d, v) => d.AutoHireCrews = v, f => f.CrewHireable),
         Toggle("bypassEntryPurchaseAfterResearch", "#autoLOC_189690", DifficultyGroup.General, DifficultyEffect.Stored, d => d.BypassEntryPurchaseAfterResearch, (d, v) => d.BypassEntryPurchaseAfterResearch = v, f => f.Funds),
+        Toggle("enableKerbalExperience", "#autoLOC_140970", DifficultyGroup.General, DifficultyEffect.Active, d => d.EnableKerbalExperience, (d, v) => d.EnableKerbalExperience = v, f => f.CrewHireable),
+        Toggle("kerbalsLevelUpImmediately", "#autoLOC_140984", DifficultyGroup.General, DifficultyEffect.Active, d => d.KerbalsLevelUpImmediately, (d, v) => d.KerbalsLevelUpImmediately = v, f => f.CrewHireable),
         Toggle("allowStockVessels", "#autoLOC_189707", DifficultyGroup.General, DifficultyEffect.Stored, d => d.AllowStockVessels, (d, v) => d.AllowStockVessels = v),
         Toggle("indestructibleFacilities", "#autoLOC_189700", DifficultyGroup.General, DifficultyEffect.Stored, d => d.IndestructibleFacilities, (d, v) => d.IndestructibleFacilities = v, f => f.FacilityLevels),
 

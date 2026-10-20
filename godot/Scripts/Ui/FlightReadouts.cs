@@ -322,6 +322,17 @@ public sealed partial class FlightReadouts : Control
                 _ => UiKit.ButtonLook.Idle,
             };
             UiKit.SetButtonLook(button, look);
+            // Plan 408: no pilot and no SAS part: every assist button says why it is off.
+            if (!snapshot.SasAvailable)
+            {
+                button.TooltipText = "Stability assist: " + snapshot.SasRefusal;
+                button.SetMeta("sas_tip", true);
+            }
+            else if (button.HasMeta("sas_tip"))
+            {
+                button.TooltipText = "";
+                button.RemoveMeta("sas_tip");
+            }
         }
         if (_rcsButton is not null)
             UiKit.SetButtonLook(_rcsButton, snapshot.RcsEnabled ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Dim);

@@ -145,11 +145,11 @@ public sealed partial class EditorCrewWindow : Control
                 var partIndex = part.PartIndex;
                 var capacity = part.Capacity;
                 var seatIndex = seat;
-                var button = UiKit.ActionButton(seats[seat]);
+                var button = UiKit.ActionButton(crew.Describe(seats[seat]));
                 button.Name = $"Seat_{partIndex}_{seatIndex}";
                 button.Pressed += () =>
                 {
-                    button.Text = crew.Cycle(partIndex, seatIndex, capacity);
+                    button.Text = crew.Describe(crew.Cycle(partIndex, seatIndex, capacity));
                     UpdateStatus();
                 };
                 _seatButtons[(partIndex, seatIndex)] = button;

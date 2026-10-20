@@ -115,6 +115,9 @@ public sealed partial class DemoFreePlaySession
     private void FinishRemoval(string name, VesselRemoval how, List<string> crew)
     {
         var returnUt = World.MissingReturnUt;
+        // Plan 408: a recovered flight goes into each person's career log.
+        if (how == VesselRemoval.Recover)
+            CreditRecoveredCrew(crew);
         foreach (var person in crew)
         {
             if (how == VesselRemoval.Recover || World.CrewReturnsAtOnce)
@@ -232,7 +235,7 @@ public sealed partial class DemoFreePlaySession
         var position = PositionOf(index, body);
         var altitude = (position?.Position.Magnitude ?? 0.0) - radius;
         if (landed || body.Mu <= 0)
-            return new TrackingInfo(index, false, null, null, null, null, null, 0.0, 0.0, 0.0, altitude, crew);
+            return new TrackingInfo(index, false, null, null, null, null, null, 0.0, 0.0, 0.0, altitude, crew, CrewDescriptions(crew));
 
         var el = vessel.Elements;
         OrbitLines.ApsisPositions(body.Mu, el, out var pe, out var ap);
@@ -243,8 +246,12 @@ public sealed partial class DemoFreePlaySession
         return new TrackingInfo(index, true, apAltitude, peAltitude,
             apAltitude is double a ? OrbitLines.MarkerLabel(OrbitMarkerKind.Apoapsis, a) : null,
             OrbitLines.MarkerLabel(OrbitMarkerKind.Periapsis, peAltitude),
-            period, el.Eccentricity, el.InclinationDegrees, speed, altitude, crew);
+            period, el.Eccentricity, el.InclinationDegrees, speed, altitude, crew, CrewDescriptions(crew));
     }
+
+    /// <summary>Plan 408: each person as the station's panel writes them: name, trait and level stars.</summary>
+    private IReadOnlyList<string> CrewDescriptions(IReadOnlyList<string> names) =>
+        names.Select(n => Roster.Find(n) is { } m ? n + " (" + m.Role + " " + ExperienceOf(m).Stars + ")" : n).ToList();
 }
 
 /// <summary>What the tracking station's info panel reads for one vessel (plan 334).</summary>
@@ -272,4 +279,5 @@ public sealed record TrackingInfo(
     double InclinationDegrees,
     double SpeedMetresPerSecond,
     double AltitudeMetres,
-    IReadOnlyList<string> Crew);
+    IReadOnlyList<string> Crew,
+    IReadOnlyList<string>? CrewDescriptions = null);

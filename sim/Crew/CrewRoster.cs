@@ -45,6 +45,9 @@ public sealed class CrewRoster
         return true;
     }
 
+    /// <summary>Plan 408: removes the member called <paramref name="name"/> (a dismissal); false when no such member.</summary>
+    public bool Remove(string name) => _members.RemoveAll(m => string.Equals(m.Name, name, StringComparison.Ordinal)) > 0;
+
     /// <summary>Set a member's status; false when no such member.</summary>
     public bool SetStatus(string name, CrewStatus status)
     {

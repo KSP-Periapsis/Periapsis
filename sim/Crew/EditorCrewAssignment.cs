@@ -25,6 +25,13 @@ public sealed class EditorCrewAssignment
     private readonly CrewRoster _roster;
     private readonly Dictionary<int, string[]> _choices = new();
 
+    /// <summary>Plan 408: the level stars of a member (the head gives the game's rule); null shows names only.</summary>
+    public Func<CrewMember, string>? StarsOf { get; set; }
+
+    /// <summary>Plan 408: a seat's choice as the editor shows it: a person as "Name (Trait ***--)", anything else as it is.</summary>
+    public string Describe(string choice) =>
+        _roster.Find(choice) is { } m ? choice + " (" + m.Role + (StarsOf is null ? "" : " " + StarsOf(m)) + ")" : choice;
+
     /// <param name="roster">The roster the seats are chosen from (the active game's, or the default).</param>
     public EditorCrewAssignment(CrewRoster roster)
     {

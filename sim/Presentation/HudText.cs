@@ -278,6 +278,8 @@ public static class HudText
     public static HoldButtonState HoldButton(StabilityHoldMode mode, in FlightHudSnapshot snapshot)
     {
         var active = mode == snapshot.ActiveHoldMode;
+        if (!snapshot.SasAvailable)
+            return HoldButtonState.Unavailable;
         var isTarget = mode == StabilityHoldMode.Target || mode == StabilityHoldMode.AntiTarget;
         var isDirectional = mode != StabilityHoldMode.Current && (mode < StabilityHoldMode.Target || mode == StabilityHoldMode.Up);
         var reserved = (mode == StabilityHoldMode.Manoeuvre && snapshot.ManoeuvreNodeCount <= 0)

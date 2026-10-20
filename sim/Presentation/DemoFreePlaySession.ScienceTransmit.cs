@@ -272,10 +272,24 @@ public sealed partial class DemoFreePlaySession
             if (state.Lab is { StoredScience: > 1e-9 } lab)
                 events.Add(new ScienceEvent(ScienceEventKind.LabRecovered, World.UniversalTime, vesselName, partId, "", "", "", ScienceSituation.Landed, 0.0, lab.StoredScience));
         }
-        foreach (var ev in events)
+        // Plan 408: a scientist aboard raises what the vessel brings home (the install's VesselScienceReturn).
+        var scientistFactor = ScientistReturnFactor(entry);
+        var realLedger = RealScienceLedger;
+        var savedMultiplier = realLedger?.RewardMultiplier ?? 1.0;
+        if (realLedger is not null)
+            realLedger.RewardMultiplier = savedMultiplier * scientistFactor;
+        try
         {
-            ScienceLedger.Record(ev);
-            ScienceEventRaised?.Invoke(ev);
+            foreach (var ev in events)
+            {
+                ScienceLedger.Record(ev);
+                ScienceEventRaised?.Invoke(ev);
+            }
+        }
+        finally
+        {
+            if (realLedger is not null)
+                realLedger.RewardMultiplier = savedMultiplier;
         }
         if (events.Count > 0)
         {

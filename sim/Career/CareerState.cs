@@ -51,6 +51,14 @@ public sealed class CareerState : Periapsis.Sim.Science.IScienceBalance
     [JsonProperty("unlockedTechNodes")]
     public List<string> UnlockedTechNodes { get; set; } = new();
 
+    /// <summary>People hired at the Astronaut Complex so far (plan 408); the next hire costs more for each.</summary>
+    [JsonProperty("crewHired")]
+    public int CrewHired { get; set; }
+
+    /// <summary>How many times the applicant list was renewed (plan 408); with the game's seed it fixes who is on offer.</summary>
+    [JsonProperty("applicantRound")]
+    public int ApplicantRound { get; set; }
+
     /// <summary>Strategies in force, by id (step 12).</summary>
     [JsonProperty("activeStrategies")]
     public List<string> ActiveStrategies { get; set; } = new();

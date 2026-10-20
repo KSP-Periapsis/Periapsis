@@ -413,6 +413,8 @@ public partial class Boot : Node3D
             ScienceStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.RealScienceLedger);
             // Plan 407: and the researched technologies (tech.cfg beside it; a game with none begins with the tree's start node).
             TechStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.Tech, _session.TechTree);
+            // Plan 408: hiring (the count, the applicant round and the price from the funds) goes through the same career.json.
+            CrewCareerLink.Bind(_session, ActiveGameSlug);
             if (resumeContent is not null)
             {
                 try

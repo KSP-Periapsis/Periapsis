@@ -148,7 +148,7 @@ public sealed partial class DemoFreePlaySession
     /// (plan 121). <see cref="StabilityAssistEnabled"/> itself keeps the player's choice, so assist comes back
     /// with the power.
     /// </summary>
-    private bool AssistActive => StabilityAssistEnabled && !_controlLost;
+    private bool AssistActive => StabilityAssistEnabled && !_controlLost && SasAvailable;
 
     /// <summary>
     /// Apply <see cref="HasControlAuthority"/> to this step's controls (plan 121). Reads the pool as the last

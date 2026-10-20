@@ -38,6 +38,7 @@ public class RespawnHoldAttitudeTests
             externalResourceDensities: densities,
             physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
         session.StabilityAssistEnabled = true;
+        session.SasRuleEnforced = false;
         for (var i = 0; i < 5; i++)
             session.Step(0.05);
         // The precondition: the first flight left a hold behind.

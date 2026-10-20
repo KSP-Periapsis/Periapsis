@@ -2483,6 +2483,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             Escaping = escaping,
             RcsEnabled = RcsEnabled,
             StabilityAssistEnabled = StabilityAssistEnabled,
+            SasUnavailable = !SasAvailable,
+            SasRefusal = SasRefusal,
+            SasServiceLevel = SasServiceLevel,
             BrakesOn = BrakesApplied,
             ActionGroupsOn = ActionGroupsOn(),
             GearDown = GearDown,
@@ -3291,11 +3294,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     public void Step(double deltaTime, double warpRate = 1.0)
     {
         var lapStep = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        RefreshSasAvailability();
         StepCore(deltaTime, warpRate);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sim.stepcore", ref lapStep);
         // Plan 405: transmissions and labs advance with universal time.
         if (deltaTime > 0)
+        {
             TickScience();
+            TickCrewLog();
+        }
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
             PostMessage(MessageCategory.Crew, MessageSeverity.Good, MessageTexts.CrewBackTitle(back), MessageTexts.CrewBackBody(back));

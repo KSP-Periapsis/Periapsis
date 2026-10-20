@@ -73,6 +73,7 @@ public sealed class CoastingHoldTests
         var session = TestCraftHelper.CreateSession(
             spawnOnPad: false, bodyId: 2, bodiesConfigText: RotatingBodyText, physicsConfig: physics);
         session.StabilityAssistEnabled = true;
+        session.SasRuleEnforced = false;
         session.SetControls(new FlightControls(Throttle: 0, Attitude: session.EffectiveAttitude));
         return session;
     }

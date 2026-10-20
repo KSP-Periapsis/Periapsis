@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Crew;
+
+namespace Periapsis.Sim.Crew;
+
+/// <summary>
+/// What a trait does at a level (plan 408, career step 11). The effect names and the numbers the install states (<c>Traits.cfg</c>: the parachute level, the science return and g tolerance
+/// modifier lists) come from <see cref="TraitCatalogue"/>; the abilities the owner described in play (repacking, leg and wheel repair, stability assist) are the constants below, each with its
+/// source. Consumers ask here and never test a level themselves.
+/// </summary>
+public static class CrewTraits
+{
+    /// <summary>The effect name of the personal parachute's level (a pilot 0, an engineer and a scientist 1 in the install).</summary>
+    public const string EvaChuteSkill = "EVAChuteSkill";
+
+    /// <summary>The effect name of the scientist's bonus on science brought home by the vessel.</summary>
+    public const string VesselScienceReturn = "VesselScienceReturn";
+
+    /// <summary>The effect name of the pilot's stability-assist skill (no level in the file).</summary>
+    public const string AutopilotSkill = "AutopilotSkill";
+
+    /// <summary>The level every crew member needs to repack a used parachute [P]: owner observation (plan 408).</summary>
+    public const int RepackMinLevel = 1;
+
+    /// <summary>The level an engineer needs to repair a landing leg [P]: owner observation.</summary>
+    public const int LegRepairMinLevel = 2;
+
+    /// <summary>The level an engineer needs to repair a wheel [P]: owner observation.</summary>
+    public const int WheelRepairMinLevel = 3;
+
+    /// <summary>The level an engineer needs to repair a broken solar panel: an owner design choice (a project addition, not the original's), plan 408.</summary>
+    public const int SolarRepairMinLevel = 4;
+
+    /// <summary>The trait name of a role as the install spells it.</summary>
+    public static string TraitName(CrewRole role) => role switch
+    {
+        CrewRole.Pilot => "Pilot",
+        CrewRole.Engineer => "Engineer",
+        CrewRole.Scientist => "Scientist",
+        _ => "Tourist",
+    };
+
+    /// <summary>The level at which a person of <paramref name="role"/> may use their personal parachute: the effect's <c>level</c> in the install (pilot 0, engineer and scientist 1); 1 when no catalogue is loaded.</summary>
+    public static int EvaChuteLevel(TraitCatalogue? catalogue, CrewRole role)
+    {
+        if (catalogue?.Find(TraitName(role))?.Find(EvaChuteSkill) is { Level: int level })
+            return level;
+        return role == CrewRole.Pilot ? 0 : 1;
+    }
+
+    /// <summary>
+    /// The modifier of an effect at a level: the entry <c>level - 1</c> of the effect's list (level 0 and an effect with no list give 1, no bonus). The mapping of five values to six levels is
+    /// ours <c>[H]</c> (see <see cref="CrewExperienceRules.Sources"/>); a level above the list takes its last value.
+    /// </summary>
+    public static double Modifier(TraitCatalogue? catalogue, CrewRole role, string effect, int level)
+    {
+        var list = catalogue?.Find(TraitName(role))?.Find(effect)?.Modifiers;
+        if (list is null || list.Count == 0 || level <= 0)
+            return 1.0;
+        return list[System.Math.Min(level, list.Count) - 1];
+    }
+
+    /// <summary>Why a person cannot repack a parachute, or null when they can.</summary>
+    public static string? RepackRefusal(int level) => level >= RepackMinLevel ? null : $"needs level {RepackMinLevel}";
+
+    /// <summary>Why a person cannot repair a landing leg, or null when they can (an engineer of level 2).</summary>
+    public static string? LegRepairRefusal(CrewRole role, int level) =>
+        role != CrewRole.Engineer ? "only an engineer can repair" : level >= LegRepairMinLevel ? null : $"needs engineer level {LegRepairMinLevel}";
+
+    /// <summary>Why a person cannot repair a solar panel, or null when they can (an engineer of level 4; an owner design choice).</summary>
+    public static string? SolarRepairRefusal(CrewRole role, int level) =>
+        role != CrewRole.Engineer ? "only an engineer can repair" : level >= SolarRepairMinLevel ? null : $"needs engineer level {SolarRepairMinLevel}";
+
+    /// <summary>Why a person cannot repair a wheel, or null when they can (an engineer of level 3).</summary>
+    public static string? WheelRepairRefusal(CrewRole role, int level) =>
+        role != CrewRole.Engineer ? "only an engineer can repair" : level >= WheelRepairMinLevel ? null : $"needs engineer level {WheelRepairMinLevel}";
+}

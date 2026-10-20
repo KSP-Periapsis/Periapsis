@@ -147,6 +147,7 @@ public sealed class StabilityHold386Tests
     {
         var session = Lander(height: 14.0, verticalSpeed: 0.0, mu: 2.16e11, tiltDegrees: 20.0);
         session.StabilityAssistEnabled = true;
+        session.SasRuleEnforced = false;
         session.StabilityHoldMode = StabilityHoldMode.Retrograde;
         var maxTiltAfterSettling = 0.0;
         var switchedAt = -1.0;
@@ -174,6 +175,7 @@ public sealed class StabilityHold386Tests
     {
         var session = GroundContactSessionTests.CreateLander();
         session.StabilityAssistEnabled = true;
+        session.SasRuleEnforced = false;
         for (var i = 0; i < 60; i++)
             session.Step(1.0 / 60.0);
         session.StabilityHoldMode = StabilityHoldMode.Up;
@@ -195,6 +197,7 @@ public sealed class StabilityHold386Tests
         var q = Quat.FromAxisAngle(Vec3.UnitX, 0.7) * Quat.FromAxisAngle(Vec3.UnitZ, 0.9);
         session.SetPrimaryAttitude(q.Normalized);
         session.StabilityAssistEnabled = true;
+        session.SasRuleEnforced = false;
         session.StabilityHoldMode = StabilityHoldMode.Prograde;
         var startNose = session.ControlAttitude.Rotate(Vec3.UnitZ);
         var expected = StabilityHold.PointNoseAt(tangential, session.ControlAttitude);

@@ -259,7 +259,7 @@ public static class TrackingStationModel
         lines.Add(("Situation", VesselsToolModel.SituationText(row.Situation)));
         if (!string.IsNullOrEmpty(row.Biome))
             lines.Add(("Biome", row.Biome!));
-        lines.Add(("Crew", info.Crew.Count == 0 ? "none" : string.Join(", ", info.Crew)));
+        lines.Add(("Crew", info.Crew.Count == 0 ? "none" : string.Join(", ", info.CrewDescriptions ?? info.Crew)));
         if (info.HasOrbit)
         {
             lines.Add(("Apoapsis", info.ApoapsisAltitudeMetres is double ap ? HudText.FormatDistance(ap) : "none"));
