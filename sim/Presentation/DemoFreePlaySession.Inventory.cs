@@ -167,6 +167,36 @@ public sealed partial class DemoFreePlaySession
         return false;
     }
 
+    /// <summary>How many of <paramref name="item"/> the controlled person carries (all stacks), or null when there is no inventory data for them (not outside, or a session with no part catalogue).</summary>
+    public int? CarriedCount(string item)
+    {
+        if (PersonPartId() is not { } id || HolderOf(PrimaryVesselIndex, id) is not { } holder)
+            return null;
+        var total = 0;
+        for (var i = 0; i < holder.Items.SlotCount; i++)
+            if (holder.Items[i] is { } slot && string.Equals(slot.PartName, item, StringComparison.Ordinal))
+                total += slot.Quantity;
+        return total;
+    }
+
+    /// <summary>Removes <paramref name="count"/> of <paramref name="item"/> from the controlled person's slots (a stack decrements, an emptied slot frees). False, with nothing changed, when they carry fewer.</summary>
+    private bool RemoveCarried(string item, int count)
+    {
+        if (count < 1 || PersonPartId() is not { } id || HolderOf(PrimaryVesselIndex, id) is not { } holder || (CarriedCount(item) ?? 0) < count)
+            return false;
+        var left = count;
+        for (var i = 0; i < holder.Items.SlotCount && left > 0; i++)
+        {
+            if (holder.Items[i] is not { } slot || !string.Equals(slot.PartName, item, StringComparison.Ordinal))
+                continue;
+            var take = System.Math.Min(slot.Quantity, left);
+            holder.Items.TryRemove(i, take, out _);
+            left -= take;
+        }
+        SaveHolder(PrimaryVesselIndex, id, holder);
+        return true;
+    }
+
     // ── Going outside and boarding ────────────────────────────────────────────────────────────────
 
     /// <summary>Step 5: the person's slots when they step out: the roster's own items (the save's <c>INVENTORY</c> node), else the part's start (the chute and the jetpack).</summary>
@@ -287,6 +317,14 @@ public sealed partial class DemoFreePlaySession
             return bits.Length == 4 && int.TryParse(bits[0], NumberStyles.Integer, ci, out var v) && int.TryParse(bits[2], NumberStyles.Integer, ci, out var a)
                 && int.TryParse(bits[3], NumberStyles.Integer, ci, out var b)
                 ? MoveItemWithin(v, bits[1], a, b) : "bad move " + actionId;
+        }
+        if (actionId.StartsWith(ActionInvPlace, StringComparison.Ordinal))
+        {
+            var bits = actionId.Substring(ActionInvPlace.Length).Split(':');
+            // Only the person's own slots can be put down (a click on a cell of their window).
+            return bits.Length == 3 && int.TryParse(bits[0], NumberStyles.Integer, ci, out var pv) && int.TryParse(bits[2], NumberStyles.Integer, ci, out var ps)
+                ? pv == PrimaryVesselIndex && string.Equals(bits[1], PersonPartId(), StringComparison.Ordinal) ? PlaceItem(ps) : "only the person's own items can be placed"
+                : "bad place " + actionId;
         }
         if (actionId.StartsWith(ActionInvTransfer, StringComparison.Ordinal))
         {

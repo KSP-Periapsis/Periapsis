@@ -1,6 +1,6 @@
 # Inventory step 8: repair kits
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on step 5; plans 430 and 433 (repairs).
+**Status:** DONE (plan 451, 2026-10-21, see `../451-inventory-kits-pickup.md`). Roadmap: [`README.md`](README.md). Depends on step 5; plans 430 and 433 (repairs).
 
 ## Goal
 

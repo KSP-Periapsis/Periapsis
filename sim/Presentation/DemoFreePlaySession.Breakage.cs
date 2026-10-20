@@ -160,7 +160,44 @@ public sealed partial class DemoFreePlaySession
             BreakableKind.Radiator => CrewTraits.RadiatorRepairRefusal(who.Member.Role, who.Level),
             _ => "not a part that breaks",
         };
-        return gate ?? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres);
+        return gate ?? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres) ?? RepairKitRefusal(PartNameOf(entry, partInstanceId));
+    }
+
+    // ---- repair kits (inventory step 8) ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The cargo item a repair uses up (the install's <c>evaRepairKit</c>; its description says a repair uses kits up).</summary>
+    public const string EvaRepairKitItem = "evaRepairKit";
+
+    /// <summary>False lets a repair go ahead with no kits (<c>[H]</c>: a game with no way to get kits; the owner decides whether this becomes a setting). Default true.</summary>
+    public bool RepairKitsRequired { get; set; } = true;
+
+    /// <summary>
+    /// Replaces <see cref="RepairKitsNeeded"/> (tests, and the owner's rule once given): the kits one repair of the named part uses. Null keeps the first cut.
+    /// </summary>
+    public Func<string, int>? RepairKitCost { get; set; }
+
+    /// <summary>
+    /// How many kits repairing a part uses up. <c>[H]</c> (owner observation 5): the install's text says kits are used up and "more than one repair kit may be required for especially large parts" without
+    /// a number, so the first cut is one kit for every part until the owner gives the size rule. This is the only place that rule lives.
+    /// </summary>
+    public int RepairKitsNeeded(string partName) => System.Math.Max(1, RepairKitCost?.Invoke(partName) ?? 1);
+
+    /// <summary>The repair sound the last kit repair played (<c>repair1</c> and <c>repair2</c> alternate; the install's effect names), empty before any; the head plays it.</summary>
+    public string LastRepairEffect { get; private set; } = "";
+
+    /// <summary>Repairs done with kits so far (the effect alternates with it).</summary>
+    public int RepairsDone { get; private set; }
+
+    /// <summary>"needs 2 repair kits, carrying 1" when the person does not carry enough, else null. Not asked for when kits are not required or the person has no inventory data (no part catalogue).</summary>
+    private string? RepairKitRefusal(string partName)
+    {
+        if (!RepairKitsRequired || CarriedCount(EvaRepairKitItem) is not { } held)
+            return null;
+        var need = RepairKitsNeeded(partName);
+        if (held >= need)
+            return null;
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        return "needs " + need.ToString(ci) + (need == 1 ? " repair kit" : " repair kits") + ", carrying " + held.ToString(ci);
     }
 
     private string? ExecuteRepair(int vesselIndex, string partInstanceId)
@@ -169,6 +206,13 @@ public sealed partial class DemoFreePlaySession
             return refusal;
         var entry = World.Vessels[vesselIndex];
         var partName = PartNameOf(entry, partInstanceId);
+        // Inventory step 8: the kits are used up with the repair (the refusal above already checked there are enough).
+        if (RepairKitsRequired && CarriedCount(EvaRepairKitItem) is not null)
+        {
+            RemoveCarried(EvaRepairKitItem, RepairKitsNeeded(partName));
+            LastRepairEffect = RepairsDone % 2 == 0 ? "repair1" : "repair2";
+            RepairsDone++;
+        }
         var next = new Dictionary<string, bool>(entry.BrokenParts!, StringComparer.Ordinal);
         next.Remove(partInstanceId);
         World.SetBrokenParts(vesselIndex, next.Count > 0 ? next : null);

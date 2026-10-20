@@ -71,6 +71,27 @@ public sealed partial class DemoFreePlaySession
             RequestScienceDialog(new ScienceDialogRequest(t.Vessel, VesselNameOf(t.Vessel), t.PartId, t.Module, ScienceDialogMode.Review));
             return null;
         }
-        return RunExperiment(t.Vessel, t.PartId, t.Module);
+        var ran = RunExperiment(t.Vessel, t.PartId, t.Module);
+        if (ran is null && string.Equals(experimentId, EvaScienceExperimentId, StringComparison.Ordinal) && EvaScienceKitsUsedPerRun > 0)
+            RemoveCarried(EvaScienceKitItem, EvaScienceKitsUsedPerRun);
+        return ran;
     }
+
+    /// <summary>Inventory step 7: the experiment id of the EVA science run with a kit (the install's <c>evaScience</c>).</summary>
+    public const string EvaScienceExperimentId = "evaScience";
+
+    /// <summary>The cargo item a person carries to run <see cref="EvaScienceExperimentId"/> (the install's only part that names it).</summary>
+    public const string EvaScienceKitItem = "evaScienceKit";
+
+    /// <summary>
+    /// How many kits one EVA science run uses up. Zero: the kit is not consumed. <c>[H]</c> (owner observation 5: the install's files do not say whether or how many a run uses); this one number is where
+    /// the rule lives, so a measured rule changes one line.
+    /// </summary>
+    public int EvaScienceKitsUsedPerRun { get; set; }
+
+    /// <summary>
+    /// Inventory step 7: null when the person outside carries an EVA science kit, else "needs an EVA science kit". A session with no inventory data for the person (no part catalogue) does not ask for one,
+    /// as for the chute and the jetpack.
+    /// </summary>
+    public string? EvaScienceKitRefusal() => CarriedCount(EvaScienceKitItem) is { } held && held < 1 ? "needs an EVA science kit" : null;
 }

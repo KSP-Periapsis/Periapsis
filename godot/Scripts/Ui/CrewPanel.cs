@@ -301,7 +301,9 @@ public sealed partial class CrewPanel : DraggablePanel
                     AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId));
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
                     AddEvaButton("SurfaceSample", "Take surface sample", "Scoop a sample of the ground here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.SurfaceSampleExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.SurfaceSampleExperimentId));
-                // The EVA science kit item is not modelled (no inventory), so its button is not offered.
+                // Inventory step 7: the EVA science run needs a kit in the person's inventory; without one the button is there but disabled, with the reason as its tooltip.
+                if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId))
+                    AddEvaButton("EvaScience", "EVA Science", "Perform EVA science with the kit you carry", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId));
                 break;
             case CrewPanelMode.Aboard:
                 var rows = new Dictionary<string, CrewPanelRow>();

@@ -328,6 +328,11 @@ public sealed partial class DemoFreePlaySession
             return "reset it first";
         if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
             return "needs a better facility";
+        // Inventory step 7: the EVA science experiment runs only outside, and only with a kit in the person's inventory.
+        if (m.RequiresEvaSituation && actor == ScienceActor.Inside)
+            return "needs a person outside";
+        if (m.RequiresInventoryPart && actor is ScienceActor.Self or ScienceActor.Outside && EvaScienceKitRefusal() is { } noKit)
+            return noKit;
         switch (actor)
         {
             case ScienceActor.Inside:

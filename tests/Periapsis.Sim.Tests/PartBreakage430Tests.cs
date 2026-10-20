@@ -24,7 +24,7 @@ namespace Periapsis.Sim.Tests;
 /// </summary>
 public class PartBreakage430Tests
 {
-    private const string BodyText = """
+    internal const string BodyText = """
         BODY
         {
             id = 2
@@ -37,7 +37,7 @@ public class PartBreakage430Tests
         }
         """;
 
-    private const string Parts = """
+    internal const string Parts = """
         PART
         {
             name = test.pod
@@ -127,7 +127,7 @@ public class PartBreakage430Tests
         }
         """;
 
-    private const string Craft = """
+    internal const string Craft = """
         ship = Breakers
         version = periapsis-test
         type = VAB

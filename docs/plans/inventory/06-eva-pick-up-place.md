@@ -1,6 +1,6 @@
 # Inventory step 6: EVA pick up and place
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on step 5; plan 405 (reach).
+**Status:** DONE (plan 451, 2026-10-21; a placed item is a one-part Debris craft, see `../451-inventory-kits-pickup.md`). Roadmap: [`README.md`](README.md). Depends on step 5; plan 405 (reach).
 
 ## Goal
 

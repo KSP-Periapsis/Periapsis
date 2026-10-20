@@ -209,6 +209,11 @@ public sealed partial class DemoFreePlaySession
             return;
         var entry = World.Vessels[vesselIndex];
         AddRepairActions(actions, vesselIndex, partInstanceId); // plan 430
+        if (IsWorldItem(vesselIndex)) // inventory step 6
+        {
+            var takeWhy = TakeItemRefusal(vesselIndex);
+            actions.Add(new PartAction(ActionTakeItem, "Take", takeWhy is null, takeWhy));
+        }
         if (entry.ParachuteStates is not { } chutes || !chutes.TryGetValue(partInstanceId, out var state) || state.Phase != ParachutePhase.Cut)
             return;
         actions.Add(new PartAction(ActionRepackChute, "Repack parachute", RepackRefusal(vesselIndex, partInstanceId) is null, RepackRefusal(vesselIndex, partInstanceId)));
@@ -229,6 +234,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (actionId == ActionRepairPart)
             return ExecuteRepair(vesselIndex, partInstanceId);
+        if (actionId == ActionTakeItem)
+            return TakeItem(vesselIndex);
         if (actionId != ActionRepackChute)
             return "unknown action";
         if (RepackRefusal(vesselIndex, partInstanceId) is { } refusal)

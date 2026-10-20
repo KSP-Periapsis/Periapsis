@@ -34,6 +34,8 @@ namespace Periapsis.Data.Science;
 /// <param name="HideUiWhenUnavailable"><c>hideUIwhenUnavailable</c>: the run button is hidden, not greyed, when it cannot run here.</param>
 /// <param name="InteractionRange"><c>interactionRange</c>: how close a person outside must be, metres (null when absent).</param>
 /// <param name="HasUsageMasks">True when the module states at least one usage mask.</param>
+/// <param name="RequiresInventoryPart"><c>requiresInventoryPart</c> (inventory step 7): the person needs an item in their inventory (the EVA science kit, <c>[H]</c>) to run it.</param>
+/// <param name="RequiresEvaSituation"><c>requiresEVASituation</c>: it can only run outside a vessel.</param>
 public sealed record ScienceExperimentModule(
     int ModuleIndex,
     string ExperimentId,
@@ -55,7 +57,9 @@ public sealed record ScienceExperimentModule(
     bool UseActionGroups = false,
     bool HideUiWhenUnavailable = false,
     double? InteractionRange = null,
-    bool HasUsageMasks = false);
+    bool HasUsageMasks = false,
+    bool RequiresInventoryPart = false,
+    bool RequiresEvaSituation = false);
 
 /// <summary>Reads <c>ModuleScienceExperiment</c> from part definitions and joins it to the experiment catalogue (plan 404).</summary>
 public static class ScienceExperimentModules
@@ -147,6 +151,8 @@ public static class ScienceExperimentModules
             Flag("useActionGroups"),
             Flag("hideUIwhenUnavailable"),
             Num("interactionRange"),
-            Str("usageReqMaskInternal") is not null || Str("usageReqMaskExternal") is not null);
+            Str("usageReqMaskInternal") is not null || Str("usageReqMaskExternal") is not null,
+            Flag("requiresInventoryPart"),
+            Flag("requiresEVASituation"));
     }
 }

@@ -1,6 +1,6 @@
 # Inventory step 7: EVA science kit and the "EVA Science" button
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on step 5. Plan 438 left this button out: "the kit item and a kerbal inventory are not modelled".
+**Status:** DONE (plan 451, 2026-10-21, see `../451-inventory-kits-pickup.md`). Roadmap: [`README.md`](README.md). Depends on step 5. Plan 438 left this button out: "the kit item and a kerbal inventory are not modelled".
 
 ## Goal
 

@@ -301,8 +301,8 @@ public sealed partial class PartWindowModel
         // Plan 447 (inventory steps 4 and 5): this part's slots; beside them, when a person is outside, the person's own so items drag between the two.
         if (session.InventoryRowOf(vi, pid) is { } slots)
         {
-            m.Inventory = slots;
-            if (vi != DemoFreePlaySession.PrimaryVesselIndex && session.CarriedRow() is { } carried)
+            m.Inventory = session.CarriedRow() is { } own && own.OwnerVessel == vi && string.Equals(own.OwnerPart, pid, StringComparison.Ordinal) ? slots with { Placeable = true } : slots;
+            if (vi !=DemoFreePlaySession.PrimaryVesselIndex && session.CarriedRow() is { } carried)
             {
                 m.Carried = carried;
                 var hasCarried = carried.Cells.Any(c => c.PartName is not null);

@@ -496,6 +496,13 @@ public sealed partial class PartWindow : DraggablePanel
                     if (PartWindowModel.DropActionId(false, row, slot, other, -1) is { } id)
                         Execute?.Invoke(id, 0.0);
                 };
+            // Inventory step 6: a click on a filled cell of the person's own window (no container beside it) puts one of the item on the ground in front of them.
+            if (!editor && other is null && row.Placeable && cell.PartName is not null && row.OwnerPart is { } ownerPart && section == InventorySection)
+            {
+                var ownerVessel = row.OwnerVessel;
+                button.TooltipText = cell.Tooltip + " - click to put one on the ground";
+                button.Pressed += () => Execute?.Invoke(DemoFreePlaySession.ActionInvPlace + ownerVessel.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + ownerPart + ":" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture), 0.0);
+            }
             grid.AddChild(button);
             cells.Add(button);
         }

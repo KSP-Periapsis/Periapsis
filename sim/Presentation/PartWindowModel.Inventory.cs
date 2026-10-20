@@ -21,8 +21,9 @@ public readonly record struct PartWindowInventoryChoice(string PartName, string 
 /// <param name="Detail">A dim line (the stored mass), empty for none.</param>
 /// <param name="OwnerVessel">The vessel the container is on in flight, -1 in the editor.</param>
 /// <param name="OwnerPart">The part instance id in flight, the draft entry id in the editor: whose slots the cells are, so a drag knows where an item came from.</param>
+/// <param name="Placeable">Flight only (step 6): these are the controlled person's own slots, so a click on a filled cell puts one item on the ground.</param>
 public sealed record PartWindowInventoryRow(IReadOnlyList<PartWindowInventoryCell> Cells, string Summary, IReadOnlyList<PartWindowInventoryChoice> Choices, string Detail,
-    int OwnerVessel = -1, string? OwnerPart = null);
+    int OwnerVessel = -1, string? OwnerPart = null, bool Placeable = false);
 
 /// <summary>What the editor's part window needs to show and change an inventory: the item catalogue, a part lookup, the display name of a part, and the game's part gating.</summary>
 /// <param name="Items">The item specs (volume, stack, mass) of every part.</param>

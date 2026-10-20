@@ -477,7 +477,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 405: science actions carry their own rule for who may act (a person outside reaches another craft's parts).
         if (IsScienceActionId(actionId) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteScienceAction(vesselIndex, partInstanceId, actionId);
-        if ((string.Equals(actionId, ActionRepackChute, StringComparison.Ordinal) || string.Equals(actionId, ActionRepairPart, StringComparison.Ordinal))
+        if ((string.Equals(actionId, ActionRepackChute, StringComparison.Ordinal) || string.Equals(actionId, ActionRepairPart, StringComparison.Ordinal)
+                || string.Equals(actionId, ActionTakeItem, StringComparison.Ordinal))
             && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteCrewSkillAction(vesselIndex, partInstanceId, actionId);
         if (vesselIndex != PrimaryVesselIndex)
