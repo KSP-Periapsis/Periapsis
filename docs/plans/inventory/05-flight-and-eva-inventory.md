@@ -1,6 +1,6 @@
 # Inventory step 5: flight, the kerbal's own inventory, moving items
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on steps 2 and 3; plans 358, 395, 438.
+**Status:** DONE (plan 447, 2026-10-20). Roadmap: [`README.md`](README.md). Depends on steps 2 and 3; plans 358, 395, 438.
 
 ## Goal
 

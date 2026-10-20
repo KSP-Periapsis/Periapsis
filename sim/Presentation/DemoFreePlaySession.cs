@@ -3334,6 +3334,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         ApplyCraftActionAssignments(world, world.Vessels.Count - 1, craft, externalPartCatalogue.ByName);
         // Plan 432: the servos' and rotors' settings
         ApplyCraftServoStates(world, world.Vessels.Count - 1, craft, externalPartCatalogue.ByName);
+        // Plan 447: what the craft's parts store
+        ApplyCraftInventory(world, world.Vessels.Count - 1, craft, externalPartCatalogue);
         craftSource = externalCraftPath;
 
         if (DemoEngineModule.TryFindFirst(craft, externalPartCatalogue, out var spec))

@@ -455,6 +455,9 @@ public sealed partial class DemoFreePlaySession
     /// <param name="value">Continuous value for <see cref="ActionThrustLimit"/> (0..1).</param>
     public string? ExecuteAction(int vesselIndex, string partInstanceId, string actionId, double value = 0)
     {
+        // Plan 447: inventory moves (a drag between slots, store and take).
+        if (actionId.StartsWith(ActionInvPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteInventoryAction(vesselIndex, partInstanceId, actionId);
         // Plan 358: the person's own menu (the person is the controlled vessel; Board there is the board key's rule, not a named part).
         if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
         {

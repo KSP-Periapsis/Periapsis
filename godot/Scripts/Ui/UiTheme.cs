@@ -220,6 +220,9 @@ public static class UiTheme
     public const float ActionButtonHeight = 28f;
     public const float SliderHeight = 18f;
 
+    /// <summary>Plan 447: one slot of an inventory in a part window (a tile that shows what it holds and takes a drop), unscaled pixels.</summary>
+    public const float InventoryCellWidth = 78f, InventoryCellHeight = 44f;
+
     /// <summary>Minimum width of a difficulty option slider (plan 402).</summary>
     public const float SliderWidth = 150f;
     public const float SliderTrackHeight = 6f;

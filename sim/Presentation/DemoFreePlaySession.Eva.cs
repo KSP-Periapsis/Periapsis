@@ -473,6 +473,8 @@ public sealed partial class DemoFreePlaySession
             Kind: VesselKind.Eva));
         var index = World.Vessels.Count - 1;
         _unpacked[index] = evaPhys;
+        // Plan 447 (inventory step 5): the person's own slots, from the roster or the start items.
+        SeedPersonInventory(index, partId, crewName);
         var leftFromGround = IsLanded;
         var switched = SwitchControlTo(index);
         if (switched is not null)
@@ -835,6 +837,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (PrimaryKind != VesselKind.Eva)
             return "not outside";
+        if (!RcsEnabled && !EvaHasItem(EvaJetpackItem))
+            return "no jetpack in the inventory";
         if (!RcsEnabled && EvaPropellantUnits <= 0)
             return "no propellant";
         RcsEnabled = !RcsEnabled;
@@ -848,14 +852,15 @@ public sealed partial class DemoFreePlaySession
         actions.Add(new PartAction(ActionEvaPlantFlag, "Plant flag", plantWhy is null, plantWhy));
         var boardWhy = WhyCannotBoard();
         actions.Add(new PartAction(ActionBoard, "Board", boardWhy is null, boardWhy));
-        var packWhy = !RcsEnabled && EvaPropellantUnits <= 0 ? "no propellant" : null;
+        var packWhy = !RcsEnabled && !EvaHasItem(EvaJetpackItem) ? "no jetpack in the inventory" : !RcsEnabled && EvaPropellantUnits <= 0 ? "no propellant" : null;
         actions.Add(new PartAction(ActionEvaToggleJetpack, RcsEnabled ? "Jetpack off" : "Jetpack on", packWhy is null, packWhy));
         var helmetWhy = EvaHelmetOn ? WhyCannotRemoveHelmet() : null;
         actions.Add(new PartAction(ActionEvaHelmet, EvaHelmetOn ? "Helmet off" : "Helmet on", helmetWhy is null, helmetWhy));
         actions.Add(new PartAction(ActionEvaLamp, EvaLampOn ? "Lamp off" : "Lamp on", true, null));
         actions.Add(new PartAction(ActionEvaLadder, EvaHeld ? "Let go of ladder" : "Grab ladder", true, null));
         var chuteOpen = EvaChuteState is { } s && (s.IsOpen || s.Phase == ParachutePhase.Armed);
-        actions.Add(new PartAction(ActionEvaChute, chuteOpen ? "Cut parachute" : "Open parachute", true, null));
+        var chuteWhy = !chuteOpen && !EvaHasItem(EvaChuteItem) ? "no parachute in the inventory" : null;
+        actions.Add(new PartAction(ActionEvaChute, chuteOpen ? "Cut parachute" : "Open parachute", chuteWhy is null, chuteWhy));
     }
 
     // ── Boarding and flags ───────────────────────────────────────────────────────────────────────
@@ -1011,6 +1016,8 @@ public sealed partial class DemoFreePlaySession
             : new Dictionary<string, IReadOnlyList<string>>();
         seated[b.Part] = (seated.TryGetValue(b.Part, out var already) ? already : Array.Empty<string>()).Append(name).ToList();
         World.SetCrew(b.Vessel, seated);
+        // Plan 447: what the person carries goes home to the roster.
+        KeepPersonInventory(PrimaryVesselIndex, name);
         World.SetCrew(PrimaryVesselIndex, null);
         World.Roster.SetStatus(name, CrewStatus.Assigned);
         // Plan 405: what the person carries goes into the craft they board.

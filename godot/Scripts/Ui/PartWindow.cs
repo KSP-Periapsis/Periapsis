@@ -215,6 +215,10 @@ public sealed partial class PartWindow : DraggablePanel
         _sliderRows.Clear();
         _sliderOrder.Clear();
         _sliderDragging.Clear();
+        _invCells.Clear();
+        _invChoices.Clear();
+        _invSummaries.Clear();
+        _invTrash = null;
 
         if (m.Variant is { } variant)
         {
@@ -247,6 +251,18 @@ public sealed partial class PartWindow : DraggablePanel
                     Execute?.Invoke(id, 0.0);
             };
             _body.AddChild(_deploy);
+        }
+
+        // Plan 447 (inventory steps 4 and 5): the slots of this part, and beside them the person's own when one is outside.
+        if (m.Inventory is { } inventory)
+        {
+            Divider();
+            AddInventory(InventorySection, m.Carried is null ? "Inventory" : "Container", inventory, m.Carried, offerItems: true);
+        }
+        if (m.Carried is { } carried)
+        {
+            Divider();
+            AddInventory(CarriedSection, "You carry", carried, m.Inventory, offerItems: false);
         }
 
         if (m.Resources.Count > 0)
@@ -419,6 +435,105 @@ public sealed partial class PartWindow : DraggablePanel
             if (_infoLabels.TryGetValue(info.Key, out var label) && label.Text != info.Text)
                 label.Text = info.Text;
         }
+    }
+
+    /// <summary>The part's own slots (the section name the harness asks for).</summary>
+    public const string InventorySection = "inv";
+
+    /// <summary>The controlled person's slots shown in a container's window.</summary>
+    public const string CarriedSection = "carried";
+
+    private readonly Dictionary<string, List<InventorySlotButton>> _invCells = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, InventorySlotButton> _invChoices = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Label> _invSummaries = new(StringComparer.Ordinal);
+    private InventoryDropZone? _invTrash;
+
+    /// <summary>The slot buttons of a section (<see cref="InventorySection"/> or <see cref="CarriedSection"/>), in slot order; empty when the window has none.</summary>
+    public IReadOnlyList<InventorySlotButton> InventoryCells(string section = InventorySection) =>
+        _invCells.TryGetValue(section, out var cells) ? cells : Array.Empty<InventorySlotButton>();
+
+    /// <summary>The "2 of 3 slots, volume 40 of 100" line of a section, or null.</summary>
+    public string? InventorySummary(string section = InventorySection) => _invSummaries.TryGetValue(section, out var label) ? label.Text : null;
+
+    /// <summary>The button of an item on offer in the editor (a click adds it, a drag onto a slot puts it there), or null.</summary>
+    public InventorySlotButton? InventoryChoice(string partName) => _invChoices.TryGetValue(partName, out var button) ? button : null;
+
+    /// <summary>The "drop here to remove" strip of an editor window, or null.</summary>
+    public InventoryDropZone? InventoryTrash => _invTrash;
+
+    private void AddInventory(string section, string title, PartWindowInventoryRow row, PartWindowInventoryRow? other, bool offerItems)
+    {
+        var editor = VesselIndex < 0;
+        Section(title);
+        var summary = UiKit.Text(row.Summary, UiTheme.FontCaption, UiTheme.TextDim);
+        _body.AddChild(summary);
+        _invSummaries[section] = summary;
+
+        var columns = System.Math.Clamp((int)System.Math.Ceiling(System.Math.Sqrt(row.Cells.Count)), 1, 4);
+        var grid = new GridContainer { Columns = columns, MouseFilter = MouseFilterEnum.Ignore };
+        grid.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        grid.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        var cells = new List<InventorySlotButton>(row.Cells.Count);
+        foreach (var cell in row.Cells)
+        {
+            var slot = cell.Index;
+            var button = new InventorySlotButton
+            {
+                Row = row, Slot = slot, Editor = editor, Text = cell.Label, TooltipText = cell.Tooltip, FocusMode = FocusModeEnum.None, ClipText = true,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.InventoryCellWidth), UiTheme.Px(UiTheme.InventoryCellHeight)),
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                DropAction = id => Execute?.Invoke(id, 0.0),
+            };
+            button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+            UiKit.SetButtonLook(button, cell.PartName is null ? UiKit.ButtonLook.Dim : UiKit.ButtonLook.Idle);
+            if (editor && cell.PartName is not null)
+                button.RemoveFromSource = () => Execute?.Invoke(PartWindowModel.EditorActionInvRemovePrefix + slot.ToString(System.Globalization.CultureInfo.InvariantCulture), 0.0);
+            // A click on a filled cell of a container with a person beside it sends the stack across (no drag needed); the editor has no such pair.
+            if (!editor && other is not null && cell.PartName is not null)
+                button.Pressed += () =>
+                {
+                    if (PartWindowModel.DropActionId(false, row, slot, other, -1) is { } id)
+                        Execute?.Invoke(id, 0.0);
+                };
+            grid.AddChild(button);
+            cells.Add(button);
+        }
+        _invCells[section] = cells;
+        _body.AddChild(grid);
+        if (!string.IsNullOrEmpty(row.Detail))
+            _body.AddChild(UiKit.Text(row.Detail, UiTheme.FontCaption, UiTheme.TextDim));
+
+        if (!offerItems || !editor || row.Choices.Count == 0)
+            return;
+        // The editor's items on offer: a click adds one to the first slot it fits; a drag drops it into a chosen slot. A refused one is dim and says why.
+        _body.AddChild(UiKit.Text("Add item (click, or drag onto a slot)", UiTheme.FontCaption, UiTheme.TextDim));
+        foreach (var choice in row.Choices)
+        {
+            var name = choice.PartName;
+            var offer = new InventorySlotButton
+            {
+                Row = row, Slot = -1, Editor = true, IsTarget = false, NewItem = name, Usable = choice.Enabled, Text = choice.Label,
+                TooltipText = choice.Enabled ? "Add " + choice.Label : choice.Label + ": " + choice.DisabledReason,
+                FocusMode = FocusModeEnum.None, ClipText = true,
+            };
+            offer.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+            UiKit.SetButtonLook(offer, choice.Enabled ? UiKit.ButtonLook.Idle : UiKit.ButtonLook.Dim);
+            offer.Pressed += () =>
+            {
+                if (choice.Enabled)
+                    Execute?.Invoke(PartWindowModel.EditorActionInvAddPrefix + name, 0.0);
+                else
+                    GD.PushWarning($"[Periapsis.Godot] inventory: {choice.Label}: {choice.DisabledReason}");
+            };
+            _body.AddChild(offer);
+            _invChoices[name] = offer;
+        }
+        var trash = new InventoryDropZone { MouseFilter = MouseFilterEnum.Stop };
+        trash.AddThemeStyleboxOverride("panel", UiKit.TileStyle());
+        trash.AddChild(UiKit.Text("Drag a stack here to remove it", UiTheme.FontCaption, UiTheme.TextDim));
+        _body.AddChild(trash);
+        _invTrash = trash;
     }
 
     private void Section(string text)

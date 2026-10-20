@@ -58,8 +58,8 @@ public static class PartCostRules
         unitCosts is not null && unitCosts.TryGetValue(name, out var c) ? c : 0.0;
 }
 
-/// <summary>One part of a craft for costing: its name, its variant and what its tanks hold (null: full).</summary>
-public readonly record struct CostedPart(string PartName, string? Variant, IReadOnlyDictionary<string, double>? Amounts);
+/// <summary>One part of a craft for costing: its name, its variant, what its tanks hold (null: full) and the funds the items stored in its slots are worth (plan 447, joins the dry cost).</summary>
+public readonly record struct CostedPart(string PartName, string? Variant, IReadOnlyDictionary<string, double>? Amounts, double Items = 0.0);
 
 /// <summary>The cost of a craft (plan 415): what it is without fuel, the fuel and other contents, and the launch clamps' share of the total.</summary>
 /// <param name="Dry">Cost with empty tanks, variants included.</param>
@@ -97,7 +97,7 @@ public static class CraftCostRules
                 unpriced++;
                 continue;
             }
-            var partDry = PartCostRules.Dry(def, p.Variant, unitCosts);
+            var partDry = PartCostRules.Dry(def, p.Variant, unitCosts) + p.Items;
             var content = p.Amounts is null
                 ? PartCostRules.FullResourceValue(def, unitCosts)
                 : PartCostRules.ResourceValue(p.Amounts, unitCosts);
@@ -118,13 +118,17 @@ public static class CraftCostRules
     {
         var parts = new List<CostedPart>(draft.Entries.Count);
         foreach (var e in draft.Entries)
-            parts.Add(CostedPartOf(e, lookup(e.PartName)));
+            parts.Add(CostedPartOf(e, lookup(e.PartName), lookup));
         return Compute(parts, lookup, unitCosts);
     }
 
-    /// <summary>One draft entry for costing: its variant and, when the player set fills, each resource's amount (one the player did not touch is full).</summary>
-    public static CostedPart CostedPartOf(EditorAssemblyDraftEntry entry, PartDefinition? definition)
+    /// <summary>
+    /// One draft entry for costing: its variant and, when the player set fills, each resource's amount (one the player did not touch is full). With <paramref name="lookup"/> the items
+    /// stored in its slots are costed too (plan 447).
+    /// </summary>
+    public static CostedPart CostedPartOf(EditorAssemblyDraftEntry entry, PartDefinition? definition, Func<string, PartDefinition?>? lookup = null)
     {
+        var items = lookup is null ? 0.0 : Periapsis.Sim.Inventory.EditorInventory.ItemsCost(entry.LaunchSettings?.InventoryModule, lookup);
         IReadOnlyDictionary<string, double>? amounts = null;
         if (entry.LaunchSettings?.ResourceFills is { } fills && definition is not null)
         {
@@ -133,7 +137,7 @@ public static class CraftCostRules
                 map[spec.Name] = fills.TryGetValue(spec.Name, out var fill) ? System.Math.Max(0.0, System.Math.Min(spec.MaxAmount, fill)) : spec.MaxAmount;
             amounts = map;
         }
-        return new CostedPart(entry.PartName, entry.LaunchSettings?.SelectedVariant, amounts);
+        return new CostedPart(entry.PartName, entry.LaunchSettings?.SelectedVariant, amounts, items);
     }
 
     /// <summary>The cost of a craft file's text: each part's own <c>RESOURCE</c> amounts (else the definition's full tanks) and its saved variant.</summary>
@@ -158,15 +162,18 @@ public static class CraftCostRules
                 amounts = map;
             }
             string? variant = null;
+            var items = 0.0;
             foreach (var child in p.ChildNodes)
             {
+                if (Periapsis.Data.Inventory.InventoryModuleState.IsInventoryModule(child))
+                    items += Periapsis.Sim.Inventory.EditorInventory.ItemsCost(Periapsis.Sim.Inventory.InventoryStateCodec.ModuleText(child), lookup);
                 if (!string.Equals(child.Name, "MODULE", StringComparison.Ordinal) || !child.GetValues("name").Contains(PartVariantsData.ModuleName))
                     continue;
                 var chosen = child.GetValues(PartVariantsData.SelectedVariantKey);
                 if (chosen.Count > 0 && !string.IsNullOrWhiteSpace(chosen[0]))
                     variant = chosen[0].Trim();
             }
-            parts.Add(new CostedPart(name, variant, amounts));
+            parts.Add(new CostedPart(name, variant, amounts, items));
         }
         return Compute(parts, lookup, unitCosts);
     }
@@ -194,7 +201,9 @@ public static class CraftCostRules
             // A part whose tanks the inventory does not list holds nothing (a tank the flight emptied and dropped) when the vessel has an inventory at all.
             IReadOnlyDictionary<string, double>? amounts = held.TryGetValue(part.PartInstanceId, out var m) ? m
                 : vessel.Inventory is not null ? new Dictionary<string, double>() : null;
-            parts.Add(new CostedPart(part.PartName, variant, amounts));
+            string? stored = null;
+            vessel.InventoryStates?.TryGetValue(part.PartInstanceId, out stored);
+            parts.Add(new CostedPart(part.PartName, variant, amounts, Periapsis.Sim.Inventory.EditorInventory.ItemsCost(stored, lookup)));
         }
         return Compute(parts, lookup, unitCosts);
     }

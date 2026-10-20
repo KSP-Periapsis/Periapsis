@@ -933,6 +933,17 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Inventory (plan 447, step 4): the stored items. A module with no items on a part that starts empty is the default, so it stays unset; the whole module is kept as read.
+                if (Periapsis.Data.Inventory.InventoryModuleState.IsInventoryModule(node)
+                    && catalogue.TryGet(part.GetPartName(), out var inventoryDefinition) && inventoryDefinition is not null
+                    && Periapsis.Data.Parts.InventoryModuleData.TryRead(inventoryDefinition) is { } inventoryData
+                    && Periapsis.Data.Inventory.InventoryModuleState.TryRead(node) is { } inventoryState
+                    && (inventoryState.Stored.Count > 0 || inventoryData.DefaultParts.Count > 0))
+                {
+                    settings = settings with { InventoryModule = Periapsis.Sim.Inventory.InventoryStateCodec.ModuleText(node) };
+                    hasAny = true;
+                }
+
                 // Engine thrust limit: ModuleEngines, ModuleEnginesFX
                 if (moduleName is "ModuleEngines" or "ModuleEnginesFX")
                 {

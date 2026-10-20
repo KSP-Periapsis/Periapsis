@@ -132,6 +132,13 @@ public sealed record CrewMember(
         return this with { Preserved = list };
     }
 
+    // ── Plan 447 (inventory step 5): what the person carries, the save's own INVENTORY node kept as read ──
+
+    /// <summary>The person's own items: the save's <c>INVENTORY</c> child with its <c>STOREDPARTS</c>, or null when the entry has none (a person made by this game carries their start items when they go outside).</summary>
+    public Periapsis.Data.Inventory.InventoryModuleState? Inventory =>
+        NodeOf(Periapsis.Sim.Inventory.RosterInventory.NodeName) is { } node && Periapsis.Sim.Inventory.RosterInventory.IsPersonInventory(node)
+            ? Periapsis.Data.Inventory.InventoryModuleState.TryRead(node) : null;
+
     private string? PairValue(string key)
     {
         if (Preserved is null)

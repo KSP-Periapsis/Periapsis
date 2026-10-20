@@ -1,6 +1,6 @@
 # Inventory step 4: editor slots and drag
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on steps 2 and 3; plans 380 (part-window rows) and 375.
+**Status:** DONE (plan 447, 2026-10-20). Roadmap: [`README.md`](README.md). Depends on steps 2 and 3; plans 380 (part-window rows) and 375.
 
 ## Goal
 

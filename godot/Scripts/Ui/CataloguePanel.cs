@@ -275,6 +275,15 @@ public sealed partial class CataloguePanel : Control
         _panel.OffsetRight = UiTheme.Px(UiTheme.Margin + UiTheme.EditorCatalogueWidth);
         _panel.OffsetTop = UiTheme.Px(UiTheme.EditorCatalogueTop);
         _panel.OffsetBottom = -UiTheme.Px(UiTheme.Margin);
+        // Plan 447: a stack dragged out of a slot and dropped on the part list is taken out of its container.
+        _panel.SetDragForwarding(new Callable(),
+            Callable.From<Vector2, Variant, bool>((_, data) => InventoryDrag.IsInventory(data) && InventoryDrag.Current?.RemoveFromSource is not null),
+            Callable.From<Vector2, Variant>((_, data) =>
+            {
+                var remove = InventoryDrag.IsInventory(data) ? InventoryDrag.Current?.RemoveFromSource : null;
+                InventoryDrag.Current = null;
+                remove?.Invoke();
+            }));
         _panel.GuiInput += ev =>
         {
             if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
@@ -439,7 +448,11 @@ public sealed partial class CataloguePanel : Control
         button.AddChild(stack);
         var picked = part;
         if (partLock is null)
+        {
             button.Pressed += () => PartPicked?.Invoke(picked);
+            // Plan 447 (inventory step 4): a part that can be stored is dragged from its tile onto a slot of a part window; any other tile gives no drag.
+            button.SetDragForwarding(Callable.From<Vector2, Variant>(_ => BeginItemDrag(button, picked)), new Callable(), new Callable());
+        }
         else
         {
             // Plan 407: a locked part is greyed with a lock, shows what unlocks it, and cannot be picked.
@@ -457,6 +470,19 @@ public sealed partial class CataloguePanel : Control
         }
         _tilePictures[part.Name] = picture;
         return button;
+    }
+
+    /// <summary>Plan 447: true for a part a slot can hold (set by the editor); only such a tile starts an inventory drag.</summary>
+    public Func<PartDefinition, bool>? IsStorableItem { get; set; }
+
+    private Variant BeginItemDrag(Control tile, PartDefinition part)
+    {
+        if (IsStorableItem?.Invoke(part) != true)
+            return default;
+        InventoryDrag.Current = new InventoryDrag.Payload(null, -1, part.Name, _displayName(part), null);
+        if (tile.GetViewport()?.GuiIsDragging() == true)
+            tile.SetDragPreview(InventoryDrag.Preview(_displayName(part)));
+        return InventoryDrag.Tag;
     }
 
     /// <summary>A small padlock, drawn so no font has to carry it (plan 407).</summary>

@@ -4,6 +4,7 @@ using System.Globalization;
 using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Inventory;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -90,7 +91,7 @@ public sealed partial class PartWindowModel
     /// set the settings apply to.
     /// </summary>
     public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null, string? costLine = null,
-        Periapsis.Sim.Robotics.ServoCatalogue? servos = null)
+        Periapsis.Sim.Robotics.ServoCatalogue? servos = null, EditorInventoryContext? inventory = null)
     {
         var settings = SettingsOf(draft, entryId);
         var m = new PartWindowModel { Title = title };
@@ -112,6 +113,10 @@ public sealed partial class PartWindowModel
             var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
             m.Deploy = new PartWindowDeployRow(extended, extended ? "Extended at launch" : "Retracted at launch", true, null, EditorActionDeploy);
         }
+
+        // Plan 447 (inventory step 4): a part with slots shows them; the items on offer are the storable cargo parts.
+        if (inventory is not null)
+            m.Inventory = BuildInventoryRow(entryId, part, settings, inventory);
 
         foreach (var res in CraftResourceBuilder.ParseResourceNodes(part.SourceNode))
             m.Resources.Add(new PartWindowResourceRow(res.Name, EditorFill(settings, res.Name, res.MaxAmount), res.MaxAmount, Editable: true));
@@ -146,10 +151,12 @@ public sealed partial class PartWindowModel
     /// <see cref="DemoFreePlaySession.ActionThrustLimit"/> and the amount in units for a fill slider; the toggles ignore it. A full thrust limit is stored as no limit, as the file keeps it.
     /// Returns null when it ran, else why not.
     /// </summary>
-    public static string? ApplyEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value = 0.0, Periapsis.Sim.Robotics.ServoCatalogue? servos = null)
+    public static string? ApplyEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value = 0.0, Periapsis.Sim.Robotics.ServoCatalogue? servos = null, EditorInventoryContext? inventory = null)
     {
         if (!draft.TryGetEntry(entryId, out _))
             return "no such part in the draft";
+        if (IsEditorInventoryAction(actionId))
+            return ApplyInventoryEditor(draft, entryId, part, SettingsOf(draft, entryId), actionId, inventory);
         if (IsEditorServoAction(actionId))
             return ApplyServoEditor(draft, entryId, part, actionId, value, servos);
         var settings = SettingsOf(draft, entryId);

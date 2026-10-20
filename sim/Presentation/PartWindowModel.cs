@@ -134,6 +134,16 @@ public sealed partial class PartWindowModel
     {
         var sb = new StringBuilder();
         if (Deploy.HasValue) sb.Append("dep|");
+        foreach (var (tag, row) in new[] { ("INV:", Inventory), ("CAR:", Carried) })
+        {
+            if (row is not { } inv)
+                continue;
+            // Plan 447: a change of any slot or of what can be added rebuilds the row (a cell is a drag target, so it is never rewritten under the hand).
+            sb.Append(tag).Append(inv.Summary).Append(inv.Detail);
+            foreach (var cell in inv.Cells) sb.Append(cell.PartName).Append('=').Append(cell.Quantity).Append(',');
+            foreach (var choice in inv.Choices) sb.Append(choice.PartName).Append(choice.Enabled ? '+' : '-').Append(',');
+            sb.Append('|');
+        }
         foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append(r.Editable ? ":e" : "").Append('|');
         if (Thrust.HasValue) sb.Append("thr|");
         foreach (var s in Sliders) sb.Append("S:").Append(s.Id).Append(s.ViewOnly ? ":v" : "").Append('|');
@@ -287,6 +297,18 @@ public sealed partial class PartWindowModel
         if (session is null) return m;
         var vi = info.VesselIndex;
         var pid = info.PartInstanceId;
+
+        // Plan 447 (inventory steps 4 and 5): this part's slots; beside them, when a person is outside, the person's own so items drag between the two.
+        if (session.InventoryRowOf(vi, pid) is { } slots)
+        {
+            m.Inventory = slots;
+            if (vi != DemoFreePlaySession.PrimaryVesselIndex && session.CarriedRow() is { } carried)
+            {
+                m.Carried = carried;
+                var hasCarried = carried.Cells.Any(c => c.PartName is not null);
+                m.Actions.Add(new PartWindowActionRow(DemoFreePlaySession.ActionInvStoreAll, "Store carried items", hasCarried, hasCarried ? null : "nothing carried"));
+            }
+        }
 
         if (vi == DemoFreePlaySession.PrimaryVesselIndex)
             foreach (var intake in session.IntakeReadouts())

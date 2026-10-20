@@ -269,6 +269,15 @@ public sealed partial class VesselEditor : Node
 
     private PartDefinition? LookupPart(string name) => _catalogue.TryGet(name, out var def) ? def : null;
 
+    private Periapsis.Sim.Inventory.InventoryCatalogue? _itemCatalogue;
+
+    /// <summary>Plan 447: the item specs (volume, stack, mass) of every part, built once from the part catalogue.</summary>
+    public Periapsis.Sim.Inventory.InventoryCatalogue ItemCatalogue => _itemCatalogue ??= new Periapsis.Sim.Inventory.InventoryCatalogue(_catalogue.Parts);
+
+    /// <summary>Plan 447 (inventory step 4): what the part window's slots row needs, with the game's part gating as it is now.</summary>
+    public EditorInventoryContext InventoryContext() =>
+        new(ItemCatalogue, LookupPart, Periapsis.Sim.Inventory.EditorInventory.StorableItems(_catalogue, ItemCatalogue), DisplayName, Availability?.Invoke());
+
     private void RefreshCost()
     {
         var session = FundsSession?.Invoke();
@@ -313,7 +322,7 @@ public sealed partial class VesselEditor : Node
     {
         if (FundsSession?.Invoke() is not { FundsActive: true } s || !_draft.TryGetEntry(entryId, out var entry) || LookupPart(entry.PartName) is not { } part)
             return null;
-        return "Cost " + CraftCostRules.Compute(new[] { CraftCostRules.CostedPartOf(entry, part) }, LookupPart, s.ResourceUnitCosts).Text();
+        return "Cost " + CraftCostRules.Compute(new[] { CraftCostRules.CostedPartOf(entry, part, LookupPart) }, LookupPart, s.ResourceUnitCosts).Text();
     }
 
     /// <summary>The install's physics configuration (its lift curves), for the centre-of-lift marker; null until the session has loaded it.</summary>
@@ -465,7 +474,9 @@ public sealed partial class VesselEditor : Node
             UpdateStatus();
         };
         _ui.AddChild(_toolStrip);
-        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine, Servos = () => Servos };
+        _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine, Servos = () => Servos, Inventory = InventoryContext };
+        _partWindows.InventoryRefused += why => Note("Inventory: " + why);
+        _cataloguePanel.IsStorableItem = part => ItemCatalogue.Get(part.Name) is { IsStorable: true };
         _partWindows.ServoChanged += _ => OnServoChanged();
         _partWindows.PreviewRequested += ShowServoPreview;
         _partWindows.SweepRequested += StartSweep;

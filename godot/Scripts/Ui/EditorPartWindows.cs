@@ -37,11 +37,17 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>Plan 415: the cost line of a draft entry (career only), or null; set by the editor.</summary>
     public Func<string, string?>? CostLine { get; set; }
 
+    /// <summary>Plan 447: a drag or click in the slots row was refused; the text says why (the editor shows it in its status line, never a silent drop).</summary>
+    public event Action<string>? InventoryRefused;
+
     /// <summary>Raised after a window's control changed a launch setting (the editor redraws a deploy pose and its status).</summary>
     public event Action<string>? SettingChanged;
 
     /// <summary>Plan 432: the servo parts that can be posed (the editor builds it once from the install's models), or null; the windows pose the draft through it when a target changes.</summary>
     public Func<Periapsis.Sim.Robotics.ServoCatalogue?>? Servos { get; set; }
+
+    /// <summary>Plan 447: what the slots row needs (the item catalogue, a part lookup, display names and the game's part gating); null shows no slots. Built fresh per call so a change of research shows at once.</summary>
+    public Func<EditorInventoryContext?>? Inventory { get; set; }
 
     /// <summary>Plan 432: raised after a servo row changed the settings (and so possibly the poses of the parts it carries): the editor draws the draft again.</summary>
     public event Action<string>? ServoChanged;
@@ -134,7 +140,7 @@ public sealed partial class EditorPartWindows : Control
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
         window.CloseRequested += Close;
-        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke()));
+        window.SetModel(PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke(), Inventory?.Invoke()));
         AddChild(window);
         _windows.Add(window);
         // Plan 363: a window the player has moved before opens where they left it.
@@ -177,7 +183,7 @@ public sealed partial class EditorPartWindows : Control
                 Close(window);
                 continue;
             }
-            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization, CostLine?.Invoke(window.PartId), Servos?.Invoke()));
+            window.SetModel(PartWindowModel.BuildEditor(draft, window.PartId, part, _title(part), _localization, CostLine?.Invoke(window.PartId), Servos?.Invoke(), Inventory?.Invoke()));
         }
     }
 
@@ -194,7 +200,9 @@ public sealed partial class EditorPartWindows : Control
             SweepRequested?.Invoke(window.PartId);
             return;
         }
-        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value, Servos?.Invoke());
+        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value, Servos?.Invoke(), Inventory?.Invoke());
+        if (error is not null && PartWindowModel.IsEditorInventoryAction(actionId))
+            InventoryRefused?.Invoke(error);
         if (error is null && PartWindowModel.IsEditorServoAction(actionId))
             ServoChanged?.Invoke(window.PartId);
         if (error is not null)

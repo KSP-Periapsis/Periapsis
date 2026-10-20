@@ -53,6 +53,9 @@ public sealed partial class DemoFreePlaySession
             return "only a person outside has a chute";
         if (_evaChuteSpec is not { } spec)
             return "no chute data";
+        // Plan 447 (inventory step 5): the chute is an item; one the person does not carry cannot be opened.
+        if (!EvaHasItem(EvaChuteItem))
+            return "no parachute in the inventory";
         if (!TryPrimaryPhys(out var phys, out var body))
             return "no primary";
         var entry = World.Vessels[PrimaryVesselIndex];

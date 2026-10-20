@@ -502,6 +502,15 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
+            // --- Inventory (plan 447, inventory step 4): what the player stored in the part's slots, the whole module kept as read; a part left at its own start writes nothing ---
+            if (settings?.InventoryModule is { } inventoryText && Periapsis.Data.Parts.InventoryModuleData.TryRead(def) is not null
+                && Periapsis.Sim.Inventory.InventoryStateCodec.ReadModule(inventoryText) is { } inventoryState)
+            {
+                var module = inventoryState.ToNode();
+                nodes.Add(module);
+                elements.Add(module);
+            }
+
             // --- Flag decal (plan 350): every part with a decal saves whether it is shown and mirrored, as the reference does ---
             if (Periapsis.Data.Parts.FlagDecalData.ReadPart(def) is not null)
             {
