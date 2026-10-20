@@ -113,9 +113,10 @@ public class Splash411Tests
         var open = new ParachuteState(ParachutePhase.Deployed, 1.0);
         Assert.Equal(ParachutePhase.Cut, ParachuteState.Step(open, module, true, 1.0, 0.0, false, 1.0, 0.02, isSplashed: true).Phase);
         Assert.Equal(ParachutePhase.Deployed, ParachuteState.Step(open, module, true, 1.0, 0.0, false, 5.0, 0.02, isSplashed: true).Phase);
+        // On land (plan 419) the canopy collapses below 2 m/s, not before.
+        Assert.Equal(ParachutePhase.Cut, ParachuteState.Step(open, module, true, 1.0, 0.0, true, 1.0, 0.02).Phase);
+        Assert.Equal(ParachutePhase.Deployed, ParachuteState.Step(open, module, true, 1.0, 0.0, true, 3.0, 0.02).Phase);
         Assert.Equal(ParachutePhase.Deployed, ParachuteState.Step(open, module, true, 1.0, 0.0, false, 1.0, 0.02, isSplashed: false).Phase);
-        // On land the old limit still holds.
-        Assert.Equal(ParachutePhase.Deployed, ParachuteState.Step(open, module, true, 1.0, 0.0, true, 1.0, 0.02).Phase);
     }
 
     [Fact]

@@ -135,9 +135,9 @@ public class ParachuteStateTests
     }
 
     [Fact]
-    public void Landed_but_still_sliding_keeps_the_chute()
+    public void Landed_but_still_fast_keeps_the_chute() // Plan 419: landed collapse speed is 2 m/s, not 0.5
     {
-        var s = Step(new ParachuteState(ParachutePhase.Deployed, 1.0), height: 0, landed: true, speed: 0.6);
+        var s = Step(new ParachuteState(ParachutePhase.Deployed, 1.0), height: 0, landed: true, speed: 2.5);
         Assert.Equal(ParachutePhase.Deployed, s.Phase);
     }
 

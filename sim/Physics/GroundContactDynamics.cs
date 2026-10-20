@@ -267,7 +267,16 @@ public static class GroundContactDynamics
     public const double HullStiffnessFraction = 0.25;
 
     /// <summary>[H] Plan 105: hull-on-ground friction coefficient (planted path, as a leg).</summary>
-    public const double HullFrictionCoefficient = 0.5;
+    public const double HullFrictionCoefficient = 1.2;
+
+    /// <summary>[H] Plan 419 (owner observation, labelled): kinetic hull friction, slightly under the static value. A hard part on soil or rock holds on about 45 degrees and a slide brakes at about 1 g.</summary>
+    public const double HullKineticFrictionCoefficient = 1.05;
+
+    /// <summary>Plan 419: tangential speed (m/s) at and below which the static coefficient applies; kinetic from <see cref="HullKineticSpeedMetresPerSecond"/> up.</summary>
+    public const double HullStaticSpeedMetresPerSecond = 0.02;
+
+    /// <summary>Plan 419: tangential speed (m/s) from which the kinetic coefficient applies in full.</summary>
+    public const double HullKineticSpeedMetresPerSecond = 0.1;
 
     /// <summary>Advance by <paramref name="deltaTime"/>, in equal substeps no longer than <see cref="SubstepSeconds"/>.</summary>
     /// <param name="gravityGroundFrame">Every non-contact acceleration (gravity, thrust, aero), ground frame.</param>
@@ -683,7 +692,8 @@ public static class GroundContactDynamics
             var friction = Vec3.Zero;
             if (normalForce > 0)
             {
-                var limit = HullFrictionCoefficient * normalForce;
+                var slideBlend = System.Math.Clamp((vTangent.Magnitude - HullStaticSpeedMetresPerSecond) / (HullKineticSpeedMetresPerSecond - HullStaticSpeedMetresPerSecond), 0.0, 1.0);
+                var limit = (HullFrictionCoefficient + (HullKineticFrictionCoefficient - HullFrictionCoefficient) * slideBlend) * normalForce;
                 var kStick = System.Math.Min(normalForce / StickLengthMetres, MaxStiffness(eff, dt));
                 var cStick = System.Math.Min(2.0 * System.Math.Sqrt(kStick * eff), MaxDamping(eff, dt));
                 var anchor = previous.HasAnchor ? previous.AnchorGroundFrame : ground;

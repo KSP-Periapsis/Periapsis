@@ -149,8 +149,11 @@ public readonly record struct ParachuteState(
     // An open chute is cut once the vessel is down and nearly still (autoCutSpeed, [P]). Any open
     // phase, not only Deployed: a chute staged just above the ground can land half-open.
     private static bool ShouldCut(ParachuteEntry module, bool isLanded, double surfaceSpeed, bool isSplashed)
-        => (isLanded && surfaceSpeed < module.AutoCutSpeed) || (isSplashed && surfaceSpeed < SplashedCutSpeedMetresPerSecond);
+        => (isLanded && surfaceSpeed < System.Math.Max(module.AutoCutSpeed, LandedCutSpeedMetresPerSecond)) || (isSplashed && surfaceSpeed < SplashedCutSpeedMetresPerSecond);
 
     /// <summary>Plan 411: a canopy collapses once its vessel floats in the sea and is slower than this (a float always drifts and rocks, so the landed limit is too strict).</summary>
     public const double SplashedCutSpeedMetresPerSecond = 2.0;
+
+    /// <summary>Plan 419 (owner observation, labelled): a canopy on the ground collapses once its vessel is slower than this, so it stops dragging a pod across a slope.</summary>
+    public const double LandedCutSpeedMetresPerSecond = 2.0;
 }
