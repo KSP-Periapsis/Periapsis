@@ -138,6 +138,42 @@ public sealed partial class VesselsCheck
         }, after.BurnActive && stripAfter.Count > 0 && arcAfter.Count > 0 && stripAfter[0].Stage == firstNow && arcAfter[^1].Stage == firstNow
             && Math.Abs(stripAfter[^1].Rect.End.X - stripWidth) < 0.5f && stripAfter[0].Rect.Position.X > strip[0].Rect.Position.X + 1f);
         Shot("burnbands-burning.png");
+        // Plan 435: the throttle cut mid-burn keeps the progress (remaining against the original, bar and arc at the same fill); thrust again carries on from it.
+        _keys.ThrottleMax = false;
+        _keys.ThrottleCut = true;
+        yield return 20;
+        _keys.ThrottleCut = false;
+        var held0 = HudNow()!.Value;
+        var arcHeld0 = navball.BurnArcFraction;
+        yield return 40;
+        var held1 = HudNow()!.Value;
+        var arcHeld1 = navball.BurnArcFraction;
+        var stripHeld = burn.StripSegments();
+        Step("throttleCut", new Dictionary<string, object?>
+        {
+            ["burnActive"] = held1.BurnActive,
+            ["remainingAtCut"] = held0.BurnRemainingDeltaV is { } a ? Round(a, 2) : null,
+            ["remainingLater"] = held1.BurnRemainingDeltaV is { } b ? Round(b, 2) : null,
+            ["original"] = held1.BurnOriginalDeltaV is { } c ? Round(c, 1) : null,
+            ["arcAtCut"] = arcHeld0 is { } f0 ? Round(f0, 3) : null,
+            ["arcLater"] = arcHeld1 is { } f1 ? Round(f1, 3) : null,
+            ["stripSegments"] = stripHeld.Count,
+        }, held1.BurnActive && held0.BurnRemainingDeltaV is { } r0 && held1.BurnRemainingDeltaV is { } r1 && Math.Abs(r0 - r1) < 0.5
+            && held1.BurnOriginalDeltaV == after.BurnOriginalDeltaV && arcHeld0 is { } g0 && arcHeld1 is { } g1 && Math.Abs(g0 - g1) < 0.01 && stripHeld.Count > 0);
+        Shot("burnbands-paused.png");
+        foreach (var wait in Until(() =>
+        {
+            _keys.ThrottleMax = true;
+            return HudNow() is { BurnRemainingDeltaV: { } left } && left < held1.BurnRemainingDeltaV - 10.0;
+        }, 60.0))
+            yield return wait;
+        var resumed = HudNow()!.Value;
+        Step("resumed", new Dictionary<string, object?>
+        {
+            ["burnActive"] = resumed.BurnActive,
+            ["remaining"] = resumed.BurnRemainingDeltaV is { } rr ? Round(rr, 1) : null,
+            ["original"] = resumed.BurnOriginalDeltaV is { } oo ? Round(oo, 1) : null,
+        }, resumed.BurnActive && resumed.BurnOriginalDeltaV == after.BurnOriginalDeltaV && resumed.BurnRemainingDeltaV < held1.BurnRemainingDeltaV);
         _keys.ThrottleMax = false;
         yield return 3;
     }

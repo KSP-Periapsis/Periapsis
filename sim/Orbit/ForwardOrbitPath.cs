@@ -351,8 +351,16 @@ public static class ForwardOrbitPath
             && TwoBody.ApoapsisRadius(elNew.SemiMajorAxis, elNew.Eccentricity) < soi;
         if (captured)
         {
-            // Limit to half the orbital period for a transfer arc preview.
-            span *= 0.5;
+            // Limit to half the orbital period for a transfer arc preview, or (plan 435) as far as the next periapsis if that is later: the periapsis marker
+            // is on the drawn arc, not a point off its end (a patch entered past apoapsis reaches its periapsis more than half a period on).
+            var meanMotion = TwoBody.MeanMotion(newBody.Mu, elNew.SemiMajorAxis);
+            var untilPeriapsis = span;
+            if (meanMotion > 0 && double.IsFinite(meanMotion))
+            {
+                var m = OrbitalMath.WrapTwoPi(elNew.MeanAnomaly + meanMotion * (tCross - elNew.Epoch));
+                untilPeriapsis = OrbitalMath.WrapTwoPi(-m) / meanMotion;
+            }
+            span = System.Math.Min(span, System.Math.Max(span * 0.5, untilPeriapsis * 1.001));
         }
         else
         {

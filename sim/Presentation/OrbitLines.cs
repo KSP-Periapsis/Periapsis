@@ -451,7 +451,13 @@ public sealed class OrbitLines
     {
         dimmed = false;
         if (parentId == StarBodyId)
+        {
+            // Plan 435: the planet the view is about (the focused body, or the parent of the focused moon) is at the middle of its own system, and its orbit round the star is a straight
+            // line through it there; it shows at the system scale only.
+            if (mapView && bodyId >= 0 && bodyId == familyBodyId && tier != OrbitLodTier.System)
+                return 0f;
             return mapView || tier == OrbitLodTier.System ? 1f : 0f;
+        }
         if (!mapView)
         {
             if (tier == OrbitLodTier.System)
@@ -782,10 +788,11 @@ public sealed class OrbitLines
     private double _ghostCalcSeconds = double.NegativeInfinity, _ghostLaunchSeconds = double.NegativeInfinity;
     private int _ghostSamples = GhostSamplesPerSegment;
     private double _ghostCostMs;
+    private double _ghostDragCostMs;
     private double _lastNowSeconds = double.NaN, _frameSeconds = 1.0 / 60.0;
 
     /// <summary>Plan 385: the measured cost of the last planned-orbit rebuild, milliseconds (smoothed).</summary>
-    public double GhostCostMs => _ghostCostMs;
+    public double GhostCostMs => _ghostDragCostMs > 0.0 ? _ghostDragCostMs : _ghostCostMs;
 
     /// <summary>Plan 385: the samples per segment of the planned orbit as built last.</summary>
     public int GhostSamples => _ghostSamples;
@@ -819,7 +826,7 @@ public sealed class OrbitLines
         // budget (every frame when it fits), and ending the drag lifts the throttle for the one full-quality rebuild.
         if (_ghostHaveResult && _ghostSegments is not null && _ghostNodeCount == plan.Count && _ghostVessel == index && sameQuality)
         {
-            var interval = dragging ? MinRebuildIntervalSeconds(_ghostCostMs, dragBudgetMs, _frameSeconds) : GhostLaunchThrottleSeconds;
+            var interval = dragging ? MinRebuildIntervalSeconds(_ghostDragCostMs, dragBudgetMs, _frameSeconds) : GhostLaunchThrottleSeconds;
             if (nowSeconds - _ghostLaunchSeconds < interval)
                 return;
         }
@@ -842,7 +849,14 @@ public sealed class OrbitLines
             _ghostStates = null;
         }
         var costMs = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        _ghostCostMs = _ghostCostMs <= 0.0 ? costMs : 0.5 * _ghostCostMs + 0.5 * costMs;
+        // Plan 435: the preview's cost is tracked on its own; a full-quality rebuild (4 times the samples) must not set the pace of the cheap ones.
+        if (dragging)
+            _ghostDragCostMs = _ghostDragCostMs <= 0.0 ? costMs : 0.5 * _ghostDragCostMs + 0.5 * costMs;
+        else
+        {
+            _ghostCostMs = _ghostCostMs <= 0.0 ? costMs : 0.5 * _ghostCostMs + 0.5 * costMs;
+            _ghostDragCostMs = 0.0;
+        }
         _ghostSamples = samples;
         _ghostHaveResult = true;
         _ghostElements.Remember(vessel.Elements, vessel.DominantBodyId, 0);

@@ -22,7 +22,8 @@ public sealed partial class MapView
         var aids = _session.LandingAids;
         if (aids.Current is { } current)
             AddLandingCross("landing", current, node: false, -1);
-        for (var i = 0; i < aids.Nodes.Count; i++)
+        // Plan 435: while a handle is held the nodes' predictions are the ones before the drag, so they are left out until the release.
+        for (var i = 0; i < aids.Nodes.Count && !_session.ManoeuvreDragActive; i++)
         {
             if (aids.Nodes[i] is { } spot)
                 AddLandingCross("landing" + i, spot, node: true, i);

@@ -233,13 +233,14 @@ public sealed partial class MapView
                 dot: true, pill: false, dotPixels: isTarget ? UiTheme.MapDotSize * 1.4f : null);
         }
 
-        var approaches = _session.TargetApproaches;
+        // Plan 435: the planned path's closest approach when there is a node, none for a body target the path meets, and a body's distance is to its surface.
+        var approaches = _session.MapTargetApproaches;
         for (var n = 0; n < approaches.Count; n++)
         {
             var a = approaches[n];
             if (!world.BodyPositions.TryGetValue(a.ReferenceBodyId, out var centre))
                 continue;
-            var label = "CA " + FlightToolText.Distance(a.DistanceMetres) + "  " + FlightToolText.Countdown(a.UniversalTime - world.UniversalTime);
+            var label = "CA " + FlightToolText.Distance(a.LabelDistanceMetres) + "  " + FlightToolText.Countdown(a.UniversalTime - world.UniversalTime);
             _markers.Place(ApproachKey(n, true), MapPosition(centre + a.VesselPosition - _origin), _camera, UiTheme.MapClosestApproach, label, dot: true, pill: true);
             _markers.Place(ApproachKey(n, false), MapPosition(centre + a.TargetPosition - _origin), _camera, UiTheme.MapClosestApproach, "", dot: true, pill: false);
         }

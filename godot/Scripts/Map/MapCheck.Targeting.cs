@@ -274,8 +274,16 @@ public sealed partial class MapCheck
             Fail("Set as target on the moon's menu did not target it");
             return;
         }
-        var approaches = _session.TargetApproaches;
+        var approaches = _session.MapTargetApproaches;
         section["approaches"] = approaches.Count;
+        if (approaches.Count == 0 && _session.TargetApproaches.Count > 0)
+        {
+            // Plan 435: the path meets the moon's sphere of influence, so no closest-approach marker is drawn for it.
+            section["hiddenByEncounter"] = true;
+            if (_map.Markers.Screen.ContainsKey(MapView.ApproachKey(0, true)))
+                Fail("a closest-approach marker is drawn for a path that meets the moon's sphere of influence");
+            return;
+        }
         if (approaches.Count == 0)
         {
             Fail("no closest approach to the moon from the vessel's ellipse");
@@ -291,7 +299,7 @@ public sealed partial class MapCheck
             var haveV = _map.Markers.Screen.TryGetValue(MapView.ApproachKey(n, true), out var gotV);
             var haveT = _map.Markers.Screen.TryGetValue(MapView.ApproachKey(n, false), out var gotT);
             var label = haveV ? _map.Markers.Texts[MapView.ApproachKey(n, true)] : "";
-            var expectedLabelStart = "CA " + FlightToolText.Distance(a.DistanceMetres);
+            var expectedLabelStart = "CA " + FlightToolText.Distance(a.LabelDistanceMetres);
             section["approach" + n] = new Dictionary<string, object?>
             {
                 ["distanceMetres"] = a.DistanceMetres, ["inSeconds"] = a.UniversalTime - _session.UniversalTime,

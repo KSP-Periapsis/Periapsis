@@ -261,8 +261,9 @@ public class OrbitLines269Tests
         // Focused parent: full strength whatever the size; the focused moon's own: full as well (a sibling of it too).
         Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, Moon, Planet, Planet, Planet, false, 0, out _));
         Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, 4, Planet, Moon, OrbitLines.FamilyBodyId(Moon, Planet), false, 0, out _));
-        // A planet's orbit always in the map.
-        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.Close, true, Planet, 1, Planet, Planet, false, 0, out _));
+        // A planet's orbit always in the map, except (plan 435) the focused planet's own, which is a line through the view up close.
+        Assert.Equal(0f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.Close, true, Planet, 1, Planet, Planet, false, 0, out _));
+        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.Close, true, Other, 1, Planet, Planet, false, 0, out _));
         // Another system's moon: by size, smooth, never zero.
         float Alpha(double px) => OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, Other + 1, Other, Planet, Planet, false, px, out _);
         Assert.Equal(0f, Alpha(2));

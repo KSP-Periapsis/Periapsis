@@ -53,7 +53,8 @@ public sealed class ManoeuvrePlan
         double deltaVRadial,
         double currentUt,
         OrbitalElements currentElements,
-        out string? reason)
+        out string? reason,
+        double? exitUt = null)
     {
         if (universalTime < currentUt)
         {
@@ -61,9 +62,16 @@ public sealed class ManoeuvrePlan
             return false;
         }
 
-        if (OrbitSituationClassifier.Classify(currentElements) != OrbitSituation.BoundEllipse)
+        // Plan 435: a hyperbolic path (a flyby or an encounter) takes nodes too, until it leaves the sphere of influence it is in (the caller gives that time).
+        var situation = OrbitSituationClassifier.Classify(currentElements);
+        if (situation != OrbitSituation.BoundEllipse && situation != OrbitSituation.Escaping)
         {
-            reason = "Cannot place a node on a non-elliptical orbit.";
+            reason = "Cannot place a node on this orbit (no usable orbit).";
+            return false;
+        }
+        if (situation == OrbitSituation.Escaping && exitUt is double limit && universalTime > limit)
+        {
+            reason = "Node UT is after the path leaves this sphere of influence.";
             return false;
         }
 

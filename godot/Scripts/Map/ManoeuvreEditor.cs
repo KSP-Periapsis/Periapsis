@@ -303,6 +303,8 @@ public sealed class ManoeuvreEditor
         {
             LastRefusal = reason;
             _log("[Periapsis.Godot] manoeuvre node not placed: " + reason);
+            // Plan 435: a refusal tells the player why (it used to go to the log only, so a click that did nothing looked broken).
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, "No manoeuvre node placed", reason ?? "", toast: true);
         }
     }
 

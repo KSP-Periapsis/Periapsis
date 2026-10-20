@@ -890,6 +890,29 @@ public sealed partial class DemoFreePlaySession
     private double _burnOriginalNormal;
     private double _burnOriginalRadial;
     private int _burnTargetNodeIndex = -1;
+
+    /// <summary>Plan 435: the throttle was cut mid-burn; the burn's progress (original Δv, Δv flown) is kept for as long as the node is as the burn left it.</summary>
+    private bool _burnPaused;
+    private double _burnPausedUt;
+
+    /// <summary>Plan 435: true when a paused burn can still be shown or resumed: the first node exists and holds exactly what is left of the original, and at least the removal threshold remains.</summary>
+    private bool PausedBurnValid()
+    {
+        if (!_burnPaused || _burnTargetNodeIndex != 0 || ManoeuvrePlan.Count == 0)
+            return false;
+        var original = System.Math.Sqrt(_burnOriginalPro * _burnOriginalPro + _burnOriginalNormal * _burnOriginalNormal + _burnOriginalRadial * _burnOriginalRadial);
+        var remaining = original - _burnAccumulatedDeltaV;
+        if (original <= 1e-9 || remaining < BurnExecution.RemovalThresholdMetresPerSecond)
+            return false;
+        var node = ManoeuvrePlan.Nodes[0];
+        var scale = remaining / original;
+        const double Tolerance = 1e-3;
+        return node.UniversalTime == _burnPausedUt
+            && System.Math.Abs(node.DeltaVPrograde - _burnOriginalPro * scale) <= Tolerance
+            && System.Math.Abs(node.DeltaVNormal - _burnOriginalNormal * scale) <= Tolerance
+            && System.Math.Abs(node.DeltaVRadial - _burnOriginalRadial * scale) <= Tolerance;
+    }
+
     private double _warpStoppedForNodeUt = double.NaN;
 
     /// <summary>Last commanded / integrated controls (seeded at create, updated by <see cref="Step"/>).</summary>
@@ -1660,19 +1683,42 @@ public sealed partial class DemoFreePlaySession
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
         var body = FindBody(World, vessel.DominantBodyId);
 
-        if (OrbitSituationClassifier.Classify(vessel.Elements) != OrbitSituation.BoundEllipse)
+        // Quarter-period ahead: a natural default placement (KSP convention). Plan 435: on a hyperbolic path, a quarter of the way to the sphere of influence's edge.
+        double nodeUt;
+        double? exitUt = null;
+        if (OrbitSituationClassifier.Classify(vessel.Elements) == OrbitSituation.Escaping)
         {
-            reason = "Cannot place a node on a non-elliptical orbit.";
-            return false;
+            exitUt = PathExitUt(vessel);
+            if (exitUt is not double exit)
+            {
+                reason = "This path never leaves a sphere of influence it can be measured in.";
+                return false;
+            }
+            nodeUt = vessel.UniversalTime + (exit - vessel.UniversalTime) * 0.25;
         }
-
-        // Quarter-period ahead: a natural default placement (KSP convention).
-        var period = TwoBody.Period(body.Mu, vessel.Elements.SemiMajorAxis);
-        var nodeUt = vessel.UniversalTime + period * 0.25;
+        else
+        {
+            var period = TwoBody.Period(body.Mu, vessel.Elements.SemiMajorAxis);
+            nodeUt = vessel.UniversalTime + period * 0.25;
+        }
 
         return ManoeuvrePlan.TryAddNode(
             nodeUt, deltaVPrograde, deltaVNormal, deltaVRadial,
-            vessel.UniversalTime, vessel.Elements, out reason);
+            vessel.UniversalTime, vessel.Elements, out reason, exitUt);
+    }
+
+    /// <summary>Plan 435: when a hyperbolic path leaves the sphere of influence it is in (the last point of the sampled path), or null when it cannot be told.</summary>
+    private double? PathExitUt(RailsVessel vessel)
+    {
+        try
+        {
+            var path = ForwardOrbitPath.Sample(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, vessel.UniversalTime, 64);
+            return path.Current.Count >= 2 ? path.Current[path.Current.Count - 1].Ut : null;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -1698,9 +1744,17 @@ public sealed partial class DemoFreePlaySession
         }
 
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
-        if (OrbitSituationClassifier.Classify(vessel.Elements) != OrbitSituation.BoundEllipse)
+        var situation = OrbitSituationClassifier.Classify(vessel.Elements);
+        if (situation == OrbitSituation.Escaping)
         {
-            reason = "Cannot place a node on a non-elliptical orbit.";
+            // Plan 435: a hyperbolic path has one pass: a time in the past is refused, a time after the edge of the sphere of influence too, with the reason.
+            return ManoeuvrePlan.TryAddNode(
+                universalTime, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0,
+                vessel.UniversalTime, vessel.Elements, out reason, PathExitUt(vessel));
+        }
+        if (situation != OrbitSituation.BoundEllipse)
+        {
+            reason = "Cannot place a node on this orbit (no usable orbit).";
             return false;
         }
 
@@ -2480,7 +2534,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.hold-target", ref lapH);
         // Burn execution state (plan 035, Block 2).
         // During an active burn, the bar reads from the node's scaled components (remaining)
         // vs the stored original components (full width). Same mechanism as the node planner.
-        if (_burnExecution.IsActive)
+        // Plan 435: a burn paused by cutting the throttle keeps showing its progress while the node is as the burn left it.
+        if (_burnPaused && !PausedBurnValid())
+            _burnPaused = false;
+        if (_burnExecution.IsActive || _burnPaused)
         {
             burnActive = true;
             burnRemaining = mnRemaining;
@@ -2511,7 +2568,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             TargetKind = targetDistance is null ? TargetKind.None : TargetKind,
             TargetName = targetDistance is null ? null : TargetName,
             TargetClosingSpeedMetresPerSecond = targetClosing,
-            TargetClosestApproachMetres = targetApproach?.DistanceMetres,
+            TargetClosestApproachMetres = targetApproach?.LabelDistanceMetres,
             TargetClosestApproachSeconds = targetApproach is { } approach ? approach.UniversalTime - UniversalTime : null,
             CanDock = TargetVesselIndex is not null
                 && targetDistance is { } d
@@ -3580,6 +3637,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _burnExecution.End();
             _burnAccumulatedDeltaV = 0;
             _burnTargetNodeIndex = -1;
+            _burnPaused = false;
             return;
         }
 
@@ -3593,10 +3651,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (!_burnExecution.IsActive || _burnTargetNodeIndex != targetIndex)
             {
                 var node = ManoeuvrePlan.Nodes[targetIndex];
-                _burnOriginalPro = node.DeltaVPrograde;
-                _burnOriginalNormal = node.DeltaVNormal;
-                _burnOriginalRadial = node.DeltaVRadial;
-                _burnAccumulatedDeltaV = 0;
+                // Plan 435: thrust again after a cut throttle carries on from the progress made; a node that was moved or replaced starts a new burn.
+                var resume = PausedBurnValid();
+                if (!resume)
+                {
+                    _burnOriginalPro = node.DeltaVPrograde;
+                    _burnOriginalNormal = node.DeltaVNormal;
+                    _burnOriginalRadial = node.DeltaVRadial;
+                    _burnAccumulatedDeltaV = 0;
+                }
+                _burnPaused = false;
                 _burnTargetNodeIndex = targetIndex;
 
                 // Capture the inertial burn direction once at burn start (for hold mode), in the
@@ -3652,13 +3716,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 _burnExecution.End();
                 _burnAccumulatedDeltaV = 0;
                 _burnTargetNodeIndex = -1;
+                _burnPaused = false;
             }
         }
         else if (_burnExecution.IsActive)
         {
-            // Thrust ended above the threshold: the burn is abandoned, not removed.
+            // Thrust ended above the threshold: the burn is not removed. Plan 435: its progress is kept (paused) while the node stays as the burn left it.
             _burnExecution.End();
-            _burnAccumulatedDeltaV = 0;
+            _burnPaused = true;
+            _burnPausedUt = ManoeuvrePlan.Nodes[0].UniversalTime;
         }
     }
 

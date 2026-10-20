@@ -191,7 +191,92 @@ public sealed partial class DemoFreePlaySession
     /// <summary>
     /// A closest approach of the controlled vessel's current orbit to the target: when, how far, and where both are then (inertial, from the centre of the vessel's dominant body).
     /// </summary>
-    public readonly record struct TargetApproachInfo(double UniversalTime, double DistanceMetres, Vec3 VesselPosition, Vec3 TargetPosition, double RelativeSpeedMetresPerSecond, int ReferenceBodyId);
+    public readonly record struct TargetApproachInfo(double UniversalTime, double DistanceMetres, Vec3 VesselPosition, Vec3 TargetPosition, double RelativeSpeedMetresPerSecond, int ReferenceBodyId, double SurfaceOffsetMetres = 0.0)
+    {
+        /// <summary>Plan 435: the distance a label shows: to a body's surface (<see cref="DistanceMetres"/> less its radius, never below zero), to a vessel the distance itself.</summary>
+        public double LabelDistanceMetres => System.Math.Max(0.0, DistanceMetres - SurfaceOffsetMetres);
+    }
+
+    private double? BodyRadius(int bodyId)
+    {
+        foreach (var body in World.Bodies)
+        {
+            if (body.Id == bodyId)
+                return body.EquatorialRadius ?? 0.0;
+        }
+        return null;
+    }
+
+    private bool _approachesEncounter;
+    private IReadOnlyList<TargetApproachInfo> _plannedApproaches = Array.Empty<TargetApproachInfo>();
+    private bool _plannedEncounter;
+    private double _plannedUt = double.NaN;
+    private string _plannedKey = "";
+
+    /// <summary>True when the path from <paramref name="vessel"/> at <paramref name="ut"/> enters the target body's sphere of influence (or the vessel is in it already).</summary>
+    private bool PathEntersTargetBody(RailsVessel vessel, double ut, int bodyId)
+    {
+        if (vessel.DominantBodyId == bodyId)
+            return true;
+        if (BodyRadius(vessel.DominantBodyId) is not double radius)
+            return false;
+        try
+        {
+            var path = ForwardOrbitPath.Sample(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, ut, 180, radius);
+            return path.NextBodyId == bodyId;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Plan 435: the closest approaches the map draws. With a manoeuvre node, those of the planned path (after the last node), else those of the current orbit. For a body target none when
+    /// that path enters the body's sphere of influence (the encounter, escape and periapsis markers say it), else the distance to its surface. A vessel target is as before.
+    /// </summary>
+    public IReadOnlyList<TargetApproachInfo> MapTargetApproaches
+    {
+        get
+        {
+            if (!HasTarget)
+                return Array.Empty<TargetApproachInfo>();
+            if (ManoeuvrePlan.Count == 0)
+            {
+                var current = TargetApproaches;
+                return TargetBodyId is not null && _approachesEncounter ? Array.Empty<TargetApproachInfo>() : current;
+            }
+            if (ManoeuvreDragActive || World.Vessels.Count <= PrimaryVesselIndex || PrimaryRailsNow() is not { } vessel)
+                return Array.Empty<TargetApproachInfo>();
+            var e = vessel.Elements;
+            var key = string.Join("|", OrbitLines.ComputePlanHash(ManoeuvrePlan), TargetKind, TargetBodyId, TargetVesselIndex, vessel.DominantBodyId,
+                e.SemiMajorAxis.ToString("R", CultureInfo.InvariantCulture), e.Eccentricity.ToString("R", CultureInfo.InvariantCulture),
+                e.MeanAnomaly.ToString("R", CultureInfo.InvariantCulture), e.Epoch.ToString("R", CultureInfo.InvariantCulture));
+            var ut = UniversalTime;
+            if (key != _plannedKey || double.IsNaN(_plannedUt) || ut < _plannedUt || ut - _plannedUt >= ApproachRefreshSeconds)
+            {
+                _plannedKey = key;
+                _plannedUt = ut;
+                _plannedApproaches = Array.Empty<TargetApproachInfo>();
+                _plannedEncounter = false;
+                try
+                {
+                    var states = ManoeuvrePlan.GetChainedStates(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities);
+                    if (states is { Count: > 0 })
+                    {
+                        var last = states[states.Count - 1];
+                        _plannedEncounter = TargetBodyId is int body && PathEntersTargetBody(last, last.UniversalTime, body);
+                        if (!_plannedEncounter)
+                            _plannedApproaches = ComputeApproaches(last, last.UniversalTime);
+                    }
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+            return _plannedEncounter ? Array.Empty<TargetApproachInfo>() : _plannedApproaches;
+        }
+    }
 
     private IReadOnlyList<TargetApproachInfo> _approaches = Array.Empty<TargetApproachInfo>();
     private double _approachesUt = double.NaN;
@@ -229,6 +314,7 @@ public sealed partial class DemoFreePlaySession
                 return _approaches;
             _approachesKey = key;
             _approachesUt = ut;
+            _approachesEncounter = TargetBodyId is int encounterBody && PathEntersTargetBody(vessel, ut, encounterBody);
             _approaches = ComputeApproaches(vessel, ut);
             return _approaches;
         }
@@ -237,8 +323,12 @@ public sealed partial class DemoFreePlaySession
     private IReadOnlyList<TargetApproachInfo> ComputeApproaches(RailsVessel vessel, double ut)
     {
         IReadOnlyList<TargetApproach.Approach> found;
+        var surfaceOffset = 0.0;
         if (TargetBodyId is int bodyId)
+        {
             found = TargetApproach.Find(World.Bodies, vessel, ut, bodyId);
+            surfaceOffset = BodyRadius(bodyId) ?? 0.0;
+        }
         else if (TargetVesselIndex is int i && i >= 0 && i < World.Vessels.Count && i != PrimaryVesselIndex)
             found = TargetApproach.Find(World.Bodies, vessel, ut, World.Vessels[i].Vessel);
         else
@@ -247,7 +337,7 @@ public sealed partial class DemoFreePlaySession
         foreach (var a in found)
         {
             if (a.UniversalTime >= ut)
-                list.Add(new TargetApproachInfo(a.UniversalTime, a.DistanceMetres, a.VesselPosition, a.TargetPosition, a.RelativeSpeedMetresPerSecond, vessel.DominantBodyId));
+                list.Add(new TargetApproachInfo(a.UniversalTime, a.DistanceMetres, a.VesselPosition, a.TargetPosition, a.RelativeSpeedMetresPerSecond, vessel.DominantBodyId, surfaceOffset));
         }
         return list;
     }

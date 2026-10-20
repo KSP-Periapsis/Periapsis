@@ -47,13 +47,18 @@ public class ManoeuvrePlanTests
     }
 
     [Fact]
-    public void AddNode_rejects_hyperbolic_orbit()
+    public void AddNode_on_a_hyperbolic_orbit_is_refused_after_the_exit_from_the_sphere_of_influence_and_accepted_before_it()
     {
+        // Plan 435: a flyby takes nodes until it leaves the sphere of influence it is in (it used to refuse every open orbit).
         var plan = new ManoeuvrePlan();
         var hyperbolic = new OrbitalElements(-1e7, 1.5, 0, 0, 0, 0, 0, ParentId);
-        var ok = plan.TryAddNode(100, 50, 0, 0, currentUt: 0, hyperbolic, out var reason);
+        var ok = plan.TryAddNode(100, 50, 0, 0, currentUt: 0, hyperbolic, out var reason, exitUt: 50.0);
         Assert.False(ok);
-        Assert.NotNull(reason);
+        Assert.Contains("sphere of influence", reason);
+        Assert.True(plan.TryAddNode(100, 50, 0, 0, currentUt: 0, hyperbolic, out _, exitUt: 500.0));
+        // An orbit with no orbit to speak of is still refused.
+        Assert.False(plan.TryAddNode(100, 50, 0, 0, currentUt: 0, new OrbitalElements(0.0, 0.0, 0, 0, 0, 0, 0, ParentId), out var none));
+        Assert.NotNull(none);
     }
 
     [Fact]

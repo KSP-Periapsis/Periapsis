@@ -219,6 +219,16 @@ public sealed class ManoeuvreCheck
                 break;
             case 1 when t >= _nextAt - 1e-9:
                 CheckEndKey();
+                // Plan 435: PERIAPSIS_DV_DRAG_DIRECT=1 places the node through the session (no pointer) and measures the Δv-handle drag alone.
+                if (System.Environment.GetEnvironmentVariable("PERIAPSIS_DV_DRAG_DIRECT") == "1")
+                {
+                    _period = TwoBody.Period(Home().Mu, Vessel().Elements.SemiMajorAxis);
+                    if (!_session.TryAddManoeuvreNodeAtUt(_session.UniversalTime + _period / 4.0, out var why))
+                        Fail("direct node: " + why);
+                    _step = 60;
+                    _nextAt = t + 1.0;
+                    break;
+                }
                 StartPlacing(t);
                 _step = 2;
                 _nextAt = t + 0.2;
@@ -452,6 +462,114 @@ public sealed class ManoeuvreCheck
         _sweepFrame++;
     }
 
+    // ---- plan 435: a Δv handle held down, frame by frame (the panel sets the Δv every frame) ----------------------------------------------
+
+    private int _dvFrame, _dvRebuildsBefore, _dvLastRebuilds;
+    private double _dvLastTicks;
+    private readonly List<int> _dvRebuilds = new();
+    private readonly List<double> _dvMapMs = new();
+    private readonly List<double> _dvLinesMs = new();
+    private readonly List<double> _dvBodiesMs = new();
+    private readonly List<double> _dvNodesMs = new();
+    private readonly List<double> _dvOverlayMs = new();
+    private readonly List<double> _dvAidsMs = new();
+    private readonly List<double> _dvWallMs = new();
+
+    private void StartDvSweep()
+    {
+        _session.SetManoeuvreNodeDeltaV(0.0, 0.0, 0.0);
+        _dvFrame = 0;
+        _dvRebuilds.Clear();
+        _dvMapMs.Clear();
+        _dvLinesMs.Clear();
+        _dvBodiesMs.Clear();
+        _dvNodesMs.Clear();
+        _dvOverlayMs.Clear();
+        _dvAidsMs.Clear();
+        _dvWallMs.Clear();
+        _dvRebuildsBefore = _map.GhostRebuilds;
+        _dvLastRebuilds = _map.GhostRebuilds;
+        _dvLastTicks = Time.GetTicksUsec();
+        _session.ManoeuvreDragActive = true; // what the panel sets while a handle is held
+        _step = 51;
+    }
+
+    private void StepDvSweep()
+    {
+        // What the last frame did.
+        if (_dvFrame > 0)
+        {
+            _dvRebuilds.Add(_map.GhostRebuilds - _dvLastRebuilds);
+            _dvLastRebuilds = _map.GhostRebuilds;
+            _dvMapMs.Add(_map.LastUpdateMs.Total);
+            _dvLinesMs.Add(_map.LastUpdateMs.Sample);
+            _dvBodiesMs.Add(_map.LastUpdateMs.Bodies);
+            _dvNodesMs.Add(_map.LastUpdateMs.Lines);
+            _dvOverlayMs.Add(_map.LastUpdateMs.Overlay);
+            var now = Time.GetTicksUsec();
+            _dvWallMs.Add((now - _dvLastTicks) / 1000.0);
+            _dvLastTicks = now;
+            var t0 = Time.GetTicksUsec();
+            _ = _session.LandingAids;
+            _dvAidsMs.Add((Time.GetTicksUsec() - t0) / 1000.0);
+        }
+        if (_dvFrame >= SweepFrames)
+        {
+            _session.ManoeuvreDragActive = false;
+            _step = 52;
+            return;
+        }
+        _dvFrame++;
+        _session.SetManoeuvreNodeDeltaV(300.0 * _dvFrame / SweepFrames, 0.0, 0.0);
+    }
+
+    private void FinishDvSweep()
+    {
+        double Mean(List<double> v) { var s = 0.0; foreach (var x in v) s += x; return v.Count == 0 ? 0.0 : s / v.Count; }
+        double P95(List<double> v) { var c = new List<double>(v); c.Sort(); return c.Count == 0 ? 0.0 : c[(int)(c.Count * 0.95)]; }
+        // The rebuild's own cost, off the frame loop: the fold of the plan and the sampling, 48 and 200 samples a segment, mean of 30 runs after a warm-up.
+        double ChainCost(int samples)
+        {
+            var world = _session.World;
+            var vessel = Vessel();
+            for (var k = 0; k < 4; k++)
+                _ = Plan.GetChainedSegments(Plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities)!, world.Bodies, world.BodyPositions, world.BodyVelocities, samples);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (var k = 0; k < 30; k++)
+                _ = Plan.GetChainedSegments(Plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities)!, world.Bodies, world.BodyPositions, world.BodyVelocities, samples);
+            return (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / 30.0;
+        }
+        _report["dvDragChainCost"] = new Dictionary<string, object?> { ["samples48Ms"] = Math.Round(ChainCost(OrbitLines.DragSamplesPerSegment), 3), ["samples200Ms"] = Math.Round(ChainCost(OrbitLines.GhostSamplesPerSegment), 3) };
+        // An escape burn (interplanetary chain: the SOI exit and the transfer arc) for the heavy end.
+        _session.SetManoeuvreNodeDeltaV(1800.0, 0.0, 0.0);
+        ((Dictionary<string, object?>)_report["dvDragChainCost"]!)["escape48Ms"] = Math.Round(ChainCost(OrbitLines.DragSamplesPerSegment), 3);
+        ((Dictionary<string, object?>)_report["dvDragChainCost"]!)["escape200Ms"] = Math.Round(ChainCost(OrbitLines.GhostSamplesPerSegment), 3);
+        _session.SetManoeuvreNodeDeltaV(0.0, 0.0, 0.0);
+        _report["dvDragSweep"] = new Dictionary<string, object?>
+        {
+            ["frames"] = _dvRebuilds.Count,
+            ["rebuildsDuringDrag"] = _map.GhostRebuilds - _dvRebuildsBefore,
+            ["rebuildsPerFrame"] = _dvRebuilds,
+            ["rebuildCostMs"] = Math.Round(_map.GhostCostMs, 3),
+            ["samplesDuringDragEnd"] = _map.GhostSamples,
+            ["mapUpdateMeanMs"] = Math.Round(Mean(_dvMapMs), 3),
+            ["mapUpdateP95Ms"] = Math.Round(P95(_dvMapMs), 3),
+            ["linesMeanMs"] = Math.Round(Mean(_dvLinesMs), 3),
+            ["linesP95Ms"] = Math.Round(P95(_dvLinesMs), 3),
+            ["bodiesMeanMs"] = Math.Round(Mean(_dvBodiesMs), 3),
+            ["nodesMeanMs"] = Math.Round(Mean(_dvNodesMs), 3),
+            ["overlayMeanMs"] = Math.Round(Mean(_dvOverlayMs), 3),
+            ["overlayP95Ms"] = Math.Round(P95(_dvOverlayMs), 3),
+            ["landingAidsMeanMs"] = Math.Round(Mean(_dvAidsMs), 3),
+            ["landingAidsP95Ms"] = Math.Round(P95(_dvAidsMs), 3),
+            ["wallFrameMeanMs"] = Math.Round(Mean(_dvWallMs), 3),
+            ["wallFrameP95Ms"] = Math.Round(P95(_dvWallMs), 3),
+            ["wallFrameMaxMs"] = Math.Round(MaxOf(_dvWallMs), 3),
+        };
+    }
+
+    private static double MaxOf(List<double> v) { var m = 0.0; foreach (var x in v) m = Math.Max(m, x); return m; }
+
     private void FinishSweep()
     {
         // Released: let the map settle for the frames this step took, then the planned orbit must be the full-quality one.
@@ -670,6 +788,20 @@ public sealed class ManoeuvreCheck
                 break;
             case 42:
                 FinishSweep();
+                // Plan 435: the Δv-handle drag (the owner's case) follows the time sweep.
+                _step = 50;
+                break;
+            case 60 when t >= _nextAt - 1e-9:
+                _step = 50;
+                break;
+            case 50:
+                StartDvSweep();
+                break;
+            case 51:
+                StepDvSweep();
+                break;
+            case 52:
+                FinishDvSweep();
                 // PERIAPSIS_NODE_DRAG_ONLY=1 ends the scenario here (the drag numbers without the burn that follows).
                 if (System.Environment.GetEnvironmentVariable("PERIAPSIS_NODE_DRAG_ONLY") == "1")
                 {

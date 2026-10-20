@@ -250,12 +250,16 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             _captured[i] = ManoeuvreEditing.Component(node, i);
         _accumulated = 0.0;
         _active = handle;
+        _session.ManoeuvreDragActive = true; // plan 435
     }
 
     private void OnDragEnded(DeltaVHandle handle)
     {
         if (_active == handle)
+        {
             _active = null;
+            _session.ManoeuvreDragActive = false;
+        }
     }
 
     private void OnDragCancelled(DeltaVHandle handle)
@@ -263,6 +267,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         if (_active == handle)
         {
             _active = null;
+            _session.ManoeuvreDragActive = false;
             _session.SetManoeuvreNodeDeltaV(_captured[0], _captured[1], _captured[2]);
         }
     }
@@ -288,6 +293,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
             return;
         var handle = _active;
         _active = null;
+        _session.ManoeuvreDragActive = false;
         handle.Reset();
         _session.SetManoeuvreNodeDeltaV(_captured[0], _captured[1], _captured[2]);
     }

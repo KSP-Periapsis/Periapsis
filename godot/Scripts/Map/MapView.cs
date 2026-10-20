@@ -84,6 +84,8 @@ public sealed partial class MapView : Node3D
     /// <summary>Plan 385: the milliseconds a frame the planned-orbit rebuild may use while a node is dragged (the graphics preset's, <c>GraphicsQualityRules.NodeDragBudgetMs</c>).</summary>
     public double NodeDragBudgetMs { get; set; } = 3.0;
 
+    private double _lastUpdateTicksMs;
+
     /// <summary>Plan 385 diagnostic: <c>PERIAPSIS_NODE_DRAG_OLD=1</c> drags a node with the old cadence (a rebuild every 200 ms at full quality, the handle on the lagging planned orbit).</summary>
     public static bool LegacyNodeDrag { get; } = System.Environment.GetEnvironmentVariable("PERIAPSIS_NODE_DRAG_OLD") == "1";
 
@@ -590,7 +592,10 @@ public sealed partial class MapView : Node3D
         query.Burning = _session.IsThrusting;
         query.NowSeconds = Time.GetTicksMsec() / 1000.0;
         // Plan 385: while a node is dragged, the planned orbit is rebuilt as often as the preset's per-frame budget allows, cheaply, and in full quality on release.
-        query.DragBudgetMs = _editor.Retiming && !LegacyNodeDrag ? NodeDragBudgetMs : 0.0;
+        // Plan 435: the preset's budget, or a quarter of the frame if that is more (a slow frame can afford a longer rebuild than a 240 Hz one), so a loaded machine still follows the drag.
+        var frameMs = _lastUpdateTicksMs > 0.0 ? System.Math.Min(Time.GetTicksMsec() - _lastUpdateTicksMs, 100.0) : 0.0;
+        _lastUpdateTicksMs = Time.GetTicksMsec();
+        query.DragBudgetMs = (_editor.Retiming || _session.ManoeuvreDragActive) && !LegacyNodeDrag ? System.Math.Max(NodeDragBudgetMs, 0.25 * frameMs) : 0.0;
         query.LegacyNodeMarker = LegacyNodeDrag;
         query.Plan = _session.ManoeuvrePlan;
         // Plan 417: a tracking station that does not draw patched conics yet shows the current orbit only.
@@ -693,7 +698,8 @@ public sealed partial class MapView : Node3D
                 isPe ? UiTheme.MapPeriapsis : UiTheme.MapApoapsis, marker.Label, dot: true, pill: true);
         }
 
-        PlacePatchMarkers(-1);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.patches"))
+            PlacePatchMarkers(-1);
 
         var primary = DemoFreePlaySession.PrimaryVesselIndex;
         if (primary >= 0 && primary < world.Vessels.Count)
@@ -725,12 +731,18 @@ public sealed partial class MapView : Node3D
             _markers.Place("body" + body.Id, entry.Root.Position, _camera, isTarget ? UiTheme.MapTarget : isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim,
                 body.Name ?? ("Body " + body.Id), dot: false, pill: isContract);
         }
-        PlaceContractMarkers(world);
-        PlaceTargetMarkers(world); // Plan 416: other vessels' dots, the closest approaches
-        UpdateNetwork(viewportSize); // plan 429: the link lines and the stations' dots
-        UpdateManoeuvres();
-        _markers.End();
-        UpdateLandingCrosses();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.contract"))
+            PlaceContractMarkers(world);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.targets"))
+            PlaceTargetMarkers(world); // Plan 416: other vessels' dots, the closest approaches
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.network"))
+            UpdateNetwork(viewportSize); // plan 429: the link lines and the stations' dots
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.manoeuvres"))
+            UpdateManoeuvres();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.markers-end"))
+            _markers.End();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.landing"))
+            UpdateLandingCrosses();
 
         var caption = "MAP   " + FocusName(world);
         // Plan 417: what the tracking station's level leaves out of the map says so, naming the building.

@@ -23,6 +23,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Fewest real seconds between two recomputations of the landing aids (the work is a few thousand Kepler steps).</summary>
     public const double LandingAidsMinRealSeconds = 0.4;
 
+    /// <summary>Plan 435: true while a manoeuvre handle is held (the panel sets it); the planned-orbit searches wait for the release.</summary>
+    public bool ManoeuvreDragActive { get; set; }
+
     private LandingAidsState _landingAids = LandingAidsState.None;
     private long _landingAidsStamp;
     private int _landingAidsPlanHash;
@@ -38,6 +41,9 @@ public sealed partial class DemoFreePlaySession
     {
         get
         {
+            // Plan 435: a handle held down changes the plan every frame; the prediction (a terrain walk of every path) waits for the release.
+            if (ManoeuvreDragActive && _landingAidsStamp != 0)
+                return _landingAids;
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
             var plan = ManoeuvrePlan;
             var planHash = plan is { Count: > 0 } ? OrbitLines.ComputePlanHash(plan) : 0;
