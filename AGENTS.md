@@ -394,6 +394,21 @@ means the user then tests the real code path rather than your temporary tweak.
   only targeted tests (`dotnet test --filter ...`) and the harness scenario that exercises the change. Reviewers do not rerun a full
   suite the implementer already ran; rerun only after a merge combines branches.
 
+- **Agent working rules** (owner, 2026-10-16 to 2026-10-20). Several agents work in parallel while the owner tests in the main checkout:
+  - Work only in your own git worktree under the session scratchpad (`git -C <repo> worktree add <absolute path>`); never edit, build
+    or `cd` into the main checkout. Copy `godot/.nuget-local` into the worktree.
+  - Merge by squash from a fresh worktree on `origin/main`. Before commit and push, `git diff --stat origin/main` must list only the
+    files in the branch's own diff; anything else takes `origin/main`'s version. On a rejected push, rebuild the squash from scratch.
+    Build `sim/` for every target (net8.0 and netstandard2.1) and `godot/` before pushing.
+  - Shell commands: short and single-purpose, with absolute paths. No `rm -rf` (use a fresh, uniquely named output folder per run),
+    no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python patch scripts on
+    source files (use an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
+  - Harness runs use temporary `-saves`, `-content-settings`, `-game-settings` and `PERIAPSIS_GAME_SETTINGS`, a fresh `-saves`
+    folder each run, and low graphics quality unless the check is about visuals. Never touch the owner's real saves or settings.
+  - Unity is frozen: no `unity/` edits. Install content is read at runtime only and never committed.
+  - Open design choices default to the original game's behaviour. Values come from install data or owner observations (labelled);
+    owner design choices that improve on the original are recorded as such.
+
 - Never push without being asked, even after a commit/merge lands.
 - After a squash merge, `git branch -d <feature-branch>` will always fail ("not fully merged") — that
   is expected, not an error. Confirm with the user before `-D`.
