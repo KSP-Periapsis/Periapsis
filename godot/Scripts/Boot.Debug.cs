@@ -52,7 +52,11 @@ public partial class Boot
             (body, latitude, longitude) => AfterDebugPlacement(session.DebugLandOnSurface(body, latitude, longitude, out var message), message),
             DescribeActiveCraft,
             () => session.TryPrimaryPhys(out _, out var current) ? current.Id : -1,
-            DebugSites));
+            DebugSites,
+            id => session.CurrentScienceSubjectText(id),
+            () => session.ScienceExperiments is { } catalogue
+                ? catalogue.All.Select(e => (e.Id, e.Title)).ToList()
+                : new List<(string Id, string Title)>()));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
         if (_debugWindow.Moved)

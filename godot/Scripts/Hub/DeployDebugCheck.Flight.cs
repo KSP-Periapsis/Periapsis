@@ -178,6 +178,13 @@ public sealed partial class DeployDebugCheck
             _report["debugWindow"] = new Dictionary<string, object?> { ["bodies"] = window.OrbitBody.ItemCount, ["craftLine"] = window.CraftLine };
             Check(window.OrbitBody.ItemCount == Session.DebugBodies().Count && window.OrbitBody.ItemCount >= 2, "the body pickers must list every body");
             Check(window.CraftLine != "No craft in flight.", $"the window must describe the craft, says '{window.CraftLine}'");
+            // Plan 404: the science subject section, on the pad.
+            Check(window.ScienceLabel is not null && window.ExperimentChoice is { ItemCount: >= 18 }, "the debug window must offer the science subject section with every experiment");
+            if (window.ScienceLabel is not null)
+            {
+                _report["scienceOnPad"] = window.ScienceLabel.Text;
+                Check(window.ScienceLabel.Text.StartsWith("landed", StringComparison.Ordinal), $"on the pad the science situation must be landed, says '{window.ScienceLabel.Text}'");
+            }
             // F12 alone is the force overlay's; with Alt it is not.
             Check(Flight.ForceOverlay?.Visible != true, "Alt+F12 must not toggle the force overlay");
         });
@@ -210,7 +217,15 @@ public sealed partial class DeployDebugCheck
             };
         });
         WaitSeconds(0.5);
-        Do(() => Shot("debug-orbit.png"));
+        Do(() =>
+        {
+            // Plan 404: 150 km up over the home body is below its space threshold: in space low.
+            var window = Flight.OpenDebugWindow!;
+            window.RefreshScience();
+            _report["scienceInOrbit"] = window.ScienceLabel?.Text;
+            Check(window.ScienceLabel?.Text.StartsWith("in space low", StringComparison.Ordinal) == true, $"150 km up the science situation must be in space low, says '{window.ScienceLabel?.Text}'");
+            Shot("debug-orbit.png");
+        });
         WaitSeconds(6.0);
         Do(() =>
         {
@@ -256,6 +271,10 @@ public sealed partial class DeployDebugCheck
             Check(session.IsLanded && !session.IsCrashed, "the craft must rest on the surface");
             Check(Math.Abs(lat * 180 / Math.PI - _landLat) < 0.02 && Math.Abs(Math.IEEERemainder(lon * 180 / Math.PI - _landLon, 360.0)) < 0.02, $"the craft must be at {_landLat}, {_landLon}, is {lat * 180 / Math.PI:F3}, {lon * 180 / Math.PI:F3}");
             Check(speed < 0.5, $"the craft must be at rest on the ground, moving at {speed:F2} m/s");
+            var scienceWindow = Flight.OpenDebugWindow!;
+            scienceWindow.RefreshScience();
+            _report["scienceLanded"] = scienceWindow.ScienceLabel?.Text;
+            Check(scienceWindow.ScienceLabel?.Text.StartsWith("landed", StringComparison.Ordinal) == true, $"landed on dry ground the science situation must be landed, says '{scienceWindow.ScienceLabel?.Text}'");
             Shot("debug-landed.png");
         });
         DoThenWait(() => AltF12(true), 2);

@@ -1,5 +1,7 @@
 # Career 04: science definitions, situations, biomes and altitude bands
 
+**Status: DONE (2026-10-20), plan 404** ([`../404-career-04-science-defs.md`](../404-career-04-science-defs.md); spec [`../../33-science-data.md`](../../33-science-data.md)). The per-body multipliers and both altitude thresholds were located in each body's `CelestialBody` object (17 of 17, one locator rule) and are read at run time: no owner observation is needed for the numbers, only for the slot labels (`[P]`) and the hysteresis (`[H]`), listed in `33` section 7. The debug window shows the active vessel's subject (a "Science subject" section).
+
 **Size:** M. **Depends on:** 01. **Ships:** the decoded experiment catalogue and a `ScienceSubject` identity (experiment x body x situation x biome) computed live for the current vessel. No gameplay yet; a debug readout proves it.
 
 ## Goal

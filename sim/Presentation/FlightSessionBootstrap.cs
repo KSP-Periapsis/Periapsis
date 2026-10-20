@@ -291,6 +291,18 @@ public static class FlightSessionBootstrap
         if (Directory.Exists(gameData))
             session.ResourceAbundance = ResourceAbundanceTable.FromDirectory(gameData);
 
+        // Plan 404: the science definitions and each body's multipliers and thresholds, read once (no gameplay yet; the debug window shows the subject).
+        try
+        {
+            session.ScienceExperiments = Periapsis.Data.Science.ExperimentCatalogue.FromInstall(root, localization);
+            session.ScienceBodies = new Periapsis.Sim.Science.BodyScienceTable(
+                Periapsis.Data.Science.BodyScienceReader.ReadFromDataDirectory(kspDataDir));
+        }
+        catch (Exception ex)
+        {
+            log.Warn("[Periapsis] Science definitions not loaded: " + ex.Message);
+        }
+
         // Plan 048 Decision 2: report parts whose drag cube fell back to the first stored label.
         var dragCubeLabelReport = session.DragCubeLabelReport;
         if (dragCubeLabelReport != null)
