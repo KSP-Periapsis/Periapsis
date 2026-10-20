@@ -259,6 +259,63 @@ public static class UiKit
         button.AddThemeStyleboxOverride("disabled", ButtonStyle(ButtonLook.Disabled));
     }
 
+    private sealed class HotkeyBox
+    {
+        public string Action = "";
+        public string BaseText = "";
+        public string BaseTip = "";
+        public bool InText;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Button, HotkeyBox> Hotkeys = new();
+    private static readonly List<System.WeakReference<Button>> HotkeyButtons = new();
+    private static System.Func<string, string> _hotkeyLabel = _ => "";
+
+    /// <summary>
+    /// Plan 439: sets where hotkey labels come from (the live key bindings: the label of an action's key, "" for none) and rewrites every button bound with
+    /// <see cref="WithHotkey"/>, so a remapped key shows at once.
+    /// </summary>
+    public static void SetHotkeyLabeler(System.Func<string, string> label)
+    {
+        _hotkeyLabel = label;
+        HotkeyButtons.RemoveAll(w => !w.TryGetTarget(out var b) || !GodotObject.IsInstanceValid(b));
+        foreach (var w in HotkeyButtons)
+            if (w.TryGetTarget(out var button) && Hotkeys.TryGetValue(button, out var box))
+                ApplyHotkey(button, box);
+    }
+
+    /// <summary>
+    /// Plan 439: marks a button as the click twin of an input action, so its label shows the action's key in parentheses ("Plant flag (G)"), read from the bindings.
+    /// <paramref name="inText"/> false puts the key in the tooltip instead (a narrow icon button). The text is clipped, and a clipped label gets a tooltip.
+    /// Set the button's text and tooltip before binding; a later change of either is not tracked.
+    /// </summary>
+    public static T WithHotkey<T>(T button, string actionId, bool inText = true) where T : Button
+    {
+        var box = new HotkeyBox { Action = actionId, BaseText = button.Text, BaseTip = button.TooltipText, InText = inText };
+        Hotkeys.Remove(button);
+        Hotkeys.Add(button, box);
+        HotkeyButtons.Add(new System.WeakReference<Button>(button));
+        // Clip only a button that is given a width to fill; a button sized by its text (a row's "Snap") must keep it.
+        if (inText && (button.SizeFlagsHorizontal & Control.SizeFlags.Expand) != 0)
+            button.ClipText = true;
+        ApplyHotkey(button, box);
+        return button;
+    }
+
+    private static void ApplyHotkey(Button button, HotkeyBox box)
+    {
+        var key = _hotkeyLabel(box.Action);
+        var suffix = key.Length == 0 ? "" : " (" + key + ")";
+        if (box.InText)
+        {
+            button.Text = box.BaseText + suffix;
+            // Clipped text can hide the key, so the tooltip always carries the full label.
+            button.TooltipText = box.BaseTip.Length == 0 ? button.Text : box.BaseTip;
+        }
+        else
+            button.TooltipText = box.BaseTip + suffix;
+    }
+
     /// <summary>A thin horizontal bar, <paramref name="fraction"/> filled in <paramref name="fill"/> (default the accent).</summary>
     public static ProgressBar Bar(double fraction, Color? fill = null)
     {

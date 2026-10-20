@@ -81,6 +81,7 @@ public sealed partial class TimeWarpBar : VBoxContainer
         var button = UiKit.IconButton(ToolIcons.Get(icon), "", tooltip);
         button.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.WarpButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight));
         button.Name = direction < 0 ? "StepBack" : "StepForward";
+        UiKit.WithHotkey(button, direction < 0 ? "flight.warp_slower" : "flight.warp_faster", inText: false);
         button.Pressed += () =>
         {
             var index = TimeWarp.StepIndex(_rate) + direction;

@@ -52,8 +52,9 @@ public sealed partial class DockingPanel : DraggablePanel
         actions.AddChild(OrbitPairButton);
         actions.AddChild(PlaceTargetButton);
         column.AddChild(actions);
-        DockButton = UiKit.ActionButton("Dock", "Dock with the target when inside the gate (Enter)");
+        DockButton = UiKit.ActionButton("Dock", "Dock with the target when inside the gate");
         DockButton.Name = "DockBtn";
+        UiKit.WithHotkey(DockButton, "flight.dock_with_target");
         DockButton.Pressed += () => _session.TryDockWithTarget();
         column.AddChild(DockButton);
         column.AddChild(UiKit.HorizontalDivider());

@@ -214,6 +214,9 @@ public sealed partial class EvaCheck
                     _hud.Crew!.Refresh();
                     var board = _hud.Crew.BoardButton;
                     _boardButtonFound = board is not null;
+                    // Plan 439: the button names its key, read from the bindings.
+                    Step("boardButtonHotkey", new Dictionary<string, object?> { ["text"] = board?.Text, ["key"] = _input.Bindings.Label("crew.board") },
+                        board is not null && board.Text == "Board (" + _input.Bindings.Label("crew.board") + ")");
                     board?.EmitSignal(BaseButton.SignalName.Pressed);
                 }
                 else

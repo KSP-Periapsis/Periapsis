@@ -136,6 +136,7 @@ public sealed partial class FlightReadouts : Control
                 top.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
                 _rcsButton = UiKit.IconButton(null, "RCS", "reaction control system: on or off");
                 _rcsButton.Name = "RcsButton";
+                UiKit.WithHotkey(_rcsButton, "flight.toggle_rcs", inText: false);
                 if (clickRcs is not null)
                     _rcsButton.Pressed += clickRcs;
                 top.AddChild(button);
@@ -144,12 +145,15 @@ public sealed partial class FlightReadouts : Control
                 // Plan 340: the brake, gear and light switches in the same style, in a row of their own (B / G / U; lit = on, a click does what the key does).
                 var switches = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
                 switches.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-                _brakeButton = UiKit.IconButton(null, "BRK", "brakes (B holds them; a click keeps them on)");
+                _brakeButton = UiKit.IconButton(null, "BRK", "brakes (the key holds them; a click keeps them on)");
                 _brakeButton.Name = "BrakeButton";
-                _gearButton = UiKit.IconButton(null, "GEAR", "landing gear (G)");
+                _gearButton = UiKit.IconButton(null, "GEAR", "landing gear");
                 _gearButton.Name = "GearButton";
-                _lightsButton = UiKit.IconButton(null, "LGT", "lights (U)");
+                _lightsButton = UiKit.IconButton(null, "LGT", "lights");
                 _lightsButton.Name = "LightsButton";
+                UiKit.WithHotkey(_brakeButton, "flight.brake", inText: false);
+                UiKit.WithHotkey(_gearButton, "flight.gear", inText: false);
+                UiKit.WithHotkey(_lightsButton, "flight.lights", inText: false);
                 if (clickBrake is not null)
                     _brakeButton.Pressed += clickBrake;
                 if (clickGear is not null)

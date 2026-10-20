@@ -117,6 +117,7 @@ public partial class Boot
     {
         var settings = SettingsOrOpen();
         _bindings = settings.Bindings();
+        UiKit.SetHotkeyLabeler(_bindings.Label);
         _input!.Bindings = _bindings;
         _quick!.Bindings = _bindings;
         _map!.Bindings = _bindings;
@@ -176,6 +177,7 @@ public partial class Boot
         if (Settings is null)
             return;
         _bindings = Settings.Bindings();
+        UiKit.SetHotkeyLabeler(_bindings.Label);
         if (_input is not null)
             _input.Bindings = _bindings;
         if (_quick is not null)

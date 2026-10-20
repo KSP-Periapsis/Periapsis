@@ -51,6 +51,7 @@ public sealed partial class SymmetryBar : Control
         row.AddChild(_count);
         _snap = new Button { Text = "Snap", ToggleMode = false, FocusMode = Control.FocusModeEnum.None, Name = "Snap" };
         _snap.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+        UiKit.WithHotkey(_snap, "editor.toggle_surface_snap");
         _snap.Pressed += () =>
         {
             _draft().ToggleSurfaceSnap();

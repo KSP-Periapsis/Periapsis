@@ -218,10 +218,12 @@ public sealed partial class CrewPanel : DraggablePanel
     /// <summary>Plan 438: the buttons of the person outside by name (PlantFlag, EvaReport, SurfaceSample); empty otherwise.</summary>
     public IReadOnlyList<Button> EvaButtons => _evaButtons.ConvertAll(e => e.Button);
 
-    private void AddEvaButton(string name, string text, string tip, Func<string?> refusal, Func<string?> run)
+    private void AddEvaButton(string name, string text, string tip, Func<string?> refusal, Func<string?> run, string? hotkeyAction = null)
     {
         var button = UiKit.ActionButton(text, tip);
         button.Name = name;
+        if (hotkeyAction is not null)
+            UiKit.WithHotkey(button, hotkeyAction);
         button.Pressed += () =>
         {
             if (run() is { } failed)
@@ -273,6 +275,7 @@ public sealed partial class CrewPanel : DraggablePanel
                 child.QueueFree();
         }
         _board = null;
+        _evaButtons.Clear(); // freed with the rows above; a stale entry would be touched by UpdateEvaButtons
         _aboard.Clear();
 
         switch (model.Mode)
@@ -282,8 +285,9 @@ public sealed partial class CrewPanel : DraggablePanel
                 _selected = null;
                 _rows.AddChild(UiKit.Text(model.Hint, UiTheme.FontBody, UiTheme.Text));
                 _rows.AddChild(UiKit.Text(model.Details, UiTheme.FontBody, UiTheme.Text));
-                _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat (;)");
+                _board = UiKit.ActionButton("Board", "Climb back into the nearest free seat");
                 _board.Name = "Board";
+                UiKit.WithHotkey(_board, "crew.board");
                 _board.Pressed += () =>
                 {
                     if (_session.Board() is { } failed)
@@ -292,7 +296,7 @@ public sealed partial class CrewPanel : DraggablePanel
                 _rows.AddChild(_board);
                 // Plan 438: the original's kerbal menu entries, here in the crew window: plant a flag, the EVA report, a surface sample.
                 _evaButtons.Clear();
-                AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.PlantFlag(CrewInputRules.NextFlagName(_session)));
+                AddEvaButton("PlantFlag", "Plant flag", "Plant a flag where you stand", () => _session.PlantFlagRefusal(), () => _session.PlantFlag(CrewInputRules.NextFlagName(_session)), "crew.plant_flag");
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaReportExperimentId))
                     AddEvaButton("EvaReport", "EVA report", "Take an EVA report here", () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaReportExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaReportExperimentId));
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.SurfaceSampleExperimentId))
