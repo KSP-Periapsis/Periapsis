@@ -384,6 +384,19 @@ public sealed class VesselNodes
     /// <summary>The parsed model of a part by name, or null (placeholder parts; harness checks count nozzles from it).</summary>
     public ModelExtract? ModelExtractFor(string partName) => _modelExtracts.TryGetValue(partName, out var model) ? model : null;
 
+    /// <summary>Plan 403: the part catalogue this vessel is drawn from.</summary>
+    public PartCatalogue? Catalogue => _catalogue;
+
+    /// <summary>Plan 403: the GameData folder the parts are read from.</summary>
+    public string? GameDataDirectory => _gameDataDirectory;
+
+    /// <summary>Plan 403: the node a part is drawn under (its model's clone is the first child), by instance id; null when the vessel has no such part built.</summary>
+    public Node3D? PartHolder(string partInstanceId)
+    {
+        var i = _partIds.IndexOf(partInstanceId);
+        return i >= 0 && i < _partNodes.Count && GodotObject.IsInstanceValid(_partNodes[i]) ? _partNodes[i] : null;
+    }
+
     /// <summary>The catalogue definition of the part at a snapshot index, or null (placeholder parts).</summary>
     public PartDefinition? PartDefinitionAt(int index) => index >= 0 && index < _definitions.Count ? _definitions[index] : null;
 

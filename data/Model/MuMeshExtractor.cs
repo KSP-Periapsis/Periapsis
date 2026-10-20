@@ -254,7 +254,7 @@ public static class MuMeshExtractor
 
                 if (tag is 26 or 27 or 28 or 29 or 30)
                 {
-                    var size = tag switch { 26 => 21, 29 => 84, 30 => 49, _ => 29 };
+                    var size = tag switch { 26 => 21, 29 => 84, 30 => 45, _ => 29 };
                     if (r.Remaining < size)
                     {
                         error = $"tag {tag} truncated";

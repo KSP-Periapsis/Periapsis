@@ -70,6 +70,12 @@ public partial class OrbitCamera : Camera3D
     /// <summary>Puts the camera at a fixed world position looking at a target, for harness shots from far away (plan 261).</summary>
     public void SetFreeView(Vector3 position, Vector3 target, Vector3 up) => _freeView = (position, target, up);
 
+    /// <summary>
+    /// Plan 403: the pose of the first-person view (<c>Iva/IvaView</c>) in Godot world space; while set, <see cref="UpdateOrbit"/> places the camera there and the orbit is idle. The view
+    /// sets it each frame and clears it on leaving.
+    /// </summary>
+    public Transform3D? FirstPersonPose { get; set; }
+
     /// <summary>Returns from <see cref="SetFreeView"/> to the orbit.</summary>
     public void ClearFreeView() => _freeView = null;
 
@@ -123,6 +129,11 @@ public partial class OrbitCamera : Camera3D
     /// <summary>Positions the camera around the vessel. Call once per frame after the vessel and ground are posed.</summary>
     public void UpdateOrbit(Vector3 target)
     {
+        if (FirstPersonPose is { } firstPerson)
+        {
+            GlobalTransform = firstPerson;
+            return;
+        }
         if (_freeView is { } free)
         {
             GlobalPosition = free.Position;

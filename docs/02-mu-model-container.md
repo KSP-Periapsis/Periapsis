@@ -665,7 +665,7 @@ following a tag-22 chunk are `07 00 00 00 0D 00 00 00 …` — a mesh chunk, so 
 | 27 | 29 | **capsule collider** `[C]`: byte, radius, height, direction `int32`, centre xyz; fits 90 of 90 |
 | 28 | 29 | **box collider** `[C]`: byte, size xyz, centre xyz; fits 379 of 379 |
 | 29 | 84 | |
-| 30 | 49 | |
+| 30 | 45 | **camera** `[C]` (plan 403): clear flags `uint32`, background colour (4 floats), culling mask `uint32`, one byte (orthographic), field of view, near, far, depth (floats). *Corrected 2026-10-20: this row said 49; the other 4 bytes are the object's own tag-1 close marker (§8.9.1 "Correction").* |
 | 31 | 298 | particle emitter |
 | 7 | computed | mesh (§8.2) |
 | 25 | computed | wrapper + embedded mesh (§8.7) |
@@ -1302,6 +1302,21 @@ collider under each of the two shrouded meshes, five colliders and the thrust tr
 thrust transform's composed rotation is +90° about X and its composed `+Z` is `(0,−1,0)` — the part's own
 bottom-node direction, which is what `18` §10.6 said the node geometry requires and could not obtain.
 Reproduce with `ptree Reliant_v2.mu` (and `ptree Reliant_v2.mu A` for the old shape).
+
+#### Correction (plan 403, 2026-10-20): the camera chunk is 45 bytes, and its object has a close marker like any other **[C]**
+
+**Tag 30 was sized 49 bytes in every reader here. It is 45, and the 4 bytes after it are the object's own tag-1 marker.** This is §8.8.1's error again ("runs of `01 00 00 00` are not payload"), and it
+was byte-neutral for the same reason: a 49-byte chunk and a 45-byte chunk followed by a 4-byte marker consume the same bytes. What it changed is the shape: an object whose close marker was swallowed
+is never closed, so **every later sibling was read as its child**. The 88 camera objects of the install (all in the interior models of the `Spaces` folders, 88 in 20 files, none in a part's model) are the room's
+portrait cameras, and the rooms with several of them (`pilotCamera_01`, `_02`, `_03`) were read as a chain: each camera the child of the one before, and the seats and lights after a camera the children of
+the last. The third seat of the three-person pod was then placed at the pod's wall and its neighbours' seat meshes at the wrong places, the large lab's six cameras were a chain six deep, and a two-seat cockpit's seats landed
+2,400 m away (two nested camera objects each carry a scale of about 100, and the seats hung from both).
+
+*How it was found, and the numbers that settle it.* The camera chunk's bytes: after the tag, `01 00 00 00` (clear flags), the background colour as four floats (`0.19 0.30 0.47 0.0`), `ff ff ff ff` (culling
+mask), one zero byte, `58.5` (field of view), `0.3` (near), `1000.0` (far), `0.0` (depth), and then `01 00 00 00 00 00 00 00 07 light_R`: a tag 1, then the tag 0 and the name of the next sibling.
+After the fix, **no camera object is inside another camera object** (0 of 88; with the 49-byte size the Mk1-3's three cameras were a chain), the three cameras of the Mk1-3 pod are siblings, its three seats are siblings, and
+**58 of 58 seat transforms of the crewed parts' rooms lie inside their room's bounding box** (49 of 58 before; `InternalFrame403Tests`). Byte consumption, and every number of §8.9.1's account, is unchanged.
+`MuReader`, `MuMeshExtractor` and `MuTextureTable` carry the 45; `InternalSpace403Tests.A_camera_object_is_closed_by_its_own_marker_so_its_siblings_are_not_its_children` keeps it.
 
 #### What is still not established **[P]**
 

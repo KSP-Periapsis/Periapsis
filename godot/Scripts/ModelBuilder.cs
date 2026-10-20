@@ -19,6 +19,12 @@ public sealed class ModelBuilder
     private readonly TextureCache _textures;
     private IReadOnlyDictionary<string, string>? _textureMap;
 
+    /// <summary>
+    /// Plan 403: leave out the meshes whose material is a depth mask (a surface the original draws only to hide what lies behind it: an interior's shell mask, the original's way of
+    /// carving the outside away). An interior built here is seen through its windows into the one world, where a mask would hide the very view it is there to keep.
+    /// </summary>
+    public bool SkipDepthMask { get; set; }
+
     public ModelBuilder(TextureCache textures) => _textures = textures;
 
     /// <summary>The texture cache this builder loads from (plan 380: a variant swaps in a texture of its own, from the same cache).</summary>
@@ -286,6 +292,15 @@ public sealed class ModelBuilder
         if (md.VertexCount == 0 || md.Submeshes.Count == 0)
             return null;
 
+        if (SkipDepthMask)
+        {
+            var firstIndex = PartMaterialRules.SubmeshMaterial(materialIndices, md, submeshCursor, 0);
+            if (firstIndex >= 0 && firstIndex < model.Materials.Count && model.Materials[firstIndex].Family == MaterialFamily.DepthMask)
+            {
+                submeshCursor += md.Submeshes.Count;
+                return null;
+            }
+        }
         var mesh = new ArrayMesh();
         var first = submeshCursor;
         AppendSurfaces(mesh, md, k =>

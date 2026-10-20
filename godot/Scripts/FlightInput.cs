@@ -60,6 +60,9 @@ public struct FlightKeyState
     /// </summary>
     public bool CycleFocus, CycleFocusBack, ClearFocus, CycleViewMode, CycleViewModeBack, ZoomIn, ZoomOut;
 
+    /// <summary>Plan 403: the first-person view key (C), pressed this frame: external, each occupied seat in turn, external.</summary>
+    public bool CycleIva;
+
     /// <summary>True when any key is held or pressed.</summary>
     public readonly bool Any =>
         ThrottleUp || ThrottleDown || PitchNoseDown || PitchNoseUp || YawPositive || YawNegative || RollPositive || RollNegative
@@ -69,7 +72,7 @@ public struct FlightKeyState
         || GoOutside || Board || PlantFlag || TakeControl || EvaChute || GrabLadder || ToggleJetpack || ToggleLamp
         || EvaForward || EvaBack || EvaLeft || EvaRight || EvaYawLeft || EvaYawRight || EvaUp || EvaDown || EvaJump
         || CycleTarget || ClearTarget || DockWithTarget || FocusNext || FocusPrevious || FocusPrimary || ToggleForceOverlay
-        || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut;
+        || CycleFocus || CycleFocusBack || ClearFocus || CycleViewMode || CycleViewModeBack || ZoomIn || ZoomOut || CycleIva;
 }
 
 /// <summary>
@@ -203,6 +206,9 @@ public sealed class FlightInput
         }
     }
 
+    /// <summary>Plan 403: the first-person view's step (<c>Iva/IvaView.Cycle</c>); returns a message to say when there is nothing to see. The boot node sets it.</summary>
+    public Func<string?>? CycleIva { get; set; }
+
     /// <summary>True while the map takes the camera keys (Tab walks its own focus there, and V is left alone); null reads as false. The boot node sets it.</summary>
     public Func<bool>? CameraKeysBlocked { get; set; }
 
@@ -308,6 +314,7 @@ public sealed class FlightInput
         keys.CycleViewModeBack = viewKey && shift;
         keys.ZoomIn = Held("camera.zoom_in");
         keys.ZoomOut = Held("camera.zoom_out");
+        keys.CycleIva = Edge("camera.cycle_iva");
         return keys;
     }
 
@@ -349,6 +356,8 @@ public sealed class FlightInput
                 Focus = MapCameraRules.CameraFocus.None;
             if (keys.CycleViewMode || keys.CycleViewModeBack)
                 _session.CycleViewMode(keys.CycleViewModeBack ? -1 : +1);
+            if (keys.CycleIva && CycleIva?.Invoke() is { } ivaMessage)
+                Message?.Invoke(ivaMessage);
             ZoomDirection = (keys.ZoomOut ? 1.0 : 0.0) - (keys.ZoomIn ? 1.0 : 0.0);
         }
 

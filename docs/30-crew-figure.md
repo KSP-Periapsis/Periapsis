@@ -586,3 +586,7 @@ dotnet run --project analysis-tools/assetprobe -- <KSP_x64_Data-path> mecvalues 
 
 Root pathIds used above (this build): `maleEVA` 9702, `femaleEVA` 6663, `kerbalEVA` 4051, `kerbalMale` 3011,
 `kerbalFemale` 4944; the rest are printed by `animcomp sharedassets0.assets`.
+
+### 11.2 In a room (plan 403)
+
+The in-cockpit figure sits in the rooms of the crewed parts (`32`): the figure's `IVA EyeTransform` node (0, 0.602, 0.154 of its root) is the first-person eye, the seat's `kerbalEyeOffset` shifts it, the head (`model01/head02` and the rigid pieces hung from the head bones) is not drawn for its own viewer, and the portrait's three layers (`CrewPortraitController`) play on the seated figure with the vessel's g-load mood, updated at 20 Hz and at most three figures a frame. The seat transform puts the figure at the seat facing its +z; in the Mk1 Command Pod, the Mk1 Cockpit and the Mk1-3 Pod that is the part's nose with the part's -z as the person's up (`32` section 4).

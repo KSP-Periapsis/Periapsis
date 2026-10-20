@@ -344,8 +344,9 @@ public static class MuReader
                 return true;
 
             case 30:
+                // Plan 403: a camera, 45 bytes; the 4 bytes after it are the object's own close marker (a tag-1 chunk), not part of it.
                 r.ReadUInt32();
-                r.Skip(49 - 4);
+                r.Skip(45 - 4);
                 return true;
 
             case 31:

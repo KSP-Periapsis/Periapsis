@@ -33,6 +33,16 @@ public sealed partial class CrewFigureActor : Node3D
     private bool _female;
     private Dictionary<string, Node3D> _byName = new(StringComparer.Ordinal);
 
+    // Plan 403: the nodes of the head (its meshes and the rigid ones hung from the head bones), hidden while this figure is the one the first-person camera looks out of.
+    private readonly List<Node3D> _headPieces = new();
+    private bool _headShown = true;
+
+    /// <summary>True while the head is drawn (harness).</summary>
+    public bool HeadShown => _headShown;
+
+    /// <summary>How many nodes the head is drawn by (harness).</summary>
+    public int HeadPieceCount => _headPieces.Count;
+
     // Plan 395: the helmet and visor meshes (hidden while the helmet is off) and the headlamp's light (made when the lamp first comes on).
     private readonly List<Node3D> _helmetPieces = new();
     private bool _helmetShown = true;
@@ -43,6 +53,22 @@ public sealed partial class CrewFigureActor : Node3D
 
     /// <summary>How many nodes the helmet and visor are drawn by (harness).</summary>
     public int HelmetPieceCount => _helmetPieces.Count;
+
+    /// <summary>Plan 403: shows or hides the head (the helmet is <see cref="ShowHelmet"/>'s): the figure the first-person camera sits in has no head to see.</summary>
+    public void ShowHead(bool shown)
+    {
+        if (shown == _headShown)
+            return;
+        _headShown = shown;
+        foreach (var piece in _headPieces)
+        {
+            if (GodotObject.IsInstanceValid(piece))
+                piece.Visible = shown;
+        }
+    }
+
+    /// <summary>Plan 403: shows or hides the helmet and visor (an interior that does not allow a crew helmet shows none).</summary>
+    public void ShowHelmet(bool shown) => SetHelmet(shown);
 
     /// <summary>The headlamp's light while it is on; null when it is off (harness).</summary>
     public SpotLight3D? LampLight => _lamp is { Visible: true } ? _lamp : null;
@@ -210,6 +236,9 @@ public sealed partial class CrewFigureActor : Node3D
             var isHelmetPiece = path.EndsWith("helmet01/helmet", StringComparison.Ordinal) || path.EndsWith("helmet01/visor", StringComparison.Ordinal);
             if (isHelmetPiece)
                 _helmetPieces.Add(holder);
+            var isHeadPiece = path == "model01/head02" || path.StartsWith("model01/head02/", StringComparison.Ordinal);
+            if (isHeadPiece)
+                _headPieces.Add(holder);
             nodes.Add(holder);
             byName.TryAdd(node.Name ?? "", holder);
             var shown = isRoot || (visible && node.IsActive && (showAll || !CrewFigureVisibility.IsHidden(path)));
@@ -234,6 +263,8 @@ public sealed partial class CrewFigureActor : Node3D
                         rigid.Add((instance, skin.BoneNames[0], SkinNodes.BindPose(skin.BindPoses, 0), shown));
                         if (isHelmetPiece)
                             _helmetPieces.Add(instance);
+                        if (isHeadPiece)
+                            _headPieces.Add(instance);
                     }
                     else
                     {

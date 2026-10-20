@@ -260,6 +260,8 @@ public static class InputActionCatalog
         list.Add(Action("camera.focus_primary_craft", "Focus primary craft", "End"));
         list.Add(Action("camera.cycle_view_mode", "Cycle view mode", "V"));
         list.Add(Action("camera.toggle_map", "Toggle map view", "M"));
+        // Plan 403: the original's C steps its camera modes; here it steps the external view, first person in each occupied seat, and back (editor.toggle_surface_snap is C in another scene).
+        list.Add(Action("camera.cycle_iva", "Cycle first-person view", "C"));
         // Plan 323: the original's zoom keys (keypad plus and minus); PageUp and PageDown are its list-scroll keys.
         list.Add(Action("camera.zoom_in", "Zoom in", "NumpadPlus"));
         list.Add(Action("camera.zoom_out", "Zoom out", "NumpadMinus"));

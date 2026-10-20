@@ -84,7 +84,7 @@ public partial class Boot
 
         // The depth range follows the distance away from a craft: a body view reaches the star from any body, and its near plane stays a small fraction of the distance.
         _camera.Far = (float)Math.Max(1.0e9, _camera.Distance * 8.0);
-        _camera.Near = hasCraft ? 0.05f : (float)Math.Max(0.05, _camera.Distance * 1e-4);
+        _camera.Near = _iva is { Active: true } or { Holding: true } ? Iva.IvaView.NearInRoom : hasCraft ? 0.05f : (float)Math.Max(0.05, _camera.Distance * 1e-4);
 
         var zoom = _input.TakeZoomDirection();
         if (Math.Abs(zoom) > 0.5 && deltaSeconds > 0.0)
