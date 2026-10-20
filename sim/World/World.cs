@@ -251,6 +251,16 @@ public sealed class World
         _vessels[index] = _vessels[index] with { HibernationStates = states };
     }
 
+    /// <summary>
+    /// Set what science keeps in each part (plan 405): part instance id to the text of a <c>PartScienceState</c> (<c>ScienceStateCodec</c>), sparse. Null clears them.
+    /// </summary>
+    public void SetScienceStates(int index, IReadOnlyDictionary<string, string>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { ScienceStates = states };
+    }
+
     /// <summary>Set the variant each variant part was built in (plan 209): part instance id to variant name, sparse. Null clears them.</summary>
     public void SetSelectedVariants(int index, IReadOnlyDictionary<string, string>? variants)
     {
@@ -698,6 +708,7 @@ public sealed class World
                 ConverterStates: snap.ConverterStates,
                 HibernationStates: snap.HibernationStates,
                 HibernateOnWarp: snap.HibernateOnWarp,
+                ScienceStates: snap.ScienceStates,
                 SelectedVariants: snap.SelectedVariants,
                 WheelSteerEnabled: snap.WheelSteerEnabled,
                 WheelSteerInvert: snap.WheelSteerInvert,
@@ -968,6 +979,7 @@ public sealed class World
             ConverterStates: KeepForConverterParts(MergeById(a.ConverterStates, bConverterStates), asmParts),
             HibernationStates: KeepForParts(MergeById(a.HibernationStates, bHibernationStates), asmParts),
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
+            ScienceStates: KeepForParts(MergeById(a.ScienceStates, RenameKeys(b.ScienceStates, renamed)), asmParts),
             SelectedVariants: KeepForParts(MergeById(a.SelectedVariants, RenameKeys(b.SelectedVariants, renamed)), asmParts),
             WheelSteerEnabled: KeepForParts(MergeById(a.WheelSteerEnabled, RenameKeys(b.WheelSteerEnabled, renamed)), asmParts),
             WheelSteerInvert: KeepForParts(MergeById(a.WheelSteerInvert, RenameKeys(b.WheelSteerInvert, renamed)), asmParts),
@@ -1772,6 +1784,7 @@ public sealed class World
             ConverterStates: KeepForConverterParts(parent.ConverterStates, primaryParts),
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
+            ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
@@ -1814,6 +1827,7 @@ public sealed class World
                 ConverterStates: KeepForConverterParts(parent.ConverterStates, compParts),
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
+                ScienceStates: KeepForParts(parent.ScienceStates, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
@@ -2335,6 +2349,7 @@ public sealed class World
             ConverterStates: KeepForConverterParts(parent.ConverterStates, primaryParts),
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
+            ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
             SelectedVariants: KeepForParts(parent.SelectedVariants, primaryParts),
             WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, primaryParts),
             WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, primaryParts),
@@ -2365,6 +2380,7 @@ public sealed class World
                 ConverterStates: KeepForConverterParts(parent.ConverterStates, compParts),
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
+                ScienceStates: KeepForParts(parent.ScienceStates, compParts),
                 SelectedVariants: KeepForParts(parent.SelectedVariants, compParts),
                 WheelSteerEnabled: KeepForParts(parent.WheelSteerEnabled, compParts),
                 WheelSteerInvert: KeepForParts(parent.WheelSteerInvert, compParts),
@@ -2532,6 +2548,9 @@ public sealed class World
             kids.Add(new ConfigPair("PERIAPSIS_HIBERNATION_STATES", FormatPartBools(entry.HibernationStates)));
         if (entry.HibernateOnWarp is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_HIBERNATE_ON_WARP", FormatPartBools(entry.HibernateOnWarp)));
+        // Plan 405: what science keeps in each part (results, deployed experiments, a lab), one escaped partId=text pair each.
+        if (entry.ScienceStates is { Count: > 0 })
+            kids.Add(new ConfigPair("PERIAPSIS_SCIENCE", DockedNamesCodec.Format(entry.ScienceStates)));
         // Plan 209: the variant each variant part was built in (docs/26), escaped like the docked names.
         if (entry.SelectedVariants is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_SELECTED_VARIANTS", DockedNamesCodec.Format(entry.SelectedVariants)));
@@ -2982,6 +3001,7 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, bool>? ConverterStates = null,
     IReadOnlyDictionary<string, bool>? HibernationStates = null,
     IReadOnlyDictionary<string, bool>? HibernateOnWarp = null,
+    IReadOnlyDictionary<string, string>? ScienceStates = null,
     IReadOnlyDictionary<string, string>? SelectedVariants = null,
     Physics.EvaLadderHold? EvaHold = null,
     IReadOnlyDictionary<string, bool>? WheelSteerEnabled = null,

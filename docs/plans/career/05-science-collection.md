@@ -1,5 +1,7 @@
 # Career 05: experiments, data, transmit and recover
 
+**Status: DONE (2026-10-20), plan 405** ([`../405-career-05-science-collection.md`](../405-career-05-science-collection.md); spec [`../../33-science-data.md`](../../33-science-data.md) sections 9 to 13). Built: running experiments from a part's window and from action groups, the result dialog (Keep, Transmit, Reset, Discard, Lab, Take data, Move to), data held in experiment modules and containers, a person taking, storing and collecting data and carrying it aboard, transmitting packet by packet through the best antenna (EC per packet, the transmission scalar), recovery handing every result to the ledger once, a small `[P]` lab, and `collected / transmitted / recovered / lab` events through `IScienceLedger` (a stub until step 06) with `IScienceLink` as the comm network's hook. Not built: stage-stack triggers (0 of 36 experiment modules use staging), comm range, the original's craft-file `ScienceData` node (none in the install to census).
+
 **Size:** L. **Depends on:** 04. **Ships:** running experiments on parts, holding the data in containers, transmitting it (instant value, no network yet) or recovering it with the vessel.
 
 ## Goal

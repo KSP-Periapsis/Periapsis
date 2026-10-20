@@ -57,7 +57,8 @@ public sealed class FlightVesselSnapshot
         string? typeName = null,
         string? plaqueText = null,
         IReadOnlyDictionary<string, ActionAssignments>? actionAssignmentsByPart = null,
-        ActionGroupStates? actionGroups = null)
+        ActionGroupStates? actionGroups = null,
+        IReadOnlyDictionary<string, string>? scienceStates = null)
     {
         Name = name;
         Sit = sit;
@@ -89,6 +90,7 @@ public sealed class FlightVesselSnapshot
         ConverterStates = converterStates;
         HibernationStates = hibernationStates;
         HibernateOnWarp = hibernateOnWarp;
+        ScienceStates = scienceStates;
         SelectedVariants = selectedVariants;
         EvaHold = evaHold;
         WheelSteerEnabled = wheelSteerEnabled;
@@ -193,6 +195,9 @@ public sealed class FlightVesselSnapshot
 
     /// <summary>Command parts that hibernate by themselves while time is warped, by part instance id (sparse), or null (plan 197).</summary>
     public IReadOnlyDictionary<string, bool>? HibernateOnWarp { get; }
+
+    /// <summary>What science keeps in each part, by part instance id (the text of a <c>PartScienceState</c>), or null (plan 405).</summary>
+    public IReadOnlyDictionary<string, string>? ScienceStates { get; }
 
     /// <summary>The variant each variant part was built in, by part instance id (sparse), or null (plan 209).</summary>
     public IReadOnlyDictionary<string, string>? SelectedVariants { get; }

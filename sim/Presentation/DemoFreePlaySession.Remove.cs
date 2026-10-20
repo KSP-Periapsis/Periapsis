@@ -83,11 +83,15 @@ public sealed partial class DemoFreePlaySession
             }
             else
             {
+                if (how == VesselRemoval.Recover)
+                    LastRecoveredScience = RecoverScience(World.Vessels[index], name);
                 RemoveControlledVessel();
                 FinishRemoval(name, how, crew);
                 return null;
             }
         }
+        if (how == VesselRemoval.Recover)
+            LastRecoveredScience = RecoverScience(World.Vessels[index], name);
         RemoveVesselCore(index);
         FinishRemoval(name, how, crew);
         return null;

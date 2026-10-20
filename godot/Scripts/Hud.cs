@@ -82,6 +82,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The part windows (plan 268); null until the node is in the tree.</summary>
     public PartWindows? Windows { get; private set; }
 
+    /// <summary>The science dialog (plan 405); null until the node is in the tree.</summary>
+    public ScienceDialog? Science { get; private set; }
+
     /// <summary>The flight messages (plan 268); null until the node is in the tree.</summary>
     public FlightMessages? Messages { get; private set; }
 
@@ -241,6 +244,9 @@ public partial class Hud : CanvasLayer
         // Last, so the windows are drawn over everything else.
         Windows = new PartWindows(_session, _log);
         root.AddChild(Windows);
+        // Plan 405: the science dialog (an experiment's result, a part's stored data), over the part windows.
+        Science = new ScienceDialog(_session);
+        root.AddChild(Science);
 
         root.Resized += Place;
         // Plan 363: "Reset window positions" (or another game's layout) puts the moved panels back to the default places.
@@ -451,9 +457,31 @@ public partial class Hud : CanvasLayer
     {
         Messages?.Tick(deltaSeconds);
         Windows?.Tick(deltaSeconds);
+        TickScienceDialog(deltaSeconds);
         if (Transfer is { Visible: true })
             Transfer.Refresh(deltaSeconds);
         Manoeuvre?.Tick(deltaSeconds);
+    }
+
+    private double _scienceRefresh;
+
+    /// <summary>Plan 405: opens the dialog for the session's next waiting request, and keeps an open one current (a transmission ends, data is taken) twice a second.</summary>
+    private void TickScienceDialog(double deltaSeconds)
+    {
+        if (Science is null)
+            return;
+        if (!Science.IsOpen)
+        {
+            if (_session.PendingScienceDialog is { } request)
+                Science.Open(request);
+            return;
+        }
+        _scienceRefresh += deltaSeconds;
+        if (_scienceRefresh < 0.5 || Input.IsMouseButtonPressed(MouseButton.Left))
+            return;
+        _scienceRefresh = 0;
+        if (!Science.Rebuild())
+            Science.Dismiss();
     }
 
     private int _boardFrames;

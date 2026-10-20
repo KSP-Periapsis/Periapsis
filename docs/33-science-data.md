@@ -1,6 +1,6 @@
 # Science data: experiment definitions, per-body blocks, situations and subjects
 
-**Status:** draft 1 (2026-10-20, plan 404, career step 04).
+**Status:** draft 2 (2026-10-20): sections 1 to 8 plan 404 (career step 04), sections 9 to 13 plan 405 (career step 05).
 **Derived from:** `GameData/Squad/Resources/ScienceDefs.cfg` (18 `EXPERIMENT_DEFINITION` blocks), the `CelestialBody` objects of `KSP_x64_Data/sharedassets9.assets` (17 bodies; container and object walk as `14` section 7 and `15`), the `ModuleScienceExperiment` blocks of `GameData/Squad/Parts` (28 part files) and `GameData/Squad/Localization/dictionary.cfg` for the titles.
 **Deliberately not consulted:** the game's code. The six situation names and the file's own header comment (the six bits) come from `ScienceDefs.cfg` itself and the step doc; no assembly was read. (To check that the per-body block could carry the names the step doc uses, a byte search of the managed assembly for six field-name strings was run once and returned only which files contain them; it was not used to locate or label anything, and nothing was read from it.) The per-body block was found by blind byte-pattern analysis of the shipped bytes (`05`'s method).
 **Expansions:** out of scope. `SquadExpansion/Serenity/Resources/ScienceDefs.cfg` holds 38 more definitions (deployed-experiment and surface-feature kinds); they are not read.
@@ -128,3 +128,60 @@ All altitudes are above the body's sea-level datum (the same figure the HUD call
 ## 8. Tooling and tests
 
 No new analysis tool was needed beyond a throwaway probe: the per-body block was found by listing `float32` columns of the six same-size objects (`diffcustom` method, `15` section 10) and then by the locator rule. Tests: `tests/Periapsis.Data.Tests/Science404Tests.cs` (experiments 18 of 18, bodies 17 of 17, modules 36 over 28) and `tests/Periapsis.Sim.Tests/Science404Tests.cs` (classifier, hysteresis, subjects, live readout at the pad, in low and high orbit, flying, and on the large moon's surface).
+
+## 9. The part-side modules of data (plan 405)
+
+Counts are over the base game's `GameData/Squad/Parts` (358 part files), `tests/Periapsis.Data.Tests/Science405Tests.cs`.
+
+### 9.1 `ModuleScienceExperiment`, the keys plan 404 did not use
+
+36 modules. `experimentActionName`, `resetActionName`, `reviewActionName` (localization keys: the run, reset and review buttons), `useStaging` (**false on 36 of 36**, so nothing sits in a stage), `useActionGroups`, `hideUIwhenUnavailable`, `interactionRange` (1.5 on most that state it, a few 1.2 to 5). `rerunnable` is stated true on 34 of 36 (the goo and the materials bay do not state it: not rerunnable), `resettable = False` on 1 (the infrared telescope).
+
+The install's own craft files (`Contracts/PrebuiltCraft`) name the part actions of the modules: `DeployAction` and `ResetAction` on the experiment, `CollectAllAction` on the container; their saved per-module state is `Deployed`, `Inoperable`, `cooldownToGo`, `stagingEnabled`. These ids are the keys the action-group catalogue uses (`sim/Craft/ActionCatalogue`), byte for byte.
+
+### 9.2 The usage masks `[H]`
+
+`usageReqMaskInternal` and `usageReqMaskExternal` are stated on 24 of 36 modules, in two shapes: **5 and -1 on 15** (the pods' and cockpits' crew report) and **1 and 8 on 9** (the probe-class experiments: thermometer, barometer, goo, materials bay, gravimeter, seismometer, magnetometer, telescope, atmosphere analysis). The person's own modules (surface sample, EVA report, EVA science) state none. The install never says what a bit means. The reading used (`ScienceUsage`, one place, `ScienceTuning.Sources`): internal bit 1 = the vessel's controller may run it, internal bit 4 = it needs a crew member aboard, external bit 8 = a person outside within `interactionRange` may run it; -1 has every bit; a module with no masks is unrestricted. It reproduces what the stock craft are known to offer (a crew report needs a crew; a probe experiment does not) and nothing more; an owner observation of the masks' effect closes it.
+
+### 9.3 `ModuleScienceContainer`
+
+25 modules on 25 parts (the pods, cockpits and cabins, the probe cores, the science box, the lab, the person). Keys: `reviewActionName`, `storeActionName`, `collectActionName`, `evaOnlyStorage` (**true on 21 of 25**: only a person outside can put data in), `storageRange` (1.3 to 4 m), `allowRepeatedSubjects` (5 of 25: the person, the lab, the science box ...), `canBeTransferredToInVessel` and `canTransferInVessel` (5 of 25 carry one or both). None states a capacity: a container holds any number of results, the lab's `dataStorage` limits the lab's. The behaviour built: a person outside within `storageRange` of the part's surface stores what they carry, or takes what it holds; a container without `allowRepeatedSubjects` refuses a second result of one subject; data moves between two containers of a vessel only when the sender states `canTransferInVessel` and the receiver `canBeTransferredToInVessel`. How the range is measured is `[H]` (surface to surface, the boarding rule's sphere).
+
+### 9.4 Reset and rerun `[H]`
+
+A rerunnable experiment is ready again as soon as its result has left it (transmitted, taken, discarded). One that is not rerunnable stays used until it is reset; the goo and the materials bay are reset by a person outside (`[H]`: no key says so, the stock goo canister is reset on EVA). The person's own modules reset on themselves. A result that is kept stays in the module.
+
+### 9.5 Which part holds the person's modules
+
+`Squad/Parts/Prebuilt/kerbalEVA.cfg` carries the surface sample, the EVA report, the EVA science and the container. `SquadExpansion/Serenity/Parts/Prebuilt/kerbalEVA.cfg` is a fragment with the same part name and one module (a rock-sample experiment of the expansion). The part catalogue keeps the first definition of a name, and it ordered the files by their paths as written: on Windows `Squad` plus a backslash sorts after `SquadExpansion` (a backslash is above a capital letter), on Linux before it, so the person had one module on Windows and four on Linux. Plan 405 orders by path with `/` for every separator, so the base tree wins on every platform.
+
+## 10. `ModuleDataTransmitter`
+
+36 modules on 36 parts: `antennaType` (25 `INTERNAL`, 6 `RELAY`, 5 `DIRECT`), `packetInterval` (0.35 to 1 s), `packetSize` (1 or 2 Mits), `packetResourceCost` (6 to 24 charge per packet), `requiredResource` (the charge, 36 of 36), `antennaPower`, `optimumRange`, `packetFloor`, `packetCeiling` (the last three are the comm network's). A transmission of `m` Mits through one antenna is `ceil(m / packetSize)` packets, one every `packetInterval` seconds, each costing `packetResourceCost` charge from the vessel's pool (`ScienceTransmission`); the data leaves its holder when the last packet is sent, and a packet the pool cannot pay for waits `[P]`. The best antenna of the vessel (the most Mits per second, then the least charge per Mit; a deployable antenna must be extended) is used. Until the comm network exists a link is always there (`IScienceLink`). The value of a transmitted result is the situation value times the experiment's `xmitDataScalar` `[P]` (section 12).
+
+## 11. `ModuleScienceLab` and `ModuleScienceConverter`
+
+One part (the large crewed lab). Lab: `containerModuleIndex = 0`, `dataStorage = 750`, `crewsRequired = 1`, `canResetConnectedModules`, `canResetNearbyModules`, `interactionRange = 5`, `SurfaceBonus = 0.1`, `ContextBonus = 0.25`, `homeworldMultiplier = 0.1`, `RESOURCE_PROCESS` charge 10. Converter: `dataProcessingMultiplier = 0.5`, `scientistBonus = 0.25` (a comment in the file: per scientist star, 0.25x to 2.5x), `researchTime = 7` ("larger = slower, exponential"), `scienceMultiplier = 5` ("how much science does data turn into"), `scienceCap = 500`, `powerRequirement = 5` charge per second.
+
+The built model is `[P]` and small (`ScienceLabRules`): a lab with its crew aboard and charge works through the data its container holds at `dataProcessingMultiplier x (1 + scientistBonus x scientists) / researchTime` Mits per second (a scientist counts as one star, `[H]`), paying `powerRequirement` per second; a datum finished is worth `scienceMultiplier` science per Mit, stored up to `scienceCap`, and is transmitted at its full value afterwards; the lab stops at the cap, without charge or crew. The surface, context and homeworld bonuses, the nearby-reset keys and the `RESOURCE_PROCESS` draw are read and not used. Owner observation needed: the lab's rate and what a processed result is worth.
+
+## 12. Result texts, values and the save form
+
+**Result text.** The `RESULTS` keys of `ScienceDefs.cfg` are `<Body><token><Biome>` and coarser forms; counted over Kerbin, the Mun, Minmus, the star and two more planets: `SrfLanded` 47, `SrfLanded<Biome>` 38, `InSpace` 16, `InSpaceLow` 10, `FlyingLow<Biome>` 10, `FlyingLow` 9, `InSpaceHigh` 8, `InSpace<Biome>` 7, `Srf` 6, `FlyingHigh` 6, `SrfSplashed<Biome>` 5, and a few single oddities. The pick (`ScienceResultText`, `[H]`): the first key present of `Body+token+Biome`, `Body+Srf|Flying|InSpace+Biome`, `Body+token`, `Body+Srf|Flying|InSpace`, `default`, compared without case; among a repeated key a stable pick per subject id.
+
+**Data amount.** `baseValue x dataScale` Mits (the goo 10, the crew report 5, the thermometer 8, the atmosphere analysis 200).
+
+**Value estimate `[P]`** (`ScienceValueEstimate`): `min(scienceCap, baseValue x situation multiplier)`, times the body's recovery slot when recovered, times `xmitDataScalar` (plus a finished lab's boost, to at most 1) when transmitted. No diminishing returns and no archive: those are step 06's, which receives the events (`ScienceEvent`: collected, transmitted, recovered, lab processed, lab recovered) through `IScienceLedger`.
+
+**Save form.** No stock save or craft in the install carries a result, so the original's `ScienceData` node cannot be censused here. Ours is one `PERIAPSIS_SCIENCE` key per vessel (escaped `partId=text` pairs, `DockedNamesCodec`), the text being `ScienceStateCodec` (experiment module states, stored results, a lab's state); it rides the vessel through splits, dockings and renames as any per-part map, and a revert restores it with the vessel.
+
+## 13. Open items (plan 405)
+
+| Item | State | Observation that closes it |
+|---|---|---|
+| Usage mask bits (section 9.2) | `[H]` | Which experiments the pod, a probe and a person outside offer in the original |
+| Reset of the goo from inside, and what a reset costs (`resourceToReset`, `resourceResetCost` are read and not charged) | `[H]` | Reset a goo canister in the original with and without a person outside |
+| The range rule (section 9.3) | `[H]` | The distance at which a person can take or store data |
+| Lab rate and result (section 11) | `[P]` | A lab's science over a few minutes with and without a scientist |
+| Value of a transmitted and a recovered result (section 12) | `[P]` | The first return panel of three experiments, recovered and transmitted |
+| Where a boarding person's data goes | `[H]` | Board a pod after an EVA report |

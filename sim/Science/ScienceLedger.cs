@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+namespace Periapsis.Sim.Science;
+
+/// <summary>What happened to some science data (plan 405).</summary>
+public enum ScienceEventKind
+{
+    /// <summary>An experiment ran and produced a result (the result is in the vessel).</summary>
+    Collected,
+
+    /// <summary>A result was sent home through an antenna.</summary>
+    Transmitted,
+
+    /// <summary>A result came home with a recovered vessel.</summary>
+    Recovered,
+
+    /// <summary>A lab finished processing a datum.</summary>
+    LabProcessed,
+
+    /// <summary>Science a lab had stored came home with a recovered vessel (the points are in <see cref="ScienceEvent.ValueEstimate"/>).</summary>
+    LabRecovered,
+}
+
+/// <summary>
+/// One science event for the career (plan 405): what, which subject, how much data, the estimated value (<see cref="ScienceValueEstimate"/>, <c>[P]</c>) and where. Step 06
+/// turns these into points; contracts (step 09) listen to the same events.
+/// </summary>
+/// <param name="Kind">What happened.</param>
+/// <param name="UniversalTime">When.</param>
+/// <param name="VesselName">The vessel (or person) it happened on.</param>
+/// <param name="PartId">The part the data was in, when one.</param>
+/// <param name="SubjectId">The subject id (<see cref="ScienceSubject.Id"/>); empty for lab science.</param>
+/// <param name="ExperimentId">The experiment id; empty for lab science.</param>
+/// <param name="BodyName">The body of the subject.</param>
+/// <param name="Situation">The situation of the subject.</param>
+/// <param name="DataMits">The data amount in Mits.</param>
+/// <param name="ValueEstimate">The estimated science value for this kind of event (0 for <see cref="ScienceEventKind.Collected"/>).</param>
+public sealed record ScienceEvent(
+    ScienceEventKind Kind,
+    double UniversalTime,
+    string VesselName,
+    string PartId,
+    string SubjectId,
+    string ExperimentId,
+    string BodyName,
+    ScienceSituation Situation,
+    double DataMits,
+    double ValueEstimate);
+
+/// <summary>Where science events go (plan 405). Step 06 implements the real ledger (archive, diminishing returns); until then <see cref="StubScienceLedger"/>.</summary>
+public interface IScienceLedger
+{
+    /// <summary>Records one event.</summary>
+    void Record(ScienceEvent scienceEvent);
+}
+
+/// <summary>A ledger that only keeps what it was told (plan 405): the events in order and running totals. No points, no archive.</summary>
+public sealed class StubScienceLedger : IScienceLedger
+{
+    private readonly List<ScienceEvent> _events = new();
+
+    /// <summary>Every event in order.</summary>
+    public IReadOnlyList<ScienceEvent> Events => _events;
+
+    /// <summary>Estimated value of the transmitted results so far.</summary>
+    public double TransmittedValue { get; private set; }
+
+    /// <summary>Estimated value of the recovered results (and lab science) so far.</summary>
+    public double RecoveredValue { get; private set; }
+
+    /// <summary>Data transmitted, in Mits.</summary>
+    public double TransmittedMits { get; private set; }
+
+    /// <summary>Data recovered, in Mits.</summary>
+    public double RecoveredMits { get; private set; }
+
+    public void Record(ScienceEvent scienceEvent)
+    {
+        _events.Add(scienceEvent);
+        switch (scienceEvent.Kind)
+        {
+            case ScienceEventKind.Transmitted:
+                TransmittedValue += scienceEvent.ValueEstimate;
+                TransmittedMits += scienceEvent.DataMits;
+                break;
+            case ScienceEventKind.Recovered:
+                RecoveredValue += scienceEvent.ValueEstimate;
+                RecoveredMits += scienceEvent.DataMits;
+                break;
+            case ScienceEventKind.LabRecovered:
+                RecoveredValue += scienceEvent.ValueEstimate;
+                break;
+        }
+    }
+
+    /// <summary>Forgets everything (a harness reset).</summary>
+    public void Clear()
+    {
+        _events.Clear();
+        TransmittedValue = RecoveredValue = TransmittedMits = RecoveredMits = 0.0;
+    }
+}
+
+/// <summary>
+/// Whether a vessel can reach the space centre to transmit (plan 405). The comm network (plan commnet 06) replaces <see cref="AlwaysLinked"/> with signal and relays; until
+/// then a link always exists.
+/// </summary>
+public interface IScienceLink
+{
+    /// <summary>Null when <paramref name="vesselName"/> can transmit now, else why not.</summary>
+    string? Refusal(string vesselName);
+}
+
+/// <summary>The link before there is a network: always available.</summary>
+public sealed class AlwaysLinked : IScienceLink
+{
+    public static readonly AlwaysLinked Instance = new();
+
+    public string? Refusal(string vesselName) => null;
+}

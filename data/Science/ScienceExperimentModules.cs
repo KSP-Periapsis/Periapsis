@@ -20,12 +20,20 @@ namespace Periapsis.Data.Science;
 /// <param name="UsageReqMaskInternal"><c>usageReqMaskInternal</c>: who may use it from inside (a crew-requirement mask, kept raw).</param>
 /// <param name="UsageReqMaskExternal"><c>usageReqMaskExternal</c>: who may use it from outside (kept raw).</param>
 /// <param name="CollectActionName"><c>collectActionName</c> (a localization key).</param>
-/// <param name="Resettable"><c>resettable</c>.</param>
-/// <param name="ResettableOnEva"><c>resettableOnEVA</c>.</param>
+/// <param name="Resettable"><c>resettable</c> (true when absent, <c>[H]</c>: 5 of 36 modules state it).</param>
+/// <param name="ResettableOnEva"><c>resettableOnEVA</c> (true when absent, <c>[H]</c>).</param>
 /// <param name="Rerunnable"><c>rerunnable</c>.</param>
 /// <param name="ResourceToReset"><c>resourceToReset</c>: what a reset costs, or null.</param>
 /// <param name="ResourceResetCost"><c>resourceResetCost</c> (0 when absent).</param>
 /// <param name="SituationMask">The module's own <c>situationMask</c> (a part-level restriction), or null when absent.</param>
+/// <param name="ExperimentActionName"><c>experimentActionName</c> (a localization key): the run button's text.</param>
+/// <param name="ResetActionName"><c>resetActionName</c> (a localization key).</param>
+/// <param name="ReviewActionName"><c>reviewActionName</c> (a localization key).</param>
+/// <param name="UseStaging"><c>useStaging</c> (false on 13 of 13 experiment modules of the install).</param>
+/// <param name="UseActionGroups"><c>useActionGroups</c>.</param>
+/// <param name="HideUiWhenUnavailable"><c>hideUIwhenUnavailable</c>: the run button is hidden, not greyed, when it cannot run here.</param>
+/// <param name="InteractionRange"><c>interactionRange</c>: how close a person outside must be, metres (null when absent).</param>
+/// <param name="HasUsageMasks">True when the module states at least one usage mask.</param>
 public sealed record ScienceExperimentModule(
     int ModuleIndex,
     string ExperimentId,
@@ -39,7 +47,15 @@ public sealed record ScienceExperimentModule(
     bool Rerunnable,
     string? ResourceToReset,
     double ResourceResetCost,
-    int? SituationMask);
+    int? SituationMask,
+    string? ExperimentActionName = null,
+    string? ResetActionName = null,
+    string? ReviewActionName = null,
+    bool UseStaging = false,
+    bool UseActionGroups = false,
+    bool HideUiWhenUnavailable = false,
+    double? InteractionRange = null,
+    bool HasUsageMasks = false);
 
 /// <summary>Reads <c>ModuleScienceExperiment</c> from part definitions and joins it to the experiment catalogue (plan 404).</summary>
 public static class ScienceExperimentModules
@@ -105,6 +121,7 @@ public static class ScienceExperimentModules
     {
         string? Str(string key) => node.GetValues(key) is { Count: > 0 } v ? v[v.Count - 1].Trim() : null;
         bool Flag(string key) => Str(key) is { } t && bool.TryParse(t, out var b) && b;
+        bool FlagOr(string key, bool absent) => Str(key) is { } t ? bool.TryParse(t, out var b) && b : absent;
         double? Num(string key) =>
             Str(key) is { } t && double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
             && !double.IsNaN(v) && !double.IsInfinity(v) ? v : null;
@@ -117,11 +134,19 @@ public static class ScienceExperimentModules
             Int("usageReqMaskInternal") ?? 0,
             Int("usageReqMaskExternal") ?? 0,
             Str("collectActionName"),
-            Flag("resettable"),
-            Flag("resettableOnEVA"),
+            FlagOr("resettable", true),
+            FlagOr("resettableOnEVA", true),
             Flag("rerunnable"),
             Str("resourceToReset"),
             Num("resourceResetCost") ?? 0.0,
-            Int("situationMask"));
+            Int("situationMask"),
+            Str("experimentActionName"),
+            Str("resetActionName"),
+            Str("reviewActionName"),
+            Flag("useStaging"),
+            Flag("useActionGroups"),
+            Flag("hideUIwhenUnavailable"),
+            Num("interactionRange"),
+            Str("usageReqMaskInternal") is not null || Str("usageReqMaskExternal") is not null);
     }
 }

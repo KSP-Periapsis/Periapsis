@@ -117,8 +117,10 @@ public sealed class PartCatalogue
             return (new PartCatalogue(parts), errors);
 
         // Current trees first, deprecated trees after, so a shared name resolves to the current part.
+        // Plan 405: ordered with '/' for every separator, so the base tree (Squad/) sorts before an expansion tree (SquadExpansion/) on every platform. Compared as
+        // written, a backslash sorts after 'E' and '/' before it: on Windows the Serenity fragment of the person's part (one science module) won over the real part.
         var ordered = Directory.EnumerateFiles(directory, "*.cfg", searchOption)
-            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(p => p.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/'), StringComparer.OrdinalIgnoreCase)
             .ToList();
         foreach (var path in ordered.Where(p => !IsDeprecatedCfgPath(p)).Concat(ordered.Where(IsDeprecatedCfgPath)))
         {

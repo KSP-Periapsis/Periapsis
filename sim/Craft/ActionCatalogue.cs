@@ -48,6 +48,12 @@ public enum PartActionKind
     HibernateToggle,
     /// <summary>Undock at a docking port.</summary>
     Undock,
+    /// <summary>Run a science experiment (plan 405).</summary>
+    ExperimentRun,
+    /// <summary>Reset a science experiment (plan 405).</summary>
+    ExperimentReset,
+    /// <summary>A science container's collect-all (plan 405; a person outside does it).</summary>
+    ContainerCollectAll,
 }
 
 /// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>
@@ -143,6 +149,14 @@ public static class ActionCatalogue
                     break;
                 case "ModuleCommand" when ordinal == 0 && CommandModuleData.ReadHibernation(def) is not null:
                     list.Add(new CatalogueAction(K("HibernateToggle"), "Toggle hibernation", PartActionKind.HibernateToggle, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                // Plan 405: the install's own craft files name these actions (DeployAction / ResetAction on the experiment, CollectAllAction on the container).
+                case "ModuleScienceExperiment":
+                    list.Add(new CatalogueAction(K("DeployAction"), "Run experiment", PartActionKind.ExperimentRun, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ResetAction"), "Reset experiment", PartActionKind.ExperimentReset, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                case "ModuleScienceContainer" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("CollectAllAction"), "Collect all data", PartActionKind.ContainerCollectAll, DefaultOf(ActionGroupFlags.None)));
                     break;
                 case "ModuleDockingNode" when ordinal == 0:
                     list.Add(new CatalogueAction(K("UndockAction"), "Undock", PartActionKind.Undock, DefaultOf(ActionGroupFlags.None)));

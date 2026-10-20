@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Science;
+using Periapsis.Sim.World;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>science</c> scenario (plan 405): experiments, data, transmitting and recovering through the part windows and the science dialog, as the player meets them. Two scripts
+/// (<c>-science-script pad|eva</c>, default pad):
+/// <list type="bullet">
+/// <item><c>pad</c> (Science Jr. on the pad): open the pod's window and run the crew report (the dialog opens with the result text, the data amount and its buttons; Keep closes it and
+/// the data stays in the pod), run the goo and press Transmit (the packets go out, the data leaves the canister, the ledger records a transmission worth the goo's scalar), then recover
+/// the vessel (the ledger records the crew report as recovered once).</item>
+/// <item><c>eva</c> (the Aeris 4A, a plane whose cockpit is a short step above the ground): the person goes outside, runs the EVA report from their own window, takes it into their container, stores it in the cabin's container from the
+/// cabin's window, takes it again, boards (the report is in the cabin), and the vessel is recovered (the ledger records it as recovered).</item>
+/// </list>
+/// Buttons are pressed by emitting their <c>pressed</c> signal, so the handlers a click runs are the ones exercised.
+/// </summary>
+public sealed class ScienceCheck
+{
+    public const string Scenario = "science";
+    public const double ScenarioSeconds = 80.0;
+
+    public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
+
+    private readonly DemoFreePlaySession _session;
+    private readonly Hud _hud;
+    private readonly FlightInput _input;
+    private readonly Action _finish;
+    private readonly Action<string> _saveShot;
+    private readonly string _outDir;
+    private readonly Action<string> _log;
+    private readonly string _scriptName;
+    private readonly List<Dictionary<string, object?>> _steps = new();
+    private readonly List<(string Name, Func<int> Run)> _script = new();
+    private int _next;
+    private int _wait;
+    private bool _done;
+    private double _t;
+    private double _stepStart;
+    private string _pod = "", _goo = "", _person = "";
+
+    /// <summary>True when a check failed (the exit code is then 1).</summary>
+    public bool Failed { get; private set; }
+
+    public ScienceCheck(DemoFreePlaySession session, Hud hud, FlightInput input, Action finish, Action<string> saveShot, string outDir, Action<string> log, string script)
+    {
+        _session = session;
+        _hud = hud;
+        _input = input;
+        _finish = finish;
+        _saveShot = saveShot;
+        _outDir = outDir;
+        _log = log;
+        _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : "pad";
+        if (_scriptName == "eva")
+            BuildEvaScript();
+        else
+            BuildPadScript();
+    }
+
+    /// <summary>The keys of this frame: none are pressed, but the input is applied every frame as the eva scenario does (the person's controls come through it).</summary>
+    public void DriveBeforeStep(double t)
+    {
+        var keys = new FlightKeyState();
+        if (_goOutsideKey)
+        {
+            keys.GoOutside = true;
+            _goOutsideKey = false;
+        }
+        _input.Apply(keys, Harness.FixedStepSeconds);
+    }
+
+    private bool _goOutsideKey;
+
+    /// <summary>Runs the next step of the script when its wait is over. Called once per frame after the HUD was refreshed.</summary>
+    public void Sample(double t)
+    {
+        _t = t;
+        if (_done || t < 1.0)
+            return;
+        if (_wait > 0)
+        {
+            _wait--;
+            return;
+        }
+        if (_next >= _script.Count)
+        {
+            _done = true;
+            _finish();
+            return;
+        }
+        var (name, run) = _script[_next++];
+        try
+        {
+            _wait = run();
+        }
+        catch (Exception ex)
+        {
+            Check(name, false, ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private void Check(string name, bool ok, string detail)
+    {
+        _steps.Add(new Dictionary<string, object?> { ["step"] = name, ["ok"] = ok, ["detail"] = detail, ["t"] = Math.Round(_t, 2) });
+        if (!ok)
+        {
+            Failed = true;
+            _log($"[Periapsis.Godot] science: {name} FAILED: {detail}");
+        }
+    }
+
+    // ---- helpers -------------------------------------------------------------------------------------------------------------------------
+
+    private string FirstPart(int vessel, string startsWith) =>
+        _session.World.Vessels[vessel].AssemblyParts!.FirstOrDefault(p => p.PartName.StartsWith(startsWith, StringComparison.Ordinal)).PartInstanceId ?? "";
+
+    private PartWindow? OpenWindow(int vessel, string part) =>
+        _hud.Windows!.Find(vessel, part) ?? (_hud.Windows.Open(vessel, part, new Vector2(320, 180)) == "opened" ? _hud.Windows.Find(vessel, part) : null);
+
+    private static void Press(Button? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
+
+    private ScienceDialog Dialog => _hud.Science!;
+
+    private void Shot(string name) => _saveShot(System.IO.Path.Combine(_outDir, "science-" + name + ".png"));
+
+    private string StepName(string module) => DemoFreePlaySession.ActionScienceRunPrefix + module;
+
+    private int PollUntil(string name, Func<bool> done, double timeoutSeconds, Func<string> detail)
+    {
+        if (_stepStart <= 0)
+            _stepStart = _t;
+        if (!done() && _t - _stepStart < timeoutSeconds)
+        {
+            _next--; // run this step again
+            return 10;
+        }
+        Check(name, done(), detail() + $" after {_t - _stepStart:F1} s");
+        _stepStart = 0;
+        return 0;
+    }
+
+    // ---- the pad script ------------------------------------------------------------------------------------------------------------------
+
+    private void BuildPadScript()
+    {
+        _script.Add(("find parts", () =>
+        {
+            _pod = FirstPart(0, "mk1pod_v2");
+            _goo = FirstPart(0, "GooExperiment");
+            Check("find parts", _pod.Length > 0 && _goo.Length > 0, $"pod {_pod}, goo {_goo}");
+            return 0;
+        }));
+        _script.Add(("crew report: window", () =>
+        {
+            var window = OpenWindow(0, _pod);
+            var run = window?.ButtonFor(StepName("0"));
+            Check("the pod's window offers the crew report", run is { Disabled: false } && window!.InfoLines.Any(l => l.Value.Contains("Crew Report: ready")),
+                $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(run);
+            return 4;
+        }));
+        _script.Add(("crew report: dialog", () =>
+        {
+            var d = Dialog;
+            Check("the dialog opened for the result", d.IsOpen && d.TitleText == "Crew Report", $"open {d.IsOpen}, title '{d.TitleText}'");
+            Check("the result text is the install's, resolved", d.ResultTexts.Count == 1 && d.ResultTexts[0].Length > 5 && !d.ResultTexts[0].StartsWith("#autoLOC", StringComparison.Ordinal),
+                string.Join(" | ", d.ResultTexts));
+            Check("the dialog has Keep, Transmit and Reset", d.ButtonFor("keep") is not null && d.ButtonFor("transmit") is not null && d.ButtonFor("reset") is not null,
+                string.Join(",", d.Buttons.Select(b => b.Id)));
+            return 2;
+        }));
+        _script.Add(("crew report: shot", () =>
+        {
+            Shot("crew-report");
+            return 1;
+        }));
+        _script.Add(("crew report: keep", () =>
+        {
+            Press(Dialog.ButtonFor("keep"));
+            return 3;
+        }));
+        _script.Add(("crew report: kept", () =>
+        {
+            var held = _session.ScienceStateOf(0, _pod).Module(0).Data;
+            Check("Keep closes the dialog and the pod keeps the data", !Dialog.IsOpen && held is { Amount: > 4.9 and < 5.1 }, $"open {Dialog.IsOpen}, held {held?.SubjectId}");
+            return 2;
+        }));
+        _script.Add(("goo: run", () =>
+        {
+            var window = OpenWindow(0, _goo);
+            var run = window?.ButtonFor(StepName("0"));
+            Check("the goo's window offers the run", run is { Disabled: false }, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(run);
+            return 4;
+        }));
+        _script.Add(("goo: dialog", () =>
+        {
+            var d = Dialog;
+            Check("the dialog opened for the goo", d.IsOpen && d.ButtonFor("transmit") is { Disabled: false } && d.ButtonFor("reset") is { Disabled: true },
+                $"open {d.IsOpen}; reset disabled (the goo needs a person outside) {d.ButtonFor("reset")?.Disabled}");
+            Shot("goo");
+            Press(d.ButtonFor("transmit"));
+            return 3;
+        }));
+        _script.Add(("goo: transmitting", () =>
+        {
+            Check("Transmit starts a transmission", _session.ScienceTransmissionsInProgress == 1, $"{_session.ScienceTransmissionsInProgress} under way");
+            return 0;
+        }));
+        _script.Add(("goo: sent", () => PollUntil("the packets went out and the goo is empty",
+            () => _session.ScienceTransmissionsInProgress == 0 && _session.ScienceStateOf(0, _goo).Module(0).Data is null, 40.0,
+            () => $"{_session.ScienceTransmissionsInProgress} under way")));
+        _script.Add(("goo: dialog closes", () => PollUntil("the dialog closed itself when its data was gone", () => !Dialog.IsOpen, 5.0, () => $"open {Dialog.IsOpen}")));
+        _script.Add(("goo: ledger", () =>
+        {
+            var sent = _session.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Transmitted).ToList();
+            Check("the ledger got one transmission of the goo's amount", sent.Count == 1 && Math.Abs(sent[0].DataMits - 10.0) < 1e-6 && sent[0].ValueEstimate > 0,
+                string.Join("; ", sent.Select(e => e.SubjectId + " " + e.DataMits + " Mits, value " + e.ValueEstimate)));
+            return 1;
+        }));
+        _script.Add(("recover", () =>
+        {
+            var refusal = _session.ActiveRecoverRefusal();
+            Check("the vessel can be recovered", refusal is null, refusal ?? "ok");
+            Check("recover", _session.RemoveVessel(0, VesselRemoval.Recover) is null, "removed");
+            return 2;
+        }));
+        _script.Add(("recovered", () =>
+        {
+            var got = _session.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Recovered).ToList();
+            Check("recovery handed the crew report to the ledger once", got.Count == 1 && got[0].ExperimentId == "crewReport" && _session.LastRecoveredScience.Count == 1,
+                string.Join("; ", got.Select(e => e.SubjectId + " " + e.DataMits + " Mits, value " + e.ValueEstimate)));
+            return 1;
+        }));
+    }
+
+    // ---- the person script ---------------------------------------------------------------------------------------------------------------
+
+    private void BuildEvaScript()
+    {
+        _script.Add(("go outside", () =>
+        {
+            // Settle first (the eva scenario's 1.5 s) and wait for the airlock table, which is read from the install's models.
+            if (_t < 1.5 || (_session.AirlocksByPartName is null && _t < 20.0))
+            {
+                _next--;
+                return 10;
+            }
+            _pod = _session.PrimaryCrew.FirstOrDefault(kv => kv.Value.Count > 0).Key ?? "";
+            var crew = _session.PrimaryCrew.Values.SelectMany(n => n).FirstOrDefault();
+            Check("a cockpit with a person aboard", _pod.Length > 0 && crew is not null, $"part {_pod}, crew {crew}");
+            if (crew is null)
+                return 0;
+            _goOutsideKey = true; // the go-outside key, through FlightInput as a player's press is
+            return 10;
+        }));
+        _script.Add(("outside", () =>
+        {
+            Check("go outside", _session.PrimaryKind == VesselKind.Eva, $"primary is {_session.PrimaryKind}");
+            return 0;
+        }));
+        _script.Add(("standing", () => PollUntil("the person stands on the ground", () => _session.EvaOnGround, 15.0, () => $"on ground {_session.EvaOnGround}, situation {_session.CurrentScienceSituation()}")));
+        _script.Add(("eva report: run", () =>
+        {
+            _person = _session.World.Vessels[0].AssemblyParts![0].PartInstanceId;
+            var window = OpenWindow(0, _person);
+            var report = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal) && (window.ButtonFor(id)?.Text ?? "").Contains("EVA Report"));
+            Check("the person's window offers the EVA report", report is not null, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(report is null ? null : window!.ButtonFor(report));
+            return 4;
+        }));
+        _script.Add(("eva report: dialog", () =>
+        {
+            var d = Dialog;
+            Check("the dialog opened with the report and a Take data button", d.IsOpen && d.ButtonFor("take") is not null, $"open {d.IsOpen}, buttons {string.Join(",", d.Buttons.Select(b => b.Id))}");
+            Shot("eva-report");
+            Press(d.ButtonFor("take"));
+            return 3;
+        }));
+        _script.Add(("eva report: taken", () =>
+        {
+            var carried = _session.ScienceStateOf(0, _person).Stored;
+            Check("the report is in the person's container", carried.Count == 1 && carried[0].ExperimentId == "evaReport", string.Join(",", carried.Select(c => c.SubjectId)));
+            return 1;
+        }));
+        _script.Add(("store", () =>
+        {
+            var craft = Enumerable.Range(0, _session.World.Vessels.Count).First(i => _session.World.Vessels[i].Kind == VesselKind.Craft);
+            var window = OpenWindow(craft, _pod);
+            var store = window?.ButtonFor(DemoFreePlaySession.ActionScienceContainerStore);
+            Check("the cockpit's window offers Store experiments, enabled in reach", store is { Disabled: false }, $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
+            Press(store);
+            return 3;
+        }));
+        _script.Add(("stored", () =>
+        {
+            var craft = Enumerable.Range(0, _session.World.Vessels.Count).First(i => _session.World.Vessels[i].Kind == VesselKind.Craft);
+            Check("the cabin holds the report and the person nothing", _session.ScienceStateOf(craft, _pod).Stored.Count == 1 && _session.ScienceStateOf(0, _person).Stored.Count == 0,
+                $"cabin {_session.ScienceStateOf(craft, _pod).Stored.Count}, person {_session.ScienceStateOf(0, _person).Stored.Count}");
+            Press(_hud.Windows!.Find(craft, _pod)?.ButtonFor(DemoFreePlaySession.ActionScienceContainerCollect));
+            return 3;
+        }));
+        _script.Add(("collected", () =>
+        {
+            Check("Take data brings it back to the person", _session.ScienceStateOf(0, _person).Stored.Count == 1, $"person {_session.ScienceStateOf(0, _person).Stored.Count}");
+            _hud.Windows!.CloseAll();
+            Check("board", _session.Board() is null, "aboard");
+            return 10;
+        }));
+        _script.Add(("boarded", () =>
+        {
+            Check("boarding put the report in the cabin", _session.PrimaryKind == VesselKind.Craft && _session.ScienceStateOf(0, _pod).Stored.Count == 1,
+                $"kind {_session.PrimaryKind}, cabin {_session.ScienceStateOf(0, _pod).Stored.Count}");
+            var window = OpenWindow(0, _pod);
+            Press(window?.ButtonFor(DemoFreePlaySession.ActionScienceContainerReview));
+            return 4;
+        }));
+        _script.Add(("review", () =>
+        {
+            Check("the review dialog lists the report with Transmit and Discard", Dialog.IsOpen && Dialog.ButtonFor("discard") is not null && Dialog.ButtonFor("transmit") is not null,
+                $"open {Dialog.IsOpen}, buttons {string.Join(",", Dialog.Buttons.Select(b => b.Id))}");
+            Shot("review");
+            Dialog.Dismiss();
+            return 2;
+        }));
+        _script.Add(("recover", () =>
+        {
+            var refusal = _session.ActiveRecoverRefusal();
+            Check("recover", refusal is null && _session.RemoveVessel(0, VesselRemoval.Recover) is null, refusal ?? "ok");
+            return 2;
+        }));
+        _script.Add(("recovered", () =>
+        {
+            var got = _session.StubLedger!.Events.Where(e => e.Kind == ScienceEventKind.Recovered).ToList();
+            Check("the ledger got the EVA report as recovered", got.Count == 1 && got[0].ExperimentId == "evaReport", string.Join("; ", got.Select(e => e.SubjectId)));
+            return 1;
+        }));
+    }
+
+    /// <summary>The scenario's report: every step with its detail, the ledger's totals and the verdict.</summary>
+    public object Report()
+    {
+        var finished = _done && _next >= _script.Count;
+        if (!finished)
+            Failed = true;
+        var pass = !Failed && finished;
+        Failed |= !pass;
+        var ledger = _session.StubLedger;
+        return new Dictionary<string, object?>
+        {
+            ["script"] = _scriptName,
+            ["finished"] = finished,
+            ["events"] = ledger?.Events.Select(e => e.Kind + " " + e.SubjectId + " " + Math.Round(e.DataMits, 2) + " Mits, value " + Math.Round(e.ValueEstimate, 2)).ToList(),
+            ["transmittedValue"] = ledger is null ? null : Math.Round(ledger.TransmittedValue, 3),
+            ["recoveredValue"] = ledger is null ? null : Math.Round(ledger.RecoveredValue, 3),
+            ["steps"] = _steps,
+            ["pass"] = pass,
+        };
+    }
+}

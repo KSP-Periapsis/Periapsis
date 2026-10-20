@@ -299,6 +299,10 @@ public sealed partial class PartWindowModel
         if (hibernation.HasValue)
             m.Info.Add(new PartWindowInfoRow("Hibernation", HibernationText(hibernation.Value)));
 
+        // Plan 405: experiments, stored data, a transmission under way, a lab.
+        foreach (var line in session.GetScienceInfoLines(vi, pid))
+            m.Info.Add(new PartWindowInfoRow(line.Key, line.Value));
+
         // Plan 375: which groups each assigned action is in, read-only (assigning is the editor's, as in the original).
         foreach (var line in session.PartGroupLines(vi, pid))
             m.Info.Add(new PartWindowInfoRow("Groups", line));

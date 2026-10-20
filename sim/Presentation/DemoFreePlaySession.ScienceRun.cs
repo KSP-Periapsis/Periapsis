@@ -1,0 +1,863 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Globalization;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Science;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Messages;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.Save;
+using Periapsis.Sim.Science;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 405 (career step 05): running experiments, holding the data, taking and storing it, the dialog. What science keeps per part is a
+/// <see cref="PartScienceState"/> in <see cref="WorldVessel.ScienceStates"/> (text, so splits, docks and saves treat it as any per-part map).
+/// Transmission, recovery, boarding and the lab are in <c>DemoFreePlaySession.ScienceTransmit.cs</c>; the rules with a source column are in <see cref="ScienceTuning"/>.
+/// </summary>
+public sealed partial class DemoFreePlaySession
+{
+    /// <summary>Prefix of the action that runs experiment module <c>k</c> of a part: <c>ScienceRun:k</c>.</summary>
+    public const string ActionScienceRunPrefix = "ScienceRun:";
+
+    /// <summary>Prefix of the action that resets experiment module <c>k</c>.</summary>
+    public const string ActionScienceResetPrefix = "ScienceReset:";
+
+    /// <summary>Prefix of the action that opens the dialog on experiment module <c>k</c>'s result.</summary>
+    public const string ActionScienceReviewPrefix = "ScienceReview:";
+
+    /// <summary>Prefix of the action by which a person outside takes experiment module <c>k</c>'s result.</summary>
+    public const string ActionScienceTakePrefix = "ScienceTake:";
+
+    /// <summary>Opens the dialog on what a part's container holds.</summary>
+    public const string ActionScienceContainerReview = "ScienceContainerReview";
+
+    /// <summary>A person outside stores everything they carry in a container.</summary>
+    public const string ActionScienceContainerStore = "ScienceContainerStore";
+
+    /// <summary>A person outside takes everything a container holds.</summary>
+    public const string ActionScienceContainerCollect = "ScienceContainerCollect";
+
+    /// <summary>Starts or stops a lab's research.</summary>
+    public const string ActionScienceLabToggle = "ScienceLabToggle";
+
+    /// <summary>Metres a person outside may be from an experiment whose config states no <c>interactionRange</c> [H].</summary>
+    public const double DefaultScienceReachMetres = 1.5;
+
+    /// <summary>Where science events go (plan 405). Step 06 replaces the stub with the real ledger.</summary>
+    public IScienceLedger ScienceLedger { get; set; } = new StubScienceLedger();
+
+    /// <summary>The path home for transmissions (plan 405); the comm network replaces the always-available default.</summary>
+    public IScienceLink ScienceLink { get; set; } = AlwaysLinked.Instance;
+
+    /// <summary>
+    /// The experiment level the space centre allows (plan 405): an experiment with a <c>requiredExperimentLevel</c> above it cannot run. A hook for the facility
+    /// upgrades (career step 03); 1 lets everything run.
+    /// </summary>
+    public double ScienceExperimentLevel { get; set; } = 1.0;
+
+    /// <summary>The ledger as a <see cref="StubScienceLedger"/> when it is one (harness and tests read its totals), else null.</summary>
+    public StubScienceLedger? StubLedger => ScienceLedger as StubScienceLedger;
+
+    /// <summary>Raised for every science event, after it reached the ledger.</summary>
+    public event Action<ScienceEvent>? ScienceEventRaised;
+
+    private readonly Queue<ScienceDialogRequest> _scienceDialogs = new();
+
+    private Dictionary<string, IReadOnlyList<ScienceExperimentModule>>? _sciExperiments;
+    private Dictionary<string, IReadOnlyList<ScienceContainerModule>>? _sciContainers;
+    private Dictionary<string, IReadOnlyList<DataTransmitterModule>>? _sciTransmitters;
+    private Dictionary<string, (ScienceLabModule Lab, ScienceConverterModule? Converter)>? _sciLabs;
+
+    // ---- the part modules, read once from the catalogue ----------------------------------------------------------------------------
+
+    private bool BuildScienceModules()
+    {
+        if (_sciExperiments is not null)
+            return true;
+        if (_partCatalogueByName is null)
+            return false;
+        var experiments = new Dictionary<string, IReadOnlyList<ScienceExperimentModule>>(StringComparer.Ordinal);
+        var containers = new Dictionary<string, IReadOnlyList<ScienceContainerModule>>(StringComparer.Ordinal);
+        var transmitters = new Dictionary<string, IReadOnlyList<DataTransmitterModule>>(StringComparer.Ordinal);
+        var labs = new Dictionary<string, (ScienceLabModule, ScienceConverterModule?)>(StringComparer.Ordinal);
+        foreach (var (name, def) in _partCatalogueByName)
+        {
+            if (ScienceExperimentModules.ReadPart(def) is { Count: > 0 } e)
+                experiments[name] = e;
+            if (ScienceStorageModules.ReadContainers(def) is { Count: > 0 } c)
+                containers[name] = c;
+            if (ScienceStorageModules.ReadTransmitters(def) is { Count: > 0 } t)
+                transmitters[name] = t;
+            if (ScienceStorageModules.ReadLab(def) is { } lab)
+                labs[name] = (lab, ScienceStorageModules.ReadConverter(def));
+        }
+        _sciContainers = containers;
+        _sciTransmitters = transmitters;
+        _sciLabs = labs;
+        _sciExperiments = experiments;
+        return true;
+    }
+
+    private IReadOnlyList<ScienceExperimentModule> ExperimentModulesOf(string? partName) =>
+        partName is not null && BuildScienceModules() && _sciExperiments!.TryGetValue(partName, out var l) ? l : Array.Empty<ScienceExperimentModule>();
+
+    private IReadOnlyList<ScienceContainerModule> ContainerModulesOf(string? partName) =>
+        partName is not null && BuildScienceModules() && _sciContainers!.TryGetValue(partName, out var l) ? l : Array.Empty<ScienceContainerModule>();
+
+    private IReadOnlyList<DataTransmitterModule> TransmitterModulesOf(string? partName) =>
+        partName is not null && BuildScienceModules() && _sciTransmitters!.TryGetValue(partName, out var l) ? l : Array.Empty<DataTransmitterModule>();
+
+    private bool TryLabOf(string? partName, out ScienceLabModule lab, out ScienceConverterModule? converter)
+    {
+        if (partName is not null && BuildScienceModules() && _sciLabs!.TryGetValue(partName, out var l))
+        {
+            (lab, converter) = l;
+            return true;
+        }
+        lab = null!;
+        converter = null;
+        return false;
+    }
+
+    /// <summary>True when a part has any science module the player can use (an experiment, a container, a lab).</summary>
+    private bool HasScienceModules(string? partName) =>
+        ExperimentModulesOf(partName).Count > 0 || ContainerModulesOf(partName).Count > 0 || TryLabOf(partName, out _, out _);
+
+    // ---- per-part state --------------------------------------------------------------------------------------------------------------
+
+    /// <summary>What science keeps in a part now (empty when nothing).</summary>
+    public PartScienceState ScienceStateOf(int vesselIndex, string partId)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ScienceStates is not { } map
+            || !map.TryGetValue(partId, out var text))
+            return PartScienceState.Empty;
+        return ScienceStateCodec.Parse(text) ?? PartScienceState.Empty;
+    }
+
+    /// <summary>Stores a part's science state (an empty one removes the entry).</summary>
+    private void SetScienceState(int vesselIndex, string partId, PartScienceState state)
+    {
+        var current = World.Vessels[vesselIndex].ScienceStates;
+        var map = current is null ? new Dictionary<string, string>(StringComparer.Ordinal) : new Dictionary<string, string>(current, StringComparer.Ordinal);
+        if (state.IsEmpty)
+            map.Remove(partId);
+        else
+            map[partId] = ScienceStateCodec.Format(state);
+        World.SetScienceStates(vesselIndex, map.Count > 0 ? map : null);
+    }
+
+    /// <summary>Every result held on a vessel (experiment modules and containers of every part), as (part id, datum).</summary>
+    public IReadOnlyList<(string PartId, ScienceData Data)> ScienceDataOf(int vesselIndex)
+    {
+        var list = new List<(string, ScienceData)>();
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ScienceStates is not { } map)
+            return list;
+        foreach (var (partId, text) in map)
+            if (ScienceStateCodec.Parse(text) is { } state)
+                foreach (var d in state.AllData())
+                    list.Add((partId, d));
+        return list;
+    }
+
+    private string ScienceText(string? keyOrText, string fallback)
+    {
+        if (string.IsNullOrEmpty(keyOrText))
+            return fallback;
+        var resolved = Localization?.Resolve(Periapsis.Data.Science.ExperimentCatalogue.DefaultLanguage, keyOrText!) ?? keyOrText!;
+        return string.IsNullOrEmpty(resolved) ? fallback : resolved;
+    }
+
+    private void RaiseScience(ScienceEventKind kind, string vesselName, string partId, ScienceData d, double value)
+    {
+        var ev = new ScienceEvent(kind, World.UniversalTime, vesselName, partId, d.SubjectId, d.ExperimentId, d.BodyName, d.Situation, d.Amount, value);
+        ScienceLedger.Record(ev);
+        ScienceEventRaised?.Invoke(ev);
+    }
+
+    private string VesselNameOf(int vesselIndex) => World.Vessels[vesselIndex].Vessel.Name ?? "Vessel";
+
+    private static int CrewAboard(WorldVessel entry) => entry.Crew is { } crew ? crew.Values.Sum(names => names.Count) : 0;
+
+    // ---- who is acting and how far they are ------------------------------------------------------------------------------------------
+
+    private enum ScienceActor
+    {
+        None,
+        Inside,
+        Self,
+        Outside,
+    }
+
+    private ScienceActor ActorFor(int vesselIndex, string? partName)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return ScienceActor.None;
+        if (vesselIndex == PrimaryVesselIndex)
+        {
+            if (PrimaryKind == VesselKind.Eva)
+                return string.Equals(partName, EvaPartName, StringComparison.Ordinal) ? ScienceActor.Self : ScienceActor.None;
+            return PrimaryKind == VesselKind.Craft ? ScienceActor.Inside : ScienceActor.None;
+        }
+        return PrimaryKind == VesselKind.Eva && World.Vessels[vesselIndex].Kind == VesselKind.Craft ? ScienceActor.Outside : ScienceActor.None;
+    }
+
+    /// <summary>
+    /// Plan 405: the distance from the controlled person's surface to the surface of a part of another craft, metres, or null when it cannot be told
+    /// (not outside, no parts, no position). The same sphere the boarding rule uses.
+    /// </summary>
+    public double? EvaGapToPart(int vesselIndex, string partId)
+    {
+        if (PrimaryKind != VesselKind.Eva || vesselIndex == PrimaryVesselIndex || vesselIndex < 0 || vesselIndex >= World.Vessels.Count
+            || !TryPrimaryPhys(out var phys, out var body))
+            return null;
+        var v = World.Vessels[vesselIndex];
+        if (v.AssemblyParts is not { Count: > 0 } parts || PositionOf(vesselIndex, body) is not { } state)
+            return null;
+        var attitude = v.Attitude ?? Quat.Identity;
+        var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+        var com = CraftAssembly.ComputeCom(parts);
+        foreach (var part in parts)
+        {
+            if (!string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
+                continue;
+            var sphere = spheres.FirstOrDefault(c => c.PartInstanceId == partId);
+            if (sphere.RadiusMetres <= 0)
+                sphere = new CollisionSphere(part.LocalPose.Position - com, 1.0, partId);
+            var centre = state.Position + attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(sphere.CentreBodyMetres));
+            return (centre - phys.Position).Magnitude - sphere.RadiusMetres - EvaMotion.RadiusMetres;
+        }
+        return null;
+    }
+
+    private string? ReachRefusal(int vesselIndex, string partId, double rangeMetres)
+    {
+        var gap = EvaGapToPart(vesselIndex, partId);
+        return gap is null ? "too far away" : gap.Value > rangeMetres ? "too far away" : null;
+    }
+
+    // ---- can it run ------------------------------------------------------------------------------------------------------------------
+
+    private string? SituationRefusal(ExperimentDefinition def, ScienceExperimentModule m)
+    {
+        if (CurrentScienceSituation() is not { } situation || !TryGetPrimaryRelativeState(out _, out var body))
+            return "no situation";
+        switch (ScienceSubjects.Availability(def, situation, (body.AtmosphereTopAltitude ?? 0.0) > 0))
+        {
+            case ExperimentAvailability.WrongSituation: return "not in this situation";
+            case ExperimentAvailability.NeedsAtmosphere: return "needs an atmosphere";
+            case ExperimentAvailability.NeedsNoAtmosphere: return "needs vacuum";
+        }
+        if (m.SituationMask is int mask && (mask & (int)situation) == 0)
+            return "not in this situation";
+        return null;
+    }
+
+    /// <summary>Null when experiment module <paramref name="module"/> of a part can run now, else why not (plan 405).</summary>
+    public string? ExperimentRunRefusal(int vesselIndex, string partId, int module)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
+            return "no such vessel";
+        var entry = World.Vessels[vesselIndex];
+        if (!TryFindPart(entry, partId, out var part))
+            return "no such part";
+        var modules = ExperimentModulesOf(part.PartName);
+        if (module < 0 || module >= modules.Count)
+            return "no such experiment";
+        var m = modules[module];
+        var actor = ActorFor(vesselIndex, part.PartName);
+        if (actor == ScienceActor.None)
+            return "not controlled";
+        if (ScienceExperiments?.Find(m.ExperimentId) is not { } def)
+            return "unknown experiment";
+        var state = ScienceStateOf(vesselIndex, partId).Module(module);
+        if (state.Inoperable)
+            return "inoperable";
+        if (state.Data is not null)
+            return "holds a result";
+        if (state.Deployed && !m.Rerunnable)
+            return "reset it first";
+        if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
+            return "needs a better facility";
+        switch (actor)
+        {
+            case ScienceActor.Inside:
+                if (ScienceUsage.InternalRefusal(m, CrewAboard(entry)) is { } inside)
+                    return inside;
+                break;
+            case ScienceActor.Outside:
+                if (ScienceUsage.ExternalRefusal(m) is { } outside)
+                    return outside;
+                if (ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres) is { } far)
+                    return far;
+                break;
+        }
+        return SituationRefusal(def, m);
+    }
+
+    /// <summary>
+    /// Runs experiment module <paramref name="module"/> of a part (plan 405): the result is held in the module, the event reaches the ledger, and the dialog is queued.
+    /// Returns null, or why not.
+    /// </summary>
+    public string? RunExperiment(int vesselIndex, string partId, int module)
+    {
+        if (ExperimentRunRefusal(vesselIndex, partId, module) is { } refusal)
+            return refusal;
+        var entry = World.Vessels[vesselIndex];
+        TryFindPart(entry, partId, out var part);
+        var m = ExperimentModulesOf(part.PartName)[module];
+        var def = ScienceExperiments!.Find(m.ExperimentId)!;
+        var situation = CurrentScienceSituation()!.Value;
+        TryGetPrimaryRelativeState(out _, out var body);
+        var bodyName = body.Name ?? "";
+        var subject = ScienceSubjects.Build(def, bodyName, situation, ScienceBiome()?.Key);
+        var data = new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale, 0.0, m.TransmitScalar ?? 1.0,
+            ScienceResultText.Pick(def, subject) ?? "", bodyName, situation);
+        var state = ScienceStateOf(vesselIndex, partId);
+        SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, true, false, data)));
+        RaiseScience(ScienceEventKind.Collected, VesselNameOf(vesselIndex), partId, data, 0.0);
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, def.Title, ScienceText(data.ResultKey, ""));
+        _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partId, module, ScienceDialogMode.Result));
+        return null;
+    }
+
+    // ---- reset, take, store, collect, transfer -----------------------------------------------------------------------------------------
+
+    /// <summary>Null when experiment module <paramref name="module"/> can be reset now, else why not.</summary>
+    public string? ExperimentResetRefusal(int vesselIndex, string partId, int module)
+    {
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
+            return "no such part";
+        var modules = ExperimentModulesOf(part.PartName);
+        if (module < 0 || module >= modules.Count)
+            return "no such experiment";
+        var m = modules[module];
+        var state = ScienceStateOf(vesselIndex, partId).Module(module);
+        if (!state.Deployed && state.Data is null)
+            return "nothing to reset";
+        if (!m.Resettable)
+            return "cannot be reset";
+        switch (ActorFor(vesselIndex, part.PartName))
+        {
+            case ScienceActor.None: return "not controlled";
+            case ScienceActor.Inside when !m.Rerunnable: return "needs a person outside";
+            case ScienceActor.Outside:
+                if (!m.ResettableOnEva)
+                    return "cannot be reset from outside";
+                return ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres);
+        }
+        return null;
+    }
+
+    /// <summary>Resets an experiment module: its result is thrown away and it is ready again (plan 405). Returns null, or why not.</summary>
+    public string? ResetExperiment(int vesselIndex, string partId, int module)
+    {
+        if (ExperimentResetRefusal(vesselIndex, partId, module) is { } refusal)
+            return refusal;
+        var state = ScienceStateOf(vesselIndex, partId);
+        SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, false, false, null)));
+        return null;
+    }
+
+    /// <summary>The state of a module after its result left it: a rerunnable experiment is ready again, a spent one needs a reset (or is inoperable when it cannot be reset).</summary>
+    private static ExperimentModuleState AfterDataLeft(ScienceExperimentModule m, int module) =>
+        m.Rerunnable ? new ExperimentModuleState(module, false, false, null)
+            : new ExperimentModuleState(module, true, !m.Resettable, null);
+
+    private int ScientistsIn(WorldVessel entry, string partId)
+    {
+        if (entry.Crew is not { } crew || !crew.TryGetValue(partId, out var names))
+            return 0;
+        var n = 0;
+        foreach (var name in names)
+            if (World.Roster.Find(name)?.Role == Crew.CrewRole.Scientist)
+                n++;
+        return n;
+    }
+
+    /// <summary>The part id of the controlled person's own part (the person's container), or null when the primary is not a person.</summary>
+    private string? OwnPersonPartId(out int vesselIndex)
+    {
+        vesselIndex = PrimaryVesselIndex;
+        if (PrimaryKind != VesselKind.Eva || World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { Count: > 0 } parts)
+            return null;
+        return parts[0].PartInstanceId;
+    }
+
+    /// <summary>Null when the container of <paramref name="partId"/> may take <paramref name="data"/> now, else why not (repeated subjects, the lab's storage).</summary>
+    private string? ContainerCannotTake(int vesselIndex, string partId, ScienceData data, IEnumerable<ScienceData>? alsoMoving = null)
+    {
+        var entry = World.Vessels[vesselIndex];
+        if (!TryFindPart(entry, partId, out var part) || ContainerModulesOf(part.PartName).Count == 0)
+            return "no container";
+        var container = ContainerModulesOf(part.PartName)[0];
+        var held = ScienceStateOf(vesselIndex, partId).Stored;
+        if (!container.AllowRepeatedSubjects && held.Any(h => string.Equals(h.SubjectId, data.SubjectId, StringComparison.Ordinal)))
+            return "already holds this subject";
+        if (TryLabOf(part.PartName, out var lab, out _) && lab.DataStorage > 0)
+        {
+            var total = held.Sum(h => h.Amount) + data.Amount + (alsoMoving?.Sum(d => d.Amount) ?? 0.0);
+            if (total > lab.DataStorage + 1e-9)
+                return "not enough room";
+        }
+        return null;
+    }
+
+    private void AddToContainer(int vesselIndex, string partId, ScienceData data)
+    {
+        var state = ScienceStateOf(vesselIndex, partId);
+        SetScienceState(vesselIndex, partId, state.WithStored(state.Stored.Append(data).ToList()));
+    }
+
+    /// <summary>A person outside takes experiment module <paramref name="module"/>'s result into their own container (plan 405). Returns null, or why not.</summary>
+    public string? TakeExperimentData(int vesselIndex, string partId, int module)
+    {
+        if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
+            return "only a person outside can take data";
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
+            return "no such part";
+        var modules = ExperimentModulesOf(part.PartName);
+        if (module < 0 || module >= modules.Count)
+            return "no such experiment";
+        var m = modules[module];
+        var state = ScienceStateOf(vesselIndex, partId).Module(module);
+        if (state.Data is not { } data)
+            return "no data";
+        if (vesselIndex != selfVessel)
+        {
+            if (!m.DataIsCollectable)
+                return "cannot be collected";
+            if (ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres) is { } far)
+                return far;
+        }
+        if (ContainerCannotTake(selfVessel, selfPart, data) is { } full)
+            return full;
+        AddToContainer(selfVessel, selfPart, data);
+        SetScienceState(vesselIndex, partId, ScienceStateOf(vesselIndex, partId).WithModule(AfterDataLeft(m, module)));
+        return null;
+    }
+
+    /// <summary>Null when the controlled person can store what they carry in <paramref name="partId"/>'s container now, else why not.</summary>
+    public string? ContainerStoreRefusal(int vesselIndex, string partId)
+    {
+        if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
+            return "only a person outside can store data";
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
+            return "no such part";
+        if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
+            return "no container";
+        if (vesselIndex == selfVessel)
+            return "that is your own container";
+        if (ScienceStateOf(selfVessel, selfPart).Stored.Count == 0)
+            return "nothing carried";
+        return ReachRefusal(vesselIndex, partId, containers[0].StorageRange > 0 ? containers[0].StorageRange : DefaultScienceReachMetres);
+    }
+
+    /// <summary>The controlled person stores everything they carry in a container (plan 405). Data the container refuses stays with them. Returns null, or why not.</summary>
+    public string? StoreCarriedData(int vesselIndex, string partId)
+    {
+        if (ContainerStoreRefusal(vesselIndex, partId) is { } refusal)
+            return refusal;
+        OwnPersonPartId(out var selfVessel);
+        var selfPart = OwnPersonPartId(out _)!;
+        var carried = ScienceStateOf(selfVessel, selfPart);
+        var kept = new List<ScienceData>();
+        var moved = 0;
+        foreach (var d in carried.Stored)
+        {
+            if (ContainerCannotTake(vesselIndex, partId, d) is null)
+            {
+                AddToContainer(vesselIndex, partId, d);
+                moved++;
+            }
+            else
+            {
+                kept.Add(d);
+            }
+        }
+        SetScienceState(selfVessel, selfPart, ScienceStateOf(selfVessel, selfPart).WithStored(kept));
+        return moved == 0 ? "the container takes none of it" : null;
+    }
+
+    /// <summary>Null when the controlled person can take everything in <paramref name="partId"/>'s container now, else why not.</summary>
+    public string? ContainerCollectRefusal(int vesselIndex, string partId)
+    {
+        if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is null)
+            return "only a person outside can take data";
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
+            return "no such part";
+        if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
+            return "no container";
+        if (vesselIndex == selfVessel)
+            return "that is your own container";
+        if (ScienceStateOf(vesselIndex, partId).Stored.Count == 0)
+            return "no data";
+        return ReachRefusal(vesselIndex, partId, containers[0].StorageRange > 0 ? containers[0].StorageRange : DefaultScienceReachMetres);
+    }
+
+    /// <summary>The controlled person takes everything a container holds (plan 405). Returns null, or why not.</summary>
+    public string? CollectContainerData(int vesselIndex, string partId)
+    {
+        if (ContainerCollectRefusal(vesselIndex, partId) is { } refusal)
+            return refusal;
+        var selfPart = OwnPersonPartId(out var selfVessel)!;
+        var held = ScienceStateOf(vesselIndex, partId);
+        var left = new List<ScienceData>();
+        foreach (var d in held.Stored)
+        {
+            if (ContainerCannotTake(selfVessel, selfPart, d) is null)
+                AddToContainer(selfVessel, selfPart, d);
+            else
+                left.Add(d);
+        }
+        SetScienceState(vesselIndex, partId, ScienceStateOf(vesselIndex, partId).WithStored(left));
+        return null;
+    }
+
+    /// <summary>Whether a container may send its data to another container of the same vessel (the install's transfer keys).</summary>
+    private bool TransferAllowed(int vesselIndex, string fromPartId, string toPartId)
+    {
+        var entry = World.Vessels[vesselIndex];
+        if (fromPartId == toPartId || !TryFindPart(entry, fromPartId, out var from) || !TryFindPart(entry, toPartId, out var to))
+            return false;
+        return ContainerModulesOf(from.PartName) is { Count: > 0 } a && a[0].CanTransferInVessel
+            && ContainerModulesOf(to.PartName) is { Count: > 0 } b && b[0].CanBeTransferredToInVessel;
+    }
+
+    /// <summary>Moves one stored result to another container of the same vessel when both stated the transfer keys (plan 405). Returns null, or why not.</summary>
+    public string? TransferStoredData(int vesselIndex, string fromPartId, int dataIndex, string toPartId)
+    {
+        if (vesselIndex != PrimaryVesselIndex)
+            return "not controlled";
+        if (!TransferAllowed(vesselIndex, fromPartId, toPartId))
+            return "these containers do not transfer";
+        var from = ScienceStateOf(vesselIndex, fromPartId);
+        if (dataIndex < 0 || dataIndex >= from.Stored.Count)
+            return "no data";
+        var d = from.Stored[dataIndex];
+        if (ContainerCannotTake(vesselIndex, toPartId, d) is { } refusal)
+            return refusal;
+        var rest = from.Stored.ToList();
+        rest.RemoveAt(dataIndex);
+        SetScienceState(vesselIndex, fromPartId, from.WithStored(rest));
+        AddToContainer(vesselIndex, toPartId, d);
+        return null;
+    }
+
+    /// <summary>Throws away stored result <paramref name="dataIndex"/> of a part's container (plan 405). Returns null, or why not.</summary>
+    public string? DiscardStoredData(int vesselIndex, string partId, int dataIndex)
+    {
+        if (ActorFor(vesselIndex, vesselIndex >= 0 && vesselIndex < World.Vessels.Count && TryFindPart(World.Vessels[vesselIndex], partId, out var p) ? p.PartName : null) == ScienceActor.None)
+            return "not controlled";
+        var state = ScienceStateOf(vesselIndex, partId);
+        if (dataIndex < 0 || dataIndex >= state.Stored.Count)
+            return "no data";
+        var rest = state.Stored.ToList();
+        rest.RemoveAt(dataIndex);
+        SetScienceState(vesselIndex, partId, state.WithStored(rest));
+        return null;
+    }
+
+    // ---- part window actions ---------------------------------------------------------------------------------------------------------
+
+    private void AddScienceActions(List<PartAction> actions, int vesselIndex, WorldVessel entry, string partInstanceId, string partName)
+    {
+        if (!HasScienceModules(partName))
+            return;
+        var actor = ActorFor(vesselIndex, partName);
+        var state = ScienceStateOf(vesselIndex, partInstanceId);
+        var experiments = ExperimentModulesOf(partName);
+        var inv = CultureInfo.InvariantCulture;
+        for (var k = 0; k < experiments.Count; k++)
+        {
+            var m = experiments[k];
+            if (ScienceExperiments?.Find(m.ExperimentId) is not { } def)
+                continue;
+            var ms = state.Module(k);
+            var runWhy = ExperimentRunRefusal(vesselIndex, partInstanceId, k);
+            // hideUIwhenUnavailable: a button that can never work here is not drawn at all.
+            var hidden = m.HideUiWhenUnavailable && (SituationRefusal(def, m) is not null || actor == ScienceActor.None);
+            if (!hidden && (actor != ScienceActor.None || runWhy is null))
+                actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, "Run " + def.Title), runWhy is null, runWhy));
+            if (ms.Data is not null)
+            {
+                actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, "Review data"), actor != ScienceActor.None, actor == ScienceActor.None ? "not controlled" : null));
+                if (actor is ScienceActor.Outside or ScienceActor.Self && m.DataIsCollectable)
+                {
+                    var takeWhy = (actor == ScienceActor.Outside ? ReachRefusal(vesselIndex, partInstanceId, m.InteractionRange ?? DefaultScienceReachMetres) : null)
+                        ?? (OwnPersonPartId(out var sv) is { } sp && ms.Data is { } dd ? ContainerCannotTake(sv, sp, dd) : "no container");
+                    actions.Add(new PartAction(ActionScienceTakePrefix + k.ToString(inv), ScienceText(m.CollectActionName, "Take data"), takeWhy is null, takeWhy));
+                }
+            }
+            if (ms.Deployed || ms.Data is not null)
+            {
+                var resetWhy = ExperimentResetRefusal(vesselIndex, partInstanceId, k);
+                if (resetWhy is null || actor != ScienceActor.None)
+                    actions.Add(new PartAction(ActionScienceResetPrefix + k.ToString(inv), ScienceText(m.ResetActionName, "Reset"), resetWhy is null, resetWhy));
+            }
+        }
+        var containers = ContainerModulesOf(partName);
+        if (containers.Count > 0 && actor != ScienceActor.None)
+        {
+            var c = containers[0];
+            var count = state.Stored.Count;
+            actions.Add(new PartAction(ActionScienceContainerReview,
+                ScienceText(c.ReviewActionName, "Review stored data") + " (" + count.ToString(inv) + ")", count > 0 && actor != ScienceActor.Outside || count > 0 && ReachRefusal(vesselIndex, partInstanceId, c.StorageRange > 0 ? c.StorageRange : DefaultScienceReachMetres) is null,
+                count == 0 ? "empty" : null));
+            if (actor == ScienceActor.Outside)
+            {
+                var storeWhy = ContainerStoreRefusal(vesselIndex, partInstanceId);
+                actions.Add(new PartAction(ActionScienceContainerStore, ScienceText(c.StoreActionName, "Store experiments"), storeWhy is null, storeWhy));
+                var collectWhy = ContainerCollectRefusal(vesselIndex, partInstanceId);
+                actions.Add(new PartAction(ActionScienceContainerCollect, ScienceText(c.CollectActionName, "Take data"), collectWhy is null, collectWhy));
+            }
+        }
+        if (TryLabOf(partName, out var lab, out var converter) && converter is not null && actor == ScienceActor.Inside)
+        {
+            var on = ScienceStateOf(vesselIndex, partInstanceId).Lab?.Running ?? false;
+            var why = on ? null : LabCannotRun(vesselIndex, partInstanceId, lab);
+            actions.Add(new PartAction(ActionScienceLabToggle,
+                ScienceText(on ? converter.StopActionName : converter.StartActionName, on ? "Stop research" : "Start research"), why is null, why));
+        }
+    }
+
+    /// <summary>Runs one of the science part actions (plan 405). Null, or why not.</summary>
+    private string? ExecuteScienceAction(int vesselIndex, string partInstanceId, string actionId)
+    {
+        static bool Index(string id, string prefix, out int k) =>
+            int.TryParse(id.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out k);
+        int module;
+        if (actionId.StartsWith(ActionScienceRunPrefix, StringComparison.Ordinal) && Index(actionId, ActionScienceRunPrefix, out module))
+            return RunExperiment(vesselIndex, partInstanceId, module);
+        if (actionId.StartsWith(ActionScienceResetPrefix, StringComparison.Ordinal) && Index(actionId, ActionScienceResetPrefix, out module))
+            return ResetExperiment(vesselIndex, partInstanceId, module);
+        if (actionId.StartsWith(ActionScienceTakePrefix, StringComparison.Ordinal) && Index(actionId, ActionScienceTakePrefix, out module))
+            return TakeExperimentData(vesselIndex, partInstanceId, module);
+        if (actionId.StartsWith(ActionScienceReviewPrefix, StringComparison.Ordinal) && Index(actionId, ActionScienceReviewPrefix, out module))
+        {
+            if (ScienceStateOf(vesselIndex, partInstanceId).Module(module).Data is null)
+                return "no data";
+            _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partInstanceId, module, ScienceDialogMode.Review));
+            return null;
+        }
+        switch (actionId)
+        {
+            case ActionScienceContainerReview:
+                if (ScienceStateOf(vesselIndex, partInstanceId).Stored.Count == 0)
+                    return "no data";
+                _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partInstanceId, ScienceDialogRequest.ContainerModule, ScienceDialogMode.Review));
+                return null;
+            case ActionScienceContainerStore: return StoreCarriedData(vesselIndex, partInstanceId);
+            case ActionScienceContainerCollect: return CollectContainerData(vesselIndex, partInstanceId);
+            case ActionScienceLabToggle: return ToggleLab(vesselIndex, partInstanceId);
+        }
+        return "unknown science action";
+    }
+
+    private static bool IsScienceActionId(string actionId) =>
+        actionId.StartsWith("Science", StringComparison.Ordinal);
+
+    // ---- the dialog ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The dialog the head should show next, or null when none is waiting (plan 405).</summary>
+    public ScienceDialogRequest? PendingScienceDialog
+    {
+        get
+        {
+            // A request whose part is gone (the person boarded, the vessel was recovered) can show nothing: it is dropped.
+            while (_scienceDialogs.Count > 0 && ResolveDialogVessel(_scienceDialogs.Peek()) < 0)
+                _scienceDialogs.Dequeue();
+            return _scienceDialogs.Count > 0 ? _scienceDialogs.Peek() : null;
+        }
+    }
+
+    /// <summary>The head shows the next dialog's window; call it when that window was closed (or to discard a request).</summary>
+    public void DismissScienceDialog()
+    {
+        if (_scienceDialogs.Count > 0)
+            _scienceDialogs.Dequeue();
+    }
+
+    /// <summary>Opens the dialog on a part's holdings without a part action (the harness, a hotkey).</summary>
+    public void RequestScienceDialog(ScienceDialogRequest request) => _scienceDialogs.Enqueue(request);
+
+    private int ResolveDialogVessel(ScienceDialogRequest request)
+    {
+        // The vessel may have moved in the list since the request (a control switch): find it by name and part.
+        if (request.VesselIndex >= 0 && request.VesselIndex < World.Vessels.Count
+            && string.Equals(VesselNameOf(request.VesselIndex), request.VesselName, StringComparison.Ordinal)
+            && TryFindPart(World.Vessels[request.VesselIndex], request.PartId, out _))
+            return request.VesselIndex;
+        for (var i = 0; i < World.Vessels.Count; i++)
+            if (string.Equals(VesselNameOf(i), request.VesselName, StringComparison.Ordinal) && TryFindPart(World.Vessels[i], request.PartId, out _))
+                return i;
+        return -1;
+    }
+
+    /// <summary>What the dialog for <paramref name="request"/> shows now, or null when the part is gone (plan 405).</summary>
+    public ScienceDialogModel? BuildScienceDialog(ScienceDialogRequest request)
+    {
+        var vi = ResolveDialogVessel(request);
+        if (vi < 0)
+            return null;
+        TryFindPart(World.Vessels[vi], request.PartId, out var part);
+        var partTitle = GetPartInfo(vi, request.PartId)?.DisplayName ?? part.PartName ?? "";
+        var state = ScienceStateOf(vi, request.PartId);
+        var entries = new List<ScienceDialogEntry>();
+        if (request.Module == ScienceDialogRequest.ContainerModule)
+        {
+            for (var i = 0; i < state.Stored.Count; i++)
+                entries.Add(DialogEntry(vi, request.PartId, part, ScienceDialogRequest.ContainerModule, i, state.Stored[i]));
+        }
+        else if (state.Module(request.Module).Data is { } d)
+        {
+            entries.Add(DialogEntry(vi, request.PartId, part, request.Module, 0, d));
+        }
+        var footer = "";
+        if (request.Module == ScienceDialogRequest.ContainerModule)
+        {
+            footer = state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
+                + state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
+            if (TryLabOf(part.PartName, out var lab, out _) && lab.DataStorage > 0)
+                footer += " of " + lab.DataStorage.ToString("0", CultureInfo.InvariantCulture);
+        }
+        var title = request.Mode == ScienceDialogMode.Result && entries.Count == 1 ? entries[0].Title : "Science data";
+        return new ScienceDialogModel(title, partTitle, entries, footer);
+    }
+
+    private ScienceDialogEntry DialogEntry(int vi, string partId, CraftAssemblyPart part, int module, int dataIndex, ScienceData d)
+    {
+        var def = ScienceExperiments?.Find(d.ExperimentId);
+        var subjectLine = d.BodyName + ", " + d.Situation.Words();
+        if (SubjectBiomeOf(d) is { Length: > 0 } biome)
+            subjectLine += ", " + biome;
+        var data = d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
+        if (d.LabBoost > 1e-9)
+            data += ", lab boost " + (d.LabBoost * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%";
+        var value = "";
+        if (def is not null)
+        {
+            var rec = ScienceValueEstimate.Recovered(def, ScienceBodies, d.BodyName, d.Situation);
+            var xmit = ScienceValueEstimate.Transmitted(def, ScienceBodies, d.BodyName, d.Situation, d.TransmitScalar, d.LabBoost);
+            value = "Worth about " + rec.ToString("0.#", CultureInfo.InvariantCulture) + " science recovered, "
+                + xmit.ToString("0.#", CultureInfo.InvariantCulture) + " transmitted";
+        }
+        var text = ScienceText(d.ResultKey, "");
+        return new ScienceDialogEntry(module, dataIndex, d.Title, subjectLine, text, data, value, DialogButtons(vi, partId, part, module, dataIndex, d));
+    }
+
+    // The biome is the tail of the subject id after the situation token (empty when the subject carries none).
+    private static string SubjectBiomeOf(ScienceData d)
+    {
+        var marker = "@" + d.BodyName + d.Situation.Token();
+        var at = d.SubjectId.IndexOf(marker, StringComparison.Ordinal);
+        return at < 0 ? "" : d.SubjectId.Substring(at + marker.Length);
+    }
+
+    private IReadOnlyList<ScienceDialogButton> DialogButtons(int vi, string partId, CraftAssemblyPart part, int module, int dataIndex, ScienceData d)
+    {
+        var buttons = new List<ScienceDialogButton>();
+        var actor = ActorFor(vi, part.PartName);
+        var inModule = module != ScienceDialogRequest.ContainerModule;
+        buttons.Add(new ScienceDialogButton(ScienceDialogButton.Keep, inModule ? "Keep" : "Close", true, null));
+        var xmitWhy = actor == ScienceActor.None ? "not controlled" : actor == ScienceActor.Outside ? "go back to the vessel" : TransmitRefusal(vi, d);
+        buttons.Add(new ScienceDialogButton(ScienceDialogButton.Transmit, "Transmit", xmitWhy is null, xmitWhy));
+        if (inModule)
+        {
+            var resetWhy = ExperimentResetRefusal(vi, partId, module);
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Reset, "Reset", resetWhy is null, resetWhy));
+            if (actor is ScienceActor.Outside or ScienceActor.Self)
+            {
+                var takeWhy = (ExperimentModulesOf(part.PartName) is { } ms && module < ms.Count && !ms[module].DataIsCollectable) ? "cannot be collected"
+                    : (actor == ScienceActor.Outside ? ReachRefusal(vi, partId, DefaultScienceReachMetres) : null)
+                      ?? (OwnPersonPartId(out var sv) is { } sp ? ContainerCannotTake(sv, sp, d) : "no container");
+                buttons.Add(new ScienceDialogButton(ScienceDialogButton.Take, "Take data", takeWhy is null, takeWhy));
+            }
+        }
+        else
+        {
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Discard, "Discard", actor != ScienceActor.None, actor == ScienceActor.None ? "not controlled" : null));
+            if (World.Vessels[vi].AssemblyParts is { } parts)
+            {
+                foreach (var other in parts)
+                {
+                    if (other.PartInstanceId == partId || !TransferAllowed(vi, partId, other.PartInstanceId))
+                        continue;
+                    var why = ContainerCannotTake(vi, other.PartInstanceId, d);
+                    buttons.Add(new ScienceDialogButton(ScienceDialogButton.TransferPrefix + other.PartInstanceId, "Move to " + (GetPartInfo(vi, other.PartInstanceId)?.DisplayName ?? other.PartName), why is null, why));
+                }
+            }
+        }
+        if (LabTargetFor(vi, partId, d) is { } labPart)
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Lab, "Lab", labPart.Why is null, labPart.Why));
+        return buttons;
+    }
+
+    /// <summary>
+    /// Runs a click in the dialog (plan 405): <paramref name="module"/> and <paramref name="dataIndex"/> are the entry's. Returns null, or why not; the head
+    /// shows the model again afterwards, and closes the window when <see cref="ScienceDialogButton.Keep"/> was pressed.
+    /// </summary>
+    public string? ExecuteScienceDialogAction(ScienceDialogRequest request, int module, int dataIndex, string buttonId)
+    {
+        var vi = ResolveDialogVessel(request);
+        if (vi < 0)
+            return "the part is gone";
+        var partId = request.PartId;
+        TryFindPart(World.Vessels[vi], partId, out var part);
+        var inModule = module != ScienceDialogRequest.ContainerModule;
+        var state = ScienceStateOf(vi, partId);
+        ScienceData? d = inModule ? state.Module(module).Data : dataIndex >= 0 && dataIndex < state.Stored.Count ? state.Stored[dataIndex] : null;
+        if (d is null && buttonId != ScienceDialogButton.Keep)
+            return "no data";
+        switch (buttonId)
+        {
+            case ScienceDialogButton.Keep:
+                return null;
+            case ScienceDialogButton.Transmit:
+                return StartTransmission(vi, partId, module, d!);
+            case ScienceDialogButton.Reset:
+                return ResetExperiment(vi, partId, module);
+            case ScienceDialogButton.Discard:
+                return DiscardStoredData(vi, partId, dataIndex);
+            case ScienceDialogButton.Take:
+                return TakeExperimentData(vi, partId, module);
+            case ScienceDialogButton.Lab:
+                return FileIntoLab(vi, partId, module, dataIndex, d!);
+        }
+        if (buttonId.StartsWith(ScienceDialogButton.TransferPrefix, StringComparison.Ordinal) && !inModule)
+            return TransferStoredData(vi, partId, dataIndex, buttonId.Substring(ScienceDialogButton.TransferPrefix.Length));
+        return "unknown button";
+    }
+
+    // ---- info lines for the part window ----------------------------------------------------------------------------------------------
+
+    /// <summary>The part window's science lines for a part (plan 405): one per experiment module, the container, a transmission under way, the lab.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> GetScienceInfoLines(int vesselIndex, string partId)
+    {
+        var lines = new List<KeyValuePair<string, string>>();
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !HasScienceModules(part.PartName))
+            return lines;
+        var state = ScienceStateOf(vesselIndex, partId);
+        var experiments = ExperimentModulesOf(part.PartName);
+        for (var k = 0; k < experiments.Count; k++)
+        {
+            var ms = state.Module(k);
+            var title = ScienceExperiments?.Find(experiments[k].ExperimentId)?.Title ?? experiments[k].ExperimentId;
+            var status = ms.Inoperable ? "inoperable"
+                : ms.Data is { } d ? "holds " + d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits"
+                : ms.Deployed ? "used, needs a reset" : "ready";
+            lines.Add(new KeyValuePair<string, string>("Science" + k.ToString(CultureInfo.InvariantCulture), "Experiment " + title + ": " + status));
+        }
+        if (ContainerModulesOf(part.PartName).Count > 0)
+            lines.Add(new KeyValuePair<string, string>("ScienceStored",
+                "Stored data: " + state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, " + state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture) + " Mits"));
+        if (TransmissionStatusText(vesselIndex, partId) is { } xmit)
+            lines.Add(new KeyValuePair<string, string>("ScienceTransmit", xmit));
+        if (LabStatusText(vesselIndex, partId) is { } lab)
+            lines.Add(new KeyValuePair<string, string>("ScienceLab", lab));
+        return lines;
+    }
+}

@@ -894,6 +894,8 @@ public sealed partial class DemoFreePlaySession
         World.SetCrew(b.Vessel, seated);
         World.SetCrew(PrimaryVesselIndex, null);
         World.Roster.SetStatus(name, CrewStatus.Assigned);
+        // Plan 405: what the person carries goes into the craft they board.
+        MoveBoardingData(PrimaryVesselIndex, b.Vessel, b.Part);
 
         var switched = SwitchControlTo(b.Vessel);
         if (switched is not null)

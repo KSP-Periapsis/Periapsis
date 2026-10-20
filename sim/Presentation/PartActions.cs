@@ -144,6 +144,7 @@ public sealed partial class DemoFreePlaySession
         if (isControlled && PrimaryKind == VesselKind.Eva && string.Equals(partName, EvaPartName, StringComparison.Ordinal))
         {
             AddEvaActions(actions);
+            AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
             return actions;
         }
 
@@ -397,6 +398,9 @@ public sealed partial class DemoFreePlaySession
                 isControlled ? null : "not controlled"));
         }
 
+        // Plan 405: experiments, containers and labs (a person outside also reaches the parts of other craft).
+        AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
+
         return actions;
     }
 
@@ -453,6 +457,9 @@ public sealed partial class DemoFreePlaySession
         }
         if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))
             return BoardPart(vesselIndex, partInstanceId);
+        // Plan 405: science actions carry their own rule for who may act (a person outside reaches another craft's parts).
+        if (IsScienceActionId(actionId) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteScienceAction(vesselIndex, partInstanceId, actionId);
         if (vesselIndex != PrimaryVesselIndex)
             return "actions only on controlled vessel";
         if (string.IsNullOrEmpty(actionId))

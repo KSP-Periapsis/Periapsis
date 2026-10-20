@@ -59,9 +59,10 @@ public class FlagDecalCensus350Tests
             }
         }
         _out.WriteLine($"parts with a FlagDecal module {withModule}; with a model file {withModel}; quads {quadsFound} of {quadsTotal} found as mesh objects; missing: {string.Join(", ", missing)}");
-        // Measured 2026-10-18: 31 parts carry the module, 26 of them have a model file (the others are a person outside and the planted flag, built by the game's code). 25 of the 27
+        // Measured 2026-10-18: 31 parts carry the module, 26 of them have a model file (the others are a person outside and the planted flag, built by the game's code). Plan 405: 35, because the
+        // catalogue now keeps the base game's person parts (four of them carry the module) rather than the expansion's one-module fragments of the same names (docs/33 section 9.5). 25 of the 27
         // quad names are mesh objects of their model; the two engines below name a transform their model does not have, so the original draws no decal on them either.
-        Assert.Equal(31, withModule);
+        Assert.Equal(35, withModule);
         Assert.Equal(26, withModel);
         Assert.Equal(27, quadsTotal);
         Assert.Equal(25, quadsFound);

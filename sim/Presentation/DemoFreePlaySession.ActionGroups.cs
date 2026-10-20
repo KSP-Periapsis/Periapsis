@@ -320,6 +320,9 @@ public sealed partial class DemoFreePlaySession
             : new[] { ActionToggleConverterPrefix + a.Key.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         PartActionKind.HibernateToggle => new[] { ActionToggleHibernation },
         PartActionKind.Undock => new[] { ActionUndockHere },
+        PartActionKind.ExperimentRun => new[] { ActionScienceRunPrefix + a.Key.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+        PartActionKind.ExperimentReset => new[] { ActionScienceResetPrefix + a.Key.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+        PartActionKind.ContainerCollectAll => new[] { ActionScienceContainerCollect },
         _ => Array.Empty<string>(),
     };
 
