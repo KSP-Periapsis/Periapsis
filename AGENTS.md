@@ -403,6 +403,8 @@ means the user then tests the real code path rather than your temporary tweak.
   - Shell commands: short and single-purpose, with absolute paths. No `rm -rf` (use a fresh, uniquely named output folder per run),
     no helper run scripts or loops (launch Godot directly, one launch at a time, and make sure it exits), no Python patch scripts on
     source files (use an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
+  - Harness runs are silent: launch Godot with `--audio-driver Dummy` (the owner may be in a meeting). The `sound` scenario reads
+    player state, not the audio device, so it works the same.
   - Harness runs use temporary `-saves`, `-content-settings`, `-game-settings` and `PERIAPSIS_GAME_SETTINGS`, a fresh `-saves`
     folder each run, and low graphics quality unless the check is about visuals. Never touch the owner's real saves or settings.
   - Unity is frozen: no `unity/` edits. Install content is read at runtime only and never committed.
