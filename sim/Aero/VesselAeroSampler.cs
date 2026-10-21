@@ -799,13 +799,30 @@ public static class VesselAeroSampler
         double deflectionRadians = 0,
         Vec3? centreOfLiftOffset = null,
         Vec3 angularVelocityBody = default,
+        LinkMotion? link = null) =>
+        SampleLiftingSurface(part.LocalPose, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density, physics, deflectionRadians, centreOfLiftOffset, angularVelocityBody, link);
+
+    /// <summary>plan 472:<see cref="SampleLiftingSurface(CraftAssemblyPart, LiftingSurfaceEntry, LiftingSurfaceCurveSet, Quat, Vec3, double, double, double, PhysicsConfig, double, Vec3?, Vec3, LinkMotion?)"/> for a pose alone (a rotor's blade turned about its axis needs no copy of the part record).</summary>
+    public static (Vec3 Force, Vec3 Torque) SampleLiftingSurface(
+        Pose pose,
+        LiftingSurfaceEntry surfData,
+        LiftingSurfaceCurveSet curveSet,
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        double speed,
+        double mach,
+        double density,
+        PhysicsConfig physics,
+        double deflectionRadians = 0,
+        Vec3? centreOfLiftOffset = null,
+        Vec3 angularVelocityBody = default,
         LinkMotion? link = null)
     {
-        var partToVessel = orientation * part.LocalPose.Rotation;
+        var partToVessel = orientation * pose.Rotation;
 
         // Lever arm: the part's CoM-relative position, moved to its centre of lift when it declares one (plan 233:
         // CoLOffset, in the part's own axes, through the same body basis and part rotation as the CoP path).
-        var leverArm = part.LocalPose.Position;
+        var leverArm = pose.Position;
         if (centreOfLiftOffset is { } col)
             leverArm += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(col));
 

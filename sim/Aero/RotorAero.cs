@@ -170,6 +170,8 @@ public static class RotorBladeAero
         var torque = new Vec3[count];
         var speed = velocity.Magnitude;
         var mach = speed * set.MachPerSpeed;
+        var turns = new Quat[count][];
+        var ks = AzimuthsPerRotor(set, parts);
         for (var i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
@@ -182,7 +184,9 @@ public static class RotorBladeAero
             Vec3? col = occlusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var offset) ? offset : null;
             var control = rotor.ControlOf(part.PartInstanceId);
             var deflection = CollectiveDeflection(rotor, part, entry, control);
-            var (f, t) = SampleBlade(set, rotor, part, entry, curveSet, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody, Steers(entry, control) && set.SteerCommand.SqrMagnitude > 0, control);
+            var steer = Steers(entry, control) && set.SteerCommand.SqrMagnitude > 0;
+            var (f, t) = SampleBlade(set, rotor, part, entry, curveSet, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody, steer, control,
+                ks[r], ref turns[r]);
             force[r] += f;
             torque[r] += t;
         }
@@ -215,24 +219,102 @@ public static class RotorBladeAero
     /// <summary>One blade's mean force and torque about the centre of mass over a revolution (or where it stands when the rotor is stopped).</summary>
     private static (Vec3 Force, Vec3 Torque) SampleBlade(
         RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet,
-        Vec3 velocity, double speed, double mach, double density, PhysicsConfig physics, double deflection, Vec3? col, Vec3 angularVelocityBody, bool steer, BladeControl? control)
+        Vec3 velocity, double speed, double mach, double density, PhysicsConfig physics, double deflection, Vec3? col, Vec3 angularVelocityBody, bool steer, BladeControl? control,
+        int k, ref Quat[]? turns)
     {
         var stopped = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega;
-        var k = stopped ? 1 : set.AzimuthSamples;
+        turns ??= TurnsOf(rotor, set.AzimuthSamples);
+        var linkBase = stopped ? (LinkMotion?)null : new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed);
+        // A blade with a displaced velocity (displaceVelocity and velocityOffset, in its own axes) meets the air at that point, not at its lift point.
+        Vec3? displaced = !stopped && entry.DisplaceVelocity && entry.VelocityOffset is { Length: 3 } vo ? CraftAssembly.AssemblyToBodyPosition(new Vec3(vo[0], vo[1], vo[2])) : null;
         var force = Vec3.Zero;
         var torque = Vec3.Zero;
         for (var s = 0; s < k; s++)
         {
-            var (posed, link) = BladeAt(set, rotor, part, entry, s, stopped);
+            Pose pose;
+            LinkMotion? link = linkBase;
+            if (stopped)
+                pose = part.LocalPose;
+            else
+            {
+                var turn = turns[s * (set.AzimuthSamples / k)];
+                var pos = part.LocalPose.Position;
+                pose = new Pose(rotor.Pivot + turn.Rotate(pos - rotor.Pivot), (turn * part.LocalPose.Rotation).Normalized);
+                if (displaced is { } offset)
+                    link = linkBase!.Value with { FlowPoint = pose.Position + pose.Rotation.Rotate(offset) };
+            }
             var d = deflection;
             // plan 463: a steering blade follows the control command the way a wing's control surface does; as it turns, the sign of its response on each axis turns with it (a cyclic).
             if (steer)
-                d += SteerDeflection(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, deflection);
-            var (f, t) = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, d, col, angularVelocityBody, link);
+                d += SteerDeflection(set, pose, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, deflection);
+            var (f, t) = VesselAeroSampler.SampleLiftingSurface(pose, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, d, col, angularVelocityBody, link);
             force += f;
             torque += t;
         }
         return (force / k, torque / k);
+    }
+
+    /// <summary>The rotation of the rotor's blades about its axis at each of the <paramref name="k"/> azimuths of a revolution.</summary>
+    private static Quat[] TurnsOf(RotorBladeSet rotor, int k)
+    {
+        var turns = new Quat[k];
+        for (var s = 0; s < k; s++)
+            turns[s] = Quat.FromAxisAngle(rotor.Axis, 2.0 * System.Math.PI * s / k);
+        return turns;
+    }
+
+    /// <summary>
+    /// plan 472: the azimuths each rotor's blades are averaged over: <see cref="RotorAeroSet.AzimuthSamples"/> (a stopped rotor: 1), except for a ring that already stands at a revolution's azimuths. A rotor with at least that many
+    /// blades whose largest gap between neighbours (about the spin axis) is no wider than one azimuth step is sampled where its blades stand (1 azimuth each): the ring is the sweep, and sweeping 24 blades through 8 azimuths
+    /// each only meets the same poses 8 times over (192 blades cost 1,536 surface samples, now 192). A blade on the axis (no azimuth of its own) or a ring with a gap keeps the full sweep.
+    /// </summary>
+    private static int[] AzimuthsPerRotor(RotorAeroSet set, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        var count = set.Rotors.Count;
+        var ks = new int[count];
+        var full = set.AzimuthSamples;
+        List<double>?[]? angles = null;
+        for (var r = 0; r < count; r++)
+        {
+            var rotor = set.Rotors[r];
+            ks[r] = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega ? 1 : full;
+            if (ks[r] > 1 && rotor.BladeIds.Count >= full)
+                (angles ??= new List<double>?[count])[r] = new List<double>(rotor.BladeIds.Count);
+        }
+        if (angles is null)
+            return ks;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var r = set.RotorOf(parts[i].PartInstanceId);
+            if (r < 0 || angles[r] is not { } list)
+                continue;
+            var rotor = set.Rotors[r];
+            var offset = parts[i].LocalPose.Position - rotor.Pivot;
+            var radial = offset - rotor.Axis * Vec3.Dot(offset, rotor.Axis);
+            if (radial.SqrMagnitude < 1e-6)
+            {
+                angles[r] = null;
+                continue;
+            }
+            // The azimuth about the axis, from a fixed direction in the plane normal to it.
+            var e1 = System.Math.Abs(rotor.Axis.X) < 0.9 ? Vec3.UnitX : Vec3.UnitY;
+            e1 = (e1 - rotor.Axis * Vec3.Dot(e1, rotor.Axis)).Normalized;
+            var e2 = Vec3.Cross(rotor.Axis, e1);
+            list.Add(System.Math.Atan2(Vec3.Dot(radial, e2), Vec3.Dot(radial, e1)));
+        }
+        var step = 2.0 * System.Math.PI / full;
+        for (var r = 0; r < count; r++)
+        {
+            if (angles![r] is not { Count: > 0 } list || list.Count < full)
+                continue;
+            list.Sort();
+            var widest = list[0] + 2.0 * System.Math.PI - list[^1];
+            for (var j = 1; j < list.Count; j++)
+                widest = System.Math.Max(widest, list[j] - list[j - 1]);
+            if (widest <= step * 1.0001)
+                ks[r] = 1;
+        }
+        return ks;
     }
 
     /// <summary>
@@ -254,16 +336,16 @@ public static class RotorBladeAero
     }
 
     /// <summary>The blade of <paramref name="part"/> at azimuth step <paramref name="s"/> of its revolution (turned rigidly about the axis through the pivot) and the link motion it meets the air with (null for a stopped rotor).</summary>
-    private static (CraftAssemblyPart Posed, LinkMotion? Link) BladeAt(RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, int s, bool stopped)
+    private static (Pose Posed, LinkMotion? Link) BladeAt(RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, int s, bool stopped, Quat[] turns)
     {
         if (stopped)
-            return (part, null);
+            return (part.LocalPose, null);
         var linkBase = new LinkMotion(rotor.Axis * rotor.Omega, rotor.Pivot, Vec3.Zero, set.MachPerSpeed);
         // A blade with a displaced velocity (displaceVelocity and velocityOffset, in its own axes) meets the air at that point, not at its lift point.
         Vec3? displaced = entry.DisplaceVelocity && entry.VelocityOffset is { Length: 3 } vo ? CraftAssembly.AssemblyToBodyPosition(new Vec3(vo[0], vo[1], vo[2])) : null;
-        var turn = Quat.FromAxisAngle(rotor.Axis, 2.0 * System.Math.PI * s / set.AzimuthSamples);
-        var posed = part with { LocalPose = new Pose(rotor.Pivot + turn.Rotate(part.LocalPose.Position - rotor.Pivot), (turn * part.LocalPose.Rotation).Normalized) };
-        var link = displaced is { } offset ? linkBase with { FlowPoint = posed.LocalPose.Position + posed.LocalPose.Rotation.Rotate(offset) } : linkBase;
+        var turn = turns[s];
+        var posed = new Pose(rotor.Pivot + turn.Rotate(part.LocalPose.Position - rotor.Pivot), (turn * part.LocalPose.Rotation).Normalized);
+        var link = displaced is { } offset ? linkBase with { FlowPoint = posed.Position + posed.Rotation.Rotate(offset) } : linkBase;
         return (posed, link);
     }
 
@@ -273,7 +355,7 @@ public static class RotorBladeAero
     /// law five times what the stock helicopter's blades gave).
     /// </summary>
     private static Vec3 Response(
-        RotorAeroSet set, CraftAssemblyPart posed, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet, Vec3 velocity, double speed, double mach, double density,
+        RotorAeroSet set, Pose posed, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet, Vec3 velocity, double speed, double mach, double density,
         PhysicsConfig physics, Vec3? col, Vec3 angularVelocityBody, LinkMotion? link, BladeControl? control, double collective)
     {
         var range = SteerRangeRadians(entry, control);
@@ -302,7 +384,7 @@ public static class RotorBladeAero
 
     /// <summary>The deflection the control command asks of a blade at this pose: the range times the command summed over the axes the blade takes part in, with the signs of its response, limited to the range.</summary>
     private static double SteerDeflection(
-        RotorAeroSet set, CraftAssemblyPart posed, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet, Vec3 velocity, double speed, double mach, double density,
+        RotorAeroSet set, Pose posed, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet, Vec3 velocity, double speed, double mach, double density,
         PhysicsConfig physics, Vec3? col, Vec3 angularVelocityBody, LinkMotion? link, BladeControl? control, double collective)
     {
         var signs = AxisSigns(entry, Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, collective), control);
@@ -326,6 +408,8 @@ public static class RotorBladeAero
             return Vec3.Zero;
         var speed = velocity.Magnitude;
         var mach = speed * set.MachPerSpeed;
+        var turns = new Quat[set.Rotors.Count][];
+        var ks = AzimuthsPerRotor(set, parts);
         var sum = Vec3.Zero;
         for (var i = 0; i < parts.Count; i++)
         {
@@ -340,10 +424,11 @@ public static class RotorBladeAero
             var collective = CollectiveDeflection(rotor, part, entry, control);
             Vec3? col = occlusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var offset) ? offset : null;
             var stopped = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega;
-            var k = stopped ? 1 : set.AzimuthSamples;
+            var k = ks[r];
+            turns[r] ??= TurnsOf(rotor, set.AzimuthSamples);
             for (var s = 0; s < k; s++)
             {
-                var (posed, link) = BladeAt(set, rotor, part, entry, s, stopped);
+                var (posed, link) = BladeAt(set, rotor, part, entry, s * (set.AzimuthSamples / k), stopped, turns[r]);
                 var response = Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, collective);
                 var signs = AxisSigns(entry, response, control);
                 sum += new Vec3(signs.X != 0 ? System.Math.Abs(response.X) : 0.0, signs.Y != 0 ? System.Math.Abs(response.Y) : 0.0, signs.Z != 0 ? System.Math.Abs(response.Z) : 0.0) / k;

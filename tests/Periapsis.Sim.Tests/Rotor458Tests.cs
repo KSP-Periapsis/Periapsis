@@ -324,6 +324,22 @@ public class Rotor458Tests
     }
 
     [Fact]
+    public void A_ring_with_as_many_blades_as_azimuths_is_sampled_where_it_stands_and_agrees_with_the_full_sweep_plan_472()
+    {
+        // 12 blades, 30 degrees apart, in a crosswind and a climb: 8 azimuths take the ring as it stands (12 samples); 16 azimuths (more than blades) sweep every blade through all 16 (192 samples).
+        var ring = Ring(12);
+        var wind = new Vec3(12.0, 4.0, 6.0);
+        foreach (var pitch in new[] { 0.0, 0.5 })
+        {
+            var stands = Sample(SetOf(ring, 80.0, pitch, 8), ring, wind);
+            var swept = Sample(SetOf(ring, 80.0, pitch, 16), ring, wind);
+            Assert.True(swept.Force.Magnitude > 1.0);
+            Assert.True((stands.Force - swept.Force).Magnitude < 0.01 * swept.Force.Magnitude + 1e-6, $"pitch {pitch}: {stands.Force} vs {swept.Force}");
+            Assert.True((stands.Torque - swept.Torque).Magnitude < 0.02 * swept.Torque.Magnitude + 1e-3, $"pitch {pitch}: {stands.Torque} vs {swept.Torque}");
+        }
+    }
+
+    [Fact]
     public void A_ring_of_blades_in_still_air_makes_the_closed_form_thrust_and_drag_torque_with_no_side_force()
     {
         foreach (var n in new[] { 2, 3, 4, 6 })
