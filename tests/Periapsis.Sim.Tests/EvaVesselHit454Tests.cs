@@ -61,7 +61,7 @@ public class EvaVesselHit454Tests
     // ---- in a session --------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The pod is controlled and the person stands 5 m from it, held on the ground (so the person is vessel 1).</summary>
-    private static (DemoFreePlaySession S, Vec3 PersonBf, Vec3 Direction) PodControlledPersonStanding()
+    internal static (DemoFreePlaySession S, Vec3 PersonBf, Vec3 Direction) PodControlledPersonStanding()
     {
         var s = EvaSessionTests.CreatePodOnTheGround();
         Assert.Null(s.GoEva(s.PrimaryCrew.Values.Single().Single()));
@@ -86,7 +86,7 @@ public class EvaVesselHit454Tests
     }
 
     /// <summary>Flies the controlled pod at the standing person at <paramref name="speed"/> m/s from 4 m away, a little off the ground; steps until a result or 2 s.</summary>
-    private static void DriveAtThePerson(DemoFreePlaySession s, Vec3 personBf, Vec3 direction, double speed)
+    internal static void DriveAtThePerson(DemoFreePlaySession s, Vec3 personBf, Vec3 direction, double speed)
     {
         s.TryPrimaryPhys(out var pod, out var body);
         var th = body.RotationAngleAt(pod.UniversalTime);
@@ -115,8 +115,8 @@ public class EvaVesselHit454Tests
         _output.WriteLine($"pod speed after {speedAfter:F2} m/s");
         Assert.True(speedAfter > 5.5, "a pod of tonnes is hardly slowed by a person");
 
-        // The thrown person comes down, is held again, and is no longer drawn limp.
-        for (var i = 0; i < 400; i++)
+        // The thrown person comes down, tumbles, lies still and stands up (plan 462), is held again and no longer drawn limp.
+        for (var i = 0; i < 1500; i++)
             s.Step(0.02);
         Assert.False(s.IsPersonThrown(1));
         Assert.NotNull(s.World.Vessels[1].LandedBodyFixed);

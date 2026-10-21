@@ -149,7 +149,7 @@ public sealed partial class DemoFreePlaySession
             var planting = _flagPlantedUt is { } at && UniversalTime - at >= 0 && UniversalTime - at < CrewClipTable.FlagPlantSeconds;
             return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _evaSwimming, HelmetOn = HelmetOnOf(vesselIndex), Lamp = LampOf(vesselIndex) };
         }
-        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null, HelmetOn: HelmetOnOf(vesselIndex), Lamp: LampOf(vesselIndex), Limp: _struckPersons.Contains(vesselIndex));
+        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null, HelmetOn: HelmetOnOf(vesselIndex), Lamp: LampOf(vesselIndex), Limp: _limpPersons.ContainsKey(vesselIndex));
     }
 
     /// <summary>Plan 411: a person's centre this far above the water plane or less, over deep water, floats instead of falling (m).</summary>
@@ -210,8 +210,11 @@ public sealed partial class DemoFreePlaySession
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
         World.SetThrottle(PrimaryVesselIndex, _controls.Throttle);
         var outgoingAttitude = EffectiveAttitude;
-        var outgoingLanded = IsLanded || _evaOnGround;
         var outgoingKind = PrimaryKind;
+        // Plan 462: a limp person stays limp (and in the bubble) when control leaves them, and a limp one control goes to is limp under control.
+        EvaRagdoll.State? outgoingLimp = outgoingKind == VesselKind.Eva && _evaRagdoll.Limp ? _evaRagdoll : null;
+        EvaRagdoll.State? incomingLimp = _limpPersons.TryGetValue(index, out var limpState) ? limpState : null;
+        var outgoingLanded = (IsLanded || _evaOnGround) && outgoingLimp is null;
         var outgoingBodyFixed = BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime));
         var incoming = _unpacked.TryGetValue(index, out var unpacked) ? unpacked : (PhysicsState?)null;
         var incomingHeld = World.Vessels[index].LandedBodyFixed is not null;
@@ -221,6 +224,9 @@ public sealed partial class DemoFreePlaySession
         _separating.Clear();
         var outgoing = remap(PrimaryVesselIndex);
         _unpacked.Remove(PrimaryVesselIndex);
+        _limpPersons.Remove(PrimaryVesselIndex);
+        if (outgoingLimp is { } carriedLimp && outgoingStaysInBubble)
+            _limpPersons[outgoing] = carriedLimp;
         // Plan 122: a held vessel control returns to stands as it did when it was left, in the body's frame.
         if (incomingHeld && _heldAttitudeBodyFixed.Remove(PrimaryVesselIndex, out var standing))
         {
@@ -283,7 +289,7 @@ public sealed partial class DemoFreePlaySession
         // ground with it off (R switches it); a craft control returns to gets its own RCS state back.
         _evaJumping = false;
         _evaJumpHeld = false;
-        _evaRagdoll = EvaRagdoll.State.Standing;
+        _evaRagdoll = PrimaryKind == VesselKind.Eva && incomingLimp is { } resumedLimp ? resumedLimp : EvaRagdoll.State.Standing;
         if (outgoingKind == VesselKind.Craft && PrimaryKind == VesselKind.Eva)
         {
             _craftRcsEnabled = RcsEnabled;
@@ -303,9 +309,13 @@ public sealed partial class DemoFreePlaySession
         _unpacked.Clear();
         foreach (var kv in moved)
             _unpacked[kv.Key] = kv.Value;
-        var movedStruck = _struckPersons.Select(remap).ToList();
-        _struckPersons.Clear();
-        _struckPersons.UnionWith(movedStruck);
+        if (_limpPersons.Count > 0)
+        {
+            var movedLimp = _limpPersons.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
+            _limpPersons.Clear();
+            foreach (var kv in movedLimp)
+                _limpPersons[kv.Key] = kv.Value;
+        }
         var movedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
         _heldAttitudeBodyFixed.Clear();
         foreach (var kv in movedHeld)

@@ -5666,8 +5666,23 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var grounded = new List<int>();
         foreach (var index in new List<int>(_unpacked.Keys))
         {
+            // Plan 462: a limp person tumbles, lies and stands up (plan 442's ragdoll); only limp ones pay for it.
+            if (_limpPersons.Count > 0 && _limpPersons.ContainsKey(index))
+            {
+                var limpPhys = StepLimpPerson(index, _unpacked[index], body, deltaTime, out var recovered);
+                if (!recovered)
+                {
+                    _unpacked[index] = limpPhys;
+                    skip.Add(index);
+                }
+                continue;
+            }
+
             // Aero and chutes on debris, and the ground under it (plan 067).
             var phys = StepDebrisInBubble(index, _unpacked[index], body, deltaTime, out var touchedDown);
+            // Plan 462: a person who comes down hard goes limp instead of being held.
+            if (touchedDown && World.Vessels[index].Kind == VesselKind.Eva && TryBeginLimpOnLanding(index, phys, body))
+                touchedDown = false;
 
             _unpacked[index] = phys;
             // Plan 401: a piece that stays in the bubble is written back once, after the collisions (below); only one that touched down

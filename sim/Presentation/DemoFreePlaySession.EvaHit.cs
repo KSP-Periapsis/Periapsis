@@ -13,20 +13,101 @@ namespace Periapsis.Sim.Presentation;
 /// <summary>Plan 454: a vessel that runs into a person outside throws them (stumble speed) or kills them (the fatal speed); see <see cref="EvaVesselHit"/>.</summary>
 public sealed partial class DemoFreePlaySession
 {
-    /// <summary>Persons other than the controlled one that a vessel has thrown and that are still in the air (drawn limp). Cleared when they come down.</summary>
-    private readonly HashSet<int> _struckPersons = new();
+    /// <summary>
+    /// Plan 462: persons other than the controlled one that are limp (thrown by a vessel, or landed hard), each with its ragdoll state (plan 442's rest clock and spin).
+    /// Only these cost a step of their own; a standing person is held and an airborne one is a plain piece. Left when they stand up.
+    /// </summary>
+    private readonly Dictionary<int, EvaRagdoll.State> _limpPersons = new();
 
     /// <summary>A person's strike found by a collision pass, applied after it (a death removes a vessel and shifts the indices).</summary>
     private readonly record struct PersonStrike(int Index, EvaVesselHit.Outcome Outcome, double Closing, PhysicsState State);
 
-    /// <summary>Plan 454: the held (standing) person <paramref name="index"/> was thrown by a vessel and is still in the air, so the figure is drawn limp.</summary>
-    public bool IsPersonThrown(int index) => _struckPersons.Contains(index);
+    /// <summary>Plan 454/462: person <paramref name="index"/> (not the controlled one) is limp: thrown or fallen hard, tumbling or lying until they stand up.</summary>
+    public bool IsPersonThrown(int index) => _limpPersons.ContainsKey(index);
 
     private void PrunePersonsThrown()
     {
-        if (_struckPersons.Count == 0)
+        if (_limpPersons.Count == 0)
             return;
-        _struckPersons.RemoveWhere(i => i <= PrimaryVesselIndex || i >= World.Vessels.Count || !_unpacked.ContainsKey(i));
+        List<int>? gone = null;
+        foreach (var i in _limpPersons.Keys)
+            if (i <= PrimaryVesselIndex || i >= World.Vessels.Count || !_unpacked.ContainsKey(i))
+                (gone ??= new List<int>()).Add(i);
+        if (gone is not null)
+            foreach (var i in gone)
+                _limpPersons.Remove(i);
+    }
+
+    /// <summary>
+    /// Plan 462: one bubble step for the limp person <paramref name="index"/>: plan 442's ragdoll (gravity, bounce and friction on the ground under them, the spin) in the
+    /// body-fixed frame, in sub-steps. When they have lain at rest for the recover time they stand up and are held on the spot as an idle person is (<paramref name="recovered"/>).
+    /// </summary>
+    private PhysicsState StepLimpPerson(int index, PhysicsState phys, BodyRecord body, double deltaTime, out bool recovered)
+    {
+        recovered = false;
+        var settings = EvaRagdollSettings;
+        var probe = _evaGroundProbeOverride ?? EvaContactProbe(body);
+        var probeReach = 2.0 + EvaMotion.RadiusMetres + 0.3;
+        var state = _limpPersons[index];
+        var attitude = World.Vessels[index].Attitude ?? Quat.Identity;
+        var remaining = deltaTime;
+        while (remaining > 1e-12)
+        {
+            var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
+            remaining -= dt;
+            var theta0 = body.RotationAngleAt(phys.UniversalTime);
+            var theta1 = body.RotationAngleAt(phys.UniversalTime + dt);
+            var posBf = BodyFixedFrame.FromInertial(phys.Position, theta0);
+            var up = posBf.Normalized;
+            var velBf = BodyFixedFrame.FromInertial(phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta0);
+            var attBf = (Quat.FromAxisAngle(Vec3.UnitZ, -theta0) * attitude).Normalized;
+            var grounded = probe.TryCast(posBf + up * 2.0, up * -1, probeReach, out var hit);
+            var gravity = up * -(body.Mu / posBf.SqrMagnitude);
+            var step = EvaRagdoll.Advance(state, posBf, velBf, attBf, gravity, grounded ? hit.Point : null, grounded ? hit.Normal : null, dt, settings);
+            var position = BodyFixedFrame.ToInertial(step.Position, theta1);
+            var velocity = BodyFixedFrame.ToInertial(step.Velocity, theta1) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
+            phys = new PhysicsState(body.Id, position, velocity, phys.UniversalTime + dt, phys.Mass);
+            attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * step.Attitude).Normalized;
+            state = step.State;
+            if (step.Recovered)
+            {
+                // Stands where they lay, facing along their own facing, and is held like an idle person: the body-fixed point and the body-fixed standing attitude.
+                var upEnd = step.Position.Normalized;
+                var standingBf = FacingAttitude(upEnd, step.Attitude.Rotate(Vec3.UnitZ));
+                World.SetLandedBodyFixed(index, step.Position);
+                _heldAttitudeBodyFixed[index] = standingBf;
+                World.SetAttitude(index, (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * standingBf).Normalized);
+                World.ReplaceVessel(index, phys.ToRails(body.Mu, World.Vessels[index].Vessel.Name));
+                _unpacked.Remove(index);
+                _limpPersons.Remove(index);
+                recovered = true;
+                return phys;
+            }
+        }
+        _limpPersons[index] = state;
+        World.SetAttitude(index, attitude);
+        return phys;
+    }
+
+    /// <summary>
+    /// Plan 462: an unpacked person (not the controlled one) came down on the ground at the state <paramref name="phys"/>: a landing above the stumble speed
+    /// (times <see cref="EvaLandingStumbleFactor"/>) and under the fatal speed starts the ragdoll instead of holding them. Returns whether it did.
+    /// </summary>
+    private bool TryBeginLimpOnLanding(int index, in PhysicsState phys, BodyRecord body)
+    {
+        var entry = World.Vessels[index];
+        if (entry.Kind != VesselKind.Eva || _limpPersons.ContainsKey(index))
+            return false;
+        var theta = body.RotationAngleAt(phys.UniversalTime);
+        var posBf = BodyFixedFrame.FromInertial(phys.Position, theta);
+        var up = posBf.Normalized;
+        var velBf = BodyFixedFrame.FromInertial(phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod), theta);
+        var closing = -Vec3.Dot(velBf, up);
+        if (closing > EvaMotion.CrashSpeedMetresPerSecond || closing <= EvaRagdollSettings.StumbleSpeed * EvaLandingStumbleFactor)
+            return false;
+        var attBf = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * (entry.Attitude ?? Quat.Identity)).Normalized;
+        _limpPersons[index] = EvaRagdoll.Begin(velBf, up, attBf.Rotate(Vec3.UnitZ));
+        return true;
     }
 
     /// <summary>
@@ -79,7 +160,11 @@ public sealed partial class DemoFreePlaySession
             World.SetLandedBodyFixed(strike.Index, null);
             World.ReplaceVessel(strike.Index, strike.State.ToRails(body.Mu, entry.Vessel.Name));
             _unpacked[strike.Index] = strike.State;
-            _struckPersons.Add(strike.Index);
+            var theta = body.RotationAngleAt(strike.State.UniversalTime);
+            var strikePos = BodyFixedFrame.FromInertial(strike.State.Position, theta);
+            var strikeVel = BodyFixedFrame.FromInertial(strike.State.Velocity - BodyFixedFrame.SurfaceVelocity(strike.State.Position, body.RotationPeriod), theta);
+            var facing = (Quat.FromAxisAngle(Vec3.UnitZ, -theta) * (entry.Attitude ?? Quat.Identity)).Rotate(Vec3.UnitZ);
+            _limpPersons[strike.Index] = EvaRagdoll.Begin(strikeVel, strikePos.Normalized, facing);
             skip.Add(strike.Index);
             PersonsThrownByVessels++;
         }

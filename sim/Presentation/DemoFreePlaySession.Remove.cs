@@ -185,11 +185,12 @@ public sealed partial class DemoFreePlaySession
         foreach (var kv in shiftedHeld)
             _heldAttitudeBodyFixed[kv.Key] = kv.Value;
         _debrisOcclusion.Clear();
-        if (_struckPersons.Count > 0)
+        if (_limpPersons.Count > 0)
         {
-            var shiftedStruck = _struckPersons.Where(k => k != index).Select(k => k > index ? k - 1 : k).ToList();
-            _struckPersons.Clear();
-            _struckPersons.UnionWith(shiftedStruck);
+            var shiftedLimp = _limpPersons.Where(kv => kv.Key != index).ToDictionary(kv => kv.Key > index ? kv.Key - 1 : kv.Key, kv => kv.Value);
+            _limpPersons.Clear();
+            foreach (var kv in shiftedLimp)
+                _limpPersons[kv.Key] = kv.Value;
         }
 
         if (TargetVesselIndex is int target)
