@@ -3453,14 +3453,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         RefreshLiveMass();
 
         // plan 459: a playing KAL writes its program's values into the servos' and rotors' targets before they step.
+        var lapRobotics = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         StepAxisBindings();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.axes", ref lapRobotics);
         StepKals(deltaTime * warpRate);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.kals", ref lapRobotics);
 
         // Plan 432: the servos of the controlled vessel move toward their targets, and pose the parts they carry.
         StepServos(deltaTime * warpRate, TimeWarp.AllowsPhysics(warpRate));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.servos", ref lapRobotics);
 
         // plan 458: the rotors spin up or down, draw charge or burn fuel and air, and give the aero sample of this step the spin they now have.
         StepRotors(deltaTime * warpRate, TimeWarp.AllowsPhysics(warpRate));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.rotors", ref lapRobotics);
 
         // Plan 078: fixtures the active vessel has got far from are dropped.
         RemoveDistantClampFixtures();

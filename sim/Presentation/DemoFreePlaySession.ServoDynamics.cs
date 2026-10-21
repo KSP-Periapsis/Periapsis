@@ -31,6 +31,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>A joint rate (degrees or metres per second) under this is at rest for the momentum bookkeeping.</summary>
     private const double RateEpsilon = 1e-12;
 
+    /// <summary>The joint rate (degrees or metres per second) a joint must have had the step before to be posed exactly where it comes to rest (plan 469): below it the joint only creeps and the pose tolerance decides.</summary>
+    private const double RestCatchUpRate = 1e-6;
+
     /// <summary>Plan 447: servos run their joint dynamics in physics steps (the game sets it with the install's joint geometry; a fixture that wants the kinematic servos of step 4 leaves it off).</summary>
     public bool ArticulatedServos { get; set; }
 
@@ -128,8 +131,10 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void StepServosDynamic(WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, ServoState> states, double seconds)
     {
+        var lapJ = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var lookup = LookupFor(parts);
         var rig = RigFor(entry, parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.rig", ref lapJ);
         var pool = ServoPoolFraction(entry);
         _jointLoadEvents.Clear();
         _jointLoads.Clear();
@@ -185,7 +190,9 @@ public sealed partial class DemoFreePlaySession
             var posedBefore = state.PosedCoordinate;
             next = next with { Posed = posedBefore };
             var moved = System.Math.Abs(next.Coordinate - posedBefore);
-            if (!link.Locked && (moved > ServoMotion.PoseTolerance(spec) || (moved > 1e-12 && System.Math.Abs(result.State.Rate) < RateEpsilon)))
+            // A joint that comes to rest after a real swing is posed exactly where it stopped. One that only creeps under a steady load (rates of 1e-8 a second, dipping under the epsilon now and then) is not: that
+            // re-posed the whole craft on one step in six and rebuilt every pose-reading cache with it (plan 469, 189 of 1,200 steps with 20 hinges at rest on the 600-part craft); the pose tolerance posed it anyway.
+            if (!link.Locked && (moved > ServoMotion.PoseTolerance(spec) || (moved > 1e-12 && System.Math.Abs(result.State.Rate) < RateEpsilon && System.Math.Abs(state.Rate) >= RestCatchUpRate)))
             {
                 (from ??= new Dictionary<string, double>(StringComparer.Ordinal))[link.ServoId] = posedBefore;
                 (to ??= new Dictionary<string, double>(StringComparer.Ordinal))[link.ServoId] = next.Coordinate;
@@ -199,17 +206,21 @@ public sealed partial class DemoFreePlaySession
                 (changed ??= new Dictionary<string, ServoState>(states, StringComparer.Ordinal))[link.ServoId] = next;
         }
         _servoDrawRate = draw;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.joints", ref lapJ);
         if (changed is null)
             return;
         World.SetServoStates(PrimaryVesselIndex, changed);
         if (from is not null && to is not null)
         {
             var fresh = rig.Repose(parts, ServoParts, from, to, ignoreTolerance: true);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.repose", ref lapJ);
             if (!ReferenceEquals(fresh, parts))
                 CommitFreshPrimaryParts(parts, fresh, posesChanged: true);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.commit", ref lapJ);
         }
         if (baseFree && anyRate)
             ApplyBaseReaction(rig, lookup, changed, momentumBefore, inertia, seconds);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rob.reaction", ref lapJ);
     }
 
     /// <summary>
