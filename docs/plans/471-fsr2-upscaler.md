@@ -25,7 +25,7 @@ FSR 2.2 costs about 2.5x what FSR 1 does here (hub: +9.6 ms over FSR 1; on the p
 
 ## Motion vectors and ghosting
 
-Checked by eye in the turning-camera pictures (hub and pad): no ghosting or smearing seen on terrain, buildings, the craft, flag or sky. Not exercised (left): the transparent and additive effects (plumes, smoke, haze/atmosphere shells, water blend, decals, orbit lines) write no motion vectors and Godot's FSR 2.2 takes no reactive mask, so they can trail when moving fast; a large-scale space view (atmosphere shells, globes, stars) and the map view were not photographed. Godot has no after-upscale pass for them, so the only cheap fix would be a separate viewport, not done.
+Checked by eye in the turning-camera pictures (hub and pad): no ghosting or smearing seen on terrain, buildings, the craft, flag or sky. Not exercised (left): the transparent and additive effects (plumes, smoke, haze/atmosphere shells, water blend, decals, orbit lines) write no motion vectors and Godot's FSR 2.2 takes no reactive mask, so they can trail when moving fast; a large-scale space view (atmosphere shells, globes, stars) and the map view were not photographed. Godot has no after-upscale pass for them, so the only cheap fix would be a separate viewport, not done. Plan 473 photographed orbit, map, launch plume and smoke and the coast: only the map's orbit ribbons broke up (fixed by drawing the map with FSR 1); the 600-part frame cost is there too.
 
 ## Tests
 

@@ -229,6 +229,7 @@ public sealed partial class MapView : Node3D
         if (Active == active)
             return;
         Active = active;
+        DisplayApplier.SetTemporalSuspended(active); // plan 473
         Visible = active;
         _canvas.Visible = active;
         _menuLayer.Visible = active;

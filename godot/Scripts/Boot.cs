@@ -937,6 +937,42 @@ public partial class Boot : Node3D
                 return (false, Vector3.Up, Vector3.Zero);
             return (true, _radialUp, bodyNode.ToLocal(_vessel!.Root.GlobalPosition));
         };
+        // Plan 473: PERIAPSIS_FX_SHOTS (see FxShots) takes pictures of any flight scenario at chosen times, still and with the view turning, for the upscaler comparison.
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_FX_SHOTS") is { Length: > 0 } fxSpec && !string.IsNullOrEmpty(harness))
+        {
+            var fxMap = _map;
+            AddChild(new FxShots(fxSpec, () => _harness?.SimSeconds ?? 0.0,
+                yaw =>
+                {
+                    if (fxMap is { Active: true })
+                        fxMap.Camera.Yaw += yaw * Math.PI / 180.0;
+                    else if (_camera is not null)
+                        _camera.YawDegrees += yaw;
+                },
+                (kind, a, b) =>
+                {
+                    if (kind == "cam" && _camera is not null)
+                    {
+                        _camera.Distance = double.Parse(a, CultureInfo.InvariantCulture);
+                        var pitchYaw = b.Split('/');
+                        _camera.PitchDegrees = double.Parse(pitchYaw[0], CultureInfo.InvariantCulture);
+                        if (pitchYaw.Length > 1)
+                            _camera.YawDegrees = double.Parse(pitchYaw[1], CultureInfo.InvariantCulture);
+                    }
+                    else if (kind == "mapcam" && fxMap is not null)
+                    {
+                        fxMap.Camera.OrbitMetres = double.Parse(a, CultureInfo.InvariantCulture);
+                        fxMap.Camera.Pitch = double.Parse(b, CultureInfo.InvariantCulture);
+                    }
+                },
+                SaveShot,
+                key =>
+                {
+                    GetViewport().PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true });
+                    GetViewport().PushInput(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
+                },
+                outDir));
+        }
         _smoke = new SmokeNodes();
         _jetTrails = new JetTrailNodes();
         _rcsPuffs = new RcsPuffNodes();

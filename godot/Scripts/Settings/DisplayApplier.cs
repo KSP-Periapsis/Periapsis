@@ -13,6 +13,24 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public static class DisplayApplier
 {
+    /// <summary>
+    /// Plan 473: true while the map view is shown. FSR 2.2 keeps no history for thin, transparent lines that move on the screen (the orbit ribbons turn into dashes while the map turns), so the map is drawn
+    /// with FSR 1 (and the multisampling the settings ask for) at the same scale; the flight view goes back to FSR 2.2 when the map closes.
+    /// </summary>
+    public static bool TemporalSuspended { get; private set; }
+
+    /// <summary>Raised when <see cref="TemporalSuspended"/> changes (the boot flow applies the display again).</summary>
+    public static event System.Action? SuspendedChanged;
+
+    /// <summary>Sets <see cref="TemporalSuspended"/>.</summary>
+    public static void SetTemporalSuspended(bool suspended)
+    {
+        if (TemporalSuspended == suspended)
+            return;
+        TemporalSuspended = suspended;
+        SuspendedChanged?.Invoke();
+    }
+
     /// <summary>Applies the options to <paramref name="window"/> (the main window) and its viewport.</summary>
     public static void Apply(Window window, GodotGraphicsSettings graphics, double uiScale)
     {
@@ -32,7 +50,7 @@ public static class DisplayApplier
             _ => Viewport.Msaa.Disabled,
         };
         // Plan 471: FSR 2.2 is a temporal upscaler and takes no multisampling (the renderer refuses the pair).
-        if (graphics.Upscaler == GodotGraphicsSettings.UpscalerFsr2)
+        if (graphics.Upscaler == GodotGraphicsSettings.UpscalerFsr2 && !TemporalSuspended)
             msaa = Viewport.Msaa.Disabled;
         if (window.Msaa3D != msaa)
             window.Msaa3D = msaa;
@@ -55,6 +73,8 @@ public static class DisplayApplier
     {
         if (!Mathf.IsEqualApprox(window.Scaling3DScale, scale))
             window.Scaling3DScale = scale;
+        if (upscaler == GodotGraphicsSettings.UpscalerFsr2 && TemporalSuspended)
+            upscaler = GodotGraphicsSettings.UpscalerFsr1;
         var scaling = upscaler == GodotGraphicsSettings.UpscalerFsr2
             ? Viewport.Scaling3DModeEnum.Fsr2
             : scale >= 0.999f ? Viewport.Scaling3DModeEnum.Bilinear

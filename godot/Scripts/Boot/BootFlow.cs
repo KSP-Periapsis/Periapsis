@@ -91,6 +91,11 @@ public partial class BootFlow : Node
             _settings.SetGraphics(_settings.Graphics.WithQuality(forcedQuality));
         else if (harness is null && _settings.Graphics.Quality < 0)
             _settings.SetGraphics(_settings.Graphics.WithQuality(DisplayApplier.DefaultQualityForThisMachine()));
+        // Plan 473: PERIAPSIS_UPSCALER=0|1|2 and PERIAPSIS_RENDER_SCALE=0.5..1 set the upscaler and the render scale for a run (the upscaler comparison; after the preset, which sets a scale).
+        if (int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_UPSCALER"), out var forcedUpscaler))
+            _settings.SetGraphics(_settings.Graphics.WithUpscaler(forcedUpscaler));
+        if (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_RENDER_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var forcedScale))
+            _settings.SetGraphics(_settings.Graphics.WithRenderScale(forcedScale));
         // Plan 360: the frame cap is the player's; a scripted run keeps its own options (its timings) unless it asks for the cap with -frame-cap.
         _frameCap = harness is null || Array.Exists(_args, a => string.Equals(a, "-frame-cap", StringComparison.OrdinalIgnoreCase));
         _cachePath = new GodotCachePath(ReadArg("-cache"));
@@ -98,6 +103,7 @@ public partial class BootFlow : Node
         AddChild(_fps);
         ApplyDisplay();
         _settings.Changed += ApplyDisplay;
+        DisplayApplier.SuspendedChanged += ApplyDisplay; // plan 473: the map view is drawn without the temporal upscaler
         // Plan 412 diagnostic: PERIAPSIS_WINDOW_SIZE=3440x1440 sizes the window beyond what --resolution is allowed (the ultrawide pictures on a smaller desktop).
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_WINDOW_SIZE")?.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var ww) && int.TryParse(wh[1], out var wHeight))
             Callable.From(() => { GetWindow().Borderless = true; GetWindow().Position = Vector2I.Zero; GetWindow().Size = new Vector2I(ww, wHeight); }).CallDeferred();
