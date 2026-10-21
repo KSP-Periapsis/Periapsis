@@ -335,9 +335,13 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             ["managedMB"] = Math.Round(GC.GetTotalMemory(false) / 1048576.0),
             ["engineStaticMB"] = Math.Round(OS.GetStaticMemoryUsage() / 1048576.0),
         };
+        // Plan 461: what the managed heap holds once the garbage is gone (the figure above counts uncollected arrays: a few of the install's 500 MB files were read and dropped on the way), and the
+        // process's working set after it.
+        row["managedLiveMB"] = Math.Round(GC.GetTotalMemory(true) / 1048576.0);
+        row["workingSetAfterGcMB"] = Math.Round(Process.GetCurrentProcess().WorkingSet64 / 1048576.0);
         _table.Add(row);
         GD.Print($"[Periapsis.Godot] tour {label}: {row["frameMs"]} ms ({row["fps"]} fps), gpu {row["gpuMs"]} ms, calls {row["drawCalls"]}, nodes {row["nodes"]}, "
-            + $"schedulers {row["schedulers"]} (visible {row["visibleTerrains"]}), chunks {row["chunksDrawn"]}/{row["chunksCached"]}, others {row["otherEntries"]}, memory {row["workingSetMB"]} MB");
+            + $"schedulers {row["schedulers"]} (visible {row["visibleTerrains"]}), chunks {row["chunksDrawn"]}/{row["chunksCached"]}, others {row["otherEntries"]}, memory {row["workingSetMB"]} MB, managed {row["managedMB"]} MB, live {row["managedLiveMB"]} MB, after collection {row["workingSetAfterGcMB"]} MB");
     }
 
     /// <summary>Plan 450: the Node3D count per node class, largest first (what survives a scene switch is found by comparing two rows).</summary>

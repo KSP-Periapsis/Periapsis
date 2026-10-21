@@ -123,7 +123,7 @@ public static class StockBodyConfigGenerator
         var assetsPath = Path.Combine(kspDataDirectory, "sharedassets9.assets");
         if (!File.Exists(assetsPath))
             return empty;
-        return BodyRotationReader.ReadStoredPeriods(SerializedFile.Parse(File.ReadAllBytes(assetsPath)));
+        return BodyRotationReader.ReadStoredPeriods(SerializedFile.Parse(SharedAssetBytes.Read(assetsPath)));
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public static class StockBodyConfigGenerator
         if (!File.Exists(assetsPath))
             return (emptyAtmospheres, emptyVisuals);
 
-        var data = File.ReadAllBytes(assetsPath);
+        var data = SharedAssetBytes.Read(assetsPath);
         var sf = SerializedFile.Parse(data);
         var atmospheres = AtmosphereReader.ReadAtmospheres(sf);
 

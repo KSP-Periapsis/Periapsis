@@ -100,7 +100,7 @@ public sealed class BodyElevationCatalog
 
         try
         {
-            var data = File.ReadAllBytes(assetsPath);
+            var data = SharedAssetBytes.Read(assetsPath);
             var sf = SerializedFile.Parse(data);
             var bindings = BodyHeightMapCatalog.ReadAll(sf);
             var decals = LaunchSiteDecalCatalog.ReadAll(sf);

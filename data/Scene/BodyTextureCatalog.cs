@@ -51,26 +51,19 @@ public sealed class BodyTextureCatalog
 
     private void ScanFile(string assetsPath)
     {
-        byte[] data;
-        try
-        {
-            data = File.ReadAllBytes(assetsPath);
-        }
-        catch (Exception ex)
-        {
-            return;
-        }
-
+        // Plan 461: the file is opened, not read whole: the install's sharedassets9 is 526 MB and sharedassets0 201 MB, every entry kept the whole array of its file for the pixel reads (about
+        // 730 MB of the managed heap for the life of the catalogue), and only the Texture2D objects (and, for an inline texture, their own bytes) are needed.
         SerializedFile sf;
         try
         {
-            sf = SerializedFile.Parse(data);
+            sf = SerializedFile.Open(assetsPath);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             return;
         }
 
+        using var opened = sf;
         string directory = Path.GetDirectoryName(assetsPath)!;
         string fileName = Path.GetFileName(assetsPath);
 
@@ -82,7 +75,8 @@ public sealed class BodyTextureCatalog
             SceneTexture2D tex;
             try
             {
-                tex = SceneTexture2D.Parse(data, objStart, objEnd);
+                var objectBytes = sf.ReadObjectBytes(obj);
+                tex = SceneTexture2D.Parse(objectBytes, 0, objectBytes.Length);
             }
             catch
             {
@@ -104,7 +98,7 @@ public sealed class BodyTextureCatalog
                 SourceDirectory = directory,
                 ObjectEntry = obj,
                 Texture = tex,
-                AssetsData = data,
+                SourcePath = assetsPath,
                 AbsoluteObjStart = objStart,
                 AbsoluteObjEnd = objEnd,
             };
@@ -187,11 +181,35 @@ public sealed class BodyTextureCatalog
     public byte[]? ReadPixelBytes(TextureEntry entry)
     {
         Guard.ThrowIfNull(entry);
+        // A streamed texture's pixels are in its .resS file; an inline one's are inside its own object, read from the file now (the catalogue keeps no file in memory).
+        byte[] objectBytes = Array.Empty<byte>();
+        if (!entry.Texture.IsStreamed)
+        {
+            try
+            {
+                var length = (int)(entry.AbsoluteObjEnd - entry.AbsoluteObjStart);
+                objectBytes = new byte[length];
+                using var stream = new FileStream(entry.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                stream.Position = entry.AbsoluteObjStart;
+                var total = 0;
+                while (total < length)
+                {
+                    var read = stream.Read(objectBytes, total, length - total);
+                    if (read == 0)
+                        return null;
+                    total += read;
+                }
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+        }
         return SceneTextureStream.ReadPixelBytes(
             entry.SourceDirectory,
-            entry.AssetsData,
-            entry.AbsoluteObjStart,
-            entry.AbsoluteObjEnd,
+            objectBytes,
+            0,
+            objectBytes.Length,
             entry.Texture);
     }
 
@@ -245,7 +263,7 @@ public sealed class TextureEntry
     // Internal data needed for pixel extraction
     internal ObjectEntry ObjectEntry { get; init; } = null!;
     internal SceneTexture2D Texture { get; init; } = null!;
-    internal byte[] AssetsData { get; init; } = null!;
+    internal string SourcePath { get; init; } = "";
     internal long AbsoluteObjStart { get; init; }
     internal long AbsoluteObjEnd { get; init; }
 
