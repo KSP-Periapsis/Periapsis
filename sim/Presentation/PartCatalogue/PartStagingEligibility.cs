@@ -132,41 +132,51 @@ public static class PartStagingEligibility
         "ModuleParachute",
     };
 
+    /// <summary>
+    /// Plan 468: what a part's <c>MODULE</c> names say, read once per definition (the stage rows, the stage press and the drag occlusion asked for it of every part of a 600-part craft, each
+    /// time scanning the part's config nodes).
+    /// </summary>
+    private sealed class ModuleFlags
+    {
+        public bool Engine, Decoupler, Parachute, StageAction, Compound;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, ModuleFlags> FlagsByDefinition = new();
+
+    private static ModuleFlags FlagsOf(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        return FlagsByDefinition.GetValue(part, static p =>
+        {
+            var flags = new ModuleFlags();
+            foreach (var node in StageActionModules(p))
+            {
+                var name = GetModuleName(node);
+                flags.Engine |= EngineModuleNames.Contains(name);
+                flags.Decoupler |= DecouplerModuleNames.Contains(name);
+                flags.Parachute |= ParachuteModuleNames.Contains(name);
+                flags.StageAction |= StageActionModuleNames.Contains(name);
+                flags.Compound |= string.Equals(name, "CModuleLinkedMesh", StringComparison.Ordinal);
+            }
+            return flags;
+        });
+    }
+
     /// <summary>True if <paramref name="part"/> carries an engine module (see <see cref="EngineModuleNames"/>).</summary>
-    public static bool IsEngine(PartDefinition part) => AnyStageActionModuleIn(part, EngineModuleNames);
+    public static bool IsEngine(PartDefinition part) => FlagsOf(part).Engine;
 
     /// <summary>True if <paramref name="part"/> carries a decoupler/clamp module (see <see cref="DecouplerModuleNames"/>).</summary>
-    public static bool IsDecouplerOrClamp(PartDefinition part) => AnyStageActionModuleIn(part, DecouplerModuleNames);
+    public static bool IsDecouplerOrClamp(PartDefinition part) => FlagsOf(part).Decoupler;
 
     /// <summary>True if <paramref name="part"/> carries a parachute module (see <see cref="ParachuteModuleNames"/>).</summary>
-    public static bool IsParachute(PartDefinition part) => AnyStageActionModuleIn(part, ParachuteModuleNames);
-
-    private static bool AnyStageActionModuleIn(PartDefinition part, HashSet<string> names)
-    {
-        foreach (var node in StageActionModules(part))
-        {
-            if (names.Contains(GetModuleName(node)))
-                return true;
-        }
-
-        return false;
-    }
+    public static bool IsParachute(PartDefinition part) => FlagsOf(part).Parachute;
 
     /// <summary>
     /// True if <paramref name="part"/> is a compound part (plan 114): a strut or fuel line, whose
     /// <c>CModuleLinkedMesh</c> stretches its mesh between two arbitrary attach points. Its drag-cube box
     /// does not say where the part is, so it takes no part in vessel-vessel collision.
     /// </summary>
-    public static bool IsCompoundPart(PartDefinition part)
-    {
-        foreach (var node in StageActionModules(part))
-        {
-            if (string.Equals(GetModuleName(node), "CModuleLinkedMesh", StringComparison.Ordinal))
-                return true;
-        }
-
-        return false;
-    }
+    public static bool IsCompoundPart(PartDefinition part) => FlagsOf(part).Compound;
 
     /// <summary>
     /// True if <paramref name="part"/> carries at least one <c>MODULE</c> node whose <c>name</c>
@@ -174,7 +184,7 @@ public static class PartStagingEligibility
     /// directly (the same generic-tree-access pattern <c>CraftPart</c> uses) rather than adding a
     /// typed module list to <see cref="PartDefinition"/> — this is the only consumer today.
     /// </summary>
-    public static bool HasStageAction(PartDefinition part) => AnyStageActionModuleIn(part, StageActionModuleNames);
+    public static bool HasStageAction(PartDefinition part) => FlagsOf(part).StageAction;
 
     /// <summary>
     /// True if <paramref name="part"/> carries a module that actually deploys — a candidate for a

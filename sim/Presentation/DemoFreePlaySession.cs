@@ -5597,6 +5597,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.electrical-rails", ref lap);
         // Plan 232: the burn moved propellant, so the part masses, centre of mass and inertia follow it.
         RefreshLiveMass();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.live-mass", ref lap);
         ApplySurfaceHold(utBefore);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.live-mass-surface-hold", ref lap);
         CommitFlightToWorld();
@@ -6900,12 +6901,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
 
         // Plan 333: over deep water the sea is water, not a plane at sea level (buoyancy, drag, splashdown impact).
+        var lapSh = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         if (TryApplyWater(phys, body, previousUniversalTime))
             return IsCrashed;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sh.water", ref lapSh);
 
         // Plan 068: a vessel with wheels or legs is supported by its suspension while any element
         // can reach the ground, on terrain and on the pad deck alike.
-        if (TryApplyGroundContact(phys, body, previousUniversalTime, out var contactLanded))
+        var groundContact = TryApplyGroundContact(phys, body, previousUniversalTime, out var contactLanded);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sh.ground-contact", ref lapSh);
+        if (groundContact)
         {
             // Plan 167: the contact solver casts its probes from where a point is, so a point that ended a step (or began
             // one) below the terrain finds no ground above it and the craft flies on underground. A craft whose centre
@@ -6920,6 +6925,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         if (!TryContactRadius(phys, body, out var surface, out var contactIsPad))
             return false;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sh.contact-radius", ref lapSh);
 
         // Plan 065: everything below compares and pins the CENTRE OF MASS, so the surface radius is
         // raised by how far the craft reaches below its CoM. Touchdown is then the moment the lowest
@@ -6928,6 +6934,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // (PadRestBodyFixedPosition). The wheeled path is handed the bare surface; it applies its own
         // ride height.
         var clearance = GroundClearance(phys, contactIsPad);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sh.ground-clearance", ref lapSh);
         var contact = surface + clearance;
 
         var radius = phys.Position.Magnitude;
@@ -7736,12 +7743,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             gravityBodyFixed += new Vec3(preBodyFixed.X, preBodyFixed.Y, 0) * (spin * spin);
         }
 
+        var lapGc = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var assemblyParts = World.Vessels[PrimaryVesselIndex].AssemblyParts ?? Array.Empty<CraftAssemblyPart>();
         var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
         var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
         if (momentOfInertia <= 0)
             momentOfInertia = 1.0;
         var mass = phys.Mass > 0 ? phys.Mass : 1.0;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.inertia", ref lapGc);
 
         // Non-contact torque from what the integrator did to the spin rate this step.
         var post = _attitude ?? pre.Attitude;
@@ -7763,10 +7772,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var baseProbe = ContactProbe(body);
         var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe,
             SitePatchRadiusMetres(state.Velocity.Magnitude, UniversalTime - _siteSurfaceHitsUt, dt));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.probes", ref lapGc);
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
             _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe),
             preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.solve", ref lapGc);
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         _contactSummary = summary;
@@ -7776,11 +7787,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 430: a leg or wheel carrying more than its tolerance breaks; it stops being an element from the next step.
         CheckWheelBreakage(dt);
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.wheel-states", ref lapGc);
         var position = BodyFixedFrame.ToInertial(next.Position, thetaNow);
         var velocity = BodyFixedFrame.ToInertial(next.Velocity, thetaNow) + BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod);
         var attitude = (Quat.FromAxisAngle(Vec3.UnitZ, thetaNow) * next.Attitude).Normalized;
         var resolved = phys with { Position = position, Velocity = velocity };
         WriteContactResult(resolved, new AttitudeState(attitude, next.AngularVelocity));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.write-result", ref lapGc);
 
         // A hull point hitting the ground faster than HullImpactCheckSpeedMetresPerSecond (plan 105; this replaced
         // the old check that the rigid parts were below the surface, which read the solver push-out as an impact),
@@ -7807,6 +7820,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.impact-check", ref lapGc);
         // Touchdown and lift-off with a dwell on both transitions (plan 068 §E).
         if (summary.LoadedContactCount + summary.HullContactCount > 0)
         {

@@ -43,6 +43,7 @@ public static class FrameProfiler
         FrameSum.Clear();
         Worst.Clear();
         Hitches.Clear();
+        Presses.Clear();
         _lastEnd = 0;
     }
 
@@ -93,6 +94,17 @@ public static class FrameProfiler
     public static List<string> Hitches { get; } = new();
     private static readonly Dictionary<string, double> Worst = new();
 
+    /// <summary>Plan 468: the frames that fired a stage (after the warm-up), one line each: the wall time and the press scopes below.</summary>
+    public static List<string> Presses { get; } = new();
+
+    private static readonly string[] PressScopes =
+    {
+        "session-step", "stage.split", "split.world-split", "pw.classify", "pw.drag-occlusion", "pw.live-mass", "pw.live-mass-surface-hold", "sh.ground-contact", "gc.inertia", "gc.probes",
+        "gc.solve", "gc.wheel-states", "gc.write-result", "gc.impact-check", "pw.thruster-groups", "pw.nearby",
+        "pw.electrical-rails", "pw.advance-powered", "pose-nodes", "vessel-layout", "vl.shrink", "vl.rebuild", "vl.stash", "rb.take", "vn.handovers", "vn.part-transform",
+        "vessel-update", "hud-update", "hud.stage-stack", "ss.fuel-fractions", "others-update", "sound", "jit.methods-this-frame", "jit.compile-ms-this-frame", "gc.pause-ms-of-last-collection",
+    };
+
     private static readonly Dictionary<string, (double Ms, int Calls)> Cumulative = new();
 
     /// <summary>Total milliseconds and calls of each scope over the whole run, warm-up included (loading and rebuilds happen in the first frames), largest first.</summary>
@@ -114,6 +126,9 @@ public static class FrameProfiler
                 var top = FrameSum.Where(p => !p.Key.StartsWith("alloc.", StringComparison.Ordinal) && !p.Key.StartsWith("engine.", StringComparison.Ordinal)).OrderByDescending(p => p.Value).Take(34).Select(p => $"{p.Key}={p.Value:0.0}");
                 Hitches.Add($"frame {_frames}: {wall:0.0} ms wall; " + string.Join(", ", top));
             }
+            // Plan 468: every frame that fired a stage, whatever it took, with the scopes of the press (the per-part work a stage press repeats) in a fixed order.
+            if (FrameSum.ContainsKey("stage.split") && Presses.Count < 60)
+                Presses.Add($"frame {_frames}: {wall:0.0} ms wall; " + string.Join(", ", PressScopes.Where(FrameSum.ContainsKey).Select(k => $"{k}={FrameSum[k]:0.00}")));
         }
         _lastEnd = nowTs;
         if (_frames == WarmupFrames)

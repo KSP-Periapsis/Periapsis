@@ -184,15 +184,18 @@ public sealed class PartDefinition
             return this;
         var copy = (PartDefinition)MemberwiseClone();
         copy.VariantName = string.IsNullOrWhiteSpace(savedName) ? null : savedName.Trim();
+        copy._attachmentNodes = null; // the bound variant moves nodes of its own
         return copy;
     }
+
+    private IReadOnlyList<AttachmentNode>? _attachmentNodes;
 
     /// <summary>
     /// Attachment points from <c>node_stack_*</c> / <c>node_attach</c> pairs (docs/01 §7.1), with the bound variant's <c>NODES</c> (the default variant's when none is bound).
     /// Invalid or non-node keys are ignored. Positions are in <b>metres</b>: the config position × <see cref="NodeScale"/>
     /// (plan 093); directions and size class are unchanged.
     /// </summary>
-    public IReadOnlyList<AttachmentNode> GetAttachmentNodes() => AttachmentNode.ParseAll(this);
+    public IReadOnlyList<AttachmentNode> GetAttachmentNodes() => _attachmentNodes ??= AttachmentNode.ParseAll(this); // plan 468: read once per definition and variant binding (the drag occlusion of a 600-part craft parsed every part's nodes for every contact on every stage press); the list is shared, never edited
 
     /// <summary>
     /// Try map a <c>PART</c> node. Missing or empty <c>name</c> → <c>false</c> (skip policy for catalogue walks).

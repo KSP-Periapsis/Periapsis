@@ -109,8 +109,15 @@ public static class ActionCatalogue
     /// <summary>The first ordinal of a module that offers actions (one set per part, except converters).</summary>
     private static readonly string[] EngineModules = { "ModuleEngines", "ModuleEnginesFX" };
 
-    /// <summary>The actions <paramref name="def"/> offers, in module order. Empty for a part with none.</summary>
-    public static IReadOnlyList<CatalogueAction> For(PartDefinition def)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, IReadOnlyList<CatalogueAction>> ByDefinition = new();
+
+    /// <summary>
+    /// The actions <paramref name="def"/> offers, in module order. Empty for a part with none. Read once per definition (plan 468: the brake wheels of a 600-part craft asked it for every part when a
+    /// staging gave the vessel a new assignment map, 3 ms of the press); the list is shared and never edited.
+    /// </summary>
+    public static IReadOnlyList<CatalogueAction> For(PartDefinition def) => ByDefinition.GetValue(def, Build);
+
+    private static IReadOnlyList<CatalogueAction> Build(PartDefinition def)
     {
         var list = new List<CatalogueAction>();
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);

@@ -691,21 +691,30 @@ public static class ActiveEngines
             || (DemoEngineModule.TryFindOnPart(def, out var demoSpec) && demoSpec.IspSeconds > 0);
     }
 
+    /// <summary>
+    /// Plan 468: the owner-to-tanks map of a tank list, built once per list (an inventory's tank array is never edited; the HUD's stage rows, the step and the stage analysis each asked for it
+    /// again, 16 times in the frame of a stage press). The map is only read.
+    /// </summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ResourceTank>, Dictionary<string, List<int>>> TanksByOwnerCache = new();
+
     private static Dictionary<string, List<int>> TanksByOwner(ResourceInventory? inventory)
     {
-        var map = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         if (inventory is null)
-            return map;
-        for (var i = 0; i < inventory.Tanks.Count; i++)
+            return new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        return TanksByOwnerCache.GetValue(inventory.Tanks, static tanks =>
         {
-            var owner = inventory.Tanks[i].OwnerPartInstanceId;
-            if (owner is null)
-                continue;
-            if (!map.TryGetValue(owner, out var list))
-                map[owner] = list = new List<int>();
-            list.Add(i);
-        }
-        return map;
+            var map = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            for (var i = 0; i < tanks.Count; i++)
+            {
+                var owner = tanks[i].OwnerPartInstanceId;
+                if (owner is null)
+                    continue;
+                if (!map.TryGetValue(owner, out var list))
+                    map[owner] = list = new List<int>();
+                list.Add(i);
+            }
+            return map;
+        });
     }
 
     /// <summary>

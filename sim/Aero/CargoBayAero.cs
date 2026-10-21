@@ -114,8 +114,7 @@ public static class CargoBayAero
         {
             // A module with no animation driving it is not a bay that opens (the stock fairing bases, service modules and v1
             // service bays carry the module with no ModuleAnimateGeneric): it hides nothing and, being no bay, can still be inside one.
-            if (definitionsByName.TryGetValue(parts[i].PartName, out var def) && AnimateGenericDeploy.HasModule(def)
-                && ReadSpec(def) is { } s
+            if (definitionsByName.TryGetValue(parts[i].PartName, out var def) && BaySpecOf(def) is { } s
                 && dragCubesByPartName.TryGetValue(parts[i].PartName, out var own) && ClosedCube(own, s.ClosedPosition) is not null)
             {
                 specs[i] = s;
@@ -154,6 +153,17 @@ public static class CargoBayAero
         }
         return result;
     }
+
+    private sealed class SpecBox
+    {
+        public CargoBaySpec? Spec;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, SpecBox> SpecByDefinition = new();
+
+    /// <summary>Plan 468: the bay data of a definition that animates one, read once per definition (every part of a 600-part craft was scanned for it on every stage press).</summary>
+    private static CargoBaySpec? BaySpecOf(PartDefinition def) => SpecByDefinition.GetValue(def,
+        static d => new SpecBox { Spec = AnimateGenericDeploy.HasModule(d) ? ReadSpec(d) : null }).Spec;
 
     // A craft file writes a stack key as "bottom" or "node_stack_bottom"; the config value is the short name.
     private static bool MatchesOuterNode(string linkKey, IReadOnlyList<string> outerKeys)

@@ -1464,6 +1464,7 @@ public sealed class World
         if (parts is null || parts.Count < 2)
             return 0;
 
+        var lapDs = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         // Build children map: parent → list of children
         var idToIndex = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < parts.Count; i++)
@@ -1590,10 +1591,12 @@ public sealed class World
 
         if (components.Count <= 1)
             return 0;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.graph", ref lapDs);
 
         // Plan 336: a fuel line or strut whose two ends fall on different pieces is gone (a strut across the cut does not hold the stage on).
         foreach (var component in components)
             CompoundLinkRules.PruneComponent(parts, component);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.prune", ref lapDs);
 
         // Compute new states for all components
         var vessel = AlignToUt(parent.Vessel, UniversalTime);
@@ -1680,6 +1683,7 @@ public sealed class World
             newVessels[0] = (pIdx, new StateVector(pState.Position, pState.Velocity + primaryDv), pParts);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.states", ref lapDs);
         // Plan 401: which debris piece each part went to, and which parts stayed, built once; the four partitions below searched every piece's part list for every id (600 ids x 40 pieces).
         var primaryPartIdSet = new HashSet<string>(StringComparer.Ordinal);
         foreach (var idx in newVessels[0].Indices)
@@ -1782,6 +1786,7 @@ public sealed class World
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.inventory", ref lapDs);
         // Partition activated part ids (plan 046 Phase A)
         HashSet<string>? primaryActivated = null;
         var debrisActivated = new HashSet<string>?[newVessels.Count - 1];
@@ -1865,6 +1870,7 @@ public sealed class World
             debrisCrew = debrisCrewDict;
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.partitions", ref lapDs);
         _vessels[vesselIndex] = new WorldVessel(primaryRails, primaryInv, primaryNames,
             parent.Sit, primaryParts, attitude, OnRails: parent.OnRails, ActivatedPartIds: primaryActivated,
             ParachuteStates: primaryParachuteStates, PartTemperatures: primaryPartTemperatures,
@@ -1889,6 +1895,7 @@ public sealed class World
             LaunchSite: parent.LaunchSite,
             DockedNames: DockedNamesFor(primaryParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, primaryParts), ActionGroups: parent.ActionGroups);
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.primary-vessel", ref lapDs);
         // Create debris vessels
         var debrisCount = 0;
         for (var i = 1; i < newVessels.Count; i++)
@@ -1935,6 +1942,7 @@ public sealed class World
                 DockedNames: DockedNamesFor(compParts), ActionAssignmentsByPart: KeepForParts(parent.ActionAssignmentsByPart, compParts), ActionGroups: parent.ActionGroups));
             debrisCount++;
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ds.debris-vessels", ref lapDs);
 
         return debrisCount;
     }

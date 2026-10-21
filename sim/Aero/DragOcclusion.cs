@@ -138,6 +138,41 @@ public sealed record VesselDragOcclusion(
 public static class DragOcclusion
 {
     /// <summary>
+    /// Plan 468: what <see cref="Compute"/> reads from a part definition, read once per definition (a stage press of a 600-part craft parsed every part's
+    /// attachment nodes for every contact it measured, and scanned the modules of every part for a servo and a compound link: 6 to 13 ms).
+    /// </summary>
+    private sealed class DefinitionFacts
+    {
+        public IReadOnlyList<AttachmentNode> StackNodes = Array.Empty<AttachmentNode>();
+        public Dictionary<string, Vec3> FirstDirectionByKey = new(StringComparer.Ordinal);
+        public Vec3? CentreOfPressure, CentreOfLift;
+        public bool Compound;
+        public double? ServoInitialFraction;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, DefinitionFacts> FactsByDefinition = new();
+
+    private static DefinitionFacts FactsOf(PartDefinition definition) => FactsByDefinition.GetValue(definition, static def =>
+    {
+        var facts = new DefinitionFacts();
+        var all = def.GetAttachmentNodes();
+        var stack = new List<AttachmentNode>();
+        foreach (var node in all)
+        {
+            if (AttachmentNode.IsStackKey(node.Key))
+                stack.Add(node);
+            if (!facts.FirstDirectionByKey.ContainsKey(node.Key))
+                facts.FirstDirectionByKey[node.Key] = new Vec3(node.DirX, node.DirY, node.DirZ);
+        }
+        facts.StackNodes = stack;
+        facts.CentreOfPressure = ReadCentreOfPressureOffset(def);
+        facts.CentreOfLift = ReadCentreOfLiftOffset(def);
+        facts.Compound = PartStagingEligibility.IsCompoundPart(def);
+        facts.ServoInitialFraction = ServoDragCubes.InitialFraction(def);
+        return facts;
+    });
+
+    /// <summary>
     /// Compute occlusion and per-instance cube labels for a vessel's parts (assembly frame).
     /// </summary>
     /// <param name="parts">The vessel's parts, with poses and attach links.</param>
@@ -165,13 +200,15 @@ public static class DragOcclusion
         Guard.ThrowIfNull(dragCubesByPartName);
         Guard.ThrowIfNull(preferredLabel);
 
+        var lapDo = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var byInstanceId = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < parts.Count; i++)
             byInstanceId[parts[i].PartInstanceId] = i;
 
         // Contacts, deduplicated by instance-id pair. Surface wins over stack if the two ends
         // disagree (only the child lists srfN); the surface child is recorded.
-        var contacts = new Dictionary<string, (int A, int B, bool Surface, int SurfaceChild)>(StringComparer.Ordinal);
+        // Plan 468: keyed by the pair of list indices (instance ids are unique in a list), not by the two ids joined into text.
+        var contacts = new Dictionary<long, (int A, int B, bool Surface, int SurfaceChild)>(parts.Count + parts.Count / 2);
         for (var i = 0; i < parts.Count; i++)
         {
             if (parts[i].AttachLinks is not { } links)
@@ -181,13 +218,14 @@ public static class DragOcclusion
                 if (!byInstanceId.TryGetValue(link.OtherInstanceId, out var j) || j == i)
                     continue;
                 var (lo, hi) = i < j ? (i, j) : (j, i);
-                var key = parts[lo].PartInstanceId + "|" + parts[hi].PartInstanceId;
+                var key = (long)lo * parts.Count + hi;
                 if (contacts.TryGetValue(key, out var existing) && (existing.Surface || !link.IsSurface))
                     continue;
                 contacts[key] = (lo, hi, link.IsSurface, link.IsSurface ? i : -1);
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.contacts", ref lapDo);
         // Labels next: face areas below must come from the cube the sampler will actually use. A
         // Fairing;Clean part is "occupied" when a stack contact lies along its fairing node.
         var labels = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -246,7 +284,7 @@ public static class DragOcclusion
                 // A robotic servo flies the cube of its position (plan 396): the launch position, or (plan 432) the travel fraction of the coordinate its poses stand at now.
                 if (partDefinitionsByName.TryGetValue(part.PartName, out var servoDef)
                     && (servoFractionsByPartId is not null && servoFractionsByPartId.TryGetValue(part.PartInstanceId, out var liveFraction)
-                        ? liveFraction : ServoDragCubes.InitialFraction(servoDef)) is { } servoFraction
+                        ? liveFraction : FactsOf(servoDef).ServoInitialFraction) is { } servoFraction
                     && ServoDragCubes.ForFraction(partCubes, servoFraction) is { } servoCube)
                     cube = servoCube;
                 if (!ReferenceEquals(cube, partCubes.ByLabel[label]))
@@ -256,6 +294,7 @@ public static class DragOcclusion
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.labels", ref lapDo);
         var reductions = new Dictionary<string, double[]>(StringComparer.Ordinal);
         foreach (var c in contacts.Values)
         {
@@ -302,6 +341,7 @@ public static class DragOcclusion
             AddReduction(reductions, parts[c.B].PartInstanceId, faceB, stackOverlap);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.reductions", ref lapDo);
         // Lifting surfaces that need a free node (capsule bottoms, heat shields): off when a stack
         // contact lies along that node, found the same way as the fairing node above.
         var disabled = new HashSet<string>(StringComparer.Ordinal);
@@ -317,6 +357,7 @@ public static class DragOcclusion
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.lifting", ref lapDo);
         // Centre-of-pressure offsets (plan 070): where each part's drag acts, in its own axes.
         var centresOfPressure = new Dictionary<string, Vec3>(StringComparer.Ordinal);
         var centresOfLift = new Dictionary<string, Vec3>(StringComparer.Ordinal);
@@ -325,20 +366,24 @@ public static class DragOcclusion
         {
             if (!partDefinitionsByName.TryGetValue(part.PartName, out var def))
                 continue;
-            if (ReadCentreOfPressureOffset(def) is { } offset)
+            var defFacts = FactsOf(def);
+            if (defFacts.CentreOfPressure is { } offset)
                 centresOfPressure[part.PartInstanceId] = offset;
-            if (ReadCentreOfLiftOffset(def) is { } liftOffset)
+            if (defFacts.CentreOfLift is { } liftOffset)
                 centresOfLift[part.PartInstanceId] = liftOffset;
             // Struts and fuel lines stretch between two points; their cube box says nothing about the body (plan 120).
-            if (PartStagingEligibility.IsCompoundPart(def))
+            if (defFacts.Compound)
                 noBodyLift.Add(part.PartInstanceId);
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.offsets", ref lapDo);
         // Payload fairings (plan 131): the parts inside each shell and the shell's own cube. The state (closed or
         // deployed) is applied per step by FairingAero.Apply; Compute returns it closed-agnostic.
         var fairings = FairingAero.FindEnclosures(parts, cubes);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.fairings", ref lapDo);
         // Cargo and service bays (plan 194): the parts inside each bay; open or closed is applied per step.
         var bays = CargoBayAero.FindEnclosures(parts, cubes, partDefinitionsByName, dragCubesByPartName);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("do.bays", ref lapDo);
 
         return new VesselDragOcclusion(reductions, labels, disabled,
             CentreOfPressureOffsets: centresOfPressure.Count > 0 ? centresOfPressure : null,
@@ -383,8 +428,8 @@ public static class DragOcclusion
         if (!partDefinitionsByName.TryGetValue(a.PartName, out var defA)
             || !partDefinitionsByName.TryGetValue(b.PartName, out var defB))
             return null;
-        var nodesA = defA.GetAttachmentNodes().Where(n => AttachmentNode.IsStackKey(n.Key)).ToList();
-        var nodesB = defB.GetAttachmentNodes().Where(n => AttachmentNode.IsStackKey(n.Key)).ToList();
+        var nodesA = FactsOf(defA).StackNodes;
+        var nodesB = FactsOf(defB).StackNodes;
         var best = double.PositiveInfinity;
         (int, int)? result = null;
         var between = b.LocalPose.Position - a.LocalPose.Position;
@@ -427,12 +472,7 @@ public static class DragOcclusion
     {
         if (!partDefinitionsByName.TryGetValue(part.PartName, out var def))
             return Vec3.Zero;
-        foreach (var node in def.GetAttachmentNodes())
-        {
-            if (string.Equals(node.Key, nodeKey, StringComparison.Ordinal))
-                return new Vec3(node.DirX, node.DirY, node.DirZ);
-        }
-        return Vec3.Zero;
+        return FactsOf(def).FirstDirectionByKey.TryGetValue(nodeKey, out var direction) ? direction : Vec3.Zero;
     }
 
     /// <summary>

@@ -63,7 +63,19 @@ public static class StageIconClassifier
     public static StageIconKind Classify(PartDefinition part)
     {
         Guard.ThrowIfNull(part);
+        return KindByDefinition.GetValue(part, static p => new KindBox { Kind = ClassifyUncached(p) }).Kind;
+    }
 
+    private sealed class KindBox
+    {
+        public StageIconKind Kind;
+    }
+
+    /// <summary>Plan 468: the kind of a definition, read once (the stage rows classified every engine and decoupler of the craft each time they were built).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, KindBox> KindByDefinition = new();
+
+    private static StageIconKind ClassifyUncached(PartDefinition part)
+    {
         // 1. Explicit stagingIcon key on the PART node.
         var explicitValues = part.SourceNode.GetValues(StagingIconKey);
         if (explicitValues.Count > 0)

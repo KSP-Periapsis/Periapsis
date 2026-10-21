@@ -101,6 +101,9 @@ public sealed class VesselNodes
         /// was 2 ms a part, a few seconds for every stage.
         /// </summary>
         public readonly Dictionary<string, (Stash Stash, int Index)> Parts = new(StringComparer.Ordinal);
+
+        /// <summary>Plan 468: numbers the stashes of parts a vessel gave up while the rest stayed (their keys never equal a layout, so no vessel adopts one whole).</summary>
+        public int ShrinkSerial;
     }
 
     private sealed class Stash
@@ -141,6 +144,150 @@ public sealed class VesselNodes
     /// <summary>The part nodes and plume tubes a stash left under this vessel's root for the length of a layout change (<see cref="ClearChildren"/> must not free them).</summary>
     private HashSet<Node>? _inPlace;
     private int _clampRedosLeft = 2;
+
+    /// <summary>The snapshot list the built parts were last settled for (plan 468), so a later layout change can see which parts' draw-time state differs.</summary>
+    private IReadOnlyList<RenderPartSnapshot>? _layoutParts;
+
+    private static List<T> PickBy<T>(List<T> source, int[] map)
+    {
+        var result = new List<T>(map.Length);
+        foreach (var o in map)
+            result.Add(source[o]);
+        return result;
+    }
+
+    private static List<T> PickWhere<T>(List<T> source, bool[] kept, bool keep, int count)
+    {
+        var result = new List<T>(count);
+        for (var i = 0; i < kept.Length; i++)
+        {
+            if (kept[i] == keep)
+                result.Add(source[i]);
+        }
+        return result;
+    }
+
+    private static void Replace<T>(List<T> target, List<T> with)
+    {
+        target.Clear();
+        target.AddRange(with);
+    }
+
+    /// <summary>
+    /// Plan 468: when the new layout is the old one with parts taken away (a staging: the vessel keeps the part of the tree that holds its root, the rest become other vessels), the
+    /// kept parts stay where they are, under this root with their state, and only the parts that left go to a stash for the vessels that now draw them. Stashing the whole craft and taking
+    /// the kept parts back one by one cost 7 to 9 ms for 560 parts. False (nothing touched) when the new layout is anything else: more parts, a part with a new name, variant or no id, a
+    /// person or flag, or nodes that were not settled for a snapshot.
+    /// </summary>
+    private bool TryShrinkInPlace(IReadOnlyList<RenderPartSnapshot> parts)
+    {
+        var oldParts = _layoutParts;
+        var oldCount = _partNodes.Count;
+        if (oldParts is null || _layout is null || _layout == ProbeLayout || _figureParts.Count > 0 || parts.Count == 0 || parts.Count >= oldCount
+            || oldParts.Count != oldCount || _partIds.Count != oldCount || _lights.Count != oldCount || _plumes.Count != oldCount || _flagPaints.Count != oldCount
+            || _definitions.Count != oldCount || _deploys.Count != oldCount || _chutes.Count != oldCount || _linked.Count != oldCount || _heat.Count != oldCount
+            || _glows.Count != oldCount || _fairings.Count != oldCount || _partPoses.Count != oldCount || _clamps.Count != oldCount)
+            return false;
+        var oldIndexOf = new Dictionary<string, int>(oldCount, StringComparer.Ordinal);
+        for (var i = 0; i < oldCount; i++)
+        {
+            if (_partIds[i].Length == 0 || !oldIndexOf.TryAdd(_partIds[i], i))
+                return false;
+        }
+        var map = new int[parts.Count];
+        var kept = new bool[oldCount];
+        for (var j = 0; j < parts.Count; j++)
+        {
+            var part = parts[j];
+            if (part.PartInstanceId is not { Length: > 0 } id || !oldIndexOf.TryGetValue(id, out var o) || kept[o])
+                return false;
+            var was = oldParts[o];
+            if (!string.Equals(part.PartName, was.PartName, StringComparison.Ordinal) || !string.Equals(part.VariantName, was.VariantName, StringComparison.Ordinal)
+                || CrewFigureRules.IsCrewOrFlagPart(part.PartName))
+                return false;
+            kept[o] = true;
+            map[j] = o;
+        }
+
+        var removedCount = oldCount - parts.Count;
+        var stash = new Stash
+        {
+            Frame = Engine.GetProcessFrames(),
+            Lowest = _lowest,
+            LowestStale = true,
+            Holders = new Node3D { Name = "HandoverParts", ProcessMode = Node.ProcessModeEnum.Disabled },
+            Plumes = new Node3D { Name = "HandoverPlumes", ProcessMode = Node.ProcessModeEnum.Disabled },
+            PartNodes = PickWhere(_partNodes, kept, false, removedCount),
+            PartIds = PickWhere(_partIds, kept, false, removedCount),
+            PartPoses = PickWhere(_partPoses, kept, false, removedCount),
+            Clamps = PickWhere(_clamps, kept, false, removedCount),
+            Definitions = PickWhere(_definitions, kept, false, removedCount),
+            Deploys = PickWhere(_deploys, kept, false, removedCount),
+            Chutes = PickWhere(_chutes, kept, false, removedCount),
+            Linked = PickWhere(_linked, kept, false, removedCount),
+            Lights = PickWhere(_lights, kept, false, removedCount),
+            Heat = PickWhere(_heat, kept, false, removedCount),
+            Glows = PickWhere(_glows, kept, false, removedCount),
+            Fairings = PickWhere(_fairings, kept, false, removedCount),
+            Plumes_ = PickWhere(_plumes, kept, false, removedCount),
+            FlagPaints = PickWhere(_flagPaints, kept, false, removedCount),
+            FigureParts = new HashSet<int>(),
+            OwnerRoot = Root,
+            OwnerPlumes = _plumeContainer,
+        };
+        _parent.AddChild(stash.Holders);
+        _parent.AddChild(stash.Plumes);
+        _handover.Items["#shrunk" + (++_handover.ShrinkSerial)] = stash;
+        for (var i = 0; i < stash.PartIds.Count; i++)
+            _handover.Parts[stash.PartIds[i]] = (stash, i);
+
+        // What can change while a part stays: the shrouds that hide under a stack child, and the linked mesh. Only a part whose snapshot says something new gets the call.
+        var holders = PickBy(_partNodes, map);
+        var linked = PickBy(_linked, map);
+        for (var j = 0; j < parts.Count; j++)
+        {
+            var part = parts[j];
+            var was = oldParts[map[j]];
+            var visibilityChanged = part.HasStackChildBelow != was.HasStackChildBelow;
+            var linkChanged = !Equals(part.LinkedMesh, was.LinkedMesh);
+            if (!visibilityChanged && !linkChanged)
+                continue;
+            if (_definitions[map[j]] is { } def && holders[j].GetChildCount() > 0 && holders[j].GetChild(0) is Node3D clone)
+            {
+                if (visibilityChanged)
+                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow);
+                if (linkChanged)
+                    linked[j]?.Apply(part.LinkedMesh);
+            }
+        }
+
+        var lastTransforms = new List<Transform3D>(map.Length);
+        var lastValid = new HashSet<int>();
+        for (var j = 0; j < map.Length; j++)
+        {
+            lastTransforms.Add(map[j] < _lastPartTransforms.Count ? _lastPartTransforms[map[j]] : default);
+            if (_lastPartTransformValid.Contains(map[j]))
+                lastValid.Add(j);
+        }
+        Replace(_lastPartTransforms, lastTransforms);
+        _lastPartTransformValid.Clear();
+        _lastPartTransformValid.UnionWith(lastValid);
+        Replace(_partNodes, holders);
+        Replace(_partIds, PickBy(_partIds, map));
+        Replace(_partPoses, PickBy(_partPoses, map));
+        Replace(_clamps, PickBy(_clamps, map));
+        Replace(_definitions, PickBy(_definitions, map));
+        Replace(_deploys, PickBy(_deploys, map));
+        Replace(_chutes, PickBy(_chutes, map));
+        Replace(_linked, linked);
+        Replace(_lights, PickBy(_lights, map));
+        Replace(_heat, PickBy(_heat, map));
+        Replace(_glows, PickBy(_glows, map));
+        Replace(_fairings, PickBy(_fairings, map));
+        Replace(_plumes, PickBy(_plumes, map));
+        Replace(_flagPaints, PickBy(_flagPaints, map));
+        return true;
+    }
 
     private void StashOutgoing()
     {
@@ -710,6 +857,7 @@ public sealed class VesselNodes
     {
         _layout = null;
         _layoutKey = null;
+        _layoutParts = null;
     }
 
     /// <summary>Frees every part node and effect of the vessel and forgets the layout (plan 345: the vessel was removed; the next <see cref="Update"/> builds whatever craft is then primary).</summary>
@@ -718,6 +866,7 @@ public sealed class VesselNodes
         ClearChildren();
         _layout = null;
         _layoutKey = null;
+        _layoutParts = null;
     }
 
     /// <summary>Frees the root and the plume container (a vessel that is no longer drawn, plan 286).</summary>
@@ -764,30 +913,39 @@ public sealed class VesselNodes
             return;
         using var layoutScope = PerfLog.Begin("vessel-layout");
         var lapLayout = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-        // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
-        var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
-        for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
+        // Plan 468: a staging that only took parts away leaves the rest as they are; only the parts that went are handed on.
+        var shrunk = TryShrinkInPlace(parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.shrink", ref lapLayout);
+        var adopted = false;
+        if (!shrunk)
         {
-            if (_glows[i] is { } oldGlow && _partIds[i].Length > 0)
-                glowCarry[_partIds[i]] = oldGlow.Glow.Positions;
+            // Plan 295: a part that is still there after a layout change (staging) keeps its glow, not a cold start.
+            var glowCarry = new Dictionary<string, double[]>(StringComparer.Ordinal);
+            for (var i = 0; i < _glows.Count && i < _partIds.Count; i++)
+            {
+                if (_glows[i] is { } oldGlow && _partIds[i].Length > 0)
+                    glowCarry[_partIds[i]] = oldGlow.Glow.Positions;
+            }
+            // Plan 373: a lit lamp or cabin light that is still there after staging stays lit, not faded up again from dark.
+            _lightCarry.Clear();
+            for (var i = 0; i < _lights.Count && i < _partIds.Count; i++)
+            {
+                if (_lights[i] is { } oldLight && _partIds[i].Length > 0)
+                    _lightCarry[_partIds[i]] = (oldLight.Level, oldLight.ColourLevel);
+            }
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.carry", ref lapLayout);
+            // A craft that is leaving this vessel is kept for whoever draws it next; one that was kept for this layout is taken over whole.
+            StashOutgoing();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.stash", ref lapLayout);
+            adopted = TryAdopt(layout);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.adopt", ref lapLayout);
+            if (!adopted)
+                Rebuild(parts, glowCarry);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.rebuild", ref lapLayout);
         }
-        // Plan 373: a lit lamp or cabin light that is still there after staging stays lit, not faded up again from dark.
-        _lightCarry.Clear();
-        for (var i = 0; i < _lights.Count && i < _partIds.Count; i++)
-        {
-            if (_lights[i] is { } oldLight && _partIds[i].Length > 0)
-                _lightCarry[_partIds[i]] = (oldLight.Level, oldLight.ColourLevel);
-        }
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.carry", ref lapLayout);
-        // A craft that is leaving this vessel is kept for whoever draws it next; one that was kept for this layout is taken over whole.
-        StashOutgoing();
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.stash", ref lapLayout);
-        var adopted = TryAdopt(layout);
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.adopt", ref lapLayout);
-        if (!adopted)
-            Rebuild(parts, glowCarry);
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vl.rebuild", ref lapLayout);
         _inPlace = null;
+        // Plan 468: the snapshot the nodes were settled for (what a later shrink compares against); an adopted craft's nodes were settled for another vessel's snapshot, so none.
+        _layoutParts = adopted ? null : parts;
         _layout = layout;
         // A layout that holds a person or a flag also depends on who it is (the role and sex callbacks), so it is checked by its string every time.
         _layoutKey = partsKey;

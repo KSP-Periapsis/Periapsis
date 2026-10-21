@@ -478,6 +478,7 @@ public sealed class Harness
             smokeMaxMs = _smokeMs.Count > 0 ? Round(_smokeMs.Max(), 4) : (double?)null,
             profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
             profileHitches = PerfLog.Profiling ? PerfLog.ProfileHitches() : null,
+            profilePresses = PerfLog.Profiling ? PerfLog.ProfilePresses() : null,
             workingSetMiB = Round(System.Environment.WorkingSet / 1048576.0, 0),
             managedHeapMiB = Round(GC.GetTotalMemory(false) / 1048576.0, 0),
             jitWarmup = new { methods = JitWarmup.Methods, generics = JitWarmup.GenericMethods, listedTypes = JitWarmup.ListedTypes, ms = Math.Round(JitWarmup.Milliseconds, 0) },

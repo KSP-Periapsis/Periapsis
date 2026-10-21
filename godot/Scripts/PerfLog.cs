@@ -118,6 +118,9 @@ public static class PerfLog
 
     public static List<string> ProfileHitches() => Periapsis.Sim.Diagnostics.FrameProfiler.Hitches;
 
+    /// <summary>Plan 468: the frames that fired a stage with the scopes of the press (harness <c>profilePresses</c>).</summary>
+    public static List<string> ProfilePresses() => Periapsis.Sim.Diagnostics.FrameProfiler.Presses;
+
     public static Dictionary<string, double[]> ProfileReport() => Periapsis.Sim.Diagnostics.FrameProfiler.Report();
 
     /// <summary>One timed piece of work.</summary>

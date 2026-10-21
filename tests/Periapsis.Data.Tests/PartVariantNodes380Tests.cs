@@ -60,6 +60,20 @@ MODULE
     }
 
     [Fact]
+    public void The_nodes_of_a_definition_are_read_once_and_a_variant_bound_copy_has_its_own_plan_468()
+    {
+        var def = Part(Poodle);
+        var first = def.GetAttachmentNodes();
+        Assert.Same(first, def.GetAttachmentNodes());
+        var single = def.WithVariant("SingleBell");
+        Assert.NotSame(first, single.GetAttachmentNodes());
+        Assert.Same(single.GetAttachmentNodes(), single.GetAttachmentNodes());
+        // Binding a variant leaves the unbound definition's nodes as they were.
+        Assert.Same(first, def.GetAttachmentNodes());
+        Assert.Equal(-1.5, def.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom").PosY, 9);
+    }
+
+    [Fact]
     public void Nodes_are_scaled_like_the_parts_own()
     {
         var def = Part(Poodle.Replace("rescaleFactor = 1", "rescaleFactor = 0.5"));
