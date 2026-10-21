@@ -69,6 +69,22 @@ public sealed partial class DemoFreePlaySession
     /// <summary>plan 459: the head's request to open the KAL window (the session does nothing for it).</summary>
     public const string ActionKalOpenEditor = "KalOpenEditor";
 
+    private readonly Dictionary<string, double> _kalAxisLast = new(StringComparer.Ordinal);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<KalProgram, string?> _kalAxisByProgram = new();
+
+    /// <summary>The control axis a KAL's play head is bound to (plan 465), parsed once per program.</summary>
+    private string? KalSequenceAxisOf(KalProgram program)
+    {
+        if (program.Extra is null)
+            return null;
+        if (!_kalAxisByProgram.TryGetValue(program, out var axis))
+        {
+            axis = KalAxisBinding.SequenceAxis(program.Extra);
+            _kalAxisByProgram.Add(program, axis);
+        }
+        return axis;
+    }
+
     private double _kalDrawRate;
     private readonly HashSet<string> _kalFrozen = new(StringComparer.Ordinal);
     private readonly HashSet<string> _kalChecked = new(StringComparer.Ordinal);
@@ -344,6 +360,19 @@ public sealed partial class DemoFreePlaySession
             if (!states.TryGetValue(kalId, out var held) || held.Kal is not { } kal)
                 continue;
             WarnMissingKalTracks(parts, kalId, kal);
+            // plan 465: a play head bound to a control axis (the throttle of the stock helicopter) follows the axis while the KAL is not playing on its own.
+            if (kal.Run != KalRun.Playing && KalSequenceAxisOf(kal.Program) is { } axisName && KalAxisBinding.AxisValue(axisName, _controls) is { } axisValue)
+            {
+                var position = System.Math.Clamp(KalAxisBinding.PositionFor(axisName, axisValue, kal.Program.Length), 0.0, kal.Program.Duration);
+                // Only when the axis has moved (or at the first step): a program the player played by hand stands where it ended until the axis is touched.
+                var seen = _kalAxisLast.TryGetValue(kalId, out var last);
+                if (!seen || System.Math.Abs(position - last) > 1e-9)
+                {
+                    _kalAxisLast[kalId] = position;
+                    if (!seen || System.Math.Abs(position - kal.PlayHead) > 1e-9)
+                        kal = kal with { PlayHead = position, WriteDue = true };
+                }
+            }
             if (kal.Run != KalRun.Playing && !kal.WriteDue)
                 continue;
             if (kal.Run == KalRun.Playing)
