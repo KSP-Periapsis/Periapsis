@@ -748,6 +748,15 @@ public sealed class FlightSession
                 hasSteeringSurfaces = !surfaceList[si].Entry.IsAirbrake;
         Dictionary<string, Data.Parts.DragCube>? deflectionCubes = null;
 
+        // plan 463: a rotor's heli blades steer (their module ignores none of pitch, yaw and roll): the control law is told what they can do and gives them a command as it does the wings.
+        var rotorSteerable = false;
+        if (attitudeDynamicsActive && dragOcclusion?.Rotors is { } rotorSet && liftingSurfacesByPartName is not null && bodyFrameParts is not null)
+        {
+            for (var pi = 0; pi < bodyFrameParts.Count && !rotorSteerable; pi++)
+                rotorSteerable = rotorSet.IsBlade(bodyFrameParts[pi].PartInstanceId)
+                    && liftingSurfacesByPartName.TryGetValue(bodyFrameParts[pi].PartName, out var steerEntry) && RotorBladeAero.Steers(steerEntry);
+        }
+
         while (remaining > 0)
         {
             var dt = remaining < maxStep ? remaining : maxStep;
@@ -772,6 +781,24 @@ public sealed class FlightSession
                             surfaceList, bodyFrameParts!, k, airflowBody, airflowMach, airflowDensity, vesselPhysics!,
                             dragOcclusion?.CentreOfLiftOffsets);
                 }
+                // plan 463: what the steering blades of the rotors offer, measured in the air they turn through (a hovering rotor has no airspeed, so the surfaces' airflow gate does not apply).
+                var rotorAuthority = Vec3.Zero;
+                var rotorFade = 0.0;
+                if (rotorSteerable && atmosphere is { } rotorAtmosphere
+                    && PhysicsIntegrator.TryAirflowBody(
+                        phys.Position, phys.Velocity, currentAttitude.Orientation, rotorAtmosphere,
+                        body.RotationPeriod, out var rotorFlow, out _, out var rotorDensity, allowStill: true))
+                {
+                    var spinning = false;
+                    foreach (var rb in dragOcclusion!.Rotors!.Rotors)
+                        spinning |= System.Math.Abs(rb.Omega) >= RotorAeroSet.StoppedOmega;
+                    rotorFade = spinning ? 1.0 : ControlSurfaces.LowSpeedFade(0.5 * rotorDensity * rotorFlow.SqrMagnitude);
+                    if (rotorFade > 0)
+                        rotorAuthority = RotorBladeAero.SteeringAuthority(
+                            dragOcclusion.Rotors.WithSteering(Vec3.Zero, k), bodyFrameParts!, rotorFlow, rotorDensity, vesselPhysics!, liftingSurfacesByPartName, dragOcclusion, currentAttitude.AngularVelocity);
+                }
+                var steerAuthority = (surfaceAuthority?.Authority ?? default) + rotorAuthority;
+                var rotorCommand = Vec3.Zero;
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surface-authority", ref lapS);
                 var surfaceCommand = Vec3.Zero;
 
@@ -785,7 +812,7 @@ public sealed class FlightSession
                 if (controls is { } c)
                 {
                     var useRealCapacity = reactionWheelTorque is not null || rcsThrusters is { Count: > 0 } || gimbalMounts is { Count: > 0 }
-                        || hasSteeringSurfaces;
+                        || hasSteeringSurfaces || steerAuthority.SqrMagnitude > 0;
                     var translation = ControlFrames.TranslationForceInFrame(
                         k, c, rcsThrusters, rcsEnabled, currentAttitude.Orientation);
                     lastRcsTranslationFiringThrusters = translation.FiringThrusters;
@@ -807,19 +834,20 @@ public sealed class FlightSession
                             throttle,
                             holdAttitude,
                             isGroundedAndWheeled,
-                            surfaceAuthority?.Authority ?? default,
+                            steerAuthority,
                             controlSurfaces?.AssistTrim ?? default);
 
                         // Plan 355: the trim follows the proportional demand while assist flies the aerodynamic surfaces.
                         if (controlSurfaces is not null)
                         {
-                            if (stabilityAssist && surfaceAuthority is not null)
-                                controlSurfaces.IntegrateTrim(result.AssistIntegrand, dt, surfaceAuthority.Authority);
+                            if (stabilityAssist && (surfaceAuthority is not null || rotorAuthority.SqrMagnitude > 0))
+                                controlSurfaces.IntegrateTrim(result.AssistIntegrand, dt, steerAuthority);
                             else
                                 controlSurfaces.ResetTrim();
                         }
 
                         surfaceCommand = result.SurfaceCommand * surfaceFade;
+                        rotorCommand = result.SurfaceCommand * rotorFade;
                         controlTorque = result.Torque;
                         gimbalPitch = result.GimbalPitchRadians;
                         gimbalYaw = result.GimbalYawRadians;
@@ -907,6 +935,15 @@ public sealed class FlightSession
                             CubeOverrides: stepCubeOverrides,
                             ControlSurfaceDeflections: controlSurfaces.DeflectionsRadians);
                 }
+
+                // plan 463: the steering blades of the rotors take the command this sub-step (the control frame says which way pitch, yaw and roll are).
+                if (controlSurfaces is not null)
+                {
+                    controlSurfaces.RotorCommand = rotorCommand;
+                    controlSurfaces.RotorAuthority = rotorAuthority;
+                }
+                if (rotorSteerable && stepOcclusion?.Rotors is { } stepRotors)
+                    stepOcclusion = stepOcclusion with { Rotors = stepRotors.WithSteering(rotorCommand, k) };
 
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surfaces-advance", ref lapS);
                 Aero.VesselAeroResult aeroBreakdown;

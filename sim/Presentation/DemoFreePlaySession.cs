@@ -515,6 +515,10 @@ public sealed partial class DemoFreePlaySession
     public (Vec3 Command, Vec3 AuthorityNewtonMetres) ControlSurfaceReadout =>
         (_controlSurfaces.LastCommand, _controlSurfaces.LastAuthority);
 
+    /// <summary>plan 463: the command (control frame pitch, yaw, roll in [-1, 1]) the control law gave the rotors' steering blades in the last step, and the torque they offered it at full command (N m per axis).</summary>
+    public (Vec3 Command, Vec3 AuthorityNewtonMetres) RotorSteeringReadout =>
+        (_controlSurfaces.RotorCommand, _controlSurfaces.RotorAuthority);
+
     /// <summary>Plan 355: the stability-assist trim torque (control frame pitch, yaw, roll, N.m) the trim integrator holds; zero with assist off.</summary>
     public Vec3 AssistTrimTorque => _controlSurfaces.AssistTrim;
 
@@ -5459,6 +5463,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // plan 458: the vessel's rotors for this step; their blades are sampled as a set (and a vessel with no drag cubes still has them).
             if (_rotorAero is { } rotorAeroSet)
                 stepOcclusion = (stepOcclusion ?? new Aero.VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>())) with { Rotors = rotorAeroSet };
+            // plan 463: the parts of a hinge or piston link that has a rate meet the air its link moves them through.
+            if (BuildPartLinks(entry, assemblyParts) is { } partLinks)
+                stepOcclusion = (stepOcclusion ?? new Aero.VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>())) with { PartLinks = partLinks };
             if (_captureDragBreakdown && stepOcclusion is not null)
                 stepOcclusion = stepOcclusion with { BreakdownSink = _aeroBreakdown };
 

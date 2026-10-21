@@ -199,6 +199,15 @@ public static class RotorDynamics
         return (next, turn - System.Math.Floor(turn / (2.0 * System.Math.PI)) * 2.0 * System.Math.PI);
     }
 
+    /// <summary>plan 463: a running rotor engine on rails keeps its spin: the angle advances at the held spin for <paramref name="seconds"/>.</summary>
+    public static (double Omega, double Angle) HoldOnRails(double omega, double angle, double seconds)
+    {
+        if (seconds <= 0)
+            return (omega, angle);
+        var turn = angle + omega * seconds;
+        return (omega, turn - System.Math.Floor(turn / (2.0 * System.Math.PI)) * 2.0 * System.Math.PI);
+    }
+
     /// <summary>The charge a motor draws per second at <paramref name="omega"/> with the motor's output at <paramref name="outputFraction"/>: the servos' formula at the rpm, between <see cref="RotorConstants.IdleDrawShare"/> of it at no load and all of it at full torque. Zero for a motor that is not running or a rotor engine (its spec has no charge row).</summary>
     public static double ElectricChargeRate(RoboticServoSpec spec, double omega, double outputFraction, bool motorActive)
     {

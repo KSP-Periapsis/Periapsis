@@ -205,6 +205,54 @@ public sealed partial class DemoFreePlaySession
         return new RotorAeroSet(sets, machPerSpeed);
     }
 
+    /// <summary>
+    /// plan 463: the motion of every hinge and piston link that has a rate (the articulated joint dynamics of plan 447 set <see cref="ServoState.Rate"/>), per part it carries, for the aero sample: the flow rule adds the link's velocity at the part's point.
+    /// Null when no joint moves, so a craft with no moving link samples exactly what it did.
+    /// </summary>
+    private IReadOnlyDictionary<string, LinkMotion>? BuildPartLinks(WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        if (entry.ServoStates is not { Count: > 0 } states || !ServoParts.HasServos)
+            return null;
+        var rig = RigFor(entry, parts);
+        if (!rig.HasServos)
+            return null;
+        var lookup = LookupFor(parts);
+        Dictionary<string, List<LinkMotion>>? map = null;
+        var com = Vec3.Zero;
+        var haveCom = false;
+        foreach (var link in rig.Links)
+        {
+            if (link.Locked || !states.TryGetValue(link.ServoId, out var state) || System.Math.Abs(state.Rate) < 1e-12
+                || !lookup.TryGetValue(link.ServoId, out var servo) || !servo.Spec.IsPositionServo)
+                continue;
+            if (!haveCom)
+            {
+                com = VesselInertiaAndCom(parts).Com;
+                haveCom = true;
+            }
+            var (pivot, axis) = ServoPose.JointInFrame(parts[link.ServoIndex].LocalPose, servo.Geometry);
+            LinkMotion motion;
+            if (servo.Spec.IsLinear)
+                motion = new LinkMotion(Vec3.Zero, Vec3.Zero, CraftAssembly.AssemblyToBodyPosition(axis) * state.Rate, 0.0);
+            else
+                motion = new LinkMotion(CraftAssembly.AssemblyAxialToBody(axis) * (state.Rate * System.Math.PI / 180.0), CraftAssembly.AssemblyToBodyPosition(pivot - com), Vec3.Zero, 0.0);
+            map ??= new Dictionary<string, List<LinkMotion>>(StringComparer.Ordinal);
+            foreach (var m in link.Moving)
+            {
+                var id = parts[m].PartInstanceId;
+                if (!map.TryGetValue(id, out var list))
+                    map[id] = list = new List<LinkMotion>(1);
+                list.Add(motion);
+            }
+        }
+        if (map is null)
+            return null;
+        var result = new Dictionary<string, LinkMotion>(map.Count, StringComparer.Ordinal);
+        foreach (var (id, list) in map)
+            result[id] = list.Count == 1 ? list[0] : list[0] with { Outer = list.GetRange(1, list.Count - 1) };
+        return result;
+    }
+
     /// <summary>The rotor angular momentum <c>sum I w a</c> of the rotors, body frame, kg m^2/s.</summary>
     private Vec3 RotorMomentumBody(IReadOnlyList<CraftAssemblyPart> parts, ServoRig rig, IReadOnlyDictionary<string, ServoState> states)
     {
@@ -264,7 +312,7 @@ public sealed partial class DemoFreePlaySession
         {
             bodyParts = ToBodyFrameAboutCom(parts, com);
             readings = RotorBladeAero.Sample(
-                BuildRotorAeroSet(parts, rig, states, com, machPerSpeed), bodyParts, velocityBody, density, _physicsConfig!, _liftingSurfacesByPartName, _dragOcclusion,
+                BuildRotorAeroSet(parts, rig, states, com, machPerSpeed).WithSteering(_controlSurfaces.RotorCommand, ControlFrame), bodyParts, velocityBody, density, _physicsConfig!, _liftingSurfacesByPartName, _dragOcclusion,
                 _attitude?.AngularVelocity ?? Vec3.Zero).Readings;
         }
 
@@ -298,9 +346,45 @@ public sealed partial class DemoFreePlaySession
             var starved = false;
             if (!physicsStep)
             {
-                // Rails: a rotor engine has no fuel or air to run on here, so it spins down; a charge-driven rotor goes to its target.
-                var (omegaRails, angleRails) = RotorDynamics.StepOnRails(state.Omega, state.Angle, drive, target, active && !engine, brake, seconds);
-                result = new RotorStepResult(omegaRails, angleRails, 0.0, 0.0, 0.0, 0.0);
+                // Rails: a charge-driven rotor goes to its target. A running rotor engine keeps the spin it had and burns what it was burning at its last physics step (no air is sampled here to say how much
+                // the blades would ask for: the last output stands, plan 463 [H]); when the tank or the intake air runs out part way through, the spin holds for that part and falls to rest for the remainder.
+                if (engine && active && System.Math.Abs(state.Omega) >= RotorConstants.RestOmega)
+                {
+                    _rotorInfos.TryGetValue(link.ServoId, out var previous);
+                    var output = System.Math.Clamp(previous.Output, 0.0, 1.0);
+                    var heldShare = 1.0;
+                    if (!UnlimitedPropellant && output > 0.0)
+                    {
+                        var fuelNeed = RotorDynamics.EngineRate(spec, "LiquidFuel") * output * seconds;
+                        var airNeed = RotorDynamics.EngineRate(spec, "IntakeAir") * output * seconds;
+                        var gotFuel = inventory is not null && fuelNeed > 0.0 ? inventory.Drain("LiquidFuel", fuelNeed).DrainedUnits : 0.0;
+                        var gotAir = inventory is not null && airNeed > 0.0 ? inventory.Drain("IntakeAir", airNeed).DrainedUnits : 0.0;
+                        heldShare = inventory is null ? 0.0 : System.Math.Min(fuelNeed > 0.0 ? gotFuel / fuelNeed : 1.0, airNeed > 0.0 ? gotAir / airNeed : 1.0);
+                        if (inventory is not null && heldShare > 0.0)
+                        {
+                            var drained = inventory.Drain("LiquidFuel", fuelNeed * heldShare).Inventory.Drain("IntakeAir", airNeed * heldShare).Inventory;
+                            if (!ReferenceEquals(drained, inventory))
+                            {
+                                inventory = drained;
+                                inventoryChanged = true;
+                            }
+                        }
+                    }
+                    var (omegaHeld, angleHeld) = RotorDynamics.HoldOnRails(state.Omega, state.Angle, seconds * heldShare);
+                    if (heldShare < 1.0 - 1e-12)
+                    {
+                        starved = true;
+                        (omegaHeld, angleHeld) = RotorDynamics.StepOnRails(omegaHeld, angleHeld, drive, target, false, brake, seconds * (1.0 - heldShare));
+                    }
+                    // The output the engine asked for stays on record (not what it got), so the next rails step still wants its fuel and falls to rest again if there is none.
+                    result = new RotorStepResult(omegaHeld, angleHeld, 0.0, 0.0, 0.0, output);
+                    supply = heldShare;
+                }
+                else
+                {
+                    var (omegaRails, angleRails) = RotorDynamics.StepOnRails(state.Omega, state.Angle, drive, target, active && !engine, brake, seconds);
+                    result = new RotorStepResult(omegaRails, angleRails, 0.0, 0.0, 0.0, 0.0);
+                }
             }
             else
             {
@@ -387,7 +471,7 @@ public sealed partial class DemoFreePlaySession
             _flight = _flight?.WithAttitude(_attitude);
         }
         // The aero sample of this step takes the spin the rotors now have.
-        _rotorAero = BuildRotorAeroSet(parts, rig, statesAfter, com, machPerSpeed);
+        _rotorAero = BuildRotorAeroSet(parts, rig, statesAfter, com, machPerSpeed).WithSteering(_controlSurfaces.RotorCommand, ControlFrame);
     }
 
     /// <summary>The rotor actions the part window offers: engage, brake, motor, rpm steps, direction and the blades' pitch.</summary>

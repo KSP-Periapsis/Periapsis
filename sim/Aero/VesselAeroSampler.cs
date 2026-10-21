@@ -598,6 +598,9 @@ public static class VesselAeroSampler
                         && copsForFlow.TryGetValue(part.PartInstanceId, out var copForFlow))
                         cubeLever += partToVessel.Rotate(Craft.CraftAssembly.AssemblyToBodyPosition(copForFlow));
                     var cubeFlow = LocalFlow(velocityRelativeToAtmosphere, angularVelocityBody, cubeLever);
+                    // plan 463: and the air its own hinge or piston link moves it through.
+                    if (dragOcclusion?.PartLinks is { } cubeLinks && cubeLinks.TryGetValue(part.PartInstanceId, out var cubeLink))
+                        cubeFlow += cubeLink.VelocityAt(cubeLever);
                     var cubeSpeed = cubeFlow.Magnitude;
                     if (cubeSpeed <= 1e-9)
                     {
@@ -700,9 +703,13 @@ public static class VesselAeroSampler
                 if (dragOcclusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var col))
                     colOffset = col;
 
+                // plan 463: a part on a moving hinge or piston meets the air its link moves it through, as a rotor's blade does.
+                LinkMotion? partLink = null;
+                if (dragOcclusion?.PartLinks is { } partLinks && partLinks.TryGetValue(part.PartInstanceId, out var onLink))
+                    partLink = speed > 0 ? onLink with { MachPerSpeed = mach / speed } : onLink;
                 var (liftForceVessel, partLiftTorque) = SampleLiftingSurface(
                     part, surfData, curveSet, orientation, velocityRelativeToAtmosphere, speed, mach, density,
-                    physics, deflection, colOffset, angularVelocityBody);
+                    physics, deflection, colOffset, angularVelocityBody, partLink);
 
                 liftForce += liftForceVessel;
                 netForce += liftForceVessel;

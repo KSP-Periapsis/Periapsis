@@ -69,6 +69,10 @@ namespace Periapsis.Sim.Aero;
 /// plan 458 (robotics step 6): the vessel's rotors for this step (spin, axis, pitch and their blade parts). Set per step by the session. The blades are sampled as a set by <see cref="RotorBladeAero"/>, with the air their rotor
 /// moves them through, and skipped by the ordinary lifting-surface and drag-cube path. Null when the vessel has no rotor: nothing changes.
 /// </param>
+/// <param name="PartLinks">
+/// plan 463: part instance id → the motion of the hinge or piston links the part hangs on, relative to the vessel (a part on two links has both in <see cref="LinkMotion.Outer"/>), CoM-relative body frame. The part's flow gets the link's velocity at its point
+/// (the cube drag and the lifting-surface path). Set per step by the session while a joint has a rate; null otherwise: nothing changes.
+/// </param>
 /// <param name="BreakdownSink">
 /// Opt-in per-part breakdown sink (plan 127). When set, <see cref="VesselAeroSampler.Sample"/> fills it on every call.
 /// Diagnostic only; null in normal flight.
@@ -89,7 +93,8 @@ public sealed record VesselDragOcclusion(
     IReadOnlyDictionary<string, Vec3>? CentreOfLiftOffsets = null,
     IReadOnlyCollection<string>? FlowAlignedParts = null,
     IReadOnlyDictionary<string, DragCube>? StaticCubes = null,
-    RotorAeroSet? Rotors = null);
+    RotorAeroSet? Rotors = null,
+    IReadOnlyDictionary<string, LinkMotion>? PartLinks = null);
 
 /// <summary>
 /// Computes per-part drag-cube face area reductions from the vessel's attachment graph (plan 048).

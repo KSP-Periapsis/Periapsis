@@ -34,6 +34,15 @@ public sealed class ControlSurfaceState
     public Vec3 LastAuthority { get; internal set; }
 
     /// <summary>
+    /// plan 463: the steering command (pitch X, yaw Y, roll Z, each in [-1, 1], control frame) the control law gave the blades of the vessel's rotors in the last sub-step. The session's rotor step reads it for its own
+    /// sample of the blades. Zero when no blade steers.
+    /// </summary>
+    public Vec3 RotorCommand { get; internal set; }
+
+    /// <summary>plan 463: the full-command torque the rotors' steering blades offered the control law in the last sub-step (N m per control axis, non-negative); zero with no steering blade.</summary>
+    public Vec3 RotorAuthority { get; internal set; }
+
+    /// <summary>
     /// Plan 355: the stability-assist trim torque, N·m per control axis (pitch X, yaw Y, roll Z), accumulated by
     /// <see cref="Periapsis.Sim.Physics.FlightControls.AssistTrimIntegralSeconds"/>. It lives here, with the deflections, because it is carried between
     /// steps by the same owner and only aerodynamic-surface axes use it. Zero when assist is off or nothing flies.

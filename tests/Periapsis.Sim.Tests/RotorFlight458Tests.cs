@@ -603,5 +603,70 @@ public class RotorFlight458Tests
         Assert.Equal(460.0, Info(rails).Rpm, 1e-6);
         Assert.Null(rails.RotorAeroForStep);
     }
+
+    // ── plan 463: the stick steers a rotor's blades ───────────────────────────────────
+
+    [Fact]
+    public void The_stick_steers_the_blades_of_a_turning_rotor_through_the_control_law_and_with_the_stick_centred_nothing_moves()
+    {
+        double Tilt(double stick)
+        {
+            var s = Create(air: true, heightMetres: 2000);
+            // The test pod has no command module: the sandbox flag gives it control authority.
+            s.UnlimitedPropellant = true;
+            Spin(s, 300, pitch: 0.5);
+            SetSpin(s, 300);
+            for (var i = 0; i < 100; i++)
+            {
+                // The stick is consumed by each step: held means set again before every one.
+                s.SetControls(s.CurrentControls with { PitchRate = stick });
+                s.Step(0.02);
+            }
+            _output.WriteLine($"stick {stick}: readout {s.RotorSteeringReadout.Command} / {s.RotorSteeringReadout.AuthorityNewtonMetres}, omega {s.AngularVelocity}, assist {s.StabilityAssistEnabled}, controls {s.CurrentControls}, dynamics {s.AttitudeDynamicsActive}, surfaces {s.ControlSurfaceReadout}");
+            // The rate across the rotor's axis (the body's Z here): the spin about the axis is the motor's reaction, steady in both runs.
+            var w = s.AngularVelocity;
+            return System.Math.Sqrt(w.X * w.X + w.Y * w.Y);
+        }
+        var centred = Tilt(0.0);
+        var pushed = Tilt(1.0);
+        _output.WriteLine($"centred {centred}, pushed {pushed}");
+        Assert.True(centred < 1e-3, $"centred {centred} rad/s");
+        Assert.True(pushed > 0.5, $"pushed {pushed} rad/s across the axis");
+    }
+
+    // ── plan 463: a rotor engine on rails ─────────────────────────────────────────────
+
+    [Fact]
+    public void A_running_rotor_engine_on_rails_keeps_its_spin_and_burns_what_it_was_burning_and_falls_to_rest_when_the_tank_runs_dry()
+    {
+        var s = Create(air: true, rotorPart: "demoRotorEngine", heightMetres: 100);
+        var id = RotorId("demoRotorEngine");
+        Spin(s, 300, id);
+        for (var i = 0; i < 300; i++)
+            s.Step(0.02);
+        var before = Info(s, id);
+        Assert.True(before.Rpm > 100.0 && before.Output > 0.0, $"{before.Rpm} rpm, output {before.Output}");
+        var fuel0 = Fuel(s, "LiquidFuel");
+        var air0 = Fuel(s, "IntakeAir");
+        // 10 s of warp (0.1 s step at 100x): no air is sampled, the spin holds and the burn goes on at the last output.
+        s.Step(0.1, 100.0);
+        var after = Info(s, id);
+        Assert.Equal(before.Rpm, after.Rpm, 1e-6);
+        Assert.False(after.Starved);
+        Assert.Equal(0.01 * before.Output * 10.0, fuel0 - Fuel(s, "LiquidFuel"), 1e-9);
+        Assert.Equal(0.5 * before.Output * 10.0, air0 - Fuel(s, "IntakeAir"), 1e-9);
+
+        // A tank that cannot last the warp: the spin holds for as long as the fuel does and falls to rest for the rest of it.
+        var dry = Create(air: true, rotorPart: "demoRotorEngine", heightMetres: 100, fuel: 0.2);
+        Spin(dry, 300, id);
+        for (var i = 0; i < 300; i++)
+            dry.Step(0.02);
+        var dryBefore = Info(dry, id);
+        Assert.True(dryBefore.Rpm > 100.0, $"{dryBefore.Rpm}");
+        dry.Step(0.1, 1000.0);
+        Assert.True(Fuel(dry, "LiquidFuel") < 1e-9, $"{Fuel(dry, "LiquidFuel")}");
+        Assert.True(Info(dry, id).Starved);
+        Assert.True(System.Math.Abs(Info(dry, id).Rpm) < 1e-6, $"{Info(dry, id).Rpm} rpm");
+    }
 }
 

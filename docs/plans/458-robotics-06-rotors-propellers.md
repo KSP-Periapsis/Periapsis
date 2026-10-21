@@ -28,7 +28,7 @@ After step 4 a rotor was a part with settings and no spin: `ServoCatalogue` left
 - **Blade pitch is the rotor's** (the step doc puts it on each blade): one slider and two actions per rotor, default 0.5 of the blades' range (a blade at zero pitch makes no lift in still air); a positive pitch pushes along the rotor's top whichever way a blade faces. The heli blades' steering response (`ignorePitch = False`) is not modelled.
 - **The gyroscopic effect is off.** The step doc asks for a measurement against 10 %: `H T / I` (the rotor's angular momentum times the control law's response time over the craft's inertia) at 460 rpm on the 18 stock rotors is 0.0000 to 0.0014 (the blades are point masses at their mass points, the convention of the vessel's own inertia; moving inertia 0.1 to 14.3 kg m^2), so the term is documented `[H]` and off (`RotorConstants.Gyroscopic`). The equation (the same fixed point as the motor's reaction) is in the code and tested with it on; a session can turn it on (`RotorGyroscopic`). An earlier reading of 0.5 on a hand-built craft was a blade placed wrongly (its normal across the axis), not the part.
 - **Averaging.** K = 8 azimuth samples of one revolution; a stopped rotor samples its blades where they stand; the mean over a revolution has no side force for any blade count (the cyclic ripple of one or two blades is not simulated).
-- A rotor engine on rails spins down (nothing is burnt there); a rotor in a loop is braked; a rotor's moving side is what hangs above the pivot (the rotor model has no fixed meshes to measure against).
+- A rotor engine on rails spun down in this plan (plan 463: it now keeps its spin and burns at its last output); a rotor in a loop is braked; a rotor's moving side is what hangs above the pivot (the rotor model has no fixed meshes to measure against).
 
 ## Findings from the install (each corrects a roadmap line)
 
@@ -54,7 +54,7 @@ After step 4 a rotor was a part with settings and no spin: `ServoCatalogue` left
 
 ## Not done
 
-Heli blades' steering response and constant-speed governing; blade flapping, ground resonance and retreating-blade stall; the aero flow of hinges and pistons (`robotics-aero-on-links`, a step of it done here); the per-blade pitch of the step doc; rotor engines on rails; the owner readings of roadmap section 7, item 5 (thrust of a `mediumHeliBlade` ring at 300 rpm, 100 m/s, sea level; the spin-up time; the torque at brake release), which would replace `RotorConstants`.
+Constant-speed governing; blade flapping, ground resonance and retreating-blade stall; the aero flow of hinges and pistons beyond the wing and cube paths (`robotics-aero-on-links`; the heli blades' steering, rotor engines on rails and the wing and cube flow of hinge and piston links are done in plan 463); the per-blade pitch of the step doc; the owner readings of roadmap section 7, item 5 (thrust of a `mediumHeliBlade` ring at 300 rpm, 100 m/s, sea level; the spin-up time; the torque at brake release), which would replace `RotorConstants`.
 
 ## Outcome
 

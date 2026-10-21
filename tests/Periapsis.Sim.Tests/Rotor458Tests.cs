@@ -452,6 +452,70 @@ public class Rotor458Tests
         Assert.True(Sample(SetOf(up, 30.0, -0.5), up, Vec3.Zero).Readings[0].Thrust < 0.0);
     }
 
+    // ── plan 463: steering blades, links in the flow rule ─────────────────────────────
+
+    [Fact]
+    public void A_steering_blade_makes_a_cyclic_moment_about_the_axis_that_follows_the_command_and_a_blade_that_ignores_all_three_axes_does_not_steer()
+    {
+        var physics = PhysicsConfig.Parse(Cfg);
+        var blades = Ring(4);
+        var surfaces = new Dictionary<string, LiftingSurfaceEntry> { ["blade"] = BladeEntry() };
+        var set = SetOf(blades, 30.0, 0.5);
+        var rest = RotorBladeAero.Sample(set, blades, Vec3.Zero, Density, physics, surfaces, null, Vec3.Zero);
+        // No command: a symmetric ring has no moment across its axis.
+        Assert.True(new Vec3(rest.Torque.X, rest.Torque.Y, 0.0).Magnitude < 1e-6, rest.Torque.ToString());
+        var pitch = RotorBladeAero.Sample(set.WithSteering(new Vec3(1, 0, 0), Quat.Identity), blades, Vec3.Zero, Density, physics, surfaces, null, Vec3.Zero);
+        var back = RotorBladeAero.Sample(set.WithSteering(new Vec3(-1, 0, 0), Quat.Identity), blades, Vec3.Zero, Density, physics, surfaces, null, Vec3.Zero);
+        var across = new Vec3(pitch.Torque.X, pitch.Torque.Y, 0.0);
+        Assert.True(across.Magnitude > 0.05 * System.Math.Abs(rest.Readings[0].Thrust) * Radius, $"moment {across} against thrust {rest.Readings[0].Thrust}");
+        // Opposite command, opposite moment; the mean thrust hardly moves (a cyclic, not a collective).
+        Assert.True((new Vec3(back.Torque.X, back.Torque.Y, 0.0) + across).Magnitude < 1e-6 * across.Magnitude + 1e-9, $"{back.Torque} vs {pitch.Torque}");
+        Assert.InRange(pitch.Readings[0].Thrust / rest.Readings[0].Thrust, 0.8, 1.2);
+        // The two cyclic axes are about 90 degrees apart.
+        var yaw = RotorBladeAero.Sample(set.WithSteering(new Vec3(0, 1, 0), Quat.Identity), blades, Vec3.Zero, Density, physics, surfaces, null, Vec3.Zero);
+        Assert.True(System.Math.Abs(Vec3.Dot(across.Normalized, new Vec3(yaw.Torque.X, yaw.Torque.Y, 0.0).Normalized)) < 0.2);
+        // The authority it offers the control law is positive on the axes across the rotor and none along it.
+        var authority = RotorBladeAero.SteeringAuthority(set, blades, Vec3.Zero, Density, physics, surfaces, null, Vec3.Zero);
+        Assert.True(authority.X > 1.0 && authority.Y > 1.0, authority.ToString());
+
+        // The propeller and fan blades ignore pitch, yaw and roll: a command changes nothing, to the bit.
+        var fixedSurfaces = new Dictionary<string, LiftingSurfaceEntry> { ["blade"] = BladeEntry() with { IgnorePitch = true, IgnoreYaw = true, IgnoreRoll = true } };
+        Assert.False(RotorBladeAero.Steers(fixedSurfaces["blade"]));
+        Assert.True(RotorBladeAero.Steers(BladeEntry()));
+        var a = RotorBladeAero.Sample(set, blades, Vec3.Zero, Density, physics, fixedSurfaces, null, Vec3.Zero);
+        var b = RotorBladeAero.Sample(set.WithSteering(new Vec3(1, 1, 1), Quat.Identity), blades, Vec3.Zero, Density, physics, fixedSurfaces, null, Vec3.Zero);
+        Assert.Equal(a.Force, b.Force);
+        Assert.Equal(a.Torque, b.Torque);
+    }
+
+    [Fact]
+    public void A_hinge_or_piston_link_in_the_part_links_adds_its_velocity_to_the_flow_of_a_wing_and_of_a_drag_cube_and_no_links_changes_nothing()
+    {
+        var physics = PhysicsConfig.Parse(Cfg);
+        var wing = new CraftAssemblyPart("w", "blade", new Pose(new Vec3(1.5, 0.5, 0.2), Quat.Identity), 50.0);
+        var surfaces = new Dictionary<string, LiftingSurfaceEntry> { ["blade"] = BladeEntry() with { ControlRangeDegrees = null } };
+        var cubes = new Dictionary<string, PartDragCubes>();
+        var empty = new VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>());
+        var v = new Vec3(0, 20, 5);
+        var plain = VesselAeroSampler.Sample(Quat.Identity, v, 0.0, Density, new[] { wing }, cubes, physics, liftingSurfacesByPartName: surfaces, dragOcclusion: empty);
+        var none = VesselAeroSampler.Sample(Quat.Identity, v, 0.0, Density, new[] { wing }, cubes, physics, liftingSurfacesByPartName: surfaces,
+            dragOcclusion: empty with { PartLinks = new Dictionary<string, LinkMotion>() });
+        Assert.Equal(plain, none);
+
+        // A piston carrying the wing at 3 m/s along Z: the wing meets the air of a vessel flying 3 m/s faster the other way.
+        var slide = new LinkMotion(Vec3.Zero, Vec3.Zero, new Vec3(0, 0, 3), 0.0);
+        var moving = VesselAeroSampler.Sample(Quat.Identity, v, 0.0, Density, new[] { wing }, cubes, physics, liftingSurfacesByPartName: surfaces,
+            dragOcclusion: empty with { PartLinks = new Dictionary<string, LinkMotion> { ["w"] = slide } });
+        var equivalent = VesselAeroSampler.Sample(Quat.Identity, v + new Vec3(0, 0, 3), 0.0, Density, new[] { wing }, cubes, physics, liftingSurfacesByPartName: surfaces, dragOcclusion: empty);
+        Assert.True((moving.NetForce - equivalent.NetForce).Magnitude < 1e-9 * equivalent.NetForce.Magnitude, $"{moving.NetForce} vs {equivalent.NetForce}");
+        Assert.True((moving.NetForce - plain.NetForce).Magnitude > 1e-3, "the link's velocity changed the force");
+
+        // Two links on one part add (a hinge on a piston): the outer link's velocity is added at the same point.
+        var hinge = new LinkMotion(new Vec3(0, 0, 2), Vec3.Zero, Vec3.Zero, 0.0, null, new[] { slide });
+        var p = new Vec3(1.5, 0.5, 0.2);
+        Assert.True((hinge.VelocityAt(p) - (Vec3.Cross(new Vec3(0, 0, 2), p) + new Vec3(0, 0, 3))).Magnitude < 1e-12);
+    }
+
     // ── The save form ─────────────────────────────────────────────────────────────────
 
     [Fact]
