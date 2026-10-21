@@ -268,12 +268,37 @@ public sealed partial class DemoFreePlaySession
                     states[part.PartValue] = new ServoState(new RoboticSettings(), 0.0, Kal: read.State);
                 continue;
             }
+            // plan 467: a rotor blade whose deploy angle is bound to a control axis keeps the binding in a record of its own.
+            if (def.Robotics?.Servo is null && BladeAxisHolder(part) is { } holder)
+            {
+                states[part.PartValue] = holder;
+                continue;
+            }
             if (!settings.TryGetValue(part.PartValue, out var s) || def.Robotics?.Servo is not { } spec)
                 continue;
             states[part.PartValue] = ServoMotion.Initial(spec, s);
         }
         if (states.Count > 0)
             world.SetServoStates(vesselIndex, states);
+    }
+
+    /// <summary>plan 467: the record that keeps a rotor blade's axis binding (the saved deploy angle in degrees as <see cref="RoboticSettings.Target"/>, the <c>AXISGROUPS</c> node as the kept text), or null when no module binds the blade's deploy angle.</summary>
+    private static ServoState? BladeAxisHolder(CraftPart part)
+    {
+        foreach (var node in part.ChildNodes)
+        {
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
+                continue;
+            foreach (var binding in AxisBindings.Read(node))
+            {
+                if (binding.Field != KalAxisNames.DeployAngle || AxisBindings.AxisGroupsText(node) is not { } text)
+                    continue;
+                double? saved = node.GetValues("deployAngle") is { Count: > 0 } v
+                    && double.TryParse(v[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+                return new ServoState(new RoboticSettings { Extra = text, Target = saved }, 0.0);
+            }
+        }
+        return null;
     }
 
     // ── The step ──────────────────────────────────────────────────────────────────────

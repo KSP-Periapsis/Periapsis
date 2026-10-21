@@ -3453,6 +3453,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         RefreshLiveMass();
 
         // plan 459: a playing KAL writes its program's values into the servos' and rotors' targets before they step.
+        StepAxisBindings();
         StepKals(deltaTime * warpRate);
 
         // Plan 432: the servos of the controlled vessel move toward their targets, and pose the parts they carry.

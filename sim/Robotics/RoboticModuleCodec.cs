@@ -42,7 +42,8 @@ public static class RoboticModuleCodec
         double? softMin = null, softMax = null;
         if (kind != RoboticKind.Rotor && module.GetValues(RoboticFieldNames.SoftKey(kind)) is { Count: > 0 } soft)
         {
-            var parts = soft[0].Split(',');
+            // The install's own crafts save it in brackets, "softMinMaxAngles = (-75, -15)" (plan 467 [C]: the one saved soft limit in the install's 220 crafts, the Val-Thopter's hinge); one this build wrote has none.
+            var parts = soft[0].Trim().Trim('(', ')').Split(',');
             if (parts.Length == 2
                 && double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var lo)
                 && double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var hi))
