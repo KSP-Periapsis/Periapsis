@@ -19,6 +19,252 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Part-test contracts can combine a ground situation with flight ranges, so they can never be completed - [reported, owner 2026-10-21]
+A generated contract asked to test the Wheesley "splashed down at Kerbin" with altitude 4,000–8,000 m and speed
+100–200 m/s. The altitude and speed ranges can't be met while splashed down (or landed). Confirmed in play: flying
+within the listed altitude and speed did not complete it, so the hidden "splashed down" condition is enforced
+(owner, 2026-10-21). In the original, landed and
+splashed part tests carry no altitude band, and speed limits go with flying situations. Fix the generator (plans
+421/422/426) so ranges are only attached to situations they can occur in, and add a test over many generated contracts
+that every parameter set is satisfiable. Contracts already in saves are left as they are (owner, 2026-10-21: not important).
+Second case seen: a test that requires altitude above 4,000 m "at the launch site", which means landed or prelaunch on the pad,
+at about 70 m. Treat the launch site as a ground situation in the same rule.
+
+### Fairing bases (e.g. AE-FF2): attach nodes in the wrong place, and no fairing build mode - [reported, owner 2026-10-21]
+Seen on the AE-FF2, which came up through a test contract. It likely applies to every fairing base with
+ModuleProceduralFairing: check all of them, and the cargo-bay-style fairings too.
+1. **Nodes:** the AE-FF2 fairing base's green attach node draws inside the fairing shell, not at the top and bottom of
+   the ring. Check the node positions read from its config (`node_stack_top` / `node_stack_bottom`, and any extra nodes
+   ModuleProceduralFairing adds) against the drawn model. Check which transform or scale they're placed by, and whether the shell's
+   own nodes are mistaken for the base's.
+2. **Picking up:** a fairing base in the parts list or held should be the bare ring, without a generated shell.
+3. **Build mode on placing:** placing a fairing base switches straight into fairing build mode. The player shapes the
+   shell section by section with the mouse, as in the original. Right-click cancels build mode and keeps the
+   fairing as built so far.
+4. **Build mode later:** right-clicking a placed fairing base offers "Build fairing" in its part window, which re-enters
+   build mode to reshape the shell.
+5. **Material choice:** the fairing's material or colour choice (ModulePartVariants on the base; plan 380 variants)
+   does nothing when selected. The shell keeps its look. Apply the chosen variant's material/texture to the generated
+   shell panels as well as the base, and save it.
+Working: deploying the fairing in flight looks good (owner, 2026-10-21).
+The shell's sections and their saved form come from ModuleProceduralFairing's saved fields in stock `.craft` files
+(read them, as plans 458/459 did for robotics). Keep plan 378's fairing work and existing saves loading as before.
+
+### Editor: picking up a symmetric part of a loaded craft leaves its symmetry copies behind - [reported, owner 2026-10-21]
+On a craft loaded from a `.craft` file, picking up one part of a symmetry group moves only that part. The other copies
+stay attached. In the original, and for parts placed in this session, the whole symmetry set comes along. Most likely
+the loader doesn't rebuild the symmetry links (the `sym` references in the `.craft` file) into the editor's symmetry
+groups, or it rebuilds them only for parts attached in the editor (plans 353, 390, 393). Check the loader and the
+grab path, and add a test that loads a stock craft with radial symmetry and checks that picking up one part removes the whole group.
+
+### Pod part window is too tall and runs off small screens; it has noise rows - [reported, owner 2026-10-21]
+The EVA kerbal's part window has the same problem, and worse ("HUGE"). It probably lists every inventory, science,
+repair, flag, jetpack, chute, ladder and crew row added by plans 438, 447, 451 and 462. Apply the same fixes to it: clamp
+and scroll, drop the text-only rows, and group into collapsible sections such as Science, Inventory and Actions.
+Right-clicking a command pod opens a part window so tall that it goes below the bottom of the screen on smaller
+displays. Fixes:
+- Keep the window on screen: clamp it to the viewport, and give it a maximum height with a scroll area.
+  `UiTheme.ScrollStep` sets the scroll speed floor.
+- Remove noise rows. "Toggle cabin light: Light" is a text-only row, most likely the action's action-group assignment
+  printed as info. The window also has a "Lights on" button for the same light, so the text row only repeats it.
+  Drop text rows that just restate an action's name or group, and keep the button.
+- Review the pod's row list for other rows like that (crew, inventory, science, experiments, repair, control from here)
+  and group or collapse them. Follow how the original lists actions.
+
+### Survey waypoints can't be set as a navigation target - [reported, owner 2026-10-21]
+Survey contract waypoints already show on the map and in flight. They can't be selected as a target, like a vessel or body. The original lets you activate a
+waypoint for navigation. When set as target:
+- the navball shows a target marker and the HUD shows distance and bearing;
+- the map shows it as the target;
+- distance to the waypoint radius is shown, so the player knows when they are inside.
+Set it from the map (click the waypoint), from the contract panel's waypoint row, or from the tracking station. Reuse
+plan 416's navball targeting.
+
+### Part windows show an animation's action-group name instead of its Deploy/Close button - [reported, owner 2026-10-21; read in install cfg]
+The Mystery Goo's part window shows a "toggle" button the owner couldn't make sense of. Its `ModuleAnimateGeneric`
+sets `startEventGUIName` = Deploy, `endEventGUIName` = Close and `actionGUIName` = "Toggle Cover". The action name is
+only meant for action groups, but the part window shows it. The window should show one button labelled with the
+start or end name for the animation's current state (Deploy when closed, Close when open), and use `actionGUIName` only in
+the action-group editor. Check every part with `ModuleAnimateGeneric` (bays, lights, ladders, panels, landing gear)
+for the same mistake, and make sure the button says what it does.
+
+### Debris crashing into the ground has no explosion - [reported, owner 2026-10-21]
+When debris (spent stages and broken-off parts) hits the ground hard enough to be destroyed, it disappears without
+a fireball or sound. As in the original, a destroyed part should show an explosion and play a boom. Scale both by the
+part's size and mass, and by the fuel left in it if that is cheap. Use the install's explosion effect and sound
+assets if they exist, read at runtime. Apply it to every destroyed part, the active craft included, not only debris.
+When many parts are destroyed in the same frame, merge or cap the effects so a big crash doesn't hitch. Check plan 430
+(part breakage) and the existing crash path.
+
+### Sun glint on water stays white at sunset - [reported, owner 2026-10-21]
+When the sun is low, the sun and sky turn orange-red, but the sun's reflection on the water stays white. The water's
+specular glint (plan 389 glint, plan 351 haze) should use the sun colour after atmospheric extinction along the sun's
+path, the same colour the sun disc and the terrain light get. It should also dim with that extinction. Check that
+the water reads the attenuated sun colour from the shared atmosphere rule instead of a fixed white light colour.
+
+### Survey waypoints: tracking-station clutter, no link from the contract, and sites hard to tell apart - [reported, owner 2026-10-21]
+Waypoints of offered (not yet accepted) survey contracts show in the tracking station, as in the original, but they
+clutter it. Proposed (owner and orchestrator, 2026-10-21):
+- **Filter:** a waypoint toggle in the tracking station with three states: All, Accepted only (default) and Off.
+  Offered-contract waypoints draw dimmer than accepted ones.
+- **"View in tracking station"** button on each contract, offered or accepted: it opens the tracking station centred
+  on that contract's waypoints. Every waypoint stays visible, whatever the filter is set to, but the chosen contract's
+  waypoints get a highlight outline (cyan, for example) so they stand out (owner, 2026-10-21). The highlight clears when
+  another contract is chosen or the player clears it.
+- **The other direction:** clicking a waypoint in the tracking station selects it and fills the side panel (as a
+  selected vessel does). The panel shows the contract number and title, the site "n of m", what to do there, and
+  buttons "Open in Mission Control", which jumps to that contract, and "Set as target". It also highlights the rest of
+  that contract's sites in the same outline (owner, 2026-10-21). Use the side panel rather than a floating context menu,
+  so it matches how the tracking station already shows vessels. A right-click menu with the same entries is optional. Pair it with "Set as target" (see the waypoint-target entry).
+- **Telling sites apart:** today the text is only "Temperature site" or "Observational site". Add:
+  1. a unique generated name per waypoint, from our own name list, not the original's;
+  2. the biome and the distance and bearing from KSC in the text, e.g. "Highlands, 142 km W of KSC";
+  3. "Site 2 of 4" numbering within a contract, with done/open state;
+  4. a colour per contract shared by its markers and its contract row;
+  5. an icon per experiment type (thermometer, barometer, observation) on markers and rows.
+  Owner (2026-10-21): biome and distance on the marker label add nothing, because the map already shows where the
+  point is. Several contracts can share a biome, so the label has to tell contracts apart. So the marker label is the
+  unique site name plus the contract colour (1 and 4), and "Site n of m" (3). Biome and distance (2) go only in the
+  contract's text in lists, where the location isn't visible.
+  Decided (owner, 2026-10-21): numbering is the key. Each contract gets a short number, shown on its row in every
+  contract list and panel (e.g. "#7 Survey near Highlands"). Each waypoint label carries the contract number and its site
+  number, e.g. "7-2" or "#7 · 2/4", so a marker maps straight to its contract. The number stays the same for the
+  contract's lifetime and is saved, and numbers are not reused while the contract is alive. Contract colour, unique
+  site names and type icons are optional extras.
+
+### Tracking station doesn't show launch sites - [reported, owner 2026-10-21]
+The tracking station (plans 334, 344) shows no launch sites. As in the original, mark the launch sites on the home body
+(KSC pad, runway and the other sites from plan 346) with icons and names, at least when zoomed in on the home body.
+Use the same site list the launch-site picker uses, and hide sites that the game mode or facility level makes
+unavailable, as the picker does.
+
+### Mission Control: contract icons drawn upside down - [reported, owner 2026-10-21]
+The contract/agency icons in Mission Control are upside down (not mirrored; owner corrected an earlier "flipped and
+upside down"). Likely the texture origin issue other install textures had: DDS/Unity textures stored bottom-up and read
+without a vertical flip. Check the icon loader against how the tech tree, part icons and flags (plans 350, 427) load
+theirs. Fix it in the shared texture path rather than per screen. Dump the
+loaded icons to a folder for the owner to confirm the orientation (see the memory note on dumping assets for visual ID).
+
+### Contracts show no difficulty; the original shows stars - [reported, owner 2026-10-21]
+In the original, each contract shows a difficulty rating of one to three stars (trivial, significant, exceptional) in
+Mission Control and the contract lists. Our contracts have a prestige level internally (the contract generator's
+trivial, significant and exceptional tiers, plans 421/422) but the UI doesn't show it. Show it as one to three stars on
+every contract row and in the details, in Mission Control and the in-flight and editor contract panels (see backlog
+`editor-contracts-panel`). Use the UI kit.
+
+### Focused survey contracts are too hard for their reward (500 m waypoints) - [reported, owner 2026-10-21; owner design choice]
+Focused survey contracts ask for readings within about 500 m of each waypoint. That takes a very precise landing or a
+very long flight or drive, and the reward doesn't match. First check where the 500 m comes from: the install's
+contract config (survey parameters in `Contracts.cfg` and similar), or a value of ours (plans 421, 426). If it's ours and
+wrong, fix it to the install's value.
+Owner design choice, an improvement over the original: split surveys into types with different trade-offs, e.g.
+- a loose type: much larger waypoint radius, normal reward;
+- a precise type: the tight radius, with a clearly bigger reward (funds, science and reputation).
+Keep the radii and reward multipliers per type in one tunable place, and show the radius in the contract text and on
+the waypoint marker.
+Working (owner, 2026-10-21): survey contracts complete as expected, and reverting after a completed contract behaves
+correctly.
+Distance filter (owner, 2026-10-21): a survey close to KSC is easy to reach precisely, so it must not get the precise
+type's small radius or bigger reward. Choose the type, and scale the reward, by distance from the launch site. Near KSC,
+only the loose type with its normal reward. Far away, the precise type is allowed with its bonus. Put the distance
+thresholds next to the radii and multipliers.
+Difficulty stars follow the type (owner, 2026-10-21): the loose type keeps the low rating today's surveys likely have
+(one star), and the precise, higher-reward type gets a higher star rating. Link this with the "Contracts show no
+difficulty" entry.
+
+### Craft in the VAB/SPH has a blue tint from sky reflections - [reported, owner 2026-10-21]
+In the editor the craft looks blue-tinted, most likely from the sky's ambient light and reflections. The editor is
+inside a building, so it should be lit by the hangar's interior. Check the editor's environment (plans 383, 409 editor
+lighting and skybox): ambient light source, reflected light and sky contribution. Use a neutral or warm interior
+environment instead (e.g. a fixed ambient colour, or reflection probe or cubemap from the hangar interior), so parts show their real
+colours. Compare with the original's editor look.
+
+### Part-test tracker says "not activated" when the real problem is the situation - [found 2026-10-21, owner report; read in code]
+`ContractEngine.EvaluateTest` (`sim/Contracts/ContractEngine.Parameters.cs`) skips every vessel that is not at the
+contract's body in its situation before it looks at activation, so the note stays "not activated" whether the part is
+staged or not (owner saw this while flying for a "splashed down" test). The note should name the first unmet
+condition in order:
+1. wrong body or situation ("needs: splashed down at Kerbin, now flying");
+2. the part not activated (staged, or the "Run test" action for unstaged parts);
+3. the first altitude or speed limit that is off.
+Working case confirmed in play: a Mainsail test (flying, 4,000–8,000 m, 100–200 m/s) completes when the engine is
+staged inside the window (owner, 2026-10-21). So the basic flow works, and the bugs here are the misleading note and
+the timing rule below.
+For reference, "activated" means the part is in the vessel's activated set: an engine counts once staged, and needs no
+propellant, air or thrust.
+**Second bug: activation timing.** The test must happen while the vessel is inside the parameters: right body and
+situation, and every limit met. It doesn't count if the part was activated earlier (owner, 2026-10-21: "it should be
+activated within the parameters, not earlier"). Today any part in the activated set counts, so an engine staged on
+the pad completes the test once the vessel later enters the window. The only guard is `Excluded`, which holds the parts
+already active when the contract was accepted. Fix: record the activation event (staging, or the "Run test" action)
+with the vessel's observation at that moment, and complete the test only if that moment meets everything. A part
+already active when entering the window does not count; it has to be activated again (re-staged or "Run test").
+
+### SAS state carries over from the previous flight into a new launch - [reported, owner 2026-10-21]
+If SAS was turned off in the last flight, a new launch also starts with SAS off. A new launch must start with the default
+control state, not the one left by the previous vessel. Check the same leak for RCS, SAS mode, throttle, brakes, gear,
+lights, action-group toggles and the navball frame, and reset them all per new vessel. Vessels loaded from a save keep
+their saved state. The default SAS state at launch is what the head used before this leak appeared. If the original's
+default is known, follow it.
+
+### Part-test contracts give an experimental part that can't work without parts the player lacks - [reported, owner 2026-10-21]
+A test contract makes its part available before research (experimental), e.g. a turbofan, but an air-breathing engine
+also needs an air intake the player may not have yet, so the test can't be flown.
+Decided fix (owner, 2026-10-21): the generator only offers a test whose part can work with what is available, meaning
+researched or experimental parts. For an air-breathing engine that means some intake. Find the dependency from the
+part's resource needs (IntakeAir propellant → a part that produces IntakeAir), not a hand-written list. This is likely
+the original's behaviour [H]. Granting the dependency with the contract was considered and not chosen.
+
+### Overheating gauges show too early - [reported, owner 2026-10-21]
+A part's heat gauge appears long before the part is in danger. Owner: show it only once the part reaches 70 % of its
+destruction temperature (part or skin, whichever is closer to its limit). Check the original's threshold if a source
+shows it, otherwise record 70 % as an owner design choice. Keep one place for the threshold so it can be tuned.
+
+### Interface sounds play with master volume at 0 % - [reported, owner 2026-10-21]
+With the master volume slider at 0 %, interface sounds (button clicks and similar) are still audible. The interface
+channel apparently doesn't go through the master level (plan 434 sound levels). Every channel (interface, effects, music,
+engines, ambience) must be scaled by master, and 0 % master must be silent. Add a test that master 0 mutes every bus.
+Owner also wants the volume sliders on their own Audio tab in settings, instead of mixed in with other settings,
+and to fix both together.
+
+### Part-test contracts: the part has no "Run test" button - [reported, owner 2026-10-21]
+A "test part" contract (plans 421/422/426) can't be completed by hand: the part's window has no button to run the test.
+The original adds a "Run Test" action to the part's right-click menu when the contract's conditions (body, situation,
+altitude and speed ranges) are met. The button matters for parts that are not staged (owner, 2026-10-21); a part
+that is staged, such as an engine or decoupler, is tested by activating it through staging. Add the action to the part window
+(and as an action-group action if the original has one). Show it only while an active contract tests this part. When
+the conditions aren't met, grey it out and give the reason, like the other refused actions.
+
+### Recovering a vessel shows both a notification and the recovery popup - [reported, owner 2026-10-21]
+On recovery the player gets a notification message and the recovery summary popup (plan 412-era recovery summary).
+The popup is enough: drop the duplicate notification for recovery. Check other events for the same double report.
+
+### Notification windows are much taller than their text - [reported, owner 2026-10-21]
+A notification with only a line or two of text, e.g. after researching a tech node, opens as a tall window with mostly
+empty space. The window should size to its content, with a sensible minimum and maximum height and scrolling only for
+long text. Check the messages and notification windows (plan 364) and the shared UI kit's window sizing.
+Owner also suggests showing short notifications in a screen corner, so they don't sit in the middle of the view. This is
+an owner design choice.
+
+### EVA before the upgrade is refused everywhere; it should work on the home body - [reported, owner 2026-10-21]
+With EVA not yet unlocked (Astronaut Complex level 1, plans 417/423), going outside is refused in every situation. Owner:
+in the original you can still go on EVA on the home body (landed or splashed on Kerbin), only not in space or on other
+bodies. Fix the gate to allow EVA when the vessel is landed or splashed on the home body, and keep the refusal elsewhere.
+Flag planting must follow the same rule. One of the early contracts is "plant a flag on the home body", which a
+level-1 career has to be able to complete (owner, 2026-10-21). The wiki facility notes list EVA and flag planting together as
+unavailable at level 1. Read those as "not off the home body", and recheck plan 423's gate.
+
+### Graphics settings apply on every change; switching FSR 1 to FSR 2.2 stalls about 10 s - [reported, owner 2026-10-21]
+Each change in the graphics settings is applied at once. Switching the upscaler from FSR 1 to FSR 2.2 (plan 471) freezes
+the game for about 10 s, likely while render targets and FSR 2 pipelines are rebuilt. Owner's proposal: graphics
+settings get an Apply button (stage the changes, apply them together once). Also check whether the stall can be cut,
+e.g. by warming the FSR 2 pipelines once at start-up.
+
+### Launch pad at facility level 1 draws its decals black - [reported, owner 2026-10-21; not reproduced]
+The level-1 (tier 1) launch pad shows its decals as black. Not yet looked into. Likely candidates: the decal material's
+texture is not bound, or its blend mode or alpha is not read for that tier's prefab (compare with how plan 400 handles
+old-format shaders and with the level 2/3 pads).
+
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]
