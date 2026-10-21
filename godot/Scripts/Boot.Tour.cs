@@ -32,6 +32,9 @@ public partial class Boot
             _vessel is null ? 0 : CountNodes(_vessel.Root), _vessel?.Root.Visible ?? false);
     }
 
+    /// <summary>Plan 466 harness: the home terrain's drawn chunks per quadtree level ("level:count ...").</summary>
+    public string TourHomeTerrainLevels() => _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.DrawnLevelHistogram() ?? "";
+
     /// <summary>Plan 345 harness: what the debug window does after a placement that was accepted.</summary>
     public void AfterDebugPlacementForHarness() => AfterDebugPlacement(true, "harness");
 
@@ -88,12 +91,73 @@ public partial class Boot
     {
         var list = new List<(string, System.Func<System.Action>)>();
         var bodyId = _boot?.BodyId ?? 0;
-        list.Add(("home terrain hidden", () =>
+        // Plan 466: the terrain's own visibility is rewritten every frame by the body update, so the toggle hides the home body's whole root (terrain, water and the far sphere).
+        list.Add(("home body hidden (terrain, water)", () =>
+        {
+            var node = _bodies?.NodeFor(bodyId);
+            if (node is null) return () => { };
+            node.Visible = false;
+            return () => { node.Visible = true; };
+        }));
+        list.Add(("terrain drawn with a plain material (vertex and raster floor)", () =>
         {
             var t = _bodies?.TerrainFor(bodyId);
-            if (t is null) return () => { };
-            t.Visible = false;
-            return () => { t.Visible = true; };
+            t?.SetMaterialForHarness(new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.3f, 0.1f), Roughness = 1.0f });
+            return () => t?.SetMaterialForHarness(null);
+        }));
+        list.Add(("terrain drawn unshaded (raster and vertex floor without lighting)", () =>
+        {
+            var t = _bodies?.TerrainFor(bodyId);
+            t?.SetMaterialForHarness(new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.3f, 0.1f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded });
+            return () => t?.SetMaterialForHarness(null);
+        }));
+        list.Add(("anisotropic filtering off", () =>
+        {
+            var viewport = GetViewport();
+            var was = viewport.AnisotropicFilteringLevel;
+            viewport.AnisotropicFilteringLevel = Viewport.AnisotropicFiltering.Disabled;
+            return () => { viewport.AnisotropicFilteringLevel = was; };
+        }));
+        list.Add(("anisotropic filtering 16x", () =>
+        {
+            var viewport = GetViewport();
+            var was = viewport.AnisotropicFilteringLevel;
+            viewport.AnisotropicFilteringLevel = Viewport.AnisotropicFiltering.Anisotropy16X;
+            return () => { viewport.AnisotropicFilteringLevel = was; };
+        }));
+        list.Add(("stars background off", () =>
+        {
+            _atmosphere?.SetStarsHiddenForHarness(true);
+            return () => _atmosphere?.SetStarsHiddenForHarness(false);
+        }));
+        list.Add(("2D interface hidden", () =>
+        {
+            var hidden = new List<(CanvasItem Item, bool Was)>();
+            var layers = new List<CanvasLayer>();
+            void Collect(Node n)
+            {
+                if (n is CanvasLayer layer && layer.Visible) { layer.Visible = false; layers.Add(layer); }
+                foreach (var c in n.GetChildren()) Collect(c);
+            }
+            Collect(GetTree().Root);
+            foreach (var c in GetChildren().Concat(GetParent()?.GetChildren() ?? new Godot.Collections.Array<Node>()))
+                if (c is Control control && control.Visible) { control.Visible = false; hidden.Add((control, true)); }
+            return () =>
+            {
+                foreach (var l in layers) l.Visible = true;
+                foreach (var (item, was) in hidden) item.Visible = was;
+            };
+        }));
+        list.Add(("facilities cast no shadows", () =>
+        {
+            var changed = new List<(GeometryInstance3D Mesh, GeometryInstance3D.ShadowCastingSetting Was)>();
+            void Walk(Node n)
+            {
+                if (n is GeometryInstance3D g) { changed.Add((g, g.CastShadow)); g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off; }
+                foreach (var c in n.GetChildren()) Walk(c);
+            }
+            if (_siteNodes?.SiteRoot is { } root) Walk(root);
+            return () => { foreach (var (mesh, was) in changed) mesh.CastShadow = was; };
         }));
         list.Add(("home water hidden", () =>
         {

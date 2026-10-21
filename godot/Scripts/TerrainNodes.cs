@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Periapsis.Data.Geometry;
 
@@ -137,6 +138,17 @@ public sealed class TerrainNodes : IDisposable
             if (chunk.Water is not null)
                 chunk.Water.Visible = visible;
         }
+    }
+
+    /// <summary>Plan 466 harness: how many chunks are drawn at each quadtree level, as "level:count" pairs (which levels the triangles are spent on).</summary>
+    public string DrawnLevelHistogram() =>
+        string.Join(" ", _drawn.Keys.GroupBy(k => k.Level).OrderBy(g => g.Key).Select(g => g.Key + ":" + g.Count()));
+
+    /// <summary>Plan 466 harness: draws every drawn terrain chunk with <paramref name="material"/> (null: the body's own), to price the vertex and raster work apart from the shader.</summary>
+    public void SetMaterialForHarness(Material? material)
+    {
+        foreach (var chunk in _drawn.Values)
+            chunk.Terrain.MaterialOverride = material ?? _terrainMaterial;
     }
 
     public bool Visible

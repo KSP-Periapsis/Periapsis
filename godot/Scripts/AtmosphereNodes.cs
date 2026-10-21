@@ -48,6 +48,9 @@ public sealed class AtmosphereNodes
     /// <summary>The haze this frame: opacity of a surface 10 km away on level ground at the camera's height (0 with no air, in space or with the haze off); for the harness.</summary>
     public double HazeOpacityAt10Km { get; private set; }
 
+    /// <summary>Plan 466 harness: the starfield background replaced by a flat colour (what the sky shader costs).</summary>
+    public void SetStarsHiddenForHarness(bool hidden) => _environment.BackgroundMode = hidden ? Godot.Environment.BGMode.Color : Godot.Environment.BGMode.Sky;
+
     /// <summary>Plan 345 harness: hides every shell (to measure what the sky costs).</summary>
     public void SetShellsHiddenForHarness(bool hidden) => _harnessHidden = hidden;
 

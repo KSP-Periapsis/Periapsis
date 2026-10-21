@@ -57,7 +57,10 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
 
     private bool _collecting;
     private Action? _revert;
-    private const int ToggleCount = 18;
+    private const int ToggleCount = 40;
+
+    /// <summary>Plan 466: how many base/off pairs each switch is measured with (<c>PERIAPSIS_AB_REPS</c>, default 4): a small effect needs more pairs on a shared GPU.</summary>
+    private static int AbReps => int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_AB_REPS"), out var n) && n > 0 ? n : 4; // plan 465: every switch of Boot.TourToggles (the steps are built before the scene exists, so an upper bound is written here; a switch number past the list is skipped)
     private readonly List<double> _wallMs = new();
     private readonly List<double> _gpuMs = new();
     private readonly List<double> _cpuMs = new();
@@ -224,6 +227,8 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 if (toggle is { } index)
                 {
                     var toggles = Flight.TourToggles();
+                    if (index >= toggles.Count)
+                        return true;
                     // Plan 343: -tour-ab-only <text> measures only the switches whose name holds the text (the fresh hub too, not only a saved game); the others are skipped, unrecorded.
                     if (_abOnly is not null && !toggles[index].Name.Contains(_abOnly, StringComparison.OrdinalIgnoreCase))
                         return true;
@@ -259,7 +264,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
     {
         for (var t = 0; t < ToggleCount; t++)
         {
-            for (var rep = 0; rep < 4; rep++)
+            for (var rep = 0; rep < AbReps; rep++)
             {
                 Sample($"ab|N|{rep}|base", t, null, 15, 45, true, false);
                 Sample($"ab|N|{rep}|off", t, null, 15, 45, true);
@@ -330,6 +335,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             ["chunksDrawn"] = stats.Terrain.Sum(t => t.Drawn),
             ["chunksCached"] = stats.Terrain.Sum(t => t.Cached),
             ["chunksPending"] = stats.Terrain.Sum(t => t.Pending),
+            ["homeChunkLevels"] = flight.TourHomeTerrainLevels(),
             ["terrainByBody"] = stats.Terrain.Where(t => t.HasTerrain).Select(t => $"{t.Name}: {(t.TerrainVisible ? "on" : "off")} drawn {t.Drawn} cached {t.Cached} pending {t.Pending}").ToArray(),
             ["workingSetMB"] = Math.Round(process.WorkingSet64 / 1048576.0),
             ["managedMB"] = Math.Round(GC.GetTotalMemory(false) / 1048576.0),
@@ -434,6 +440,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         });
         WaitSeconds(2.0);
         Sample(_loadSlug is null ? "1 fresh hub" : "1 hub of the saved game");
+        Do(() => _flow.SaveShot(Path.Combine(_outDir, "hub-view.png"))); // plan 466: the before and after picture of the hub view
         if (_loadSlug is not null)
         {
             if (_probes)
@@ -546,7 +553,7 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 var rows = ab.Where(x => x.Parts[1] == feature).ToList();
                 var ratiosGpu = new List<double>();
                 var ratiosWall = new List<double>();
-                for (var rep = 0; rep < 4; rep++)
+                for (var rep = 0; rep < AbReps; rep++)
                 {
                     var b = rows.FirstOrDefault(x => x.Parts[2] == rep.ToString(CultureInfo.InvariantCulture) && x.Parts[3] == "base").Row;
                     var o = rows.FirstOrDefault(x => x.Parts[2] == rep.ToString(CultureInfo.InvariantCulture) && x.Parts[3] == "off").Row;
