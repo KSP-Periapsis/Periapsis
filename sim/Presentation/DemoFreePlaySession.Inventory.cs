@@ -157,26 +157,37 @@ public sealed partial class DemoFreePlaySession
     /// True when the controlled person has <paramref name="item"/> in their inventory. A person with no inventory data (a session with no part catalogue) counts as having every
     /// built-in item, so nothing changes where the inventory is not loaded.
     /// </summary>
-    public bool EvaHasItem(string item)
-    {
-        if (PersonPartId() is not { } id || HolderOf(PrimaryVesselIndex, id) is not { } holder)
-            return true;
-        for (var i = 0; i < holder.Items.SlotCount; i++)
-            if (holder.Items[i] is { } slot && string.Equals(slot.PartName, item, StringComparison.Ordinal))
-                return true;
-        return false;
-    }
+    public bool EvaHasItem(string item) => PersonCounts() is not { } counts || counts.ContainsKey(item);
 
     /// <summary>How many of <paramref name="item"/> the controlled person carries (all stacks), or null when there is no inventory data for them (not outside, or a session with no part catalogue).</summary>
-    public int? CarriedCount(string item)
+    public int? CarriedCount(string item) => PersonCounts() is { } counts ? counts.TryGetValue(item, out var n) ? n : 0 : null;
+
+    // Plan 460: the crew window and the EVA action rows ask what the person carries every frame; parsing the module text each time cost ~45 us a call. The answer depends only on the
+    // text, and a change writes a new string (SaveHolder), so the text's reference is the cache key.
+    private static readonly object NoStateText = new();
+    private object? _countsKey;
+    private Dictionary<string, int>? _counts;
+    private object? _countsCatalogue;
+
+    private Dictionary<string, int>? PersonCounts()
     {
-        if (PersonPartId() is not { } id || HolderOf(PrimaryVesselIndex, id) is not { } holder)
+        if (PersonPartId() is not { } id || ItemCatalogue is not { } items)
             return null;
-        var total = 0;
+        string? text = null;
+        World.Vessels[PrimaryVesselIndex].InventoryStates?.TryGetValue(id, out text);
+        var key = (object?)text ?? NoStateText;
+        if (_counts is not null && ReferenceEquals(_countsKey, key) && ReferenceEquals(_countsCatalogue, items))
+            return _counts;
+        if (HolderOf(PrimaryVesselIndex, id) is not { } holder)
+            return null;
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < holder.Items.SlotCount; i++)
-            if (holder.Items[i] is { } slot && string.Equals(slot.PartName, item, StringComparison.Ordinal))
-                total += slot.Quantity;
-        return total;
+            if (holder.Items[i] is { } slot)
+                counts[slot.PartName] = counts.GetValueOrDefault(slot.PartName) + slot.Quantity;
+        _countsKey = key;
+        _countsCatalogue = items;
+        _counts = counts;
+        return counts;
     }
 
     /// <summary>Removes <paramref name="count"/> of <paramref name="item"/> from the controlled person's slots (a stack decrements, an emptied slot frees). False, with nothing changed, when they carry fewer.</summary>

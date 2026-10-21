@@ -1,6 +1,6 @@
 # Inventory step 10: performance and verification
 
-**Status:** PLAN. Roadmap: [`README.md`](README.md). Depends on all.
+**Status:** DONE (plan 460, 2026-10-21). Roadmap: [`README.md`](README.md). Depends on all. Measured: a step costs the same with and without stored items (6.06 vs 6.29 ms on the 600-part craft, 1.17 vs 1.26 ms with 120 containers; `InventoryStates` is never rewritten by a step), a slots row is 15 to 20 us, and the person's item questions fell from 45 to 0.4 us by caching on the module text. The matrix below is filled in [`../460-inventory-performance.md`](../460-inventory-performance.md) with the test class that proves each row. Step 9 is still LATER; owner observations (README section 6) are still `[H]`.
 
 ## Goal
 
