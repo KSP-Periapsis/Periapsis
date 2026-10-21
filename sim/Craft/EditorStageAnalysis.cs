@@ -43,6 +43,7 @@ public static class EditorStageAnalysis
     /// <param name="bodyRadius">Equatorial radius of the launch body (m).</param>
     /// <param name="decouplerPartNames">Part names that are decouplers (edges to cut for feed sections).</param>
     /// <param name="parachutePartNames">Part names that are parachutes.</param>
+    /// <param name="crewMassKgByEntryId">Plan 471: the mass of the people seated in each part, kg by entry id (null or missing: nobody). The editor weighs the crew it would launch with, as the flight does.</param>
     /// <param name="vacuumThrust">Plan 330: false (default) reads <see cref="StageAnalysisRow.ThrustToWeightRatio"/> from the thrust at the launch body's sea level (1 atm), as the flight
     /// readout does on the pad; true reads the vacuum thrust. <see cref="StageAnalysisRow.VacuumThrustToWeightRatio"/> always holds the vacuum value.</param>
     public static IReadOnlyList<StageAnalysisRow> Analyse(
@@ -53,7 +54,8 @@ public static class EditorStageAnalysis
         double bodyRadius,
         HashSet<string>? decouplerPartNames = null,
         HashSet<string>? parachutePartNames = null,
-        bool vacuumThrust = false)
+        bool vacuumThrust = false,
+        IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null)
     {
         if (draft is null || partCatalogue is null)
             return Array.Empty<StageAnalysisRow>();
@@ -78,7 +80,7 @@ public static class EditorStageAnalysis
         }
 
         // Compute initial masses for each part (from config or draft entry, respecting per-entry fills)
-        var massById = ComputePartMasses(connected, partCatalogue, resourceDensities, launchSettingsById);
+        var massById = ComputePartMasses(connected, partCatalogue, resourceDensities, launchSettingsById, crewMassKgByEntryId);
 
         // Build stage info: which parts belong to each stage, what kind they are
         var stageCount = connected.StageCount;
@@ -320,7 +322,8 @@ public static class EditorStageAnalysis
         EditorAssemblyDraft draft,
         IReadOnlyDictionary<string, PartDefinition> partCatalogue,
         IReadOnlyDictionary<string, double>? resourceDensities,
-        IReadOnlyDictionary<string, PartLaunchSettings>? launchSettingsById = null)
+        IReadOnlyDictionary<string, PartLaunchSettings>? launchSettingsById = null,
+        IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null)
     {
         var masses = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var entry in draft.Entries)
@@ -347,6 +350,9 @@ public static class EditorStageAnalysis
                     ? ls.ResourceFills : null;
                 mass += StartingResourceMass(resDef, resourceDensities, fills);
             }
+            // Plan 471: the people seated in the part are part of it (the flight weighs them the same way).
+            if (crewMassKgByEntryId is not null && crewMassKgByEntryId.TryGetValue(entry.EntryId, out var crewKg))
+                mass += crewKg;
             masses[entry.EntryId] = mass;
         }
         return masses;

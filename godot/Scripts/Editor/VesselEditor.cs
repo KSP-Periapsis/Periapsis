@@ -99,6 +99,9 @@ public sealed partial class VesselEditor : Node
         _persistentSave = persistentSave;
         _staging = new EditorStaging(catalogue);
         _crew = new EditorCrewAssignment(CrewRoster.Default());
+        // Plan 471: the stage readout weighs the people the craft would launch with.
+        _staging.CrewMassKgByEntryId = CrewMassKgByEntry;
+        _staging.CrewVersion = () => _crew.Version;
         _facility = facility;
         _catalogue = catalogue;
         _localization = localization;
@@ -220,6 +223,7 @@ public sealed partial class VesselEditor : Node
     {
         var session = FundsSession?.Invoke();
         var stats = FacilityLimitRules.OfDraft(_draft, LookupPart, session?.ResourceDensitiesKgPerUnit ?? _densities());
+        stats = stats with { MassTonnes = stats.MassTonnes + CrewMassTonnes(_draft) }; // plan 471: the launch mass has the people in it
         if (_scene.CraftBounds() is { } box)
         {
             var runway = LaunchSite.IsRunway();
@@ -370,6 +374,34 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>The seats of a part by name (0 for none).</summary>
     public int CapacityOf(string partName) => PartCrewCapacity.Read(_models.Definition(partName));
+
+    /// <summary>
+    /// Plan 471: the mass of the people the draft would launch with, kg by entry id (each seated person weighs the install's <c>kerbalCrewMass</c>), or null when nobody sits
+    /// in a part or the config says nothing. The mass readout, the launch limits and the stage delta-v all add it, as the flight does.
+    /// </summary>
+    public IReadOnlyDictionary<string, double>? CrewMassKgByEntry(EditorAssemblyDraft draft)
+    {
+        var unitKg = PhysicsConfig?.Invoke() is { KerbalCrewMassTonnes: > 0 } config ? Periapsis.Sim.Units.MassUnits.TonnesToKg(config.KerbalCrewMassTonnes) : 0.0;
+        if (unitKg <= 0)
+            return null;
+        var occupied = _crew.OccupiedByEntryId(draft, CapacityOf);
+        if (occupied.Count == 0)
+            return null;
+        var result = new Dictionary<string, double>(occupied.Count, StringComparer.Ordinal);
+        foreach (var kv in occupied)
+            result[kv.Key] = kv.Value * unitKg;
+        return result;
+    }
+
+    /// <summary>The mass of everyone the draft would launch with, tonnes (0 when nobody).</summary>
+    public double CrewMassTonnes(EditorAssemblyDraft draft)
+    {
+        var total = 0.0;
+        if (CrewMassKgByEntry(draft) is { } byEntry)
+            foreach (var kg in byEntry.Values)
+                total += kg;
+        return Periapsis.Sim.Units.MassUnits.KgToTonnes(total);
+    }
 
     /// <summary>The part catalogue.</summary>
     public PartCatalogue PartCatalogue => _catalogue;
@@ -1178,6 +1210,7 @@ public sealed partial class VesselEditor : Node
         var mass = 0.0;
         foreach (var e in _draft.Entries)
             mass += e.MassTonnes ?? (_catalogue.TryGet(e.PartName, out var def) ? def?.MassTonnes ?? 0.0 : 0.0);
+        mass += CrewMassTonnes(_draft); // plan 471: dry mass is the craft without propellant, with the people in it
         var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
         if (_lockedCount > 0)
             summary += ", " + _lockedCount + " locked";

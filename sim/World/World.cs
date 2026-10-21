@@ -2567,7 +2567,7 @@ public sealed class World
 
         // Serialize resource inventory if present
         if (entry.Inventory is ResourceInventory inv)
-            kids.Add(BuildInventoryNode(inv));
+            kids.Add(BuildInventoryNode(inv, entry.AssemblyParts));
 
         // Serialize attitude if present
         if (entry.Attitude.HasValue)
@@ -2762,11 +2762,16 @@ public sealed class World
         return new ConfigNode("VESSEL", kids);
     }
 
-    private ConfigNode BuildInventoryNode(ResourceInventory inventory)
+    private ConfigNode BuildInventoryNode(ResourceInventory inventory, IReadOnlyList<CraftAssemblyPart>? parts = null)
     {
+        // Plan 471: the people seated in the parts are not part of the saved masses (a part's <c>crew</c> keys say who sits where); the load puts their mass back.
+        var crewKg = 0.0;
+        if (parts is not null)
+            foreach (var p in parts)
+                crewKg += p.CrewMassKg;
         var kids = new List<ConfigElement>
         {
-            new ConfigPair("dryMass", ConfigWriter.FormatFloat(inventory.DryMassKg)),
+            new ConfigPair("dryMass", ConfigWriter.FormatFloat(crewKg > 0 && inventory.DryMassKg > crewKg ? inventory.DryMassKg - crewKg : inventory.DryMassKg)),
             new ConfigPair("currentStage", ConfigWriter.FormatInt(inventory.CurrentStage)),
         };
 
@@ -2809,7 +2814,7 @@ public sealed class World
         }
 
         if (part.MassKg.HasValue)
-            kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(part.MassKg.Value)));
+            kids.Add(new ConfigPair("mass", ConfigWriter.FormatFloat(System.Math.Max(0.0, part.MassKg.Value - part.CrewMassKg)))); // plan 471: without the people seated in it
         if (part.Stage.HasValue)
             kids.Add(new ConfigPair("stage", ConfigWriter.FormatInt(part.Stage.Value)));
         // Plan 297: the part's mass offset (part axes), so a loaded vessel keeps the centre of mass it was saved with.

@@ -1,5 +1,7 @@
 # 387 - Delta-v audit of the Munsplorer (editor 6,820 against a flown mission)
 
+> **2026-10-21, plan 471:** the figures below are from before a seated person was weighed. The Munsplorer's one pilot (45 kg) takes the editor and HUD total to 6,769.1 m/s (editor and flight agree to 0.1); `DvAudit387Tests` expects 6,769.
+
 **Status:** DONE (2026-10-19). Shared `sim/`, headless tests only; no sim change was needed. **Branch:** `387-dv-audit`
 
 ## Owner report

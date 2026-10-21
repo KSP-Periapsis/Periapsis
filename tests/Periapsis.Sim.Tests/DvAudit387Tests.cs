@@ -144,9 +144,9 @@ public class DvAudit387Tests
         Assert.InRange(r.Dv, 3000, 3500);
         Assert.InRange(r.Drag, -50, 250);
         Assert.True(r.Peri > 85_000, "the flown ascent must end in orbit");
-        // the editor total of 6,820 minus what was spent (plus the sea-level Isp shortfall of the first stage, under 5 %) is what the readout still shows
+        // the editor total of 6,769 (plan 471: 6,820 before the pilot's 45 kg was weighed) minus what was spent (plus the sea-level Isp shortfall of the first stage, under 5 %) is what the readout still shows
         var left = s.BuildFlightHudSnapshot()!.Value.CraftTotalDeltaV;
-        Assert.InRange(6820 - left - r.Dv, 0, 0.06 * r.Dv + 200);
+        Assert.InRange(6769 - left - r.Dv, 0, 0.06 * r.Dv + 200);
     }
 
     [Fact]

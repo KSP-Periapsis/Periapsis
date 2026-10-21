@@ -197,6 +197,7 @@ public class Helicopter470Tests
         _output.WriteLine($"worst tilt {worstTilt:0.0} deg, altitude change {altEnd - altStart:0.0} m, pitch trim {s.AssistTrimTorque.X:0} N m");
         Assert.True(worstTilt < 20.0, $"the craft tipped to {worstTilt:0} degrees");
         Assert.True(System.Math.Abs(altEnd - altStart) < 15.0, $"the altitude changed by {altEnd - altStart:0} m");
-        Assert.True(System.Math.Abs(s.AssistTrimTorque.X) > 150.0, "the trim holds the thrust's moment about the centre of mass");
+        // Plan 471: the pilot's 45 kg at the seat moves the centre of mass toward the thrust centre, so the moment the trim holds fell from 380 to about 80 N m (the trim still holds one).
+        Assert.True(System.Math.Abs(s.AssistTrimTorque.X) > 30.0, "the trim holds the thrust's moment about the centre of mass");
     }
 }

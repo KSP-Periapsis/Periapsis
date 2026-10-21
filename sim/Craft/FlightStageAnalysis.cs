@@ -304,7 +304,7 @@ public static class FlightStageAnalysis
             if (part.PartName is not null && partCatalogue is not null
                 && partCatalogue.TryGetValue(part.PartName, out var def)
                 && def.MassTonnes is double dryTonnes && dryTonnes > 0)
-                dryMass += Units.MassUnits.TonnesToKg(dryTonnes);
+                dryMass += Units.MassUnits.TonnesToKg(dryTonnes) + part.CrewMassKg; // plan 471: the people seated in the part ride with it
             else
                 dryMass += part.MassKg ?? 0;
         }

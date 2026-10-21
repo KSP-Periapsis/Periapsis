@@ -8399,14 +8399,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     public bool RefreshLiveMass(bool force = false)
     {
+        // Plan 471: whoever sits in the parts is part of their mass; a change of crew is brought in first.
+        var crewMoved = SyncCrewMass();
         if (_dryMassByPartId is null || World.Vessels.Count <= PrimaryVesselIndex)
-            return false;
+            return crewMoved;
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { Count: > 0 } old || entry.Inventory is not ResourceInventory inv)
-            return false;
+            return crewMoved;
         var fresh = LiveMassRefresh.Refresh(old, inv, _dryMassByPartId, _liveMassScratch, force);
         if (fresh is null)
-            return false;
+            return crewMoved;
         CommitFreshPrimaryParts(old, fresh);
         return true;
     }
@@ -10586,7 +10588,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 // Plan 378: a closed fairing still carries its panels' mass; a deployed one has dropped it already.
                 if (part.Fairing is not null && !(activated?.Contains(part.PartInstanceId) ?? false))
                     massKg += FairingShellMassKg(part);
-                result[part.PartInstanceId] = massKg;
+                // Plan 471: the people seated in a part stay with it when the vessel splits.
+                result[part.PartInstanceId] = massKg + part.CrewMassKg;
             }
         }
         return result;

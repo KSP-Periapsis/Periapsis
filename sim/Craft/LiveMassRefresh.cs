@@ -56,7 +56,7 @@ public static class LiveMassRefresh
             if (!scratch.TryGetValue(p.PartInstanceId, out var contents)
                 || !dryMassKgByPartName.TryGetValue(p.PartName, out var dry))
                 continue;
-            var delta = System.Math.Abs(dry + contents - (p.MassKg ?? 0));
+            var delta = System.Math.Abs(dry + contents + p.CrewMassKg - (p.MassKg ?? 0));
             if (delta > 1e-9)
             {
                 change += delta;
@@ -75,7 +75,7 @@ public static class LiveMassRefresh
             if (scratch.TryGetValue(p.PartInstanceId, out var contents)
                 && dryMassKgByPartName.TryGetValue(p.PartName, out var dry))
             {
-                var m = dry + contents;
+                var m = dry + contents + p.CrewMassKg; // plan 471: the people seated in the part stay in its mass
                 p = p with { MassKg = m > 0 ? m : null };
             }
             result.Add(p);

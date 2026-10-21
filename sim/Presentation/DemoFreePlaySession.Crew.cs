@@ -43,6 +43,7 @@ public sealed partial class DemoFreePlaySession
             : CrewAssignment.DefaultFill(seats, World.Roster);
         World.SetCrew(PrimaryVesselIndex, occupancy.Count > 0 ? occupancy : null);
         CrewAssignment.MarkAssigned(World.Roster, occupancy);
+        SyncCrewMass(); // plan 471: the people seated are part of the craft's mass from the first look
     }
 
     /// <summary>

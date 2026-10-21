@@ -282,7 +282,8 @@ public static class DockingMagnet
                 CoMOffset: part.CoMOffset,
                 StrutTargetInstanceId: part.StrutTargetInstanceId is { } st && newIdByOld.TryGetValue(st, out var nst)
                     ? nst
-                    : null));
+                    : null,
+                CrewMassKg: part.CrewMassKg));
         }
 
         return merged;

@@ -15,6 +15,9 @@ public static class MassUnits
     /// <summary>Convert tonnes to kg. 1 t = 1000 kg.</summary>
     public static double TonnesToKg(double tonnes) => tonnes * 1000.0;
 
+    /// <summary>Kilograms to tonnes (plan 471: the editor's mass readout is in tonnes, the crew's mass is summed in kg).</summary>
+    public static double KgToTonnes(double kg) => kg / 1000.0;
+
     /// <summary>
     /// Convert an optional config-facing mass in tonnes to kg. Returns null when the input
     /// is null or not positive.

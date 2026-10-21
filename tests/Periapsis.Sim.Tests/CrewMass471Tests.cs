@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.IO;
+using Periapsis.Data.Craft;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Physics;
+using Periapsis.Sim.Craft;
+using SimWorld = Periapsis.Sim.World.World;
+using Periapsis.Sim.Crew;
+using Periapsis.Sim.Presentation;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>Plan 471: a person seated in a part weighs the install's <c>kerbalCrewMass</c> and the part carries it; the editor's readouts weigh the crew it would launch with.</summary>
+public class CrewMass471Tests
+{
+    private readonly ITestOutputHelper _out;
+    public CrewMass471Tests(ITestOutputHelper o) => _out = o;
+
+    private static DemoFreePlaySession Fly(string root, string craft)
+    {
+        var result = FlightSessionBootstrap.Create(new FlightSessionRequest
+        {
+            InstallRoot = root,
+            Data = SharedElevation.Data(root), ElevationCatalog = SharedElevation.Get(root),
+            CraftPath = Path.Combine(root, "Ships", craft),
+            RequestRunway = false,
+            SpawnOnPad = true,
+        });
+        var s = result.Session;
+        for (var i = 0; i < 25; i++) s.Step(0.02);
+        return s;
+    }
+
+    [Fact]
+    public void The_install_physics_cfg_gives_the_crew_mass()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) return;
+        var cfg = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
+        Assert.Equal(0.045, cfg.KerbalCrewMassTonnes, 6);
+    }
+
+    [Fact]
+    public void A_seated_person_adds_the_mass_to_the_vessel_its_part_and_the_centre_of_mass()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) return;
+        var s = Fly(root, Path.Combine("VAB", "Kerbal X.craft"));
+        var people = s.PrimaryCrew.Values.Sum(n => n.Count);
+        Assert.True(people > 0, "the default fill seats the roster in the Kerbal X's pod");
+        var unit = s.CrewMemberMassKg;
+        Assert.Equal(45.0, unit, 6);
+
+        var parts = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
+        Assert.Equal(people * unit, parts.Sum(p => p.CrewMassKg), 6);
+        var withCrew = s.PrimaryInventory!.TotalMassKg;
+        var comWith = Com(parts);
+        var seat = parts.Single(p => p.CrewMassKg > 0);
+        Assert.True(seat.MassKg >= seat.CrewMassKg);
+        // The part's own mass does not change: the crew is on top of it.
+        _out.WriteLine($"Kerbal X: {people} seated, mass {withCrew:F1} kg, seat part {seat.PartName} {seat.MassKg:F1} kg of which {seat.CrewMassKg:F1} crew");
+
+        // Everybody leaves: the vessel, the seat part and the inventory lose exactly their mass.
+        s.World.SetCrew(DemoFreePlaySession.PrimaryVesselIndex, null);
+        Assert.True(s.RefreshLiveMass());
+        Assert.Equal(withCrew - people * unit, s.PrimaryInventory!.TotalMassKg, 6);
+        var partsAfter = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
+        Assert.Equal(0.0, partsAfter.Sum(p => p.CrewMassKg), 9);
+        Assert.Equal(seat.MassKg!.Value - people * unit, partsAfter.Single(p => p.PartInstanceId == seat.PartInstanceId).MassKg!.Value, 6);
+        var comAfter = Com(partsAfter);
+        Assert.True((comAfter - comWith).Magnitude > 1e-5, "a person at the seat moves the centre of mass");
+
+        // And they come back aboard.
+        s.World.SetCrew(DemoFreePlaySession.PrimaryVesselIndex, s.PrimaryCrew.Count == 0 ? SeatedAgain(parts, people) : null);
+        Assert.True(s.RefreshLiveMass());
+        Assert.Equal(withCrew, s.PrimaryInventory!.TotalMassKg, 6);
+    }
+
+    private static Periapsis.Sim.Math.Vec3 Com(IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        var sum = Periapsis.Sim.Math.Vec3.Zero;
+        var mass = 0.0;
+        foreach (var p in parts)
+        {
+            var m = p.MassKg ?? 0.0;
+            sum += p.MassPoint * m;
+            mass += m;
+        }
+        return sum / mass;
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> SeatedAgain(IReadOnlyList<CraftAssemblyPart> parts, int people)
+    {
+        var seat = parts.Single(p => p.CrewMassKg > 0);
+        return new Dictionary<string, IReadOnlyList<string>> { [seat.PartInstanceId] = Enumerable.Range(0, people).Select(i => "Person " + i).ToList() };
+    }
+
+    [Fact]
+    public void A_saved_vessel_holds_the_mass_without_its_crew_and_a_load_weighs_them_again()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (root == null) return;
+        var s = Fly(root, Path.Combine("VAB", "Kerbal X.craft"));
+        var people = s.PrimaryCrew.Values.Sum(n => n.Count);
+        var live = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
+        var crewKg = live.AssemblyParts!.Sum(p => p.CrewMassKg);
+        Assert.Equal(people * 45.0, crewKg, 6);
+
+        var loaded = SimWorld.FromFlightSave(s.World.ToFlightSaveText(), s.World.Bodies).Vessels[0];
+        _out.WriteLine($"live dry {live.Inventory!.DryMassKg:F1} kg, saved dry {loaded.Inventory!.DryMassKg:F1} kg, crew {crewKg:F1} kg");
+        Assert.Equal(live.Inventory.DryMassKg - crewKg, loaded.Inventory.DryMassKg, 3);
+        Assert.Equal(0.0, loaded.AssemblyParts!.Sum(p => p.CrewMassKg), 9);
+        var seat = live.AssemblyParts!.Single(p => p.CrewMassKg > 0);
+        Assert.Equal(seat.MassKg!.Value - seat.CrewMassKg, loaded.AssemblyParts!.Single(p => p.PartInstanceId == seat.PartInstanceId).MassKg!.Value, 3);
+        // The crew keys survive, so the first step after a load seats the weight again.
+        Assert.Equal(people, loaded.Crew!.Values.Sum(n => n.Count));
+    }
+
+    [Fact]
+    public void The_editor_weighs_the_crew_it_would_launch_with_and_the_delta_v_falls_with_it()
+    {
+        var cat = PartCatalogue.FromText(SyntheticPartsText);
+        var draft = new EditorAssemblyDraft();
+        var pod = draft.PlaceRoot("synthSeat", 0.8);
+        draft.AddStage();
+        var tank = draft.Attach(pod, Node("node_stack_bottom", -1), "synthTank", Node("node_stack_top", 1), childMassTonnes: 0.5);
+        var engine = draft.Attach(tank, Node("node_stack_bottom", -1), "synthEngine", Node("node_stack_top", 1), childMassTonnes: 0.5);
+        draft.AssignStage(engine, 0);
+        var densities = new Dictionary<string, double> { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0 };
+        var none = new HashSet<string>(StringComparer.Ordinal);
+
+        var roster = CrewRoster.Default();
+        var assignment = new EditorCrewAssignment(roster);
+        var seated = assignment.OccupiedByEntryId(draft, name => name == "synthSeat" ? 2 : 0);
+        Assert.Equal(2, seated[pod]);
+
+        var bare = EditorStageAnalysis.TotalDeltaV(EditorStageAnalysis.Analyse(draft, cat.ByName, densities, 3.5316e12, 600000, none, null));
+        var crewed = EditorStageAnalysis.TotalDeltaV(EditorStageAnalysis.Analyse(draft, cat.ByName, densities, 3.5316e12, 600000, none, null,
+            crewMassKgByEntryId: seated.ToDictionary(kv => kv.Key, kv => kv.Value * 45.0)));
+        _out.WriteLine($"editor dV bare {bare:F2} crewed (2 x 45 kg) {crewed:F2}");
+        Assert.True(crewed < bare);
+
+        // By hand: dry 0.8 + 0.5 + 0.5 = 1800 kg, 100 LF + 120 Ox at 5 kg = 1100 kg, the mix burns 120 Ox and 98.18 LF.
+        var burned = (120 + 120 * 0.9 / 1.1) * 5.0;
+        double Dv(double dry) => 345 * 9.80665 * System.Math.Log((dry + 1100) / (dry + 1100 - burned));
+        Assert.Equal(Dv(1800), bare, 3);
+        Assert.Equal(Dv(1800 + 90), crewed, 3);
+
+        // A seat chosen empty weighs nothing.
+        assignment.Choose(0, 0, 2, EditorCrewAssignment.Empty);
+        assignment.Choose(0, 1, 2, EditorCrewAssignment.Empty);
+        Assert.Empty(assignment.OccupiedByEntryId(draft, name => name == "synthSeat" ? 2 : 0));
+    }
+
+    [Theory]
+    [InlineData("PT Series Munsplorer.craft")]
+    [InlineData("Kerbal X.craft")]
+    public void Stock_craft_total_delta_v_with_the_default_crew_against_without(string craftName)
+    {
+        var installRoot = Periapsis.Data.Tests.KspCorpus.InstallRoot;
+        if (installRoot == null) return;
+        var gameData = Path.Combine(installRoot, "GameData");
+        var (catalogue, _) = PartCatalogue.FromDirectory(gameData);
+        var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
+        var decouplers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var def in catalogue.Parts)
+            if (PartStagingEligibility.IsDecouplerOrClamp(def))
+                decouplers.Add(def.JoinKey);
+        var doc = CraftDocument.Parse(Periapsis.Data.Config.ConfigParser.ParseFile(Path.Combine(installRoot, "Ships", "VAB", craftName)).File!);
+        var load = Assert.IsType<EditorAssemblyDraftCraftLoader.LoadResult.Success>(EditorAssemblyDraftCraftLoader.Load(doc, catalogue));
+
+        var assignment = new EditorCrewAssignment(CrewRoster.Default());
+        var seated = assignment.OccupiedByEntryId(load.Draft, name => catalogue.TryGet(name, out var d) ? PartCrewCapacity.Read(d) : 0);
+        var crew = seated.ToDictionary(kv => kv.Key, kv => kv.Value * 45.0);
+        var bare = EditorStageAnalysis.TotalDeltaV(EditorStageAnalysis.Analyse(load.Draft, catalogue.ByName, densities, 3.5316e12, 600000, decouplers, null));
+        var crewed = EditorStageAnalysis.TotalDeltaV(EditorStageAnalysis.Analyse(load.Draft, catalogue.ByName, densities, 3.5316e12, 600000, decouplers, null, crewMassKgByEntryId: crew));
+        _out.WriteLine($"{craftName}: {seated.Values.Sum()} seated ({crew.Values.Sum():F0} kg), editor total dV {bare:F1} without crew, {crewed:F1} with ({crewed - bare:F2} m/s)");
+        Assert.True(crewed <= bare + 1e-9);
+        Assert.True(bare - crewed < 0.01 * bare, "a few people are a small share of a stock craft");
+    }
+
+    private static AttachmentNode Node(string key, double y)
+    {
+        Assert.True(AttachmentNode.TryParse(key, $"0,{y},0,0,{y},0", out var n));
+        return n;
+    }
+
+    private const string SyntheticPartsText = """
+        PART { name = synthSeat
+          mass = 0.8
+          CrewCapacity = 2 }
+        PART { name = synthTank
+          mass = 0.5
+          RESOURCE { name = LiquidFuel
+            amount = 100
+            maxAmount = 100 }
+          RESOURCE { name = Oxidizer
+            amount = 120
+            maxAmount = 120 } }
+        PART { name = synthEngine
+          mass = 0.5
+          MODULE { name = ModuleEngines
+            maxThrust = 60
+            atmosphereCurve { key = 0 345
+              key = 1 300 }
+            PROPELLANT { name = LiquidFuel
+              ratio = 0.9 }
+            PROPELLANT { name = Oxidizer
+              ratio = 1.1 } } }
+        """;
+}

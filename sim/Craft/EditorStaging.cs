@@ -36,6 +36,13 @@ public sealed partial class EditorStaging
     private readonly HashSet<string> _parachuteNames = new(StringComparer.Ordinal);
     private EditorAssemblyDraft? _draft;
     private string? _lastSignature;
+    private int _lastCrewVersion;
+
+    /// <summary>Plan 471: the mass of the people the craft would launch with, kg by entry id (null: nobody). The head gives it from the crew manifest and the config's <c>kerbalCrewMass</c>.</summary>
+    public Func<EditorAssemblyDraft, IReadOnlyDictionary<string, double>?>? CrewMassKgByEntryId { get; set; }
+
+    /// <summary>Plan 471: changes when the crew manifest changes (<see cref="Periapsis.Sim.Crew.EditorCrewAssignment.Version"/>), so <see cref="Sync"/> reports it.</summary>
+    public Func<int>? CrewVersion { get; set; }
 
     /// <param name="catalogue">The part catalogue (part names to definitions).</param>
     public EditorStaging(PartCatalogue catalogue)
@@ -95,7 +102,11 @@ public sealed partial class EditorStaging
         }
         var linkSignature = LinkSignature(draft);
         var linksChanged = linkSignature != _lastLinkSignature;
-        if (!force && !swapped && !linksChanged && Signature(draft) == _lastSignature)
+        // Plan 471: another person in a seat is another mass in the readout, so the cards are built again.
+        var crewVersion = CrewVersion?.Invoke() ?? 0;
+        var crewChanged = crewVersion != _lastCrewVersion;
+        _lastCrewVersion = crewVersion;
+        if (!force && !swapped && !linksChanged && !crewChanged && Signature(draft) == _lastSignature)
             return false;
         AutoStagePrimaryParts(draft);
         // Plan 365: a fuel line added or removed changes which engines share fuel, so the asparagus order is applied again (not on a plain stage drag: that stays the player's).
@@ -362,7 +373,8 @@ public sealed partial class EditorStaging
         if (draft.StageCount == 0)
             return new EditorStageReadout(byStage, null);
         var rows = EditorStageAnalysis.Analyse(
-            draft, _catalogue.ByName, densitiesKgPerUnit, HomeBodyMu, HomeBodyRadiusMetres, _decouplerNames, _parachuteNames);
+            draft, _catalogue.ByName, densitiesKgPerUnit, HomeBodyMu, HomeBodyRadiusMetres, _decouplerNames, _parachuteNames,
+            crewMassKgByEntryId: CrewMassKgByEntryId?.Invoke(draft));
         foreach (var row in rows)
             byStage[row.Stage] = row;
         return new EditorStageReadout(byStage, EditorStageAnalysis.TotalDeltaV(rows));

@@ -10,7 +10,8 @@ namespace Periapsis.Sim.Craft;
 /// <summary>
 /// One part instance in a rigid craft assembly snapshot (editor/assembly space). <c>Flag</c> (plan 350) is the part's flag url: its own <c>flag</c> pair, else the craft's
 /// <c>missionFlag</c>; null means the agency flag. <c>FlagShown</c> and <c>FlagMirrored</c> are the part's <c>FlagDecal</c> switches (<c>flagDisplayed</c>, <c>isMirrored</c>);
-/// null is the default (shown, not mirrored).
+/// null is the default (shown, not mirrored). <c>CrewMassKg</c> (plan 471) is the part of <c>MassKg</c> that is the people seated in the part (each adds the config's <c>kerbalCrewMass</c>):
+/// the session adds it when crew is seated or leaves, the live-mass refresh keeps it, and a save writes the mass without it.
 /// </summary>
 public readonly record struct CraftAssemblyPart(
     string PartInstanceId,
@@ -28,7 +29,8 @@ public readonly record struct CraftAssemblyPart(
     string? StrutTargetInstanceId = null,
     string? Flag = null,
     bool? FlagShown = null,
-    bool? FlagMirrored = null)
+    bool? FlagMirrored = null,
+    double CrewMassKg = 0.0)
 {
     /// <summary>
     /// The part a compound part (fuel line or strut) reaches (plan 336): the fuel line's or the strut's target, whichever it carries, or null.

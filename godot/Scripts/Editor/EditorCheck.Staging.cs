@@ -184,7 +184,7 @@ public sealed partial class EditorCheck
         var catalogue = Ed.PartCatalogue;
         var decouplers = new HashSet<string>(catalogue.Parts.Where(PartStagingEligibility.IsDecouplerOrClamp).Select(p => p.Name), StringComparer.Ordinal);
         var chutes = new HashSet<string>(catalogue.Parts.Where(PartStagingEligibility.IsParachute).Select(p => p.Name), StringComparer.Ordinal);
-        return EditorStageAnalysis.Analyse(Ed.Draft, catalogue.ByName, Ed.Densities, 3.5316e12, 600000, decouplers, chutes);
+        return EditorStageAnalysis.Analyse(Ed.Draft, catalogue.ByName, Ed.Densities, 3.5316e12, 600000, decouplers, chutes, crewMassKgByEntryId: Ed.CrewMassKgByEntry(Ed.Draft));
     }
 
     /// <summary>The stage layout and analysis in the form the Unity head's <c>PeriapsisHarness.EditorDescribeStages</c> prints (one line per stage, then the analysis rows).</summary>

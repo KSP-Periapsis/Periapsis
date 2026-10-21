@@ -102,12 +102,56 @@ public sealed class EditorCrewAssignment
         return cycle[(at + 1) % cycle.Count];
     }
 
+    private static int s_stamp;
+
+    /// <summary>Plan 471: changes (to a number no other assignment ever had) whenever a seat is chosen or the choices are cleared, so a reader of who sits where (the stage readout's mass) can tell it must look again.</summary>
+    public int Version { get; private set; } = System.Threading.Interlocked.Increment(ref s_stamp);
+
+    private void Touch() => Version = System.Threading.Interlocked.Increment(ref s_stamp);
+
     /// <summary>Cycles one seat to its next choice and returns the new choice.</summary>
     public string Cycle(int partIndex, int seatIndex, int capacity)
     {
         var seats = SeatsOf(partIndex, capacity);
         seats[seatIndex] = Next(seats[seatIndex], partIndex, seatIndex);
+        Touch();
         return seats[seatIndex];
+    }
+
+    /// <summary>
+    /// Plan 471: how many people sit in each crewed part of the draft if it were launched now, by entry id: the manifest's names when a seat was chosen, else the default fill of the
+    /// roster (the same rules the launch applies, <see cref="CrewAssignment"/>). Parts nobody sits in are left out. The editor's mass and delta-v readouts weigh these people.
+    /// </summary>
+    /// <param name="draft">The draft.</param>
+    /// <param name="capacityOf">The seats of a part, by part name (0 for none).</param>
+    public IReadOnlyDictionary<string, int> OccupiedByEntryId(EditorAssemblyDraft draft, Func<string, int> capacityOf)
+    {
+        var seated = SeatedParts(draft, capacityOf);
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (seated.Count == 0)
+            return result;
+        var parts = seated.Select(s => new SeatPart(draft.Entries[s.PartIndex].EntryId, s.Capacity, draft.Entries[s.PartIndex].ParentEntryId is null)).ToList();
+        IReadOnlyDictionary<string, IReadOnlyList<string>> occupancy;
+        if (Manifest() is { } manifest)
+        {
+            var byId = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            foreach (var kv in manifest)
+            {
+                if (kv.Key >= 0 && kv.Key < draft.Entries.Count)
+                    byId[draft.Entries[kv.Key].EntryId] = kv.Value;
+            }
+            occupancy = CrewAssignment.ApplyManifest(parts, _roster, byId);
+        }
+        else
+        {
+            occupancy = CrewAssignment.DefaultFill(parts, _roster);
+        }
+        foreach (var kv in occupancy)
+        {
+            if (kv.Value.Count > 0)
+                result[kv.Key] = kv.Value.Count;
+        }
+        return result;
     }
 
     /// <summary>Puts a named person (or <see cref="Empty"/> or <see cref="Auto"/>) in a seat by cycling it, as the presses of a player would. False when the choice is not reachable.</summary>
@@ -128,7 +172,11 @@ public sealed class EditorCrewAssignment
     public bool Chosen => _choices.Values.Any(seats => seats.Any(n => n != Auto));
 
     /// <summary>Back to the default fill everywhere.</summary>
-    public void Reset() => _choices.Clear();
+    public void Reset()
+    {
+        _choices.Clear();
+        Touch();
+    }
 
     /// <summary>
     /// The manifest by part index: every crewed part's chosen names (default and empty seats left out), or null while every seat is the default (the launch then

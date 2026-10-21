@@ -92,8 +92,10 @@ public sealed class PhysicsConfig
         double machTempLerpEndMach = 5.0,
         double machTempLerpExponent = 1.0,
         double jointBreakForceFactor = DefaultJointBreakFactor,
-        double jointBreakTorqueFactor = DefaultJointBreakFactor)
+        double jointBreakTorqueFactor = DefaultJointBreakFactor,
+        double kerbalCrewMassTonnes = 0.0)
     {
+        KerbalCrewMassTonnes = kerbalCrewMassTonnes;
         JointBreakForceFactor = jointBreakForceFactor;
         JointBreakTorqueFactor = jointBreakTorqueFactor;
         DragMultiplier = dragMultiplier;
@@ -135,6 +137,12 @@ public sealed class PhysicsConfig
     /// &gt;1 imply slow start fast finish". Corpus value 3. Absent from a config, 1 (linear) keeps plan 070's blend.
     /// </summary>
     public double MachTempLerpExponent { get; }
+
+    /// <summary>
+    /// <c>kerbalCrewMass</c> (plan 471, tonnes): "the mass of a kerbal when in a part (pod, lander can, etc). Independent of Kerbal EVA mass, not used on EVA" (the key's own comment).
+    /// Every seated crew member adds this to the part. The install has 0.045 (45 kg); a config without the key (a fixture) has 0, so a person weighs nothing there.
+    /// </summary>
+    public double KerbalCrewMassTonnes { get; }
 
     /// <summary>The factor a config without the keys uses (a fixture; the install's own file says 50 for both, plan 447).</summary>
     public const double DefaultJointBreakFactor = 50.0;
@@ -327,7 +335,8 @@ public sealed class PhysicsConfig
             machTempLerpEnd,
             machTempLerpExponent,
             ReadDouble(file, "jointBreakForceFactor", DefaultJointBreakFactor),
-            ReadDouble(file, "jointBreakTorqueFactor", DefaultJointBreakFactor));
+            ReadDouble(file, "jointBreakTorqueFactor", DefaultJointBreakFactor),
+            ReadDouble(file, "kerbalCrewMass", 0.0));
     }
 
     private static IReadOnlyDictionary<string, LiftingSurfaceCurveSet> ParseLiftingSurfaceCurves(ConfigNode node)
