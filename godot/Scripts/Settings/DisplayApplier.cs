@@ -31,21 +31,39 @@ public static class DisplayApplier
             8 => Viewport.Msaa.Msaa8X,
             _ => Viewport.Msaa.Disabled,
         };
+        // Plan 471: FSR 2.2 is a temporal upscaler and takes no multisampling (the renderer refuses the pair).
+        if (graphics.Upscaler == GodotGraphicsSettings.UpscalerFsr2)
+            msaa = Viewport.Msaa.Disabled;
         if (window.Msaa3D != msaa)
             window.Msaa3D = msaa;
 
-        // Plan 345: the 3D render scale (the picture is drawn smaller and upscaled by FSR below 1); the UI is not touched.
+        // Plan 345: the 3D render scale (the picture is drawn smaller and upscaled below 1); the UI is not touched.
         var scale = (float)graphics.RenderScale;
         EffectBudget.Level = graphics.Quality is >= 0 and <= 2 ? graphics.Quality : scale < 0.7f ? 0 : scale < 0.9f ? 1 : 2; // plan 411: effect budgets follow the preset
-        if (!Mathf.IsEqualApprox(window.Scaling3DScale, scale))
-            window.Scaling3DScale = scale;
-        var scaling = scale < 0.999f ? Viewport.Scaling3DModeEnum.Fsr : Viewport.Scaling3DModeEnum.Bilinear;
-        if (window.Scaling3DMode != scaling)
-            window.Scaling3DMode = scaling;
+        ApplyUpscaler(window, scale, graphics.Upscaler);
 
         var factor = (float)UiSettings.ClampUiScale(uiScale);
         if (!Mathf.IsEqualApprox(window.ContentScaleFactor, factor))
             window.ContentScaleFactor = factor;
+    }
+
+    /// <summary>
+    /// Plan 471: puts the 3D scale and the upscaler on <paramref name="window"/>. Under 1 the chosen upscaler runs (Off is a bilinear stretch); at 1 only FSR 2.2 runs (as antialiasing), the others draw the window's
+    /// own pixels. FSR 2.2 also gets the texture mip bias its own guidance asks for (the lookups are made at the render resolution, so the sharp mip is taken for the output's). A value that holds is not set again.
+    /// </summary>
+    public static void ApplyUpscaler(Window window, float scale, int upscaler)
+    {
+        if (!Mathf.IsEqualApprox(window.Scaling3DScale, scale))
+            window.Scaling3DScale = scale;
+        var scaling = upscaler == GodotGraphicsSettings.UpscalerFsr2
+            ? Viewport.Scaling3DModeEnum.Fsr2
+            : scale >= 0.999f ? Viewport.Scaling3DModeEnum.Bilinear
+            : upscaler == GodotGraphicsSettings.UpscalerOff ? Viewport.Scaling3DModeEnum.Bilinear : Viewport.Scaling3DModeEnum.Fsr;
+        if (window.Scaling3DMode != scaling)
+            window.Scaling3DMode = scaling;
+        var bias = scaling == Viewport.Scaling3DModeEnum.Fsr2 && scale < 0.999f ? Mathf.Log(scale) / Mathf.Log(2.0f) : 0.0f;
+        if (!Mathf.IsEqualApprox(window.TextureMipmapBias, bias))
+            window.TextureMipmapBias = bias;
     }
 
     /// <summary>The preset a machine starts on (plan 345): the adapter the renderer found, integrated or discrete, through the shared rule.</summary>

@@ -272,6 +272,45 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         }
     }
 
+    /// <summary>
+    /// Plan 471 (<c>PERIAPSIS_TOUR_UPSCALE=1</c>): the same view drawn natively, with FSR 1 and with FSR 2.2 at 67 %, alternating (<c>PERIAPSIS_AB_REPS</c> rounds): the renderer's GPU time of each, a still picture
+    /// and a picture while the camera turns (<c>up-&lt;phase&gt;-&lt;name&gt;[-moving].png</c>). The table's rows are <c>up|phase|name|rep</c>.
+    /// </summary>
+    private void UpscaleMatrix(string phase)
+    {
+        var configs = new (string Name, float Scale, int Upscaler)[]
+        {
+            ("native", 1.0f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerOff),
+            ("fsr1-67", 0.67f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr1),
+            ("fsr2-67", 0.67f, Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2),
+        };
+        for (var rep = 0; rep < AbReps; rep++)
+        {
+            foreach (var config in configs)
+            {
+                var c = config;
+                var r = rep;
+                Sample($"up|{phase}|{c.Name}|{r}", null, () => Flight.TourSetUpscaler(c.Scale, c.Upscaler), 40, 90);
+            }
+        }
+        foreach (var config in configs)
+        {
+            var c = config;
+            var restore = (Action?)null;
+            DoThenWait(() => restore = Flight.TourSetUpscaler(c.Scale, c.Upscaler), 60);
+            Do(() => _flow.SaveShot(Path.Combine(_outDir, $"up-{phase}-{c.Name}.png")));
+            _steps.Add(() =>
+            {
+                Flight.TourNudgeCamera(0.8f);
+                if (_frames < 45)
+                    return false;
+                _flow.SaveShot(Path.Combine(_outDir, $"up-{phase}-{c.Name}-moving.png"));
+                return true;
+            });
+            DoThenWait(() => restore?.Invoke(), 3);
+        }
+    }
+
     /// <summary>One sample for each body hidden in turn (which sphere is the expensive one).</summary>
     private void BodyProbes()
     {
@@ -460,6 +499,15 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
             AbProbes();
             return;
         }
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_UPSCALE") == "1")
+        {
+            UpscaleMatrix("hub");
+            DoThenWait(() => Flight.LaunchCraft(new CraftListEntry(PadCraft, Path.Combine(_flow.InstallRoot, "Ships", "VAB", PadCraft + ".craft"), CraftSource.Install, CraftFacility.Vab, DateTime.UtcNow), SpawnSite.Pad), 2);
+            WaitUntil(() => Flight is { HubActive: false } && S.VesselCount == 1, 90, "the launch");
+            WaitSeconds(3.0);
+            UpscaleMatrix("flight");
+            return;
+        }
 
         DoThenWait(() => Flight.LaunchCraft(new CraftListEntry(PadCraft, Path.Combine(_flow.InstallRoot, "Ships", "VAB", PadCraft + ".craft"), CraftSource.Install, CraftFacility.Vab, DateTime.UtcNow), SpawnSite.Pad), 2);
         WaitUntil(() => Flight is { HubActive: false } && S.VesselCount == 1, 90, "the launch");
@@ -569,6 +617,27 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                 });
             }
             _report["abSummary"] = summary;
+        }
+        // Plan 471: the upscaler matrix, mean GPU and wall time per phase and configuration, and each one over native in the same run.
+        var up = _table.Where(r => r["step"]?.ToString()?.StartsWith("up|", StringComparison.Ordinal) == true).Select(r => (Parts: r["step"]!.ToString()!.Split('|'), Row: r)).ToList();
+        if (up.Count > 0)
+        {
+            var summary = new List<object?>();
+            foreach (var phase in up.Select(x => x.Parts[1]).Distinct())
+            {
+                var native = up.Where(x => x.Parts[1] == phase && x.Parts[2] == "native").Select(x => Convert.ToDouble(x.Row["gpuMs"], CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Average();
+                foreach (var name in up.Where(x => x.Parts[1] == phase).Select(x => x.Parts[2]).Distinct())
+                {
+                    var rows = up.Where(x => x.Parts[1] == phase && x.Parts[2] == name).Select(x => x.Row).ToList();
+                    var gpu = rows.Select(r => Convert.ToDouble(r["gpuMs"], CultureInfo.InvariantCulture)).Average();
+                    summary.Add(new Dictionary<string, object?>
+                    {
+                        ["phase"] = phase, ["config"] = name, ["gpuMs"] = Math.Round(gpu, 2), ["gpuOverNative"] = Math.Round(gpu / Math.Max(0.001, native), 3),
+                        ["frameMsMedian"] = Math.Round(rows.Select(r => Convert.ToDouble(r["frameMsMedian"], CultureInfo.InvariantCulture)).Average(), 2), ["rounds"] = rows.Count,
+                    });
+                }
+            }
+            _report["upscaleSummary"] = summary;
         }
         _report["table"] = _table;
         _report["failures"] = _failures.ToArray();

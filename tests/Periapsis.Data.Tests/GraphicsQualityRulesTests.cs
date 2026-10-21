@@ -65,6 +65,16 @@ public class GraphicsQualityRulesTests
         Assert.InRange(defaults.RenderScale, 0.999, 1.001);
     }
 
+    [Fact]
+    public void Upscaler_DefaultsToFsr1_RoundTripsAndIsClamped()
+    {
+        Assert.Equal(GodotGraphicsSettings.UpscalerFsr1, GodotGraphicsSettings.FromHead(null).Upscaler);
+        var chosen = GodotGraphicsSettings.CreateDefault().WithUpscaler(GodotGraphicsSettings.UpscalerFsr2);
+        Assert.Equal(GodotGraphicsSettings.UpscalerFsr2, GodotGraphicsSettings.FromHead(chosen.ToHead(null)).Upscaler);
+        Assert.Equal(GodotGraphicsSettings.UpscalerFsr1, new GodotGraphicsSettings { Upscaler = 9 }.Upscaler);
+        Assert.Equal(GodotGraphicsSettings.UpscalerFsr2, chosen.WithQuality(1).Upscaler);
+    }
+
     [Theory]
     [InlineData(0.1, 0.5)]
     [InlineData(3.0, 1.0)]

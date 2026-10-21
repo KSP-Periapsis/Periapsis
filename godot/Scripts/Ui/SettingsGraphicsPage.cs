@@ -19,8 +19,9 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private static readonly string[] WindowModes = { "Windowed", "Fullscreen", "Borderless" };
     private static readonly string[] OnOff = { "Off", "On" };
     private static readonly string[] Antialiasing = { "Off", "2x", "4x", "8x" };
-    private static readonly string[] RenderScales = { "59 %", "77 %", "100 %" };
-    private static readonly double[] ScaleValues = { 0.59, 0.77, 1.0 };
+    // Plan 471: FSR's own ratios (Performance 50, Balanced 59, Quality 67, Ultra quality 77) and the window's pixels.
+    private static readonly string[] RenderScales = { "50 %", "59 %", "67 %", "77 %", "100 %" };
+    private static readonly double[] ScaleValues = { 0.5, 0.59, 0.67, 0.77, 1.0 };
     private static readonly string[] Corners = { "Top left", "Top right", "Bottom left", "Bottom right" };
 
     private readonly SettingsService _settings;
@@ -30,6 +31,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
     private HBoxContainer _msaa = null!;
     private HBoxContainer _quality = null!;
     private HBoxContainer _renderScale = null!;
+    private HBoxContainer _upscaler = null!;
     private HBoxContainer _shadows = null!;
     private HBoxContainer _lights = null!;
     private HBoxContainer _fps = null!;
@@ -55,6 +57,9 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
 
     /// <summary>The 3D render scale choice (plan 345).</summary>
     public HBoxContainer RenderScaleRow => _renderScale;
+
+    /// <summary>The upscaler choice (Off, FSR 1, FSR 2.2; plan 471).</summary>
+    public HBoxContainer UpscalerRow => _upscaler;
 
     /// <summary>The "Maximum active lights" choice (plan 373): how many part lights are real lights at once.</summary>
     public HBoxContainer MaxLightsRow => _lights;
@@ -278,6 +283,9 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         AddChild(UiKit.FormRow("Quality preset", _quality));
         _renderScale = UiKit.Segmented(RenderScales, ClosestScale(current.RenderScale), i => Change(g => g.WithRenderScale(ScaleValues[i])));
         AddChild(UiKit.FormRow("Render scale", _renderScale));
+        // Plan 471: how a scale under 100 % is drawn back to the window's size. FSR 2.2 is temporal (sharper, antialiased, can ghost) and also antialiases at 100 %; it takes no multisampling.
+        _upscaler = UiKit.Segmented(GodotGraphicsSettings.UpscalerNames.ToArray(), current.Upscaler, i => Change(g => g.WithUpscaler(i)));
+        AddChild(UiKit.FormRow("Upscaler", _upscaler));
         _msaa = UiKit.Segmented(Antialiasing, Array.IndexOf(new List<int>(GodotGraphicsSettings.MsaaLevels).ToArray(), current.Msaa), i => Change(g => g.WithMsaa(GodotGraphicsSettings.MsaaLevels[i])));
         AddChild(UiKit.FormRow("Antialiasing", _msaa));
         // Plan 313: Off, Low, Medium, High through the shared table (hard or soft, cascades, map size).
@@ -324,6 +332,7 @@ public sealed partial class SettingsGraphicsPage : VBoxContainer
         UiKit.SetSegment(_shadows, now.ShadowQuality);
         UiKit.SetSegment(_msaa, Math.Max(0, Array.IndexOf(GodotGraphicsSettings.MsaaLevels.ToArray(), now.Msaa)));
         UiKit.SetSegment(_renderScale, ClosestScale(now.RenderScale));
+        UiKit.SetSegment(_upscaler, now.Upscaler);
         UiKit.SetSegment(_quality, Math.Max(0, now.Quality));
         UiKit.SetSegment(_lights, LightIndex(now.MaxActiveLights));
     }

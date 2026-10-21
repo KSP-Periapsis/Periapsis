@@ -128,6 +128,32 @@ public sealed class GodotGraphicsSettings
         init => _renderScale = double.IsNaN(value) ? 1.0 : Math.Min(1.0, Math.Max(MinRenderScale, value));
     }
 
+    /// <summary>Plan 471: the upscaler is off (a plain bilinear stretch, or the window's own pixels at render scale 1).</summary>
+    public const int UpscalerOff = 0;
+
+    /// <summary>Plan 471: FidelityFX Super Resolution 1 (a spatial upscaler, no history; what the head used before the choice existed).</summary>
+    public const int UpscalerFsr1 = 1;
+
+    /// <summary>Plan 471: FidelityFX Super Resolution 2.2 (temporal; needs the motion vectors, also antialiases at render scale 1).</summary>
+    public const int UpscalerFsr2 = 2;
+
+    /// <summary>The upscaler names, indexed by code.</summary>
+    public static IReadOnlyList<string> UpscalerNames { get; } = new[] { "Off", "FSR 1", "FSR 2.2" };
+
+    private const string UpscalerKey = "upscaler";
+
+    private int _upscaler = UpscalerFsr1;
+
+    /// <summary>
+    /// The upscaler used when the render scale is under 1 (plan 471), one of the <c>Upscaler…</c> codes (anything else is FSR 1, what the head always used). FSR 2.2 is also used at scale 1, as
+    /// its antialiasing; the other two are not used there.
+    /// </summary>
+    public int Upscaler
+    {
+        get => _upscaler;
+        init => _upscaler = value is >= UpscalerOff and <= UpscalerFsr2 ? value : UpscalerFsr1;
+    }
+
     private int _maxLights = GraphicsQualityRules.Profile(GraphicsQualityRules.High).MaxLights;
 
     /// <summary>
@@ -168,8 +194,9 @@ public sealed class GodotGraphicsSettings
     }
 
     private GodotGraphicsSettings Copy(
-        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null, int? maxLights = null, int? headingBox = null) => new()
+        int? windowMode = null, bool? vsync = null, int? msaa = null, int? shadowQuality = null, int? width = null, int? height = null, bool? showFps = null, int? fpsCorner = null, bool? showCoordinates = null, int? quality = null, double? renderScale = null, int? maxFps = null, int? planeLayout = null, int? maxLights = null, int? headingBox = null, int? upscaler = null) => new()
     {
+        Upscaler = upscaler ?? Upscaler,
         WindowMode = windowMode ?? WindowMode,
         VSync = vsync ?? VSync,
         Msaa = msaa ?? Msaa,
@@ -223,6 +250,9 @@ public sealed class GodotGraphicsSettings
 
     /// <summary>A copy with the maximum active lights replaced (plan 373); every other option kept.</summary>
     public GodotGraphicsSettings WithMaxActiveLights(int count) => Copy(maxLights: count);
+
+    /// <summary>A copy with the upscaler replaced (plan 471); every other option kept.</summary>
+    public GodotGraphicsSettings WithUpscaler(int upscaler) => Copy(upscaler: upscaler);
 
     /// <summary>A copy with the 3D render scale replaced; every other option kept.</summary>
     public GodotGraphicsSettings WithRenderScale(double scale) => Copy(renderScale: scale);
@@ -285,6 +315,7 @@ public sealed class GodotGraphicsSettings
             FpsCorner = int.TryParse(head.Get(FpsCornerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var corner) ? corner : FpsCornerTopLeft,
             Quality = int.TryParse(head.Get(QualityKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var quality) && quality is >= GraphicsQualityRules.Low and <= GraphicsQualityRules.High ? quality : -1,
             RenderScale = double.TryParse(head.Get(RenderScaleKey), NumberStyles.Float, CultureInfo.InvariantCulture, out var scale) ? scale : 1.0,
+            Upscaler = int.TryParse(head.Get(UpscalerKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var upscaler) ? upscaler : UpscalerFsr1,
             MaxFps = int.TryParse(head.Get(MaxFpsKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var maxFps) ? maxFps : 0,
             PlaneControlLayout = int.TryParse(head.Get(PlaneLayoutKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var layout) ? layout : PlaneControlLayoutRules.PlanesOnly,
             // Plan 373: a file written before the setting takes the stored preset's number (a game that never chose one keeps the full count).
@@ -314,6 +345,7 @@ public sealed class GodotGraphicsSettings
             .With(FpsCornerKey, FpsCorner.ToString(CultureInfo.InvariantCulture))
             .With(QualityKey, Quality.ToString(CultureInfo.InvariantCulture))
             .With(RenderScaleKey, RenderScale.ToString("R", CultureInfo.InvariantCulture))
+            .With(UpscalerKey, Upscaler.ToString(CultureInfo.InvariantCulture))
             .With(MaxFpsKey, MaxFps.ToString(CultureInfo.InvariantCulture))
             .With(PlaneLayoutKey, PlaneControlLayout.ToString(CultureInfo.InvariantCulture))
             .With(MaxLightsKey, MaxActiveLights.ToString(CultureInfo.InvariantCulture));

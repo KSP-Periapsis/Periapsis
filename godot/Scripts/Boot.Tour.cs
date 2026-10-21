@@ -77,6 +77,33 @@ public partial class Boot
         return count;
     }
 
+    /// <summary>Plan 471 harness: puts the 3D scale and the upscaler on the window (a harness comparison, not stored in the settings); returns what puts them back.</summary>
+    public System.Action TourSetUpscaler(float scale, int upscaler)
+    {
+        var window = GetWindow();
+        var wasScale = window.Scaling3DScale;
+        var wasMode = window.Scaling3DMode;
+        var wasBias = window.TextureMipmapBias;
+        var wasMsaa = window.Msaa3D;
+        if (upscaler == Periapsis.Data.Settings.GodotGraphicsSettings.UpscalerFsr2)
+            window.Msaa3D = Viewport.Msaa.Disabled;
+        DisplayApplier.ApplyUpscaler(window, scale, upscaler);
+        return () =>
+        {
+            window.Msaa3D = wasMsaa;
+            window.Scaling3DScale = wasScale;
+            window.Scaling3DMode = wasMode;
+            window.TextureMipmapBias = wasBias;
+        };
+    }
+
+    /// <summary>Plan 471 harness: turns the orbit camera by <paramref name="yawDegrees"/> (called every frame, a moving camera for the temporal upscaler).</summary>
+    public void TourNudgeCamera(float yawDegrees)
+    {
+        if (_camera is not null)
+            _camera.YawDegrees += yawDegrees;
+    }
+
     /// <summary>Plan 343 harness: sets the graphics preset (0 Low, 1 Medium, 2 High) before a measurement.</summary>
     public void TourSetQuality(int preset)
     {
