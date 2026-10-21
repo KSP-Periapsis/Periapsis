@@ -115,9 +115,11 @@ public sealed class HullContact105Tests
         var kept = VesselCollisionShape.SupportPoints(parts, cubes, new HashSet<string> { "wheel" });
 
         Assert.Equal(8, kept.Count);
-        Assert.True(all.Count > kept.Count);
         // The body sits 5 m from the centre of mass: every kept point is within its half diagonal of that.
         var bodyCentre = CraftAssembly.AssemblyToBodyPosition(new Vec3(0, 5, 0));
+        // The wheel's box reaches 2 m either side of its centre, 10 m from the body: with the wheel counted, points lie on it (plan 474: which of the tied corners of a face a direction takes is the first in part order,
+        // so how many of the wheel's corners show is not asserted, only that it is a support of the hull).
+        Assert.Contains(all, p => (p - bodyCentre).Magnitude > 5.0);
         foreach (var p in kept)
             Assert.Equal(System.Math.Sqrt(0.75), (p - bodyCentre).Magnitude, 9);
     }

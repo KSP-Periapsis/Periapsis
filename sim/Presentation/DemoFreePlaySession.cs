@@ -472,6 +472,9 @@ public sealed partial class DemoFreePlaySession
     private IReadOnlyList<CraftAssemblyPart>? _dragOcclusionParts;
     private Aero.VesselDragOcclusion? _dragOcclusion;
 
+    /// <summary>Plan 474: what <see cref="_dragOcclusion"/> was worked from, so a servo that moved a few parts updates it instead of measuring the whole craft again. Always the state of the list in <see cref="_dragOcclusionParts"/>.</summary>
+    private Aero.DragOcclusionState? _dragOcclusionState;
+
     /// <summary>
     /// Deflection of every control surface on the flown vessel (plan 112 M2). The one mutable carrier: surfaces move toward
     /// the control law's command at their actuator speed, so the state must outlive a step.
@@ -5442,13 +5445,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (!ReferenceEquals(_dragOcclusionParts, assemblyParts))
             {
                 _dragOcclusionParts = assemblyParts;
-                _dragOcclusion = _partCatalogueByName is not null && _dragCubesByPartName is not null
-                    ? Aero.DragOcclusion.Compute(
+                _dragOcclusionState = _partCatalogueByName is not null && _dragCubesByPartName is not null
+                    ? Aero.DragOcclusion.ComputeState(
                         assemblyParts, _partCatalogueByName, _dragCubesByPartName,
                         Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName,
                         World.Vessels[PrimaryVesselIndex].SelectedVariants,
                         ServoFractions(World.Vessels[PrimaryVesselIndex], ServoParts))
                     : null;
+                _dragOcclusion = _dragOcclusionState?.Result;
             }
 
             // Parachute cubes follow each chute's state (plan 050). A per-step copy: the cached
@@ -5456,11 +5460,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // Deployables (gear, legs, antennas, radiators, panels) follow their deploy state (plan 111).
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.drag-occlusion", ref lap);
             var stepCubeOverrides = DeployCubeOverrides(PrimaryVesselIndex, assemblyParts, chuteCubeOverrides);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.co.deploy", ref lap);
             // Payload fairings (plan 131): a fairing is deployed once it is in the activated set; the closed ones shield
             // what is inside and fly their shell. Applied to the cached record, before the per-step cube overrides.
             var fairingOcclusion = _dragOcclusion is not null
                 ? ApplyEnclosures(_dragOcclusion, entry)
                 : null;
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.co.enclosures", ref lap);
             var stepOcclusion = fairingOcclusion is not null && stepCubeOverrides is not null
                 ? fairingOcclusion with { CubeOverrides = stepCubeOverrides }
                 : fairingOcclusion;
@@ -7384,6 +7390,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private IReadOnlyList<CraftAssemblyPart>? _hullBuiltFrom;
     private int _hullBuiltCount = -1;
 
+    /// <summary>Plan 474: the corners behind <see cref="_hullPoints"/>, kept so a list of the same lineage updates them instead of building them again.</summary>
+    private SupportPointCache? _hullCache;
+
     /// <summary>
     /// Plan 105: a hull point hitting the ground faster than this (m/s) runs the plan 062 impact cascade. Below it
     /// the hull rests, slides or settles without breaking anything.
@@ -7643,15 +7652,32 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Vec3[]? points = null;
         if (_partExtentsByPartName is { Count: > 0 })
         {
-            var excluded = new HashSet<string>(StringComparer.Ordinal);
-            if (_launchClampPartNames is not null)
-                excluded.UnionWith(_launchClampPartNames);
-            foreach (var part in assemblyParts)
-                if (part.PartName is not null && _wheelsByPartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
-                    excluded.Add(part.PartName);
-            var list = VesselCollisionShape.SupportPoints(assemblyParts, _partExtentsByPartName, excluded);
+            // Plan 474: the corners and each block's best corner per direction are kept; a list of the same lineage (a burn changed the masses, a servo moved a few parts) measures only the blocks of the parts that moved,
+            // and the centre of mass is taken off when the points are read, so a mass change costs 26 reads of the block bests.
+            var cache = _hullCache;
+            if (cache is not null && cache.Source.Count == assemblyParts.Count
+                && ReferenceEquals(PartListLineage.RootOf(cache.Source), PartListLineage.RootOf(assemblyParts)))
+            {
+                if (!ReferenceEquals(cache.Source, assemblyParts))
+                    cache.Update(assemblyParts, PoseChangedIndices(cache.Source, assemblyParts));
+            }
+            else
+            {
+                var excluded = new HashSet<string>(StringComparer.Ordinal);
+                if (_launchClampPartNames is not null)
+                    excluded.UnionWith(_launchClampPartNames);
+                foreach (var part in assemblyParts)
+                    if (part.PartName is not null && _wheelsByPartName is not null && _wheelsByPartName.ContainsKey(part.PartName))
+                        excluded.Add(part.PartName);
+                cache = _hullCache = new SupportPointCache(assemblyParts, _partExtentsByPartName, excluded);
+            }
+            var list = cache.Points(CraftAssembly.ComputeCom(assemblyParts));
             if (list.Count > 0)
                 points = list.ToArray();
+        }
+        else
+        {
+            _hullCache = null;
         }
 
         _hullPoints = points;
@@ -8431,7 +8457,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (!posesChanged && ReferenceEquals(_controlFrameParts, old)) _controlFrameParts = fresh;
         // A servo moved parts: how far the craft reaches below its centre of mass (held since touchdown) is measured again.
         if (posesChanged)
+        {
             _groundClearanceMetres = null;
+            FollowPoseChange(old, fresh);
+        }
 
         if (deltaAssembly.SqrMagnitude < 1e-18)
             return;
@@ -8443,6 +8472,56 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var body = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
         World.ReplaceVessel(PrimaryVesselIndex,
             SimWorld.ShiftRailsToCombinedCom(World.Vessels[PrimaryVesselIndex].Vessel, old, fresh, attitude, body.Mu));
+    }
+
+    /// <summary>
+    /// Plan 474: the indices of the parts whose pose is not the same in <paramref name="fresh"/> as in <paramref name="old"/> (the same parts in the same order, a servo moved some of them).
+    /// </summary>
+    internal static List<int> PoseChangedIndices(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
+    {
+        var changed = new List<int>();
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            if (!old[i].LocalPose.Equals(fresh[i].LocalPose))
+                changed.Add(i);
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// Plan 474: a servo moved a few parts of the primary vessel (<paramref name="old"/> became <paramref name="fresh"/>, same parts in the same order). Every cache that read the old poses and still stands for <paramref name="old"/>
+    /// follows by changing only what those parts' poses change, so the result is what measuring <paramref name="fresh"/> from scratch gives and a step does not pay for the whole craft: the drag occlusion, the electrical snapshot's
+    /// panel axes. (The caches that are not brought along are measured again on their next use, as before.)
+    /// </summary>
+    private void FollowPoseChange(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
+    {
+        if (old.Count != fresh.Count)
+            return;
+        var changed = PoseChangedIndices(old, fresh);
+        if (changed.Count == 0)
+        {
+            if (ReferenceEquals(_dragOcclusionParts, old)) _dragOcclusionParts = fresh;
+            if (ReferenceEquals(_ecSnapshotParts, old)) _ecSnapshotParts = fresh;
+            return;
+        }
+        if (_dragOcclusionState is { } occlusionState && ReferenceEquals(_dragOcclusionParts, old) && _partCatalogueByName is not null && _dragCubesByPartName is not null
+            && World.Vessels.Count > PrimaryVesselIndex)
+        {
+            var entry = World.Vessels[PrimaryVesselIndex];
+            var updated = Aero.DragOcclusion.Update(
+                occlusionState, fresh, changed, _partCatalogueByName, _dragCubesByPartName, Aero.VesselAeroSampler.DefaultDragCubeLabel, _liftingSurfacesByPartName,
+                entry.SelectedVariants, ServoFractions(entry, ServoParts));
+            if (updated is not null)
+            {
+                _dragOcclusionParts = fresh;
+                _dragOcclusion = updated.Result;
+            }
+        }
+        if (_ecSnapshot is not null && ReferenceEquals(_ecSnapshotParts, old))
+        {
+            _ecSnapshot = _ecSnapshot.WithPartPoses(fresh, changed);
+            _ecSnapshotParts = fresh;
+        }
     }
 
     /// <summary>
@@ -10390,8 +10469,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (_dragCubesByPartName is not null && World.Vessels.Count > vesselIndex)
         {
             var states = World.Vessels[vesselIndex].DeployStates;
+            // Plan 474: what the cubes read of a part is its name, id and deploy state, never its pose or mass, so the lists of one lineage (a servo moved some parts, a burn changed the masses) share the answer.
             if (_deployCubeCache.TryGetValue(vesselIndex, out var cached)
-                && ReferenceEquals(cached.Parts, assemblyParts)
+                && (ReferenceEquals(cached.Parts, assemblyParts) || ReferenceEquals(PartListLineage.RootOf(cached.Parts), PartListLineage.RootOf(assemblyParts)))
                 && ReferenceEquals(cached.States, states)
                 && cached.Settled)
             {

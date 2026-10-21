@@ -150,6 +150,52 @@ public sealed class EcPoolSnapshot
     }
 
     /// <summary>
+    /// Plan 474: this snapshot for the same parts with other poses. Only a solar panel reads a pose (its facing and pivot axes), so only the panels among <paramref name="posesChanged"/> (indices into
+    /// <paramref name="parts"/>) get new axes, by the rule <see cref="Build"/> uses; everything else is shared. Returns this snapshot when no panel moved.
+    /// </summary>
+    public EcPoolSnapshot WithPartPoses(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<int> posesChanged)
+    {
+        if (VariableGenerators.Count == 0 || posesChanged.Count == 0)
+            return this;
+        var changed = new Dictionary<string, int>(posesChanged.Count, StringComparer.Ordinal);
+        foreach (var i in posesChanged)
+            changed[parts[i].PartInstanceId] = i;
+        List<EcVariableGenerator>? generators = null;
+        for (var g = 0; g < VariableGenerators.Count; g++)
+        {
+            var gen = VariableGenerators[g];
+            if (!changed.TryGetValue(gen.PartInstanceId, out var index))
+            {
+                generators?.Add(gen);
+                continue;
+            }
+            if (generators is null)
+            {
+                generators = new List<EcVariableGenerator>(VariableGenerators.Count);
+                for (var k = 0; k < g; k++)
+                    generators.Add(VariableGenerators[k]);
+            }
+            var rotation = parts[index].LocalPose.Rotation;
+            var facingBody = gen.IsTracking
+                ? CraftAssembly.PartAxisToBody(rotation, gen.FacingAxisLocal).Normalized
+                : CraftAssembly.Mirror(rotation.Rotate(gen.FacingAxisLocal)).Normalized;
+            var trackingAxisBody = gen.IsTracking
+                ? CraftAssembly.PartAxisToBody(rotation, ElectricalSystem.TrackingPanelAxisLocal).Normalized
+                : Vec3.Zero;
+            generators.Add(gen with { NormalBodyFrame = facingBody, TrackingAxisBodyFrame = trackingAxisBody });
+        }
+        if (generators is null)
+            return this;
+        var clone = new EcPoolSnapshot(DrainOrderBuckets, ChargeOrderBuckets, TotalCapacity, ConstantGenerationRate, ConstantDrawRate, generators, VariableConsumers)
+        {
+            Alternators = Alternators,
+            ElectricEngines = ElectricEngines,
+            DriveMotors = DriveMotors,
+        };
+        return clone;
+    }
+
+    /// <summary>
     /// Build the EC pool snapshot from vessel state. Called on structure changes (spawn, staging, decouple, dock).
     /// </summary>
     /// <param name="assemblyParts">Vessel assembly parts (for part instance ids and poses).</param>

@@ -94,6 +94,21 @@ public static class CargoBayAero
         System.Math.Abs(fraction - closedPosition) <= ClosedToleranceFraction;
 
     /// <summary>
+    /// True when some part carries a bay with a closed-state cube, so <see cref="FindEnclosures"/> can answer with anything. It reads names and definitions only, never a pose (plan 474: a pose change of a craft with no bay
+    /// measures no bay).
+    /// </summary>
+    public static bool AnyBay(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, PartDefinition> definitionsByName, IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName)
+    {
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (definitionsByName.TryGetValue(parts[i].PartName, out var def) && BaySpecOf(def) is { } s
+                && dragCubesByPartName.TryGetValue(parts[i].PartName, out var own) && ClosedCube(own, s.ClosedPosition) is not null)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Every bay of the vessel with the parts inside it, assembly frame. Empty when no part carries a bay with a closed-state cube.
     /// </summary>
     /// <param name="parts">The vessel's parts.</param>

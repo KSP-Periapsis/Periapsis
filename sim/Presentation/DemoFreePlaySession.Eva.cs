@@ -339,8 +339,10 @@ public sealed partial class DemoFreePlaySession
         _hullPoints = null;
         _hullStates = null;
         _hullBuiltFrom = null;
+        _hullCache = null;
         _dragOcclusionParts = null;
         _dragOcclusion = null;
+        _dragOcclusionState = null;
         _thermalReadouts = Array.Empty<PartThermalReadout>();
         _groundClearanceMetres = null;
         _restingSurfaceRadiusMetres = 0;

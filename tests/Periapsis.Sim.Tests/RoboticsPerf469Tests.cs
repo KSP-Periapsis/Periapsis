@@ -159,7 +159,7 @@ public class RoboticsPerf469Tests
             var report = Periapsis.Sim.Diagnostics.FrameProfiler.ReportCumulative();
             var steps = report.TryGetValue("sim.stepcore", out var core) ? core[1] : blocks * perBlock;
             var unit = allocations ? "KiB" : "ms";
-            var lines = report.Where(p => !p.Key.StartsWith("alloc.", StringComparison.Ordinal) && !p.Key.StartsWith("engine.", StringComparison.Ordinal)).Take(allocations ? 8 : 14)
+            var lines = report.Where(p => !p.Key.StartsWith("alloc.", StringComparison.Ordinal) && !p.Key.StartsWith("engine.", StringComparison.Ordinal)).Take(allocations ? 24 : 48)
                 .Select(p => string.Format(Ci, "{0} {1:0.000}", p.Key, p.Value[0] / steps));
             if (verbose)
                 _out.WriteLine($"profile {label} ({unit} per step over {steps:0} steps): " + string.Join(", ", lines));
@@ -439,6 +439,86 @@ public class RoboticsPerf469Tests
         finally
         {
             Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // ── Plan 474: a pose change is local ─────────────────────────────────────────────
+
+    [Fact]
+    public void A_moving_hinge_on_the_600_part_craft_leaves_every_pose_cache_equal_to_a_full_rebuild()
+    {
+        if (Root is null || BenchPath() is not { } bench) { _out.WriteLine("no install or no PERIAPSIS_BENCH_CRAFT"); return; }
+        var path = TempCraft(BenchWithHingeChain(Root, File.ReadAllText(bench), 6), out var dir);
+        try
+        {
+            var s = Fly(path);
+            var inv = Count(s);
+            var one = new Inventory(new List<string> { inv.Servos[0] }, new List<string>(), new List<string>());
+            Assert.Empty(s.VerifyPoseCaches());
+            var swings = 0;
+            var lastList = s.World.Vessels[P].AssemblyParts;
+            for (var round = 0; round < 3; round++)
+            {
+                FlipServos(s, one, round);
+                for (var i = 0; i < 150; i++)
+                {
+                    s.Step(1.0 / 60);
+                    if (!ReferenceEquals(lastList, s.World.Vessels[P].AssemblyParts))
+                    {
+                        lastList = s.World.Vessels[P].AssemblyParts;
+                        swings++;
+                    }
+                    if (i % 5 == 0)
+                    {
+                        Assert.Empty(s.VerifyPoseCaches(out var compared));
+                        Assert.True(compared >= 2, $"only {compared} caches were built for the current part list");
+                    }
+                }
+            }
+            Assert.True(swings > 50, $"the hinge re-posed the craft on {swings} steps");
+            _out.WriteLine($"{swings} re-posed steps, every fifth step the held drag occlusion, hull points and panel axes equal a rebuild from scratch");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_installs_robotics_crafts_moving_their_servos_leave_every_pose_cache_equal_to_a_full_rebuild()
+    {
+        if (Root is not { } root) { _out.WriteLine("no install"); return; }
+        var crafts = Directory.EnumerateFiles(ShipsFolder(root), "*.craft").Where(f => File.ReadAllText(f).Contains("ModuleRobotic", StringComparison.Ordinal)).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        Assert.Equal(6, crafts.Count);
+        foreach (var craft in crafts)
+        {
+            var s = Fly(craft);
+            var inv = Count(s);
+            if (inv.Servos.Count == 0)
+                continue;
+            Assert.Empty(s.VerifyPoseCaches());
+            var reposed = 0;
+            var lastList = s.World.Vessels[P].AssemblyParts;
+            for (var round = 0; round < 2; round++)
+            {
+                FlipServos(s, inv, round);
+                for (var i = 0; i < 120; i++)
+                {
+                    s.Step(1.0 / 60);
+                    if (!ReferenceEquals(lastList, s.World.Vessels[P].AssemblyParts))
+                    {
+                        lastList = s.World.Vessels[P].AssemblyParts;
+                        reposed++;
+                    }
+                    if (i % 6 == 0)
+                    {
+                        var problems = s.VerifyPoseCaches(out var compared);
+                        Assert.True(problems.Count == 0, Path.GetFileNameWithoutExtension(craft) + ": " + string.Join("; ", problems.Take(5)));
+                        Assert.True(compared >= 1, Path.GetFileNameWithoutExtension(craft) + $": only {compared} caches were built for the current part list");
+                    }
+                }
+            }
+            _out.WriteLine($"{Path.GetFileNameWithoutExtension(craft)}: {inv.Servos.Count} servos, {reposed} re-posed steps, caches equal a rebuild");
         }
     }
 

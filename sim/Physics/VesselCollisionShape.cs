@@ -321,70 +321,8 @@ public static class VesselCollisionShape
         if (parts is null || parts.Count == 0)
             return Array.Empty<Vec3>();
 
-        var com = CraftAssembly.ComputeCom(parts);
-
-        // Body-frame corners of every counted part. A part with no cube counts as a point at its origin,
-        // as in BoxClearanceBelowCentre.
-        var corners = new List<Vec3>();
-        foreach (var p in parts)
-        {
-            if (excludedPartNames is not null && p.PartName is not null && excludedPartNames.Contains(p.PartName))
-                continue;
-
-            if (p.PartName is { } name && partExtentsByPartName is not null
-                && partExtentsByPartName.TryGetValue(name, out var cube))
-            {
-                var rot = p.LocalPose.Rotation;
-                var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-                var half = new Vec3(cube.Extent.X * 0.5, cube.Extent.Y * 0.5, cube.Extent.Z * 0.5);
-                for (var sx = -1; sx <= 1; sx += 2)
-                    for (var sy = -1; sy <= 1; sy += 2)
-                        for (var sz = -1; sz <= 1; sz += 2)
-                        {
-                            var local = centreLocal + new Vec3(sx * half.X, sy * half.Y, sz * half.Z);
-                            corners.Add(CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position + rot.Rotate(local) - com));
-                        }
-            }
-            else
-            {
-                corners.Add(CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position - com));
-            }
-        }
-
-        var result = new List<Vec3>();
-        if (corners.Count == 0)
-            return result;
-
-        for (var dx = -1; dx <= 1; dx++)
-            for (var dy = -1; dy <= 1; dy++)
-                for (var dz = -1; dz <= 1; dz++)
-                {
-                    if (dx == 0 && dy == 0 && dz == 0)
-                        continue;
-                    // Normalising does not change which corner wins, so the raw cube direction is used.
-                    var dir = new Vec3(dx, dy, dz);
-                    var best = corners[0];
-                    var bestDot = Vec3.Dot(best, dir);
-                    for (var i = 1; i < corners.Count; i++)
-                    {
-                        var d = Vec3.Dot(corners[i], dir);
-                        if (d > bestDot)
-                        {
-                            bestDot = d;
-                            best = corners[i];
-                        }
-                    }
-
-                    var duplicate = false;
-                    foreach (var existing in result)
-                        if ((existing - best).Magnitude < SupportPointMergeMetres)
-                        {
-                            duplicate = true;
-                            break;
-                        }
-                    if (!duplicate)
-                        result.Add(best);
-                }
-        return result;
+        // Plan 474: the corners, the winner of each direction (chosen before the centre of mass is taken off, which cannot change which corner is farthest) and the dedupe live in SupportPointCache,
+        // which the session keeps between steps; this is the same answer from a cache built for the one call. A part with no cube counts as a point at its origin, as in BoxClearanceBelowCentre.
+        return new SupportPointCache(parts, partExtentsByPartName, excludedPartNames).Points(CraftAssembly.ComputeCom(parts));
     }
 }
