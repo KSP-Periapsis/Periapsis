@@ -4026,8 +4026,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return;
 
         var assemblyParts = World.Vessels[PrimaryVesselIndex].AssemblyParts!;
-        var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
-        var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
+        var (centreOfMass, momentOfInertia) = MassOf(assemblyParts);
         if (momentOfInertia <= 0)
             return;
 
@@ -5363,9 +5362,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // takes the whole sim down; AdvanceAttitudeOnly already guards this and StepPowered did not.
         // Found when a leaked environment variable gave an unrelated test a physics config and it
         // died with "Moment of inertia must be > 0" — a real hole, exposed by accident.
-        var inertiaUsable = assemblyParts.Count > 0
-            && MomentOfInertia.Compute(
-                assemblyParts, CraftAssembly.ComputeCom(assemblyParts), _partExtentsByPartName) > 0;
+        var inertiaUsable = assemblyParts.Count > 0 && MassOf(assemblyParts).Inertia > 0;
 
         if (attitude is { } att && assemblyParts.Count > 0 && _physicsConfig is not null && inertiaUsable)
         {
@@ -5374,8 +5371,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // Passing the vessel's inertial world position instead (as the first cut of 021d did)
             // puts the origin ~600 km away and inflates I by eleven orders of magnitude, which
             // zeroes out every torque the sim computes.
-            var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
-            var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
+            var (centreOfMass, momentOfInertia) = MassOf(assemblyParts);
             _momentOfInertia = momentOfInertia;
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.com-inertia", ref lap);
 
@@ -6025,20 +6021,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private static IReadOnlyList<CraftAssemblyPart> ConvertToBodyFrame(IReadOnlyList<CraftAssemblyPart> assemblyParts, Vec3 centreOfMass)
     {
-        var converted = new List<CraftAssemblyPart>(assemblyParts.Count);
-        foreach (var part in assemblyParts)
+        // Plan 476: in blocks (small arrays on the ordinary heap), not one array of 170 KiB on the large object heap that a moving servo made anew every step.
+        return PartBlockList.Create(assemblyParts.Count, i =>
         {
+            var part = assemblyParts[i];
             var comRelative = new Pose(part.LocalPose.Position - centreOfMass, part.LocalPose.Rotation);
-            converted.Add(new CraftAssemblyPart(
+            return new CraftAssemblyPart(
                 part.PartInstanceId,
                 part.PartName,
                 CraftAssembly.AssemblyToBodyPose(comRelative),
                 part.MassKg,
                 part.Stage,
-                part.AftExtentBelowOrigin));
-        }
-
-        return converted;
+                part.AftExtentBelowOrigin);
+        });
     }
 
     /// <summary>
@@ -7258,7 +7253,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         var parts = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].AssemblyParts : null;
         return VesselCollisionShape.BoxClearanceBelowCentre(
-                   parts, _partExtentsByPartName, EffectiveAttitude, localUp, _launchClampPartNames)
+                   parts, _partExtentsByPartName, EffectiveAttitude, localUp, _launchClampPartNames, parts is { Count: > 0 } ? MassOf(parts).Com : null)
                ?? VesselCollisionShape.ClearanceBelowCentre(GetVesselCollisionSpheres(), EffectiveAttitude, localUp)
                ?? System.Math.Max(0.0, AftClearance);
     }
@@ -7556,7 +7551,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return;
         }
 
-        var com = CraftAssembly.ComputeCom(assemblyParts);
+        var com = MassOf(assemblyParts).Com;
         var mass = _flight?.ActivePhysics?.Mass is double m && m > 0 ? m : PrimaryInventory?.TotalMassKg ?? 1.0;
         var share = mass / wheelParts.Count;
 
@@ -7671,7 +7666,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                         excluded.Add(part.PartName);
                 cache = _hullCache = new SupportPointCache(assemblyParts, _partExtentsByPartName, excluded);
             }
-            var list = cache.Points(CraftAssembly.ComputeCom(assemblyParts));
+            var list = cache.Points(MassOf(assemblyParts).Com);
             if (list.Count > 0)
                 points = list.ToArray();
         }
@@ -7777,8 +7772,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var lapGc = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var assemblyParts = World.Vessels[PrimaryVesselIndex].AssemblyParts ?? Array.Empty<CraftAssemblyPart>();
-        var centreOfMass = CraftAssembly.ComputeCom(assemblyParts);
-        var momentOfInertia = MomentOfInertia.Compute(assemblyParts, centreOfMass, _partExtentsByPartName);
+        var (centreOfMass, momentOfInertia) = MassOf(assemblyParts);
         if (momentOfInertia <= 0)
             momentOfInertia = 1.0;
         var mass = phys.Mass > 0 ? phys.Mass : 1.0;
@@ -8445,8 +8439,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     private void CommitFreshPrimaryParts(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh, bool posesChanged = false)
     {
-        var deltaAssembly = CraftAssembly.ComputeCom(fresh) - CraftAssembly.ComputeCom(old);
+        // Plan 476: the centre of mass and inertia are kept for the list, and a servo that moved a few parts sums only their blocks again.
+        var lapC = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        var changed = posesChanged && old.Count == fresh.Count ? PoseChangedIndices(old, fresh) : null;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cm.changed", ref lapC);
+        var comBefore = MassOf(old).Com;
+        AdoptMassOf(old, fresh, changed);
+        var deltaAssembly = _massCom - comBefore;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cm.mass", ref lapC);
         World.ReplaceAssemblyParts(PrimaryVesselIndex, fresh);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cm.replace", ref lapC);
 
         // Caches keyed on the list reference that do not depend on mass follow it, so a refresh does not rebuild them. A servo that moved (plan 432: posesChanged) changed the poses too:
         // the drag occlusion, the electrical snapshot (panel normals) and the control frame read them and are built again; what reads parts alone follows.
@@ -8459,8 +8461,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (posesChanged)
         {
             _groundClearanceMetres = null;
-            FollowPoseChange(old, fresh);
+            FollowPoseChange(old, fresh, changed);
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cm.follow", ref lapC);
 
         if (deltaAssembly.SqrMagnitude < 1e-18)
             return;
@@ -8471,17 +8474,26 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // The rails record is shifted too: a physics step overwrites it at commit, but a rails or warp step reads it.
         var body = FindBody(World, World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId);
         World.ReplaceVessel(PrimaryVesselIndex,
-            SimWorld.ShiftRailsToCombinedCom(World.Vessels[PrimaryVesselIndex].Vessel, old, fresh, attitude, body.Mu));
+            SimWorld.ShiftRailsToCombinedCom(World.Vessels[PrimaryVesselIndex].Vessel, old, fresh, attitude, body.Mu, deltaAssembly));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cm.shift", ref lapC);
     }
 
     /// <summary>
     /// Plan 474: the indices of the parts whose pose is not the same in <paramref name="fresh"/> as in <paramref name="old"/> (the same parts in the same order, a servo moved some of them).
     /// </summary>
-    internal static List<int> PoseChangedIndices(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
+    public static List<int> PoseChangedIndices(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
     {
         var changed = new List<int>();
+        var sharing = old as PartBlockList;
+        var freshBlocks = fresh as PartBlockList;
         for (var i = 0; i < fresh.Count; i++)
         {
+            // Plan 476: two lists in blocks that share a block have the same parts in it.
+            if (sharing is not null && freshBlocks is not null && freshBlocks.SharesBlock(sharing, i / PartBlockList.BlockSize))
+            {
+                i = (i / PartBlockList.BlockSize + 1) * PartBlockList.BlockSize - 1;
+                continue;
+            }
             if (!old[i].LocalPose.Equals(fresh[i].LocalPose))
                 changed.Add(i);
         }
@@ -8493,11 +8505,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// follows by changing only what those parts' poses change, so the result is what measuring <paramref name="fresh"/> from scratch gives and a step does not pay for the whole craft: the drag occlusion, the electrical snapshot's
     /// panel axes. (The caches that are not brought along are measured again on their next use, as before.)
     /// </summary>
-    private void FollowPoseChange(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh)
+    private void FollowPoseChange(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh, List<int>? changedIndices)
     {
-        if (old.Count != fresh.Count)
+        if (old.Count != fresh.Count || changedIndices is null)
             return;
-        var changed = PoseChangedIndices(old, fresh);
+        var changed = changedIndices;
         if (changed.Count == 0)
         {
             if (ReferenceEquals(_dragOcclusionParts, old)) _dragOcclusionParts = fresh;

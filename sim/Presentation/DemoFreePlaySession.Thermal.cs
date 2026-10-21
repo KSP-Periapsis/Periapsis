@@ -223,7 +223,7 @@ public sealed partial class DemoFreePlaySession
         var velocityBody = Vec3.Zero;
         if (_dragCubesByPartName is not null)
         {
-            bodyParts = ToBodyFrameAboutCom(parts, CraftAssembly.ComputeCom(parts));
+            bodyParts = ToBodyFrameAboutCom(parts, MassOf(parts).Com);
             occlusion = ReferenceEquals(_dragOcclusionParts, parts) ? _dragOcclusion
                 : _partCatalogueByName is not null
                     ? DragOcclusion.Compute(parts, _partCatalogueByName, _dragCubesByPartName,

@@ -2963,15 +2963,15 @@ public sealed class World
         IReadOnlyList<CraftAssemblyPart>? hostParts,
         IReadOnlyList<CraftAssemblyPart>? mergedParts,
         Quat attitude,
-        double mu)
+        double mu,
+        Vec3? knownAssemblyDelta = null)
     {
         if (hostParts is null || hostParts.Count == 0 ||
             mergedParts is null || mergedParts.Count == 0)
             return vessel;
 
-        var oldCom = CraftAssembly.ComputeCom(hostParts);
-        var newCom = CraftAssembly.ComputeCom(mergedParts);
-        var deltaAsm = newCom - oldCom;
+        // Plan 476: a caller that holds the two centres of mass already (the session keeps them per list) passes the difference instead of summing both lists again.
+        var deltaAsm = knownAssemblyDelta ?? CraftAssembly.ComputeCom(mergedParts) - CraftAssembly.ComputeCom(hostParts);
         if (deltaAsm.SqrMagnitude < 1e-18)
             return vessel;
 

@@ -53,6 +53,18 @@ public sealed partial class DemoFreePlaySession
                         problems.Add($"hull point {i}: held {hull[i]}, from scratch {fresh[i]}");
         }
 
+        // Plan 476: the held centre of mass and inertia against the sums from scratch.
+        if (_massBlocks is { } blocks && ReferenceEquals(blocks.Source, parts))
+        {
+            compared++;
+            var com = CraftAssembly.ComputeCom(parts);
+            var inertia = MomentOfInertia.Compute(parts, com, _partExtentsByPartName);
+            if (!_massCom.Equals(com))
+                problems.Add($"centre of mass: held {_massCom}, from scratch {com}");
+            if (BitConverter.DoubleToInt64Bits(_massInertia) != BitConverter.DoubleToInt64Bits(inertia))
+                problems.Add($"inertia: held {_massInertia:R}, from scratch {inertia:R}");
+        }
+
         if (_ecSnapshot is { } snapshot && ReferenceEquals(_ecSnapshotParts, parts) && entry.Inventory is ResourceInventory inv)
         {
             compared++;
@@ -68,6 +80,39 @@ public sealed partial class DemoFreePlaySession
                         problems.Add($"solar panel {fresh.VariableGenerators[i].PartInstanceId}: held {snapshot.VariableGenerators[i]}, from scratch {fresh.VariableGenerators[i]}");
         }
         return problems;
+    }
+
+    // ── Plan 476: the primary vessel's centre of mass and inertia, kept per part list and brought along block by block ─────────────────────────
+
+    private MassBlocks? _massBlocks;
+    private Vec3 _massCom;
+    private double _massInertia;
+
+    /// <summary>
+    /// The centre of mass and scalar inertia of the primary vessel's part list <paramref name="parts"/>, held for the list (a list is replaced, never edited, when a pose or a mass changes), so a step that changed nothing
+    /// sums nothing. They are the values <see cref="CraftAssembly.ComputeCom"/> and <see cref="MomentOfInertia.Compute(IReadOnlyList{CraftAssemblyPart}, Vec3)"/> give, to the bit. For the primary vessel's lists only: another vessel's list would replace the held one.
+    /// </summary>
+    private (Vec3 Com, double Inertia) MassOf(IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        if (_massBlocks is not { } held || !ReferenceEquals(held.Source, parts) || !ReferenceEquals(held.Extents, _partExtentsByPartName))
+            AdoptMass(MassBlocks.Build(parts, _partExtentsByPartName));
+        return (_massCom, _massInertia);
+    }
+
+    private void AdoptMass(MassBlocks blocks)
+    {
+        _massBlocks = blocks;
+        _massCom = blocks.CentreOfMass();
+        _massInertia = blocks.Inertia(_massCom);
+    }
+
+    /// <summary>The sums of <paramref name="fresh"/> from the held sums of <paramref name="old"/> when only the parts at <paramref name="changed"/> differ, else from scratch.</summary>
+    private void AdoptMassOf(IReadOnlyList<CraftAssemblyPart> old, IReadOnlyList<CraftAssemblyPart> fresh, IReadOnlyList<int>? changed)
+    {
+        if (changed is not null && _massBlocks is { } held && ReferenceEquals(held.Source, old) && ReferenceEquals(held.Extents, _partExtentsByPartName))
+            AdoptMass(held.Derive(fresh, changed));
+        else
+            AdoptMass(MassBlocks.Build(fresh, _partExtentsByPartName));
     }
 
     private static bool CubesEqual(DragCube? a, DragCube? b)

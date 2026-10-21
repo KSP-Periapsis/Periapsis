@@ -21,9 +21,6 @@ public sealed partial class DemoFreePlaySession
     private readonly List<JointLoadEvent> _jointLoadEvents = new();
     private Dictionary<string, JointLoadEvent> _jointLoads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, LinkSnapshot> _linkSnapshots = new(StringComparer.Ordinal);
-    private IReadOnlyList<CraftAssemblyPart>? _servoInertiaParts;
-    private double _servoInertia;
-    private Vec3 _servoCom;
 
     /// <summary>An acceleration field (assembly frame, m/s^2) added to the vessel's specific force before it loads the joints: the way a harness or a test puts a load on a joint in a vacuum (a centrifuge, a hard burn) without the flight that makes it.</summary>
     public Vec3 ServoLoadFieldAssembly { get; set; }
@@ -100,12 +97,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The vessel's scalar inertia and centre of mass for a part list, cached on the list (a list is replaced, never edited, when a mass or a pose changes).</summary>
     private (double Inertia, Vec3 Com) VesselInertiaAndCom(IReadOnlyList<CraftAssemblyPart> parts)
     {
-        if (ReferenceEquals(_servoInertiaParts, parts))
-            return (_servoInertia, _servoCom);
-        _servoCom = CraftAssembly.ComputeCom(parts);
-        _servoInertia = MomentOfInertia.Compute(parts, _servoCom, _partExtentsByPartName);
-        _servoInertiaParts = parts;
-        return (_servoInertia, _servoCom);
+        // Plan 476: the held sums of the primary list (the one the step reads), brought along block by block when a servo moved a few parts.
+        var (com, inertia) = MassOf(parts);
+        return (inertia, com);
     }
 
     /// <summary>The angular momentum of the links' motion about the vessel's centre of mass in the body frame: <c>sum B_j q'_j</c> over the joints with a rate (rad/s), as the parts stand now.</summary>

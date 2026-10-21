@@ -150,7 +150,7 @@ public sealed class ServoRig
         IReadOnlyDictionary<string, double> to,
         bool ignoreTolerance = false)
     {
-        CraftAssemblyPart[]? work = null;
+        PartBlockList.Builder? work = null;
         foreach (var link in _links)
         {
             if (link.Locked || link.ServoIndex >= parts.Count || !from.TryGetValue(link.ServoId, out var was) || !to.TryGetValue(link.ServoId, out var now))
@@ -159,12 +159,8 @@ public sealed class ServoRig
                 continue;
             if (System.Math.Abs(now - was) <= (ignoreTolerance ? 1e-12 : ServoMotion.PoseTolerance(servoPart.Spec)))
                 continue;
-            if (work is null)
-            {
-                work = new CraftAssemblyPart[parts.Count];
-                for (var i = 0; i < parts.Count; i++)
-                    work[i] = parts[i];
-            }
+            // Plan 476: a list in blocks shares the blocks no servo touches, so the list this makes copies the blocks of the parts that moved and not the 170 KiB of the craft.
+            work ??= new PartBlockList.Builder(parts);
             var delta = ServoPose.Delta(servoPart.Spec, was, now);
             var (pivot, axis) = ServoPose.JointInFrame(work[link.ServoIndex].LocalPose, servoPart.Geometry);
             foreach (var m in link.Moving)
@@ -175,8 +171,9 @@ public sealed class ServoRig
         }
         if (work is null)
             return parts;
-        PartListLineage.DerivedByMass(work, parts);
-        return work;
+        var made = work.Build();
+        PartListLineage.DerivedByMass(made, parts);
+        return made;
     }
 
     /// <summary>The coordinates the poses of <paramref name="parts"/> stand at, by servo part id, for every servo of the rig: the one the caller gives, else the authored coordinate.</summary>

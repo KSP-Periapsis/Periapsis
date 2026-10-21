@@ -730,29 +730,7 @@ public sealed class CraftAssembly
     /// <c>private</c>, purely so that in-assembly reuse does not need a second copy of this
     /// formula. Not part of the public surface.
     /// </summary>
-    internal static Vec3 ComputeCom(IReadOnlyList<CraftAssemblyPart> parts)
-    {
-        if (parts.Count == 0)
-            return Vec3.Zero;
-
-        double massSum = 0;
-        var weighted = Vec3.Zero;
-        foreach (var p in parts)
-        {
-            if (p.MassKg is double m && m > 0)
-            {
-                massSum += m;
-                weighted += p.MassPoint * m;
-            }
-        }
-
-        if (massSum > 0)
-            return weighted / massSum;
-
-        // No known positive mass: average of positions
-        var sum = Vec3.Zero;
-        foreach (var p in parts)
-            sum += p.LocalPose.Position;
-        return sum / parts.Count;
-    }
+    internal static Vec3 ComputeCom(IReadOnlyList<CraftAssemblyPart> parts) =>
+        // Plan 476: summed in blocks of 32 parts (no known positive mass: the average of the positions), so a cache that keeps the blocks of an unchanged part range gives the same bits (Physics/MassBlocks.cs).
+        Periapsis.Sim.Physics.MassBlocks.CentreOfMassOf(parts);
 }

@@ -212,39 +212,87 @@ public static class VesselCollisionShape
         IReadOnlyDictionary<string, Data.Parts.DragCube>? partExtentsByPartName,
         Quat attitude,
         Vec3 up,
-        ISet<string>? excludedPartNames = null)
+        ISet<string>? excludedPartNames = null,
+        Vec3? centreOfMass = null)
     {
         if (parts is null || parts.Count == 0 || partExtentsByPartName is null || partExtentsByPartName.Count == 0)
             return null;
 
-        var com = CraftAssembly.ComputeCom(parts);
+        var com = centreOfMass ?? CraftAssembly.ComputeCom(parts);
         Vec3 ToUp(Vec3 assemblyOffset) => attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(assemblyOffset));
 
-        var anyCube = false;
-        var clearance = 0.0;
-        foreach (var p in parts)
+        // Plan 476: the answer is the largest of the parts' exact terms (floored at 0), so a part whose term cannot reach the largest lower bound found is never measured. One cheap pass bounds every part by its
+        // position alone (its box is within the cube centre's length and the half diagonal of it); the exact term (seven rotations) is taken only for the parts that could still be the lowest. The result is the same
+        // double the all-parts scan gave: it is the maximum of the same exact terms, in any order.
+        const double Slack = 1e-9;
+        var upLength = up.Magnitude;
+        var count = parts.Count;
+        var upper = System.Buffers.ArrayPool<double>.Shared.Rent(count);
+        try
         {
-            if (excludedPartNames is not null && p.PartName is not null && excludedPartNames.Contains(p.PartName))
-                continue;
-
-            var centre = Vec3.Dot(ToUp(p.LocalPose.Position - com), up);
-            var reach = 0.0;
-            if (p.PartName is { } name && partExtentsByPartName.TryGetValue(name, out var cube))
+            var anyCube = false;
+            var exact = 0.0;    // the largest exact term known (0, and the parts with no cube)
+            var floor = 0.0;    // the largest bound a part's exact term is known to reach; a part whose upper bound is not above it cannot be the lowest
+            for (var i = 0; i < count; i++)
             {
-                anyCube = true;
-                var rot = p.LocalPose.Rotation;
-                var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
-                centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(centreLocal) - com), up);
-                reach = System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitX)), up)) * cube.Extent.X * 0.5
-                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitY)), up)) * cube.Extent.Y * 0.5
-                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitZ)), up)) * cube.Extent.Z * 0.5;
+                var p = parts[i];
+                if (excludedPartNames is not null && p.PartName is not null && excludedPartNames.Contains(p.PartName))
+                {
+                    upper[i] = double.NegativeInfinity;
+                    continue;
+                }
+
+                var origin = Vec3.Dot(ToUp(p.LocalPose.Position - com), up);
+                if (p.PartName is { } name && partExtentsByPartName.TryGetValue(name, out var cube))
+                {
+                    anyCube = true;
+                    var centreReach = System.Math.Sqrt(cube.Centre.X * cube.Centre.X + cube.Centre.Y * cube.Centre.Y + cube.Centre.Z * cube.Centre.Z) * upLength;
+                    var halfDiagonal = 0.5 * System.Math.Sqrt(cube.Extent.X * cube.Extent.X + cube.Extent.Y * cube.Extent.Y + cube.Extent.Z * cube.Extent.Z) * upLength;
+                    upper[i] = -origin + centreReach + halfDiagonal + Slack;
+                    var lower = -origin - centreReach - Slack;
+                    if (lower > floor)
+                        floor = lower;
+                }
+                else
+                {
+                    // No cube: a point at the part origin, whose term is exact already.
+                    var below = -origin;
+                    upper[i] = double.NegativeInfinity;
+                    if (below > exact)
+                        exact = below;
+                    if (below > floor)
+                        floor = below;
+                }
             }
 
-            var below = reach - centre;
-            if (below > clearance)
-                clearance = below;
+            if (!anyCube)
+                return null;
+
+            var clearance = exact;
+            for (var i = 0; i < count; i++)
+            {
+                if (!(upper[i] > floor))
+                    continue;
+                var p = parts[i];
+                var name = p.PartName!;
+                partExtentsByPartName.TryGetValue(name, out var cube);
+                var rot = p.LocalPose.Rotation;
+                var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+                var centre = Vec3.Dot(ToUp(p.LocalPose.Position + rot.Rotate(centreLocal) - com), up);
+                var reach = System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitX)), up)) * cube.Extent.X * 0.5
+                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitY)), up)) * cube.Extent.Y * 0.5
+                    + System.Math.Abs(Vec3.Dot(ToUp(rot.Rotate(Vec3.UnitZ)), up)) * cube.Extent.Z * 0.5;
+                var below = reach - centre;
+                if (below > clearance)
+                    clearance = below;
+            }
+
+            return clearance;
         }
-        return anyCube ? clearance : null;
+        finally
+        {
+            System.Buffers.ArrayPool<double>.Shared.Return(upper);
+        }
     }
 
     /// <summary>

@@ -61,31 +61,9 @@ public static class MomentOfInertia
     {
         Guard.ThrowIfNull(parts);
 
-        double sum = 0;
-        foreach (var part in parts)
-        {
-            if (part.MassKg is not double mass)
-                continue;
-
-            var offset = part.MassPoint - centreOfMass;
-            sum += mass * offset.SqrMagnitude;
-
-            // Shape term: average principal-axis inertia of a solid box with this part's extent.
-            if (partsExtents is not null && partsExtents.TryGetValue(part.PartName, out var dragCube))
-            {
-                var ext = dragCube.Extent;
-                // Solid box of full side lengths a, b, c: I_x = (1/12)·m·(b²+c²), and the three
-                // principal values average to (1/18)·m·(a²+b²+c²).
-                //
-                // Correction: this was (2/9)·m·(a²+b²+c²), the formula for *half*-extents, applied
-                // to DragCube.Extent — which docs/09 §1.5.1 Result 1 establishes is the full
-                // bounding-box size (fuelTank measures 1.250 × 1.949 × 1.250 m, matching the part's
-                // real dimensions, not half of them). The shape term was therefore 4× too large.
-                var extentSqr = ext.X * ext.X + ext.Y * ext.Y + ext.Z * ext.Z;
-                sum += (1.0 / 18.0) * mass * extentSqr;
-            }
-        }
-
-        return sum;
+        // Plan 476: summed per block of 32 parts in the expanded form (MassBlocks), so a cache that keeps the blocks of the parts that did not change gives the same bits.
+        // The shape term of a part with an extent is (1/18)·m·(a²+b²+c²): the average of the three principal values of a solid box of full side lengths a, b, c
+        // (it was (2/9)·m·(a²+b²+c²), the formula for half-extents, applied to DragCube.Extent, which docs/09 §1.5.1 Result 1 establishes is the full size; the term was 4x too large).
+        return MassBlocks.InertiaOf(parts, centreOfMass, partsExtents);
     }
 }

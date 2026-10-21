@@ -471,7 +471,7 @@ public class RoboticsPerf469Tests
                     if (i % 5 == 0)
                     {
                         Assert.Empty(s.VerifyPoseCaches(out var compared));
-                        Assert.True(compared >= 2, $"only {compared} caches were built for the current part list");
+                        Assert.True(compared >= 3, $"only {compared} caches were built for the current part list (the centre of mass and inertia are always one)");
                     }
                 }
             }
@@ -514,7 +514,7 @@ public class RoboticsPerf469Tests
                     {
                         var problems = s.VerifyPoseCaches(out var compared);
                         Assert.True(problems.Count == 0, Path.GetFileNameWithoutExtension(craft) + ": " + string.Join("; ", problems.Take(5)));
-                        Assert.True(compared >= 1, Path.GetFileNameWithoutExtension(craft) + $": only {compared} caches were built for the current part list");
+                        Assert.True(compared >= 2, Path.GetFileNameWithoutExtension(craft) + $": only {compared} caches were built for the current part list");
                     }
                 }
             }
