@@ -225,6 +225,9 @@ public static class RoboticModuleCodec
                 servo.Add(new ConfigPair("powerCut", "True"));
             if (!string.IsNullOrEmpty(s.Extra))
                 servo.Add(new ConfigNode("EXTRA", TextToElements(s.Extra!)));
+            // plan 459: a KAL's program and play head.
+            if (kv.Value.Kal is { } kal)
+                servo.Add(KalCodec.WriteState(kal));
             kids.Add(new ConfigNode("SERVO", servo));
         }
         return new ConfigNode(StatesNode, kids);
@@ -261,7 +264,8 @@ public static class RoboticModuleCodec
             };
             map[ids[0].Trim()] = new ServoState(settings, Number("coordinate") ?? 0.0, CraftDeployStates.TryReadBool(servo, "powerCut") == true, Number("posed"),
                 Number("rate") ?? 0.0, Number("command"), CraftDeployStates.TryReadBool(servo, "overloaded") == true,
-                Number("omega") ?? 0.0, Number("angle") ?? 0.0, Number("pitchNow"));
+                Number("omega") ?? 0.0, Number("angle") ?? 0.0, Number("pitchNow"),
+                servo.Nodes.FirstOrDefault(n => n.Name == KalCodec.StateNode) is { } kalNode ? KalCodec.ReadState(kalNode) : null);
         }
         return map.Count == 0 ? null : map;
     }

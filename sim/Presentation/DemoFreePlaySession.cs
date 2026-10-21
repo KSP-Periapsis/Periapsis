@@ -3448,6 +3448,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 232: a resource set or transferred since the last step (harness, transfer, converters) moves the centre of mass.
         RefreshLiveMass();
 
+        // plan 459: a playing KAL writes its program's values into the servos' and rotors' targets before they step.
+        StepKals(deltaTime * warpRate);
+
         // Plan 432: the servos of the controlled vessel move toward their targets, and pose the parts they carry.
         StepServos(deltaTime * warpRate, TimeWarp.AllowsPhysics(warpRate));
 

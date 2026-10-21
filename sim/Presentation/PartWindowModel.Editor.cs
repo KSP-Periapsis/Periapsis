@@ -128,6 +128,14 @@ public sealed partial class PartWindowModel
         if (part.Robotics?.Servo is { } roboticSpec)
             AddServoRows(m, draft, entryId, part, roboticSpec, settings.Robotics ?? new Periapsis.Sim.Robotics.RoboticSettings(), servos);
 
+        // plan 459: a KAL controller: what its program holds, and the button that opens the program window.
+        if (part.Robotics?.Controller is not null)
+        {
+            var program = settings.Kal ?? Periapsis.Sim.Robotics.KalProgram.Empty;
+            m.Info.Add(new PartWindowInfoRow("KAL program", KalProgramText(program)));
+            m.Actions.Add(new PartWindowActionRow(EditorActionKalOpen, "Edit program", true, null));
+        }
+
         if (WheelPartData.TryParseWheel(part, out var wheel) && WheelSteering.IsSteerable(wheel))
         {
             m.Actions.Add(new PartWindowActionRow(EditorActionSteering, (settings.SteeringEnabled ?? true) ? "Steering: Enabled" : "Steering: Disabled", true, null));
@@ -159,6 +167,9 @@ public sealed partial class PartWindowModel
             return ApplyInventoryEditor(draft, entryId, part, SettingsOf(draft, entryId), actionId, inventory);
         if (IsEditorServoAction(actionId))
             return ApplyServoEditor(draft, entryId, part, actionId, value, servos);
+        // plan 459: the head opens the KAL window (the program is edited there, through KalEdit and SetKalProgram).
+        if (actionId == EditorActionKalOpen)
+            return part.Robotics?.Controller is null ? "the part is not a KAL" : null;
         var settings = SettingsOf(draft, entryId);
         if (actionId.StartsWith(EditorActionVariantPrefix, StringComparison.Ordinal))
             return EditorVariantRules.Select(draft, entryId, part, actionId.Substring(EditorActionVariantPrefix.Length));

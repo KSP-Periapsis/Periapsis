@@ -338,6 +338,18 @@ public sealed partial class DemoFreePlaySession
         PartActionKind.ServoReverse => new[] { ActionServoReverse },
         PartActionKind.RotorPitchUp => new[] { ActionRotorPitchUp },
         PartActionKind.RotorPitchDown => new[] { ActionRotorPitchDown },
+        PartActionKind.KalToggle => new[] { ActionKalToggle },
+        PartActionKind.KalToggleLoopMode => new[] { ActionKalToggleLoopMode },
+        PartActionKind.KalToggleDirection => new[] { ActionKalToggleDirection },
+        PartActionKind.KalPlay => new[] { ActionKalPlay },
+        PartActionKind.KalStop => new[] { ActionKalStop },
+        PartActionKind.KalPlayForward => new[] { ActionKalPlayForward },
+        PartActionKind.KalPlayReverse => new[] { ActionKalPlayReverse },
+        PartActionKind.KalLoopOnce => new[] { ActionKalLoopOnce },
+        PartActionKind.KalLoopRepeat => new[] { ActionKalLoopRepeat },
+        PartActionKind.KalLoopPingPong => new[] { ActionKalLoopPingPong },
+        PartActionKind.KalSpeedZero => new[] { ActionKalSpeedZero },
+        PartActionKind.KalSpeedFull => new[] { ActionKalSpeedFull },
         _ => Array.Empty<string>(),
     };
 

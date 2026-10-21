@@ -1,6 +1,6 @@
 # 39 - Robotic parts: servos, rotors, the controller and how a servo is posed
 
-**Status:** config census `[C]` (plan 432, robotics step 1); joint geometry `[C]` for the pivots and boxes read from the models, `[P]` for the axis of the three node-derived hinges and the piston's direction (each falsified against the part's own drag cubes and nodes, section 4), `[H]` for every saved field name and for what a setting does at run time (the install holds no craft or save with a robotic part).
+**Status:** config census `[C]` (plan 432, robotics step 1); joint geometry `[C]` for the pivots and boxes read from the models, `[P]` for the axis of the three node-derived hinges and the piston's direction (each falsified against the part's own drag cubes and nodes, section 4), `[H]` for every saved field name and for what a setting does at run time (the install holds no craft or save with a hinge, piston or rotation servo; the rotors' saved form is `[C]` from its 6 crafts, section 5c, and the KAL controller's from its 5, section 5d).
 
 **Provenance.** Every figure below was read from the install's bytes: the part configs under `SquadExpansion/Serenity/Parts/Robotics` and `Parts/Propellers`, and the `.mu` models they name (object tree, mesh boxes). No decompiled source was read or is needed. Run the numbers with `dotnet test --filter Robotics432` (`tests/Periapsis.Data.Tests/Robotics432Tests.cs`, `tests/Periapsis.Sim.Tests/ServoInstall432Tests.cs`) and `PERIAPSIS_KSP_INSTALL` set.
 
@@ -14,7 +14,7 @@
 | `ModuleRoboticRotationServo` | 4 | `rotoServo_00`, `_02`, `_03`, `_04` |
 | `ModuleRoboticServoRotor` | 8 | 6 rotors (`rotor_01`, `_02`, `_03` and their `s` twins) and 2 rotor engines (`RotorEngine_02`, `_03`) |
 | posable by plan 432 (hinge, piston, rotation servo) | 13 | the roadmap said 12; the five hinges are `hinge_01`, `hinge_01_s`, `hinge_03`, `hinge_03_s`, `hinge_04` |
-| `ModuleRoboticController` | 1 | `controller1000`, 0.1 EC/s, part-level `mapActionsToSymmetryParts = false` |
+| `ModuleRoboticController` | 1 | `controller1000`, 0.1 EC/s, part-level `mapActionsToSymmetryParts = false`; **8 saved modules in 5 of the 220 crafts (24 axes: 16 `deployAngle`, 6 `rpmLimit`, 2 `servoMotorLimit`)**, the saved form read in 5d (plan 459; "no craft holds a KAL" in the roadmap was wrong) |
 | `breakingForce` and `breakingTorque` | 200 and 200 | 21 of 21 |
 | `ModuleResourceAutoShiftState` | 19 | 21: shut-off 0 %, start-up 5 % on all 19; **the two rotor engines have none** (fuel and air, not charge) |
 | `ModuleDynamicNodes` | 8 | every rotor and rotor engine: Double, Triple, Quad, Hex, Octo (counts 2, 3, 4, 6, 8; placement symmetry 1, 2, 3, 5, 7), `autostrut = true` |
@@ -126,7 +126,46 @@ With `DemoFreePlaySession.ArticulatedServos` (on in a game with the install's se
 
 **Rails.** The rotor goes to its target (or to rest: motor off, no power, brake, or a rotor engine) at the spool rate; no air is sampled, no fuel burnt.
 
+## 5d. The KAL controller: saved form `[C]`, behaviour `[H]` (plan 459, robotics step 7)
+
+**What the install says `[C]`.** `controller1000` is the only controller (0.1 EC/s, `mapActionsToSymmetryParts = false`, 0.01 t, `node_attach` only: it is surface-mounted). **5 of the 220 crafts hold a `ModuleRoboticController` module, 8 modules in all** (Val-Thopter 1, Seahawk 1, Kerbodyne Rotodyne 3, Butterfly Rover 1, Jeb's Quadtaxi 2), the saved form the step doc could not know. The 8 hold 24 axes: `deployAngle` 16 (the blades), `rpmLimit` 6, `servoMotorLimit` 2 (the rotors: 6 rpm axes, the torque share in percent); read with `PERIAPSIS_KSP_INSTALL` set by `tests/Periapsis.Sim.Tests/KalInstall459Tests.cs`. All 8 are saved at rest: `sequencePosition = 0`, `sequencePlaySpeed = 100`, `sequenceLength = 5`, `sequenceIsPlaying = False`, `sequenceDirection = Forward`, `sequenceLoopMode = Once`; `CONTROLLEDACTIONS` is empty in all 8 (the saved form of a key frame on an action, a switch, is therefore not known).
+
+| Saved | Meaning | State |
+|---|---|---|
+| `sequencePosition`, `sequenceLength` | the play head and the program's length, seconds (the curve keys are in the same unit: a stock program has keys at 0 and 1 inside a length of 5) | `[C]` names and values; seconds `[H]` |
+| `sequencePlaySpeed` | a percent; 100 is full (the part's own `SequencePlaySpeedZeroAction` and `SequencePlaySpeedFullAction` name the two ends) | `[C]` value 100, `[P]` range 0 to 100 |
+| `sequenceIsPlaying`, `sequenceDirection` (`Forward`; `Reverse` `[H]`), `sequenceLoopMode` (`Once` `[C]`; `Repeat` and `PingPong` are ours `[H]`, from the part's `SequenceLoopRepeatAction` and `SequenceLoopPingPongAction`) | run state, direction, what the head does at the end | `[C]` for the names |
+| `CONTROLLEDAXES` / `AXIS` | `persistentId` (the driven part's `persistentId`, a `PART` field), `moduleId` (the module's own persistent id on that part), `partNickName`, `rowIndex`, `axisName` (the driven field's own name), `SYMPARTS` (`symPersistentId` lines: the part's mirrors, driven by the same row: 5 mirrors on a 6-blade ring), `timeValueCurve` (`key = time value inTangent outTangent`) | `[C]` |
+| `ACTIONS` (12) | `TogglePlayAction`, `ToggleLoopModeAction`, `ToggleDirectionAction`, `PlaySequenceAction`, `StopSequenceAction`, `SequenceForwardAction`, `SequenceReverseAction`, `SequenceLoopOnceAction`, `SequenceLoopRepeatAction`, `SequenceLoopPingPongAction`, `SequencePlaySpeedZeroAction`, `SequencePlaySpeedFullAction` | `[C]` ids (byte-matched, in the action catalogue); what each does `[H]` |
+| `AXISGROUPS`, `windowPosition`, `windowSize`, `priorityField`, `displayName`, `isEnabled`, `stagingEnabled`, `EVENTS`, `CONTROLLEDACTIONS`, `UPGRADESAPPLIED` | the window's place, the axis binding of the play head (`sequencePosition` on `MainThrottle`) and the rest | `[C]` present; not modelled, **kept as read** (`KalProgram.Extra`) |
+
+**The curve keys `[P]`.** `key = t v in out` is a cubic Hermite key: tangents are slopes (value per second). 166 keys in the 24 axes: 92 are straight-line keys (the in tangent is the slope from the previous key, the out tangent the slope to the next, 0 at the ends: `0 460 0 -60` then `1 400 -60 0` is the line 460 to 400) and 74 are free (`0 0 0 25`, `0.102 10 25 25`, `1 25 25 0`: 10 degrees after 0.102 s, then slope 25). The model keeps the four numbers and a mode read from them (`KalTangents`: Auto = straight lines, Flat, Step, Free), so a stock program reads and writes back to the bit and an edit re-straightens only the keys that were straight. A step (a switch's value holds) is an infinite out tangent (`Infinity` in the file), ours `[H]`.
+
+**What is driven `[H]` unless stated.** `rpmLimit` on a rotor is its rpm target `[C]` name (it is the field the 18 saved rotor modules use for the player's rpm, 5c); `servoMotorLimit` the torque share in percent `[C]`; `deployAngle` on a blade is the field the stock programs drive 16 times `[C]`: the blade's own deploy angle, which this build turns into the pitch of the rotor that carries the blade, as a share of the blade's `ctrlSurfaceRange` (plan 458's pitch is the rotor's); `targetAngle` and `targetExtension` (the part configs' own keys), `traverseVelocity` and the three switches (`servoIsLocked`, `servoMotorIsEngaged`, `servoIsInverted`, the names of the same settings in a servo module) are ours: no stock program drives them. A KAL writes **commands, never poses**: the value goes into the servo's or rotor's settings each step and the servo follows by its own speed limit (a program faster than the servo makes it trail at its limit, never past the program: tested), a rotor's spool and brake apply as for any command.
+
+| Rule | Value | Label |
+|---|---|---|
+| Time | `PlayHead += dt * warp * speed` in the loop mode: once stops at the length having written the last values, repeat wraps (`mod L`), ping-pong folds at `2 L`; a closed form in the time, so a long warp step and many short ones agree (tested: 4 step sizes, 11 s of ping-pong) | `[H]` |
+| Length | the head runs the whole `sequenceLength` (default 5 s), the last key's value holds after the last key | `[H]` (`[C]` default) |
+| Values | each playing step evaluates every track at the head (a binary search: a thousand keys cost what ten do) and writes the field; a stopped or paused KAL writes once when the head is moved by hand (stop, seek) | `[H]` |
+| Stop | the head goes to 0 and the values there are written once (the step doc's "stop (reset)") | `[H]` |
+| Play at the end | a "once" program that ended plays again from the start (reverse: from the end) | `[H]` |
+| Forward and reverse actions | set the direction and play | `[H]` |
+| Loop mode action | cycles once, repeat, ping-pong | `[H]` |
+| EC | the config's rate (`controller1000`: 0.1/s) while it plays; with the vessel's pool empty the head freezes and nothing is drawn | `[P]` "while powered" |
+| Several KALs on one field | the one later in part order writes last and wins | `[H]` |
+| Missing part | a track whose part is gone is skipped and one message says so; a craft file whose `persistentId` finds no part drops that track at load (the editor warns) | `[H]` |
+| Bounds | 64 tracks per KAL, 1000 keys per track | `[H]`, named constants |
+| Symmetry | a KAL's program is its own (no fan-out to a symmetry set of KALs); a row's mirrors become tracks of their own (the window's "with mirrors") and a stock `SYMPARTS` list is read as one track per part | `[H]` |
+| Only the controlled vessel's KALs run | as its servos do | `[H]` |
+
+**Saving.** A craft part keeps the program in its module in the original's form (above); the parts a track drives carry a `persistentId` in the written craft (the numeric suffix of their part value), a stock craft's are read from its `PART` nodes (a part value also resolves). A flight save keeps the program and the play head in a `KAL` child of the KAL's `SERVO` record in `PERIAPSIS_ROBOTICS` (the same field names, plus `kalField`, `kalRun`, `kalWriteDue` of ours): it rides through a save, a split (the KAL stays with its part) and a dock (the tracks' part ids are renamed with the parts). Tested: bit-for-bit round trips of the 8 stock modules, a resume mid-play equal to the straight run (to 1e-9), the 5 stock crafts launched and played through (76 tracks, every last key standing in the rotor's or blade's setting).
+
+**The window.** The part window of a KAL says what it is doing and offers play, forward, reverse, stop, the loop mode and "Open KAL editor" (the same button, "Edit program", in the vessel editor's window). The KAL window (`godot/Scripts/Ui/KalWindow.cs`, a movable window of the UI kit) has a playback bar (start, reverse, play or pause, forward, stop, end; mode; speed 0, 25, 50, 100 percent; the play head), an add-track picker built from the vessel's servos, rotors and blades (the part, the field, "with mirrors"), a timeline with a lane per track (key frames drawn as diamonds on a time ruler, the value curve behind, the play head as a line; a drag moves a key, a double click on a lane adds one, a press on the ruler moves the play head) and a key frame editor (time, value, linear, smooth or step, the two tangents, add, copy, paste, delete, remove the track) and the program's length. `-harness kal` plays all of it through the real handlers on the Rotodyne at two resolutions.
+
 ## 6. Not done, on purpose
+
+- KAL: the key frames of actions (`CONTROLLEDACTIONS`, empty in every stock craft: no saved form to read), the axis bindings of the play head and speed (`AXISGROUPS`), a KAL driving fields other than those listed in 5d (soft limits, drive multipliers), the window's curve editor for tangent handles (the tangents are typed), copy of a whole track, and the original's playback of a KAL of another vessel. The part window's play head slider and the KAL window's picker list every robotic part, not only those the KAL could reach.
 
 - The moving link's own mass does not move with it (`servoCoMOffset` unused) and a servo's mass is its config `mass`. Step 5 does not run a link's own engines or wings through its joint (see 5b), and the relative velocity of a moving hinge or piston link is not yet in the aerodynamic flow rule (a rotor's blades are, 5c).
 - Ring nodes (`N2_1` and the like) are not attach points in the editor and the node-set switch is not offered; a blade is surface-mounted on the rotor's mesh.

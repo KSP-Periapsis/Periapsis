@@ -70,6 +70,11 @@ public readonly record struct PartLaunchSettings
     public Periapsis.Sim.Robotics.RoboticSettings? Robotics { get; init; }
 
     /// <summary>
+    /// A KAL controller's program (plan 459, robotics step 7): its tracks name the draft's entry ids (the craft writer turns them into the part values of the file, the loader back). Null or default is no program.
+    /// </summary>
+    public Periapsis.Sim.Robotics.KalProgram? Kal { get; init; }
+
+    /// <summary>
     /// The part's <c>ModuleInventoryPart</c> as config text (plan 447, inventory step 4): the items the player put in its slots, the whole module kept so keys this build does not read survive
     /// (<c>Periapsis.Sim.Inventory.InventoryStateCodec</c>). Null is the part's own start (its <c>DEFAULTPARTS</c>, if any); an emptied container is a module with no items, not null.
     /// </summary>
@@ -78,6 +83,7 @@ public readonly record struct PartLaunchSettings
     /// <summary>True when no field is set (all defaults).</summary>
     public bool IsEmpty => Deploy == DeployChoice.Unset
                            && InventoryModule is null
+                           && (Kal is null || Kal.IsDefault)
                            && (Robotics is null || Robotics.IsDefault)
                            && (Actions is null || Actions.IsEmpty)
                            && (ResourceFills is null || ResourceFills.Count == 0)
@@ -145,6 +151,9 @@ public readonly record struct PartLaunchSettings
     /// <summary>Return settings with the servo or rotor settings replaced (plan 432; null or all default = the part's own).</summary>
     public PartLaunchSettings WithRobotics(Periapsis.Sim.Robotics.RoboticSettings? settings) => this with { Robotics = settings is { IsDefault: true } ? null : settings };
 
+    /// <summary>Return settings with the KAL program replaced (plan 459; null or default = none).</summary>
+    public PartLaunchSettings WithKal(Periapsis.Sim.Robotics.KalProgram? program) => this with { Kal = program is { IsDefault: true } ? null : program };
+
     /// <summary>Return settings with the inventory module text replaced (plan 447; null = the part's own start).</summary>
     public PartLaunchSettings WithInventory(string? moduleText) => this with { InventoryModule = moduleText };
 
@@ -171,7 +180,8 @@ public readonly record struct PartLaunchSettings
             || !string.Equals(SelectedVariant, other.SelectedVariant, StringComparison.Ordinal) || !SameShell(Fairing, other.Fairing)
             || !string.Equals(InventoryModule, other.InventoryModule, StringComparison.Ordinal)
             || !Equals(Actions ?? ActionAssignments.Empty, other.Actions ?? ActionAssignments.Empty)
-            || !Equals(Robotics is { IsDefault: true } ? null : Robotics, other.Robotics is { IsDefault: true } ? null : other.Robotics))
+            || !Equals(Robotics is { IsDefault: true } ? null : Robotics, other.Robotics is { IsDefault: true } ? null : other.Robotics)
+            || !Equals(Kal is { IsDefault: true } ? null : Kal, other.Kal is { IsDefault: true } ? null : other.Kal))
             return false;
         var a = ResourceFills;
         var b = other.ResourceFills;
@@ -192,6 +202,7 @@ public readonly record struct PartLaunchSettings
         hash ^= HashCode.Combine(SteeringEnabled, SteeringInvert, AutoSteeringAdjust, FlagShown, FlagMirrored, Actions?.GetHashCode() ?? 0, Fairing?.Profile.Count);
         hash ^= Robotics is { IsDefault: false } ? Robotics.GetHashCode() : 0;
         hash ^= InventoryModule?.GetHashCode() ?? 0;
+        hash ^= Kal is { IsDefault: false } ? Kal.GetHashCode() : 0;
         if (ResourceFills is not null)
             foreach (var kv in ResourceFills)
                 hash ^= HashCode.Combine(kv.Key, kv.Value); // order-independent

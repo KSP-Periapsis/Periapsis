@@ -244,12 +244,31 @@ public sealed partial class DemoFreePlaySession
     private static void ApplyCraftServoStates(Periapsis.Sim.World.World world, int vesselIndex, CraftDocument craft, IReadOnlyDictionary<string, PartDefinition> catalogue)
     {
         var settings = RoboticModuleCodec.Read(craft, catalogue);
-        if (settings.Count == 0)
-            return;
         var states = new Dictionary<string, ServoState>(StringComparer.Ordinal);
+        Dictionary<string, string>? byPersistentId = null;
         foreach (var part in craft.Parts)
         {
-            if (!settings.TryGetValue(part.PartValue, out var s) || !catalogue.TryGetValue(part.GetPartName(), out var def) || def.Robotics?.Servo is not { } spec)
+            if (!catalogue.TryGetValue(part.GetPartName(), out var def))
+                continue;
+            // plan 459: a KAL's program and play state. A track names its part by persistentId (the original's saved form) or by part value; the vessel's part id is the part value.
+            if (def.Robotics?.Controller is not null)
+            {
+                if (byPersistentId is null)
+                {
+                    byPersistentId = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var p in craft.Parts)
+                    {
+                        byPersistentId[p.PartValue] = p.PartValue;
+                        if (p.GetFirst("persistentId") is { } persistent && persistent.Trim().Length > 0)
+                            byPersistentId[persistent.Trim()] = p.PartValue;
+                    }
+                }
+                var lookup = byPersistentId;
+                if (KalCodec.ReadPart(part, id => lookup.TryGetValue(id, out var value) ? value : null, out _) is { } read && !read.Program.IsDefault)
+                    states[part.PartValue] = new ServoState(new RoboticSettings(), 0.0, Kal: read.State);
+                continue;
+            }
+            if (!settings.TryGetValue(part.PartValue, out var s) || def.Robotics?.Servo is not { } spec)
                 continue;
             states[part.PartValue] = ServoMotion.Initial(spec, s);
         }
@@ -273,7 +292,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void StepServos(double seconds, bool physicsStep)
     {
-        _servoDrawRate = 0.0;
+        // The charge a playing KAL draws (plan 459) is part of the same sum the electrical step reads.
+        _servoDrawRate = _kalDrawRate;
         if (seconds <= 0 || World.Vessels.Count <= PrimaryVesselIndex || !ServoParts.HasServos)
             return;
         var entry = World.Vessels[PrimaryVesselIndex];

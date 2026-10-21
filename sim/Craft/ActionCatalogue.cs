@@ -70,6 +70,30 @@ public enum PartActionKind
     RotorPitchUp,
     /// <summary>plan 458: lower a rotor's blade pitch one step.</summary>
     RotorPitchDown,
+    /// <summary>plan 459: a KAL controller plays or pauses (<c>TogglePlayAction</c>).</summary>
+    KalToggle,
+    /// <summary>plan 459: a KAL goes to the next loop mode (<c>ToggleLoopModeAction</c>).</summary>
+    KalToggleLoopMode,
+    /// <summary>plan 459: a KAL flips its direction (<c>ToggleDirectionAction</c>).</summary>
+    KalToggleDirection,
+    /// <summary>plan 459: a KAL plays its program in the direction it last played (<c>PlaySequenceAction</c>).</summary>
+    KalPlay,
+    /// <summary>plan 459: a KAL stops and its play head goes back to the start (<c>StopSequenceAction</c>).</summary>
+    KalStop,
+    /// <summary>plan 459: a KAL plays forward (<c>SequenceForwardAction</c>).</summary>
+    KalPlayForward,
+    /// <summary>plan 459: a KAL plays in reverse (<c>SequenceReverseAction</c>).</summary>
+    KalPlayReverse,
+    /// <summary>plan 459: loop mode once (<c>SequenceLoopOnceAction</c>).</summary>
+    KalLoopOnce,
+    /// <summary>plan 459: loop mode repeat (<c>SequenceLoopRepeatAction</c>).</summary>
+    KalLoopRepeat,
+    /// <summary>plan 459: loop mode ping-pong (<c>SequenceLoopPingPongAction</c>).</summary>
+    KalLoopPingPong,
+    /// <summary>plan 459: play speed zero (<c>SequencePlaySpeedZeroAction</c>).</summary>
+    KalSpeedZero,
+    /// <summary>plan 459: play speed full (<c>SequencePlaySpeedFullAction</c>).</summary>
+    KalSpeedFull,
 }
 
 /// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>
@@ -201,6 +225,21 @@ public static class ActionCatalogue
                     list.Add(new CatalogueAction(K("ReverseAction"), "Reverse rotor direction", PartActionKind.ServoReverse, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("PitchUpAction"), "Blade pitch up", PartActionKind.RotorPitchUp, DefaultOf(ActionGroupFlags.None)));
                     list.Add(new CatalogueAction(K("PitchDownAction"), "Blade pitch down", PartActionKind.RotorPitchDown, DefaultOf(ActionGroupFlags.None)));
+                    break;
+                // plan 459: the KAL controller. The 12 action ids are the install's own (the ACTIONS node of the 8 KAL modules its crafts save, [C]); the labels are ours, and what each does is [H].
+                case "ModuleRoboticController" when ordinal == 0:
+                    list.Add(new CatalogueAction(K("TogglePlayAction"), "KAL play or pause", PartActionKind.KalToggle, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleLoopModeAction"), "KAL next loop mode", PartActionKind.KalToggleLoopMode, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("ToggleDirectionAction"), "KAL flip direction", PartActionKind.KalToggleDirection, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("PlaySequenceAction"), "KAL play", PartActionKind.KalPlay, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("StopSequenceAction"), "KAL stop", PartActionKind.KalStop, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequenceForwardAction"), "KAL play forward", PartActionKind.KalPlayForward, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequenceReverseAction"), "KAL play in reverse", PartActionKind.KalPlayReverse, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequenceLoopOnceAction"), "KAL loop once", PartActionKind.KalLoopOnce, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequenceLoopRepeatAction"), "KAL loop repeat", PartActionKind.KalLoopRepeat, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequenceLoopPingPongAction"), "KAL loop ping-pong", PartActionKind.KalLoopPingPong, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequencePlaySpeedZeroAction"), "KAL speed zero", PartActionKind.KalSpeedZero, DefaultOf(ActionGroupFlags.None)));
+                    list.Add(new CatalogueAction(K("SequencePlaySpeedFullAction"), "KAL speed full", PartActionKind.KalSpeedFull, DefaultOf(ActionGroupFlags.None)));
                     break;
             }
         }

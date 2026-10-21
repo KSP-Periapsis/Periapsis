@@ -275,6 +275,7 @@ public static class EditorAssemblyDraftCraftLoader
 
         // Pass 6: Read per-part launch settings (plan 075) — deploy state, resource fills, thrust limit.
         ReadLaunchSettings(craft, draft, entryIdByPartIndex, catalogue);
+        ReadKalPrograms(craft, draft, entryIdByPartIndex, catalogue, warnings);
         ReadActionAssignments(craft, draft, entryIdByPartIndex, catalogue);
 
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
@@ -992,6 +993,45 @@ public static class EditorAssemblyDraftCraftLoader
                 // SetLaunchSettings fans out to symmetry group members automatically
                 draft.SetLaunchSettings(entryId, settings);
             }
+        }
+    }
+
+    /// <summary>
+    /// Pass 6b (plan 459, robotics step 7): read each KAL controller's program. Set per entry, never fanned out over a symmetry set (a KAL's program is its own); each track's part value becomes the draft's entry
+    /// id, and a track that names a part that is not in the craft is dropped with a warning.
+    /// </summary>
+    private static void ReadKalPrograms(
+        CraftDocument craft,
+        EditorAssemblyDraft draft,
+        Dictionary<int, string> entryIdByPartIndex,
+        PartCatalogue catalogue,
+        List<string> warnings)
+    {
+        Dictionary<string, string>? entryByPartValue = null;
+        for (var i = 0; i < craft.Parts.Count; i++)
+        {
+            if (!entryIdByPartIndex.TryGetValue(i, out var entryId) || !catalogue.TryGet(craft.Parts[i].GetPartName(), out var def) || def?.Robotics?.Controller is null)
+                continue;
+            if (entryByPartValue is null)
+            {
+                // A track names its part by persistentId (the original's saved form); a part value is accepted too.
+                entryByPartValue = new Dictionary<string, string>(StringComparer.Ordinal);
+                for (var j = 0; j < craft.Parts.Count; j++)
+                {
+                    if (!entryIdByPartIndex.TryGetValue(j, out var mapped))
+                        continue;
+                    entryByPartValue[craft.Parts[j].PartValue] = mapped;
+                    if (craft.Parts[j].GetFirst("persistentId") is { } persistent && persistent.Trim().Length > 0)
+                        entryByPartValue[persistent.Trim()] = mapped;
+                }
+            }
+            var lookup = entryByPartValue;
+            if (Periapsis.Sim.Robotics.KalCodec.ReadPart(craft.Parts[i], v => lookup.TryGetValue(v, out var found) ? found : null, out var dropped) is not { } read)
+                continue;
+            if (dropped > 0)
+                warnings.Add($"Part '{craft.Parts[i].PartValue}': {dropped} KAL track(s) name a part that is not in the craft, or a field this build does not drive, and were dropped.");
+            if (!read.Program.IsDefault)
+                draft.SetKalProgram(entryId, read.Program);
         }
     }
 

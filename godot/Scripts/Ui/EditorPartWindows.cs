@@ -187,8 +187,39 @@ public sealed partial class EditorPartWindows : Control
         }
     }
 
+    /// <summary>plan 459: the KAL window (one at a time), or null until a KAL's "edit program" was pressed.</summary>
+    public KalWindow? Kal { get; private set; }
+
+    private EditorKalHost? _kalHost;
+
+    /// <summary>plan 459: opens the KAL window for a draft entry (the window of a KAL part's "edit program" button), or closes it when it is open for that entry.</summary>
+    public KalWindow OpenKal(string entryId, bool? open = null)
+    {
+        if (Kal is null || _kalHost is null || _kalHost.EntryId != entryId)
+        {
+            Kal?.QueueFree();
+            _kalHost = new EditorKalHost(_draft, entryId, _definition, _title, id =>
+            {
+                SettingChanged?.Invoke(id);
+                RefreshNow();
+            });
+            Kal = new KalWindow(_kalHost);
+            AddChild(Kal);
+            Kal.Toggle(true);
+            return Kal;
+        }
+        Kal.Toggle(open);
+        return Kal;
+    }
+
     private void Run(PartWindow window, PartDefinition part, string actionId, double value)
     {
+        // plan 459: a KAL's "edit program" opens its window; the program is edited there.
+        if (actionId == PartWindowModel.EditorActionKalOpen)
+        {
+            OpenKal(window.PartId);
+            return;
+        }
         // Plan 432: the preview and the sweep are views, handled by the editor; every other servo row changes the draft.
         if (actionId == PartWindowModel.EditorActionServoPreview)
         {

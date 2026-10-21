@@ -137,8 +137,34 @@ public sealed partial class PartWindows : Control
         RefreshNow();
     }
 
+    /// <summary>plan 459: the KAL window (one at a time), or null until a KAL's "open KAL editor" was pressed.</summary>
+    public KalWindow? Kal { get; private set; }
+
+    private FlightKalHost? _kalHost;
+
+    /// <summary>plan 459: opens the KAL window of a part of a vessel, or closes it when it is open for that part.</summary>
+    public KalWindow OpenKal(int vesselIndex, string partId, bool? open = null)
+    {
+        if (Kal is null || _kalHost is null || _kalHost.VesselIndex != vesselIndex || _kalHost.PartId != partId)
+        {
+            Kal?.QueueFree();
+            _kalHost = new FlightKalHost(_session, vesselIndex, partId);
+            Kal = new KalWindow(_kalHost);
+            AddChild(Kal);
+            Kal.Toggle(true);
+            return Kal;
+        }
+        Kal.Toggle(open);
+        return Kal;
+    }
+
     private void Run(PartWindow window, string actionId, double value)
     {
+        if (actionId == DemoFreePlaySession.ActionKalOpenEditor)
+        {
+            OpenKal(window.VesselIndex, window.PartId);
+            return;
+        }
         var error = _session.ExecuteAction(window.VesselIndex, window.PartId, actionId, value);
         if (error is not null)
             _log("[Periapsis.Godot] Part action " + actionId + ": " + error);

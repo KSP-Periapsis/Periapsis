@@ -7,6 +7,7 @@ using System.Linq;
 using Godot;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
@@ -28,7 +29,7 @@ public sealed partial class EditorCheck
 
     private bool _roboticsMode;
     private readonly Dictionary<string, object?> _roboticsReport = new();
-    private string _rPod = "", _rHinge = "", _rLow = "", _rPiston = "", _rHigh = "";
+    private string _rPod = "", _rHinge = "", _rLow = "", _rPiston = "", _rHigh = "", _rKal = "";
     private Pose _rLowBefore;
     private int _rDraftVersion;
 
@@ -207,6 +208,50 @@ public sealed partial class EditorCheck
         Add(() => _stepSeconds > 0.6);
         Do(() => Shot("editor-robotics-piston-extended.png"));
 
+        // 6b. Plan 459: a KAL surface-mounted on the pod, its window, a program that takes the hinge to 20 degrees at 3 s. It is saved with the craft and played in flight at the end.
+        Do(() =>
+        {
+            var d = Editor.Draft;
+            var podPose = REntry(_rPod).AssemblyPose;
+            _rKal = d.AttachAt(_rPod, new AttachmentNode("node_attach", 0, 0, 0, 0, 0, -1, null), "controller1000", RNode("controller1000", "node_attach"),
+                new Pose(podPose.Position + new Vec3(0.8, 0, 0), podPose.Rotation), Def("controller1000").MassTonnes);
+            Editor.Scene.Rebuild(d);
+            ROpen(_rKal);
+            var window = Editor.PartWindows.Find(_rKal)!;
+            Check(window.InfoLines.Any(l => l.Key == "KAL program" && l.Value == "empty"), "the KAL's window says its program is empty: " + string.Join("; ", window.InfoLines.Select(l => l.Key + "=" + l.Value)));
+            Check(window.ButtonIds.Contains(PartWindowModel.EditorActionKalOpen), "the KAL's window offers Edit program: " + string.Join(",", window.ButtonIds));
+            window.ButtonFor(PartWindowModel.EditorActionKalOpen)?.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() =>
+        {
+            var w = Editor.PartWindows.Kal;
+            Check(w is { Visible: true }, "the KAL window opened from the part window");
+            if (w is null)
+                return;
+            Check(w.TrackCount == 0 && w.PartChoice.ItemCount == 2, $"no tracks, and the picker lists the two servos: {w.TrackCount} lanes, {w.PartChoice.ItemCount} parts");
+            Check(w.PlaybackButtons.All(b => b.Disabled), "playback is for flight: the editor's buttons are off");
+            var hingeItem = 0;
+            w.PartChoice.Selected = hingeItem;
+            w.PartChoice.EmitSignal(OptionButton.SignalName.ItemSelected, hingeItem);
+            w.FieldChoice.EmitSignal(OptionButton.SignalName.ItemSelected, 0);
+            w.AddTrackButton.EmitSignal(BaseButton.SignalName.Pressed);
+            var program = Editor.Draft.KalProgramOf(_rKal);
+            Check(program is { Tracks.Count: 1 } && program.Tracks[0].PartId == _rHinge && program.Tracks[0].Field == KalField.Target && Math.Abs(program.Tracks[0].Keys[0].Value - 0.0) < 1e-9,
+                "a track on the hinge's target angle, starting at its setting now (0, straightened above): " + (program is null ? "no program" : string.Join(";", program.Tracks.Select(t => t.PartId + " " + t.Field))));
+            w.Timeline.AddKeyAt!(0, 3.0);
+            w.Timeline.Select(0, 1);
+            w.KeyValueField.Text = "20";
+            w.KeyValueField.EmitSignal(LineEdit.SignalName.TextSubmitted, "20");
+            program = Editor.Draft.KalProgramOf(_rKal);
+            Check(program is { Tracks.Count: 1 } && program.Tracks[0].Keys.Count == 2 && Math.Abs(program.Tracks[0].Keys[1].Time - 3.0) < 1e-9 && Math.Abs(program.Tracks[0].Keys[1].Value - 20.0) < 1e-9,
+                "the second key frame is 3 s, 20 degrees: " + (program is null ? "none" : string.Join(";", program.Tracks[0].Keys.Select(k => $"{k.Time}:{k.Value}"))));
+            _roboticsReport["kalProgram"] = PartWindowModel.KalProgramText(program!);
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => Shot("editor-robotics-kal-window.png"));
+        Do(() => Editor.PartWindows.Kal?.Toggle(false));
+
         // 7. Settings: speed, a soft limit, the lock; saved, cleared, loaded back.
         Do(() =>
         {
@@ -225,6 +270,9 @@ public sealed partial class EditorCheck
             var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
             Check(text.Contains("name = ModuleRoboticServoHinge") && text.Contains("targetAngle = 40") && text.Contains("traverseVelocity = 60") && text.Contains("name = ModuleRoboticServoPiston") && text.Contains("targetExtension = 1.2"),
                 "the saved craft carries both servos' settings");
+            // Plan 459: the KAL's program is in the file in the original's form, and the hinge it drives carries a persistentId.
+            Check(text.Contains("name = ModuleRoboticController") && text.Contains("sequenceLength = 5") && text.Contains("axisName = targetAngle") && text.Contains("persistentId = "),
+                "the saved craft carries the KAL's program (sequence fields, an axis, the driven part's persistentId)");
             _rLowBefore = REntry(_rLow).AssemblyPose;
             Editor.PartWindows.CloseAll();
             Editor.Placement.Cancel();
@@ -246,6 +294,10 @@ public sealed partial class EditorCheck
             _rHinge = hinge.EntryId;
             _rLow = lowTank.EntryId;
             _rPiston = Editor.Draft.Entries.First(e => e.PartName == "piston_01").EntryId;
+            _rKal = Editor.Draft.Entries.First(e => e.PartName == "controller1000").EntryId;
+            var loadedProgram = Editor.Draft.KalProgramOf(_rKal);
+            Check(loadedProgram is { Tracks.Count: 1 } && loadedProgram.Tracks[0].PartId == _rHinge && loadedProgram.Tracks[0].Keys.Count == 2
+                && Math.Abs(loadedProgram.Tracks[0].Keys[1].Value - 20.0) < 1e-9, "the loaded KAL has its program, its track naming the loaded hinge: " + (loadedProgram is null ? "none" : string.Join(";", loadedProgram.Tracks.Select(t => t.PartId))));
             RAim(14, 0.5);
         });
         Add(() => _stepSeconds > 0.5);
@@ -264,7 +316,12 @@ public sealed partial class EditorCheck
             var entry = session.World.Vessels[0];
             var states = entry.ServoStates;
             _roboticsReport["flightServoStates"] = states?.Select(p => p.Key + "=" + p.Value.Settings).ToArray();
-            Check(states is { Count: 2 }, "the launched vessel has both servos' states");
+            // Both servos' states, and the KAL's record (plan 459) in the same dictionary.
+            Check(states is { Count: 3 }, "the launched vessel has both servos' states and the KAL's");
+            var kalId = entry.AssemblyParts!.First(p => p.PartName == "controller1000").PartInstanceId;
+            var kalInfo = session.GetKalInfo(0, kalId);
+            Check(kalInfo is { Tracks: 1, Missing: 0, Run: KalRun.Stopped } && Math.Abs(kalInfo.Value.Duration - 5.0) < 1e-9, "the launched KAL has its one track, stopped, 5 s long: " + kalInfo);
+            _rKal = kalId;
             var hingeId = entry.AssemblyParts!.First(p => p.PartName == "hinge_03").PartInstanceId;
             var pistonId = entry.AssemblyParts!.First(p => p.PartName == "piston_01").PartInstanceId;
             var info = session.GetServoInfo(0, hingeId);
@@ -357,6 +414,27 @@ public sealed partial class EditorCheck
             Check(info.Moving && info.Coordinate < 1.0 && info.Coordinate > 0.2, $"the piston is on its way in at 0.5 m/s: {info.Coordinate:F3} m");
             Check((FlightChildPosition(_rPiston) - _rLowBefore.Position).Magnitude > 0.2, "the tank on the piston moved with it");
             Shot("editor-robotics-flight-piston.png");
+        });
+
+        // Plan 459: the KAL plays the program the editor wrote: the hinge (unlocked, at speed) goes to the last key, 20 degrees.
+        Do(() =>
+        {
+            var session = Flight!.Session!;
+            Check(session.ExecuteAction(0, _rHinge, DemoFreePlaySession.ActionServoToggleLock) is null, "unlock the hinge");
+            Check(session.ChangeServoSettings(0, _rHinge, s => s with { Speed = 120.0 }) is null, "speed 120 deg/s");
+            Check(session.ExecuteAction(0, _rKal, DemoFreePlaySession.ActionKalPlayForward) is null, "the KAL plays forward");
+        });
+        Add(() => _stepSeconds > 6.0);
+        Do(() =>
+        {
+            var session = Flight!.Session!;
+            var kal = session.GetKalInfo(0, _rKal)!.Value;
+            var hinge = session.GetServoInfo(0, _rHinge)!.Value;
+            _roboticsReport["flightKalPlayHead"] = kal.PlayHead;
+            _roboticsReport["flightHingeAfterKal"] = hinge.Coordinate;
+            Check(kal.Run == KalRun.Stopped && Math.Abs(kal.PlayHead - 5.0) < 1e-6, $"the program ran its 5 s and stopped: {kal.Run} at {kal.PlayHead:F2}");
+            Check(Math.Abs(hinge.Coordinate - 20.0) < 0.5 && Math.Abs(hinge.Target - 20.0) < 1e-6, $"the hinge stands on the program's last key, 20 degrees: {hinge.Coordinate:F2} (target {hinge.Target:F2})");
+            Shot("editor-robotics-flight-kal.png");
         });
     }
 

@@ -34,6 +34,18 @@ public sealed partial class PartWindowModel
     /// <summary>The sweep button: the head plays the soft range once in the view.</summary>
     public const string EditorActionServoSweep = "editor.servo.sweep";
 
+    /// <summary>plan 459: the KAL's "edit program" button: the head opens the KAL window for the part.</summary>
+    public const string EditorActionKalOpen = "editor.kal.open";
+
+    /// <summary>The one line the editor's part window shows for a KAL's program: "3 tracks, 12 key frames, 10.0 s, loop".</summary>
+    public static string KalProgramText(KalProgram program)
+    {
+        var tracks = program.Tracks.Count;
+        var keys = program.Tracks.Sum(t => t.Keys.Count);
+        var mode = program.Mode switch { KalMode.Loop => "loop", KalMode.PingPong => "ping-pong", _ => "once" };
+        return tracks == 0 ? "empty" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} track{1}, {2} key frame{3}, {4:0.0} s, {5}", tracks, tracks == 1 ? "" : "s", keys, keys == 1 ? "" : "s", program.Duration, mode);
+    }
+
     /// <summary>True for an action id of the servo rows.</summary>
     public static bool IsEditorServoAction(string actionId) => actionId.StartsWith("editor.servo.", StringComparison.Ordinal);
 

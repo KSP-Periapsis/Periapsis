@@ -1055,7 +1055,7 @@ public sealed class World
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
             ScienceStates: KeepForParts(MergeById(a.ScienceStates, RenameKeys(b.ScienceStates, renamed)), asmParts),
             BrokenParts: KeepForParts(MergeById(a.BrokenParts, RenameKeys(b.BrokenParts, renamed)), asmParts),
-            ServoStates: KeepForParts(MergeById(a.ServoStates, RenameKeys(b.ServoStates, renamed)), asmParts),
+            ServoStates: KeepForParts(MergeById(a.ServoStates, RenameServoStates(b.ServoStates, renamed)), asmParts),
             InventoryStates: KeepForParts(MergeById(a.InventoryStates, RenameKeys(b.InventoryStates, renamed)), asmParts),
             SelectedVariants: KeepForParts(MergeById(a.SelectedVariants, RenameKeys(b.SelectedVariants, renamed)), asmParts),
             WheelSteerEnabled: KeepForParts(MergeById(a.WheelSteerEnabled, RenameKeys(b.WheelSteerEnabled, renamed)), asmParts),
@@ -1161,6 +1161,22 @@ public sealed class World
         foreach (var (k, v) in map)
             result[renamed.TryGetValue(k, out var nk) ? nk : k] = v;
         return result;
+    }
+
+    /// <summary>plan 459: <see cref="RenameKeys{T}"/> for the servo records, which also rewrites the parts a KAL's tracks name (the ids a dock renamed).</summary>
+    private static IReadOnlyDictionary<string, Robotics.ServoState>? RenameServoStates(
+        IReadOnlyDictionary<string, Robotics.ServoState>? map, IReadOnlyDictionary<string, string>? renamed)
+    {
+        var result = RenameKeys(map, renamed);
+        if (result is null || renamed is null || renamed.Count == 0)
+            return result;
+        Dictionary<string, Robotics.ServoState>? fixedUp = null;
+        foreach (var (k, v) in result)
+        {
+            if (v.Kal is { } kal && kal.Program.RenameParts(renamed) is var program && !ReferenceEquals(program, kal.Program))
+                (fixedUp ??= new Dictionary<string, Robotics.ServoState>(result, StringComparer.Ordinal))[k] = v with { Kal = kal with { Program = program } };
+        }
+        return fixedUp ?? result;
     }
 
     private static ResourceInventory? RenameTankOwners(

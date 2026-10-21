@@ -404,6 +404,8 @@ public sealed partial class DemoFreePlaySession
 
         // Plan 432: servos (move to target, lock, motor, target steps, direction).
         AddServoActions(actions, vesselIndex, partInstanceId, partName, isControlled);
+        // Plan 459: the KAL controller (play, pause, stop, direction).
+        AddKalActions(actions, vesselIndex, partInstanceId, partName, isControlled);
         // Plan 405: experiments, containers and labs (a person outside also reaches the parts of other craft).
         AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
         // Plan 408: what a level opens (repacking a used chute).
@@ -498,6 +500,9 @@ public sealed partial class DemoFreePlaySession
         // Servos (plan 432): lock, motor, target steps, direction
         if (IsServoActionId(actionId))
             return ExecuteServoAction(vesselIndex, partInstanceId, actionId);
+        // KAL controller (plan 459)
+        if (IsKalActionId(actionId))
+            return ExecuteKalAction(vesselIndex, partInstanceId, actionId);
 
         // ThrustLimit
         if (string.Equals(actionId, ActionThrustLimit, StringComparison.Ordinal))

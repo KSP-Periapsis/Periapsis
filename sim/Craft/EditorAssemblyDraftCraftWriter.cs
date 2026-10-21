@@ -186,6 +186,17 @@ public static class EditorAssemblyDraftCraftWriter
         var classification = ClassifyAllParts(draft, catalogue);
         var stagingFields = ComputeStagingFields(draft, classification, partIds);
 
+        // plan 459: the parts a KAL's tracks drive are named in the file by persistentId, so those parts carry one (the numeric suffix of their part value).
+        var kalTargets = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in draft.Entries)
+        {
+            if (e.LaunchSettings?.Kal is { } kalProgram)
+            {
+                foreach (var track in kalProgram.Tracks)
+                    kalTargets.Add(track.PartId);
+            }
+        }
+
         // Build PART nodes.
         var parts = new List<CraftPart>(draft.Entries.Count);
         foreach (var entry in draft.Entries)
@@ -193,16 +204,25 @@ public static class EditorAssemblyDraftCraftWriter
             var partValue = partIds[entry.EntryId];
             var pairs = BuildPartPairs(
                 entry, partValue, partIds, childrenByParent, draft, classification, stagingFields);
+            if (kalTargets.Contains(entry.EntryId))
+                pairs.Insert(1, new ConfigPair("persistentId", PersistentIdOf(partValue)));
             var elements = new List<ConfigElement>(pairs);
             var nodes = new List<ConfigNode>();
 
             // Per-part launch settings (plan 075): deploy state, resource fills, thrust limit.
-            BuildPartChildNodes(entry, catalogue, partIds, nodes, elements);
+            BuildPartChildNodes(entry, catalogue, partIds, nodes, elements, draft);
 
             parts.Add(new CraftPart(partValue, pairs, nodes, elements));
         }
 
         return new CraftDocument(headerPairs, parts);
+    }
+
+    /// <summary>The persistentId a part gets in a written craft: the numeric suffix of its part value (unique within the craft).</summary>
+    private static string PersistentIdOf(string partValue)
+    {
+        var us = partValue.LastIndexOf('_');
+        return us >= 0 && us < partValue.Length - 1 ? partValue.Substring(us + 1) : partValue;
     }
 
     private static List<ConfigPair> BuildPartPairs(
@@ -328,7 +348,8 @@ public static class EditorAssemblyDraftCraftWriter
         PartCatalogue catalogue,
         Dictionary<string, string> partIds,
         List<ConfigNode> nodes,
-        List<ConfigElement> elements)
+        List<ConfigElement> elements,
+        EditorAssemblyDraft draft)
     {
         // Fuel-line target (plan 084, docs/01 §12.6.5): `tgt` is the numeric id suffix of the target's
         // written part value. A target no longer in the written craft writes no `tgt`.
@@ -488,6 +509,19 @@ public static class EditorAssemblyDraftCraftWriter
             {
                 nodes.Add(roboticModule);
                 elements.Add(roboticModule);
+            }
+
+            // --- KAL controller (plan 459, robotics step 7): its program, each track's part as the part value the file gives it; a track whose part is not in the craft is not written ---
+            if (def.Robotics?.Controller is not null
+                && Periapsis.Sim.Robotics.KalCodec.WriteModule(
+                    settings?.Kal,
+                    id => partIds.TryGetValue(id, out var value) ? PersistentIdOf(value) : null,
+                    track => Periapsis.Sim.Robotics.KalAxisNames.For(
+                        track.Field,
+                        draft.TryGetEntry(track.PartId, out var driven) && catalogue.TryGet(driven.PartName, out var drivenDef) ? drivenDef?.Robotics?.Servo?.Kind : null)) is { } kalModule)
+            {
+                nodes.Add(kalModule);
+                elements.Add(kalModule);
             }
 
             // --- Part variant (plan 209): only a part that has variants, and only a saved choice ---

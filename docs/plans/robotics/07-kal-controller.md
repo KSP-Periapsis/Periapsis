@@ -1,6 +1,8 @@
 # Robotics step 7: the KAL-1000 controller (timelines and key frames)
 
-**Status:** PLAN, mostly `[H]`: the install holds only the part (`controller1000`, `ModuleRoboticController`, EC 0.1, `mapActionsToSymmetryParts = false`, 0.01 t, 1000 funds, `TechRequired = advElectrics`), no program and no craft that uses one. Clean-room: the behaviour is from owner observation (roadmap section 7, observation 1 and a KAL walkthrough) and every rule below is `[H]` until then.
+**Status:** DONE in plan 459 (2026-10-21, [`../459-robotics-07-kal-controller.md`](../459-robotics-07-kal-controller.md); data and rules in `docs/39` section 5d). **Corrected by plan 459: the install does hold programs**: 5 of the 220 crafts save a KAL (8 modules, 24 axes), so the saved form below is the original's own, not ours (a track is an `AXIS` naming a part by `persistentId` and a field by its own name, with mirrors in `SYMPARTS` and a `timeValueCurve` of Hermite keys; the play head, speed, length, direction and loop mode are `sequence...` fields; 12 action ids), and the model changed with it: a length of 5 s the head runs whatever the keys, a speed in percent (0 to 100), curve keys with tangents (not a bare interpolation enum), a blade's `deployAngle` as a driven field. The step's behaviour is still `[H]` where the install is silent (below). The text under this line is the plan as written before the crafts were read; where it differs, plan 459 and `docs/39` 5d are right.
+
+**Original status:** PLAN, mostly `[H]`: the install holds only the part (`controller1000`, `ModuleRoboticController`, EC 0.1, `mapActionsToSymmetryParts = false`, 0.01 t, 1000 funds, `TechRequired = advElectrics`), no program and no craft that uses one. Clean-room: the behaviour is from owner observation (roadmap section 7, observation 1 and a KAL walkthrough) and every rule below is `[H]` until then.
 
 ## Goal
 

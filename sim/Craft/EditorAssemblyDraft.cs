@@ -987,6 +987,24 @@ public sealed partial class EditorAssemblyDraft
         }
     }
 
+    /// <summary>
+    /// Replace the KAL program of <paramref name="entryId"/> (plan 459). One entry only, never its symmetry set: a KAL's actions map to the one part (<c>mapActionsToSymmetryParts = false</c>), and so does its
+    /// program. A track names the entries it drives. Throws for an unknown entry id.
+    /// </summary>
+    public void SetKalProgram(string entryId, Periapsis.Sim.Robotics.KalProgram? program)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var i = IndexOf(entryId);
+        if (i < 0)
+            throw new ArgumentException($"No entry with id '{entryId}'.", nameof(entryId));
+        var settings = (_entries[i].LaunchSettings ?? default).WithKal(program);
+        _entries[i] = _entries[i] with { LaunchSettings = settings.IsEmpty ? null : settings };
+    }
+
+    /// <summary>The KAL program of an entry, or null for none (plan 459).</summary>
+    public Periapsis.Sim.Robotics.KalProgram? KalProgramOf(string entryId) =>
+        TryGetEntry(entryId, out var entry) ? entry.LaunchSettings?.Kal : null;
+
     /// <summary>The action-group assignments (overrides) of an entry, or null for the defaults (plan 375).</summary>
     public ActionAssignments? ActionAssignmentsOf(string entryId) =>
         TryGetEntry(entryId, out var entry) ? entry.LaunchSettings?.Actions : null;
