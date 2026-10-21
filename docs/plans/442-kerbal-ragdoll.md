@@ -29,5 +29,5 @@ Fix: `DemoFreePlaySession.EvaContactProbe`. With a facility collision world atta
 
 ## Not done
 
-- A vessel driven into a person (moved by the other vessel's step, not a contact the person's own step sees) does not throw them.
+- (Plan 454 did this.) A vessel driven into a person (moved by the other vessel's step, not a contact the person's own step sees) did not throw them.
 - Visual check of the tumble in the Godot head, and the runway edge in the running game.

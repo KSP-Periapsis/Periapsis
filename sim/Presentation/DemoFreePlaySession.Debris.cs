@@ -269,10 +269,12 @@ public sealed partial class DemoFreePlaySession
     /// Held pieces are solid (plan 067 §C): each is a static bounding sphere the primary bounces off.
     /// Static means it takes no impulse — a held piece has no velocity of its own in the body frame.
     /// </summary>
-    private void ResolveHeldPieceCollisions(BodyRecord body)
+    private void ResolveHeldPieceCollisions(BodyRecord body, HashSet<int> skip)
     {
         if (_flight?.ActivePhysics is not { } primary)
             return;
+        // Plan 454: a standing person the primary strikes at speed is thrown or killed instead of acting as a static solid.
+        var strikes = new List<PersonStrike>();
         var primaryRadius = CollisionReach(World.Vessels[PrimaryVesselIndex].AssemblyParts);
         var changed = false;
         // Plan 090: resolve every held piece against the primary at the start of the pass, then apply
@@ -308,6 +310,8 @@ public sealed partial class DemoFreePlaySession
                     held, heldAttitude, entry.AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out _, out _))
                 continue;
+            if (PrimaryKind != VesselKind.Eva)
+                TryStrikeHeldPerson(i, entry, snapshot, held, ref positionA, ref velocityA, strikes);
             primaryPosition += positionA;
             primaryVelocity += velocityA;
             changed = true;
@@ -323,6 +327,9 @@ public sealed partial class DemoFreePlaySession
             _flight = FlightSession.FromPhysics(primary, _flight.Policy, _flight.Name)
                 .WithAttitude(_flight.Attitude ?? _attitude);
         }
+
+        if (strikes.Count > 0)
+            ApplyPersonStrikes(strikes, body, skip);
     }
 
     /// <summary>

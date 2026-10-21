@@ -185,6 +185,12 @@ public sealed partial class DemoFreePlaySession
         foreach (var kv in shiftedHeld)
             _heldAttitudeBodyFixed[kv.Key] = kv.Value;
         _debrisOcclusion.Clear();
+        if (_struckPersons.Count > 0)
+        {
+            var shiftedStruck = _struckPersons.Where(k => k != index).Select(k => k > index ? k - 1 : k).ToList();
+            _struckPersons.Clear();
+            _struckPersons.UnionWith(shiftedStruck);
+        }
 
         if (TargetVesselIndex is int target)
             TargetVesselIndex = target == index ? null : target > index ? target - 1 : target;

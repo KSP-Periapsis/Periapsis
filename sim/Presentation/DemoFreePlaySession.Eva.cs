@@ -149,7 +149,7 @@ public sealed partial class DemoFreePlaySession
             var planting = _flagPlantedUt is { } at && UniversalTime - at >= 0 && UniversalTime - at < CrewClipTable.FlagPlantSeconds;
             return _crewMotion with { PlantingFlag = planting && _evaOnGround, InWater = _evaSwimming, HelmetOn = HelmetOnOf(vesselIndex), Lamp = LampOf(vesselIndex) };
         }
-        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null, HelmetOn: HelmetOnOf(vesselIndex), Lamp: LampOf(vesselIndex));
+        return new CrewMotion(OnGround: World.Vessels[vesselIndex].LandedBodyFixed is not null, HelmetOn: HelmetOnOf(vesselIndex), Lamp: LampOf(vesselIndex), Limp: _struckPersons.Contains(vesselIndex));
     }
 
     /// <summary>Plan 411: a person's centre this far above the water plane or less, over deep water, floats instead of falling (m).</summary>
@@ -303,6 +303,9 @@ public sealed partial class DemoFreePlaySession
         _unpacked.Clear();
         foreach (var kv in moved)
             _unpacked[kv.Key] = kv.Value;
+        var movedStruck = _struckPersons.Select(remap).ToList();
+        _struckPersons.Clear();
+        _struckPersons.UnionWith(movedStruck);
         var movedHeld = _heldAttitudeBodyFixed.ToDictionary(kv => remap(kv.Key), kv => kv.Value);
         _heldAttitudeBodyFixed.Clear();
         foreach (var kv in movedHeld)

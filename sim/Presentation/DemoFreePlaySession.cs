@@ -5694,12 +5694,13 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 skip.Add(key);
         }
 
+        PrunePersonsThrown();
         ApplyDockingMagnet(body, deltaTime);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.docking", ref lapN);
         PruneSeparating();
         ResolveUnpackedCollisions(body);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.collisions", ref lapN);
-        ResolveHeldPieceCollisions(body);
+        ResolveHeldPieceCollisions(body, skip);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.held", ref lapN);
         foreach (var index in skip)
         {
@@ -5912,6 +5913,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     other, World.Vessels[index].Attitude ?? Quat.Identity, World.Vessels[index].AssemblyParts, otherRadius,
                     out var positionA, out var velocityA, out var positionB, out var velocityB))
                 continue;
+            // Plan 454: the controlled person run into by a vessel at speed goes limp (or is killed).
+            if (PrimaryKind == VesselKind.Eva)
+                StrikeControlledPerson(snapshot, other, velocityA, body);
             primaryPosition += positionA;
             primaryVelocity += velocityA;
             _unpacked[index] = other with
