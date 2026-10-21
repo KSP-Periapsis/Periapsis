@@ -440,6 +440,10 @@ public partial class Boot : Node3D
             yield break;
         }
         var outDir = ReadArg(args, "-out") ?? OS.GetUserDataDir();
+        // Plan 460: a fresh -out folder (one per run, the agent rule) must exist before the first screenshot; Image.SavePng does not create it,
+        // so every shot of a run failed ("FileNotFound") and a check that reads its own shot back (mirror-parity's cull) hit a null image.
+        try { System.IO.Directory.CreateDirectory(outDir); }
+        catch (System.Exception ex) { GD.PushWarning("[Periapsis.Godot] cannot create -out folder " + outDir + ": " + ex.Message); }
         // Plan 266: the UI theme in one place. -ui-accent <hex> restyles every instrument (the theme check), -ui-scale <factor> the size.
         if (ReadArg(args, "-ui-accent") is { } accent)
             UiTheme.SetAccent(Color.FromHtml(accent));

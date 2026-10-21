@@ -337,7 +337,8 @@ public sealed partial class CameraInputCheck
         {
             FlowCheckInput.PhysicalKey(Key.Period, Key.Period, false);
             nordic.Add(new Dictionary<string, object?> { ["warpFasterPeriod"] = input.Warp });
-            Check(input.Warp > 1.0, $"the warp-faster key (the Period position) must raise the warp, it is {input.Warp}");
+            // Plan 436: the pad is in the atmosphere, where the first on-rails rate is refused: the key was read when the rate rose or was shown refused.
+            Check(input.Warp > 1.0 || input.RefusedRate is > 1.0, $"the warp-faster key (the Period position) must raise the warp or show it refused, it is {input.Warp}, refused {input.RefusedRate}");
         }, 3);
         Add(() => FlowCheckInput.PhysicalKey(Key.Slash, Key.Minus, true), 4);
         Add(() =>

@@ -209,7 +209,9 @@ public sealed class ManoeuvreCheck
                 Key(Godot.Key.M);
                 // The whole 700 km circle in view; from above-ish so it is nearly a circle.
                 // 3.0e6 m, not 2.2e6: the node panel opens over the left of the screen (x up to about 410 at 1600x900) and a drag over it never reaches the map, so the whole ring must lie to the right of it.
-                _map.Camera.OrbitMetres = 3.0e6;
+                // Plan 460: 5.0e6 m; at 3.0e6 the far side of the ring (the craft is at the screen centre, so the ring spreads one diameter to the left) reached
+                // x = 365 on the harness window, under the panel (the retime drag never reached the map).
+                _map.Camera.OrbitMetres = 5.0e6;
                 _map.Camera.Yaw = 0.6;
                 // Plan 416: a click on a body's disk opens the body menu, not the path menu, so no part of the ring may hide behind the planet: the orbit is 100 km above a 600 km body, which is only
                 // clear of the disk seen nearly from above (at 0.9 the far half was behind it and the click landed on the body).

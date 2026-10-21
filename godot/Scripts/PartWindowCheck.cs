@@ -231,7 +231,10 @@ public sealed class PartWindowCheck
                 return 0;
             var before = window.GlobalPosition;
             var grab = window.TitleBar.GlobalPosition + new Vector2(16, window.TitleBar.Size.Y * 0.5f);
-            var delta = new Vector2(40, 30);
+            // A window stays on screen (DraggablePanel clamps it): the engine window is tall now (plans 410 to 440 added rows), so a drag down
+            // from near the bottom edge is cut short. Drag toward the side that has room.
+            var roomBelow = _picker.GetViewport().GetVisibleRect().Size.Y - (window.GlobalPosition.Y + window.Size.Y);
+            var delta = new Vector2(40, roomBelow >= 40 ? 30 : -30);
             Motion(grab);
             Button(grab, true);
             Motion(grab + delta, MouseButtonMask.Left);
