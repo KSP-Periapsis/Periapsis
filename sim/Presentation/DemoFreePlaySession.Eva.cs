@@ -951,7 +951,69 @@ public sealed partial class DemoFreePlaySession
         return VesselCollisionShape.PartBoxes(entry.AssemblyParts, _partExtentsByPartName, EffectiveAttitude, CompoundPartIds(entry.AssemblyParts));
     }
 
-    private bool FindBoardTarget(int? onlyVessel, string? onlyPart, out (int Vessel, string Part, double Distance) target, out string refused)
+    /// <summary>Plan 464: one part of a craft that has crew seats, with its collision sphere (assembly frame, relative to the craft's centre of mass).</summary>
+    private readonly record struct BoardSeat(string PartId, int Capacity, CollisionSphere Sphere);
+
+    /// <summary>Plan 464: the seat parts of one craft, in assembly order. Built once per parts list (the list is replaced, never edited, when a craft changes).</summary>
+    private sealed class BoardSeats
+    {
+        public int PartCount;
+        public BoardSeat[] Seats = Array.Empty<BoardSeat>();
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<CraftAssemblyPart>, BoardSeats> _boardSeatsCache = new();
+
+    /// <summary>
+    /// Plan 464: the seat parts of <paramref name="parts"/> with their spheres. The reference path (<paramref name="cached"/> false) re-derives every sphere and looks each part's
+    /// sphere up by a linear search, as the boarding scan did before; the cached path derives once per parts list and keeps only the parts with a seat.
+    /// </summary>
+    private BoardSeat[] SeatsOf(IReadOnlyList<CraftAssemblyPart> parts, bool cached)
+    {
+        if (cached && _boardSeatsCache.TryGetValue(parts, out var hit) && hit.PartCount == parts.Count)
+            return hit.Seats;
+        var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
+        var com = CraftAssembly.ComputeCom(parts);
+        Dictionary<string, CollisionSphere>? byId = null;
+        if (cached)
+        {
+            byId = new Dictionary<string, CollisionSphere>(spheres.Count, StringComparer.Ordinal);
+            foreach (var sp in spheres)
+                if (sp.PartInstanceId is { } sid)
+                    byId.TryAdd(sid, sp);
+        }
+        var seats = new List<BoardSeat>();
+        foreach (var part in parts)
+        {
+            var capacity = CrewCapacityOf(part.PartName);
+            if (capacity <= 0)
+                continue;
+            var partId = part.PartInstanceId;
+            // The part's own collision sphere; a part without one (no extents) is a 1 m sphere at its origin. [H]
+            var sphere = cached
+                ? (byId!.TryGetValue(partId, out var found) ? found : default)
+                : spheres.FirstOrDefault(c => c.PartInstanceId == partId);
+            if (sphere.RadiusMetres <= 0)
+                sphere = new CollisionSphere(part.LocalPose.Position - com, 1.0, partId);
+            seats.Add(new BoardSeat(partId, capacity, sphere));
+        }
+        var result = seats.ToArray();
+        if (cached)
+        {
+            _boardSeatsCache.Remove(parts);
+            _boardSeatsCache.Add(parts, new BoardSeats { PartCount = parts.Count, Seats = result });
+        }
+        return result;
+    }
+
+    /// <summary>Plan 464 (equivalence test): <see cref="WhyCannotBoardPart"/> by the unoptimised scan, which re-derives every craft's spheres on each call.</summary>
+    public string? WhyCannotBoardPartReference(int vesselIndex, string partId) =>
+        PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(vesselIndex, partId, out _, out var refused, cached: false) ? null : refused;
+
+    /// <summary>Plan 464 (equivalence test): <see cref="WhyCannotBoard"/> by the unoptimised scan.</summary>
+    public string? WhyCannotBoardReference() =>
+        PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(null, null, out _, out var refused, cached: false) ? null : refused;
+
+    private bool FindBoardTarget(int? onlyVessel, string? onlyPart, out (int Vessel, string Part, double Distance) target, out string refused, bool cached = true)
     {
         target = default;
         refused = "no part with a free seat in reach";
@@ -971,18 +1033,13 @@ public sealed partial class DemoFreePlaySession
             if ((state.Position - phys.Position).Magnitude > 200)
                 continue;
             var attitude = v.Attitude ?? Quat.Identity;
-            var (spheres, _) = VesselCollisionShape.Derive(parts, partExtentsByPartName: _partExtentsByPartName);
-            var com = CraftAssembly.ComputeCom(parts);
-            foreach (var part in parts)
+            foreach (var seat in SeatsOf(parts, cached))
             {
-                var partId = part.PartInstanceId;
+                var partId = seat.PartId;
                 if (onlyPart is not null && !string.Equals(partId, onlyPart, StringComparison.Ordinal))
                     continue;
-                // The part's own collision sphere; a part without one (no extents) is a 1 m sphere at its origin. [H]
-                var sphere = spheres.FirstOrDefault(c => c.PartInstanceId == partId);
-                if (sphere.RadiusMetres <= 0)
-                    sphere = new CollisionSphere(part.LocalPose.Position - com, 1.0, partId);
-                var capacity = CrewCapacityOf(part.PartName);
+                var sphere = seat.Sphere;
+                var capacity = seat.Capacity;
                 var aboard = v.Crew is { } crew && crew.TryGetValue(partId, out var names) ? names.Count : 0;
                 if (capacity <= aboard)
                     continue;

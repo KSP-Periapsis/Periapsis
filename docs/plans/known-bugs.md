@@ -93,9 +93,6 @@ A stage press of the 600-part craft is still 55 to 75 ms of wall time on the lap
 ### Godot hub: a fresh hub holds 3.3 to 3.6 GB of working set - [found 2026-10-18, plan 345; narrowed by plan 461]
 0.47 GB of it is the managed heap once collected (it was 1.28 GB: whole reads of the install's 526 MB `sharedassets9.assets`, plan 461); the rest, some 2.8 GB, is native (textures and meshes of the space centre, the install's detail textures, the driver's share of system memory on an integrated GPU, the JIT warm-up's code) and was not looked into: the process's working set does not fall after a collection (3.28 GB before, 3.21 after). Not a leak (it does not grow with the session beyond 0.3 GB). [verified]
 
-### `GetAvailableActions` for a person outside costs 5.9 ms with the 600-part craft in the world - [found 2026-10-21, plan 460]
-`session.GetAvailableActions(person)` (the person's own action rows, asked by the crew window and the part window) takes 5.9 ms with the 600-part benchmark craft next to them and 0.29 ms with a 121-part craft; the inventory questions in it are 0.4 us, so the cost scales with the other craft's parts (a per-part lookup or reach scan not yet found; not profiled). If a head asks every frame it is a third of a 60 Hz frame. [measured, cause not examined]
-
 ---
 
 This list holds open defects only; missing features and design gaps are plan stubs in `docs/plans/backlog/`. A
