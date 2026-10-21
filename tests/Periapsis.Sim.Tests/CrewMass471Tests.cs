@@ -55,26 +55,26 @@ public class CrewMass471Tests
         Assert.Equal(45.0, unit, 6);
 
         var parts = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
-        Assert.Equal(people * unit, parts.Sum(p => p.CrewMassKg), 6);
+        // Plan 475: every seat takes perSeatReduction (45 kg) off the config mass and each person adds kerbalCrewMass back, so a full part weighs its config mass.
+        var seats = parts.Sum(p => s.CrewCapacityOf(p.PartName));
+        Assert.Equal((people - seats) * unit, parts.Sum(p => p.CrewMassKg), 6);
         var withCrew = s.PrimaryInventory!.TotalMassKg;
         var comWith = Com(parts);
-        var seat = parts.Single(p => p.CrewMassKg > 0);
-        Assert.True(seat.MassKg >= seat.CrewMassKg);
-        // The part's own mass does not change: the crew is on top of it.
-        _out.WriteLine($"Kerbal X: {people} seated, mass {withCrew:F1} kg, seat part {seat.PartName} {seat.MassKg:F1} kg of which {seat.CrewMassKg:F1} crew");
+        var seat = parts.Single(p => s.CrewCapacityOf(p.PartName) > 0);
+        _out.WriteLine($"Kerbal X: {people} of {seats} seats filled, mass {withCrew:F1} kg, seat part {seat.PartName} {seat.MassKg:F1} kg ({seat.CrewMassKg:F1} kg against its config)");
 
         // Everybody leaves: the vessel, the seat part and the inventory lose exactly their mass.
         s.World.SetCrew(DemoFreePlaySession.PrimaryVesselIndex, null);
         Assert.True(s.RefreshLiveMass());
         Assert.Equal(withCrew - people * unit, s.PrimaryInventory!.TotalMassKg, 6);
         var partsAfter = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!;
-        Assert.Equal(0.0, partsAfter.Sum(p => p.CrewMassKg), 9);
+        Assert.Equal(-seats * unit, partsAfter.Sum(p => p.CrewMassKg), 6); // an empty seat still takes its reduction
         Assert.Equal(seat.MassKg!.Value - people * unit, partsAfter.Single(p => p.PartInstanceId == seat.PartInstanceId).MassKg!.Value, 6);
         var comAfter = Com(partsAfter);
         Assert.True((comAfter - comWith).Magnitude > 1e-5, "a person at the seat moves the centre of mass");
 
         // And they come back aboard.
-        s.World.SetCrew(DemoFreePlaySession.PrimaryVesselIndex, s.PrimaryCrew.Count == 0 ? SeatedAgain(parts, people) : null);
+        s.World.SetCrew(DemoFreePlaySession.PrimaryVesselIndex, s.PrimaryCrew.Count == 0 ? SeatedAgain(seat, people) : null);
         Assert.True(s.RefreshLiveMass());
         Assert.Equal(withCrew, s.PrimaryInventory!.TotalMassKg, 6);
     }
@@ -92,9 +92,8 @@ public class CrewMass471Tests
         return sum / mass;
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>> SeatedAgain(IReadOnlyList<CraftAssemblyPart> parts, int people)
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> SeatedAgain(CraftAssemblyPart seat, int people)
     {
-        var seat = parts.Single(p => p.CrewMassKg > 0);
         return new Dictionary<string, IReadOnlyList<string>> { [seat.PartInstanceId] = Enumerable.Range(0, people).Select(i => "Person " + i).ToList() };
     }
 
@@ -107,13 +106,14 @@ public class CrewMass471Tests
         var people = s.PrimaryCrew.Values.Sum(n => n.Count);
         var live = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
         var crewKg = live.AssemblyParts!.Sum(p => p.CrewMassKg);
-        Assert.Equal(people * 45.0, crewKg, 6);
+        var seats = live.AssemblyParts!.Sum(p => s.CrewCapacityOf(p.PartName));
+        Assert.Equal((people - seats) * 45.0, crewKg, 6);
 
         var loaded = SimWorld.FromFlightSave(s.World.ToFlightSaveText(), s.World.Bodies).Vessels[0];
         _out.WriteLine($"live dry {live.Inventory!.DryMassKg:F1} kg, saved dry {loaded.Inventory!.DryMassKg:F1} kg, crew {crewKg:F1} kg");
         Assert.Equal(live.Inventory.DryMassKg - crewKg, loaded.Inventory.DryMassKg, 3);
         Assert.Equal(0.0, loaded.AssemblyParts!.Sum(p => p.CrewMassKg), 9);
-        var seat = live.AssemblyParts!.Single(p => p.CrewMassKg > 0);
+        var seat = live.AssemblyParts!.Single(p => s.CrewCapacityOf(p.PartName) > 0);
         Assert.Equal(seat.MassKg!.Value - seat.CrewMassKg, loaded.AssemblyParts!.Single(p => p.PartInstanceId == seat.PartInstanceId).MassKg!.Value, 3);
         // The crew keys survive, so the first step after a load seats the weight again.
         Assert.Equal(people, loaded.Crew!.Values.Sum(n => n.Count));
@@ -174,12 +174,29 @@ public class CrewMass471Tests
 
         var assignment = new EditorCrewAssignment(CrewRoster.Default());
         var seated = assignment.OccupiedByEntryId(load.Draft, name => catalogue.TryGet(name, out var d) ? PartCrewCapacity.Read(d) : 0);
-        var crew = seated.ToDictionary(kv => kv.Key, kv => kv.Value * 45.0);
+        // Plan 475: each seat takes perSeatReduction (read from the install) off the config mass and each person adds kerbalCrewMass back.
+        var cfg = PhysicsConfig.ParseFile(Path.Combine(installRoot, "Physics.cfg"));
+        Assert.Equal(0.045, cfg.PerSeatReductionTonnes, 6);
+        Assert.Equal(0.094, cfg.PerCommandSeatReductionTonnes, 6);
+        var crew = new Dictionary<string, double>(StringComparer.Ordinal);
+        var seats = 0;
+        foreach (var entry in load.Draft.Entries)
+        {
+            var capacity = catalogue.TryGet(entry.PartName, out var d) ? PartCrewCapacity.Read(d) : 0;
+            seats += capacity;
+            var kg = (seated.GetValueOrDefault(entry.EntryId) * cfg.KerbalCrewMassTonnes - PartCrewCapacity.SeatReductionTonnes(d, cfg.PerSeatReductionTonnes)) * 1000.0;
+            if (capacity > 0)
+                crew[entry.EntryId] = kg;
+        }
         var bare = EditorStageAnalysis.TotalDeltaV(EditorStageAnalysis.Analyse(load.Draft, catalogue.ByName, densities, 3.5316e12, 600000, decouplers, null));
         var crewed = EditorStageAnalysis.TotalDeltaV(EditorStageAnalysis.Analyse(load.Draft, catalogue.ByName, densities, 3.5316e12, 600000, decouplers, null, crewMassKgByEntryId: crew));
-        _out.WriteLine($"{craftName}: {seated.Values.Sum()} seated ({crew.Values.Sum():F0} kg), editor total dV {bare:F1} without crew, {crewed:F1} with ({crewed - bare:F2} m/s)");
-        Assert.True(crewed <= bare + 1e-9);
-        Assert.True(bare - crewed < 0.01 * bare, "a few people are a small share of a stock craft");
+        _out.WriteLine($"{craftName}: {seated.Values.Sum()} of {seats} seats filled, editor total dV {bare:F1} at config mass, {crewed:F1} with the seat reduction and crew ({crewed - bare:F2} m/s)");
+        if (seated.Values.Sum() == seats)
+            Assert.Equal(bare, crewed, 3); // a full crew weighs the config mass
+        else
+            Assert.True(crewed >= bare - 1e-9);
+        if (craftName.Contains("Munsplorer"))
+            Assert.InRange(crewed, 6820.0, 6820.7); // the owner's reading in the original, 6,820 m/s
     }
 
     private static AttachmentNode Node(string key, double y)

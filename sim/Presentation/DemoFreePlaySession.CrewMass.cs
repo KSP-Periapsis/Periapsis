@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Resources;
@@ -12,7 +13,8 @@ namespace Periapsis.Sim.Presentation;
 /// <summary>
 /// Plan 471: a person seated in a part weighs what <c>Physics.cfg</c> says (<c>kerbalCrewMass</c>, 45 kg in the install) and the part carries it: the vessel's mass, its
 /// centre of mass and its moment of inertia (all weighted by the part masses) include the crew. [C] for the key and its comment ("not used on EVA"); [H] that the original
-/// also takes <c>perSeatReduction</c> off a crewable part's config mass (a full crew would then weigh what the config says): that is not applied here.
+/// also takes <c>perSeatReduction</c> off a crewable part's config mass (a full crew would then weigh what the config says): applied since plan 475 (the owner's Munsplorer
+/// reading), so <c>CraftAssemblyPart.CrewMassKg</c> is signed: people x unit minus seats x the reduction, [P]; every seat takes <c>perSeatReduction</c>, <c>perCommandSeatReduction</c> is not used on parts.
 /// </summary>
 public sealed partial class DemoFreePlaySession
 {
@@ -41,12 +43,16 @@ public sealed partial class DemoFreePlaySession
             return false;
 
         var unit = CrewMemberMassKg;
+        var perSeat = _physicsConfig?.PerSeatReductionTonnes ?? 0.0;
+        var reduces = _partCatalogueByName is not null && perSeat > 0;
         List<CraftAssemblyPart>? fresh = null;
         var deltaKg = 0.0;
         for (var i = 0; i < old.Count; i++)
         {
             var part = old[i];
             var want = crew is not null && crew.TryGetValue(part.PartInstanceId, out var names) ? names.Count * unit : 0.0;
+            if (reduces && _partCatalogueByName!.TryGetValue(part.PartName, out var def))
+                want -= Units.MassUnits.TonnesToKg(PartCrewCapacity.SeatReductionTonnes(def, perSeat)); // plan 475: each seat takes its reduction off the config mass, filled or not
             var diff = want - part.CrewMassKg;
             if (System.Math.Abs(diff) < 1e-9)
             {

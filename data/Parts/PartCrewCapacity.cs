@@ -32,4 +32,12 @@ public static class PartCrewCapacity
 
         return 0;
     }
+
+    /// <summary>
+    /// Plan 475: the mass a crewable part's config mass is reduced by, tonnes: its seats times <c>Physics.cfg</c> <c>perSeatReduction</c>, for every seat (command pod or cabin) [P].
+    /// <c>perCommandSeatReduction</c> (0.094, "the kerbal, parachute and jetpack") is not used on a part: with it a full Kerbal X pod would weigh 147 kg under its config mass, and the
+    /// owner's Munsplorer reading (6,820 m/s with its one command seat filled) needs a net 0. It is read for the EVA person [H], whose 90 kg it is near. 0 for a part with no seats.
+    /// </summary>
+    public static double SeatReductionTonnes(PartDefinition? definition, double perSeatTonnes) =>
+        Read(definition) * perSeatTonnes;
 }

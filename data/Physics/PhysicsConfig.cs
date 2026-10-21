@@ -93,9 +93,13 @@ public sealed class PhysicsConfig
         double machTempLerpExponent = 1.0,
         double jointBreakForceFactor = DefaultJointBreakFactor,
         double jointBreakTorqueFactor = DefaultJointBreakFactor,
-        double kerbalCrewMassTonnes = 0.0)
+        double kerbalCrewMassTonnes = 0.0,
+        double perSeatReductionTonnes = 0.0,
+        double perCommandSeatReductionTonnes = 0.0)
     {
         KerbalCrewMassTonnes = kerbalCrewMassTonnes;
+        PerSeatReductionTonnes = perSeatReductionTonnes;
+        PerCommandSeatReductionTonnes = perCommandSeatReductionTonnes;
         JointBreakForceFactor = jointBreakForceFactor;
         JointBreakTorqueFactor = jointBreakTorqueFactor;
         DragMultiplier = dragMultiplier;
@@ -143,6 +147,19 @@ public sealed class PhysicsConfig
     /// Every seated crew member adds this to the part. The install has 0.045 (45 kg); a config without the key (a fixture) has 0, so a person weighs nothing there.
     /// </summary>
     public double KerbalCrewMassTonnes { get; }
+
+    /// <summary>
+    /// <c>perSeatReduction</c> (plan 475, tonnes; install 0.045): "mass reduction for crewable parts to account for crew member mass ... per available seat and includes just the kerbal" (the key's comment) [C].
+    /// That the original takes it off a crewable part's config mass for each seat, so a full part weighs its config mass, is [P]: the owner's Munsplorer reading of 6,820 m/s on the pad equals the
+    /// config-mass number with its one seat filled. A config without the key has 0.
+    /// </summary>
+    public double PerSeatReductionTonnes { get; }
+
+    /// <summary>
+    /// <c>perCommandSeatReduction</c> (plan 475, tonnes; install 0.094): the same "per available seat" reduction, whose comment says it "includes the kerbal, parachute and jetpack" [C].
+    /// Not applied to parts (plan 475: with it a Kerbal X pod would weigh 147 kg under its config); [H] that it is the EVA person's figure (the kerbal, its chute and pack, 94 kg).
+    /// </summary>
+    public double PerCommandSeatReductionTonnes { get; }
 
     /// <summary>The factor a config without the keys uses (a fixture; the install's own file says 50 for both, plan 447).</summary>
     public const double DefaultJointBreakFactor = 50.0;
@@ -336,7 +353,9 @@ public sealed class PhysicsConfig
             machTempLerpExponent,
             ReadDouble(file, "jointBreakForceFactor", DefaultJointBreakFactor),
             ReadDouble(file, "jointBreakTorqueFactor", DefaultJointBreakFactor),
-            ReadDouble(file, "kerbalCrewMass", 0.0));
+            ReadDouble(file, "kerbalCrewMass", 0.0),
+            ReadDouble(file, "perSeatReduction", 0.0),
+            ReadDouble(file, "perCommandSeatReduction", 0.0));
     }
 
     private static IReadOnlyDictionary<string, LiftingSurfaceCurveSet> ParseLiftingSurfaceCurves(ConfigNode node)

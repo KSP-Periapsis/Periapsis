@@ -2771,7 +2771,7 @@ public sealed class World
                 crewKg += p.CrewMassKg;
         var kids = new List<ConfigElement>
         {
-            new ConfigPair("dryMass", ConfigWriter.FormatFloat(crewKg > 0 && inventory.DryMassKg > crewKg ? inventory.DryMassKg - crewKg : inventory.DryMassKg)),
+            new ConfigPair("dryMass", ConfigWriter.FormatFloat(crewKg != 0 && inventory.DryMassKg - crewKg > 0 ? inventory.DryMassKg - crewKg : inventory.DryMassKg)), // plan 475: signed (the seat reduction is in it)
             new ConfigPair("currentStage", ConfigWriter.FormatInt(inventory.CurrentStage)),
         };
 

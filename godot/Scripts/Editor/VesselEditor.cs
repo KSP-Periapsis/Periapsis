@@ -381,16 +381,22 @@ public sealed partial class VesselEditor : Node
     /// </summary>
     public IReadOnlyDictionary<string, double>? CrewMassKgByEntry(EditorAssemblyDraft draft)
     {
-        var unitKg = PhysicsConfig?.Invoke() is { KerbalCrewMassTonnes: > 0 } config ? Periapsis.Sim.Units.MassUnits.TonnesToKg(config.KerbalCrewMassTonnes) : 0.0;
-        if (unitKg <= 0)
+        var config = PhysicsConfig?.Invoke();
+        var unitKg = config is { KerbalCrewMassTonnes: > 0 } ? Periapsis.Sim.Units.MassUnits.TonnesToKg(config.KerbalCrewMassTonnes) : 0.0;
+        var perSeat = config?.PerSeatReductionTonnes ?? 0.0;
+        if (unitKg <= 0 && perSeat <= 0)
             return null;
         var occupied = _crew.OccupiedByEntryId(draft, CapacityOf);
-        if (occupied.Count == 0)
-            return null;
-        var result = new Dictionary<string, double>(occupied.Count, StringComparer.Ordinal);
-        foreach (var kv in occupied)
-            result[kv.Key] = kv.Value * unitKg;
-        return result;
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        // Plan 475: signed. Every seat takes its reduction off the part's config mass (filled or not) and each person adds back the crew mass.
+        foreach (var entry in draft.Entries)
+        {
+            var kg = occupied.TryGetValue(entry.EntryId, out var people) ? people * unitKg : 0.0;
+            kg -= Periapsis.Sim.Units.MassUnits.TonnesToKg(PartCrewCapacity.SeatReductionTonnes(_models.Definition(entry.PartName), perSeat));
+            if (System.Math.Abs(kg) > 1e-9)
+                result[entry.EntryId] = kg;
+        }
+        return result.Count == 0 ? null : result;
     }
 
     /// <summary>The mass of everyone the draft would launch with, tonnes (0 when nobody).</summary>
