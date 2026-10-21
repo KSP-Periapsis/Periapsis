@@ -511,6 +511,15 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(roboticModule);
             }
 
+            // --- Rotor blade (plan 470): what a loaded craft saved on the blade's control surface over the part config (the steering flags, the authority, deployInvert) and its axis binding ---
+            if (def.Robotics?.Servo is null && settings?.Robotics is { IsDefault: false } bladeSettings
+                && Periapsis.Sim.Robotics.BladeControl.ConfigNodeOf(def) is not null
+                && Periapsis.Sim.Robotics.BladeControl.ModuleOf(bladeSettings) is { } bladeModule)
+            {
+                nodes.Add(bladeModule);
+                elements.Add(bladeModule);
+            }
+
             // --- KAL controller (plan 459, robotics step 7): its program, each track's part as the part value the file gives it; a track whose part is not in the craft is not written ---
             if (def.Robotics?.Controller is not null
                 && Periapsis.Sim.Robotics.KalCodec.WriteModule(

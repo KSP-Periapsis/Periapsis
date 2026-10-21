@@ -203,7 +203,8 @@ public sealed class LiftingSurfaceData
                 UseInternalDragModel: Flag(First(node, "useInternalDragModel")),
                 InlineCurves: ParseInline(node),
                 DisplaceVelocity: Flag(First(node, "displaceVelocity")),
-                VelocityOffset: ParseVector(First(node, "velocityOffset")));
+                VelocityOffset: ParseVector(First(node, "velocityOffset")),
+                AuthorityLimiter: isControl ? ParseOptional(First(node, "authorityLimiter")) : null);
             return true;
         }
 
@@ -304,7 +305,9 @@ public readonly record struct LiftingSurfaceEntry(
     /// <summary>Plan 432 (robotics step 1): the module's <c>displaceVelocity</c> (true on the 9 blade parts; parsed, not used until robotics step 6).</summary>
     bool DisplaceVelocity = false,
     /// <summary>Plan 432: the module's <c>velocityOffset</c> (x, y, z; <c>-4.8, 0, 0</c> on <c>smallPropeller</c>), else null. Parsed, not used until robotics step 6.</summary>
-    double[]? VelocityOffset = null);
+    double[]? VelocityOffset = null,
+    /// <summary>Plan 470: the control surface module's <c>authorityLimiter</c>, a percent of <c>ctrlSurfaceRange</c> the surface's control deflection may use (3 on the 9 install blades: 5 on the six fan and propeller blades, 20 on the three heli blades; <c>[H]</c> that it scales the range). Null when the module has none.</summary>
+    double? AuthorityLimiter = null);
 
 /// <summary>Plan 215: inline curve nodes of a surface module; each is null when the module does not define it.</summary>
 public sealed record InlineLiftCurves(

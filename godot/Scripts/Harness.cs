@@ -116,7 +116,9 @@ public sealed class Harness
     public const double ContactsRollSeconds = 25.0;
     public const double FixedStepSeconds = 1.0 / 60.0;
 
-    private const double LaunchThrottle = 1.0;
+    // Plan 470: PERIAPSIS_LAUNCH_THROTTLE=<0..1> flies the launch scenario at a throttle other than full (a helicopter's blades reach full pitch at a fifth of the throttle).
+    private static readonly double LaunchThrottle = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_THROTTLE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var launchThrottle)
+        ? System.Math.Clamp(launchThrottle, 0.0, 1.0) : 1.0;
     private const double LaunchStageAtSeconds = 1.0;
 
     private readonly string _scenario;
@@ -137,6 +139,7 @@ public sealed class Harness
     private Dictionary<string, object?>? _settle;
     private bool _settleTaken;
     private readonly List<Dictionary<string, object?>> _trace = new();
+    private readonly List<Dictionary<string, object?>> _launchTrace = new();
     // Plan 289: every roll step, whether any wheel reported the terrain as its surface, and how far along the strip the last all-paving step was.
     private int _rollSteps, _rollStepsOnTerrain;
     private double? _lastAllPavingMetres;
@@ -267,6 +270,21 @@ public sealed class Harness
             }
             else if (sources.Count > 0)
                 _lastAllPavingMetres = along;
+        }
+        // Plan 470: one line per half second of the launch scenario (altitude, vertical speed, attitude, turn rate), so a craft that lifts and then falls shows both.
+        if (_scenario == LaunchScenario && System.Math.Abs(_simSeconds * 2.0 - System.Math.Round(_simSeconds * 2.0)) < FixedStepSeconds
+            && _session.BuildFlightHudSnapshot() is { } launchHud)
+        {
+            var w = _session.AngularVelocity;
+            _launchTrace.Add(new Dictionary<string, object?>
+            {
+                ["t"] = Round(_simSeconds, 2),
+                ["alt"] = _session.TryGetPrimaryAltitudes(out var launchRadar, out _) ? Round(launchRadar, 2) : null,
+                ["vs"] = Round(launchHud.VerticalSpeedMetresPerSecond, 2),
+                ["pitch"] = Round(launchHud.PitchDegrees, 1),
+                ["roll"] = Round(launchHud.RollDegrees, 1),
+                ["w"] = new[] { Round(w.X, 3), Round(w.Y, 3), Round(w.Z, 3) },
+            });
         }
         // One line per simulated second of the contacts scenario: where the craft is, and what its wheels stand on.
         if (_scenario == ContactsScenario && System.Math.Abs(_simSeconds - System.Math.Round(_simSeconds)) < FixedStepSeconds * 0.5
@@ -489,6 +507,7 @@ public sealed class Harness
             site,
             contacts,
             partState,
+            launchTrace = _scenario == LaunchScenario ? _launchTrace : null,
         };
 
         Directory.CreateDirectory(_outDir);

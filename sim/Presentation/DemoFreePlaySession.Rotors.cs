@@ -179,6 +179,44 @@ public sealed partial class DemoFreePlaySession
         return snap;
     }
 
+    /// <summary>
+    /// plan 470 diagnostic: the blades' net force and torque about the centre of mass (body frame, N and N m) and the steering authority the control law is told, for the rotors as they spin now with the steering
+    /// command <paramref name="command"/> (control frame: pitch X, yaw Y, roll Z, each -1 to 1). Null with no rotor or no air. For a test or a harness that wants to see what a command does.
+    /// </summary>
+    public (Vec3 Force, Vec3 Torque, Vec3 Authority)? RotorSteeringProbe(Vec3 command)
+    {
+        if (!ServoParts.HasRotors || World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex] is not { AssemblyParts: { Count: > 0 } parts } entry
+            || _flight?.ActivePhysics is not { } phys || _atmospheresByBodyId is null || !_atmospheresByBodyId.TryGetValue(phys.DominantBodyId, out var atmosphere) || _physicsConfig is null)
+            return null;
+        var rig = RotorRigFor(parts);
+        if (!rig.HasServos)
+            return null;
+        var states = entry.ServoStates ?? (IReadOnlyDictionary<string, ServoState>)new Dictionary<string, ServoState>(StringComparer.Ordinal);
+        var (_, com) = VesselInertiaAndCom(parts);
+        var body = FindBody(World, phys.DominantBodyId);
+        if (!PhysicsIntegrator.TryAirflowBody(phys.Position, phys.Velocity, EffectiveAttitude, atmosphere, body.RotationPeriod, out var velocityBody, out _, out var density, allowStill: true))
+            return null;
+        var machPerSpeed = PhysicsIntegrator.ComputeMach(atmosphere, atmosphere.Altitude(phys.Position.Magnitude), 1.0);
+        var bodyParts = ToBodyFrameAboutCom(parts, com);
+        var set = BuildRotorAeroSet(parts, rig, states, com, machPerSpeed);
+        var omega = _attitude?.AngularVelocity ?? Vec3.Zero;
+        var result = RotorBladeAero.Sample(set.WithSteering(command, ControlFrame), bodyParts, velocityBody, density, _physicsConfig, _liftingSurfacesByPartName, _dragOcclusion, omega);
+        var authority = RotorBladeAero.SteeringAuthority(set.WithSteering(Vec3.Zero, ControlFrame), bodyParts, velocityBody, density, _physicsConfig, _liftingSurfacesByPartName, _dragOcclusion, omega);
+        return (result.Force, result.Torque, authority);
+    }
+
+    /// <summary>plan 470: what the craft saved on each of these blades' control surfaces over the part config's own (the record a blade keeps in the servo states, <see cref="BladeControl"/>), or null when no blade has any.</summary>
+    private static IReadOnlyDictionary<string, BladeControl>? BladeControlsOf(string[] blades, IReadOnlyDictionary<string, ServoState> states)
+    {
+        Dictionary<string, BladeControl>? map = null;
+        foreach (var id in blades)
+        {
+            if (states.TryGetValue(id, out var held) && BladeControl.Parse(held.Settings.Extra) is { } control)
+                (map ??= new Dictionary<string, BladeControl>(StringComparer.Ordinal))[id] = control;
+        }
+        return map;
+    }
+
     /// <summary>The rotors of the rig as the aero sample takes them: axis and pivot in the body frame about the centre of mass, the spin and pitch of <paramref name="states"/>.</summary>
     private RotorAeroSet BuildRotorAeroSet(IReadOnlyList<CraftAssemblyPart> parts, ServoRig rig, IReadOnlyDictionary<string, ServoState> states, Vec3 com, double machPerSpeed)
     {
@@ -200,7 +238,8 @@ public sealed partial class DemoFreePlaySession
                 state.Omega,
                 pitch,
                 snap.Blades,
-                CraftAssembly.AssemblyToBodyPosition(snap.Axis).Normalized));
+                CraftAssembly.AssemblyToBodyPosition(snap.Axis).Normalized,
+                BladeControlsOf(snap.Blades, states)));
         }
         return new RotorAeroSet(sets, machPerSpeed);
     }

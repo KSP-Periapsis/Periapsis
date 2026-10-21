@@ -4,6 +4,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Physics;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Robotics;
 
 namespace Periapsis.Sim.Aero;
 
@@ -45,8 +46,12 @@ public readonly record struct LinkMotion(Vec3 AngularVelocity, Vec3 Pivot, Vec3 
 /// The direction a positive pitch pushes the vessel, body frame, unit: the rotor's top (the part's own +Y through the assembly-to-body map, a polar direction). Null: the spin axis. <paramref name="Axis"/> is the spin
 /// axis, an axial vector (the same assembly axis through <c>AssemblyAxialToBody</c>), which the assembly-to-body reflection can point the other way.
 /// </param>
-public sealed record RotorBladeSet(string RotorId, Vec3 Pivot, Vec3 Axis, double Omega, double PitchFraction, IReadOnlyList<string> BladeIds, Vec3? ThrustAxis = null)
+/// <param name="BladeControls">plan 470: per blade instance id, what the craft saves on that blade's control surface that is not the part config's own (the ignore flags, the authority limiter); null or absent for a blade that is the part's own.</param>
+public sealed record RotorBladeSet(string RotorId, Vec3 Pivot, Vec3 Axis, double Omega, double PitchFraction, IReadOnlyList<string> BladeIds, Vec3? ThrustAxis = null, IReadOnlyDictionary<string, Periapsis.Sim.Robotics.BladeControl>? BladeControls = null)
 {
+    /// <summary>What the craft saves on the blade (see <paramref name="BladeControls"/>), or null.</summary>
+    public Periapsis.Sim.Robotics.BladeControl? ControlOf(string bladeId) => BladeControls is not null && BladeControls.TryGetValue(bladeId, out var c) ? c : null;
+
     /// <summary>The direction a positive pitch pushes: <see cref="ThrustAxis"/>, else <see cref="Axis"/>.</summary>
     public Vec3 Push => ThrustAxis ?? Axis;
 }
@@ -106,6 +111,10 @@ public sealed class RotorAeroSet
 
     /// <summary>True for a part that is a blade of one of the rotors: the ordinary lifting-surface path skips it (the rotor samples it).</summary>
     public bool IsBlade(string partInstanceId) => _rotorOfBlade.ContainsKey(partInstanceId);
+
+    /// <summary>plan 470: true for a blade of one of the rotors that steers, with what the craft saves on it (<see cref="RotorBladeSet.BladeControls"/>) over the part config's <paramref name="entry"/>.</summary>
+    public bool BladeSteers(string partInstanceId, LiftingSurfaceEntry entry) =>
+        _rotorOfBlade.TryGetValue(partInstanceId, out var i) && RotorBladeAero.Steers(entry, Rotors[i].ControlOf(partInstanceId));
 
     /// <summary>The index in <see cref="Rotors"/> of the rotor that carries the blade, or -1.</summary>
     public int RotorOf(string partInstanceId) => _rotorOfBlade.TryGetValue(partInstanceId, out var i) ? i : -1;
@@ -171,11 +180,9 @@ public static class RotorBladeAero
                 continue;
             var rotor = set.Rotors[r];
             Vec3? col = occlusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var offset) ? offset : null;
-            // A positive pitch makes the blades push along the rotor's +axis whichever way a blade's own normal points (a mirrored or flipped blade, plan 380's variants): the sign follows the normal's side of the axis. [H]
-            var normal = part.LocalPose.Rotation.Rotate(CraftAssembly.AssemblyToBodyPosition(entry.NormalAxis switch { 'X' => Vec3.UnitX, 'Y' => Vec3.UnitY, _ => Vec3.UnitZ } * entry.NormalSign));
-            var side = Vec3.Dot(normal, rotor.Push) < 0.0 ? -1.0 : 1.0;
-            var deflection = side * rotor.PitchFraction * (entry.ControlRangeDegrees ?? 0.0) * System.Math.PI / 180.0;
-            var (f, t) = SampleBlade(set, rotor, part, entry, curveSet, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody, Steers(entry) && set.SteerCommand.SqrMagnitude > 0);
+            var control = rotor.ControlOf(part.PartInstanceId);
+            var deflection = CollectiveDeflection(rotor, part, entry, control);
+            var (f, t) = SampleBlade(set, rotor, part, entry, curveSet, velocity, speed, mach, density, physics, deflection, col, angularVelocityBody, Steers(entry, control) && set.SteerCommand.SqrMagnitude > 0, control);
             force[r] += f;
             torque[r] += t;
         }
@@ -194,10 +201,21 @@ public static class RotorBladeAero
         return new RotorBladeResult(total, totalTorque, readings);
     }
 
+    /// <summary>
+    /// The deflection the rotor's collective pitch gives a blade, radians, in the blade's own convention. A positive pitch makes the blades push along the rotor's +axis whichever way a blade's own normal points (a mirrored or flipped blade,
+    /// plan 380's variants): the sign follows the normal's side of the axis <c>[H]</c>. plan 470: a blade saved with <c>deployInvert</c> pitches the other way (the second rear rotor of the stock helicopter, which cancels the first's lift).
+    /// </summary>
+    private static double CollectiveDeflection(RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, BladeControl? control)
+    {
+        var normal = part.LocalPose.Rotation.Rotate(CraftAssembly.AssemblyToBodyPosition(entry.NormalAxis switch { 'X' => Vec3.UnitX, 'Y' => Vec3.UnitY, _ => Vec3.UnitZ } * entry.NormalSign));
+        var side = Vec3.Dot(normal, rotor.Push) < 0.0 ? -1.0 : 1.0;
+        return (control?.DeployInvert == true ? -side : side) * rotor.PitchFraction * (entry.ControlRangeDegrees ?? 0.0) * System.Math.PI / 180.0;
+    }
+
     /// <summary>One blade's mean force and torque about the centre of mass over a revolution (or where it stands when the rotor is stopped).</summary>
     private static (Vec3 Force, Vec3 Torque) SampleBlade(
         RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet,
-        Vec3 velocity, double speed, double mach, double density, PhysicsConfig physics, double deflection, Vec3? col, Vec3 angularVelocityBody, bool steer)
+        Vec3 velocity, double speed, double mach, double density, PhysicsConfig physics, double deflection, Vec3? col, Vec3 angularVelocityBody, bool steer, BladeControl? control)
     {
         var stopped = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega;
         var k = stopped ? 1 : set.AzimuthSamples;
@@ -209,7 +227,7 @@ public static class RotorBladeAero
             var d = deflection;
             // plan 463: a steering blade follows the control command the way a wing's control surface does; as it turns, the sign of its response on each axis turns with it (a cyclic).
             if (steer)
-                d += SteerDeflection(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link);
+                d += SteerDeflection(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, deflection);
             var (f, t) = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, d, col, angularVelocityBody, link);
             force += f;
             torque += t;
@@ -221,8 +239,19 @@ public static class RotorBladeAero
     /// plan 463: true for a blade that steers: its module has a control range and does not ignore all of pitch, yaw and roll, and it is no airbrake. The 3 install heli blades
     /// (<c>ignorePitch</c>, <c>ignoreYaw</c>, <c>ignoreRoll</c> absent, so false) are the ones; the 6 propeller and fan blades ignore all three.
     /// </summary>
-    public static bool Steers(LiftingSurfaceEntry entry) =>
-        !entry.IsAirbrake && entry.ControlRangeDegrees is { } range && range > 0 && !(entry.IgnorePitch && entry.IgnoreYaw && entry.IgnoreRoll);
+    public static bool Steers(LiftingSurfaceEntry entry, BladeControl? control = null) =>
+        !entry.IsAirbrake && entry.ControlRangeDegrees is { } range && range > 0
+        && !((control?.IgnorePitch ?? entry.IgnorePitch) && (control?.IgnoreYaw ?? entry.IgnoreYaw) && (control?.IgnoreRoll ?? entry.IgnoreRoll));
+
+    /// <summary>
+    /// plan 470 <c>[H]</c>: the deflection a steering blade may use for control, radians: its control range times its <c>authorityLimiter</c> (percent; the craft's saved value, else the part config's, else all of the range). The collective
+    /// pitch of the rotor is not limited by it. The install's blades all come to about 3 degrees (a fan blade 60 degrees at 5 percent, a heli blade 15 at 20, the stock helicopter's saved 3 percent of 60 is 1.8).
+    /// </summary>
+    public static double SteerRangeRadians(LiftingSurfaceEntry entry, BladeControl? control)
+    {
+        var share = (control?.AuthorityLimiterPercent ?? entry.AuthorityLimiter) is { } percent ? System.Math.Clamp(percent / 100.0, 0.0, 1.5) : 1.0;
+        return (entry.ControlRangeDegrees ?? 0.0) * System.Math.PI / 180.0 * share;
+    }
 
     /// <summary>The blade of <paramref name="part"/> at azimuth step <paramref name="s"/> of its revolution (turned rigidly about the axis through the pivot) and the link motion it meets the air with (null for a stopped rotor).</summary>
     private static (CraftAssemblyPart Posed, LinkMotion? Link) BladeAt(RotorAeroSet set, RotorBladeSet rotor, CraftAssemblyPart part, LiftingSurfaceEntry entry, int s, bool stopped)
@@ -238,40 +267,47 @@ public static class RotorBladeAero
         return (posed, link);
     }
 
-    /// <summary>The torque change of a full positive deflection of a blade at this pose, in the control frame (half of the torque at +range minus the torque at -range, as <see cref="ControlSurfaces"/> measures a wing's).</summary>
+    /// <summary>
+    /// The torque change of a full positive steering deflection of a blade at this pose, in the control frame (half of the torque at +range minus the torque at -range, as <see cref="ControlSurfaces"/> measures a wing's), about the
+    /// blade's collective pitch <paramref name="collective"/>: plan 470, a blade at a large collective is past the peak of its lift curve and answers a steering deflection far less than a flat one (measured at zero it told the control
+    /// law five times what the stock helicopter's blades gave).
+    /// </summary>
     private static Vec3 Response(
         RotorAeroSet set, CraftAssemblyPart posed, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet, Vec3 velocity, double speed, double mach, double density,
-        PhysicsConfig physics, Vec3? col, Vec3 angularVelocityBody, LinkMotion? link)
+        PhysicsConfig physics, Vec3? col, Vec3 angularVelocityBody, LinkMotion? link, BladeControl? control, double collective)
     {
-        var range = (entry.ControlRangeDegrees ?? 0.0) * System.Math.PI / 180.0;
-        var plus = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, range, col, angularVelocityBody, link);
-        var minus = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, -range, col, angularVelocityBody, link);
+        var range = SteerRangeRadians(entry, control);
+        var plus = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, collective + range, col, angularVelocityBody, link);
+        var minus = VesselAeroSampler.SampleLiftingSurface(posed, entry, curveSet, Quat.Identity, velocity, speed, mach, density, physics, collective - range, col, angularVelocityBody, link);
         return set.ControlFrame.Inverse.Rotate(0.5 * (plus.Torque - minus.Torque));
     }
 
     /// <summary>Per control axis the sign (+1, -1, or 0 for an axis the blade ignores or takes too small a share of its response in) of a response, as <see cref="ControlSurfaces.Measure"/> decides it.</summary>
-    private static Vec3 AxisSigns(LiftingSurfaceEntry entry, Vec3 response)
+    private static Vec3 AxisSigns(LiftingSurfaceEntry entry, Vec3 response, BladeControl? control)
     {
+        var ignorePitch = control?.IgnorePitch ?? entry.IgnorePitch;
+        var ignoreYaw = control?.IgnoreYaw ?? entry.IgnoreYaw;
+        var ignoreRoll = control?.IgnoreRoll ?? entry.IgnoreRoll;
         var ax = System.Math.Abs(response.X);
         var ay = System.Math.Abs(response.Y);
         var az = System.Math.Abs(response.Z);
         var total = ax + ay + az;
         if (total <= 1e-9)
             return Vec3.Zero;
-        var sx = !entry.IgnorePitch && ax / total >= ControlSurfaces.ParticipationShare ? System.Math.Sign(response.X) : 0;
-        var sy = !entry.IgnoreYaw && ay / total >= ControlSurfaces.ParticipationShare ? System.Math.Sign(response.Y) : 0;
-        var sz = !entry.IgnoreRoll && az / total >= ControlSurfaces.ParticipationShare ? System.Math.Sign(response.Z) : 0;
+        var sx = !ignorePitch && ax / total >= ControlSurfaces.ParticipationShare ? System.Math.Sign(response.X) : 0;
+        var sy = !ignoreYaw && ay / total >= ControlSurfaces.ParticipationShare ? System.Math.Sign(response.Y) : 0;
+        var sz = !ignoreRoll && az / total >= ControlSurfaces.ParticipationShare ? System.Math.Sign(response.Z) : 0;
         return new Vec3(sx, sy, sz);
     }
 
     /// <summary>The deflection the control command asks of a blade at this pose: the range times the command summed over the axes the blade takes part in, with the signs of its response, limited to the range.</summary>
     private static double SteerDeflection(
         RotorAeroSet set, CraftAssemblyPart posed, LiftingSurfaceEntry entry, LiftingSurfaceCurveSet curveSet, Vec3 velocity, double speed, double mach, double density,
-        PhysicsConfig physics, Vec3? col, Vec3 angularVelocityBody, LinkMotion? link)
+        PhysicsConfig physics, Vec3? col, Vec3 angularVelocityBody, LinkMotion? link, BladeControl? control, double collective)
     {
-        var signs = AxisSigns(entry, Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link));
+        var signs = AxisSigns(entry, Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, collective), control);
         var raw = set.SteerCommand.X * signs.X + set.SteerCommand.Y * signs.Y + set.SteerCommand.Z * signs.Z;
-        return (entry.ControlRangeDegrees ?? 0.0) * System.Math.PI / 180.0 * System.Math.Clamp(raw, -1.0, 1.0);
+        return SteerRangeRadians(entry, control) * System.Math.Clamp(raw, -1.0, 1.0);
     }
 
     /// <summary>
@@ -295,19 +331,21 @@ public static class RotorBladeAero
         {
             var part = parts[i];
             var r = set.RotorOf(part.PartInstanceId);
-            if (r < 0 || !surfaces.TryGetValue(part.PartName, out var entry) || !Steers(entry)
+            if (r < 0 || !surfaces.TryGetValue(part.PartName, out var entry) || !Steers(entry, set.Rotors[r].ControlOf(part.PartInstanceId))
                 || occlusion?.DisabledLiftingSurfaces?.Contains(part.PartInstanceId) == true
                 || physics.ResolveSurfaceCurveSet(entry) is not { } curveSet)
                 continue;
             var rotor = set.Rotors[r];
+            var control = rotor.ControlOf(part.PartInstanceId);
+            var collective = CollectiveDeflection(rotor, part, entry, control);
             Vec3? col = occlusion?.CentreOfLiftOffsets is { } cols && cols.TryGetValue(part.PartInstanceId, out var offset) ? offset : null;
             var stopped = System.Math.Abs(rotor.Omega) < RotorAeroSet.StoppedOmega;
             var k = stopped ? 1 : set.AzimuthSamples;
             for (var s = 0; s < k; s++)
             {
                 var (posed, link) = BladeAt(set, rotor, part, entry, s, stopped);
-                var response = Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link);
-                var signs = AxisSigns(entry, response);
+                var response = Response(set, posed, entry, curveSet, velocity, speed, mach, density, physics, col, angularVelocityBody, link, control, collective);
+                var signs = AxisSigns(entry, response, control);
                 sum += new Vec3(signs.X != 0 ? System.Math.Abs(response.X) : 0.0, signs.Y != 0 ? System.Math.Abs(response.Y) : 0.0, signs.Z != 0 ? System.Math.Abs(response.Z) : 0.0) / k;
             }
         }

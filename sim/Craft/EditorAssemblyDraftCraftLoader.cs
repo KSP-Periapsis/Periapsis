@@ -934,6 +934,15 @@ public static class EditorAssemblyDraftCraftLoader
                     }
                 }
 
+                // Rotor blade (plan 470): what the craft saves on the blade's control surface that is not the part config's own (the steering flags, the authority, deployInvert) and its axis binding, kept to write back
+                if (string.Equals(moduleName, Periapsis.Sim.Robotics.BladeControl.ModuleName, StringComparison.Ordinal)
+                    && catalogue.TryGet(part.GetPartName(), out var bladeDefinition) && bladeDefinition is not null
+                    && Periapsis.Sim.Robotics.BladeControl.SettingsFromModule(node, bladeDefinition) is { } blade)
+                {
+                    settings = settings with { Robotics = blade };
+                    hasAny = true;
+                }
+
                 // Inventory (plan 447, step 4): the stored items. A module with no items on a part that starts empty is the default, so it stays unset; the whole module is kept as read.
                 if (Periapsis.Data.Inventory.InventoryModuleState.IsInventoryModule(node)
                     && catalogue.TryGet(part.GetPartName(), out var inventoryDefinition) && inventoryDefinition is not null

@@ -727,6 +727,15 @@ public sealed class FlightSession
         // it forgets surfaces that are gone (staged away) and, with none left, everything.
         IReadOnlyList<ControlSurface>? surfaceList = null;
         var lapS = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+
+        // plan 463: a rotor's heli blades steer (their module ignores none of pitch, yaw and roll): the control law is told what they can do and gives them a command as it does the wings.
+        var rotorSteerable = false;
+        if (attitudeDynamicsActive && dragOcclusion?.Rotors is { } rotorSet && liftingSurfacesByPartName is not null && bodyFrameParts is not null)
+        {
+            for (var pi = 0; pi < bodyFrameParts.Count && !rotorSteerable; pi++)
+                rotorSteerable = liftingSurfacesByPartName.TryGetValue(bodyFrameParts[pi].PartName, out var steerEntry) && rotorSet.BladeSteers(bodyFrameParts[pi].PartInstanceId, steerEntry);
+        }
+
         if (attitudeDynamicsActive && controlSurfaces is not null)
         {
             var found = ControlSurfaces.Find(
@@ -736,8 +745,9 @@ public sealed class FlightSession
                 found = found.Where(s => !rotorBlades.IsBlade(s.PartInstanceId)).ToList();
             surfaceList = found.Count > 0 ? found : null;
             controlSurfaces.Retain(surfaceList ?? System.Array.Empty<ControlSurface>());
+            // plan 470: the assist trim is the integral of the rotors' steering too; a helicopter has no wing surface, and forgetting the trim here every call (every frame) kept it at one frame's worth, so the hold drooped to a steady tilt.
             if (surfaceList is null)
-                controlSurfaces.Reset();
+                controlSurfaces.Reset(keepTrim: rotorSteerable);
         }
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surfaces-find", ref lapS);
@@ -747,15 +757,6 @@ public sealed class FlightSession
             for (var si = 0; si < surfaceList.Count && !hasSteeringSurfaces; si++)
                 hasSteeringSurfaces = !surfaceList[si].Entry.IsAirbrake;
         Dictionary<string, Data.Parts.DragCube>? deflectionCubes = null;
-
-        // plan 463: a rotor's heli blades steer (their module ignores none of pitch, yaw and roll): the control law is told what they can do and gives them a command as it does the wings.
-        var rotorSteerable = false;
-        if (attitudeDynamicsActive && dragOcclusion?.Rotors is { } rotorSet && liftingSurfacesByPartName is not null && bodyFrameParts is not null)
-        {
-            for (var pi = 0; pi < bodyFrameParts.Count && !rotorSteerable; pi++)
-                rotorSteerable = rotorSet.IsBlade(bodyFrameParts[pi].PartInstanceId)
-                    && liftingSurfacesByPartName.TryGetValue(bodyFrameParts[pi].PartName, out var steerEntry) && RotorBladeAero.Steers(steerEntry);
-        }
 
         while (remaining > 0)
         {

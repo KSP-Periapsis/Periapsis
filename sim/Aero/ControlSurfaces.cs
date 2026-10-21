@@ -109,15 +109,16 @@ public sealed class ControlSurfaceState
             }
     }
 
-    /// <summary>Back to neutral, nothing remembered.</summary>
-    public void Reset()
+    /// <summary>Back to neutral, nothing remembered (with <paramref name="keepTrim"/> the assist trim stays: plan 470, a vessel with steering rotor blades and no wing surface integrates it).</summary>
+    public void Reset(bool keepTrim = false)
     {
         _deflections.Clear();
         _blends.Clear();
         LastCommand = Vec3.Zero;
         LastAuthority = Vec3.Zero;
         LastMeasured = null;
-        AssistTrim = Vec3.Zero;
+        if (!keepTrim)
+            AssistTrim = Vec3.Zero;
     }
 }
 
