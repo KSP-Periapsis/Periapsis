@@ -139,6 +139,20 @@ public class ContractsSession421Tests
     }
 
     [Fact]
+    public void Plan507_a_craft_placed_on_the_runway_reads_as_landed_through_the_settle_and_does_not_fire_the_launch_milestone()
+    {
+        var (s, state) = CareerSession();
+        s.RepinPrimaryToPad();
+        // Runway-like: no deck latch, and the settle reads as airborne for a moment.
+        typeof(DemoFreePlaySession).GetField("_standingOnPadDeck", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(s, false);
+        typeof(DemoFreePlaySession).GetProperty("IsLanded")!.SetValue(s, false);
+        var obs = Assert.Single(s.BuildContractObservations(), o => !o.IsPerson);
+        Assert.Equal(ContractSituation.Landed, obs.Situation);
+        s.Contracts!.Observe(s.World.UniversalTime, new[] { obs });
+        Assert.DoesNotContain("Launch", state.Contracts!.Milestones);
+    }
+
+    [Fact]
     public void Stepping_the_session_reaches_the_orbit_milestone_and_pays_it_through_the_one_reward_function()
     {
         var (s, state) = CareerSession();

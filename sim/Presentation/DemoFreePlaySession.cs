@@ -1025,6 +1025,9 @@ public sealed partial class DemoFreePlaySession
         SetPrimaryPhysics(phys);
         SpawnedOnPad = true;
         _standingOnPadDeck = true;
+        _siteHoldOver = false;
+        _siteHoldTouched = false;
+        _siteHoldAltitude = double.NaN;
         // Placed on the pad: any facility surface it was resting on no longer applies.
         _restingSurfaceRadiusMetres = 0;
         IsLanded = true;

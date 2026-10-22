@@ -10,7 +10,7 @@
 ## Change
 
 - `ContractEngine.OnPartsActivated`: judges a part test at the moment of activation against the vessel the part was on (same `TestRefusal` the conditions panel and "Run test" use; the pad counts as landed through `SituationMeets`). The session calls it before the split on staging and on "decouple here" (`NoteDecouplersFiring`). Engine-type parts keep the polled path.
-- The primary vessel reads as prelaunch while the pad-deck latch is set (cleared on lift-off), whatever the settle says, so no flying situation before a real launch. The runway has no such latch and is not covered.
+- The primary vessel reads as prelaunch while the pad-deck latch is set (cleared on lift-off), whatever the settle says, so no flying situation before a real launch. The runway has no deck latch, so a polled hold (`SiteHoldApplies`) keeps a spawned craft landed until it has touched down and left the ground again, or is more than 10 m above where it was first seen; a flight resumed in the air (first look more than 30 m above the site) is not held.
 
 ## Outcome
 

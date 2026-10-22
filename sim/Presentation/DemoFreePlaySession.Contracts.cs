@@ -241,6 +241,42 @@ public sealed partial class DemoFreePlaySession
         return null;
     }
 
+    private bool _siteHoldOver;
+    private bool _siteHoldTouched;
+    private double _siteHoldAltitude = double.NaN;
+
+    /// <summary>
+    /// Plan 507: a craft placed on a launch site (the runway has no deck latch) reads as landed through its spawn settle, until it has touched down and left the ground again or is clearly above where it was placed.
+    /// Polled by the contracts clock, so it needs no hook in the physics.
+    /// </summary>
+    private bool SiteHoldApplies(int i, int bodyId, bool landed, double altitude0)
+    {
+        if (i != PrimaryVesselIndex || !SpawnedOnPad || IsCrashed || bodyId != PadBodyId || _siteHoldOver)
+            return false;
+        if (double.IsNaN(_siteHoldAltitude))
+        {
+            // A flight resumed in the air is not a spawn settle: the first look must be near the site's own height.
+            var siteAltitude = PadBodyFixedPosition.Magnitude - (FindBody(World, PadBodyId).EquatorialRadius ?? 0.0);
+            if (!landed && altitude0 - siteAltitude > 30.0)
+            {
+                _siteHoldOver = true;
+                return false;
+            }
+            _siteHoldAltitude = altitude0;
+        }
+        if (landed)
+        {
+            _siteHoldTouched = true;
+            return true;
+        }
+        if (_siteHoldTouched || altitude0 - _siteHoldAltitude > 10.0)
+        {
+            _siteHoldOver = true;
+            return false;
+        }
+        return true;
+    }
+
     private VesselObservation? ContractObservationOf(int i)
     {
         {
@@ -256,7 +292,7 @@ public sealed partial class DemoFreePlaySession
             // Plan 507: a craft just placed on the pad settles from a few cm above the deck and reads as flying until it touches down; it is on the pad (prelaunch) until it leaves under its own power
             // (the latch is cleared on lift-off), so the first-launch milestone fires on a real launch, not on the spawn settle.
             var onPad = i == PrimaryVesselIndex && SpawnedOnPad && _standingOnPadDeck && !IsCrashed && body.Id == PadBodyId;
-            if (onPad)
+            if (onPad || SiteHoldApplies(i, body.Id, landed, altitude0: state is { } sh ? sh.Position.Magnitude - (body.EquatorialRadius ?? 0.0) : 0.0))
                 situation = VesselSituation.Landed;
             var radius = body.EquatorialRadius ?? 0.0;
             var altitude = state is { } s0 ? s0.Position.Magnitude - radius : 0.0;
