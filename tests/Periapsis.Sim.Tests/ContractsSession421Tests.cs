@@ -128,6 +128,17 @@ public class ContractsSession421Tests
     }
 
     [Fact]
+    public void Plan507_a_craft_placed_on_the_pad_reads_as_prelaunch_while_it_settles_and_does_not_fire_the_launch_milestone()
+    {
+        var (s, state) = CareerSession();
+        s.RepinPrimaryToPad();
+        var obs = Assert.Single(s.BuildContractObservations(), o => !o.IsPerson);
+        Assert.Equal(ContractSituation.PreLaunch, obs.Situation);
+        s.Contracts!.Observe(s.World.UniversalTime, new[] { obs });
+        Assert.DoesNotContain("Launch", state.Contracts!.Milestones);
+    }
+
+    [Fact]
     public void Stepping_the_session_reaches_the_orbit_milestone_and_pays_it_through_the_one_reward_function()
     {
         var (s, state) = CareerSession();

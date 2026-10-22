@@ -448,6 +448,50 @@ public class Contracts421Tests
     }
 
     [Fact]
+    public void Plan507_a_decoupler_type_test_part_staged_on_the_pad_is_judged_on_the_vessel_it_left_not_on_the_debris()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        p.PartName = "pylonX";
+        p.TestSituation = ContractSituation.Landed;
+        p.Constraints = new List<ParamConstraint>();
+        // The debris the pylon became is airborne for a moment: polling alone never completes it and must not be the judge.
+        var pylon = new PartRef("p1", "pylonX");
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("debris", p.Body!, ContractSituation.Flying, altitude: 3, parts: new[] { pylon }) });
+        Assert.Equal(ContractState.Active, c.State);
+        // At the moment of staging the vessel it was on stands on the pad.
+        Assert.True(f.Engine.OnPartsActivated(Obs("pod", p.Body!, ContractSituation.PreLaunch, parts: new[] { pylon }), new[] { pylon }, f.Ut + 2));
+        Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
+    public void Plan507_a_decoupler_type_test_part_fired_in_the_wrong_place_does_not_count()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        p.PartName = "pylonX";
+        p.TestSituation = ContractSituation.Landed;
+        p.Constraints = new List<ParamConstraint>();
+        var pylon = new PartRef("p1", "pylonX");
+        Assert.False(f.Engine.OnPartsActivated(Obs("pod", p.Body!, ContractSituation.Flying, altitude: 2000, parts: new[] { pylon }), new[] { pylon }, f.Ut + 1));
+        Assert.Equal(ContractState.Active, c.State);
+    }
+
+    [Fact]
+    public void Plan507_an_engine_type_test_part_staged_on_the_pad_still_completes_through_the_polled_check()
+    {
+        var (f, c) = Accepted(ContractTypes.Test);
+        var p = FlyingTest(c);
+        p.TestSituation = ContractSituation.Landed;
+        p.Constraints = new List<ParamConstraint>();
+        var part = new[] { new PartRef("p1", "engineX") };
+        f.Engine.Observe(f.Ut + 1, new[] { Obs("v", p.Body!, ContractSituation.Landed, parts: part) });
+        Assert.Equal(ContractState.Active, c.State);
+        f.Engine.Observe(f.Ut + 2, new[] { Obs("v", p.Body!, ContractSituation.PreLaunch, parts: part, activated: part) });
+        Assert.Equal(ContractState.Completed, c.State);
+    }
+
+    [Fact]
     public void Running_the_test_by_hand_counts_only_inside_the_parameters_and_says_why_not()
     {
         var (f, c) = Accepted(ContractTypes.Test);

@@ -934,6 +934,7 @@ public sealed partial class DemoFreePlaySession
             return "part not found";
         if (!_decouplerPartNames.Contains(partName))
             return "not a decoupler";
+        NoteDecouplersFiring(vesselIndex, new[] { partInstanceId });
         return SplitAtParts(vesselIndex, new[] { partInstanceId }, withEjection: true);
     }
 

@@ -402,6 +402,34 @@ public sealed partial class ContractEngine
         return refusal;
     }
 
+    /// <summary>
+    /// Plan 507: parts that leave the vessel when they fire (decouplers, pylons) never stay in its activated set, so the once-a-second check cannot see them. The session calls this at the moment of activation with the
+    /// vessel as it was just before the split; the test is judged against that vessel's situation, the one the conditions panel shows, not the debris the part becomes. Returns true when a test was completed.
+    /// </summary>
+    public bool OnPartsActivated(VesselObservation v, IEnumerable<PartRef> parts, double ut)
+    {
+        var done = false;
+        foreach (var part in parts)
+        {
+            foreach (var c in _book.ActiveContracts.ToList())
+            {
+                foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && p.PartName == part.Name).ToList())
+                {
+                    if (TestRefusal(p, v) is { } why)
+                    {
+                        p.Detail = "activated, but " + why;
+                        continue;
+                    }
+                    MarkComplete(c, p, v.Name, ut);
+                    done = true;
+                }
+            }
+        }
+        if (done)
+            _save?.Invoke();
+        return done;
+    }
+
     /// <summary>True when every limit holds for the vessel; otherwise <paramref name="why"/> names the first that does not (<c>docs/36</c> section 4.4: the plain and the environment variants are read alike, <c>[H]</c>).</summary>
     public static bool ConstraintsMet(IReadOnlyList<ParamConstraint> constraints, VesselObservation v, out string why)
     {

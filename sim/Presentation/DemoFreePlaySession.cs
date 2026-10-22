@@ -3569,6 +3569,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 }
                 if (decouplerIds.Count > 0)
                 {
+                    NoteDecouplersFiring(PrimaryVesselIndex, decouplerIds);
                     SplitAtParts(PrimaryVesselIndex, decouplerIds, withEjection: true);
                     decouplersCut = decouplerIds.Count;
                 }

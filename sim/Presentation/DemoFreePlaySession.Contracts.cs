@@ -253,6 +253,11 @@ public sealed partial class DemoFreePlaySession
             var landed = IsVesselLanded(i);
             var state = PositionOf(i, body);
             var situation = ClassifySituation(landed, body, state, IsSplashedVessel(i));
+            // Plan 507: a craft just placed on the pad settles from a few cm above the deck and reads as flying until it touches down; it is on the pad (prelaunch) until it leaves under its own power
+            // (the latch is cleared on lift-off), so the first-launch milestone fires on a real launch, not on the spawn settle.
+            var onPad = i == PrimaryVesselIndex && SpawnedOnPad && _standingOnPadDeck && !IsCrashed && body.Id == PadBodyId;
+            if (onPad)
+                situation = VesselSituation.Landed;
             var radius = body.EquatorialRadius ?? 0.0;
             var altitude = state is { } s0 ? s0.Position.Magnitude - radius : 0.0;
             var atmosphereTop = body.AtmosphereTopAltitude ?? 0.0;
@@ -300,7 +305,7 @@ public sealed partial class DemoFreePlaySession
             return new VesselObservation(
                 string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i : entry.Vessel.Name!,
                 bodyName,
-                ContractSituationOf(situation, i == PrimaryVesselIndex && StandingOnPadDeck),
+                ContractSituationOf(situation, onPad),
                 altitude,
                 speed,
                 i == PrimaryVesselIndex ? _lastAir.Density : 0.0,
@@ -423,6 +428,15 @@ public sealed partial class DemoFreePlaySession
             return (false, "position unknown");
         var refusal = ContractEngine.TestRefusal(parameter, observation);
         return (refusal is null, refusal);
+    }
+
+    /// <summary>Plan 507: decoupler-type parts are about to fire on <paramref name="vesselIndex"/>: a part test of one is judged on the vessel as it is now, before the split.</summary>
+    private void NoteDecouplersFiring(int vesselIndex, IEnumerable<string> partIds)
+    {
+        if (!ContractsActive || vesselIndex < 0 || vesselIndex >= World.Vessels.Count || ContractObservationOf(vesselIndex) is not { } observation)
+            return;
+        var entry = World.Vessels[vesselIndex];
+        Contracts!.OnPartsActivated(observation, partIds.Select(id => new PartRef(id, PartNameOf(entry, id))), World.UniversalTime);
     }
 
     /// <summary>Runs the contract test of a part by hand (<see cref="ActionRunTest"/>). Null when it counted, else why it did not.</summary>
