@@ -49,7 +49,9 @@ public class Contracts426Tests
             var distance = ContractEngine.WaypointDistance(p, Obs("x", "Home", ContractSituation.Landed, bodyFixed: At(SiteLatitude, SiteLongitude)));
             Assert.InRange(distance!.Value, 0.0, f.Tuning.SurveyHomeNearbyMetres * 1.05);
             Assert.NotEqual(WaypointBand.High, p.Band); // above the air needs the space milestone
-            Assert.Equal(p.Band == WaypointBand.Ground ? 500.0 : 5000.0, p.RangeMetres);
+            // Near the space centre only the loose type: the data's range times the band's loose factor (plan 483).
+            var baseRange = p.Band == WaypointBand.Ground ? 500.0 : 5000.0;
+            Assert.Equal(baseRange * f.Tuning.SurveyLooseRadiusFactor[p.Band!.Value], p.RangeMetres);
         }
         // 3000 advance; 5300 + 800 per waypoint; 3 science and 9 + 3 reputation per waypoint.
         Assert.Equal(3000.0, c.Rewards.AdvanceFunds, 9);
@@ -63,7 +65,7 @@ public class Contracts426Tests
     [Fact]
     public void A_harder_survey_has_more_waypoints_and_the_waypoint_rewards_add_up()
     {
-        var f = Fixture(7, null, "Launch", "Space", "Orbit:Home", "Flyby:Moon", "Orbit:Moon");
+        var f = Fixture(7, t => t.SurveyPreciseChance = 0.0, "Launch", "Space", "Orbit:Home", "Flyby:Moon", "Orbit:Moon");
         var c = f.Offer(ContractTypes.Survey, x => x.Prestige == ContractPrestige.Exceptional && x.Body == "Home");
         Assert.NotNull(c);
         Assert.InRange(c!.Parameters.Count, 1, 3);
@@ -107,7 +109,7 @@ public class Contracts426Tests
     [Fact]
     public void A_waypoint_completes_only_from_the_experiment_run_inside_its_range_and_band_and_pays_out()
     {
-        var f = Fixture();
+        var f = Fixture(7, t => { t.SurveyPreciseMinDistanceMetres = 0.0; t.SurveyPreciseChance = 1.0; }); // the precise type: the data's 500 m
         var c = f.Offer(ContractTypes.Survey, x => x.Parameters[0].NeedsEva && x.Parameters[0].Band == WaypointBand.Ground);
         Assert.NotNull(c);
         f.Accept(c!);
@@ -516,3 +518,4 @@ public class Contracts426Tests
         Assert.StartsWith("@" + ContractTextKeys.JoinThree + "|", ContractGenerator.CapabilitiesPhrase(ContractCapabilities.All));
     }
 }
+

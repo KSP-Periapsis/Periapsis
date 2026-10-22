@@ -91,26 +91,6 @@ trivial, significant and exceptional tiers, plans 421/422) but the UI doesn't sh
 every contract row and in the details, in Mission Control and the in-flight and editor contract panels (see backlog
 `editor-contracts-panel`). Use the UI kit.
 
-### Focused survey contracts are too hard for their reward (500 m waypoints) - [reported, owner 2026-10-21; owner design choice]
-Focused survey contracts ask for readings within about 500 m of each waypoint. That takes a very precise landing or a
-very long flight or drive, and the reward doesn't match. First check where the 500 m comes from: the install's
-contract config (survey parameters in `Contracts.cfg` and similar), or a value of ours (plans 421, 426). If it's ours and
-wrong, fix it to the install's value.
-Owner design choice, an improvement over the original: split surveys into types with different trade-offs, e.g.
-- a loose type: much larger waypoint radius, normal reward;
-- a precise type: the tight radius, with a clearly bigger reward (funds, science and reputation).
-Keep the radii and reward multipliers per type in one tunable place, and show the radius in the contract text and on
-the waypoint marker.
-Working (owner, 2026-10-21): survey contracts complete as expected, and reverting after a completed contract behaves
-correctly.
-Distance filter (owner, 2026-10-21): a survey close to KSC is easy to reach precisely, so it must not get the precise
-type's small radius or bigger reward. Choose the type, and scale the reward, by distance from the launch site. Near KSC,
-only the loose type with its normal reward. Far away, the precise type is allowed with its bonus. Put the distance
-thresholds next to the radii and multipliers.
-Difficulty stars follow the type (owner, 2026-10-21): the loose type keeps the low rating today's surveys likely have
-(one star), and the precise, higher-reward type gets a higher star rating. Link this with the "Contracts show no
-difficulty" entry.
-
 ### Five bodies turn with an assumed day: owner measurement needed - [blocked, plan 347]
 
 Every body now turns with the rotation period stored in its `CelestialBody` object (`docs/15` section 11). Four bodies (ids 6, 9, 13, 14) store a 100 s placeholder, not a period: `StockBodyConfigGenerator.ResolveRotationPeriod` turns them once per orbit about their parent (`[H]`, a guess that they are locked to their orbits). Id 12 stores the home body's 21,600 s, probably a copied default, and uses it. **Owner measurement needed: one sidereal day for ids 6, 9, 12, 13, 14** (an observation record in `docs/observations/`); add a `RotationPeriods` row with the record as its `Source` and the row wins. [blocked]

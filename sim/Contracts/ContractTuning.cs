@@ -106,6 +106,29 @@ public sealed class ContractTuning
     /// <summary>The trigger range of a waypoint in the air below its threshold, metres (<c>[H]</c>: between the data's ground and high ranges).</summary>
     public double SurveyLowRangeMetres { get; set; } = 5_000.0;
 
+    /// <summary>
+    /// Survey types (plan 483, owner design choice; the data has one trigger range per band, which is the precise type's). A loose waypoint's radius is the data's range times its band's factor here, and it pays the normal reward.
+    /// </summary>
+    public Dictionary<WaypointBand, double> SurveyLooseRadiusFactor { get; } = new() { [WaypointBand.Ground] = 10.0, [WaypointBand.Low] = 2.0, [WaypointBand.High] = 2.0 };
+
+    /// <summary>A waypoint nearer the launch site than this (metres along the surface) is always loose, with the normal reward: it is easy to reach precisely.</summary>
+    public double SurveyPreciseMinDistanceMetres { get; set; } = 30_000.0;
+
+    /// <summary>Beyond the minimum distance, the chance that a waypoint is the precise type.</summary>
+    public double SurveyPreciseChance { get; set; } = 0.5;
+
+    /// <summary>The reward factor (funds, science and reputation) of a precise waypoint just past the minimum distance.</summary>
+    public double SurveyPreciseRewardMultiplier { get; set; } = 2.0;
+
+    /// <summary>The reward factor of a precise waypoint at or beyond <see cref="SurveyPreciseFullDistanceMetres"/>, and at a body with no known launch site.</summary>
+    public double SurveyPreciseMaxRewardMultiplier { get; set; } = 3.0;
+
+    /// <summary>The distance from the launch site at which the precise reward factor reaches its maximum, metres.</summary>
+    public double SurveyPreciseFullDistanceMetres { get; set; } = 300_000.0;
+
+    /// <summary>How many prestige steps (stars) a contract with a precise waypoint is raised above its normal prestige, capped at the highest.</summary>
+    public int SurveyPreciseStarBonus { get; set; } = 1;
+
     /// <summary>The crew capacity a new station or outpost has to have, by prestige (<c>[H]</c>).</summary>
     public Dictionary<ContractPrestige, int> BuildCrew { get; } = new() { [ContractPrestige.Trivial] = 2, [ContractPrestige.Significant] = 4, [ContractPrestige.Exceptional] = 6 };
 
@@ -141,6 +164,13 @@ public sealed class ContractTuning
         new ContractTuningRow("surveyWaypoints", SurveyWaypoints[ContractPrestige.Exceptional], "[H]", "A survey has 1, 2 or 3 waypoints by prestige. The data has no count; the reward per waypoint and the trigger ranges are read. Owner observation."),
         new ContractTuningRow("surveyHomeNearbyMetres", SurveyHomeNearbyMetres, "[H]", "Easy home surveys put waypoints this near the space centre (the data only says they stay near while progress is low)."),
         new ContractTuningRow("surveyLowRangeMetres", SurveyLowRangeMetres, "[H]", "Trigger range of a waypoint in the air or below a body's threshold; the data's ground and high ranges (500 and 15,000 m) are read."),
+        new ContractTuningRow("surveyLooseRadiusGround", SurveyLooseRadiusFactor[WaypointBand.Ground], "[H]", "Plan 483, owner design choice: a loose survey waypoint's radius is the data's range times this (ground 500 m becomes 5,000 m); low and high bands have their own factor."),
+        new ContractTuningRow("surveyPreciseMinDistanceMetres", SurveyPreciseMinDistanceMetres, "[H]", "Plan 483:a survey waypoint nearer the launch site than this is always loose with the normal reward."),
+        new ContractTuningRow("surveyPreciseChance", SurveyPreciseChance, "[H]", "Plan 483:past the minimum distance, how often a waypoint is the precise type."),
+        new ContractTuningRow("surveyPreciseRewardMultiplier", SurveyPreciseRewardMultiplier, "[H]", "Plan 483:funds, science and reputation factor of a precise waypoint just past the minimum distance, rising to the maximum at the full distance."),
+        new ContractTuningRow("surveyPreciseMaxRewardMultiplier", SurveyPreciseMaxRewardMultiplier, "[H]", "Plan 483:the precise reward factor at the full distance and at a body with no launch site."),
+        new ContractTuningRow("surveyPreciseFullDistanceMetres", SurveyPreciseFullDistanceMetres, "[H]", "Plan 483:distance from the launch site at which the precise reward factor is at its maximum."),
+        new ContractTuningRow("surveyPreciseStarBonus", SurveyPreciseStarBonus, "[H]", "Plan 483:a survey with a precise waypoint shows this many more stars (prestige steps) than a loose one."),
         new ContractTuningRow("buildCrew", BuildCrew[ContractPrestige.Exceptional], "[H]", "Crew capacity of a new station or outpost: 2, 4 or 6 by prestige. The data names the request kinds, not the numbers. Owner observation."),
         new ContractTuningRow("buildCapabilities", BuildCapabilities[ContractPrestige.Exceptional], "[H]", "How many of antenna, docking port and power a new station or outpost needs: 1, 2 or 3 by prestige."),
         new ContractTuningRow("buildRequestChance", BuildRequestChance, "[H]", "How often a station or outpost contract carries one part, resource or crew request row (the rows and their weights are read)."),

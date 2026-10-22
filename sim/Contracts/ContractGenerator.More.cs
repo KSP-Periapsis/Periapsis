@@ -71,6 +71,46 @@ public sealed partial class ContractGenerator
         _ => def.Number("MaximumTriggerRange", 15000.0),
     };
 
+    /// <summary>The surface distance from a body's launch site to a place, metres; null when the body has no known launch site (plan 483).</summary>
+    public static double? DistanceFromSite(ContractBodyInfo body, double latitude, double longitude)
+    {
+        if (!body.IsHome || body.Site is not { } site || body.Radius <= 0.0)
+            return null;
+        const double ToRad = System.Math.PI / 180.0;
+        var a = site.LatitudeDegrees * ToRad;
+        var b = latitude * ToRad;
+        var dLon = (longitude - site.LongitudeDegrees) * ToRad;
+        var cos = System.Math.Sin(a) * System.Math.Sin(b) + System.Math.Cos(a) * System.Math.Cos(b) * System.Math.Cos(dLon);
+        return body.Radius * System.Math.Acos(System.Math.Clamp(cos, -1.0, 1.0));
+    }
+
+    /// <summary>
+    /// Plan 483: the type of a survey waypoint <paramref name="distanceMetres"/> from the launch site (null: no site known, treated as far) and its reward factor. Near the site only the loose type with the normal
+    /// reward; beyond <see cref="ContractTuning.SurveyPreciseMinDistanceMetres"/> the precise type, with probability <see cref="ContractTuning.SurveyPreciseChance"/>, paying a factor that rises with the distance.
+    /// </summary>
+    public (bool Precise, double RewardMultiplier) ChooseSurveyType(double? distanceMetres, ContractRandom rng)
+    {
+        if (distanceMetres is { } near && near < _tuning.SurveyPreciseMinDistanceMetres)
+            return (false, 1.0);
+        if (rng.NextDouble() >= _tuning.SurveyPreciseChance)
+            return (false, 1.0);
+        return (true, PreciseRewardMultiplier(distanceMetres));
+    }
+
+    /// <summary>The precise reward factor at a distance from the launch site: the base factor at the minimum distance, the maximum at the full distance and beyond (and with no site known).</summary>
+    public double PreciseRewardMultiplier(double? distanceMetres)
+    {
+        if (distanceMetres is not { } d)
+            return _tuning.SurveyPreciseMaxRewardMultiplier;
+        var span = _tuning.SurveyPreciseFullDistanceMetres - _tuning.SurveyPreciseMinDistanceMetres;
+        var t = span > 0.0 ? System.Math.Clamp((d - _tuning.SurveyPreciseMinDistanceMetres) / span, 0.0, 1.0) : 1.0;
+        return _tuning.SurveyPreciseRewardMultiplier + t * (_tuning.SurveyPreciseMaxRewardMultiplier - _tuning.SurveyPreciseRewardMultiplier);
+    }
+
+    /// <summary>The radius of a waypoint of the given type in <paramref name="band"/>: the data's range for the precise type, that times the band's factor for the loose one.</summary>
+    public double SurveyRadius(ContractTypeDef def, WaypointBand band, bool precise)
+        => TriggerRange(def, band) * (precise ? 1.0 : _tuning.SurveyLooseRadiusFactor.GetValueOrDefault(band, 1.0));
+
     /// <summary>
     /// A place for a waypoint: near the space centre for an easy survey at home, else anywhere (uniform on the sphere), on dry land (the world says; no check when it does not). Null when no land was found.
     /// </summary>
@@ -148,6 +188,8 @@ public sealed partial class ContractGenerator
             CompleteArgs = new List<string> { " " + dataName, resultName },
         };
         var used = new List<(double Lat, double Lon)>();
+        var multipliers = new List<double>();
+        var anyPrecise = false;
         for (var i = 0; i < count; i++)
         {
             var option = rng.Pick(group);
@@ -155,6 +197,9 @@ public sealed partial class ContractGenerator
             if (place is not { } spot || used.Any(u => System.Math.Abs(u.Lat - spot.Latitude) < 0.01 && System.Math.Abs(u.Lon - spot.Longitude) < 0.01))
                 continue;
             used.Add((spot.Latitude, spot.Longitude));
+            var (precise, multiplier) = ChooseSurveyType(DistanceFromSite(option.Body, spot.Latitude, spot.Longitude), rng);
+            multipliers.Add(multiplier);
+            anyPrecise |= precise;
             contract.Parameters.Add(new ContractParameter
             {
                 Id = contract.Parameters.Count + 1,
@@ -162,7 +207,7 @@ public sealed partial class ContractGenerator
                 Body = option.Body.Name,
                 Latitude = spot.Latitude,
                 Longitude = spot.Longitude,
-                RangeMetres = TriggerRange(def, option.Band),
+                RangeMetres = SurveyRadius(def, option.Band, precise),
                 Band = option.Band,
                 BandThreshold = BandThreshold(def, option.Body, rng),
                 ExperimentId = option.Param.First("Experiment"),
@@ -181,12 +226,15 @@ public sealed partial class ContractGenerator
             contract.SynopsisKey = ContractTextKeys.SurveySynopsisMany;
             contract.SynopsisArgs = new List<string> { dataName, anomalyName, body0.Name, resultName };
         }
-        contract.Rewards = SurveyRewards(def, definitionPick, prestige, body0.RewardFactor, contract.Parameters.Count);
+        // The reward is the normal one times the mean of the waypoints' factors; a precise waypoint raises the contract's stars (prestige) without raising the reward a second time.
+        contract.Rewards = SurveyRewards(def, definitionPick, prestige, body0.RewardFactor, contract.Parameters.Count, multipliers.Average());
+        if (anyPrecise)
+            contract.Prestige = (ContractPrestige)System.Math.Min((int)ContractPrestige.Exceptional, (int)prestige + _tuning.SurveyPreciseStarBonus);
         return contract;
     }
 
     /// <summary>The survey's rewards: the definition's own numbers once, plus the data's per-waypoint reward for each waypoint (<c>[H]</c> reading: the two add up), then the prestige and body factors.</summary>
-    public ContractRewards SurveyRewards(ContractTypeDef def, ContractRequestDef definition, ContractPrestige prestige, double bodyFactor, int waypoints)
+    public ContractRewards SurveyRewards(ContractTypeDef def, ContractRequestDef definition, ContractPrestige prestige, double bodyFactor, int waypoints, double typeMultiplier = 1.0)
     {
         var funds = _tuning.PrestigeFunds[prestige] * bodyFactor;
         var science = _tuning.PrestigeScience[prestige] * bodyFactor;
@@ -198,10 +246,10 @@ public sealed partial class ContractGenerator
         return new ContractRewards
         {
             AdvanceFunds = System.Math.Round(def.Block("Funds", "DefaultAdvance") * funds),
-            RewardFunds = System.Math.Round(fundsReward * funds),
+            RewardFunds = System.Math.Round(fundsReward * funds * typeMultiplier),
             FailureFunds = System.Math.Round(definition.Number("FundsFailure", def.Block("Funds", "DefaultFailure")) * funds),
-            RewardScience = System.Math.Round(scienceReward * science, 1),
-            RewardReputation = System.Math.Round(reputationReward * reputation),
+            RewardScience = System.Math.Round(scienceReward * science * typeMultiplier, 1),
+            RewardReputation = System.Math.Round(reputationReward * reputation * typeMultiplier),
             FailureReputation = System.Math.Round(reputationFailure * reputation),
             DeclineReputation = System.Math.Round(reputationFailure * reputation * _tuning.DeclineReputationFraction),
         };
