@@ -59,7 +59,7 @@ public partial class Boot
         if (LoadingEnabled)
         {
             _transitionBusy = true;
-            _transitionScreen = LoadingScreen.Begin(this, title, LoadingScreen.DimOverScene);
+            _transitionScreen = LoadingScreen.Begin(this, title, LoadingScreen.DimOpaque);
             _loadingHold = true;
             _transitionScreen.Drive(TransitionSteps(step, work), () => _transitionWatch = true);
         }

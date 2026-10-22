@@ -40,6 +40,7 @@ public sealed partial class LoadingScreen : CanvasLayer
     private readonly string _title;
     private readonly float _dim;
     private Control _root = null!;
+    private ColorRect? _back;
     private Label _titleLabel = null!;
     private Label _stepLabel = null!;
     private Label _percentLabel = null!;
@@ -75,6 +76,9 @@ public sealed partial class LoadingScreen : CanvasLayer
         Name = "LoadingScreen";
         ProcessMode = ProcessModeEnum.Always;
     }
+
+    /// <summary>Plan 509: the opacity of the screen's own backdrop as drawn now (1 = nothing behind it shows).</summary>
+    public float BackdropAlpha => _back?.Color.A ?? 0f;
 
     /// <summary>The title line.</summary>
     public string Title => _title;
@@ -116,7 +120,7 @@ public sealed partial class LoadingScreen : CanvasLayer
         _root = new Control { Name = "Root", MouseFilter = Control.MouseFilterEnum.Stop, Theme = UiKit.BuildTheme() };
         _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_root);
-        var back = new ColorRect { Color = new Color(_dim >= 1f ? 0.01f : 0f, _dim >= 1f ? 0.01f : 0f, _dim >= 1f ? 0.03f : 0.02f, _dim), MouseFilter = Control.MouseFilterEnum.Ignore };
+        var back = _back = new ColorRect { Color = new Color(_dim >= 1f ? 0.01f : 0f, _dim >= 1f ? 0.01f : 0f, _dim >= 1f ? 0.03f : 0.02f, _dim), MouseFilter = Control.MouseFilterEnum.Ignore };
         back.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _root.AddChild(back);
 

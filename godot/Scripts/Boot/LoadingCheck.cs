@@ -51,6 +51,7 @@ public sealed partial class LoadingCheck : Node, IBootFlowCheck
     private int _framesWithoutScreen;
     private double _lastShown = -1;
     private bool _barWentBack;
+    private float _minBackdrop = 1f;
     private readonly HashSet<string> _stepTexts = new();
     private int _shots;
     private string _shotPrefix = "";
@@ -169,6 +170,7 @@ public sealed partial class LoadingCheck : Node, IBootFlowCheck
             if (_lastShown > screen.ShownFraction + 1e-6)
                 _barWentBack = true;
             _lastShown = screen.ShownFraction;
+            _minBackdrop = Math.Min(_minBackdrop, screen.BackdropAlpha);
             // Pictures when the bar passes a third and two thirds, and one at the start.
             if (_shotPrefix.Length > 0 && ((_shots == 0 && screen.Frames >= 4) || (_shots == 1 && screen.ShownFraction >= 0.35) || (_shots == 2 && screen.ShownFraction >= 0.70)))
             {
@@ -203,6 +205,7 @@ public sealed partial class LoadingCheck : Node, IBootFlowCheck
         _backdropFrames = 0;
         _framesWithoutScreen = 0;
         _lastShown = -1;
+        _minBackdrop = 1f;
         _barWentBack = false;
         _stepTexts.Clear();
         _shots = 0;
@@ -261,6 +264,9 @@ public sealed partial class LoadingCheck : Node, IBootFlowCheck
             Check(_screenFrames >= 3, $"{name}: the loading screen must be up for the load (frames with it: {_screenFrames})");
             Check(LoadingScreen.Current is null, $"{name}: the loading screen must be gone once the scene is ready");
             Check(!_barWentBack, $"{name}: the bar went backwards");
+            // Plan 509: a load over a running scene hides it completely until the screen itself goes (a load from the menu has the planet scene as its own backdrop).
+            if (!fromMenu)
+                Check(_minBackdrop >= 0.999f, $"{name}: the loading screen's backdrop was see-through (lowest opacity {_minBackdrop:0.00}) while it was up");
             Check(_stepTexts.Count >= (fromMenu ? 4 : 1), $"{name}: the screen must name the steps (saw {_stepTexts.Count})");
             if (fromMenu && _flow.MenuSceneNow is null && System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SCENE") == "on")
                 Check(_backdropFrames >= 3, $"{name}: the menu's planet scene must stay behind the loading screen (frames {_backdropFrames})");
