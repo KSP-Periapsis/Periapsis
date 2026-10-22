@@ -173,12 +173,13 @@ public class StoredParts446Tests
 
         _out.WriteLine($"files that hold at least one STOREDPART node: {filesWithItems}");
 
-        // Denominators measured on the reference install: 92 files hold an inventory container (84 of them contain the text STOREDPART, the empty ones included),
-        // 45 hold at least one item; 3,700 STOREDPART nodes, all in the roster's INVENTORY nodes (1,850).
-        Assert.Equal(92, filesWithModule);
-        Assert.Equal(45, filesWithItems);
-        Assert.Equal(3700, items);
-        Assert.Equal(1850, rosterNodes);
+        // Denominators first measured on the reference install: 92 files hold an inventory container, 45 hold at least one item;
+        // 3,700 STOREDPART nodes, all in the roster's INVENTORY nodes (1,850). Nearly all of these files are the owner's
+        // saves/ folder, which grows as the owner plays (plan 512: 115 files by 2026-10-22), so the census is a floor.
+        Assert.True(filesWithModule >= 92, $"{filesWithModule} files with a container");
+        Assert.True(filesWithItems >= 45, $"{filesWithItems} files with items");
+        Assert.True(items >= 3700, $"{items} stored parts");
+        Assert.True(rosterNodes >= 1850, $"{rosterNodes} roster inventory nodes");
         Assert.Equal(0, qtyAbove1);
         Assert.Equal(0, itemsWithUnknown);
         Assert.Equal(0, parseFailed);

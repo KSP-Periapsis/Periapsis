@@ -173,8 +173,10 @@ PART
             Assert.Equal(text, ActionGroups.Format(flags));
         }
         _out.WriteLine($"crafts {crafts}; action nodes {actionNodes}; assigned {assigned}; crafts with any assignment {withAny}; distinct values {distinct.Count} (all parse and print back identically)");
-        Assert.Equal(220, crafts);
-        Assert.Equal(1407, assigned);
+        // 220 crafts and 1,407 assignments when first measured; the install's saves/ folder holds the owner's own crafts and
+        // grows (plan 512: 230 by 2026-10-22), so the census is a floor.
+        Assert.True(crafts >= 220, $"{crafts} crafts");
+        Assert.True(assigned >= 1407, $"{assigned} assigned");
     }
 
     [Fact]
