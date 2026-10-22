@@ -64,6 +64,9 @@ public sealed partial class MapView
         HighlightContract(0); // plan 484
     }
 
+    /// <summary>Plan 508: the camera distance, in radii, that frames one site or a tight group of waypoints (was 2.4: a contract's marker on the ground was too small to read). [H]</summary>
+    public const double AimNearestRadii = 1.12;
+
     /// <summary>
     /// Plan 484: focuses body <paramref name="bodyId"/> and turns the camera to the middle of the given body-fixed directions (survey waypoints), far enough out that all of them show: close when they are near
     /// each other, further when they are spread over the globe.
@@ -89,9 +92,47 @@ public sealed partial class MapView
             return;
         var direction = GodotFrames.Direction(Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(centre, found.RotationAngleAt(_session.World.UniversalTime))).Normalized();
         FocusBody(bodyId);
-        _camera.OrbitMetres = (found.EquatorialRadius ?? 600_000.0) * System.Math.Clamp(2.4 + (6.0 * spread), 2.4, 8.0);
+        _camera.OrbitMetres = (found.EquatorialRadius ?? 600_000.0) * System.Math.Clamp(AimNearestRadii + (6.0 * spread), AimNearestRadii, 8.0);
         _camera.Yaw = System.Math.Atan2(direction.X, direction.Z);
         _camera.Pitch = System.Math.Clamp(System.Math.Asin(direction.Y) + 0.15, -1.3, 1.3);
+    }
+
+    /// <summary>Plan 508: a body's name beside its icon while the body is small on screen (under this many pixels of radius); a bigger disc is named on hover or focus, past its edge.</summary>
+    public const float BodyNameIconPixels = 14f;
+
+    /// <summary>What name each body's marker carried this frame ("" for none), by body id (for the harness).</summary>
+    public Dictionary<int, string> BodyNames { get; } = new();
+
+    /// <summary>The node of a body's sphere (for the harness).</summary>
+    public Node3D SphereRoot(int bodyId) => _spheres[bodyId].Root;
+
+    /// <summary>The screen radius of a body's disc in pixels (the vertical field of view is 60 degrees).</summary>
+    public float BodyDiscPixels(Node3D root)
+    {
+        var distance = (root.Position - _camera.GlobalPosition).Length();
+        if (distance <= 1e-9f)
+            return float.MaxValue;
+        return (float)(root.Basis.Scale.X / distance * GetViewport().GetVisibleRect().Size.Y / (2.0 * System.Math.Tan(Mathf.DegToRad(_camera.Fov) * 0.5)));
+    }
+
+    private void PlaceBodyName(Periapsis.Sim.Bodies.BodyRecord body, Node3D root, Color colour, bool pill)
+    {
+        var name = body.Name ?? ("Body " + body.Id);
+        var radiusPixels = BodyDiscPixels(root);
+        var shift = 0f;
+        if (radiusPixels >= BodyNameIconPixels)
+        {
+            var focused = body.Id == FocusBodyId;
+            var hovered = !_camera.IsPositionBehind(root.Position)
+                && _camera.UnprojectPosition(root.Position).DistanceTo(GetViewport().GetMousePosition()) <= radiusPixels;
+            var edgeX = _camera.IsPositionBehind(root.Position) ? float.MaxValue : _camera.UnprojectPosition(root.Position).X + radiusPixels;
+            if ((!focused && !hovered) || edgeX > GetViewport().GetVisibleRect().Size.X - UiTheme.Px(120f))
+                name = ""; // a disc that fills the view has its edge off screen: no name rather than one over its middle
+            else
+                shift = Mathf.Min(radiusPixels, 4000f) + UiTheme.Px(4f); // past the disc's edge, never over its middle
+        }
+        BodyNames[body.Id] = name;
+        _markers.Place("body" + body.Id, root.Position, _camera, colour, name, dot: false, pill: pill, labelShiftPixels: shift);
     }
 
     private void HandleStationInput(InputEvent @event)
@@ -183,8 +224,7 @@ public sealed partial class MapView
                 continue;
             var focused = body.Id == FocusBodyId;
             var isContract = _contractTargets.BodyIds.Contains(body.Id);
-            _markers.Place("body" + body.Id, entry.Root.Position, _camera, isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim,
-                body.Name ?? ("Body " + body.Id), dot: false, pill: isContract);
+            PlaceBodyName(body, entry.Root, isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim, isContract);
         }
         PlaceContractMarkers(world); // plan 426: the ghost orbits and waypoints, offered contracts' too
         _markers.End();

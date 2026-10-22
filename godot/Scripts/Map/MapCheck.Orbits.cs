@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Map;
@@ -87,7 +89,97 @@ public sealed partial class MapCheck
                 _nextAt = t + 0.5;
                 _step = 67;
                 break;
+            case 68:
+                Plan508Drive(t);
+                break;
         }
+    }
+
+    // ---- plan 508: body names, the lines outside the focused system, the closest zoom -----------------------------------------------
+
+    private int _sub508;
+
+    private void Plan508Drive(double t)
+    {
+        var extent = OrbitLines.SystemExtentMetres(_session.World, _homeId);
+        _map.FocusBody(_homeId);
+        _map.Camera.Pitch = 0.9;
+        switch (_sub508)
+        {
+            case 0:
+                _map.Camera.OrbitMetres = 2.0 * extent; // the system fills the view
+                break;
+            case 1:
+                _map.Camera.OrbitMetres = 8.0 * extent; // pulled back
+                break;
+            case 2:
+                _map.Camera.OrbitMetres = 1.0; // one wheel notch in from nothing lands on the closest zoom
+                _map.Zoom(+1);
+                break;
+        }
+        _nextAt = t + 0.5;
+        _step = 69;
+    }
+
+    private void Plan508Read(double t)
+    {
+        var home = Home();
+        var radius = home.EquatorialRadius ?? 1.0;
+        var extent = OrbitLines.SystemExtentMetres(_session.World, _homeId);
+        float starOrbits = 0f, otherMoons = 0f;
+        var homeStarOrbit = 0f;
+        foreach (var line in _map.LastSet.Lines)
+        {
+            if (line.Kind != OrbitLineKind.Body)
+                continue;
+            if (line.AttractorId == StarId)
+            {
+                starOrbits = Math.Max(starOrbits, line.Alpha);
+                if (line.OwnerId == _homeId)
+                    homeStarOrbit = line.Alpha;
+            }
+            else if (line.AttractorId != _homeId)
+            {
+                otherMoons = Math.Max(otherMoons, line.Alpha);
+            }
+        }
+        var names = new Dictionary<string, object?>();
+        foreach (var pair in _map.BodyNames)
+            names[pair.Key.ToString(CultureInfo.InvariantCulture)] = pair.Value;
+        var section = new Dictionary<string, object?>
+        {
+            ["cameraMetres"] = _map.Camera.OrbitMetres,
+            ["cameraRadii"] = _map.Camera.OrbitMetres / radius,
+            ["systemExtentMetres"] = extent,
+            ["maxAlphaOfPlanetOrbitsRoundTheStar"] = starOrbits,
+            ["alphaOfHomeOrbitRoundTheStar"] = homeStarOrbit,
+            ["maxAlphaOfOtherSystemsMoonOrbits"] = otherMoons,
+            ["homeDiscRadiusPixels"] = _map.BodyDiscPixels(_map.SphereRoot(_homeId)),
+            ["bodyNames"] = names,
+        };
+        var key = "plan508-" + _sub508.ToString(CultureInfo.InvariantCulture);
+        _report[key] = section;
+        switch (_sub508)
+        {
+            case 0:
+                if (starOrbits > 0.01f || otherMoons > 0.01f)
+                    Fail($"plan 508: lines outside the system still drawn with the system filling the view (planets {starOrbits:F2}, other moons {otherMoons:F2})");
+                break;
+            case 1:
+                if (homeStarOrbit < 0.99f || starOrbits < 0.99f)
+                    Fail($"plan 508: the planets' orbits must be back in full when pulled back ({starOrbits:F2})");
+                break;
+            case 2:
+                if (_map.Camera.OrbitMetres / radius > 1.06)
+                    Fail($"plan 508: the closest zoom is {_map.Camera.OrbitMetres / radius:F3} radii, expected 1.05");
+                if (_map.BodyNames.TryGetValue(_homeId, out var name) && name.Length > 0)
+                    Fail("plan 508: the home body is named over its disc at the closest zoom");
+                break;
+        }
+        _saveShot(System.IO.Path.Combine(_outDir, key + ".png"));
+        _nextAt = t + 0.1;
+        _sub508++;
+        _step = _sub508 < 3 ? 68 : 70;
     }
 
     /// <summary>Reads and shots of the orbit phase.</summary>
@@ -163,9 +255,12 @@ public sealed partial class MapCheck
                 _saveShot(System.IO.Path.Combine(_outDir, "orbits-big-planet.png"));
                 _report["orbitsBigPlanet"] = section;
                 _nextAt = t + 0.1;
-                _step = 70;
+                _step = 68;
                 break;
             }
+            case 69:
+                Plan508Read(t);
+                break;
         }
     }
 }

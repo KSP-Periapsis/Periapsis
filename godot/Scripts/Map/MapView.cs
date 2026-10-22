@@ -729,8 +729,7 @@ public sealed partial class MapView : Node3D
             var focused = body.Id == FocusBodyId;
             var isTarget = _session.TargetBodyId == body.Id;
             var isContract = _contractTargets.BodyIds.Contains(body.Id);
-            _markers.Place("body" + body.Id, entry.Root.Position, _camera, isTarget ? UiTheme.MapTarget : isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim,
-                body.Name ?? ("Body " + body.Id), dot: false, pill: isContract);
+            PlaceBodyName(body, entry.Root, isTarget ? UiTheme.MapTarget : isContract ? UiTheme.MapContract : focused ? UiTheme.Accent : UiTheme.TextDim, isContract);
         }
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.contract"))
             PlaceContractMarkers(world);

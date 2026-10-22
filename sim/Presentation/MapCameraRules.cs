@@ -21,7 +21,7 @@ public static class MapCameraRules
     public const double MapMinOrbitMetres = 700_000.0;
 
     /// <summary>Plan 342: closest zoom on a focused body in the map, in its radii from the centre (a small moon then fills most of the screen).</summary>
-    public const double MapBodyMinRadii = 1.5;
+    public const double MapBodyMinRadii = 1.05; // plan 508: was 1.5; a contract's marker on the ground could not be read from 1.5 radii
 
     /// <summary>Closest zoom on a craft outside the map.</summary>
     public const double CraftMinZoomMetres = 5.0;

@@ -335,14 +335,28 @@ public class OrbitLines269Tests
     }
 
     [Fact]
-    public void Map_body_focus_zooms_to_one_and_a_half_radii_342()
+    public void Lines_outside_the_focused_system_fade_with_the_camera_distance_508()
     {
-        // A small moon (13 km) can be approached to 19.5 km, the home body (600 km) to 900 km; a craft focus and an unknown radius keep the map floor.
-        Assert.Equal(19_500.0, MapCameraRules.OrbitMinMetres(true, false, 13_000), 1e-6);
-        Assert.Equal(900_000.0, MapCameraRules.OrbitMinMetres(true, false, 600_000), 1e-6);
+        Assert.Equal(0f, OrbitLines.SystemLinesFade(2.0e7, 1.0e7), 1e-6f);   // 2 extents: hidden
+        Assert.Equal(0f, OrbitLines.SystemLinesFade(3.0e7, 1.0e7), 1e-6f);   // 3 extents: still hidden
+        Assert.Equal(0.5f, OrbitLines.SystemLinesFade(4.5e7, 1.0e7), 1e-6f); // half way
+        Assert.Equal(1f, OrbitLines.SystemLinesFade(6.0e7, 1.0e7), 1e-6f);   // 6 extents: full
+        // A planet's orbit round the star is faded, a moon of the family is not.
+        var star = OrbitLines.StarBodyId;
+        Assert.Equal(0f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, 5, star, 5, 5, false, 0.0, out _, 0f), 1e-6f);
+        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.Soi, true, 6, 5, 5, 5, false, 100.0, out _, 0f), 1e-6f);
+        Assert.Equal(1f, OrbitLines.BodyOrbitAlpha(OrbitLodTier.System, true, 3, star, 5, 5, false, 0.0, out _, 1f), 1e-6f);
+    }
+
+    [Fact]
+    public void Map_body_focus_zooms_to_a_few_percent_over_the_surface_342_508()
+    {
+        // Plan 508: 1.05 radii (was 1.5). A small moon (13 km) can be approached to 13.65 km, the home body (600 km) to 630 km; a craft focus and an unknown radius keep the map floor.
+        Assert.Equal(13_650.0, MapCameraRules.OrbitMinMetres(true, false, 13_000), 1e-6);
+        Assert.Equal(630_000.0, MapCameraRules.OrbitMinMetres(true, false, 600_000), 1e-6);
         Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, true, 13_000));
         Assert.Equal(700_000.0, MapCameraRules.OrbitMinMetres(true, false, 0.0));
-        Assert.Equal(19_500.0, MapCameraRules.ClampOrbitMetres(1_000.0, true, false, 13_000), 1e-6);
+        Assert.Equal(13_650.0, MapCameraRules.ClampOrbitMetres(1_000.0, true, false, 13_000), 1e-6);
         Assert.Equal(1.5e6, MapCameraRules.ClampOrbitMetres(1.5e6, true, false, 13_000), 1e-6);
     }
 

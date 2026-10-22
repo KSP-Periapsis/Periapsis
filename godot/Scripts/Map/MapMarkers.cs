@@ -76,7 +76,8 @@ public sealed partial class MapMarkers : Control
     /// <param name="pill">Draw the label as a kit pill (else plain text).</param>
     /// <param name="dotPixels">The dot's diameter in unscaled pixels (default <see cref="UiTheme.MapDotSize"/>).</param>
     /// <param name="outline">Plan 484: a ring round the dot in this colour (the waypoints of the chosen contract), or null for the thin dark edge every dot has.</param>
-    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null)
+    /// <param name="labelShiftPixels">Plan 508: moves the label right of where it would sit (a body's name goes past the edge of its disc, not over its middle).</param>
+    public void Place(string key, Vector3 world, Camera3D camera, Color color, string text, bool dot, bool pill, float? dotPixels = null, Color? outline = null, float labelShiftPixels = 0f)
     {
         if (camera.IsPositionBehind(world))
             return;
@@ -84,7 +85,7 @@ public sealed partial class MapMarkers : Control
         var size = GetViewportRect().Size;
         if (screen.X < -50 || screen.Y < -50 || screen.X > size.X + 50 || screen.Y > size.Y + 50)
             return;
-        PlaceAt(key, screen, color, text, dot, pill, dotPixels, outline);
+        PlaceAt(key, screen, color, text, dot, pill, dotPixels, outline, labelShiftPixels);
     }
 
     /// <summary>Places a dot alone at a screen position (the preview of where a click would put a node).</summary>
@@ -94,7 +95,7 @@ public sealed partial class MapMarkers : Control
     /// <summary>The outline each dot of this frame was placed with, by key (for the harness).</summary>
     public Dictionary<string, Color> Outlines { get; } = new();
 
-    private void PlaceAt(string key, Vector2 screen, Color color, string text, bool dot, bool pill, float? dotPixels, Color? outline = null)
+    private void PlaceAt(string key, Vector2 screen, Color color, string text, bool dot, bool pill, float? dotPixels, Color? outline = null, float labelShiftPixels = 0f)
     {
         if (outline is { } ring)
             Outlines[key] = ring;
@@ -173,7 +174,7 @@ public sealed partial class MapMarkers : Control
                 item.LabelSize = item.Label.GetCombinedMinimumSize();
                 item.Label.Size = item.LabelSize;
             }
-            SetLabelPosition(item, screen + new Vector2(dotSize * 0.8f, -item.LabelSize.Y * 0.5f));
+            SetLabelPosition(item, screen + new Vector2((dotSize * 0.8f) + labelShiftPixels, -item.LabelSize.Y * 0.5f));
         }
     }
 

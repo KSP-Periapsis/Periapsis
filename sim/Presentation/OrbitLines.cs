@@ -447,6 +447,50 @@ public sealed class OrbitLines
     /// With a craft focus in a flight view only the focus body's moons. <paramref name="dimmed"/> for the focused body's own orbit.
     /// </summary>
     public static float BodyOrbitAlpha(
+        OrbitLodTier tier, bool mapView, int bodyId, int parentId, int focusBodyId, int familyBodyId, bool hasCraftFocus, double apparentPixels, out bool dimmed, float systemFade = 1f)
+    {
+        var alpha = BodyOrbitAlphaUnfaded(tier, mapView, bodyId, parentId, focusBodyId, familyBodyId, hasCraftFocus, apparentPixels, out dimmed);
+        // Plan 508: lines outside the focused system's family fade out while the camera is close on that system.
+        var outsideFamily = parentId == StarBodyId || familyBodyId < 0 || parentId != familyBodyId;
+        return outsideFamily ? alpha * systemFade : alpha;
+    }
+
+    /// <summary>Plan 508: the camera distance, in the focused system's extents, inside which the lines outside the system are hidden entirely.</summary>
+    public const double SystemLinesHiddenExtents = 3.0;
+
+    /// <summary>Plan 508: the camera distance, in the focused system's extents, from which the lines outside the system are drawn in full again (smooth between).</summary>
+    public const double SystemLinesShownExtents = 6.0;
+
+    /// <summary>Plan 508: the system a focused planet's moons make is at least this many of its radii across (a planet with no or very near moons).</summary>
+    public const double SystemMinRadii = 6.0;
+
+    /// <summary>Plan 508: how far a planet's system reaches: the farthest point of its moons' orbits, never under <see cref="SystemMinRadii"/> of its radii.</summary>
+    public static double SystemExtentMetres(SimWorld world, int planetId)
+    {
+        var extent = 0.0;
+        foreach (var body in world.Bodies)
+        {
+            if (body.Id == planetId && body.EquatorialRadius is double radius)
+                extent = SystemMinRadii * radius;
+        }
+        foreach (var body in world.Bodies)
+        {
+            if (body.ParentId == planetId && body.Ephemeris is BodyEphemeris eph)
+                extent = System.Math.Max(extent, System.Math.Abs(eph.Elements.SemiMajorAxis) * (1.0 + eph.Elements.Eccentricity));
+        }
+        return extent;
+    }
+
+    /// <summary>Plan 508: 0 while the camera is close on the system (<paramref name="systemExtentMetres"/> its radius), 1 when pulled back, smooth between.</summary>
+    public static float SystemLinesFade(double cameraMetres, double systemExtentMetres)
+    {
+        if (systemExtentMetres <= 0.0)
+            return 1f;
+        var t = System.Math.Clamp((cameraMetres / systemExtentMetres - SystemLinesHiddenExtents) / (SystemLinesShownExtents - SystemLinesHiddenExtents), 0.0, 1.0);
+        return (float)(t * t * (3.0 - (2.0 * t)));
+    }
+
+    private static float BodyOrbitAlphaUnfaded(
         OrbitLodTier tier, bool mapView, int bodyId, int parentId, int focusBodyId, int familyBodyId, bool hasCraftFocus, double apparentPixels, out bool dimmed)
     {
         dimmed = false;
@@ -1138,6 +1182,10 @@ public sealed class OrbitLines
 
         var bodySamples = System.Math.Max(MinBodyOrbitSamples, SamplesPerOrbit);
         var seen = new HashSet<int>();
+        var familyId = FamilyBodyId(query.FocusBodyId, query.FocusParentId);
+        var systemFade = query.MapView && familyId >= 0 && familyId != StarBodyId
+            ? SystemLinesFade(query.OrbitMetres, SystemExtentMetres(world, familyId))
+            : 1f;
         foreach (var body in world.Bodies)
         {
             if (body.Ephemeris is not BodyEphemeris eph || body.ParentId is not int parentId)
@@ -1148,8 +1196,8 @@ public sealed class OrbitLines
             world.BodyPositions.TryGetValue(parentId, out var centre);
             var pixels = parentId == StarBodyId ? 0.0
                 : ApparentOrbitPixels(System.Math.Abs(eph.Elements.SemiMajorAxis), (centre - query.Origin).Magnitude, query.OrbitMetres, query.PixelsPerRadian);
-            var alpha = BodyOrbitAlpha(tier, query.MapView, body.Id, parentId, query.FocusBodyId, FamilyBodyId(query.FocusBodyId, query.FocusParentId), query.HasCraftFocus, pixels, out var dimmed);
-            if (alpha <= 0f)
+            var alpha = BodyOrbitAlpha(tier, query.MapView, body.Id, parentId, query.FocusBodyId, FamilyBodyId(query.FocusBodyId, query.FocusParentId), query.HasCraftFocus, pixels, out var dimmed, systemFade);
+            if (alpha <= 0.003f)
                 continue;
             var cache = GetBodyOrbit(body.Id, parent.Mu, eph.Elements, parentId, bodySamples);
             if (cache is null)
