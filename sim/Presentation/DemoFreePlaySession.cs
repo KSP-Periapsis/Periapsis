@@ -5675,7 +5675,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 : entry.Vessel.RelativeState(body.Mu).Position;
             var dist = (pos - self.Position).Magnitude;
 
-            if (dist <= VesselActivationRanges.OrbitUnpackMetres)
+            // Plan 522: inside the atmosphere the flying row applies (unpack 2 km, pack 25 km): drag works on a piece
+            // for as long as it is near, not only within the 350 m of the orbit row.
+            var inAir = _atmospheresByBodyId is { Count: > 0 }
+                && _atmospheresByBodyId.TryGetValue(body.Id, out var airSource)
+                && pos.Magnitude - airSource.BodyRadius < airSource.TopAltitude;
+            var unpackRange = inAir ? VesselActivationRanges.FlyingUnpackMetres : VesselActivationRanges.OrbitUnpackMetres;
+            var packRange = inAir ? VesselActivationRanges.FlyingPackMetres : VesselActivationRanges.OrbitPackMetres;
+            if (dist <= unpackRange)
             {
                 if (!_unpacked.ContainsKey(i))
                 {
@@ -5685,7 +5692,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     _unpacked[i] = PhysicsState.FromRails(entry.Vessel, body.Mu, mass);
                 }
             }
-            else if (dist >= VesselActivationRanges.OrbitPackMetres)
+            else if (dist >= packRange)
             {
                 _unpacked.Remove(i);
             }

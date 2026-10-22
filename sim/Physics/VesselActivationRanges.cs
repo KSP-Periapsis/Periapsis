@@ -17,6 +17,15 @@ public static class VesselActivationRanges
     /// <summary>Orbit <c>pack</c>: return it to rails. Hysteresis above unpack.</summary>
     public const double OrbitPackMetres = 350.0;
 
+    /// <summary>
+    /// Flying row (docs/09 §1.4.7), a vessel inside the atmosphere: unpack at 2 km. Plan 522: with only the 200 m orbit rows a stage
+    /// that drifted 350 m from the capsule was packed onto rails, where nothing slows it, and it flew on while the capsule braked.
+    /// </summary>
+    public const double FlyingUnpackMetres = 2000.0;
+
+    /// <summary>Flying row pack distance: 25 km (docs/09 §1.4.7).</summary>
+    public const double FlyingPackMetres = 25000.0;
+
     /// <summary>Soft bounce — docking should not look like billiards.</summary>
     public const double Restitution = 0.15;
 
