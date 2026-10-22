@@ -542,17 +542,13 @@ public sealed partial class DemoFreePlaySession
         return "You already have a " + held.Title.ToLowerInvariant() + " from " + where + " aboard";
     }
 
-    /// <summary>Plan 418: the carried result that the craft <paramref name="craftVessel"/> already holds (so boarding with it is refused), or null.</summary>
-    private ScienceData? BoardingDuplicate(int craftVessel)
+    /// <summary>Plan 511: "2 duplicate results discarded" (the message of a store or a boarding that threw duplicates away).</summary>
+    private void PostDuplicatesDiscarded(int count)
     {
-        if (World.Vessels[PrimaryVesselIndex].ScienceStates is not { Count: > 0 } map)
-            return null;
-        foreach (var text in map.Values)
-            if (ScienceStateCodec.Parse(text) is { } state)
-                foreach (var d in state.AllData())
-                    if (HeldSubject(craftVessel, d.SubjectId) is not null)
-                        return d;
-        return null;
+        if (count <= 0)
+            return;
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, "Duplicate science discarded",
+            count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " duplicate result was" : " duplicate results were") + " discarded");
     }
 
     /// <summary>Null when the container of <paramref name="partId"/> may take <paramref name="data"/> now, else why not (repeated subjects, the lab's storage).</summary>
@@ -634,9 +630,16 @@ public sealed partial class DemoFreePlaySession
         var carried = ScienceStateOf(selfVessel, selfPart);
         var kept = new List<ScienceData>();
         var moved = 0;
+        var discarded = 0;
         string? firstWhy = null;
         foreach (var d in carried.Stored)
         {
+            // Plan 511 (owner): a subject the vessel already holds is thrown away, not refused.
+            if (HeldSubject(vesselIndex, d.SubjectId) is not null)
+            {
+                discarded++;
+                continue;
+            }
             var cannot = ContainerCannotTake(vesselIndex, partId, d);
             if (cannot is null)
             {
@@ -650,7 +653,8 @@ public sealed partial class DemoFreePlaySession
             }
         }
         SetScienceState(selfVessel, selfPart, ScienceStateOf(selfVessel, selfPart).WithStored(kept));
-        return moved == 0 ? firstWhy ?? "the container takes none of it" : null;
+        PostDuplicatesDiscarded(discarded);
+        return moved == 0 && discarded == 0 ? firstWhy ?? "the container takes none of it" : null;
     }
 
     /// <summary>Null when the controlled person can take everything in <paramref name="partId"/>'s container now, else why not.</summary>

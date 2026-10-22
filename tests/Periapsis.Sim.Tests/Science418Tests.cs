@@ -109,22 +109,24 @@ public class Science418Tests
         Assert.Equal(held.SubjectId, s.ScienceStateOf(0, personPart).Module(1).Data!.SubjectId);
         Assert.Null(s.TakeExperimentData(0, personPart, 1));
 
-        // Store: the pod already holds this subject, so the person keeps it.
-        Assert.Contains("already have", s.ContainerStoreRefusal(craftIndex, pod) ?? s.StoreCarriedData(craftIndex, pod));
-        Assert.Single(s.ScienceStateOf(0, personPart).Stored);
+        // Store (plan 511): the pod already holds this subject, so the carried copy is discarded and the store still succeeds.
+        Assert.Null(s.ContainerStoreRefusal(craftIndex, pod));
+        Assert.Null(s.StoreCarriedData(craftIndex, pod));
+        Assert.Empty(s.ScienceStateOf(0, personPart).Stored);
         Assert.Single(s.ScienceStateOf(craftIndex, pod).Stored);
+        // Carry it once more for the collect and boarding checks.
+        Assert.Null(s.ExecuteAction(0, personPart, run.ActionId));
+        Assert.Null(s.TakeExperimentData(0, personPart, 1));
         // Collect all: the person already carries it, so the pod's copy stays.
         s.CollectContainerData(craftIndex, pod);
         Assert.Single(s.ScienceStateOf(craftIndex, pod).Stored);
         Assert.Single(s.ScienceStateOf(0, personPart).Stored);
-        // Boarding with a duplicate is refused; the person keeps it.
-        var why = s.WhyCannotBoard();
-        _out.WriteLine(why);
-        Assert.StartsWith("You already have", s.Board());
-        Assert.Equal(VesselKind.Eva, s.PrimaryKind);
-        // Discarding the carried copy lets them board.
-        Assert.Null(s.DiscardStoredData(0, personPart, 0));
+        // Boarding with a duplicate (plan 511) always succeeds: the carried copy is discarded, the pod keeps its one.
+        Assert.Null(s.WhyCannotBoard());
         Assert.Null(s.Board());
-        Assert.Single(s.ScienceStateOf(0, pod).Stored);
+        Assert.Equal(VesselKind.Craft, s.PrimaryKind);
+        var after = Enumerable.Range(0, s.World.Vessels.Count).First(i => s.World.Vessels[i].Kind == VesselKind.Craft);
+        Assert.Single(s.ScienceStateOf(after, pod).Stored);
+        Assert.Single(s.ScienceDataOf(after));
     }
 }

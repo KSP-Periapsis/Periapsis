@@ -362,6 +362,20 @@ public sealed partial class DemoFreePlaySession
         World.SetScienceStates(personVessel, null);
         if (carried.Count == 0)
             return;
+        // Plan 511 (owner): results the craft already holds (or that repeat inside what is carried) are discarded; boarding always succeeds.
+        var fresh = new List<ScienceData>();
+        var discarded = 0;
+        foreach (var d in carried)
+        {
+            if (HeldSubject(craftVessel, d.SubjectId) is not null || fresh.Any(f => string.Equals(f.SubjectId, d.SubjectId, StringComparison.Ordinal)))
+                discarded++;
+            else
+                fresh.Add(d);
+        }
+        carried = fresh;
+        PostDuplicatesDiscarded(discarded);
+        if (carried.Count == 0)
+            return;
         var craft = World.Vessels[craftVessel];
         var target = boardedPart;
         if (!TryFindPart(craft, boardedPart, out var boarded) || ContainerModulesOf(boarded.PartName).Count == 0)
