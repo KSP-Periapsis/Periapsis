@@ -332,30 +332,69 @@ public static class VesselAeroSampler
         var hasFlow = velocityRelativeToAtmosphere.SqrMagnitude > 0;
         foreach (var part in comRelativeParts)
         {
-            if (ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion) is not { } cube)
-                continue;
-            double[]? reductions = null;
-            dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
-            var vHat = hasFlow
-                ? Craft.CraftAssembly.BodyToAssemblyPosition(
-                    (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere)).Normalized
-                : Vec3.Zero;
-            double exposed = 0, total = 0;
-            // Inside a closed fairing (plan 131): nothing faces the flow; the radiating area stays.
-            var shielded = dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true;
-            for (var i = 0; i < 6; i++)
-            {
-                var area = cube.Faces[i].Area;
-                total += System.Math.Max(area, 0);
-                if (reductions is not null && i < reductions.Length)
-                    area -= reductions[i];
-                var cos = Vec3.Dot(DragCubeSampler.FaceNormals[i], vHat);
-                if (area > 0 && cos > 0 && !shielded)
-                    exposed += area * cos;
-            }
-            result[part.PartInstanceId] = (exposed, total);
+            if (TryPartExposure(part, orientation, velocityRelativeToAtmosphere, hasFlow, dragCubesByPartName, dragCubeLabel, dragOcclusion, out var exposed, out var total))
+                result[part.PartInstanceId] = (exposed, total);
         }
         return result;
+    }
+
+    /// <summary>
+    /// <see cref="SampleExposure"/> into arrays the caller owns (plan 500: a flight step makes no dictionary): entry i is the part at index i
+    /// of <paramref name="comRelativeParts"/>. <paramref name="has"/>[i] is false for a part with no cube (its other two entries are left
+    /// as they were); each value is <see cref="SampleExposure"/>'s, from the same code.
+    /// </summary>
+    public static void SampleExposureInto(
+        Quat orientation,
+        Vec3 velocityRelativeToAtmosphere,
+        IReadOnlyList<CraftAssemblyPart> comRelativeParts,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName,
+        string dragCubeLabel,
+        VesselDragOcclusion? dragOcclusion,
+        double[] exposedArea,
+        double[] totalArea,
+        bool[] has)
+    {
+        Guard.ThrowIfNull(comRelativeParts);
+        Guard.ThrowIfNull(dragCubesByPartName);
+        var hasFlow = velocityRelativeToAtmosphere.SqrMagnitude > 0;
+        for (var k = 0; k < comRelativeParts.Count; k++)
+        {
+            has[k] = TryPartExposure(comRelativeParts[k], orientation, velocityRelativeToAtmosphere, hasFlow, dragCubesByPartName, dragCubeLabel, dragOcclusion, out var exposed, out var total);
+            if (has[k])
+            {
+                exposedArea[k] = exposed;
+                totalArea[k] = total;
+            }
+        }
+    }
+
+    private static bool TryPartExposure(CraftAssemblyPart part, Quat orientation, Vec3 velocityRelativeToAtmosphere, bool hasFlow,
+        IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName, string dragCubeLabel, VesselDragOcclusion? dragOcclusion,
+        out double exposed, out double total)
+    {
+        exposed = 0;
+        total = 0;
+        if (ResolveCube(part, dragCubesByPartName, dragCubeLabel, dragOcclusion) is not { } cube)
+            return false;
+        double[]? reductions = null;
+        dragOcclusion?.FaceAreaReductions.TryGetValue(part.PartInstanceId, out reductions);
+        var vHat = hasFlow
+            ? Craft.CraftAssembly.BodyToAssemblyPosition(
+                (orientation * part.LocalPose.Rotation).Inverse.Rotate(velocityRelativeToAtmosphere)).Normalized
+            : Vec3.Zero;
+        // Inside a closed fairing (plan 131): nothing faces the flow; the radiating area stays.
+        var shielded = dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true;
+        for (var i = 0; i < 6; i++)
+        {
+            var area = cube.Faces[i].Area;
+            total += System.Math.Max(area, 0);
+            if (reductions is not null && i < reductions.Length)
+                area -= reductions[i];
+            var cos = Vec3.Dot(DragCubeSampler.FaceNormals[i], vHat);
+            if (area > 0 && cos > 0 && !shielded)
+                exposed += area * cos;
+        }
+        return true;
     }
 
     /// <summary>The cube <see cref="Sample"/> uses for a part: override, then chosen label, then the label fallback.</summary>

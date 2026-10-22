@@ -125,43 +125,183 @@ public sealed partial class DemoFreePlaySession
 
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        var snap = BuildThermalSnapshot(entry, parts, phys, atmosphere, body);
+        // Plan 500: every array of the step lives in the session's workspace and is reused; a steady step makes none.
+        var ws = _thermalWork;
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
+        var snap = BuildThermalSnapshot(entry, parts, phys, atmosphere, body, ws);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.snapshot", ref lap);
+        var n = parts.Count;
         var ambient = snap.Ambient;
         var flow = snap.Flow;
-        var inputs = snap.Inputs;
-        var temps = snap.Temps;
         var index = snap.Index;
-        var links = snap.Links;
         var inventory = snap.Inventory;
         var ablatorTankIndex = snap.AblatorTankIndex;
-        var exposure = snap.Exposure;
         var bodyParts = snap.BodyParts;
         var occlusion = snap.Occlusion;
         var velocityBody = snap.VelocityBody;
 
-        var stepResult = PartThermalModel.StepAblating(inputs, temps, links, flow, deltaTime);
-        var next = stepResult.Temperatures;
-        var overheated = stepResult.Overheated;
-        var map = new Dictionary<string, double>(parts.Count, StringComparer.Ordinal);
-        for (var i = 0; i < parts.Count; i++)
-            map[parts[i].PartInstanceId] = next[i];
-        World.SetPartTemperatures(PrimaryVesselIndex, map);
-        DrainAblator(inventory, ablatorTankIndex, stepResult.AblatorLostKg);
-        StepCanopies(parts, bodyParts, occlusion, velocityBody, temps, index, flow, ambient, deltaTime);
-        RefreshThermalReadouts(map, exposure);
+        Array.Copy(ws.Temps, ws.Next, n);
+        Array.Clear(ws.AblatorWork, 0, n);
+        Array.Clear(ws.Lost, 0, n);
+        PartThermalModel.StepInPlace(ws.Inputs, snap.Links, flow, deltaTime, ws.Next, ws.AblatorWork, ws.Lost, ws.Over);
+        var next = ws.Next;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.model", ref lap);
+
+        // The stored temperatures are one dictionary the session keeps and rewrites in place while the part list's lineage holds
+        // (a servo's move or a burn's mass refresh); a new list, or anything else that replaced the dictionary, makes a new one.
+        Dictionary<string, double> map;
+        if (snap.TempsReused)
+        {
+            map = ws.Map!;
+            for (var i = 0; i < n; i++)
+                map[parts[i].PartInstanceId] = next[i];
+        }
+        else
+        {
+            map = new Dictionary<string, double>(n, StringComparer.Ordinal);
+            for (var i = 0; i < n; i++)
+                map[parts[i].PartInstanceId] = next[i];
+            World.SetPartTemperatures(PrimaryVesselIndex, map);
+        }
+        ws.Map = map;
+        ws.TempsRoot = PartListLineage.RootOf(parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.map", ref lap);
+        DrainAblator(inventory, ablatorTankIndex, ws.Lost);
+        StepCanopies(parts, bodyParts, occlusion, velocityBody, ws.Temps, index, flow, ambient, deltaTime);
+        (ws.Temps, ws.Next) = (ws.Next, ws.Temps);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.ablator-canopies", ref lap);
+        RefreshThermalReadoutsStep(ws, parts);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("th.readouts", ref lap);
         LastThermalMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-        if (overheated.Count > 0)
-            ApplyOverheat(overheated.Select(i => parts[i].PartInstanceId).ToList(), body);
+        if (ws.Over.Count > 0)
+        {
+            var ids = new List<string>(ws.Over.Count);
+            for (var k = 0; k < ws.Over.Count; k++)
+                ids.Add(parts[ws.Over[k]].PartInstanceId);
+            ApplyOverheat(ids, body);
+        }
     }
 
-    /// <summary>Everything one thermal step reads, built from the current state (plan 129 split it out so the budget can be read).</summary>
-    private sealed record ThermalSnapshot(
+    /// <summary>Everything one thermal step reads, built from the current state (plan 129 split it out so the budget can be read). The arrays are the workspace's, valid until the next build into it.</summary>
+    private readonly record struct ThermalSnapshot(
         double Ambient, double Density, double Speed, double Mach, ThermalFlow Flow,
         PartThermalInput[] Inputs, double[] Temps, Dictionary<string, int> Index, List<ThermalLink> Links,
         ResourceInventory? Inventory, int[] AblatorTankIndex,
-        IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> Exposure,
-        IReadOnlyList<CraftAssemblyPart>? BodyParts, VesselDragOcclusion? Occlusion, Vec3 VelocityBody);
+        IReadOnlyList<CraftAssemblyPart>? BodyParts, VesselDragOcclusion? Occlusion, Vec3 VelocityBody,
+        bool TempsReused);
+
+    /// <summary>
+    /// Plan 500: the buffers of the thermal step, one set per session, sized to the part list. The per-part facts that a list's lineage fixes
+    /// (thermal keys, display title, ablator entry) are read once per lineage; the per-step arrays are rewritten each step.
+    /// </summary>
+    private sealed class ThermalWork
+    {
+        public object? StaticRoot;
+        public object? CatalogueRef;
+        public object? AblatorsRef;
+        public object? LocalizationRef;
+        public PartThermalKeys[] Keys = Array.Empty<PartThermalKeys>();
+        public string[] Titles = Array.Empty<string>();
+        public bool[] HasAblator = Array.Empty<bool>();
+        public Data.Parts.AblatorEntry[] Ablators = Array.Empty<Data.Parts.AblatorEntry>();
+        /// <summary>The exposure a part last had, for a step in which it has no cube (what the readout carried over).</summary>
+        public double[] LastFraction = Array.Empty<double>();
+        public double[] LastArea = Array.Empty<double>();
+
+        public PartThermalInput[] Inputs = Array.Empty<PartThermalInput>();
+        public double[] Temps = Array.Empty<double>();
+        public double[] Next = Array.Empty<double>();
+        public double[] AblatorWork = Array.Empty<double>();
+        public double[] Lost = Array.Empty<double>();
+        public double[] Exposed = Array.Empty<double>();
+        public double[] Total = Array.Empty<double>();
+        public bool[] Has = Array.Empty<bool>();
+        public int[] AblatorTank = Array.Empty<int>();
+        public readonly List<int> Over = new();
+
+        /// <summary>The list lineage <see cref="Temps"/> and <see cref="Map"/> are the temperatures of, and the dictionary the world holds them in.</summary>
+        public object? TempsRoot;
+        public Dictionary<string, double>? Map;
+
+        public readonly List<PartThermalReadout>[] Lists = { new(), new() };
+        public int Flip;
+
+        /// <summary>The occlusion with the deploy cubes laid over it, and what it was made from.</summary>
+        public VesselDragOcclusion? OcclusionBase;
+        public IReadOnlyDictionary<string, DragCube>? OcclusionCubes;
+        public VesselDragOcclusion? OcclusionWith;
+    }
+
+    private ThermalWork _thermalWork = new();
+
+    private static readonly Comparison<PartThermalReadout> ReadoutHottestFirst = static (a, b) => b.Ratio.CompareTo(a.Ratio);
+
+    /// <summary>Sizes the workspace to <paramref name="parts"/> and reads the per-lineage facts again when the lineage, or what they read, changed.</summary>
+    private void ThermalPrepare(ThermalWork ws, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        var n = parts.Count;
+        var root = PartListLineage.RootOf(parts);
+        if (ws.Keys.Length != n)
+        {
+            ws.Keys = new PartThermalKeys[n];
+            ws.Titles = new string[n];
+            ws.HasAblator = new bool[n];
+            ws.Ablators = new Data.Parts.AblatorEntry[n];
+            ws.LastFraction = new double[n];
+            ws.LastArea = new double[n];
+            ws.Inputs = new PartThermalInput[n];
+            ws.Temps = new double[n];
+            ws.Next = new double[n];
+            ws.AblatorWork = new double[n];
+            ws.Lost = new double[n];
+            ws.Exposed = new double[n];
+            ws.Total = new double[n];
+            ws.Has = new bool[n];
+            ws.AblatorTank = new int[n];
+            ws.StaticRoot = null;
+            ws.TempsRoot = null;
+        }
+        if (ReferenceEquals(ws.StaticRoot, root) && ReferenceEquals(ws.CatalogueRef, _partCatalogueByName)
+            && ReferenceEquals(ws.AblatorsRef, _ablatorsByPartName) && ReferenceEquals(ws.LocalizationRef, Localization))
+            return;
+
+        // What a readout carried for a part with no cube, by id, from the readouts the last step left (parts that stayed keep it).
+        var rootChanged = !ReferenceEquals(ws.StaticRoot, root);
+        var previous = rootChanged && _thermalReadouts.Count > 0
+            ? _thermalReadouts.ToDictionary(r => r.InstanceId, StringComparer.Ordinal)
+            : null;
+        for (var i = 0; i < n; i++)
+        {
+            var p = parts[i];
+            ws.Keys[i] = ThermalKeys(p.PartName);
+            var title = p.PartName;
+            if (_partCatalogueByName is not null && _partCatalogueByName.TryGetValue(p.PartName, out var def))
+                title = PartNameResolver.ResolveDisplayName(def, Localization);
+            ws.Titles[i] = title;
+            ws.HasAblator[i] = false;
+            ws.Ablators[i] = default;
+            if (_ablatorsByPartName is not null && _ablatorsByPartName.TryGetValue(p.PartName, out var ablator))
+            {
+                ws.HasAblator[i] = true;
+                ws.Ablators[i] = ablator;
+            }
+            if (rootChanged && previous is not null && previous.TryGetValue(p.PartInstanceId, out var old))
+            {
+                ws.LastArea[i] = old.ExposedArea;
+                ws.LastFraction[i] = old.ExposedFraction;
+            }
+            else if (rootChanged)
+            {
+                ws.LastArea[i] = 0;
+                ws.LastFraction[i] = 0;
+            }
+        }
+        ws.StaticRoot = root;
+        ws.CatalogueRef = _partCatalogueByName;
+        ws.AblatorsRef = _ablatorsByPartName;
+        ws.LocalizationRef = Localization;
+    }
 
     private sealed class ThermalStatic
     {
@@ -194,8 +334,10 @@ public sealed partial class DemoFreePlaySession
     }
 
     private ThermalSnapshot BuildThermalSnapshot(Periapsis.Sim.World.WorldVessel entry, IReadOnlyList<CraftAssemblyPart> parts,
-        PhysicsState phys, AtmosphereSource? atmosphere, BodyRecord body)
+        PhysicsState phys, AtmosphereSource? atmosphere, BodyRecord body, ThermalWork ws)
     {
+        ThermalPrepare(ws, parts);
+        var n = parts.Count;
         // The flow, in the frame the atmosphere co-rotates with (plan 021a).
         var ambient = AmbientKelvin(atmosphere, phys, out var density, out var altitude);
         var vAtm = phys.Velocity - BodyFixedFrame.SurfaceVelocity(phys.Position, body.RotationPeriod);
@@ -216,8 +358,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         // Exposure: the same cubes, occlusion and body frame VesselAeroSampler.Sample is fed (StepPowered).
-        IReadOnlyDictionary<string, (double ExposedArea, double TotalArea)> exposure =
-            new Dictionary<string, (double, double)>(StringComparer.Ordinal);
+        Array.Clear(ws.Has, 0, n);
         IReadOnlyList<CraftAssemblyPart>? bodyParts = null;
         VesselDragOcclusion? occlusion = null;
         var velocityBody = Vec3.Zero;
@@ -235,36 +376,50 @@ public sealed partial class DemoFreePlaySession
                 // Plan 493: the heat area follows the same deploy cubes the drag flies (an inflated shield's A cube, an open bay,
                 // extended gear), not the folded cube every part was heated by before.
                 if (DeployCubeOverrides(PrimaryVesselIndex, parts, null) is { } deployCubes)
-                    occlusion = occlusion with { CubeOverrides = deployCubes };
+                {
+                    // Plan 500: the copy is made again only when the occlusion or the cubes are other objects than last step's.
+                    if (!ReferenceEquals(ws.OcclusionBase, occlusion) || !ReferenceEquals(ws.OcclusionCubes, deployCubes) || ws.OcclusionWith is null)
+                    {
+                        ws.OcclusionBase = occlusion;
+                        ws.OcclusionCubes = deployCubes;
+                        ws.OcclusionWith = occlusion with { CubeOverrides = deployCubes };
+                    }
+                    occlusion = ws.OcclusionWith;
+                }
             }
             velocityBody = EffectiveAttitude.Inverse.Rotate(vAtm);
-            exposure = VesselAeroSampler.SampleExposure(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
-                dragOcclusion: occlusion);
+            VesselAeroSampler.SampleExposureInto(Quat.Identity, velocityBody, bodyParts, _dragCubesByPartName,
+                VesselAeroSampler.DefaultDragCubeLabel, occlusion, ws.Exposed, ws.Total, ws.Has);
         }
 
         var stored = entry.PartTemperatures;
         var inventory = entry.Inventory as ResourceInventory;
-        var ablatorTankIndex = new int[parts.Count];
-        var inputs = new PartThermalInput[parts.Count];
-        var temps = new double[parts.Count];
+        var ablatorTankIndex = ws.AblatorTank;
+        var inputs = ws.Inputs;
+        var temps = ws.Temps;
+        // The temperatures the last step left are this list's, in the dictionary the world still holds: no lookup per part.
+        var root = PartListLineage.RootOf(parts);
+        var tempsReused = stored is not null && ReferenceEquals(stored, ws.Map) && ReferenceEquals(ws.TempsRoot, root);
         // Plan 401: the index and the conduction links depend on the part list alone; built once per list.
         var listStatic = ThermalListStatic(parts);
         var index = listStatic.Index;
-        for (var i = 0; i < parts.Count; i++)
+        var anyBurning = _burningEnginePartIds.Count > 0;
+        for (var i = 0; i < n; i++)
         {
             var p = parts[i];
-            var keys = ThermalKeys(p.PartName);
-            var (exposed, total) = exposure.TryGetValue(p.PartInstanceId, out var e) ? e : (0.0, FallbackRadiatingArea);
-            var heat = _burningEnginePartIds.Contains(p.PartInstanceId)
+            var keys = ws.Keys[i];
+            var exposed = ws.Has[i] ? ws.Exposed[i] : 0.0;
+            var total = ws.Has[i] ? ws.Total[i] : FallbackRadiatingArea;
+            var heat = anyBurning && _burningEnginePartIds.Contains(p.PartInstanceId)
                 ? PartThermalModel.EngineHeat(keys.HeatProduction, _controls.Throttle)
                 : 0;
             ablatorTankIndex[i] = -1;
             double ablatorKg = 0;
             AblatorSpec? ablatorSpec = null;
             double ablatorMaxKg = 0;
-            if (_ablatorsByPartName is not null && inventory is not null
-                && _ablatorsByPartName.TryGetValue(p.PartName, out var ablator))
+            if (ws.HasAblator[i] && inventory is not null)
             {
+                var ablator = ws.Ablators[i];
                 ablatorTankIndex[i] = AblatorTankIndex(inventory, p.PartInstanceId, ablator.ResourceName);
                 if (ablatorTankIndex[i] >= 0)
                 {
@@ -279,13 +434,14 @@ public sealed partial class DemoFreePlaySession
                 PartThermalModel.HeatCapacity(p.MassKg ?? FallbackPartMassKg, keys.ThermalMassModifier),
                 keys.LimitKelvin, keys.Emissivity, exposed, total > 0 ? total : FallbackRadiatingArea, heat,
                 ablatorKg, ablatorSpec, ablatorMaxKg);
-            temps[i] = stored is not null && stored.TryGetValue(p.PartInstanceId, out var t) ? t : ambient;
+            if (!tempsReused)
+                temps[i] = stored is not null && stored.TryGetValue(p.PartInstanceId, out var t) ? t : ambient;
         }
 
         var links = listStatic.Links;
 
         return new ThermalSnapshot(ambient, density, speed, machNumber, flow, inputs, temps, index, links, inventory,
-            ablatorTankIndex, exposure, bodyParts, occlusion, velocityBody);
+            ablatorTankIndex, bodyParts, occlusion, velocityBody, tempsReused);
     }
 
     /// <summary>One conduction link of a part: the partner, and the conductance, W/K.</summary>
@@ -316,7 +472,7 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { Count: > 0 } parts)
             return result;
-        var snap = BuildThermalSnapshot(entry, parts, phys, PrimaryAtmosphere(), body);
+        var snap = BuildThermalSnapshot(entry, parts, phys, PrimaryAtmosphere(), body, new ThermalWork());
         for (var i = 0; i < parts.Count; i++)
         {
             var p = parts[i];
@@ -642,20 +798,66 @@ public sealed partial class DemoFreePlaySession
             list.Add(new PartThermalReadout(p.PartInstanceId, title, t, ThermalKeys(p.PartName).LimitKelvin, fraction, exposedArea,
                 ablatorLeft, ablatorMax));
         }
-        // Plan 119 §4: an open canopy is its own line.
-        if (_canopyKelvin.Count > 0 && _parachuteDataByPartName is not null)
+        AppendCanopyReadouts(list, parts);
+        list.Sort(ReadoutHottestFirst);
+        _thermalReadouts = list;
+    }
+
+    /// <summary>Plan 119 §4: an open canopy is its own line.</summary>
+    private void AppendCanopyReadouts(List<PartThermalReadout> list, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        if (_canopyKelvin.Count == 0 || _parachuteDataByPartName is null)
+            return;
+        for (var i = 0; i < parts.Count; i++)
         {
-            foreach (var p in parts)
-            {
-                if (!_canopyKelvin.TryGetValue(p.PartInstanceId, out var ck)
-                    || !_parachuteDataByPartName.TryGetValue(p.PartName, out var chute))
-                    continue;
-                var area = _canopyExposedArea.TryGetValue(p.PartInstanceId, out var ca) ? ca : 0.0;
-                list.Add(new PartThermalReadout(p.PartInstanceId + CanopyThermalModel.ReadoutSuffix,
-                    PartTitle(p.PartName) + " canopy", ck, chute.CanopyMaxTempKelvin, area > 0 ? 1.0 : 0.0, area));
-            }
+            var p = parts[i];
+            if (!_canopyKelvin.TryGetValue(p.PartInstanceId, out var ck)
+                || !_parachuteDataByPartName.TryGetValue(p.PartName, out var chute))
+                continue;
+            var area = _canopyExposedArea.TryGetValue(p.PartInstanceId, out var ca) ? ca : 0.0;
+            list.Add(new PartThermalReadout(p.PartInstanceId + CanopyThermalModel.ReadoutSuffix,
+                PartTitle(p.PartName) + " canopy", ck, chute.CanopyMaxTempKelvin, area > 0 ? 1.0 : 0.0, area));
         }
-        list.Sort((a, b) => b.Ratio.CompareTo(a.Ratio));
+    }
+
+    /// <summary>
+    /// The readouts after a thermal step (plan 500), from the workspace's arrays into one of two lists the workspace alternates between
+    /// (a reader holding the last step's list sees it whole). The values are those <see cref="RefreshThermalReadouts"/> gives for the same
+    /// step: a part with no cube keeps the exposure its readout last had.
+    /// </summary>
+    private void RefreshThermalReadoutsStep(ThermalWork ws, IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        ws.Flip ^= 1;
+        var list = ws.Lists[ws.Flip];
+        list.Clear();
+        var inventory = World.Vessels[PrimaryVesselIndex].Inventory as ResourceInventory;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            double fraction, exposedArea;
+            if (ws.Has[i])
+            {
+                exposedArea = ws.Exposed[i];
+                fraction = ws.Total[i] > 0 ? exposedArea / ws.Total[i] : 0;
+                ws.LastArea[i] = exposedArea;
+                ws.LastFraction[i] = fraction;
+            }
+            else
+            {
+                exposedArea = ws.LastArea[i];
+                fraction = ws.LastFraction[i];
+            }
+            double ablatorLeft = 0, ablatorMax = 0;
+            var ti = ws.AblatorTank[i];
+            if (inventory is not null && ti >= 0)
+            {
+                ablatorLeft = inventory.Tanks[ti].Amount;
+                ablatorMax = inventory.Tanks[ti].MaxAmount;
+            }
+            list.Add(new PartThermalReadout(parts[i].PartInstanceId, ws.Titles[i], ws.Temps[i], ws.Keys[i].LimitKelvin, fraction, exposedArea,
+                ablatorLeft, ablatorMax));
+        }
+        AppendCanopyReadouts(list, parts);
+        list.Sort(ReadoutHottestFirst);
         _thermalReadouts = list;
     }
 }

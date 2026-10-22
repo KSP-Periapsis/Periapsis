@@ -222,10 +222,33 @@ public static class PartThermalModel
         var t = new double[parts.Count];
         var ablator = new double[parts.Count];
         var lost = new double[parts.Count];
+        var over = new List<int>();
+        for (var i = 0; i < t.Length; i++)
+            t[i] = temperatures[i];
+        StepInPlace(parts, links, flow, deltaTime, t, ablator, lost, over);
+        return new ThermalStepResult(t, over, lost);
+    }
+
+    /// <summary>
+    /// <see cref="StepAblating"/> on buffers the caller owns (plan 500: a flight step makes no arrays). <paramref name="t"/> holds the
+    /// temperatures on entry and the new ones on return; <paramref name="ablator"/> and <paramref name="lost"/> are zero on entry
+    /// (the call fills the first from the parts and the second with what each lost); <paramref name="over"/> is cleared and gets the
+    /// indices above their limit. All four are as long as <paramref name="parts"/>. The arithmetic is <see cref="StepAblating"/>'s,
+    /// statement for statement, so the two agree to the bit.
+    /// </summary>
+    public static void StepInPlace(
+        IReadOnlyList<PartThermalInput> parts,
+        IReadOnlyList<ThermalLink>? links,
+        ThermalFlow flow,
+        double deltaTime,
+        double[] t,
+        double[] ablator,
+        double[] lost,
+        List<int> over)
+    {
         var anyAblator = false;
         for (var i = 0; i < t.Length; i++)
         {
-            t[i] = temperatures[i];
             if (parts[i].Ablator is not null)
             {
                 ablator[i] = System.Math.Max(parts[i].AblatorKg, 0);
@@ -258,11 +281,10 @@ public static class PartThermalModel
             }
         }
 
-        var over = new List<int>();
+        over.Clear();
         for (var i = 0; i < t.Length; i++)
             if (t[i] > parts[i].LimitKelvin)
                 over.Add(i);
-        return new ThermalStepResult(t, over, lost);
     }
 
     /// <summary>
@@ -304,8 +326,9 @@ public static class PartThermalModel
     private static void Conduct(IReadOnlyList<PartThermalInput> parts, double[] t, IReadOnlyList<ThermalLink> links, double h,
         double[]? ablator)
     {
-        foreach (var link in links)
+        for (var li = 0; li < links.Count; li++)
         {
+            var link = links[li];
             if (link.A == link.B || link.ConductanceWattsPerKelvin <= 0)
                 continue;
             var ca = parts[link.A].HeatCapacity;
