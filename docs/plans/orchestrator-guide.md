@@ -19,8 +19,7 @@ only what the orchestrator does; it doesn't repeat those.
 
 - **Weekly cap:** keep starting tasks while weekly usage is below the owner's cap for the day. Tasks already running may
   finish past it. Never stop early "to leave margin"; the owner has corrected this more than once.
-- **5-hour window:** at **80 %** of the 5-hour window, stop all agents and start nothing until it resets. The owner's day job
-  shares the account.
+- **5-hour window:** at **80 %** of the 5-hour window, stop all agents and start nothing until it resets.
 - **Parallel agents:** at most **3** at once; the laptop struggles with more. Fill every free slot while the budget
   allows.
 - Check `get_usage` before every new start.
