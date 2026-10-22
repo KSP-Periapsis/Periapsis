@@ -5,6 +5,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.World;
@@ -540,7 +541,7 @@ public class Facilities417Tests : IDisposable
     // ---- what the levels gate in the session --------------------------------------------------------------------------------------
 
     [Fact]
-    public void The_astronaut_complex_gates_going_outside_and_planting_a_flag()
+    public void The_astronaut_complex_gates_going_outside_away_from_the_home_body_surface()
     {
         var (levels, _, _) = Career(10_000_000.0);
         var session = EvaSessionTests.CreatePodOnTheGround();
@@ -548,16 +549,30 @@ public class Facilities417Tests : IDisposable
         session.Facilities = levels;
         var name = session.PrimaryCrew.Values.Single().Single();
 
-        var refusal = session.GoEva(name);
-        Assert.Equal("Crew cannot go outside yet: upgrade the Astronaut Complex (it is at level 1).", refusal);
-        Assert.Equal(VesselKind.Craft, session.PrimaryKind);
-
-        Assert.Null(levels.TryUpgrade(FacilityBuildings.AstronautComplex)); // 75,000: level 2 allows EVA and flags in the fixture
+        // Plan 477: landed on the home body, level 1 still allows EVA and a flag.
+        Assert.True(session.OnHomeBodySurface());
         Assert.Null(session.GoEva(name));
         for (var i = 0; i < 60; i++)
             session.Step(0.02);
         Assert.True(session.EvaOnGround);
         Assert.Null(session.PlantFlag("Test"));
+    }
+
+    [Fact]
+    public void Level_one_refuses_EVA_in_space()
+    {
+        var (levels, _, _) = Career(10_000_000.0);
+        var session = EvaSessionTests.CreatePodOnTheGround();
+        session.GameMode = "Career";
+        session.Facilities = levels;
+        var name = session.PrimaryCrew.Values.Single().Single();
+        var position = new Vec3(900_000, 0, 0);
+        session.SetPrimaryPhysics(new PhysicsState(2, position, new Vec3(0, 2000, 0), session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        Assert.False(session.OnHomeBodySurface());
+        Assert.Equal("Crew cannot go outside yet away from the home body's surface: upgrade the Astronaut Complex (it is at level 1).", session.GoEva(name));
+        Assert.Equal(VesselKind.Craft, session.PrimaryKind);
+        Assert.Null(levels.TryUpgrade(FacilityBuildings.AstronautComplex)); // 75,000: level 2 allows EVA and flags in the fixture
+        Assert.Null(session.GoEva(name));
     }
 
     [Fact]
@@ -573,7 +588,9 @@ public class Facilities417Tests : IDisposable
         Assert.Null(session.GoEva(name));
         for (var i = 0; i < 60; i++)
             session.Step(0.02);
-        Assert.Equal("Flags cannot be planted yet: upgrade the Astronaut Complex (it is at level 1).", session.PlantFlag("Test"));
+        // Plan 477: the home body's ground is exempt from the flag level; the level's own refusal still names the building away from home.
+        Assert.Null(session.FlagFacilityRefusal());
+        Assert.Null(session.PlantFlag("Test"));
     }
 
     [Fact]

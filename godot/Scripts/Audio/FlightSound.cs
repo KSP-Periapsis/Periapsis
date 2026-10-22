@@ -385,7 +385,13 @@ public sealed partial class FlightSound : Node
     }
 
     /// <summary>Plays the button click (the interface volume).</summary>
-    public void PlayUiClick() => PlayShot(_director.UiClick());
+    public void PlayUiClick()
+    {
+        // Plan 477: the director's mix follows the settings only in a flight frame (Update); a click in the hub, the editor or a menu used the mix of the last flight frame, or the defaults before any,
+        // so the interface played at the old master volume while the slider read 0 %. Read the settings now.
+        _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
+        PlayShot(_director.UiClick());
+    }
 
     private void ApplyLoops(SoundFrame sound)
     {
@@ -484,8 +490,8 @@ public sealed partial class FlightSound : Node
             _shotsByClip[shot.Clip] = _shotsByClip.GetValueOrDefault(shot.Clip) + 1; // only a clip that decoded and played counts
         var positional = shot.PartKey is not null && _partNodes.ContainsKey(shot.PartKey);
         _voices.Add(new SoundVoiceState("shot:" + shot.Clip, shot.Clip, positional, stream is not null, shot.Volume, shot.Pitch, false));
-        if (stream is null)
-            return;
+        if (stream is null || shot.Volume <= 1e-4)
+            return; // plan 477: a shot the mix has silenced (master or its category at 0 %) is not started at all
         var volumeDb = (float)LinearToDb(shot.Volume);
         var pitch = (float)Math.Max(0.01, shot.Pitch);
         if (positional && shot.PartKey is not null && _partNodes[shot.PartKey].IsInsideTree())

@@ -39,13 +39,6 @@ Working: deploying the fairing in flight looks good (owner, 2026-10-21).
 The shell's sections and their saved form come from ModuleProceduralFairing's saved fields in stock `.craft` files
 (read them, as plans 458/459 did for robotics). Keep plan 378's fairing work and existing saves loading as before.
 
-### Editor: picking up a symmetric part of a loaded craft leaves its symmetry copies behind - [reported, owner 2026-10-21]
-On a craft loaded from a `.craft` file, picking up one part of a symmetry group moves only that part. The other copies
-stay attached. In the original, and for parts placed in this session, the whole symmetry set comes along. Most likely
-the loader doesn't rebuild the symmetry links (the `sym` references in the `.craft` file) into the editor's symmetry
-groups, or it rebuilds them only for parts attached in the editor (plans 353, 390, 393). Check the loader and the
-grab path, and add a test that loads a stock craft with radial symmetry and checks that picking up one part removes the whole group.
-
 ### Survey waypoints can't be set as a navigation target - [reported, owner 2026-10-21]
 Survey contract waypoints already show on the map and in flight. They can't be selected as a target, like a vessel or body. The original lets you activate a
 waypoint for navigation. When set as target:
@@ -145,28 +138,6 @@ inside a building, so it should be lit by the hangar's interior. Check the edito
 lighting and skybox): ambient light source, reflected light and sky contribution. Use a neutral or warm interior
 environment instead (e.g. a fixed ambient colour, or reflection probe or cubemap from the hangar interior), so parts show their real
 colours. Compare with the original's editor look.
-
-### SAS state carries over from the previous flight into a new launch - [reported, owner 2026-10-21]
-If SAS was turned off in the last flight, a new launch also starts with SAS off. A new launch must start with the default
-control state, not the one left by the previous vessel. Check the same leak for RCS, SAS mode, throttle, brakes, gear,
-lights, action-group toggles and the navball frame, and reset them all per new vessel. Vessels loaded from a save keep
-their saved state. The default SAS state at launch is what the head used before this leak appeared. If the original's
-default is known, follow it.
-
-### Interface sounds play with master volume at 0 % - [reported, owner 2026-10-21]
-With the master volume slider at 0 %, interface sounds (button clicks and similar) are still audible. The interface
-channel apparently doesn't go through the master level (plan 434 sound levels). Every channel (interface, effects, music,
-engines, ambience) must be scaled by master, and 0 % master must be silent. Add a test that master 0 mutes every bus.
-Owner also wants the volume sliders on their own Audio tab in settings, instead of mixed in with other settings,
-and to fix both together.
-
-### EVA before the upgrade is refused everywhere; it should work on the home body - [reported, owner 2026-10-21]
-With EVA not yet unlocked (Astronaut Complex level 1, plans 417/423), going outside is refused in every situation. Owner:
-in the original you can still go on EVA on the home body (landed or splashed on Kerbin), only not in space or on other
-bodies. Fix the gate to allow EVA when the vessel is landed or splashed on the home body, and keep the refusal elsewhere.
-Flag planting must follow the same rule. One of the early contracts is "plant a flag on the home body", which a
-level-1 career has to be able to complete (owner, 2026-10-21). The wiki facility notes list EVA and flag planting together as
-unavailable at level 1. Read those as "not off the home body", and recheck plan 423's gate.
 
 ### Switching the upscaler from FSR 1 to FSR 2.2 stalls about 10 s - [reported, owner 2026-10-21]
 Switching the upscaler from FSR 1 to FSR 2.2 (plan 471) freezes the game for about 10 s, likely while render targets and

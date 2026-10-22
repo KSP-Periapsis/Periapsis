@@ -3219,6 +3219,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // (the same rule as SetPrimaryAttitude). The next step seats a new hold on the attitude seeded here.
         _holdAttitude = null;
         DirectionalHoldResolved = false;
+        ResetControlSwitchesForNewLaunch();
         Frozen = false;
         // Plan 095: the pad rest clearance is a box measurement at the seeded attitude, so it can only be read now.
         if (onPadDeck)

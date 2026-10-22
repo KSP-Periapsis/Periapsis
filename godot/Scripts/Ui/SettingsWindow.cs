@@ -8,15 +8,15 @@ namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
 /// The in-game settings window (plan 273), the Godot counterpart of the Unity <c>SettingsUI</c> and <c>SettingsPaneUI</c>: a modal kit window with four pages,
-/// General (install folder, UI scale), Controls (key rebinding), Graphics (this head's options) and Cache. Opened from the hub's bar, the flight menu and
+/// General (install folder, UI scale), Controls (key rebinding), Graphics (this head's options), Audio (the volumes) and Cache. Opened from the hub's bar, the flight menu and
 /// Escape; closed by its Close button or Escape (unless a rebinding is listening, which takes Escape for itself).
 /// </summary>
 public sealed partial class SettingsWindow : Control
 {
     /// <summary>The page ids, in tab order.</summary>
-    public static readonly string[] PageIds = { "general", "controls", "graphics", "cache" };
+    public static readonly string[] PageIds = { "general", "controls", "graphics", "audio", "cache" };
 
-    private static readonly string[] PageTitles = { "General", "Controls", "Graphics", "Cache" };
+    private static readonly string[] PageTitles = { "General", "Controls", "Graphics", "Audio", "Cache" };
 
     private readonly SettingsService _settings;
     private readonly string _installRoot;
@@ -60,6 +60,9 @@ public sealed partial class SettingsWindow : Control
 
     /// <summary>The Graphics page.</summary>
     public SettingsGraphicsPage Graphics { get; private set; } = null!;
+
+    /// <summary>The Audio page (plan 477): the volume sliders.</summary>
+    public SettingsAudioPage Audio { get; private set; } = null!;
 
     /// <summary>The Cache page.</summary>
     public SettingsCachePage Cache { get; private set; } = null!;
@@ -108,9 +111,10 @@ public sealed partial class SettingsWindow : Control
         General = new SettingsGeneralPage(_settings, _installRoot, _changeInstall, _openDebug) { Name = "General" };
         Controls = new SettingsControlsPage(_settings) { Name = "Controls" };
         Graphics = new SettingsGraphicsPage(_settings) { Name = "Graphics" };
+        Audio = new SettingsAudioPage(_settings) { Name = "Audio" };
         Cache = new SettingsCachePage(_cachePath) { Name = "Cache" };
         var host = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        var pages = new Control[] { General, Controls, Graphics, Cache };
+        var pages = new Control[] { General, Controls, Graphics, Audio, Cache };
         for (var i = 0; i < PageIds.Length; i++)
         {
             pages[i].SizeFlagsHorizontal = SizeFlags.ExpandFill;

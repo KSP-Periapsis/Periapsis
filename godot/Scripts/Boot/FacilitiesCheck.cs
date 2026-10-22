@@ -313,7 +313,7 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
                 ["maneuver"] = s.ManeuverFacilityRefusal(), ["patchedConics"] = s.PatchedConicsAllowed, ["eva"] = s.EvaFacilityRefusal(), ["flags"] = s.FlagFacilityRefusal(),
                 ["crewCapacity"] = s.EffectiveCrewCapacity, ["scienceLimit"] = s.ScienceLimit, ["contractLimit"] = s.ActiveContractLimit, ["dsn"] = s.DsnPower,
             };
-            Check(s.ManeuverFacilityRefusal() is not null && !s.PatchedConicsAllowed && s.EvaFacilityRefusal() is not null && s.FlagFacilityRefusal() is not null, "level 1 of the fixture gates nodes, patched conics, EVA and flags");
+            Check(s.ManeuverFacilityRefusal() is not null && !s.PatchedConicsAllowed && (s.EvaFacilityRefusal() is null) == s.OnHomeBodySurface() && (s.FlagFacilityRefusal() is null) == s.OnHomeBodySurface(), "level 1 of the fixture gates nodes and patched conics, and EVA and flags only away from the home body's surface");
             Check(s.EffectiveCrewCapacity == 1 && s.TechOverResearchLimit(46.0) && !s.TechOverResearchLimit(45.0), "the complex's capacity and the research limit follow the fixture");
         });
         DoThenWait(() => Flight.CloseEditor(), 3);

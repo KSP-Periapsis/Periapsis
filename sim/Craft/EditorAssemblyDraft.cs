@@ -579,6 +579,21 @@ public sealed partial class EditorAssemblyDraft
     }
 
     /// <summary>
+    /// Plan 477: sets the symmetry tool (method and copy count) to this entry's own symmetry set, so a part lifted off a craft (a loaded one included) carries its whole set in the hand:
+    /// the other members are removed by the pick-up and the hand shows them again as copies. False, and the tool untouched, for a part in no set.
+    /// </summary>
+    public bool AdoptSymmetryOf(string entryId)
+    {
+        Guard.ThrowIfNullOrWhiteSpace(entryId);
+        var members = GetGroupMembers(entryId);
+        if (members.Count < 2 || members[0].SymmetryGroupId is not { Length: > 0 } gid || !TryGetGroupSymmetryMethod(gid, out var method) || method == EditorSymmetryMethod.Off)
+            return false;
+        ToolMethod = method;
+        RadialCount = members.Count;
+        return true;
+    }
+
+    /// <summary>
     /// Pick-up unit: this entry and everything attached under it (one tree branch).
     /// Other members of its symmetry group (and <i>their</i> branches) are deleted,
     /// not picked up. Returns the detached branch in subtree order.

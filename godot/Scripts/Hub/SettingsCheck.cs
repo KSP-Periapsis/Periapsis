@@ -311,10 +311,14 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         _report["scaleTextWhileDragging"] = general.ScaleText;
         general.ScaleSlider.EmitSignal(Slider.SignalName.DragEnded, true);
         // Plan 315: the master volume moved to 50 % and let go (the shared file must hold it; the effects and interface sliders keep their defaults).
-        general.MasterSlider.Value = MasterChosen;
-        general.MasterSlider.EmitSignal(Godot.Range.SignalName.ValueChanged, MasterChosen);
-        _report["masterTextWhileDragging"] = general.MasterText;
-        general.MasterSlider.EmitSignal(Slider.SignalName.DragEnded, true);
+        // Plan 477: the volumes are on the Audio page now.
+        window.TabFor("audio").EmitSignal(BaseButton.SignalName.Pressed);
+        var audio = window.Audio;
+        audio.MasterSlider.Value = MasterChosen;
+        audio.MasterSlider.EmitSignal(Godot.Range.SignalName.ValueChanged, MasterChosen);
+        _report["masterTextWhileDragging"] = audio.MasterText;
+        audio.MasterSlider.EmitSignal(Slider.SignalName.DragEnded, true);
+        Check(window.CurrentPage == "audio" && SettingsWindow.PageIds.Contains("audio"),"the volume sliders must be on their own Audio page");
         Next(Step.ScaleApplied);
     }
 
@@ -756,8 +760,8 @@ public sealed partial class SettingsCheck : Node, IBootFlowCheck
         Check(window is not null, "the pause menu's Settings button must open the settings window in flight");
         if (window is not null)
         {
-            _report["verifyMasterSlider"] = window.General.MasterSlider.Value;
-            Check(Math.Abs(window.General.MasterSlider.Value - MasterChosen) < 1e-6, "the restarted settings window must show the stored master volume");
+            _report["verifyMasterSlider"] = window.Audio.MasterSlider.Value;
+            Check(Math.Abs(window.Audio.MasterSlider.Value - MasterChosen) < 1e-6, "the restarted settings window must show the stored master volume");
             window.TabFor("controls").EmitSignal(BaseButton.SignalName.Pressed);
             _report["verifyKeyText"] = window.Controls.KeyTextFor("flight.throttle_up");
             Check(window.Controls.KeyTextFor("flight.throttle_up") == "Y", "the restarted settings window must show Y for throttle up");

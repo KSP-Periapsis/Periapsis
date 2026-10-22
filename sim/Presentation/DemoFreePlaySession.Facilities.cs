@@ -26,11 +26,20 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Why a person cannot go outside now, or null: the astronaut complex's level does not allow it.</summary>
     public string? EvaFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.AstronautComplex).Eva == false ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Crew cannot go outside yet") : null;
+        LimitsOf(FacilityBuildings.AstronautComplex).Eva == false && !OnHomeBodySurface() ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Crew cannot go outside yet away from the home body's surface") : null;
 
     /// <summary>Why a person outside cannot plant a flag now, or null.</summary>
     public string? FlagFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.AstronautComplex).EvaFlags == false ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Flags cannot be planted yet") : null;
+        LimitsOf(FacilityBuildings.AstronautComplex).EvaFlags == false && !OnHomeBodySurface() ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Flags cannot be planted yet away from the home body's surface") : null;
+
+    /// <summary>
+    /// Plan 477 (owner, 2026-10-21): the original lets crew go outside, and plant flags, before the astronaut complex upgrade while the vessel is landed or splashed on the home body; only
+    /// in space or on other bodies does the level matter.
+    /// </summary>
+    public bool OnHomeBodySurface() =>
+        PrimaryVesselIndex >= 0 && PrimaryVesselIndex < World.Vessels.Count
+        && TryGetPrimaryRelativeState(out _, out var body) && body.Id == PadBodyId
+        && (IsLanded || IsSplashed || _evaOnGround);
 
     /// <summary>Why surface samples cannot be collected on foot now, or null (the research building's level).</summary>
     public string? SurfaceSampleFacilityRefusal() =>

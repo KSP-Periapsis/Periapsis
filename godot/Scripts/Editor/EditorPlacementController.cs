@@ -695,6 +695,7 @@ public sealed partial class EditorPlacementController : Node
             copy[i] = subtree[i];
         if (duplicate)
         {
+            draft.AdoptSymmetryOf(entry.EntryId);
             BeginHand(part, copy, null, entry.AssemblyPose.Rotation, wasRoot: false);
             return true;
         }
@@ -722,6 +723,8 @@ public sealed partial class EditorPlacementController : Node
             return true;
         }
         var before = draft.CaptureState();
+        // Plan 477: the part's own set comes along in the hand: the tool takes its method and count before the copies are removed (a loaded craft's sets included).
+        draft.AdoptSymmetryOf(entry.EntryId);
         var taken = draft.DetachBranchBreakingSymmetry(entry.EntryId);
         var restore = new EditorAssemblyDraftEntry[taken.Count];
         for (var i = 0; i < restore.Length; i++)

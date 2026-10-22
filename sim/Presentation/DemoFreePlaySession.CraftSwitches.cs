@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Physics;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -15,6 +16,21 @@ public sealed partial class DemoFreePlaySession
     /// latched half, so the brake is applied while the key is down OR this is set.
     /// </summary>
     public bool BrakeLatched { get; set; }
+
+    /// <summary>
+    /// Plan 477: a new launch in this session starts with the default control state, not the one the previous vessel left: stability assist on, hold-current, RCS off,
+    /// the brake latch released, the navball's automatic frame, no target. Throttle starts over with the new <c>FlightControls</c>; gear, lights and group switches live on the
+    /// new vessel's own record. (A vessel loaded from a save keeps its saved switches through <see cref="RestoreActionGroupSwitches"/>.)
+    /// </summary>
+    internal void ResetControlSwitchesForNewLaunch()
+    {
+        StabilityAssistEnabled = true;
+        StabilityHoldMode = StabilityHoldMode.Current;
+        RcsEnabled = false;
+        BrakeLatched = false;
+        ViewMode = FlightViewMode.Auto;
+        ClearTarget();
+    }
 
     /// <summary>Flip <see cref="BrakeLatched"/> and return the new state.</summary>
     public bool ToggleBrakeLatch() => BrakeLatched = !BrakeLatched;
