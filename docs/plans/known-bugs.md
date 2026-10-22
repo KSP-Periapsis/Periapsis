@@ -19,6 +19,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Science buttons should show how much science is still to gain - [reported, owner 2026-10-22; owner design choice]
+Experiment buttons (Crew report, EVA report, Surface sample, Mystery Goo, Science Jr., EVA science and so on) should show
+the science still to be gained in the current situation and biome. For example "(5)" when 5 points are left, and "(0)"
+when it has already been collected or transmitted to its cap. Compute it from the plan 404–407 science value: subject
+value × remaining cap, after what is stored on board and in the archive. Recompute when the situation or biome changes.
+Plan 439 already puts hotkeys in brackets on buttons, so show the science differently to avoid two bracketed numbers,
+e.g. "Crew report (G) · +5" or a small science badge. This is an owner design choice, an improvement over the original.
+
 ### Editor part window: variant/colour buttons take too much room; use a dropdown - [reported, owner 2026-10-22]
 The part window lists each variant (colour or material, plan 380) as its own button, which makes the window tall.
 Replace the row of buttons with one dropdown showing the current variant's name, built with the UI kit. Choosing one applies it
