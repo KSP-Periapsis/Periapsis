@@ -162,6 +162,35 @@ public sealed class LocalizationDictionary
         return args.Length == 0 ? template : Format(template, args);
     }
 
+    private static volatile LocalizationDictionary? _ambient;
+
+    /// <summary>
+    /// Plan 485: the install's own dictionary, set when a game's data is read (<c>BootstrapData</c>, <c>FlightSessionBootstrap</c>), so a label read straight from a part config
+    /// (<c>startEventGUIName</c>, <c>actionGUIName</c>, ...) is resolved where it is read and no <c>#autoLOC_</c> key reaches the interface.
+    /// </summary>
+    public static LocalizationDictionary? Ambient
+    {
+        get => _ambient;
+        set => _ambient = value;
+    }
+
+    /// <summary>
+    /// Plan 485: <paramref name="raw"/> as the interface may show it. A plain text is returned as it is; a <c>#autoLOC_</c> key is resolved through <see cref="Ambient"/> (the language <c>en-us</c>);
+    /// a key the dictionary does not hold gives null (the caller's own fallback applies: never the raw key).
+    /// </summary>
+    public static string? GuiText(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+        var text = raw.Trim();
+        if (!text.StartsWith('#') && !text.StartsWith("autoLOC", StringComparison.OrdinalIgnoreCase))
+            return text;
+        var key = text.StartsWith('#') ? text : "#" + text;
+        if (_ambient is { } dictionary && IsAutoLocReference(key) && dictionary.KeyExists("en-us", key) && dictionary.Resolve("en-us", key) is { Length: > 0 } resolved)
+            return resolved;
+        return null;
+    }
+
     public bool KeyExists(string languageCode, string key) =>
         _languages.TryGetValue(languageCode, out var map) && map.ContainsKey(key);
 

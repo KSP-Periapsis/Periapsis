@@ -296,7 +296,11 @@ public sealed class BootstrapData
         try
         {
             if (File.Exists(path))
-                return new BootstrapRead<LocalizationDictionary>(LocalizationDictionary.Load(File.ReadAllText(path)), Array.Empty<string>(), warnings, null);
+            {
+                var dictionary = LocalizationDictionary.Load(File.ReadAllText(path));
+                LocalizationDictionary.Ambient = dictionary; // plan 485: labels read straight from part configs resolve through it
+                return new BootstrapRead<LocalizationDictionary>(dictionary, Array.Empty<string>(), warnings, null);
+            }
         }
         catch (Exception ex)
         {

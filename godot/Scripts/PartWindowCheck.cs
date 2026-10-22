@@ -433,7 +433,47 @@ public sealed class PartWindowCheck
             _saveShot(System.IO.Path.Combine(_outDir, $"partwindow-pod-unfolded-{view.X:0}.png"));
             return 1;
         }));
+
+        // Plan 485: a Mystery Goo's window says Deploy (the cfg holds a localization key), never the raw key. Runs when the craft has a goo container (Science Jr. does).
+        _script.Add(("goo window", () =>
+        {
+            _hud.Windows!.CloseAll();
+            var goo = FirstPart("GooExperiment", exact: true);
+            if (goo.Length == 0)
+            {
+                _gooOpened = false;
+                return 0;
+            }
+            _gooOpened = true;
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            _hud.Windows.Open(0, goo, new Vector2(view.X * 0.3f, UiTheme.Px(UiTheme.WindowTopInset)));
+            _gooId = goo;
+            return 6;
+        }));
+        _script.Add(("goo window shot", () =>
+        {
+            if (!_gooOpened)
+                return 0;
+            var window = _hud.Windows!.Find(0, _gooId);
+            if (window is null)
+            {
+                Check("goo window: opens", false, "none");
+                return 0;
+            }
+            var info = _session.GetPartInfo(0, _gooId)!.Value;
+            var gooModel = PartWindowModel.Build(_session, info);
+            var labels = gooModel.Actions.Select(a => a.Label).ToList();
+            if (gooModel.Deploy is { } deploy)
+                labels.Add(deploy.Label);
+            Check("goo window: no label is a localization key", labels.All(l => !l.Contains("autoLOC", StringComparison.OrdinalIgnoreCase)), string.Join(" | ", labels));
+            Check("goo window: one button says Deploy", labels.Contains("Deploy"), string.Join(" | ", labels));
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-goo.png"));
+            return 1;
+        }));
     }
+
+    private bool _gooOpened;
+    private string _gooId = "";
 
     private int _fifthBefore;
     private int _skyBefore;

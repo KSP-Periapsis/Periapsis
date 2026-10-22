@@ -63,6 +63,8 @@ public static class DisplayApplier
         var factor = (float)UiSettings.ClampUiScale(uiScale);
         if (!Mathf.IsEqualApprox(window.ContentScaleFactor, factor))
             window.ContentScaleFactor = factor;
+
+        BackgroundWindow.Reapply(); // plan 485: a harness window stays at the back, whatever the window mode or size did
     }
 
     /// <summary>
@@ -162,6 +164,7 @@ public static class DisplayApplier
         if (DisplayServer.WindowGetSize() == wanted)
             return false;
         DisplayServer.WindowSetSize(wanted);
+        BackgroundWindow.Reapply(); // plan 485
         return true;
     }
 
@@ -173,6 +176,9 @@ public static class DisplayApplier
             GodotGraphicsSettings.WindowModeBorderless => DisplayServer.WindowMode.Fullscreen,
             _ => DisplayServer.WindowMode.Windowed,
         };
+        // Plan 485: a background window that the minimise mode keeps minimised is not "restored" to the windowed mode the settings ask for (that took the desktop's focus).
+        if (BackgroundWindow.Mode == "minimize" && wanted == DisplayServer.WindowMode.Windowed)
+            return;
         if (DisplayServer.WindowGetMode() != wanted)
             DisplayServer.WindowSetMode(wanted);
     }

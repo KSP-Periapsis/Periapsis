@@ -109,7 +109,7 @@ public partial class BootFlow : Node
         DisplayApplier.SuspendedChanged += ApplyDisplay; // plan 473: the map view is drawn without the temporal upscaler
         // Plan 412 diagnostic: PERIAPSIS_WINDOW_SIZE=3440x1440 sizes the window beyond what --resolution is allowed (the ultrawide pictures on a smaller desktop).
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_WINDOW_SIZE")?.Split('x') is { Length: 2 } wh && int.TryParse(wh[0], out var ww) && int.TryParse(wh[1], out var wHeight))
-            Callable.From(() => { GetWindow().Borderless = true; GetWindow().Position = Vector2I.Zero; GetWindow().Size = new Vector2I(ww, wHeight); }).CallDeferred();
+            Callable.From(() => { GetWindow().Borderless = true; GetWindow().Position = Vector2I.Zero; GetWindow().Size = new Vector2I(ww, wHeight); BackgroundWindow.Reapply(); }).CallDeferred();
         var bootHarness = IsFlowScenario(harness);
         // Plan 420: the loading screen is the player's; a scripted run loads in one go unless PERIAPSIS_LOADING=on.
         // (A flow scenario goes through the menu even with -install and -harness on the line; only the loading scenario shows the screen of the scenarios.)

@@ -270,8 +270,7 @@ public sealed partial class ScienceCheck
         {
             var balance = _session.ScienceBalance;
             var shown = _hud.Career?.ScienceText;
-            Check("the transmission banked science and the HUD shows the balance", balance > 0.0 && shown is not null && shown == balance.ToString("N1", System.Globalization.CultureInfo.InvariantCulture),
-                $"balance {balance}, HUD '{shown}'");
+            Check("the transmission banked science and the flight HUD shows no career bar (plan 485)", balance > 0.0 && shown is null, $"balance {balance}, HUD '{shown}'");
             Check("a message announced the gain", _session.Messages.NewestFirst().Any(m => m.Title.StartsWith("Science gained", StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
             Shot("hud");
             _transmitted = balance;

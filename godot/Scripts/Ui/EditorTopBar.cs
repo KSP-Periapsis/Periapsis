@@ -161,7 +161,20 @@ public sealed partial class EditorTopBar : Control
     public Button? CrewButton => _crew;
 
     /// <summary>The status line's text.</summary>
-    public string StatusText => _status?.Text ?? "";
+    public string StatusText => string.IsNullOrEmpty(_status?.Text) ? _stats?.Text ?? "" : string.IsNullOrEmpty(_stats?.Text) ? _status!.Text : _stats!.Text + "   |   " + _status!.Text;
+
+    private Label? _stats;
+    private PanelContainer? _statusPill;
+
+    /// <summary>The craft summary pill's text (top left).</summary>
+    public string StatsText => _stats?.Text ?? "";
+
+    /// <summary>Plan 485: sets the craft summary (parts, dry mass, cost), top left.</summary>
+    public void SetStats(string text)
+    {
+        if (_stats is not null)
+            _stats.Text = text;
+    }
 
     /// <summary>The ship name as typed (the default when empty).</summary>
     public string ShipName => string.IsNullOrWhiteSpace(_name?.Text) ? "Untitled Ship" : _name!.Text.Trim();
@@ -178,6 +191,8 @@ public sealed partial class EditorTopBar : Control
     {
         if (_status is not null)
             _status.Text = text;
+        if (_statusPill is not null)
+            _statusPill.Visible = text.Length > 0; // the line of hints under the view: only while there is one
     }
 
     private PanelContainer? _limitsPill;
@@ -267,11 +282,29 @@ public sealed partial class EditorTopBar : Control
 
         var (pill, label) = UiKit.Pill("", UiTheme.FontChip);
         _status = label;
+        _statusPill = pill;
         pill.SetAnchorsPreset(LayoutPreset.CenterBottom);
         pill.GrowHorizontal = GrowDirection.Both;
         pill.GrowVertical = GrowDirection.Begin;
         pill.OffsetBottom = -UiTheme.Px(UiTheme.EditorStatusBottom);
+        pill.Visible = false;
         AddChild(pill);
+        // Plan 485: the craft's summary (parts, dry mass, cost) is a pill in the top left corner, the career bar (funds, science, reputation) one in the top right: neither sits in the middle of the view.
+        var (statsPill, statsLabel) = UiKit.Pill("", UiTheme.FontChip);
+        _stats = statsLabel;
+        statsPill.Name = "StatsPill";
+        statsPill.SetAnchorsPreset(LayoutPreset.TopLeft);
+        statsPill.OffsetLeft = UiTheme.Px(UiTheme.Margin);
+        statsPill.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop);
+        statsPill.GrowHorizontal = GrowDirection.End;
+        statsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        statsLabel.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.EditorCatalogueWidth) - UiTheme.Px(UiTheme.Gap * 3f), 0);
+        AddChild(statsPill);
+        Career.SetAnchorsPreset(LayoutPreset.TopRight);
+        Career.GrowHorizontal = GrowDirection.Begin;
+        Career.OffsetRight = -UiTheme.Px(UiTheme.Margin);
+        Career.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop);
+        AddChild(Career);
         // Plans 417 and 427: one summary strip under the tool strip (the bottom of the screen holds the symmetry bar and the status line): the career bar, then the facility limits line wrapped to the
         // width the panels on both sides leave, so neither reaches over the catalogue or the staging column.
         var (limitsPill, limitsLabel) = UiKit.Pill("", UiTheme.FontChip);
@@ -285,14 +318,12 @@ public sealed partial class EditorTopBar : Control
         limitsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         limitsPill.Visible = false;
         limitsPill.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        Career.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         _strip = new VBoxContainer { Name = "SummaryStrip", MouseFilter = MouseFilterEnum.Ignore };
         _strip.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         _strip.SetAnchorsPreset(LayoutPreset.CenterTop);
         _strip.GrowHorizontal = GrowDirection.Both;
         _strip.GrowVertical = GrowDirection.End;
         _strip.OffsetTop = UiTheme.Px(UiTheme.EditorToolStripTop) + UiTheme.Px(52f);
-        _strip.AddChild(Career);
         _strip.AddChild(limitsPill);
         AddChild(_strip);
         FitStrip();

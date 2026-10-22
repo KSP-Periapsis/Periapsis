@@ -113,7 +113,7 @@ public sealed partial class CareerUiCheck
             Check(bar.StrategyTooltip.Contains("Appreciation Campaign", StringComparison.Ordinal) && bar.StrategyTooltip.Contains("% of the funds becomes reputation", StringComparison.Ordinal), $"the marker's tooltip must name the strategy and what it does (read '{bar.StrategyTooltip}')");
             var rect = bar.GetGlobalRect();
             var view = bar.GetViewport().GetVisibleRect();
-            Check(Math.Abs(rect.GetCenter().X - view.Size.X * 0.5) < 4 && rect.End.X <= view.Size.X && rect.Position.X >= 0, "the bar is centred at the top and inside the screen");
+            Check(Math.Abs(rect.End.X - (view.Size.X - UiTheme.Px(UiTheme.Margin))) < 4 && rect.Position.Y < view.Size.Y * 0.2 && rect.Position.X >= 0, "the bar is in the top right corner and inside the screen (plan 485)");
             // A gain in the three currencies (the cheat reason is not a strategy's).
             Flight.Session!.Rewards!.Apply(new CareerReward(RewardReason.Cheat, "harness gain", Funds: 1200.0, Science: 3.5, Reputation: 4.0));
         });
@@ -215,11 +215,8 @@ public sealed partial class CareerUiCheck
         Do(() =>
         {
             var bar = Flight.FlightHud!.Career!;
-            var view = bar.GetViewport().GetVisibleRect();
-            var rect = bar.GetGlobalRect();
             _report["flightBar"] = new[] { bar.ScienceText, bar.FundsText, bar.ReputationText, bar.StrategyText };
-            Check(bar.Visible && bar.FundsText is not null && bar.StrategyText is not null, "the flight shows the career bar with the marker");
-            Check(rect.Position.X >= 0 && rect.End.X <= view.Size.X && rect.Position.Y >= 0, $"the flight's bar must lie inside the screen ({rect})");
+            Check(!bar.Visible && bar.FundsText is null, "the flight shows no career bar (plan 485)");
             Shot("career-ui-flight.png");
         });
 

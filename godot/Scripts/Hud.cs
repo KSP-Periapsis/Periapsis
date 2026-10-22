@@ -607,7 +607,7 @@ public partial class Hud : CanvasLayer
     public void Tick(double deltaSeconds)
     {
         Messages?.Tick(deltaSeconds);
-        Career?.Poll(_session.BuildCareerSummary, deltaSeconds);
+        // Plan 485: the flight shows no career bar (funds, science and reputation are the space centre's, the tracking station's and the editor's); it is never polled, so it stays hidden.
         Windows?.Tick(deltaSeconds);
         TickScienceDialog(deltaSeconds);
         if (Transfer is { Visible: true })

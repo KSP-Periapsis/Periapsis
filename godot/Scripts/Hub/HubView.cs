@@ -454,10 +454,12 @@ public sealed partial class HubView : CanvasLayer
         var size = GetViewport().GetVisibleRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         _title.Position = new Vector2(margin, margin);
-        _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, margin);
-        _resourcePill.Position = new Vector2((size.X - _resourcePill.Size.X) * 0.5f, margin);
+        // Plan 485: the career bar is the top right corner's (it was the top centre, in the middle of the view); the message rail and the inbox go under it.
+        _resourcePill.Position = new Vector2(size.X - margin - _resourcePill.Size.X, margin);
+        var railTop = _resourcePill.Visible ? margin + _resourcePill.Size.Y + UiTheme.Px(UiTheme.Gap) : margin;
+        _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, railTop);
         if (_inbox is not null && !_inbox.Moved)
-            _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, margin + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
+            _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, railTop + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         if (_archive is not null && !_archive.Moved)
             _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), UiTheme.Px(UiTheme.WindowTopInset));
         if (_complex is { Visible: true })

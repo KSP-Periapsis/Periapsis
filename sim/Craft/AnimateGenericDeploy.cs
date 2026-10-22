@@ -105,8 +105,8 @@ public static class AnimateGenericDeploy
         var closed = ClosedPositionOf(def) >= 0.5 ? atFullTime : !atFullTime;
         var key = closed ? StartEventKey : EndEventKey;
         var named = module?.GetValues(key);
-        if (named is { Count: > 0 } && named[0].Trim() is { Length: > 0 } text)
-            return text;
+        if (named is { Count: > 0 } && Periapsis.Data.Localization.LocalizationDictionary.GuiText(named[0]) is { } text)
+            return text; // plan 485: a localization key is resolved through the install's dictionary
         return closed ? DefaultOpenLabel : DefaultCloseLabel;
     }
 
@@ -114,7 +114,7 @@ public static class AnimateGenericDeploy
     public static string ActionLabel(PartDefinition def, string fallback)
     {
         var named = FindModule(def)?.GetValues(ActionNameKey);
-        return named is { Count: > 0 } && named[0].Trim() is { Length: > 0 } text ? text : fallback;
+        return named is { Count: > 0 } && Periapsis.Data.Localization.LocalizationDictionary.GuiText(named[0]) is { } text ? text : fallback;
     }
 
     /// <summary>

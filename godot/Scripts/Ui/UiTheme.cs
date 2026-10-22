@@ -501,7 +501,7 @@ public static class UiTheme
     public const float EditorTileWidth = 104f;
     public const float EditorTilePreview = 92f;
     public const int EditorTileColumns = 3;
-    public const float EditorCatalogueTop = 62f;
+    public const float EditorCatalogueTop = 136f; // plan 485: below the craft summary pill (62 to about 130)
     public const float EditorRowHeight = 28f;
     public const float EditorTopBarTop = 12f;
     public const float EditorNameFieldWidth = 170f;
@@ -510,7 +510,7 @@ public static class UiTheme
     public const float EditorStatusBottom = 14f;
     /// <summary>The staging column and the crew window (plan 275): the column on the right edge under the top bar, a chip is one part in a stage card, the crew window sits left of the column.</summary>
     public const float EditorStagingWidth = 340f;
-    public const float EditorStagingTop = 62f;
+    public const float EditorStagingTop = 136f; // plan 485: below the career bar
     public const float EditorChipHeight = 24f;
     public const float EditorCrewWidth = 340f;
     public const float EditorCrewListHeight = 320f;

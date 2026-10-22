@@ -1239,7 +1239,8 @@ public sealed partial class VesselEditor : Node
             }
         }
         var line = ActionGroupsMode ? "Action groups: pick a group, click a part, Add or Remove. Parts of a symmetry set go together." : _placement.Placing || _placement.FairingBuilding ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;
-        _topBar.SetStatus(string.IsNullOrEmpty(line) ? summary : summary + "   |   " + line);
+        _topBar.SetStats(summary); // plan 485: the craft's summary is the top left pill; the line of hints stays under the view
+        _topBar.SetStatus(line ?? "");
         _topBar.SetLimits(_limits.Text, _limits.Over);
     }
 

@@ -361,7 +361,11 @@ public static class FlightSessionBootstrap
         try
         {
             if (File.Exists(path))
-                return LocalizationDictionary.Load(File.ReadAllText(path));
+            {
+                var dictionary = LocalizationDictionary.Load(File.ReadAllText(path));
+                LocalizationDictionary.Ambient = dictionary; // plan 485
+                return dictionary;
+            }
         }
         catch (Exception ex)
         {
