@@ -138,7 +138,17 @@ public static class PartStagingEligibility
     /// </summary>
     private sealed class ModuleFlags
     {
-        public bool Engine, Decoupler, Parachute, StageAction, Compound;
+        public bool Engine, Decoupler, StagedDecoupler, Parachute, StageAction, Compound;
+    }
+
+    /// <summary>
+    /// Plan 490: a module that says <c>stagingEnabled = False</c> is not in the numbered stage list unless the player stages it (the heat shields' <c>ModuleDecouple</c> reads "HS Jettison
+    /// Not Staged": a capsule's shield is let go from its part menu, and the 10 m inflatable one inflates first). Read from the install's own config, never from a part's name.
+    /// </summary>
+    private static bool StagingDisabledByModule(ConfigNode module)
+    {
+        var values = module.GetValues("stagingEnabled");
+        return values.Count > 0 && string.Equals(values[0].Trim(), "false", StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, ModuleFlags> FlagsByDefinition = new();
@@ -153,9 +163,11 @@ public static class PartStagingEligibility
             {
                 var name = GetModuleName(node);
                 flags.Engine |= EngineModuleNames.Contains(name);
+                var staged = !StagingDisabledByModule(node);
                 flags.Decoupler |= DecouplerModuleNames.Contains(name);
+                flags.StagedDecoupler |= staged && DecouplerModuleNames.Contains(name);
                 flags.Parachute |= ParachuteModuleNames.Contains(name);
-                flags.StageAction |= StageActionModuleNames.Contains(name);
+                flags.StageAction |= staged && StageActionModuleNames.Contains(name);
                 flags.Compound |= string.Equals(name, "CModuleLinkedMesh", StringComparison.Ordinal);
             }
             return flags;
@@ -167,6 +179,9 @@ public static class PartStagingEligibility
 
     /// <summary>True if <paramref name="part"/> carries a decoupler/clamp module (see <see cref="DecouplerModuleNames"/>).</summary>
     public static bool IsDecouplerOrClamp(PartDefinition part) => FlagsOf(part).Decoupler;
+
+    /// <summary>Plan 490: a decoupler or clamp that is in the stage list by default (not one that says <c>stagingEnabled = False</c>, a heat shield): the one the auto-stager pairs with an engine.</summary>
+    public static bool IsStagedDecouplerOrClamp(PartDefinition part) => FlagsOf(part).StagedDecoupler;
 
     /// <summary>True if <paramref name="part"/> carries a parachute module (see <see cref="ParachuteModuleNames"/>).</summary>
     public static bool IsParachute(PartDefinition part) => FlagsOf(part).Parachute;
@@ -201,6 +216,9 @@ public static class PartStagingEligibility
             if (UnconditionalDeployModuleNames.Contains(name))
                 return true;
             if (AnimatedDeployModuleNames.Contains(name) && node.GetValues(AnimationNameKey).Count > 0)
+                return true;
+            // Plan 490: a decoupler that is not staged by default (a heat shield's "HS Jettison Not Staged") is offered dimmed, so the player can still stage it.
+            if (DecouplerModuleNames.Contains(name) && StagingDisabledByModule(node))
                 return true;
         }
 

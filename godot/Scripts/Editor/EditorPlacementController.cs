@@ -652,7 +652,7 @@ public sealed partial class EditorPlacementController : Node
             {
                 if (AttachmentNode.IsSurfaceKey(node.Key) || FairingBuild.IsInterstageNode(node.Key) || draft.IsNodeOccupied(entry.EntryId, node.Key))
                     continue;
-                var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false);
+                var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false, FreeRotation, entry.AssemblyPose.Rotation);
                 var compatible = !_wasRoot && verdict.IsLegal;
                 if (compatible)
                     matingKeys.Add(verdict.ChildNode.Key);

@@ -86,13 +86,50 @@ public class EditorPlacementTests
     // ---- legality -----------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void An_oversize_mate_is_refused_with_the_size_reason()
+    public void An_oversize_mate_is_legal_node_sizes_do_not_gate_it()
     {
+        // Plan 490: a size-3 node on a size-1 node (a 10 m heat shield on a capsule) is allowed.
         var wide = Part("wideA", " node_stack_top = 0,1,0,0,1,0,3");
         var verdict = EditorPlacement.EvaluateStackMate(wide, Pod, Node(Pod, "node_stack_bottom"), occupied: false);
-        Assert.False(verdict.IsLegal);
-        Assert.Contains("sizes", verdict.Reason);
-        Assert.Contains("3", verdict.Reason);
+        Assert.True(verdict.IsLegal);
+        Assert.Equal("node_stack_top", verdict.ChildNode.Key);
+    }
+
+    [Fact]
+    public void A_part_held_upside_down_mates_with_the_node_that_now_faces_the_parent_and_snaps()
+    {
+        // Plan 490: an engine (top node up, bottom node down) turned half a turn about X holds its top node pointing down, so on a tank's top node (pointing up) the
+        // node that mates is the engine's TOP one, not its bottom. The held node's place under the turn must be the one that is within snap range.
+        var engine = Part("engineA", " node_stack_top = 0,0.5,0,0,1,0,1\n node_stack_bottom = 0,-0.5,0,0,-1,0,1");
+        var draft = new EditorAssemblyDraft();
+        var tankId = draft.PlaceRoot("tankA");
+        Pose? PoseOf(string id) => draft.TryGetEntry(id, out var e) ? e.AssemblyPose : null;
+        var flipped = Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI);
+
+        // Upright, the bottom node mates (unchanged).
+        var upright = EditorPlacement.FindStackCandidate(draft, Lookup(Tank, engine), PoseOf, engine, new Vec3(0, 1.5, 0), Quat.Identity);
+        Assert.NotNull(upright);
+        Assert.Equal("node_stack_bottom", upright!.Value.ChildNode.Key);
+
+        // Flipped, held with its top node at the tank's top node (origin 0.5 m above it).
+        var found = EditorPlacement.FindStackCandidate(draft, Lookup(Tank, engine), PoseOf, engine, new Vec3(0, 1.5, 0), flipped);
+        Assert.NotNull(found);
+        Assert.Equal(tankId, found!.Value.ParentEntryId);
+        Assert.Equal("node_stack_top", found.Value.ChildNode.Key);
+        Near(0.0, found.Value.DistanceMetres, 1e-6);
+        Assert.True(EditorPlacement.EvaluateStackMate(engine, Tank, found.Value.ParentNode, occupied: false, flipped, Quat.Identity).IsLegal);
+
+        // The snap pose keeps the flip: the top node on the tank's node, still pointing down.
+        var pose = EditorPlacement.StackGhostPose(Pose.Identity, found.Value.ParentNode, found.Value.ChildNode, flipped);
+        Near(new Vec3(0, 1, 0), pose.TransformPoint(Position(engine, "node_stack_top")), 1e-9);
+        Near(new Vec3(0, -1, 0), pose.Rotation.Rotate(new Vec3(0, 1, 0)), 1e-9);
+
+        // Turned a quarter about X (nodes horizontal): no node faces the parent's, the most opposed one still mates and nothing throws.
+        Assert.True(EditorPlacement.TryGetMatingNode(engine.GetAttachmentNodes(), Node(Tank, "node_stack_top"), out _, Quat.FromAxisAngle(Vec3.UnitX, System.Math.PI / 2)));
+
+        // A parent turned the other way (a tank hung below, bottom node pointing up): the upright engine's top node mates.
+        Assert.True(EditorPlacement.TryGetMatingNode(engine.GetAttachmentNodes(), Node(Tank, "node_stack_top"), out var viaParent, Quat.Identity, flipped));
+        Assert.Equal("node_stack_top", viaParent.Key);
     }
 
     [Fact]

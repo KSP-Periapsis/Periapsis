@@ -10,11 +10,6 @@ public enum AttachmentConfidence
     /// <summary>Legality was decided purely by the node-kind gate (attachRules positions 0–2),
     /// which correlates ≥96% with node presence (docs/01 §9 item 2).</summary>
     Confirmed,
-
-    /// <summary>Legality also depended on the size-class compatibility gate or attachRules positions 3–4,
-    /// neither of which is yet behaviourally confirmed (docs/01 §9 items 1–2, Q-01-01/Q-01-02).
-    /// This is a documented temporary rule; a future plan will replace it once observed.</summary>
-    Guessed,
 }
 
 /// <summary>
@@ -74,41 +69,9 @@ public readonly record struct AttachmentCompatibility(
         if (!confirmedLegal)
             return new AttachmentCompatibility(IsLegal: false, AttachmentConfidence.Confirmed);
 
-        // At this point, the node-kind gate (confirmed) passed. Now check the guessed gate.
-        // Guessed gate: size-class compatibility + positions 3–4 (no correlation found yet).
-        // Source: docs/01 §9 items 1–2 (Q-01-01, Q-01-02).
-
-        var inHandSizeClass = inHandNode.SizeClass;
-        var placedSizeClass = placedNode.SizeClass;
-
-        // Determine if the guessed gate needs to be evaluated.
-        // The guessed gate is needed if either node has a size class.
-        var hasAnySize = inHandSizeClass != null || placedSizeClass != null;
-
-        if (!hasAnySize)
-        {
-            // Neither node has a size class, so the guessed gate doesn't restrict anything.
-            // Positions 3–4 also have no correlation, defaulting permissive.
-            // The verdict rests purely on the confirmed gate.
-            return new AttachmentCompatibility(IsLegal: true, AttachmentConfidence.Confirmed);
-        }
-
-        // Size-class compatibility rule (temporary, docs/01 §9 item 1, Q-01-01):
-        // Same size-class: always legal.
-        // Adjacent size-classes: legal.
-        // Anything wider: not legal.
-        // Missing size-class on either side: treated permissively.
-        var sizeClassLegal = EvaluateSizeClassCompatibility(inHandSizeClass, placedSizeClass);
-
-        // Positions 3–4 have no correlation found (docs/01 §9 item 2, Q-01-02).
-        // Default to permissive (assume legal) when no data is available.
-        // In a future plan, these will be replaced once behavioural observation (Q-01-02) is run.
-        var positionsLegal = true; // Permissive default for positions 3–4.
-
-        var guessedLegal = sizeClassLegal && positionsLegal;
-        return new AttachmentCompatibility(
-            IsLegal: guessedLegal,
-            AttachmentConfidence.Guessed);
+        // Plan 490: node sizes never gate a mate. The earlier rule (sizes more than one class apart refused) was a guess the original does not follow: a 10 m heat shield
+        // sits on a capsule's top node. A size may still steer which node snaps first; it does not decide legality.
+        return new AttachmentCompatibility(IsLegal: true, AttachmentConfidence.Confirmed);
     }
 
     /// <summary>
@@ -126,15 +89,5 @@ public readonly record struct AttachmentCompatibility(
         if (attachRules.Length != 5)
             throw new ArgumentException("attachRules must be exactly 5 elements", nameof(attachRules));
         return attachRules[3];
-    }
-
-    private static bool EvaluateSizeClassCompatibility(int? inHandSize, int? placedSize)
-    {
-        // Missing size-class on either side: treat permissively (always legal).
-        if (inHandSize == null || placedSize == null)
-            return true;
-
-        var sizeDiff = System.Math.Abs(inHandSize.Value - placedSize.Value);
-        return sizeDiff <= 1; // Same (diff=0) or adjacent (diff=1) are legal; wider gaps are not.
     }
 }

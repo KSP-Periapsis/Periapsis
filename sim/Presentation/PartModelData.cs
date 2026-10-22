@@ -18,21 +18,35 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="Rcs">The RCS entries with their directions resolved where the models allow; unresolved entries stay omnidirectional.</param>
 /// <param name="RcsFailure">Why the directions could not be resolved, or null.</param>
 /// <param name="Robotics">Plan 432: the joint geometry (pivot, axis, moving and fixed meshes) of the hinges, pistons, rotation servos and rotors by part name, or null.</param>
+/// <param name="MeshBoxes">Plan 490: the box round the drawn mesh of every engine and every part without a stored drag cube, by part name, or null (see <see cref="MeshBoxWanted"/>).</param>
 public sealed record PartModelData(
     IReadOnlyDictionary<string, PartLadders>? Ladders,
     IReadOnlyDictionary<string, PartAirlock>? Airlocks,
     IReadOnlyDictionary<string, RcsData.RcsEntry>? Rcs,
     string? RcsFailure,
-    IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? Robotics = null)
+    IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? Robotics = null,
+    IReadOnlyDictionary<string, DragCube>? MeshBoxes = null)
 {
+    /// <summary>
+    /// Plan 490: which parts get a box from their mesh for the ground and the inertia (<see cref="PartMeshBounds.MergeInto"/>): every engine (the table's cubes for the second-model Reliant, Swivel
+    /// and Poodle are the first model's, 0.8 to 1.2 m short) and every part the table has no cube for (the NERV, the engine plates, the service modules). <paramref name="cubes"/> is the install's drag-cube table.
+    /// </summary>
+    public static Func<PartDefinition, bool> MeshBoxWanted(DragCubeSet? cubes)
+    {
+        var keys = cubes is null ? null : new HashSet<string>(Periapsis.Sim.Aero.VesselAeroSampler.ResolveByPartName(cubes).Keys, StringComparer.Ordinal);
+        return part => PartStagingEligibility.IsEngine(part) || keys is null || (!keys.Contains(part.JoinKey) && part.TryGetDragCubes() is not { Count: > 0 });
+    }
+
     /// <summary>Reads the part models of <paramref name="parts"/> from the install at <paramref name="installRoot"/> (null or empty: nothing can be resolved, as without the environment variable before).</summary>
-    public static PartModelData Build(IReadOnlyList<PartDefinition> parts, string? installRoot, bool parallel)
+    /// <param name="meshBoxWanted">Plan 490: which parts also get their mesh box read (null: none); see <see cref="MeshBoxWanted"/>.</param>
+    public static PartModelData Build(IReadOnlyList<PartDefinition> parts, string? installRoot, bool parallel, Func<PartDefinition, bool>? meshBoxWanted = null)
     {
         var rcs = RcsData.BuildByPartName(parts);
         string? failure = null;
         IReadOnlyDictionary<string, PartLadders>? ladders = null;
         IReadOnlyDictionary<string, PartAirlock>? airlocks = null;
         IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? robotics = null;
+        IReadOnlyDictionary<string, DragCube>? meshBoxes = null;
         ModelExtractCache.Begin();
         try
         {
@@ -113,11 +127,24 @@ public sealed record PartModelData(
                     robotics = null;
                 }
             }
+
+            // Plan 490: the mesh boxes of the parts that need one (about fifty models, mostly engines), from the same extraction cache.
+            if (!string.IsNullOrEmpty(installRoot) && meshBoxWanted is not null)
+            {
+                try
+                {
+                    meshBoxes = PartMeshBounds.Build(parts, meshBoxWanted, installRoot);
+                }
+                catch (Exception)
+                {
+                    meshBoxes = null;
+                }
+            }
         }
         finally
         {
             ModelExtractCache.End();
         }
-        return new PartModelData(ladders, airlocks, rcs, failure, robotics);
+        return new PartModelData(ladders, airlocks, rcs, failure, robotics, meshBoxes);
     }
 }

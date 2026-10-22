@@ -2864,7 +2864,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // Plan 214: the climbable boxes of the part models (docs/28), plan 362: the hatches, plan 029: the RCS thruster directions. All three read the part models of the install named by the
             // environment variable (without it nothing can be grabbed or resolved). Plan 420: a head that preloaded them hands them in (PartModelData, the same for every session of the install);
             // otherwise they are read here, the three at once with ParallelStartup and the models they share extracted once.
-            var models = partModels ?? PartModelData.Build(catalogue.Parts, System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable), ParallelStartup);
+            var models = partModels ?? PartModelData.Build(catalogue.Parts, System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable), ParallelStartup, PartModelData.MeshBoxWanted(dragCubes));
             laddersByPartName = models.Ladders;
             airlocksByPartName = models.Airlocks;
             roboticGeometryByPartName = models.Robotics;
@@ -2907,6 +2907,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 if (pair.Value.Cubes.Count > 0)
                     extentByPartName[pair.Key] = pair.Value.Cubes[0];
             }
+
+            // Plan 490: a part with no stored cube (the table marks the NERV, the engine plates and the service modules procedural) had no box, so the ground and the inertia took it for a point at
+            // its origin and the NERV's bell sank into the ground; and the second-model Reliant, Swivel and Poodle carry the first model's stale cube, 0.8 to 1.2 m short. Their box is the extent
+            // of the drawn mesh (only the box: it is not given a drag cube).
+            if (models.MeshBoxes is { Count: > 0 } meshBoxes)
+                Data.Parts.PartMeshBounds.MergeInto(extentByPartName, meshBoxes);
 
             dragCubesByPartName = dragCubeByPartName;
             partExtentsByPartName = extentByPartName;

@@ -71,7 +71,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false, bool variants = false, bool stack = false, bool tools = false, bool tech = false, bool perf = false, bool robotics = false, bool inventory = false, bool fairing = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false, bool variants = false, bool stack = false, bool tools = false, bool tech = false, bool perf = false, bool robotics = false, bool inventory = false, bool fairing = false, bool attach = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -108,6 +108,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _inventoryMode = inventory,
             _stackMode = stack,
             _fairingMode = fairing,
+            _attachMode = attach,
             _toolsMode = tools,
             _techMode = tech,
             _perfMode = perf,
@@ -248,6 +249,12 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         if (_fairingMode)
         {
             AddFairingScript();
+            return;
+        }
+
+        if (_attachMode)
+        {
+            AddAttachScript();
             return;
         }
 

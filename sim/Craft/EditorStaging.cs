@@ -51,7 +51,7 @@ public sealed partial class EditorStaging
         _catalogue = catalogue;
         foreach (var def in catalogue.Parts)
         {
-            if (PartStagingEligibility.IsDecouplerOrClamp(def))
+            if (PartStagingEligibility.IsStagedDecouplerOrClamp(def))
                 _decouplerNames.Add(def.Name);
             if (PartStagingEligibility.IsParachute(def))
                 _parachuteNames.Add(def.Name);
@@ -230,7 +230,7 @@ public sealed partial class EditorStaging
     public EditorAssemblyDraftEntry? FindDecouplerEnginePartner(EditorAssemblyDraft draft, EditorAssemblyDraftEntry entry, PartDefinition entryDef)
     {
         var entryIsEngine = PartStagingEligibility.IsEngine(entryDef);
-        var entryIsDecoupler = !entryIsEngine && PartStagingEligibility.IsDecouplerOrClamp(entryDef);
+        var entryIsDecoupler = !entryIsEngine && PartStagingEligibility.IsStagedDecouplerOrClamp(entryDef);
         if (!entryIsEngine && !entryIsDecoupler)
             return null;
 
@@ -263,7 +263,7 @@ public sealed partial class EditorStaging
     public static bool IsOppositeRole(bool entryIsEngine, bool entryIsDecoupler, PartDefinition otherDef)
     {
         if (entryIsEngine)
-            return PartStagingEligibility.IsDecouplerOrClamp(otherDef);
+            return PartStagingEligibility.IsStagedDecouplerOrClamp(otherDef);
         if (entryIsDecoupler)
             return PartStagingEligibility.IsEngine(otherDef);
         return false;

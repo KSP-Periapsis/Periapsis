@@ -109,7 +109,7 @@ public class AttachCompatibilityTests
 
     #endregion
 
-    #region Guessed Size-Class Gate (docs/01 §9 items 1–2, Q-01-01/Q-01-02)
+    #region Node size classes never gate a mate (plan 490; the "_guessed_legal" names are from the removed size rule)
 
     [Fact]
     public void Same_size_class_is_guessed_legal()
@@ -132,7 +132,7 @@ public class AttachCompatibilityTests
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
         Assert.True(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public class AttachCompatibilityTests
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
         Assert.True(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     [Fact]
@@ -180,13 +180,13 @@ public class AttachCompatibilityTests
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
         Assert.True(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     [Fact]
-    public void Wide_gap_size_classes_are_guessed_illegal()
+    public void Wide_gap_size_classes_are_legal()
     {
-        // In-hand: size 1, placed: size 3 (gap of 2, wider than 1).
+        // Plan 490: node sizes do not gate a mate (the original lets a 10 m heat shield sit on a 1.25 m capsule). In-hand: size 1, placed: size 3.
         var inHandNode = new AttachmentNode(
             "node_stack_top",
             0, 1, 0,
@@ -203,8 +203,8 @@ public class AttachCompatibilityTests
 
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
-        Assert.False(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.True(result.IsLegal);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public class AttachCompatibilityTests
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
         Assert.True(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public class AttachCompatibilityTests
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
         Assert.True(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     [Fact]
@@ -311,10 +311,9 @@ public class AttachCompatibilityTests
     }
 
     [Fact]
-    public void Confirmed_gate_success_plus_guessed_gate_failure_yields_guessed_illegal()
+    public void Confirmed_gate_success_with_a_gap_of_three_size_classes_is_legal()
     {
-        // Confirmed gate (stack node, position 0) passes.
-        // Guessed gate (size class) fails (gap of 3).
+        // Confirmed gate (stack node, position 0) passes; a gap of 3 size classes changes nothing (plan 490).
         var inHandNode = new AttachmentNode(
             "node_stack_top",
             0, 1, 0,
@@ -331,8 +330,8 @@ public class AttachCompatibilityTests
 
         var result = AttachmentCompatibility.Evaluate(inHandNode, inHandRules, placedNode, placedRules);
 
-        Assert.False(result.IsLegal);
-        Assert.Equal(AttachmentConfidence.Guessed, result.Confidence);
+        Assert.True(result.IsLegal);
+        Assert.Equal(AttachmentConfidence.Confirmed, result.Confidence);
     }
 
     #endregion

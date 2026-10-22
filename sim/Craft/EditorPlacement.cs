@@ -69,8 +69,10 @@ public static class EditorPlacement
     /// The held part's node that mates with <paramref name="parentNode"/>. A stack parent node mates with the held stack node whose own direction is most
     /// opposed to it (the most negative dot product, both in each part's own frame); a single stack node is taken as it is; none means the part cannot mate
     /// there. A surface parent node mates with the held part's <c>node_attach</c>, if it has one.
+    /// Plan 490: the directions are compared as they stand in the assembly frame, with the held part turned by <paramref name="heldRotation"/> and the parent by
+    /// <paramref name="parentRotation"/> (both identity when null), so an engine held upside down mates with the node that now faces the parent's node.
     /// </summary>
-    public static bool TryGetMatingNode(IReadOnlyList<AttachmentNode> heldNodes, AttachmentNode parentNode, out AttachmentNode childNode)
+    public static bool TryGetMatingNode(IReadOnlyList<AttachmentNode> heldNodes, AttachmentNode parentNode, out AttachmentNode childNode, Quat? heldRotation = null, Quat? parentRotation = null)
     {
         childNode = default;
         // Plan 485: a fairing base's interstage nodes (twelve of them, inside the shell) are neither snap points nor the node a base mates with: the first of them (a
@@ -95,14 +97,15 @@ public static class EditorPlacement
                 childNode = single;
                 return true;
             }
-            var parentDir = Direction(parentNode).Normalized;
+            var parentDir = parentRotation is { } pr ? pr.Rotate(Direction(parentNode)).Normalized : Direction(parentNode).Normalized;
             var best = double.MaxValue;
             var found = false;
             foreach (var n in heldNodes)
             {
                 if (!AttachmentNode.IsStackKey(n.Key) || Periapsis.Data.Craft.FairingBuild.IsInterstageNode(n.Key))
                     continue;
-                var dot = Vec3.Dot(Direction(n).Normalized, parentDir);
+                var heldDir = heldRotation is { } hr ? hr.Rotate(Direction(n)).Normalized : Direction(n).Normalized;
+                var dot = Vec3.Dot(heldDir, parentDir);
                 if (dot < best)
                 {
                     best = dot;
@@ -177,13 +180,13 @@ public static class EditorPlacement
     /// are exclusive), the held part needs a node to mate with it, and the shared <see cref="AttachmentCompatibility"/> rule must allow the pair.
     /// </summary>
     /// <param name="occupied">Whether the parent's node is already mated (<see cref="EditorAssemblyDraft.IsNodeOccupied"/>).</param>
-    public static EditorMateVerdict EvaluateStackMate(PartDefinition held, PartDefinition parent, AttachmentNode parentNode, bool occupied)
+    public static EditorMateVerdict EvaluateStackMate(PartDefinition held, PartDefinition parent, AttachmentNode parentNode, bool occupied, Quat? heldRotation = null, Quat? parentRotation = null)
     {
         if (AttachmentNode.IsSurfaceKey(parentNode.Key))
             return new EditorMateVerdict(false, "a surface node is not a snap point", default);
         if (occupied)
             return new EditorMateVerdict(false, $"{parentNode.Key} of {parent.Name} is already occupied", default);
-        if (!TryGetMatingNode(held.GetAttachmentNodes(), parentNode, out var child))
+        if (!TryGetMatingNode(held.GetAttachmentNodes(), parentNode, out var child, heldRotation, parentRotation))
             return new EditorMateVerdict(false, $"{held.Name} has no node that mates with {parentNode.Key}", default);
         if (held.AttachRules is not { Length: 5 } || parent.AttachRules is not { Length: 5 })
             return new EditorMateVerdict(false, "attach rules are missing", child);
@@ -193,13 +196,9 @@ public static class EditorPlacement
             : new EditorMateVerdict(false, IllegalReason(verdict, held, child, parent, parentNode), child);
     }
 
-    /// <summary>The text for a rule verdict that said no: the kind gate (confirmed) or the size classes (a documented guess).</summary>
+    /// <summary>The text for a rule verdict that said no: the node-kind gate (plan 490: the only gate left; node sizes do not decide).</summary>
     public static string IllegalReason(AttachmentCompatibility verdict, PartDefinition held, AttachmentNode heldNode, PartDefinition parent, AttachmentNode parentNode) =>
-        verdict.Confidence == AttachmentConfidence.Confirmed
-            ? $"attach rules forbid {heldNode.Key} on {parentNode.Key} ({held.Name} {RulesText(held.AttachRules)}, {parent.Name} {RulesText(parent.AttachRules)})"
-            : $"node sizes differ by more than one class ({SizeText(heldNode)} against {SizeText(parentNode)})";
-
-    private static string SizeText(AttachmentNode node) => node.SizeClass is { } s ? s.ToString(CultureInfo.InvariantCulture) : "none";
+        $"attach rules forbid {heldNode.Key} on {parentNode.Key} ({held.Name} {RulesText(held.AttachRules)}, {parent.Name} {RulesText(parent.AttachRules)})";
 
     /// <summary>
     /// A read-only report of what the hover would decide for every node of <paramref name="parentEntryId"/> with <paramref name="held"/> in hand, one line per node
@@ -288,7 +287,7 @@ public static class EditorPlacement
             {
                 if (AttachmentNode.IsSurfaceKey(parentNode.Key) || draft.IsNodeOccupied(entry.EntryId, parentNode.Key))
                     continue;
-                if (!TryGetMatingNode(heldNodes, parentNode, out var childNode))
+                if (!TryGetMatingNode(heldNodes, parentNode, out var childNode, ghostRotation, parentPose.Rotation))
                     continue;
                 var parentNodeWorld = parentPose.TransformPoint(Position(parentNode));
                 var childNodeGuess = ghostPosition + ghostRotation.Rotate(Position(childNode));
@@ -319,7 +318,7 @@ public static class EditorPlacement
             }
             if (nearest is not { } chosen || nearestMeasure >= bestMeasure)
                 continue;
-            var verdict = EvaluateStackMate(held, parent, chosen, occupied: false);
+            var verdict = EvaluateStackMate(held, parent, chosen, occupied: false, ghostRotation, parentPose.Rotation);
             if (!verdict.IsLegal)
                 continue;
             bestMeasure = nearestMeasure;

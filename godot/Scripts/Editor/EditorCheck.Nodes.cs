@@ -215,7 +215,7 @@ public sealed partial class EditorCheck
             {
                 if (AttachmentNode.IsSurfaceKey(node.Key) || Editor.Draft.IsNodeOccupied(entry.EntryId, node.Key))
                     continue;
-                var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false);
+                var verdict = EditorPlacement.EvaluateStackMate(hand, parent, node, occupied: false, Editor.Placement.FreeRotation, entry.AssemblyPose.Rotation);
                 if (verdict.IsLegal)
                     heldCompatible.Add(verdict.ChildNode.Key);
                 expected.Add(new NodeMarker(entry.AssemblyPose.TransformPoint(EditorPlacement.Position(node)), false, verdict.IsLegal));

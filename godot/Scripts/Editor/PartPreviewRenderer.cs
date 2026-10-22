@@ -194,12 +194,32 @@ public sealed partial class PartPreviewRenderer : Node
             ? SphFrames.PartTransform(Periapsis.Sim.Math.Pose.Identity)
             : new Transform3D(GodotFrames.SimBasis.Inverse(), Vector3.Zero);
 
+    /// <summary>
+    /// Plan 490: the picture of a surface-mounted part (a radial parachute, an RCS block, a light) turned about the vertical so the side that faces away from the hull it mounts on
+    /// (<see cref="Periapsis.Sim.Presentation.PartPreviewRules.OutwardDirection"/>) faces the camera; it showed the side against the hull. A part whose outward side is vertical is left as it stands.
+    /// </summary>
+    public static Transform3D TurnedToFaceCamera(Transform3D upright, Periapsis.Data.Parts.PartDefinition? part, Node3D holder)
+    {
+        if (part is null || Periapsis.Sim.Presentation.PartPreviewRules.LiesNoseForward(part) || EditorPartModels.MeshBoundsLocal(holder) is not { } bounds
+            || Periapsis.Sim.Presentation.PartPreviewRules.OutwardDirection(part, bounds.Centre, bounds.Size) is not { } outward)
+            return upright;
+        var stageOutward = upright.Basis * GodotFrames.ModelBasis * new Vector3((float)outward.X, (float)outward.Y, (float)outward.Z);
+        var flat = new Vector3(stageOutward.X, 0f, stageOutward.Z);
+        if (flat.Length() < 0.5f)
+            return upright;
+        var toCamera = new Vector3(ViewDirection.X, 0f, ViewDirection.Z).Normalized();
+        flat = flat.Normalized();
+        var yaw = Mathf.Atan2(flat.Cross(toCamera).Y, flat.Dot(toCamera));
+        return new Transform3D(new Basis(Vector3.Up, yaw) * upright.Basis, upright.Origin);
+    }
+
     private bool SetUp(Slot slot, string name)
     {
         var holder = _models.Instance(name, false);
         // Plan 327: the pose the editor gives a part with an identity rotation (EditorFrames.PartTransform): the import's own frame undone, so the part stands as the editor shows it
         // (stack axis up). Without it each part was drawn in the import frame, and a pod looked at from below or the side.
-        holder.Transform = HolderTransform(_models.Definition(name));
+        var definition = _models.Definition(name);
+        holder.Transform = TurnedToFaceCamera(HolderTransform(definition), definition, holder);
         slot.Stage.AddChild(holder);
         // Each mesh's box corners in the stage. Meshes of an animated part that the clip would pose (a drill head, a deployed arm) can stand far from the body in the model's rest pose; they
         // are left out of the framing when their centre is far (more than StrayMetres) from the median centre of all the part's meshes.

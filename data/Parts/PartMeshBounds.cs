@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Geometry;
+using Periapsis.Data.Model;
+
+namespace Periapsis.Data.Parts;
+
+/// <summary>
+/// Plan 490: the bounding box of a part's drawn mesh, in the part's own frame and metres, for the parts that have no stored drag cube. The install's cube table has none for a part marked
+/// <c>procedural = True</c> (the NERV engine, the engine plates, the service modules), and the vessel's ground contact and inertia rest on a part's cube box: a part with none counted as a point at its
+/// origin, so the NERV's bell sank 1.8 m into the ground. The box is the extent of every render mesh under the model's transforms, the same quantity a stored cube's centre and extent hold (checked
+/// against the stored cubes of the parts that have them in <c>PartMeshBounds490Tests</c>).
+/// </summary>
+public static class PartMeshBounds
+{
+    /// <summary>The label a box made here carries (a stored cube's is its variant name).</summary>
+    public const string Label = "MeshBounds";
+
+    /// <summary>The most a stored cube's bottom may stand above the mesh's bottom, in metres, before the cube is taken for stale (the table's Reliant, Swivel and Poodle entries of the second model are copies of the first model's).</summary>
+    public const double StaleBottomMetres = 0.1;
+
+    /// <summary>
+    /// A box for each part of <paramref name="parts"/> whose <see cref="PartDefinition.JoinKey"/> is not in <paramref name="alreadyHaveCube"/>, keyed by join key. A part whose model is missing,
+    /// unreadable or has no render mesh is absent. Only the box is meaningful: its faces are zero (it is never a drag cube).
+    /// </summary>
+    public static IReadOnlyDictionary<string, DragCube> BuildForPartsWithoutCube(IReadOnlyList<PartDefinition> parts, Func<string, bool> alreadyHaveCube, string installRoot)
+    {
+        Guard.ThrowIfNull(alreadyHaveCube);
+        return Build(parts, part => !alreadyHaveCube(part.JoinKey), installRoot);
+    }
+
+    /// <summary>
+    /// Puts the mesh boxes into the table of the boxes the ground and the inertia use: a part with no box takes its mesh box, and a part whose stored cube stands more than
+    /// <see cref="StaleBottomMetres"/> above the mesh's bottom (a stale entry: the collider stops short of the drawn part) takes it too. Returns how many entries were set.
+    /// </summary>
+    public static int MergeInto(IDictionary<string, DragCube> extents, IReadOnlyDictionary<string, DragCube> meshBoxes)
+    {
+        Guard.ThrowIfNull(extents);
+        Guard.ThrowIfNull(meshBoxes);
+        var set = 0;
+        foreach (var pair in meshBoxes)
+        {
+            if (extents.TryGetValue(pair.Key, out var stored)
+                && stored.Centre.Y - stored.Extent.Y * 0.5 - (pair.Value.Centre.Y - pair.Value.Extent.Y * 0.5) <= StaleBottomMetres)
+                continue;
+            extents[pair.Key] = pair.Value;
+            set++;
+        }
+        return set;
+    }
+
+    /// <summary>A box for each part of <paramref name="parts"/> that <paramref name="wanted"/> selects, keyed by join key (a part with no readable model is absent).</summary>
+    public static IReadOnlyDictionary<string, DragCube> Build(IReadOnlyList<PartDefinition> parts, Func<PartDefinition, bool> wanted, string installRoot)
+    {
+        Guard.ThrowIfNull(parts);
+        Guard.ThrowIfNull(wanted);
+        var result = new Dictionary<string, DragCube>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(installRoot))
+            return result;
+        foreach (var part in parts)
+        {
+            if (!wanted(part) || LadderData.ModelPathOf(part, installRoot) is not { } path || !File.Exists(path))
+                continue;
+            ModelExtract? extract;
+            try { extract = ModelExtractCache.ExtractFile(path); }
+            catch { continue; }
+            if (extract?.RootObject is null)
+                continue;
+            if (FromModel(extract, part.ModelScale) is { } cube)
+                result[part.JoinKey] = cube;
+        }
+        return result;
+    }
+
+    /// <summary>The box of a model's render meshes (null when it has none), scaled by <paramref name="modelScale"/>, in the model frame a stored cube's centre and extent are in.</summary>
+    public static DragCube? FromModel(ModelExtract extract, double modelScale)
+    {
+        Guard.ThrowIfNull(extract);
+        if (extract.RootObject is not { } root)
+            return null;
+        double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
+        var any = false;
+        Walk(root, (0, 0, 0, 1), (0, 0, 0), (1, 1, 1), true);
+        if (!any)
+            return null;
+        var faces = new DragCubeFace[6];
+        for (var i = 0; i < 6; i++)
+            faces[i] = new DragCubeFace(0, 0, 0);
+        return new DragCube(Label, faces,
+            new Vec3d((minX + maxX) * 0.5 * modelScale, (minY + maxY) * 0.5 * modelScale, (minZ + maxZ) * 0.5 * modelScale),
+            new Vec3d((maxX - minX) * modelScale, (maxY - minY) * modelScale, (maxZ - minZ) * modelScale));
+
+        void Walk(ObjectNode node, (double x, double y, double z, double w) parentRot, (double x, double y, double z) parentPos, (double x, double y, double z) parentScale, bool isRoot)
+        {
+            if (!node.IsActive)
+                return;
+            var rot = Multiply(parentRot, Rotation(node));
+            // The model root's own position is scene junk and the loader zeroes it (as the ladder and RCS readers do); its rotation and scale are kept.
+            var pos = isRoot
+                ? parentPos
+                : Add(parentPos, Rotate(parentRot, (At(node.Position, 0) * parentScale.x, At(node.Position, 1) * parentScale.y, At(node.Position, 2) * parentScale.z)));
+            var scale = (x: parentScale.x * At(node.Scale, 0, 1), y: parentScale.y * At(node.Scale, 1, 1), z: parentScale.z * At(node.Scale, 2, 1));
+            foreach (var mesh in node.Meshes)
+            {
+                if (mesh.IsCollision)
+                    continue;
+                var p = mesh.Positions;
+                for (var i = 0; i + 2 < p.Length; i += 3)
+                {
+                    var w = Add(pos, Rotate(rot, (p[i] * scale.x, p[i + 1] * scale.y, p[i + 2] * scale.z)));
+                    any = true;
+                    if (w.x < minX) minX = w.x;
+                    if (w.y < minY) minY = w.y;
+                    if (w.z < minZ) minZ = w.z;
+                    if (w.x > maxX) maxX = w.x;
+                    if (w.y > maxY) maxY = w.y;
+                    if (w.z > maxZ) maxZ = w.z;
+                }
+            }
+            foreach (var child in node.Children)
+                Walk(child, rot, pos, scale, false);
+        }
+    }
+
+    private static double At(float[] v, int i, double fallback = 0) => v.Length > i ? v[i] : fallback;
+
+    private static (double x, double y, double z, double w) Rotation(ObjectNode node) =>
+        node.Rotation.Length >= 4 ? (node.Rotation[0], node.Rotation[1], node.Rotation[2], node.Rotation[3]) : (0, 0, 0, 1);
+
+    private static (double x, double y, double z) Add((double x, double y, double z) a, (double x, double y, double z) b) =>
+        (a.x + b.x, a.y + b.y, a.z + b.z);
+
+    private static (double x, double y, double z, double w) Multiply(
+        (double x, double y, double z, double w) a, (double x, double y, double z, double w) b) =>
+        (a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+         a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+         a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+         a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z);
+
+    private static (double x, double y, double z) Rotate((double x, double y, double z, double w) q, (double x, double y, double z) v)
+    {
+        var t = (x: 2 * (q.y * v.z - q.z * v.y), y: 2 * (q.z * v.x - q.x * v.z), z: 2 * (q.x * v.y - q.y * v.x));
+        return (v.x + q.w * t.x + (q.y * t.z - q.z * t.y),
+                v.y + q.w * t.y + (q.z * t.x - q.x * t.z),
+                v.z + q.w * t.z + (q.x * t.y - q.y * t.x));
+    }
+}
